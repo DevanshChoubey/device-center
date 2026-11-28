@@ -1,0 +1,62 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/DevanshChoubey/device-center"
+
+[workspace.dependencies]
+# Added as crates start using them.
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unused_must_use = "deny"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Rule B2: library code must not panic on outside input (every byte from a device).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "warn"
+# Rule A8: no floats outside app layout (dc-app allows it with a reason).
+float_arithmetic = "deny"
+float_cmp = "deny"
+cast_precision_loss = "deny"
+# Rule A3: no wildcard arms over our own enums.
+wildcard_enum_match_arm = "deny"
+match_wildcard_for_single_variants = "deny"
+# Rule B5: every allow needs a reason.
+allow_attributes_without_reason = "deny"
+# Rule C4: complexity limits (values in clippy.toml).
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+too_many_arguments = "warn"
+type_complexity = "warn"
+# Logging goes through tracing.
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "deny"
+# Pedantic lints that are noise for this codebase.
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+overflow-checks = true
+
+[profile.dev.package."*"]
+opt-level = 1

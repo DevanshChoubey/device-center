@@ -1,0 +1,48 @@
+name: Bug report
+description: A crash, a wrong or stale reading, a setting that did not apply, or a build or install failure.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove personal data before you paste: replace Bluetooth addresses with 02:00:00:xx:xx:xx and device names that contain people's names.
+        A reading shown as current when the device was disconnected, a setting shown as applied that was not, or sound played without confirmation is the most serious kind of bug here: say which screen and what you expected.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error text or log
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: device-center version or commit
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device brand, model and firmware
+      placeholder: Sony WH-1000XM4 fw 2.5.0 / Galaxy Buds Pro / AirPods Pro 2
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Ubuntu 26.04 x86_64 / macOS 16 arm64 / Windows 11
+    validations:
+      required: true

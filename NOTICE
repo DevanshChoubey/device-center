@@ -1,0 +1,24 @@
+device-center
+Copyright (C) 2026 device-center contributors
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. See LICENSE.
+
+-------------------------------------------------------------------------------------------------
+
+device-center ports device protocol logic from BudsLink:
+
+  BudsLink - Flatpak app for Bluetooth earbuds
+  https://github.com/maniacx/BudsLink
+  Copyright (C) maniacx and BudsLink contributors
+  Licensed under the GNU General Public License, version 3 or (at your option) any later version.
+
+Files containing ported logic name the BudsLink source file(s) and commit they were ported from.
+
+-------------------------------------------------------------------------------------------------
+
+device-center is not affiliated with, endorsed by, or sponsored by BudsLink or by Apple, Sony, Samsung,
+Google, Nothing, Bose, Xiaomi, Sennheiser, Edifier, Cambridge Audio, Anker (Soundcore), Realme,
+Oppo or OnePlus. All product and company names are trademarks of their respective holders and are
+used only to identify compatible devices.

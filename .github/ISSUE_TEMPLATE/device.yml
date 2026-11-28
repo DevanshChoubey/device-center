@@ -1,0 +1,32 @@
+name: Device report
+description: Report a model working, partly working or broken on real hardware, or ask for a new one.
+title: "[device] "
+labels: ["device"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is how a model becomes Verified in docs/devices.md. Remove personal data (Bluetooth address, device names with people's names, health data) first.
+  - type: input
+    id: model
+    attributes:
+      label: Brand and model
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Ubuntu 26.04 / macOS 16 / Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: checked
+    attributes:
+      label: What you checked, and what worked or did not
+    validations:
+      required: true

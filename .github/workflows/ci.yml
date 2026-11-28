@@ -1,0 +1,136 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  # Test binaries link the whole UI and Kubernetes stack; debug info fills the hosted runner's
+  # disk. Tests and coverage do not need it.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Rule D10: Linux only while the repo is private (macOS and Windows minutes are billed at a
+        # multiple). The cross-check job type-checks Windows and macOS meanwhile. Add
+        # windows-latest and macos-latest here before the first public release.
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace --all-features --no-tests=pass
+      - run: cargo test --workspace --doc
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
+      # Rule E6: 85% floor on dc-core, dc-protocol and dc-api once implemented.
+      - run: cargo llvm-cov nextest --workspace --no-tests=pass --summary-only
+
+  cross-check:
+    # Rule D10: type-check the Windows and macOS targets from Linux while the repo is private.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo check --workspace --all-targets --target ${{ matrix.target }}
+
+  boundaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      # Rule C2: no headless crate may depend on a UI crate.
+      - run: |
+          for c in $(ls crates | grep -v '^dc-app$'); do
+            if cargo tree -p "$c" -e normal --prefix none | grep -E '^(egui|eframe|wgpu|winit) '; then
+              echo "$c depends on a UI crate"; exit 1
+            fi
+          done
+      # Rule C1: front ends import only dc-api and dc-core.
+      - run: |
+          if grep -rnE 'dc_(protocol|transport)' crates --include='*.rs' | grep -E '^crates/dc-(app|cli)/'; then
+            echo "dc-app and dc-cli may import only dc-api and dc-core"; exit 1
+          fi
+      # Rule C1: dc-protocol is pure: no async runtime, no OS Bluetooth crates.
+      - run: |
+          if [ -d crates/dc-protocol ] && cargo tree -p dc-protocol -e normal --prefix none | grep -E '^(tokio|async-std|bluer|zbus|windows|objc2|btleplug) '; then
+            echo "dc-protocol must stay pure (no I/O, async or OS crates)"; exit 1
+          fi
+
+  dco:
+    # Developer Certificate of Origin: every commit in a pull request must carry a
+    # "Signed-off-by: Name <email>" line (git commit -s). See CONTRIBUTING.md.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Check Signed-off-by on every commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for c in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            if ! git log -1 --format=%B "$c" | grep -qE '^Signed-off-by: .+ <[^<>@ ]+@[^<>@ ]+>[[:space:]]*$'; then
+              echo "::error::commit $c has no Signed-off-by line: $(git log -1 --format=%s "$c")"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Add the line with: git commit -s --amend (one commit) or git rebase --signoff $BASE_SHA (several)."
+            exit 1
+          fi
