@@ -16,6 +16,9 @@ path = "src/main.rs"
 default = ["replay"]
 # `--replay <FIXTURE>...`: run on recorded device sessions instead of Bluetooth.
 replay = ["dc-api/testing"]
+# Test seams (`DcApp::from_core`, `Source::Built`) for the kittest rig. Not default: normal builds
+# do not carry them. The crate enables it for its own tests through a dev-dependency on itself.
+test-seams = ["replay"]
 # Screenshot tests (Task 12 on).
 snapshots = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
 
@@ -38,6 +41,7 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 tracing.workspace = true
 
 [dev-dependencies]
+dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
 tempfile = "3"
 # Tests drive the manager on a paused current-thread runtime.

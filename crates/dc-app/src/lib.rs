@@ -11,6 +11,8 @@ pub mod paint;
 pub mod route;
 pub mod theme;
 pub mod view;
+#[cfg(feature = "test-seams")]
+pub mod testing;
 
 use std::sync::Arc;
 

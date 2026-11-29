@@ -1,0 +1,28 @@
+//! What the kittest rig (`tests/rig`) needs of [`DcApp`]: building it around a core the rig
+//! started on its own runtime and clock, and reading the core back. Behind the non-default `test-seams` feature
+//! with the other test seams; nothing here is used by the app itself.
+
+use crate::DcApp;
+use crate::core::AppCore;
+
+impl DcApp {
+    /// The app around a core the caller built, for tests that drive the manager's runtime and
+    /// clock themselves (the real constructor starts the system clock and a boot thread of its
+    /// own).
+    pub fn from_core(core: AppCore) -> Self {
+        Self {
+            core,
+            closing: false,
+        }
+    }
+
+    /// The core, to read the devices and the route.
+    pub fn core(&self) -> &AppCore {
+        &self.core
+    }
+
+    /// The core, to drain events between frames and to set the route, as the rig does.
+    pub fn core_mut(&mut self) -> &mut AppCore {
+        &mut self.core
+    }
+}
