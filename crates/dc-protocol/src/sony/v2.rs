@@ -471,7 +471,7 @@ fn unknown(opcode: u8, payload: &[u8]) -> Message {
     }
 }
 
-// `handleMessageType1` :1195-1203: `F7`/`F9` carry pause (01), button modes (03, not ported, so
+// `handleMessageType1` :1179-1191: `F7`/`F9` carry pause (01), button modes (03, not ported, so
 // `Unknown`) and speak-to-chat (0C); any other sub-type is dropped upstream and `Unknown` here.
 fn decode_system_param(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     match payload.get(1).copied() {
@@ -496,7 +496,7 @@ fn decode_system_param(payload: &[u8], pushed: bool) -> Result<Message, MessageE
     }
 }
 
-// `_parseSpeakToChatConfig` :495: `FB 0C sens timeout`. Only sub-type 0C is handled (:1209).
+// `_parseSpeakToChatConfig` :495: `FB 0C sens timeout`. Only sub-type 0C is handled (:1195).
 fn decode_speak_to_chat_config(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     match payload {
         [_, SUB_SPEAK_TO_CHAT, sens, timeout] => Ok(Message::SpeakToChatConfig {
@@ -525,8 +525,8 @@ fn decode_auto_power_off(payload: &[u8], pushed: bool) -> Result<Message, Messag
     }
 }
 
-// `handleMessageType1` :1218-1225: `E7`/`E9` carry DSEE (01), BGM mode (03) and device action
-// (04); the last two are not ported, so `Unknown`. `_parseAudioUpsampling` :666: length 3.
+// `handleMessageType1` :1207-1219: `E7`/`E9` carry DSEE (01), BGM mode (03) and cinema mode
+// (04, `_parseCinemaMode`); the last two are not ported, so `Unknown`. `_parseAudioUpsampling` :666: length 3.
 fn decode_audio_param(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     match payload {
         [_, SUB_DSEE, value] => Ok(Message::Dsee {
@@ -1404,7 +1404,7 @@ mod tests {
     // :462 needs length 4 and reads payload[2] as the "disable" flag (`!disable` is enabled);
     // `setSpeakToChatEnabled` :475 sends `[F8, 0C, on ? 00 : 01, 01]`. Opcodes F6/F7/F8/F9 are
     // `PayloadTypeV2T1` SYSTEM_* (sonyConfig.js :349-352); the dispatcher is `handleMessageType1`
-    // :1131-1231 (sub-type 0C at :1195). [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // :1131-1231 (sub-type 0C at :1187). [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn speak_to_chat_roundtrip() {
         let caps = SonyCaps::NONE;
@@ -1565,10 +1565,13 @@ mod tests {
     }
 
     // derived-upstream: `_getAutomaticPowerOff` :886 sends `[26, 05]`; `setAutomaticPowerOff` :920
-    // sends `[28, 05, state, byTime ? time : 00]` with state 10 enable, 11 disable. Reply
-    // `27`/`29` (`POWER_RET_PARAM`, `POWER_NTFY_PARAM`, sonyConfig.js :331, :333) is routed by
-    // `handleMessageType1` :1155 to `_parseAutomaticPowerOff` :896 (length 4, sub-type 05).
+    // sends `[28, 05, state, byTime ? time : 00]` with state 10 enable, 11 disable (so a timed
+    // model gets the time it is given; turning off is our rule below). Reply
+    // `27`/`29` (`POWER_RET_PARAM`, `POWER_NTFY_PARAM`, sonyConfig.js :334, :336) is routed by
+    // `handleMessageType1` :1162-1165 to `_parseAutomaticPowerOff` :896 (length 4, sub-type 05).
     // The two refusals mirror v1 (`auto_power_off_bytes`) for a model of the other kind (rule A1).
+    // Turning off sends time `00` on a timed model too: that is our rule from the Task 3 brief
+    // (plan 2026-11-30-sony-v2), not upstream, which sends the stored time (`docs/upstream-sync.md`).
     // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn auto_power_off_set_payloads() {
@@ -1651,8 +1654,8 @@ mod tests {
 
     // derived-upstream: `_getAudioUpsampling` :656 sends `[E6, 01]`; `_parseAudioUpsampling` :666
     // needs length 3 and reads `enabled = bool(payload[2])`; `setAudioUpsampling` :679 sends
-    // `[E8, 01, on ? 01 : 00]`. `AUDIO_*` are E6..E9 (sonyConfig.js :337-340), sub-type 01 is
-    // routed at :1205. [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // `[E8, 01, on ? 01 : 00]`. `AUDIO_*` are E6..E9 (sonyConfig.js :345-348), sub-type 01 is
+    // routed at :1209. [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn dsee_roundtrip() {
         let caps = SonyCaps::NONE;
@@ -1682,7 +1685,7 @@ mod tests {
     }
 
     // derived-upstream: `handleMessageType1` :1131-1231 handles F7/F9 only for sub-types 01, 03
-    // (button modes, not ported) and 0C, E7/E9 only for 01, 03 (BGM) and 04 (device action, not
+    // (button modes, not ported) and 0C, E7/E9 only for 01, 03 (BGM) and 04 (cinema mode, not
     // ported), and FB/FD only for 0C, and 27/29 only parses sub-type 05 (:897); upstream drops
     // the rest, we keep them visible as `Unknown` (project rule A9), so `Unknown` is our rule.
     // [sonySocketV2.js, c7d169b]
@@ -1747,6 +1750,27 @@ mod tests {
             &[0xf7, 0x01, 0x00, 0x00],
             &[0x27, 0x05, 0x10],
             &[0xe7, 0x01, 0x01, 0x00],
+        ] {
+            assert_eq!(
+                cmd1(bytes),
+                Err(MessageError::TooShort {
+                    opcode: bytes[0],
+                    len: bytes.len()
+                })
+            );
+        }
+    }
+
+    // Our rule (A8, `docs/upstream-sync.md`): upstream's `_parseSpeakToChatConfig` :496 and
+    // `_parseAutomaticPowerOff` :897 accept a payload of 4 bytes or more; we refuse a longer one,
+    // as it is not the layout we know. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn overlong_config_and_power_off_replies_are_refused() {
+        for bytes in [
+            &[0xfb, 0x0c, 0x01, 0x02, 0x00][..],
+            &[0xfd, 0x0c, 0x01, 0x02, 0x00],
+            &[0x27, 0x05, 0x10, 0x01, 0x00],
+            &[0x29, 0x05, 0x10, 0x01, 0x00],
         ] {
             assert_eq!(
                 cmd1(bytes),
