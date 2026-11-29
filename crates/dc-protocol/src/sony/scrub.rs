@@ -35,9 +35,9 @@ const PERI_RET_PARAM: u8 = 0x37;
 const PERI_NTFY_PARAM: u8 = 0x39;
 /// The v1 paired-host list sub-type (`payload[1] === 0x01` in `handleMessageType2`).
 const DEVICE_LIST: u8 = 0x01;
-/// The v2 paired-host list sub-types (sonySocketV2.js `handleMessageType2` :1246-1253, c7d169b).
+/// The v2 paired-host list sub-types (sonySocketV2.js `handleMessageType2` :1248-1257, c7d169b).
 const DEVICE_LIST_V2: [u8; 2] = [0x00, 0x02];
-/// Bytes between `conn` and the name length in a v2 host entry (`_parseDeviceList` :1040).
+/// Bytes between `conn` and the name length in a v2 host entry (`_parseDeviceList` :1042).
 const V2_SKIPPED: usize = 3;
 /// Length of an ASCII address.
 const ADDRESS_LEN: usize = 17;
@@ -512,7 +512,7 @@ mod tests {
 
     // derived-upstream: sonySocketV2.js `_parseDeviceList` :1019-1064 (entry = 17 address bytes,
     // conn, 3 skipped bytes, name length, name; sub-type 00 or 02) in `handleMessageType2`
-    // :1246-1253, c7d169b; two fictional hosts.
+    // :1248-1257, c7d169b; two fictional hosts.
     fn v2_device_list() -> Vec<u8> {
         let mut p = vec![0x37, 0x02, 0x02];
         p.extend_from_slice(b"02:00:00:AA:00:01");
@@ -627,6 +627,78 @@ mod tests {
     #[test]
     fn a_clean_host_list_reports_nothing_unmasked() {
         let out = Scrubber::new(rules()).push(&frame(&device_list()));
+        assert_eq!(out.unmasked, 0);
+    }
+
+    /// A v2 host entry: address, connected byte, three skipped bytes, name length, name.
+    fn entry_v2(address: &[u8; 17], conn: u8, name: &[u8]) -> Vec<u8> {
+        let mut e = address.to_vec();
+        e.extend_from_slice(&[conn, 0x00, 0x00, 0x00]);
+        e.push(u8::try_from(name.len()).unwrap());
+        e.extend_from_slice(name);
+        e
+    }
+
+    /// Scrubs `payload` as a v2 frame; no host name may survive and the walk that could not
+    /// finish must be reported.
+    fn assert_v2_names_gone(payload: &[u8]) {
+        let out = Scrubber::v2(rules()).push(&frame(payload));
+        let got = decoded(&out.bytes);
+        assert_eq!(got.len(), payload.len());
+        for name in [&b"Desk Laptop"[..], b"Pocket Phone"] {
+            assert!(
+                !got.windows(name.len()).any(|w| w == name),
+                "{:?} left in {got:02x?}",
+                String::from_utf8_lossy(name)
+            );
+        }
+        assert!(out.unmasked > 0, "layout not walked, but nothing reported");
+    }
+
+    // Our rule D7 (specified behaviour): upstream `_parseDeviceList` :1060 accepts a v2 list only
+    // when the walk ends one byte before the end of the payload; a list that does not is
+    // blanked after its last walked entry and reported, never left readable.
+    #[test]
+    fn a_v2_host_list_that_does_not_walk_cleanly_is_blanked_and_reported() {
+        let a = entry_v2(b"02:00:00:AA:00:01", 0x01, b"Desk Laptop");
+        let b = entry_v2(b"02:00:00:AA:00:02", 0x00, b"Pocket Phone");
+        // count too low: 1 announced, 2 present
+        let mut p = vec![0x37, 0x02, 0x01];
+        p.extend(&a);
+        p.extend(&b);
+        p.push(0x01);
+        assert_v2_names_gone(&p);
+        // count too high: 3 announced, 2 present
+        p[2] = 0x03;
+        assert_v2_names_gone(&p);
+        // misaligned: the name length points past the payload, or short of the name
+        let mut p = vec![0x37, 0x02, 0x02];
+        p.extend(&a);
+        p.extend(&b);
+        p.push(0x01);
+        let at = 3 + a.len() + 17 + 4;
+        p[at] = 0x7f;
+        assert_v2_names_gone(&p);
+        p[at] = 0x02;
+        assert_v2_names_gone(&p);
+        // the v1 layout in a v2 list: one skipped byte too few
+        let mut p = vec![0x37, 0x02, 0x02];
+        for (address, conn, name) in [
+            (b"02:00:00:AA:00:01", 0x01, &b"Desk Laptop"[..]),
+            (b"02:00:00:AA:00:02", 0x00, b"Pocket Phone"),
+        ] {
+            p.extend_from_slice(address);
+            p.push(conn);
+            p.push(u8::try_from(name.len()).unwrap());
+            p.extend_from_slice(name);
+        }
+        p.push(0x01);
+        assert_v2_names_gone(&p);
+    }
+
+    #[test]
+    fn a_clean_v2_host_list_reports_nothing_unmasked() {
+        let out = Scrubber::v2(rules()).push(&frame(&v2_device_list()));
         assert_eq!(out.unmasked, 0);
     }
 

@@ -423,7 +423,7 @@ mod tests {
 
     /// derived-upstream: sonySocketV2.js `_parseDeviceList` (:1019-1064: `37`, sub-type 00 or 02,
     /// count, then address[17] conn b b b nameLen name, then the playing byte) in
-    /// `handleMessageType2` (:1246-1253), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5: one
+    /// `handleMessageType2` (:1248-1257), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5: one
     /// fictional host.
     fn v2_list(address: &[u8], name: &[u8]) -> Vec<u8> {
         let mut p = vec![0x37, 0x02, 0x01];

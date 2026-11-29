@@ -72,7 +72,7 @@ const SUB_AUTO_POWER_OFF: u8 = 0x05;
 const SUB_VOICE_NOTIFICATIONS: u8 = 0x03;
 /// Length of the ASCII address of a paired-host entry.
 const HOST_ADDRESS_LEN: usize = 17;
-/// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1040).
+/// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1042).
 const HOST_SKIPPED: usize = 3;
 
 // `AutoPowerOffState` (sonyConfig.js :191-194) and the highest `AutoPowerOffTime` (:196-201).
@@ -501,13 +501,15 @@ fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, M
 }
 
 // `_parseDeviceList` :1019-1064: `37 (00|02) n {addr17 conn b b b nameLen name}*n pb`, ending
-// exactly one byte after the last host (:1060). Sub-type 01 is the source switch (:1250), not
-// ported: `Unknown`. Upstream's `playbackMac` (:1054) is the last host whose `conn` equals
+// exactly one byte after the last host (:1060). Sub-type 01 is the source switch
+// (`_parseSourceSwitchFixed`, :1253-1255), not ported: `Unknown`. Upstream's `playbackMac` (:1054) is the last host whose `conn` equals
 // `pb`, also a disconnected host when `pb` is 0. Deliberate deviation: `playing` needs
 // `conn != 0`, so a disconnected host is never shown as playing (rule A1).
 fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
-    if !matches!(payload.get(1), Some(0x00 | 0x02)) {
-        return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
+    match payload.get(1) {
+        Some(0x00 | 0x02) => {}
+        Some(_) => return Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
+        None => return Err(too_short(payload)),
     }
     if payload.len() < 4 {
         return Err(too_short(payload));
@@ -1928,7 +1930,7 @@ mod tests {
     }
 
     // Our refusals (rule A8): upstream drops these silently. A flag that is not 00/01
-    // (`booleanFromByte` :801 returns null) and a length other than 3 or 4 are errors, and a
+    // (`booleanFromByte` :805 returns null) and a length other than 3 or 4 are errors, and a
     // sub-type nobody handles is `Unknown`.
     #[test]
     fn voice_notifications_v2_bad_replies_are_errors() {
@@ -1988,8 +1990,8 @@ mod tests {
     }
 
     // derived-upstream: `_parseDeviceList` :1019-1064 (entry = 17 address bytes, `conn`, 3
-    // skipped bytes :1040, name length, name; the payload must end exactly one byte after the
-    // last host, :1060) reached from `handleMessageType2` :1246-1253 for `37`/`39` with sub-type
+    // skipped bytes :1042, name length, name; the payload must end exactly one byte after the
+    // last host, :1060) reached from `handleMessageType2` :1248-1257 for `37`/`39` with sub-type
     // 00 or 02. [sonySocketV2.js, c7d169b]
     #[test]
     fn paired_hosts_v2_layout() {
@@ -2038,9 +2040,14 @@ mod tests {
             })
         );
         let whole = host_list_v2(0x37, 0x00, 0x01);
-        for cut in 0..whole.len() {
-            assert!(
-                matches!(cmd2(&whole[..cut]), Err(_) | Ok(Message::Unknown { .. })),
+        // Every prefix is an error, a lone opcode included.
+        for cut in 1..whole.len() {
+            assert_eq!(
+                cmd2(&whole[..cut]),
+                Err(MessageError::TooShort {
+                    opcode: 0x37,
+                    len: cut
+                }),
                 "cut {cut}"
             );
         }
