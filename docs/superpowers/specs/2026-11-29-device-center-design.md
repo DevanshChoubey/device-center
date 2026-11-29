@@ -66,6 +66,13 @@ The owner chose egui. The rules (C1, C2, D1, E1) already assume it; nothing in t
 | One cross-platform crate (`btleplug`) | Rejected as the base: Bluetooth LE only, and the audio protocols we port are classic RFCOMM / L2CAP. May be used inside the LE half of a backend later. |
 | **Native backend per OS behind one `Transport` trait (chosen)** | BlueZ over D-Bus (`bluer`) on Linux, WinRT (`windows` crate) on Windows, IOBluetooth / CoreBluetooth (`objc2` bindings) on macOS. Matches rule C3 and lets every test run on recorded bytes. |
 | Port BudsLink's GLib socket layer | Rejected: Linux-only by nature. |
+| Our own Bluetooth host stack in Rust, talking to the adapter over HCI | Rejected: the control channel (RFCOMM / L2CAP) runs on the same link the OS stack already uses to play audio to the headphones. Two host stacks cannot share one controller or one link, so taking the adapter would cut the OS's audio. It would also need a driver swap on Windows, is not permitted on macOS, and needs BlueZ shut out of the adapter on Linux. |
+
+Checked 2026-11-29: no maintained cross-platform crate covers classic RFCOMM / L2CAP.
+`btleplug` (0.13.5) and `bluest` (0.6.9) are Bluetooth LE only; `bluetooth-serial-port` was last
+released in 2019. Per-OS building blocks exist and are maintained: `bluer` 0.17 (BlueZ),
+`windows` 0.62 (WinRT), `objc2-io-bluetooth` 0.3 (IOBluetooth). `dc-transport` is our one Rust
+API over them.
 
 ### 4.3 How to port
 
@@ -144,9 +151,9 @@ the OS offers it, and the advertised service UUIDs, which is what model matching
 
 | OS | Classic RFCOMM | L2CAP (AirPods, some Bose) | Bluetooth LE GATT |
 | --- | --- | --- | --- |
-| Linux | `bluer`: register a BlueZ `Profile1` for the service UUID (as BudsLink's `profileManager` does), fall back to a direct RFCOMM channel connect | `bluer` L2CAP sockets | `bluer` GATT |
-| Windows | `RfcommDeviceService` + `StreamSocket` (WinRT) | **Not available**: Windows has no user-mode L2CAP API; such models return `Unsupported { reason: "L2CAP not available on Windows" }` | `GattDeviceService` (WinRT) |
-| macOS | `IOBluetoothDevice.openRFCOMMChannelAsync` | `openL2CAPChannelAsync` | CoreBluetooth |
+| Linux | `bluer` (D-Bus through the `dbus` crate; built with `libdbus-sys`'s `vendored` feature so no system dev package is needed, B8): register a BlueZ `Profile1` for the service UUID (as BudsLink's `profileManager` does), fall back to a direct RFCOMM channel connect | `bluer` L2CAP sockets | `bluer` GATT |
+| Windows | `RfcommDeviceService` + `StreamSocket` (WinRT) | **Not available**: on Windows, L2CAP is reached only by kernel-mode profile drivers through BRBs; user mode gets RFCOMM (Winsock / WinRT) and GATT, not L2CAP. A signed kernel driver is out of scope; such models return `Unsupported { reason: "L2CAP not available on Windows" }` | `GattDeviceService` (WinRT) |
+| macOS | `IOBluetoothDevice.openRFCOMMChannelAsync` via `objc2-io-bluetooth`; IOBluetooth delivers callbacks on a run loop, so the backend runs one dedicated thread with a run loop and bridges to tokio channels | `openL2CAPChannelAsync` | CoreBluetooth |
 
 Windows and macOS code lives in `dc-transport-windows` and `dc-transport-macos` (the only crates
 allowed `unsafe`, B1), re-exported by `dc-transport` behind `cfg(target_os)`. A `Recorded`
