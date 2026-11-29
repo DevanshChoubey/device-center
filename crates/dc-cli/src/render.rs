@@ -159,20 +159,40 @@ fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
 /// print only the lines that changed.
 pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
-    if s.battery.is_empty() {
-        let why = match s.link {
-            LinkState::Connected { .. } => "not read yet".to_owned(),
-            LinkState::Connecting
-            | LinkState::Reconnecting { .. }
-            | LinkState::Lost { .. }
-            | LinkState::NotConnected { .. } => ReadError::NotConnected.to_string(),
+    // Why a part has no reading in the snapshot.
+    let not_read = || match s.link {
+        LinkState::Connected { .. } => "not read yet".to_owned(),
+        LinkState::Connecting
+        | LinkState::Reconnecting { .. }
+        | LinkState::Lost { .. }
+        | LinkState::NotConnected { .. } => ReadError::NotConnected.to_string(),
+    };
+    if s.parts.is_empty() && s.battery.is_empty() {
+        let why = match (s.model, s.link) {
+            (None, LinkState::Connected { .. }) => ReadError::ModelNotRecognised.to_string(),
+            (Some(_), _)
+            | (
+                None,
+                LinkState::Connecting
+                | LinkState::Reconnecting { .. }
+                | LinkState::Lost { .. }
+                | LinkState::NotConnected { .. },
+            ) => not_read(),
         };
         lines.push(("Battery".to_owned(), format!("—  {why}")));
+    }
+    // Every part of the model, in the model's order, then any other part read.
+    for p in s.parts {
+        let text = match s.battery.iter().find(|b| b.part == *p) {
+            Some(b) => reading(&b.reading, |v| battery(*v)),
+            None => format!("—  {}", not_read()),
+        };
+        lines.push((part(*p).to_owned(), text));
     }
     for PartReading {
         part: p,
         reading: r,
-    } in &s.battery
+    } in s.battery.iter().filter(|b| !s.parts.contains(&b.part))
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }

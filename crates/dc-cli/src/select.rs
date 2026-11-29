@@ -54,8 +54,14 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
         LinkState::Connecting | LinkState::Reconnecting { .. } => false,
         LinkState::Lost { .. } | LinkState::NotConnected { .. } => true,
         LinkState::Connected { .. } => {
-            // A recognised model has battery parts; none listed means none read yet.
+            // Every part of the model needs an answer ("not reported" is one). A recognised
+            // model has battery parts; none listed means none read yet.
+            let part_missing = s
+                .parts
+                .iter()
+                .any(|part| !s.battery.iter().any(|p| p.part == *part));
             let battery_waiting = (s.model.is_some() && s.battery.is_empty())
+                || part_missing
                 || s.battery.iter().any(|p| waiting(&p.reading));
             !(battery_waiting
                 || waiting(&s.listening)
