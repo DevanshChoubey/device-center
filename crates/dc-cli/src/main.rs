@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use clap::Parser as _;
 use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, WriteOutcome};
-use dc_core::{LinkState, Reading};
+use dc_core::{Freshness, LinkState, Reading};
 
 use crate::app::App;
 use crate::args::{Change, Cli, Command};
@@ -196,7 +196,7 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
 fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
     match change {
         Change::Mode { mode, level, voice } => {
-            let current = s.listening.value().map(|w| *w.shown());
+            let current = current_listening(s);
             let ambient_level = level.or(current.map(|c| c.ambient_level));
             let focus_on_voice = voice
                 .map(args::OnOff::is_on)
@@ -228,9 +228,24 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
     }
 }
 
+/// The noise-control setting the device reported on this link (live or read), never one carried
+/// over from an earlier link.
+fn current_listening(s: &DeviceSnapshot) -> Option<NcAsmSetting> {
+    match &s.listening {
+        Reading::Value { value, freshness } => match freshness {
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => Some(*value.shown()),
+            Freshness::Stale { .. } => None,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
 fn reason<T>(r: &Reading<T>) -> String {
     match r {
-        Reading::Value { .. } => "it has a value".to_owned(),
+        Reading::Value { freshness, .. } => match freshness {
+            Freshness::Stale { .. } => "the last value is from an earlier connection".to_owned(),
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => "it has a value".to_owned(),
+        },
         Reading::Unsupported { reason } => reason.clone(),
         Reading::Error(e) => e.to_string(),
     }
@@ -287,5 +302,65 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
             format!("device-center cannot change {device}: {reason}.")
         }
         ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::ListeningMode;
+    use dc_core::{DeviceClass, DeviceId, Timestamp, WriteState};
+
+    use super::*;
+    use crate::args::{ModeArg, OnOff};
+
+    fn with_listening(freshness: Freshness) -> DeviceSnapshot {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("WH-1000XM4"),
+            Some(DeviceClass::Headphones),
+        );
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(NcAsmSetting {
+                mode: ListeningMode::Ambient,
+                focus_on_voice: true,
+                ambient_level: 7,
+            }),
+            freshness,
+        };
+        s
+    }
+
+    fn nc(level: Option<u8>, voice: Option<OnOff>) -> Change {
+        Change::Mode {
+            mode: ModeArg::Nc,
+            level,
+            voice,
+        }
+    }
+
+    #[test]
+    fn mode_keeps_the_level_and_voice_the_device_reported_on_this_link() {
+        let s = with_listening(Freshness::Snapshot {
+            read_at: Timestamp::from_millis(1),
+        });
+        let Ok(Setting::Listening(got)) = setting(&s, &nc(None, None)) else {
+            panic!("refused");
+        };
+        assert_eq!(got.mode, ListeningMode::NoiseCancelling);
+        assert_eq!((got.ambient_level, got.focus_on_voice), (7, true));
+    }
+
+    #[test]
+    fn mode_never_fills_in_from_a_stale_value() {
+        let s = with_listening(Freshness::Stale {
+            since: Timestamp::from_millis(1),
+        });
+        assert!(setting(&s, &nc(None, None)).is_err());
+        assert!(setting(&s, &nc(Some(3), None)).is_err());
+        let Ok(Setting::Listening(got)) = setting(&s, &nc(Some(3), Some(OnOff::Off))) else {
+            panic!("refused although both were given");
+        };
+        assert_eq!((got.ambient_level, got.focus_on_voice), (3, false));
     }
 }

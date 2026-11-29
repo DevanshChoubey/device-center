@@ -19,9 +19,12 @@
     reason = "integration-test helpers outside #[test] functions; stderr shows a failing run's output"
 )]
 
+#[cfg(unix)]
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+#[cfg(unix)]
+use std::process::Child;
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
@@ -310,7 +313,8 @@ fn trace_frames_says_so_and_never_prints_address_or_name() {
     );
 }
 
-/// Starts a long-running `dc` command and returns it with its stdout read on a thread.
+/// Starts a long-running `dc` command with its output piped.
+#[cfg(unix)]
 fn spawn(env: &Env, args: &[&str]) -> Child {
     env.dc()
         .args(args)
@@ -320,6 +324,7 @@ fn spawn(env: &Env, args: &[&str]) -> Child {
         .unwrap()
 }
 
+#[cfg(unix)]
 fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     let started = Instant::now();
     while !condition() {

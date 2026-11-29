@@ -8,8 +8,9 @@ For audio devices, device-center ports [BudsLink](https://github.com/maniacx/Bud
 (GTK) app that already speaks the protocols of many brands. device-center ports those device protocols
 to Rust and adds a cross-platform app on top. Other device classes will come from other sources.
 
-**Status:** pre-alpha. Nothing works yet; see [docs/devices.md](docs/devices.md) for what has
-been ported and verified.
+**Status:** pre-alpha. The `dc` command line reads and changes Sony protocol v1 headphones on
+Linux, not yet tried on real hardware; see [docs/devices.md](docs/devices.md) for what has been
+ported and verified.
 
 ## Principles
 
