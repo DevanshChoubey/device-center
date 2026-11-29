@@ -10,6 +10,7 @@ repository = "https://github.com/DevanshChoubey/device-center"
 
 [workspace.dependencies]
 # Added as crates start using them.
+thiserror = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
