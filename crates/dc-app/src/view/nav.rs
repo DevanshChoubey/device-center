@@ -58,8 +58,12 @@ impl NavSub {
         match self {
             NavSub::Status { percent, what } => {
                 let shown = percent.map_or_else(|| UNKNOWN_PERCENT.to_owned(), |p| format!("{p}%"));
-                // design/mock/index.html:784
-                format!("{shown} · {what}")
+                if what.is_empty() {
+                    shown
+                } else {
+                    // design/mock/index.html:784
+                    format!("{shown} · {what}")
+                }
             }
             NavSub::Warn(text) | NavSub::Seen(text) => text.clone(),
         }
@@ -104,6 +108,14 @@ fn lowest(parts: &[BatteryView]) -> Option<&BatteryView> {
         .min_by_key(|p| p.percent)
 }
 
+/// The lowest part whose value is current (not from before a drop).
+fn lowest_current(parts: &[BatteryView]) -> Option<&BatteryView> {
+    parts
+        .iter()
+        .filter(|p| p.percent.is_some() && p.level != Level::Old)
+        .min_by_key(|p| p.percent)
+}
+
 /// design/mock/index.html:765-774: the lowest known part; dashed when none is known; grey when
 /// not live; green, orange at 30% or less, red at 15% or less.
 fn ring(parts: &[BatteryView], live: bool) -> RingView {
@@ -135,9 +147,7 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
     match *link {
         LinkView::Live { .. } | LinkView::Snapshot { .. } => NavSub::Status {
             // An old part is not a charge to show next to the mode.
-            percent: lowest(parts)
-                .filter(|p| p.level != Level::Old)
-                .and_then(|p| p.percent),
+            percent: lowest_current(parts).and_then(|p| p.percent),
             what: mode_line(snapshot),
         },
         // Connected, nothing current read: no charge, and the mode line says why.
@@ -423,5 +433,28 @@ mod tests {
             },
         }];
         assert_eq!(first(&[s]).ring.percent, Some(64));
+    }
+
+    #[test]
+    fn no_dangling_separator_without_a_mode_line() {
+        // A connected link whose listening reading is `Error(NotConnected)` has an empty line;
+        // the text is the charge alone (design/mock/index.html:784 joins the two with " · ").
+        let mut s = studio_cans(72);
+        s.listening = Reading::Error(dc_core::ReadError::NotConnected);
+        assert_eq!(first(&[s]).sub.text(), "72%");
+    }
+
+    #[test]
+    fn the_sub_reports_the_lowest_current_part() {
+        // The lowest part (Left, 40%) is an old value from before a drop; Right (61%) is
+        // current. The status line names the current one, not a dash.
+        let mut s = commute_buds();
+        s.battery[0].reading = Reading::Value {
+            value: percent(40, Some(false)),
+            freshness: dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:29:00Z"),
+            },
+        };
+        assert_eq!(first(&[s]).sub.text(), "61% · Ambient Sound");
     }
 }

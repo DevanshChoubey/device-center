@@ -17,9 +17,7 @@ use std::collections::BTreeMap;
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::size;
 use dc_app::theme::text::{self, TextSpec};
-use dc_app::theme::tokens::{
-    Material, NAV_DIM_TONE, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for,
-};
+use dc_app::theme::tokens::{Material, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for};
 use egui::Color32;
 
 // derived-doc: the approved mock, design/mock/index.html (NOTES.md: approved 2026-11-29).
@@ -276,10 +274,11 @@ fn mix_rounds_a_tie_half_up() {
 }
 
 #[test]
-fn off_and_dim_tones() {
-    // derived-doc: mock :122 (.nav-item.dim), :216 (.hero.off).
+fn off_tone() {
+    // derived-doc: mock :216 (.hero.off). A dimmed sidebar item uses the same grey: navHtml sets
+    // the tone inline (design/mock/index.html:788, `--tone:#7d8293`), which wins over
+    // `.nav-item.dim { --tone: #8b90a0 }` (:122), so that second grey is never drawn.
     assert_eq!(OFF_TONE, hex(&css(".hero.off", "--tone")));
-    assert_eq!(NAV_DIM_TONE, hex(&css(".nav-item.dim", "--tone")));
 }
 
 #[test]
@@ -296,15 +295,11 @@ fn theme_follows_the_system_and_defaults_to_dark() {
 }
 
 #[test]
-fn native_material_is_solid_on_linux_and_translucent_elsewhere() {
-    // derived-doc: NOTES.md "Window material": Linux has no desktop blur, so it draws Solid;
-    // Windows and macOS can blur, so they draw Translucent. Solid is NOT the choice off Linux.
-    let want = if cfg!(target_os = "linux") {
-        Material::Solid
-    } else {
-        Material::Translucent
-    };
-    assert_eq!(Material::native(), want);
+fn native_material_is_solid_everywhere_in_m2() {
+    // derived-doc: docs/superpowers/plans/2026-11-30-m2-app-shell.md:250 ("Material is always
+    // 'Linux, no desktop blur'"), :74-75 (Translucent is kept for M3, nothing in M2 verifies it)
+    // and :50 (Windows and macOS vibrancy is M3). So no platform draws Translucent yet.
+    assert_eq!(Material::native(), Material::Solid);
 }
 
 fn coords(spec: TextSpec) -> Vec<([u8; 4], f32)> {

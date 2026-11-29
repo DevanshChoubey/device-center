@@ -22,10 +22,45 @@ const LINK_LOST_SUB: &str = "Values are from before then. Reconnecting automatic
 /// The line under a case that does not report its battery (design/mock/index.html:594).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
 
-/// The sub line of a "did not confirm a change" alert for a setting that no mock copy names a
-/// label for (only the listening mode has one, ":593"). Empty on purpose: no text is made up.
-/// Open gap, recorded in the Task 11 report.
-pub const UNWORDED: &str = "";
+/// A setting other than the listening mode that can fail to confirm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    /// The equalizer.
+    Equalizer,
+    /// Speak-to-chat on or off.
+    SpeakToChat,
+    /// Speak-to-chat sensitivity and timeout.
+    SpeakToChatConfig,
+    /// DSEE.
+    Dsee,
+    /// Pause when taken off.
+    PauseWhenTakenOff,
+    /// Automatic power off.
+    AutoPowerOff,
+    /// Voice notifications.
+    VoiceNotifications,
+}
+
+/// The second line of a Needs attention row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlertSub {
+    /// Text the mock, NOTES or a gap row fixes.
+    Text(String),
+    /// A "did not confirm a change" row for a setting that no source gives a label for (the mock
+    /// has "Still on" only for the listening mode, :593). The text is the owner's to give (gap
+    /// G18); the row says which setting it is, so two such rows are not identical.
+    Unworded(Setting),
+}
+
+impl AlertSub {
+    /// The line to draw, or `None` while its wording is open.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            AlertSub::Text(text) => Some(text),
+            AlertSub::Unworded(_) => None,
+        }
+    }
+}
 
 /// What a Needs attention row is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,8 +82,8 @@ pub struct Alert {
     pub kind: AlertKind,
     /// The row title.
     pub title: String,
-    /// The row's second line. [`UNWORDED`] when no copy is fixed for it.
-    pub sub: String,
+    /// The row's second line.
+    pub sub: AlertSub,
     /// Where a click goes; `None` for a row that is not a link (design/mock/index.html:594).
     pub target: Option<Route>,
 }
@@ -270,11 +305,11 @@ fn battery_low(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
         // design/mock/index.html:591
         title: format!("{} battery is low ({percent}%)", display_name(d)),
         // design/mock/index.html:591; G11 for a polled value.
-        sub: if live {
+        sub: AlertSub::Text(if live {
             format!("Reported live {}", at_phrase(when, now))
         } else {
             format!("Read {}", at_phrase(when, now))
-        },
+        }),
         target: Some(Route::Device(d.id)),
     })
 }
@@ -291,28 +326,37 @@ fn link_lost(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
         kind: AlertKind::LinkLost,
         // design/mock/index.html:592
         title: format!("{} lost connection {}", display_name(d), at_phrase(at, now)),
-        sub: LINK_LOST_SUB.to_owned(),
+        sub: AlertSub::Text(LINK_LOST_SUB.to_owned()),
         target: Some(Route::Device(d.id)),
     })
 }
 
+/// Whether the device failed to confirm this write on the current link. A `NotConfirmed` held
+/// over from before the link dropped is old (G8), not a failure now.
 fn is_not_confirmed<T>(reading: &Reading<WriteState<T>>) -> bool {
-    matches!(
-        reading,
+    match reading {
         Reading::Value {
             value: WriteState::NotConfirmed { .. },
-            ..
-        }
-    )
+            freshness,
+        } => !is_old(*freshness),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => false,
+    }
+}
+
+fn is_old(freshness: dc_core::Freshness) -> bool {
+    match freshness {
+        dc_core::Freshness::Stale { .. } => true,
+        dc_core::Freshness::Live { .. } | dc_core::Freshness::Snapshot { .. } => false,
+    }
 }
 
 /// One row for each setting the device did not confirm, the listening mode first. Only on a
-/// connected link: a device that dropped says so in its own row.
+/// connected link, and only a failure seen on it: a device that dropped says so in its own row.
 fn not_confirmed(d: &DeviceSnapshot) -> Vec<Alert> {
     if !link_is_connected(d) {
         return Vec::new();
     }
-    let row = |sub: String| Alert {
+    let row = |sub: AlertSub| Alert {
         kind: AlertKind::NotConfirmed,
         // design/mock/index.html:593
         title: format!("{} did not confirm a change", display_name(d)),
@@ -322,26 +366,39 @@ fn not_confirmed(d: &DeviceSnapshot) -> Vec<Alert> {
     let mut out = Vec::new();
     if let Reading::Value {
         value: WriteState::NotConfirmed { last_confirmed, .. },
-        ..
+        freshness,
     } = &d.listening
+        && !is_old(*freshness)
     {
         // design/mock/index.html:593: "Still on" and the label of the mode it was on.
-        out.push(row(format!("Still on {}", mode_label(last_confirmed.mode))));
+        out.push(row(AlertSub::Text(format!(
+            "Still on {}",
+            mode_label(last_confirmed.mode)
+        ))));
     }
     let others = [
-        is_not_confirmed(&d.equalizer),
-        is_not_confirmed(&d.speak_to_chat),
-        is_not_confirmed(&d.speak_to_chat_config),
-        is_not_confirmed(&d.dsee),
-        is_not_confirmed(&d.pause_when_taken_off),
-        is_not_confirmed(&d.auto_power_off),
-        is_not_confirmed(&d.voice_notifications),
+        (Setting::Equalizer, is_not_confirmed(&d.equalizer)),
+        (Setting::SpeakToChat, is_not_confirmed(&d.speak_to_chat)),
+        (
+            Setting::SpeakToChatConfig,
+            is_not_confirmed(&d.speak_to_chat_config),
+        ),
+        (Setting::Dsee, is_not_confirmed(&d.dsee)),
+        (
+            Setting::PauseWhenTakenOff,
+            is_not_confirmed(&d.pause_when_taken_off),
+        ),
+        (Setting::AutoPowerOff, is_not_confirmed(&d.auto_power_off)),
+        (
+            Setting::VoiceNotifications,
+            is_not_confirmed(&d.voice_notifications),
+        ),
     ];
     out.extend(
         others
             .into_iter()
-            .filter(|&unconfirmed| unconfirmed)
-            .map(|_| row(UNWORDED.to_owned())),
+            .filter(|&(_, unconfirmed)| unconfirmed)
+            .map(|(setting, _)| row(AlertSub::Unworded(setting))),
     );
     out
 }
@@ -357,7 +414,7 @@ fn part_not_reported(d: &DeviceSnapshot) -> Option<Alert> {
         kind: AlertKind::PartNotReported,
         // design/mock/index.html:594
         title: format!("{} case: battery not reported", display_name(d)),
-        sub: CASE_NOT_REPORTED_SUB.to_owned(),
+        sub: AlertSub::Text(CASE_NOT_REPORTED_SUB.to_owned()),
         target: None,
     })
 }
@@ -439,7 +496,7 @@ mod tests {
         let a = &h.alerts[0];
         assert_eq!(a.kind, AlertKind::BatteryLow);
         assert_eq!(a.title, "Studio Cans battery is low (12%)");
-        assert_eq!(a.sub, "Reported live at 14:32");
+        assert_eq!(a.sub.text(), Some("Reported live at 14:32"));
         assert_eq!(a.target, Some(Route::Device(DeviceId::from_bytes([2; 16]))));
 
         // derived-doc: docs/m2-mock-gaps.md G11: a polled value reads "Read at 14:32".
@@ -448,7 +505,10 @@ mod tests {
             value: percent(12, Some(false)),
             freshness: read_at("2026-11-25T14:32:00Z"),
         };
-        assert_eq!(home(&[polled], &now()).alerts[0].sub, "Read at 14:32");
+        assert_eq!(
+            home(&[polled], &now()).alerts[0].sub.text(),
+            Some("Read at 14:32")
+        );
     }
 
     #[test]
@@ -481,8 +541,8 @@ mod tests {
             assert_eq!(h.alerts[0].kind, AlertKind::LinkLost);
             assert_eq!(h.alerts[0].title, "Studio Cans lost connection at 14:29");
             assert_eq!(
-                h.alerts[0].sub,
-                "Values are from before then. Reconnecting automatically."
+                h.alerts[0].sub.text(),
+                Some("Values are from before then. Reconnecting automatically.")
             );
             assert_eq!(
                 h.alerts[0].target,
@@ -507,26 +567,31 @@ mod tests {
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].kind, AlertKind::NotConfirmed);
         assert_eq!(h.alerts[0].title, "Studio Cans did not confirm a change");
-        assert_eq!(h.alerts[0].sub, "Still on Noise Cancelling");
+        assert_eq!(h.alerts[0].sub.text(), Some("Still on Noise Cancelling"));
     }
 
     #[test]
-    fn unconfirmed_setting_with_no_label_has_no_made_up_copy() {
-        // G8: "Switch ... not confirmed: the Home 'did not confirm a change' row"; no mock
-        // copy names the value, so the sub line is the empty placeholder.
-        let mut s = studio_cans(72);
-        s.dsee = Reading::Value {
+    fn unconfirmed_setting_with_no_label_is_a_typed_gap_not_made_up_copy() {
+        // G8: "Switch ... not confirmed: the Home 'did not confirm a change' row"; no mock copy
+        // names the value (gap G18), so the sub line is a typed placeholder that says which
+        // setting failed, and two failures are not the same row.
+        let unconfirmed = || Reading::Value {
             value: WriteState::NotConfirmed {
                 requested: true,
                 last_confirmed: false,
             },
             freshness: live_at("2026-11-25T14:32:00Z"),
         };
+        let mut s = studio_cans(72);
+        s.dsee = unconfirmed();
+        s.speak_to_chat = unconfirmed();
         let h = home(&[s], &now());
-        assert_eq!(h.alerts.len(), 1);
+        assert_eq!(h.alerts.len(), 2);
         assert_eq!(h.alerts[0].title, "Studio Cans did not confirm a change");
-        assert_eq!(h.alerts[0].sub, UNWORDED);
-        assert_eq!(UNWORDED, "");
+        assert_eq!(h.alerts[0].sub, AlertSub::Unworded(Setting::SpeakToChat));
+        assert_eq!(h.alerts[1].sub, AlertSub::Unworded(Setting::Dsee));
+        assert_eq!(h.alerts[0].sub.text(), None);
+        assert_ne!(h.alerts[0], h.alerts[1]);
     }
 
     #[test]
@@ -536,7 +601,10 @@ mod tests {
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].kind, AlertKind::PartNotReported);
         assert_eq!(h.alerts[0].title, "Commute Buds case: battery not reported");
-        assert_eq!(h.alerts[0].sub, "Open the case near the buds to read it");
+        assert_eq!(
+            h.alerts[0].sub.text(),
+            Some("Open the case near the buds to read it")
+        );
         assert_eq!(h.alerts[0].target, None);
 
         // Only the case: a bud that does not report is not this row.
@@ -702,5 +770,30 @@ mod tests {
             h.boot_error.as_deref(),
             Some("the Bluetooth service is not running")
         );
+    }
+
+    #[test]
+    fn a_stale_not_confirmed_is_not_current() {
+        // G8 / rule A2: a reconnected link still holds a pre-drop NotConfirmed (Stale). The
+        // device has not said anything on this link, so no "did not confirm" row and no
+        // "Still on ..." (the mode_line refuses the same stale mode).
+        let since = at("2026-11-25T14:20:00Z");
+        let mut s = studio_cans(72);
+        s.listening = Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: setting(ListeningMode::Off),
+                last_confirmed: setting(ListeningMode::NoiseCancelling),
+            },
+            freshness: Freshness::Stale { since },
+        };
+        s.dsee = Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: true,
+                last_confirmed: false,
+            },
+            freshness: Freshness::Stale { since },
+        };
+        let h = home(&[s], &now());
+        assert_eq!(h.alerts.len(), 0);
     }
 }

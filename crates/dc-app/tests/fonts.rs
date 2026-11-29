@@ -1,6 +1,6 @@
 //! The app embeds the same Inter file the mock loads.
 
-#![allow(
+#![expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
     clippy::chunks_exact_to_as_chunks,

@@ -34,14 +34,12 @@ pub enum Material {
 }
 
 impl Material {
-    /// The material this platform draws: [`Material::Solid`] on Linux (no desktop blur there),
-    /// [`Material::Translucent`] on Windows and macOS. Not `Solid` off Linux.
+    /// The material the window draws: [`Material::Solid`] on every platform in M2. The plan keeps
+    /// [`Material::Translucent`] for M3 and says "Material is always 'Linux, no desktop blur'"
+    /// (docs/superpowers/plans/2026-11-30-m2-app-shell.md:250, :74-75; Windows and macOS
+    /// vibrancy is M3, :50).
     pub fn native() -> Self {
-        if cfg!(target_os = "linux") {
-            Self::Solid
-        } else {
-            Self::Translucent
-        }
+        Self::Solid
     }
 }
 
@@ -165,10 +163,9 @@ pub const TONES: [Color32; 5] = [
     Color32::from_rgb(0x93, 0xa0, 0xb8),
 ];
 
-/// The tone of a device that is not live: `.hero.off`, `.card.off` (design/mock/index.html:216).
+/// The tone of a device that is not live: `.hero.off`, `.card.off` (design/mock/index.html:216),
+/// and a dimmed sidebar item (:788, inline `--tone`).
 pub const OFF_TONE: Color32 = Color32::from_rgb(0x7d, 0x82, 0x93);
-/// The tone of a dimmed sidebar item: `.nav-item.dim` (design/mock/index.html:122).
-pub const NAV_DIM_TONE: Color32 = Color32::from_rgb(0x8b, 0x90, 0xa0);
 
 /// How many tones there are before they repeat.
 const TONE_COUNT: usize = TONES.len();
