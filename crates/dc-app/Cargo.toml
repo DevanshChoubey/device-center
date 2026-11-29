@@ -30,14 +30,16 @@ egui = { version = "0.36", default-features = false }
 clap = { version = "4", features = ["derive"] }
 # Local wall-clock times from the system time zone database; no network.
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-# Names the event channel type of `DeviceManager::subscribe`; the app starts no runtime.
-tokio.workspace = true
+# Names the event channel type of `DeviceManager::subscribe`; the app starts no runtime, so only
+# the channel (`sync`) is built, not the workspace's multi-thread runtime and macros.
+tokio = { version = "1", default-features = false, features = ["sync"] }
 tracing.workspace = true
 
 [dev-dependencies]
 egui_kittest = { version = "0.36", features = ["eframe"] }
 tempfile = "3"
-tokio = { workspace = true, features = ["test-util"] }
+# Tests drive the manager on a paused current-thread runtime.
+tokio = { version = "1", default-features = false, features = ["sync", "rt", "time", "test-util"] }
 
 [lints]
 workspace = true
