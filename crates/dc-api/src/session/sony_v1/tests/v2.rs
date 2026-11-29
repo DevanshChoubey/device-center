@@ -381,6 +381,22 @@ async fn v2_no_asm_listed_is_unsupported() {
             120
         )
     );
+    // our deviation (rule A5): `set mode` is refused before any byte is sent (v2::payload has no
+    // ASM type to put in the SET); lockstep would record any write
+    let outcome = h
+        .set(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::Ambient,
+            focus_on_voice: false,
+            ambient_level: 12,
+        }))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "noise control",
+            model: "WH-1000XM5",
+        })
+    );
     quiet_after(&h, 1000).await;
     assert_eq!(h.state.borrow().listening, unsupported(NO_NC_FUNCTION));
 }
@@ -593,6 +609,13 @@ async fn v2_link_drop_makes_values_stale() {
     assert!(matches!(&s.listening, Reading::Value { freshness, .. } if is_stale(freshness)));
     assert!(matches!(&s.equalizer, Reading::Value { freshness, .. } if is_stale(freshness)));
     assert!(matches!(&s.dsee, Reading::Value { freshness, .. } if is_stale(freshness)));
+    assert!(
+        matches!(&s.pause_when_taken_off, Reading::Value { freshness, .. } if is_stale(freshness))
+    );
+    assert!(matches!(&s.auto_power_off, Reading::Value { freshness, .. } if is_stale(freshness)));
+    assert!(
+        matches!(&s.speak_to_chat_config, Reading::Value { freshness, .. } if is_stale(freshness))
+    );
     assert!(
         matches!(&s.voice_notifications, Reading::Value { freshness, .. } if is_stale(freshness))
     );
