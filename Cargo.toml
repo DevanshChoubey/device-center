@@ -13,6 +13,8 @@ repository = "https://github.com/DevanshChoubey/device-center"
 thiserror = "2"
 dc-core = { path = "crates/dc-core" }
 proptest = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+dc-protocol = { path = "crates/dc-protocol" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

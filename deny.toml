@@ -21,6 +21,7 @@ allow = [
 exceptions = [
   { allow = ["GPL-3.0-or-later"], crate = "dc-core" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-protocol" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-transport" },
 ]
 
 [bans]
