@@ -44,11 +44,14 @@ columns are empty):
   WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N. Ported from BudsLink
   `sonySocketV2.js` at `c7d169b` and run against derived fixtures; **derived, not verified on
   hardware**. They stay Untested until an observed fixture exists.
-- WF-1000XM6, WH-1000XM6 and LinkBuds Fit: the ten-band equalizer (XM6) and writing noise control
-  on the noise-adaptation ASM type `0x19` (LinkBuds Fit and both XM6) are not ported. The
-  equalizer reads "not ported yet" and writes are refused; noise control is read, not written.
-- 🟡 on Linux, protocol v1: WH-1000XM3 and WH-1000XM4 advertise v1 upstream. For the other 11 the upstream
-  config names no protocol; they work only if the device offers the v1 service.
+- Not ported: the ten-band equalizer, and writing noise control on the noise-adaptation ASM type
+  `0x19`. Which devices use that type is decided by the support list the device reports, not by
+  model; the plan expects LinkBuds Fit and both XM6, to be confirmed on hardware.
+  - Ten-band models (WF-1000XM6, WH-1000XM6): the equalizer reads "not ported yet" and writes to
+    it are refused.
+  - On a device with the `0x19` type, noise control is read but writes are refused.
+- 🟡 on Linux, protocol v1: WH-1000XM3 and WH-1000XM4 advertise v1 upstream. For the other 11
+  the upstream config names no protocol; they work only if the device offers the v1 service.
 - Hardware checklist for the first v2 owner (record firmware, OS and date; then `dc record` a
   session and commit it as an observed fixture):
   - Which T1/T2 functions are listed?
