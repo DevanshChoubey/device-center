@@ -857,9 +857,10 @@ fn status_on_a_v2_replay() {
     let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let text = stdout(&out);
-    // derived-upstream: the values of xm5_init_derived.txt (firmware 1.2.3, battery 80 percent,
-    // Ambient voice on level 12, Bright, voice on, DSEE on, pause on, auto power off when taken
-    // off, empty paired-host list), c7d169b
+    // synthetic: the values of xm5_init_derived.txt are hand-picked inputs, not observed and not
+    // copied from upstream (its note says so): firmware 1.2.3, battery 80 percent, Ambient voice
+    // on level 12, Bright, auto power off when taken off, empty paired-host list. Only the
+    // message layouts they are encoded in are derived-upstream (sonySocketV2.js, c7d169b).
     for (label, value) in [
         ("Battery", "80%"),
         ("Listening mode", "Ambient Sound"),
@@ -893,6 +894,20 @@ fn set_pause_on_v2_confirmed() {
     let text = stdout(&out);
     assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
     assert_eq!(out.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn record_of_a_v1_replay_writes_no_protocol_line() {
+    // An absent `# protocol:` header means v1 (the rule v2 recordings are told apart by).
+    let env = Env::new();
+    let (code, _, _, recorded) = record_with(&env, "");
+    assert_eq!(code, Some(0));
+    assert!(recorded.contains("# model: "), "{recorded}");
+    assert!(
+        !recorded.lines().any(|l| l.starts_with("# protocol")),
+        "{recorded}"
+    );
 }
 
 #[cfg(unix)]

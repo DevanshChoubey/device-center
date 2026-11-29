@@ -37,13 +37,13 @@ Notes on the Sony rows (nothing in them has been checked on hardware yet, so the
 columns are empty):
 
 - The protocol family is chosen when the device connects, from the service it advertises: v2
-  if it offers the v2 service, even alongside v1; v1 only when v1 alone is offered. Only v1 is
-  ported (battery, noise control, equalizer, firmware, as far as each model's capabilities go).
+  if it offers the v2 service, even alongside v1; v1 only when v1 alone is offered. Both v1 and
+  v2 are routed (battery, noise control, equalizer, firmware, as far as each model's capabilities
+  go); the v2 models run on derived fixtures and are not verified on hardware.
 - — on Linux: the upstream model config advertises v2 (LinkBuds Fit, LinkBuds S, WF-1000XM3,
   WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N).
 - 🟡 on Linux: WH-1000XM3 and WH-1000XM4 advertise v1 upstream. For the other 11 the upstream
-  config names no protocol; they work only if the device offers the v1 service, and show
-  "Sony protocol v2 is not ported yet" otherwise.
+  config names no protocol; they work only if the device offers the v1 service.
 - Windows and macOS have no Bluetooth transport yet, so every model is — there.
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dc list`, `dc status`, `dc set`,
   `dc watch` on a WH-1000XM4).
