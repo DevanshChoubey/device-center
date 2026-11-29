@@ -545,6 +545,105 @@ async fn unanswered_refresh_keeps_values_with_their_own_time() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// our rule A2 and plan call 1: while a 0x61 of ours is unanswered a second refresh sends nothing
+// (the lockstep fixture has one `out` for both), and the one reply is a snapshot at its own time
+#[tokio::test(start_paused = true)]
+async fn refresh_while_a_status_is_in_flight_sends_nothing() {
+    let mut payload = status_payload();
+    payload[2] = 70;
+    let fixture = format!(
+        "{INIT}3000 out {OUT_STATUS}\n3200 in {}\n",
+        frame_hex(0x61, &payload)
+    );
+    let mut h = start(&fixture, None).await;
+    h.until("the last push", |s| {
+        s.galaxy.as_ref().is_some_and(|g| {
+            g.noise_control.value() == Some(&WriteState::Confirmed(NoiseControl::NoiseReduction))
+        })
+    })
+    .await;
+    h.at(3_000).await;
+    h.refresh().await;
+    h.at(3_100).await;
+    h.refresh().await;
+    h.at(3_150).await;
+    // still the old reading: the reply has not come
+    assert_ne!(
+        part_battery(&h.state.borrow(), Part::Left).and_then(Reading::value),
+        Some(&battery(70))
+    );
+    let s = h
+        .until("the refreshed status", |s| {
+            part_battery(s, Part::Left).and_then(Reading::value) == Some(&battery(70))
+        })
+        .await;
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&snapshot_battery_at(70, 3200))
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule A2 and plan call 1: a refresh that arrives before the first status, while the init
+// still waits, is moot: nothing extra is sent, and the late reply is a snapshot with the manager
+// info after it, as upstream (:165-170)
+#[tokio::test(start_paused = true)]
+async fn refresh_before_the_first_status_sends_nothing_extra() {
+    let fixture = format!(
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n3000 in {PRO_STATUS}\n3001 out {OUT_MANAGER_INFO}\n"
+    );
+    let mut h = start(&fixture, None).await;
+    h.at(1_000).await;
+    h.refresh().await;
+    h.at(2_000).await;
+    // nothing is known yet: no reading is shown as a value
+    assert_eq!(
+        h.state
+            .borrow()
+            .galaxy
+            .as_ref()
+            .and_then(|g| g.noise_control.value().cloned()),
+        None
+    );
+    let s = h.init_done().await;
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&snapshot_battery_at(72, 3000))
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule A2 and plan call 1: after the init gave up (no reply in 5 s, every reading NoReply) a
+// refresh asks again with one 0x61; its reply is a snapshot and releases the manager info
+#[tokio::test(start_paused = true)]
+async fn refresh_after_no_reply_asks_again_and_reads_as_snapshot() {
+    let fixture = format!(
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n6000 out {OUT_STATUS}\n6040 in {PRO_STATUS}\n6041 out {OUT_MANAGER_INFO}\n"
+    );
+    let mut h = start(&fixture, None).await;
+    h.until("the no-reply result", |s| {
+        s.galaxy
+            .as_ref()
+            .is_some_and(|g| g.eq == Reading::Error(ReadError::NoReply))
+    })
+    .await;
+    h.at(6_000).await;
+    h.refresh().await;
+    let s = h.init_done().await;
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&snapshot_battery_at(72, 6040))
+    );
+    assert_eq!(
+        s.galaxy.as_ref().unwrap().noise_control,
+        confirmed(NoiseControl::Ambient, snapshot_at(6040))
+    );
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // derived-upstream: galaxyBudsSocket.js processData :165-172: an extended status is parsed
 // whenever it arrives, and the manager info goes out only for the first. A 0x61 nobody asked
 // for is a push: Live.
