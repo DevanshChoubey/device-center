@@ -865,6 +865,63 @@ async fn relisted_device_gets_one_supervisor() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn old_supervisor_never_overwrites_the_new_ones_control() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), usize::MAX));
+    // The first supervisor's open answers (busy) only at 1000.
+    scripted.open_delay_ms.store(1000, Ordering::SeqCst);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.at(100).await;
+    scripted.listed.store(false, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    h.until("removed", <[DeviceSnapshot]>::is_empty).await;
+    // Listed again with a faster open: the new supervisor is busy by 300 and holds
+    // `Control::Busy`; its next open is at 1300.
+    scripted.open_delay_ms.store(100, Ordering::SeqCst);
+    h.at(200).await;
+    scripted.listed.store(true, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    let s = h.until("listed again", |d| d.len() == 1).await.remove(0);
+    h.at(500).await;
+    assert_eq!(
+        h.manager().set(&s.id, Setting::EqBands([0; 6])).poll(),
+        Some(Err(ApiError::ControlChannelBusy))
+    );
+    // The old supervisor ends at 1000 (its device is gone) and resets its own control to idle;
+    // that must not reach the new entry.
+    h.at(1100).await;
+    assert_eq!(scripted.opens(), vec![0, 200]);
+    assert_eq!(
+        h.manager().set(&s.id, Setting::EqBands([0; 6])).poll(),
+        Some(Err(ApiError::ControlChannelBusy))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn device_removed_while_opening_drops_the_link_it_gets() {
+    let transport = xm4(INIT);
+    let mut link_events = transport.events();
+    let scripted = Arc::new(Scripted::new(transport.clone(), 0));
+    // The open succeeds at 300, after the device left the listing (at 100).
+    scripted.open_delay_ms.store(300, Ordering::SeqCst);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.at(100).await;
+    scripted.listed.store(false, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    h.until("removed", <[DeviceSnapshot]>::is_empty).await;
+    assert_eq!(
+        link_events.recv().await,
+        Some(TransportEvent::Connected(ADDR))
+    );
+    // No session may run on a link nobody lists: it is dropped at once, freeing the channel
+    // for other apps (rule D4), not at shutdown.
+    assert_eq!(
+        timeout(Duration::from_millis(100), link_events.recv()).await,
+        Ok(Some(TransportEvent::Disconnected(ADDR)))
+    );
+    assert!(h.devices().is_empty(), "{:?}", h.devices());
+}
+
 /// Reads `events` until it ends, failing if it does not end within a minute of tokio time.
 async fn until_ended(events: &mut mpsc::Receiver<DeviceEvent>) {
     let deadline = Instant::now() + Duration::from_secs(60);
