@@ -9,7 +9,7 @@
 
 use dc_core::{DeviceClass, Part};
 
-use crate::model::{ModelEntry, NameRule, SonyCaps};
+use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps};
 
 /// Number of Sony models in [`SONY_MODELS`].
 pub const SONY_MODEL_COUNT: usize = 23;
@@ -30,7 +30,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -49,7 +54,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -68,7 +78,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -118,7 +133,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             audio_upsampling: true,
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
-            dual_connection: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -137,7 +156,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -156,7 +180,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -202,7 +231,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             equalizer_six_bands: true,
             audio_upsampling: true,
             auto_power_off_when_taken_off: true,
-            dual_connection: true,
+            auto_power_off_by_time: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -265,6 +299,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             audio_upsampling: true,
             auto_power_off_when_taken_off: true,
             voice_notifications: true,
+            auto_power_off_by_time: true,
             ..SonyCaps::NONE
         },
     },
@@ -284,7 +319,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -303,7 +343,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -322,7 +367,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: true,
+                active_fix: true,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -339,7 +389,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             audio_upsampling: true,
             auto_power_off_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
             ..SonyCaps::NONE
         },
     },
@@ -356,6 +410,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             audio_upsampling: true,
             auto_power_off_when_taken_off: true,
             voice_notifications: true,
+            auto_power_off_by_time: true,
             ..SonyCaps::NONE
         },
     },
@@ -372,7 +427,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
-            dual_connection: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
             ..SonyCaps::NONE
         },
     },

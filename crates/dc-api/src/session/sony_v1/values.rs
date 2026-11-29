@@ -16,6 +16,13 @@ pub(super) enum Want {
     Battery(BatteryKind),
     Listening,
     Equalizer,
+    SpeakToChat,
+    SpeakToChatConfig,
+    Dsee,
+    PauseWhenTakenOff,
+    AutoPowerOff,
+    VoiceNotifications,
+    PairedHosts,
 }
 
 /// How many replies (or undecodable replies) of each kind arrived so far.
@@ -29,6 +36,13 @@ pub(super) struct Replies {
     battery_case: u32,
     listening: u32,
     equalizer: u32,
+    speak_to_chat: u32,
+    speak_to_chat_config: u32,
+    dsee: u32,
+    pause_when_taken_off: u32,
+    auto_power_off: u32,
+    voice_notifications: u32,
+    paired_hosts: u32,
 }
 
 impl Replies {
@@ -42,6 +56,13 @@ impl Replies {
             Want::Battery(BatteryKind::Case) => &mut self.battery_case,
             Want::Listening => &mut self.listening,
             Want::Equalizer => &mut self.equalizer,
+            Want::SpeakToChat => &mut self.speak_to_chat,
+            Want::SpeakToChatConfig => &mut self.speak_to_chat_config,
+            Want::Dsee => &mut self.dsee,
+            Want::PauseWhenTakenOff => &mut self.pause_when_taken_off,
+            Want::AutoPowerOff => &mut self.auto_power_off,
+            Want::VoiceNotifications => &mut self.voice_notifications,
+            Want::PairedHosts => &mut self.paired_hosts,
         }
     }
 
@@ -55,6 +76,13 @@ impl Replies {
             Want::Battery(BatteryKind::Case) => self.battery_case,
             Want::Listening => self.listening,
             Want::Equalizer => self.equalizer,
+            Want::SpeakToChat => self.speak_to_chat,
+            Want::SpeakToChatConfig => self.speak_to_chat_config,
+            Want::Dsee => self.dsee,
+            Want::PauseWhenTakenOff => self.pause_when_taken_off,
+            Want::AutoPowerOff => self.auto_power_off,
+            Want::VoiceNotifications => self.voice_notifications,
+            Want::PairedHosts => self.paired_hosts,
         }
     }
 
@@ -103,6 +131,23 @@ pub(super) fn freshness(pushed: bool, now: Timestamp) -> Freshness {
     }
 }
 
+/// Marks a reading `Unsupported` when the model lacks the feature; otherwise, if `error` is
+/// given, the reading becomes that error. A supported reading is left alone when `error` is
+/// `None`.
+pub(super) fn gate<T>(
+    reading: &mut Reading<T>,
+    supported: bool,
+    feature: &str,
+    model: &ModelEntry,
+    error: Option<&ReadError>,
+) {
+    if !supported {
+        *reading = unsupported(feature, model);
+    } else if let Some(error) = error {
+        *reading = Reading::Error(error.clone());
+    }
+}
+
 pub(super) fn unsupported<T>(feature: &str, model: &ModelEntry) -> Reading<T> {
     Reading::Unsupported {
         reason: format!("{feature} is not on {}", model.name),
@@ -140,6 +185,19 @@ pub(super) fn battery_kind(code: u8) -> Option<BatteryKind> {
         0x01 => Some(BatteryKind::Dual),
         0x02 => Some(BatteryKind::Case),
         _ => None,
+    }
+}
+
+/// As [`read_error`], for a message whose text field is `what` (the generic text error names the
+/// firmware version).
+pub(super) fn text_read_error(error: &MessageError, what: &'static str) -> ReadError {
+    match error {
+        MessageError::BadUtf8 => ReadError::InvalidValue { what, raw: 0 },
+        MessageError::Empty
+        | MessageError::TooShort { .. }
+        | MessageError::OutOfRange { .. }
+        | MessageError::UnknownMode { .. }
+        | MessageError::NotOnModel { .. } => read_error(error),
     }
 }
 

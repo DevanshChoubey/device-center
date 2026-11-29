@@ -1,7 +1,10 @@
 //! What `dc` prints: every value with its freshness, or a dash and the reason it has none
 //! (rules A1, A2). Times are local wall-clock `HH:MM:SS`.
 
-use dc_api::{DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting};
+use dc_api::{
+    AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
+    PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+};
 use dc_core::{
     Battery, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
 };
@@ -99,6 +102,79 @@ pub(crate) fn equalizer(e: Equalizer) -> String {
     format!("{}, bands {}", preset(e.preset), bands.join(" "))
 }
 
+/// A code this version does not know, as an error rather than a guess.
+fn unrecognised(raw: u8) -> String {
+    format!("unrecognised value 0x{raw:02x}")
+}
+
+/// `On` or `Off`, for the settings that are a switch.
+pub(crate) fn switch(on: bool) -> String {
+    if on { "On" } else { "Off" }.to_owned()
+}
+
+pub(crate) fn sensitivity(s: Speak2ChatSensitivity) -> String {
+    match s {
+        Speak2ChatSensitivity::Auto => "Auto".to_owned(),
+        Speak2ChatSensitivity::High => "High".to_owned(),
+        Speak2ChatSensitivity::Low => "Low".to_owned(),
+        Speak2ChatSensitivity::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+pub(crate) fn duration(t: Speak2ChatTimeout) -> String {
+    match t {
+        Speak2ChatTimeout::Short => "Short".to_owned(),
+        Speak2ChatTimeout::Standard => "Standard".to_owned(),
+        Speak2ChatTimeout::Long => "Long".to_owned(),
+        Speak2ChatTimeout::Off => "Off".to_owned(),
+        Speak2ChatTimeout::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+/// A speak-to-chat configuration in one phrase ("High sensitivity, Long duration").
+pub(crate) fn speak_to_chat_config(c: SpeakToChatConfig) -> String {
+    format!(
+        "{} sensitivity, {} duration",
+        sensitivity(c.sensitivity),
+        duration(c.timeout)
+    )
+}
+
+pub(crate) fn auto_power_off(a: AutoPowerOff) -> String {
+    match a {
+        AutoPowerOff::Off => "Off".to_owned(),
+        AutoPowerOff::WhenTakenOff => "When taken off".to_owned(),
+        AutoPowerOff::After(time) => match time {
+            PowerOffTime::Min5 => "After 5 minutes".to_owned(),
+            PowerOffTime::Min30 => "After 30 minutes".to_owned(),
+            PowerOffTime::Hour1 => "After 1 hour".to_owned(),
+            PowerOffTime::Hour3 => "After 3 hours".to_owned(),
+            PowerOffTime::Unknown(raw) => unrecognised(raw),
+        },
+    }
+}
+
+/// The hosts connected to the device, the one playing marked: "Desk Laptop (playing), Pocket
+/// Phone". Hosts that are paired but not connected are not listed.
+pub(crate) fn paired_hosts(hosts: &[PairedHost]) -> String {
+    let connected: Vec<String> = hosts
+        .iter()
+        .filter(|h| h.connected)
+        .map(|h| {
+            if h.playing {
+                format!("{} (playing)", h.name)
+            } else {
+                h.name.clone()
+            }
+        })
+        .collect();
+    if connected.is_empty() {
+        "none connected".to_owned()
+    } else {
+        connected.join(", ")
+    }
+}
+
 fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
@@ -153,6 +229,44 @@ fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
             show(requested)
         ),
     }
+}
+
+/// The lines of the settings read after the battery, noise control, equalizer and firmware.
+fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
+    let mut lines = Vec::new();
+    let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
+    lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
+    let config = |show: fn(&SpeakToChatConfig) -> String| {
+        reading(&s.speak_to_chat_config, |w| write_state(w, show))
+    };
+    lines.push((
+        "Speak-to-chat sensitivity".to_owned(),
+        config(|c| sensitivity(c.sensitivity)),
+    ));
+    lines.push((
+        "Speak-to-chat duration".to_owned(),
+        config(|c| duration(c.timeout)),
+    ));
+    lines.push(("DSEE".to_owned(), setting(&s.dsee)));
+    lines.push((
+        "Pause when taken off".to_owned(),
+        setting(&s.pause_when_taken_off),
+    ));
+    lines.push((
+        "Auto power off".to_owned(),
+        reading(&s.auto_power_off, |w| {
+            write_state(w, |v| auto_power_off(*v))
+        }),
+    ));
+    lines.push((
+        "Voice notifications".to_owned(),
+        setting(&s.voice_notifications),
+    ));
+    lines.push((
+        "Paired devices".to_owned(),
+        reading(&s.paired_hosts, |h| paired_hosts(h)),
+    ));
+    lines
 }
 
 /// The status block's value lines, as (label, text). The labels are stable, so `watch` can
@@ -210,12 +324,13 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
     ));
     lines.push(("Firmware".to_owned(), reading(&s.firmware, String::clone)));
+    lines.extend(settings_lines(s));
     lines
 }
 
-/// `  Label            text`
+/// `  Label                      text`
 pub(crate) fn value_line(label: &str, text: &str) -> String {
-    format!("  {label:<16} {text}")
+    format!("  {label:<26} {text}")
 }
 
 /// The device as messages name it: its name, or its short id.
@@ -421,5 +536,70 @@ mod tests {
         s.name = None;
         s.model = None;
         assert_eq!(device(&s), "device abababab (model not recognised)");
+    }
+
+    // our rule A1 (specified behaviour): a code the device sent that this version does not know
+    // is shown as such, never as a nearby value
+    #[test]
+    fn unknown_codes_are_unrecognised_values() {
+        assert_eq!(
+            sensitivity(Speak2ChatSensitivity::Unknown(0x07)),
+            "unrecognised value 0x07"
+        );
+        assert_eq!(
+            duration(Speak2ChatTimeout::Unknown(0xa0)),
+            "unrecognised value 0xa0"
+        );
+        assert_eq!(
+            auto_power_off(AutoPowerOff::After(PowerOffTime::Unknown(0x0c))),
+            "unrecognised value 0x0c"
+        );
+    }
+
+    #[test]
+    fn setting_values_read_as_the_brief_words_them() {
+        assert_eq!(switch(true), "On");
+        assert_eq!(auto_power_off(AutoPowerOff::Off), "Off");
+        assert_eq!(auto_power_off(AutoPowerOff::WhenTakenOff), "When taken off");
+        assert_eq!(
+            auto_power_off(AutoPowerOff::After(PowerOffTime::Hour1)),
+            "After 1 hour"
+        );
+        assert_eq!(
+            auto_power_off(AutoPowerOff::After(PowerOffTime::Hour3)),
+            "After 3 hours"
+        );
+        assert_eq!(duration(Speak2ChatTimeout::Off), "Off");
+    }
+
+    #[test]
+    fn only_connected_hosts_are_listed_and_the_playing_one_is_marked() {
+        let host = |name: &str, connected, playing| PairedHost {
+            name: name.to_owned(),
+            connected,
+            playing,
+        };
+        assert_eq!(paired_hosts(&[]), "none connected");
+        assert_eq!(
+            paired_hosts(&[host("Desk Laptop", false, false)]),
+            "none connected"
+        );
+        assert_eq!(
+            paired_hosts(&[
+                host("Desk Laptop", true, true),
+                host("Old Tablet", false, false),
+                host("Pocket Phone", true, false),
+            ]),
+            "Desk Laptop (playing), Pocket Phone"
+        );
+    }
+
+    #[test]
+    fn a_disconnected_device_shows_no_setting_as_a_value() {
+        let lines = status_lines(&snapshot());
+        for label in ["Speak-to-chat", "DSEE", "Auto power off", "Paired devices"] {
+            let (_, text) = lines.iter().find(|(l, _)| l == label).unwrap();
+            assert_eq!(text, "—  the device is not connected", "{label}");
+        }
     }
 }

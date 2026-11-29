@@ -3,10 +3,13 @@
 
 //! Sony protocol v1 messages: request payloads and reply/notification decoding.
 
+use std::fmt;
+
 use dc_core::{Battery, Part, Percent};
 use thiserror::Error;
 
 use super::frame::MessageType;
+use crate::model::SonyCaps;
 
 /// Highest ambient-sound level the device accepts.
 const MAX_AMBIENT_LEVEL: u8 = 20;
@@ -16,6 +19,18 @@ const MAX_BAND: i8 = 10;
 const BAND_OFFSET: i8 = 10;
 /// Number of EQ bands.
 const BAND_COUNT: usize = 6;
+
+/// Parameter ids inside the SYSTEM and AUDIO families.
+const PARAM_AUDIO_UPSAMPLING: u8 = 0x02;
+const PARAM_PAUSE: u8 = 0x03;
+const PARAM_AUTO_POWER_OFF: u8 = 0x04;
+const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
+/// Auto-power-off state byte without timed power off: on (when taken off).
+const APO_STATE_ENABLE: u8 = 0x10;
+/// Auto-power-off state byte: off.
+const APO_STATE_DISABLE: u8 = 0x11;
+/// Highest power-off time code.
+const APO_MAX_TIME: u8 = 0x03;
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV1T1`).
 const OP_GET_PROTOCOL_INFO: u8 = 0x00;
@@ -27,6 +42,18 @@ const OP_RET_SUPPORT: u8 = 0x07;
 const OP_GET_BATTERY: u8 = 0x10;
 const OP_RET_BATTERY: u8 = 0x11;
 const OP_NTFY_BATTERY: u8 = 0x13;
+const OP_GET_AUDIO_PARAM: u8 = 0xE6;
+const OP_RET_AUDIO_PARAM: u8 = 0xE7;
+const OP_SET_AUDIO_PARAM: u8 = 0xE8;
+const OP_NTFY_AUDIO_PARAM: u8 = 0xE9;
+const OP_GET_SYSTEM_PARAM: u8 = 0xF6;
+const OP_RET_SYSTEM_PARAM: u8 = 0xF7;
+const OP_SET_SYSTEM_PARAM: u8 = 0xF8;
+const OP_NTFY_SYSTEM_PARAM: u8 = 0xF9;
+const OP_GET_SYSTEM_EXT: u8 = 0xFA;
+const OP_RET_SYSTEM_EXT: u8 = 0xFB;
+const OP_SET_SYSTEM_EXT: u8 = 0xFC;
+const OP_NTFY_SYSTEM_EXT: u8 = 0xFD;
 const OP_GET_EQ: u8 = 0x56;
 const OP_RET_EQ: u8 = 0x57;
 const OP_SET_EQ: u8 = 0x58;
@@ -35,6 +62,18 @@ const OP_GET_NC_ASM: u8 = 0x66;
 const OP_RET_NC_ASM: u8 = 0x67;
 const OP_SET_NC_ASM: u8 = 0x68;
 const OP_NTFY_NC_ASM: u8 = 0x69;
+// Command-2 opcodes (`sonyConfig.js` `PayloadTypeV1T2` and `PayloadTypeV1T1`'s voice-prompt ids).
+const OP_GET_VOICE_NOTIFICATIONS: u8 = 0x46;
+const OP_RET_VOICE_NOTIFICATIONS: u8 = 0x47;
+const OP_SET_VOICE_NOTIFICATIONS: u8 = 0x48;
+const OP_NTFY_VOICE_NOTIFICATIONS: u8 = 0x49;
+const OP_GET_PAIRED_HOSTS: u8 = 0x36;
+const OP_RET_PAIRED_HOSTS: u8 = 0x37;
+const OP_NTFY_PAIRED_HOSTS: u8 = 0x39;
+/// Sub-type of the paired-host list (`payload[1] === 0x01`).
+const PAIRED_HOSTS_LIST: u8 = 0x01;
+/// Length of an ASCII Bluetooth address.
+const HOST_ADDRESS_LEN: usize = 17;
 
 /// Device-info sub-type carrying the firmware version (`ValueType.FW_VERSION`).
 const DEVICE_INFO_FIRMWARE: u8 = 0x02;
@@ -82,8 +121,8 @@ pub enum MessageError {
         /// The missing feature.
         what: &'static str,
     },
-    /// The firmware string is not valid UTF-8.
-    #[error("firmware version is not valid UTF-8")]
+    /// A text field (firmware version, host name) is not valid UTF-8.
+    #[error("text in the message is not valid UTF-8")]
     BadUtf8,
 }
 
@@ -139,6 +178,140 @@ pub struct NcAsmSetting {
     pub focus_on_voice: bool,
     /// Ambient level, 0 to 20.
     pub ambient_level: u8,
+}
+
+/// Speak-to-chat microphone sensitivity. Open set: unknown codes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speak2ChatSensitivity {
+    /// Automatic.
+    Auto,
+    /// High.
+    High,
+    /// Low.
+    Low,
+    /// A code this version does not know.
+    Unknown(u8),
+}
+
+impl Speak2ChatSensitivity {
+    /// The wire code.
+    pub fn code(self) -> u8 {
+        match self {
+            Speak2ChatSensitivity::Auto => 0x00,
+            Speak2ChatSensitivity::High => 0x01,
+            Speak2ChatSensitivity::Low => 0x02,
+            Speak2ChatSensitivity::Unknown(raw) => raw,
+        }
+    }
+
+    /// Reads a wire code; unknown codes are kept.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => Speak2ChatSensitivity::Auto,
+            0x01 => Speak2ChatSensitivity::High,
+            0x02 => Speak2ChatSensitivity::Low,
+            other => Speak2ChatSensitivity::Unknown(other),
+        }
+    }
+}
+
+/// How long speak-to-chat waits before ending. Open set: unknown codes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speak2ChatTimeout {
+    /// Short.
+    Short,
+    /// Standard.
+    Standard,
+    /// Long.
+    Long,
+    /// Never ends on its own.
+    Off,
+    /// A code this version does not know.
+    Unknown(u8),
+}
+
+impl Speak2ChatTimeout {
+    /// The wire code.
+    pub fn code(self) -> u8 {
+        match self {
+            Speak2ChatTimeout::Short => 0x00,
+            Speak2ChatTimeout::Standard => 0x01,
+            Speak2ChatTimeout::Long => 0x02,
+            Speak2ChatTimeout::Off => 0x03,
+            Speak2ChatTimeout::Unknown(raw) => raw,
+        }
+    }
+
+    /// Reads a wire code; unknown codes are kept.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => Speak2ChatTimeout::Short,
+            0x01 => Speak2ChatTimeout::Standard,
+            0x02 => Speak2ChatTimeout::Long,
+            0x03 => Speak2ChatTimeout::Off,
+            other => Speak2ChatTimeout::Unknown(other),
+        }
+    }
+}
+
+/// Speak-to-chat configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpeakToChatConfig {
+    /// Microphone sensitivity.
+    pub sensitivity: Speak2ChatSensitivity,
+    /// How long it waits before ending.
+    pub timeout: Speak2ChatTimeout,
+}
+
+/// Idle time before the device powers off on its own. Open set: unknown codes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerOffTime {
+    /// After 5 minutes.
+    Min5,
+    /// After 30 minutes.
+    Min30,
+    /// After 1 hour.
+    Hour1,
+    /// After 3 hours.
+    Hour3,
+    /// A code this version does not know.
+    Unknown(u8),
+}
+
+impl PowerOffTime {
+    /// The wire code.
+    pub fn code(self) -> u8 {
+        match self {
+            PowerOffTime::Min5 => 0x00,
+            PowerOffTime::Min30 => 0x01,
+            PowerOffTime::Hour1 => 0x02,
+            PowerOffTime::Hour3 => 0x03,
+            PowerOffTime::Unknown(raw) => raw,
+        }
+    }
+
+    /// Reads a wire code; unknown codes are kept.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => PowerOffTime::Min5,
+            0x01 => PowerOffTime::Min30,
+            0x02 => PowerOffTime::Hour1,
+            0x03 => PowerOffTime::Hour3,
+            other => PowerOffTime::Unknown(other),
+        }
+    }
+}
+
+/// Automatic power off. Which variants exist depends on the model: `WhenTakenOff` on models
+/// without timed power off, `After` on models with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoPowerOff {
+    /// Never powers off on its own.
+    Off,
+    /// Powers off when taken off (models without timed power off).
+    WhenTakenOff,
+    /// Powers off after the given idle time (models with timed power off).
+    After(PowerOffTime),
 }
 
 /// Equalizer preset. Open set: firmware may add presets, so unknown codes are kept.
@@ -241,6 +414,32 @@ pub enum Request {
         /// Band gains.
         bands: [i8; 6],
     },
+    /// Ask whether speak-to-chat is on.
+    SpeakToChat,
+    /// Turn speak-to-chat on or off.
+    SetSpeakToChat(bool),
+    /// Ask for the speak-to-chat configuration.
+    SpeakToChatConfig,
+    /// Set the speak-to-chat configuration.
+    SetSpeakToChatConfig(SpeakToChatConfig),
+    /// Ask whether playback pauses when the device is taken off.
+    PauseWhenTakenOff,
+    /// Turn pause-when-taken-off on or off.
+    SetPauseWhenTakenOff(bool),
+    /// Ask for the automatic power-off state.
+    AutoPowerOff,
+    /// Set the automatic power-off state.
+    SetAutoPowerOff(AutoPowerOff),
+    /// Ask whether DSEE (audio upsampling) is on.
+    Dsee,
+    /// Turn DSEE on or off.
+    SetDsee(bool),
+    /// Ask whether voice notifications are on (command 2).
+    VoiceNotifications,
+    /// Turn voice notifications on or off (command 2).
+    SetVoiceNotifications(bool),
+    /// Ask for the list of paired hosts (command 2).
+    PairedHosts,
 }
 
 impl Request {
@@ -272,23 +471,60 @@ impl Request {
                 }
                 Ok(())
             }
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(raw))) => {
+                Err(MessageError::OutOfRange {
+                    what: "power off time",
+                    raw: *raw,
+                })
+            }
             Request::ProtocolInfo
             | Request::Firmware
             | Request::SupportFunctions
             | Request::Battery(_)
             | Request::Equalizer
-            | Request::NcAsm { .. } => Ok(()),
+            | Request::NcAsm { .. }
+            | Request::SpeakToChat
+            | Request::SetSpeakToChat(_)
+            | Request::SpeakToChatConfig
+            | Request::PauseWhenTakenOff
+            | Request::SetPauseWhenTakenOff(_)
+            | Request::AutoPowerOff
+            | Request::Dsee
+            | Request::SetDsee(_)
+            | Request::VoiceNotifications
+            | Request::SetVoiceNotifications(_)
+            | Request::PairedHosts
+            | Request::SetAutoPowerOff(
+                AutoPowerOff::Off | AutoPowerOff::WhenTakenOff | AutoPowerOff::After(_),
+            ) => Ok(()),
             Request::SetEqPreset(preset) => check_preset(*preset),
+            Request::SetSpeakToChatConfig(config) => {
+                if let Speak2ChatSensitivity::Unknown(raw) = config.sensitivity {
+                    return Err(MessageError::OutOfRange {
+                        what: "speak-to-chat sensitivity",
+                        raw,
+                    });
+                }
+                if let Speak2ChatTimeout::Unknown(raw) = config.timeout {
+                    return Err(MessageError::OutOfRange {
+                        what: "speak-to-chat timeout",
+                        raw,
+                    });
+                }
+                Ok(())
+            }
         }
     }
 
-    /// The command payload for this request. `wind_supported` says whether the model has
-    /// wind-noise reduction. Validates first and never substitutes a value.
+    /// The command payload for this request on a model with the given capabilities. Validates
+    /// first and never substitutes a value.
     ///
     /// # Errors
     /// Any error of [`Request::validate`], or [`MessageError::NotOnModel`] for
-    /// [`ListeningMode::Wind`] on a model without wind-noise reduction.
-    pub fn payload(&self, wind_supported: bool) -> Result<Vec<u8>, MessageError> {
+    /// [`ListeningMode::Wind`] on a model without wind-noise reduction, for a timed
+    /// [`AutoPowerOff`] on a model without timed power off, or for
+    /// [`AutoPowerOff::WhenTakenOff`] on a model with it.
+    pub fn payload(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         self.validate()?;
         Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],
@@ -297,7 +533,7 @@ impl Request {
             Request::Battery(kind) => vec![OP_GET_BATTERY, kind.code()],
             Request::Equalizer => vec![OP_GET_EQ, 0x01],
             Request::NcAsm { asm_type } => vec![OP_GET_NC_ASM, *asm_type],
-            Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, wind_supported)?,
+            Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, caps.wind_noise_reduction)?,
             Request::SetEqPreset(preset) => vec![OP_SET_EQ, 0x01, preset.code(), 0x00],
             Request::SetEqBands { preset, bands } => {
                 let mut out = vec![OP_SET_EQ, 0x01, preset.code(), 0x06];
@@ -306,12 +542,135 @@ impl Request {
                 }
                 out
             }
+            Request::SpeakToChat => vec![OP_GET_SYSTEM_PARAM, PARAM_SPEAK_TO_CHAT],
+            Request::SetSpeakToChat(on) => {
+                vec![
+                    OP_SET_SYSTEM_PARAM,
+                    PARAM_SPEAK_TO_CHAT,
+                    0x01,
+                    u8::from(*on),
+                ]
+            }
+            Request::SpeakToChatConfig => vec![OP_GET_SYSTEM_EXT, PARAM_SPEAK_TO_CHAT],
+            Request::SetSpeakToChatConfig(config) => vec![
+                OP_SET_SYSTEM_EXT,
+                PARAM_SPEAK_TO_CHAT,
+                0x00,
+                config.sensitivity.code(),
+                0x00,
+                config.timeout.code(),
+            ],
+            Request::PauseWhenTakenOff => vec![OP_GET_SYSTEM_PARAM, PARAM_PAUSE],
+            Request::SetPauseWhenTakenOff(on) => {
+                vec![OP_SET_SYSTEM_PARAM, PARAM_PAUSE, 0x00, u8::from(*on)]
+            }
+            Request::AutoPowerOff => vec![OP_GET_SYSTEM_PARAM, PARAM_AUTO_POWER_OFF],
+            Request::SetAutoPowerOff(setting) => {
+                let (state, time) = auto_power_off_bytes(*setting, caps.auto_power_off_by_time)?;
+                vec![OP_SET_SYSTEM_PARAM, PARAM_AUTO_POWER_OFF, 0x01, state, time]
+            }
+            Request::Dsee => vec![OP_GET_AUDIO_PARAM, PARAM_AUDIO_UPSAMPLING],
+            Request::SetDsee(on) => {
+                vec![
+                    OP_SET_AUDIO_PARAM,
+                    PARAM_AUDIO_UPSAMPLING,
+                    0x00,
+                    u8::from(*on),
+                ]
+            }
+            Request::VoiceNotifications => vec![OP_GET_VOICE_NOTIFICATIONS, 0x01, 0x01],
+            Request::SetVoiceNotifications(on) => {
+                vec![OP_SET_VOICE_NOTIFICATIONS, 0x01, 0x01, u8::from(*on)]
+            }
+            Request::PairedHosts => vec![OP_GET_PAIRED_HOSTS, PAIRED_HOSTS_LIST],
         })
     }
 
-    /// The message type every request in this protocol version is sent as.
+    /// The message type this request is sent as: command 2 for voice notifications and paired
+    /// hosts, command 1 for everything else.
     pub fn message_type(&self) -> MessageType {
-        MessageType::Command1
+        match self {
+            Request::VoiceNotifications
+            | Request::SetVoiceNotifications(_)
+            | Request::PairedHosts => MessageType::Command2,
+            Request::ProtocolInfo
+            | Request::Firmware
+            | Request::SupportFunctions
+            | Request::Battery(_)
+            | Request::Equalizer
+            | Request::NcAsm { .. }
+            | Request::SetNcAsm(_)
+            | Request::SetEqPreset(_)
+            | Request::SetEqBands { .. }
+            | Request::SpeakToChat
+            | Request::SetSpeakToChat(_)
+            | Request::SpeakToChatConfig
+            | Request::SetSpeakToChatConfig(_)
+            | Request::PauseWhenTakenOff
+            | Request::SetPauseWhenTakenOff(_)
+            | Request::AutoPowerOff
+            | Request::SetAutoPowerOff(_)
+            | Request::Dsee
+            | Request::SetDsee(_) => MessageType::Command1,
+        }
+    }
+}
+
+/// The `(state, time)` bytes upstream sends for an auto-power-off setting.
+fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8), MessageError> {
+    match setting {
+        AutoPowerOff::Off => Ok((APO_STATE_DISABLE, 0x00)),
+        AutoPowerOff::WhenTakenOff if by_time => Err(MessageError::NotOnModel {
+            what: "auto power off when taken off",
+        }),
+        AutoPowerOff::WhenTakenOff => Ok((APO_STATE_ENABLE, 0x00)),
+        AutoPowerOff::After(_) if !by_time => Err(MessageError::NotOnModel {
+            what: "timed auto power off",
+        }),
+        AutoPowerOff::After(time) => Ok((time.code(), time.code())),
+    }
+}
+
+/// Interprets the raw bytes of an auto-power-off reply for a model, with or without timed
+/// power off.
+///
+/// # Errors
+/// [`MessageError::OutOfRange`] for a state or time byte the model cannot report.
+pub fn auto_power_off_from(
+    state: u8,
+    time: u8,
+    by_time: bool,
+) -> Result<AutoPowerOff, MessageError> {
+    if by_time {
+        if time > APO_MAX_TIME {
+            return Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: time,
+            });
+        }
+        match state {
+            APO_STATE_DISABLE => Ok(AutoPowerOff::Off),
+            0..=APO_MAX_TIME => Ok(AutoPowerOff::After(PowerOffTime::from_code(time))),
+            raw => Err(MessageError::OutOfRange {
+                what: "auto power off state",
+                raw,
+            }),
+        }
+    } else {
+        if time != 0x00 {
+            return Err(MessageError::OutOfRange {
+                what: "auto power off time",
+                raw: time,
+            });
+        }
+        match state {
+            APO_STATE_ENABLE => Ok(AutoPowerOff::WhenTakenOff),
+            APO_STATE_DISABLE => Ok(AutoPowerOff::Off),
+            raw => Err(MessageError::OutOfRange {
+                what: "auto power off state",
+                raw,
+            }),
+        }
     }
 }
 
@@ -381,6 +740,32 @@ fn set_nc_asm_payload(
     ])
 }
 
+/// One paired host as the device lists it. Holds a raw Bluetooth address and a name, so
+/// [`fmt::Debug`] prints neither.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PairedHostRaw {
+    /// The address as 17 ASCII bytes (`AA:BB:CC:DD:EE:FF`), exactly as sent.
+    pub address: [u8; 17],
+    /// The name the device shows for the host.
+    pub name: String,
+    /// Whether the host is connected (`conn != 0`).
+    pub connected: bool,
+    /// Whether this is the playing host: the last one whose `conn` byte equals the list's
+    /// trailing byte, and only when that byte is not 0.
+    pub playing: bool,
+}
+
+impl fmt::Debug for PairedHostRaw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairedHostRaw")
+            .field("address", &"<redacted>")
+            .field("name", &"<redacted>")
+            .field("connected", &self.connected)
+            .field("playing", &self.playing)
+            .finish()
+    }
+}
+
 /// A decoded reply or notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
@@ -421,6 +806,58 @@ pub enum Message {
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },
+    /// Speak-to-chat on or off.
+    SpeakToChat {
+        /// Whether it is on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Speak-to-chat configuration.
+    SpeakToChatConfig {
+        /// The configuration.
+        config: SpeakToChatConfig,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Pause when taken off, on or off.
+    PauseWhenTakenOff {
+        /// Whether it is on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Automatic power off, as raw bytes; interpret with [`auto_power_off_from`], which needs
+    /// the model.
+    AutoPowerOff {
+        /// The state byte.
+        state: u8,
+        /// The time byte.
+        time: u8,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// DSEE (audio upsampling) on or off.
+    Dsee {
+        /// Whether it is on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Voice notifications on or off (command 2).
+    VoiceNotifications {
+        /// Whether they are on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// The paired hosts (command 2), with raw addresses and names.
+    PairedHosts {
+        /// The hosts, in the order the device lists them.
+        hosts: Vec<PairedHostRaw>,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
     /// A message this codec does not handle; only opcode and length are kept.
     Unknown {
         /// Opcode.
@@ -443,15 +880,111 @@ pub fn asm_type_for(support: &[u8]) -> u8 {
     }
 }
 
-/// Decodes one command payload (the payload of a [`super::frame::Frame`]).
+/// Decodes one command payload (the payload of a [`super::frame::Frame`]) of the given type.
+/// Command 1 and command 2 use separate opcode tables; any other type has no messages here and
+/// decodes to [`Message::Unknown`].
 ///
 /// # Errors
 /// [`MessageError`] when the payload is empty, has the wrong length, or holds a value outside
 /// its valid range. Nothing is clamped or replaced.
-pub fn decode(payload: &[u8]) -> Result<Message, MessageError> {
+pub fn decode(kind: MessageType, payload: &[u8]) -> Result<Message, MessageError> {
     let Some((&opcode, _)) = payload.split_first() else {
         return Err(MessageError::Empty);
     };
+    match kind {
+        MessageType::Command1 => decode_command1(opcode, payload),
+        MessageType::Command2 => decode_command2(opcode, payload),
+        MessageType::Ack | MessageType::Unknown(_) => Ok(unknown(payload)),
+    }
+}
+
+fn decode_command2(opcode: u8, payload: &[u8]) -> Result<Message, MessageError> {
+    match opcode {
+        OP_RET_VOICE_NOTIFICATIONS => decode_voice_notifications(payload, false),
+        OP_NTFY_VOICE_NOTIFICATIONS => decode_voice_notifications(payload, true),
+        OP_RET_PAIRED_HOSTS => decode_paired_hosts(payload, false),
+        OP_NTFY_PAIRED_HOSTS => decode_paired_hosts(payload, true),
+        other => Ok(Message::Unknown {
+            opcode: other,
+            len: payload.len(),
+        }),
+    }
+}
+
+// sonySocketV1.js `_parseVoiceNotifications`: length 4, then `booleanFromByte(payload[3])`.
+fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    let [_, _, _, value] = payload else {
+        return Err(too_short(payload));
+    };
+    Ok(Message::VoiceNotifications {
+        enabled: bool_byte(*value, "voice notifications")?,
+        pushed,
+    })
+}
+
+// sonySocketV1.js `_parseDeviceList`: `01 nn { addr[17] conn nameLen name }*nn pb`; the payload
+// must end exactly one byte after the last host. Upstream's `playbackMac` is the last host whose
+// `conn` equals `pb`, also when `pb` is 0. Deliberate deviation: `playing` needs `pb != 0`, so a
+// disconnected host (conn 0) is never shown as playing.
+fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    if payload.len() < 4 {
+        return Err(too_short(payload));
+    }
+    if payload.get(1).copied() != Some(PAIRED_HOSTS_LIST) {
+        return Ok(unknown(payload));
+    }
+    let count = payload.get(2).copied().map_or(0, usize::from);
+    let mut offset = 3usize;
+    let mut hosts = Vec::new();
+    let mut conns = Vec::new();
+    for _ in 0..count {
+        let address_end = offset.saturating_add(HOST_ADDRESS_LEN);
+        let mut address = [0u8; HOST_ADDRESS_LEN];
+        match payload.get(offset..address_end) {
+            Some(bytes) => address.copy_from_slice(bytes),
+            None => return Err(too_short(payload)),
+        }
+        let (Some(&conn), Some(&name_len)) = (
+            payload.get(address_end),
+            payload.get(address_end.saturating_add(1)),
+        ) else {
+            return Err(too_short(payload));
+        };
+        let name_start = address_end.saturating_add(2);
+        let name_end = name_start.saturating_add(usize::from(name_len));
+        let Some(name_bytes) = payload.get(name_start..name_end) else {
+            return Err(too_short(payload));
+        };
+        let name = std::str::from_utf8(name_bytes)
+            .map_err(|_| MessageError::BadUtf8)?
+            .to_owned();
+        hosts.push(PairedHostRaw {
+            address,
+            name,
+            connected: conn != 0,
+            playing: false,
+        });
+        conns.push(conn);
+        offset = name_end;
+    }
+    let Some(&play_byte) = payload.get(offset) else {
+        return Err(too_short(payload));
+    };
+    if payload.len() != offset.saturating_add(1) {
+        return Err(too_short(payload));
+    }
+    let playing = if play_byte == 0 {
+        None
+    } else {
+        conns.iter().rposition(|conn| *conn == play_byte)
+    };
+    if let Some(host) = playing.and_then(|index| hosts.get_mut(index)) {
+        host.playing = true;
+    }
+    Ok(Message::PairedHosts { hosts, pushed })
+}
+
+fn decode_command1(opcode: u8, payload: &[u8]) -> Result<Message, MessageError> {
     let len = payload.len();
     match opcode {
         OP_RET_PROTOCOL_INFO => decode_protocol_info(payload),
@@ -463,8 +996,96 @@ pub fn decode(payload: &[u8]) -> Result<Message, MessageError> {
         OP_NTFY_NC_ASM => decode_nc_asm(payload, true),
         OP_RET_EQ => decode_eq(payload, false),
         OP_NTFY_EQ => decode_eq(payload, true),
+        OP_RET_SYSTEM_PARAM => decode_system(payload, false),
+        OP_NTFY_SYSTEM_PARAM => decode_system(payload, true),
+        OP_RET_SYSTEM_EXT => decode_system_ext(payload, false),
+        OP_NTFY_SYSTEM_EXT => decode_system_ext(payload, true),
+        OP_RET_AUDIO_PARAM => decode_audio(payload, false),
+        OP_NTFY_AUDIO_PARAM => decode_audio(payload, true),
         other => Ok(Message::Unknown { opcode: other, len }),
     }
+}
+
+/// Reads a 00/01 byte; upstream's `booleanFromByte` rejects anything else, and so do we.
+fn bool_byte(raw: u8, what: &'static str) -> Result<bool, MessageError> {
+    match raw {
+        0x00 => Ok(false),
+        0x01 => Ok(true),
+        raw => Err(MessageError::OutOfRange { what, raw }),
+    }
+}
+
+fn unknown(payload: &[u8]) -> Message {
+    let opcode = payload.first().copied().unwrap_or(0);
+    Message::Unknown {
+        opcode,
+        len: payload.len(),
+    }
+}
+
+fn decode_system(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload.get(1).copied() {
+        Some(PARAM_PAUSE) => {
+            let [_, _, _, value] = payload else {
+                return Err(too_short(payload));
+            };
+            Ok(Message::PauseWhenTakenOff {
+                enabled: bool_byte(*value, "pause when taken off")?,
+                pushed,
+            })
+        }
+        Some(PARAM_AUTO_POWER_OFF) => {
+            let [_, _, _, state, time] = payload else {
+                return Err(too_short(payload));
+            };
+            Ok(Message::AutoPowerOff {
+                state: *state,
+                time: *time,
+                pushed,
+            })
+        }
+        Some(PARAM_SPEAK_TO_CHAT) => {
+            let [_, _, _, value] = payload else {
+                return Err(too_short(payload));
+            };
+            Ok(Message::SpeakToChat {
+                enabled: bool_byte(*value, "speak to chat")?,
+                pushed,
+            })
+        }
+        Some(_) | None => Ok(unknown(payload)),
+    }
+}
+
+fn decode_system_ext(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    if payload.get(1).copied() != Some(PARAM_SPEAK_TO_CHAT) {
+        return Ok(unknown(payload));
+    }
+    let [_, _, _, sensitivity, _, timeout] = payload else {
+        return Err(too_short(payload));
+    };
+    Ok(Message::SpeakToChatConfig {
+        config: SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::from_code(*sensitivity),
+            timeout: Speak2ChatTimeout::from_code(*timeout),
+        },
+        pushed,
+    })
+}
+
+fn decode_audio(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    // Upstream dispatches on `payload[1] === 0x01` only. Accepting 02 too is a recorded local
+    // ruling, pending a hardware capture (02 has not been observed).
+    if !matches!(payload.get(1).copied(), Some(0x01 | 0x02)) {
+        return Ok(unknown(payload));
+    }
+    let [_, _, _, value] = payload else {
+        return Err(too_short(payload));
+    };
+    Ok(Message::Dsee {
+        enabled: bool_byte(*value, "dsee")?,
+        pushed,
+    })
 }
 
 fn too_short(payload: &[u8]) -> MessageError {
@@ -647,8 +1268,23 @@ fn decode_eq(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::SonyCaps;
     use dc_core::{Battery, Part, Percent};
     use proptest::prelude::*;
+
+    fn caps(wind: bool) -> SonyCaps {
+        SonyCaps {
+            wind_noise_reduction: wind,
+            ..SonyCaps::NONE
+        }
+    }
+
+    fn timed() -> SonyCaps {
+        SonyCaps {
+            auto_power_off_by_time: true,
+            ..SonyCaps::NONE
+        }
+    }
 
     fn nc(mode: ListeningMode, voice: bool, level: u8) -> Request {
         Request::SetNcAsm(NcAsmSetting {
@@ -663,7 +1299,7 @@ mod tests {
     fn set_nc_on_xm4() {
         let r = nc(ListeningMode::NoiseCancelling, false, 12);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x02, 0x01, 0x00, 0x00]
         );
     }
@@ -673,7 +1309,7 @@ mod tests {
     fn set_ambient_12_voice_xm4() {
         let r = nc(ListeningMode::Ambient, true, 12);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x00, 0x01, 0x01, 0x0C]
         );
     }
@@ -683,7 +1319,7 @@ mod tests {
     fn set_wind_xm4() {
         let r = nc(ListeningMode::Wind, false, 5);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x01, 0x01, 0x00, 0x00]
         );
     }
@@ -693,7 +1329,7 @@ mod tests {
     fn set_off_keeps_level_at_least_1() {
         let r = nc(ListeningMode::Off, false, 0);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x01]
         );
     }
@@ -703,7 +1339,7 @@ mod tests {
     fn set_nc_without_wind() {
         let r = nc(ListeningMode::NoiseCancelling, false, 0);
         assert_eq!(
-            r.payload(false).unwrap(),
+            r.payload(&caps(false)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x00, 0x01, 0x01, 0x00, 0x00]
         );
     }
@@ -712,29 +1348,43 @@ mod tests {
     #[test]
     fn request_payloads() {
         assert_eq!(
-            Request::ProtocolInfo.payload(true).unwrap(),
+            Request::ProtocolInfo.payload(&caps(true)).unwrap(),
             vec![0x00, 0x00]
         );
-        assert_eq!(Request::Firmware.payload(true).unwrap(), vec![0x04, 0x02]);
         assert_eq!(
-            Request::SupportFunctions.payload(true).unwrap(),
+            Request::Firmware.payload(&caps(true)).unwrap(),
+            vec![0x04, 0x02]
+        );
+        assert_eq!(
+            Request::SupportFunctions.payload(&caps(true)).unwrap(),
             vec![0x06, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Single).payload(true).unwrap(),
+            Request::Battery(BatteryKind::Single)
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x10, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Dual).payload(true).unwrap(),
+            Request::Battery(BatteryKind::Dual)
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x10, 0x01]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Case).payload(true).unwrap(),
+            Request::Battery(BatteryKind::Case)
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x10, 0x02]
         );
-        assert_eq!(Request::Equalizer.payload(true).unwrap(), vec![0x56, 0x01]);
         assert_eq!(
-            Request::NcAsm { asm_type: 0x02 }.payload(true).unwrap(),
+            Request::Equalizer.payload(&caps(true)).unwrap(),
+            vec![0x56, 0x01]
+        );
+        assert_eq!(
+            Request::NcAsm { asm_type: 0x02 }
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x66, 0x02]
         );
         assert_eq!(
@@ -748,7 +1398,7 @@ mod tests {
     fn eq_set_payloads() {
         assert_eq!(
             Request::SetEqPreset(EqPreset::Bright)
-                .payload(true)
+                .payload(&caps(true))
                 .unwrap(),
             vec![0x58, 0x01, 0x10, 0x00]
         );
@@ -757,7 +1407,7 @@ mod tests {
             bands: [0, 2, 3, 0, -1, 1],
         };
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x58, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
         );
     }
@@ -791,7 +1441,7 @@ mod tests {
     #[test]
     fn decodes_single_battery_reply() {
         assert_eq!(
-            decode(&[0x11, 0x00, 0x48, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x11, 0x00, 0x48, 0x00]).unwrap(),
             Message::Battery {
                 kind: BatteryKind::Single,
                 pushed: false,
@@ -810,7 +1460,7 @@ mod tests {
     // status 02 (UNKNOWN) -> None is our deviation (rule A1), not upstream (upstream treats everything but 01 as discharging)
     #[test]
     fn decodes_case_battery_and_statuses() {
-        let case = |status: u8| decode(&[0x11, 0x02, 0x32, status]).unwrap();
+        let case = |status: u8| decode(MessageType::Command1, &[0x11, 0x02, 0x32, status]).unwrap();
         let charging = |m: Message| {
             let Message::Battery { parts, .. } = m else {
                 panic!("not a battery: {m:?}");
@@ -832,7 +1482,7 @@ mod tests {
     #[test]
     fn dual_zero_level_is_not_reported() {
         assert_eq!(
-            decode(&[0x13, 0x01, 0x00, 0x00, 0x3D, 0x01]).unwrap(),
+            decode(MessageType::Command1, &[0x13, 0x01, 0x00, 0x00, 0x3D, 0x01]).unwrap(),
             Message::Battery {
                 kind: BatteryKind::Dual,
                 pushed: true,
@@ -855,7 +1505,7 @@ mod tests {
     #[test]
     fn case_zero_level_is_not_reported() {
         assert_eq!(
-            decode(&[0x11, 0x02, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x11, 0x02, 0x00, 0x00]).unwrap(),
             Message::Battery {
                 kind: BatteryKind::Case,
                 pushed: false,
@@ -868,7 +1518,11 @@ mod tests {
     #[test]
     fn decodes_nc_asm_ambient() {
         assert_eq!(
-            decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x01, 0x0C]).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x01, 0x0C]
+            )
+            .unwrap(),
             Message::NcAsm {
                 setting: NcAsmSetting {
                     mode: ListeningMode::Ambient,
@@ -884,7 +1538,8 @@ mod tests {
     #[test]
     fn decodes_nc_asm_wind_nc_off() {
         let mode = |p: [u8; 8]| {
-            let Message::NcAsm { setting, pushed } = decode(&p).unwrap() else {
+            let Message::NcAsm { setting, pushed } = decode(MessageType::Command1, &p).unwrap()
+            else {
                 panic!("not nc/asm");
             };
             (setting.mode, pushed)
@@ -917,13 +1572,19 @@ mod tests {
     #[test]
     fn focus_on_voice_other_than_0_or_1_is_an_error() {
         assert!(matches!(
-            decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x02, 0x0C]),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x02, 0x0C]
+            ),
             Err(MessageError::OutOfRange {
                 what: "focus on voice",
                 raw: 0x02
             })
         ));
-        let voice = |b: u8| match decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, b, 0x0C]) {
+        let voice = |b: u8| match decode(
+            MessageType::Command1,
+            &[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, b, 0x0C],
+        ) {
             Ok(Message::NcAsm { setting, .. }) => setting.focus_on_voice,
             other => panic!("{other:?}"),
         };
@@ -935,28 +1596,37 @@ mod tests {
     #[test]
     fn out_of_range_values_are_errors() {
         assert!(matches!(
-            decode(&[0x11, 0x00, 0x65, 0x00]),
+            decode(MessageType::Command1, &[0x11, 0x00, 0x65, 0x00]),
             Err(MessageError::OutOfRange {
                 what: "battery level",
                 raw: 0x65
             })
         ));
         assert!(matches!(
-            decode(&[0x69, 0x02, 0x01, 0x02, 0x00, 0x01, 0x00, 0x15]),
+            decode(
+                MessageType::Command1,
+                &[0x69, 0x02, 0x01, 0x02, 0x00, 0x01, 0x00, 0x15]
+            ),
             Err(MessageError::OutOfRange {
                 what: "ambient level",
                 raw: 0x15
             })
         ));
         assert!(matches!(
-            decode(&[0x57, 0x01, 0xA0, 0x06, 0, 0, 21, 0, 0, 0]),
+            decode(
+                MessageType::Command1,
+                &[0x57, 0x01, 0xA0, 0x06, 0, 0, 21, 0, 0, 0]
+            ),
             Err(MessageError::OutOfRange {
                 what: "eq band",
                 ..
             })
         ));
         assert!(matches!(
-            decode(&[0x67, 0x02, 0x01, 0x05, 0x00, 0x01, 0x00, 0x00]),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x05, 0x00, 0x01, 0x00, 0x00]
+            ),
             Err(MessageError::UnknownMode {
                 m0: 1,
                 m1: 5,
@@ -969,7 +1639,11 @@ mod tests {
     #[test]
     fn decodes_eq_and_unknown_preset() {
         assert_eq!(
-            decode(&[0x57, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x57, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
+            )
+            .unwrap(),
             Message::Equalizer {
                 preset: EqPreset::Custom1,
                 bands: [0, 2, 3, 0, -1, 1],
@@ -978,7 +1652,11 @@ mod tests {
         );
         // our deviation (rule A3), not upstream: upstream drops unknown presets; we keep Unknown(0x77)
         assert_eq!(
-            decode(&[0x59, 0x01, 0x77, 0x06, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A]).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x59, 0x01, 0x77, 0x06, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A]
+            )
+            .unwrap(),
             Message::Equalizer {
                 preset: EqPreset::Unknown(0x77),
                 bands: [0; 6],
@@ -987,7 +1665,10 @@ mod tests {
         );
         // our deviation (rule A8), not upstream: upstream ignores an EQ frame whose band count is not 6; we report it.
         assert!(matches!(
-            decode(&[0x57, 0x01, 0xA1, 0x05, 0, 0, 0, 0, 0, 0]),
+            decode(
+                MessageType::Command1,
+                &[0x57, 0x01, 0xA1, 0x05, 0, 0, 0, 0, 0, 0]
+            ),
             Err(MessageError::OutOfRange {
                 what: "eq band count",
                 raw: 5
@@ -999,19 +1680,23 @@ mod tests {
     #[test]
     fn decodes_firmware_protocol_info_and_support() {
         assert_eq!(
-            decode(&[0x05, 0x02, 0x05, b'2', b'.', b'5', b'.', b'0']).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x05, 0x02, 0x05, b'2', b'.', b'5', b'.', b'0']
+            )
+            .unwrap(),
             Message::Firmware("2.5.0".to_owned())
         );
         assert_eq!(
-            decode(&[0x01, 0x02, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x01, 0x02, 0x00]).unwrap(),
             Message::ProtocolInfo { major: 2, minor: 0 }
         );
         assert_eq!(
-            decode(&[0x05, 0x02, 0x02, 0xFF, 0xFE]),
+            decode(MessageType::Command1, &[0x05, 0x02, 0x02, 0xFF, 0xFE]),
             Err(MessageError::BadUtf8)
         );
         assert_eq!(
-            decode(&[0x07, 0x00, 0x03, 0x62, 0x10, 0x20]).unwrap(),
+            decode(MessageType::Command1, &[0x07, 0x00, 0x03, 0x62, 0x10, 0x20]).unwrap(),
             Message::SupportFunctions(vec![0x62, 0x10, 0x20])
         );
     }
@@ -1019,51 +1704,51 @@ mod tests {
     // derived-upstream: sonySocketV1.js:_parseProtocolInfo/_parseBatteryStatus/_parseDeviceInfoFirmware/_parseSupportFunctionInfo length guards (upstream ignores short frames; we return TooShort: our deviation (rule A8), not upstream), c7d169b
     #[test]
     fn short_and_empty_payloads_are_errors() {
-        assert_eq!(decode(&[]), Err(MessageError::Empty));
+        assert_eq!(decode(MessageType::Command1, &[]), Err(MessageError::Empty));
         assert_eq!(
-            decode(&[0x01, 0x02]),
+            decode(MessageType::Command1, &[0x01, 0x02]),
             Err(MessageError::TooShort {
                 opcode: 0x01,
                 len: 2
             })
         );
         assert_eq!(
-            decode(&[0x11, 0x00, 0x48]),
+            decode(MessageType::Command1, &[0x11, 0x00, 0x48]),
             Err(MessageError::TooShort {
                 opcode: 0x11,
                 len: 3
             })
         );
         assert_eq!(
-            decode(&[0x11, 0x01, 0x48, 0x00, 0x10]),
+            decode(MessageType::Command1, &[0x11, 0x01, 0x48, 0x00, 0x10]),
             Err(MessageError::TooShort {
                 opcode: 0x11,
                 len: 5
             })
         );
         assert_eq!(
-            decode(&[0x05, 0x02, 0x05, b'a']),
+            decode(MessageType::Command1, &[0x05, 0x02, 0x05, b'a']),
             Err(MessageError::TooShort {
                 opcode: 0x05,
                 len: 4
             })
         );
         assert_eq!(
-            decode(&[0x07, 0x00, 0x03, 0x62]),
+            decode(MessageType::Command1, &[0x07, 0x00, 0x03, 0x62]),
             Err(MessageError::TooShort {
                 opcode: 0x07,
                 len: 4
             })
         );
         assert_eq!(
-            decode(&[0x67, 0x02, 0x01]),
+            decode(MessageType::Command1, &[0x67, 0x02, 0x01]),
             Err(MessageError::TooShort {
                 opcode: 0x67,
                 len: 3
             })
         );
         assert_eq!(
-            decode(&[0x57, 0x01]),
+            decode(MessageType::Command1, &[0x57, 0x01]),
             Err(MessageError::TooShort {
                 opcode: 0x57,
                 len: 2
@@ -1075,7 +1760,7 @@ mod tests {
     #[test]
     fn unknown_opcode_is_kept() {
         assert_eq!(
-            decode(&[0xEE, 1, 2]).unwrap(),
+            decode(MessageType::Command1, &[0xEE, 1, 2]).unwrap(),
             Message::Unknown {
                 opcode: 0xEE,
                 len: 3
@@ -1083,7 +1768,7 @@ mod tests {
         );
         // A device-info reply that is not the firmware kind is kept, not guessed at.
         assert_eq!(
-            decode(&[0x05, 0x01, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x05, 0x01, 0x00]).unwrap(),
             Message::Unknown {
                 opcode: 0x05,
                 len: 3
@@ -1145,7 +1830,7 @@ mod tests {
         // Property: no input panics (rule B2); no expected bytes.
         #[test]
         fn decode_never_panics(p in proptest::collection::vec(any::<u8>(), 0..64)) {
-            let _ = decode(&p);
+            let _ = decode(MessageType::Command1, &p);
         }
     }
 
@@ -1153,7 +1838,10 @@ mod tests {
     #[test]
     fn unknown_m2_under_m1_02_is_unknown_mode() {
         assert!(matches!(
-            decode(&[0x67, 0x02, 0x01, 0x02, 0x03, 0x01, 0x00, 0x00]),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x02, 0x03, 0x01, 0x00, 0x00]
+            ),
             Err(MessageError::UnknownMode {
                 m0: 1,
                 m1: 2,
@@ -1167,7 +1855,7 @@ mod tests {
     fn wind_without_wind_support_is_refused() {
         let r = nc(ListeningMode::Wind, false, 0);
         assert_eq!(
-            r.payload(false),
+            r.payload(&caps(false)),
             Err(MessageError::NotOnModel {
                 what: "wind noise reduction"
             })
@@ -1178,7 +1866,7 @@ mod tests {
     #[test]
     fn payload_refuses_invalid_requests() {
         assert!(matches!(
-            nc(ListeningMode::Ambient, false, 21).payload(true),
+            nc(ListeningMode::Ambient, false, 21).payload(&caps(true)),
             Err(MessageError::OutOfRange {
                 what: "ambient level",
                 raw: 21
@@ -1189,7 +1877,7 @@ mod tests {
             bands: [0, 0, 0, 0, 0, -11],
         };
         assert!(matches!(
-            r.payload(true),
+            r.payload(&caps(true)),
             Err(MessageError::OutOfRange {
                 what: "eq band",
                 ..
@@ -1219,6 +1907,677 @@ mod tests {
                 raw: 0x01
             })
         );
-        assert!(r.payload(true).is_err());
+        assert!(r.payload(&caps(true)).is_err());
+    }
+
+    fn too_short_err(opcode: u8, len: usize) -> MessageError {
+        MessageError::TooShort { opcode, len }
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatEnable/setSpeakToChatEnabled, c7d169b
+    #[test]
+    fn speak_to_chat_roundtrip() {
+        assert_eq!(
+            Request::SpeakToChat.payload(&caps(false)).unwrap(),
+            vec![0xF6, 0x05]
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01, 0x01]).unwrap(),
+            Message::SpeakToChat {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF9, 0x05, 0x01, 0x00]).unwrap(),
+            Message::SpeakToChat {
+                enabled: false,
+                pushed: true
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatConfig/setSpeakToChatConfig, sonyConfig.js:Speak2ChatSensitivity/Speak2ChatTimeout, c7d169b
+    #[test]
+    fn speak_to_chat_config_roundtrip() {
+        assert_eq!(
+            Request::SpeakToChatConfig.payload(&caps(false)).unwrap(),
+            vec![0xFA, 0x05]
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x01, 0x00, 0x02]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::High,
+                    timeout: Speak2ChatTimeout::Long
+                },
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFD, 0x05, 0x00, 0x02, 0x00, 0x03]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Low,
+                    timeout: Speak2ChatTimeout::Off
+                },
+                pushed: true
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x00, 0x00, 0x00]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Auto,
+                    timeout: Speak2ChatTimeout::Short
+                },
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x00, 0x00, 0x01]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Auto,
+                    timeout: Speak2ChatTimeout::Standard
+                },
+                pushed: false
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parsePauseWhenTakenOff/setPauseWhenTakenOff, c7d169b
+    #[test]
+    fn pause_roundtrip() {
+        assert_eq!(
+            Request::PauseWhenTakenOff.payload(&caps(false)).unwrap(),
+            vec![0xF6, 0x03]
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x03, 0x00, 0x01]).unwrap(),
+            Message::PauseWhenTakenOff {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF9, 0x03, 0x00, 0x00]).unwrap(),
+            Message::PauseWhenTakenOff {
+                enabled: false,
+                pushed: true
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:setAutomaticPowerOff (not by time: state ENABLE 0x10 / DISABLE 0x11, time 0), sonyConfig.js:AutoPowerOffState, c7d169b
+    #[test]
+    fn auto_power_off_on_off_only() {
+        let c = caps(false);
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff)
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x10, 0x00]
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::Off)
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x11, 0x00]
+        );
+        assert_eq!(Request::AutoPowerOff.payload(&c).unwrap(), vec![0xF6, 0x04]);
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x04, 0x01, 0x10, 0x00]).unwrap(),
+            Message::AutoPowerOff {
+                state: 0x10,
+                time: 0x00,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            auto_power_off_from(0x10, 0x00, false),
+            Ok(AutoPowerOff::WhenTakenOff)
+        );
+        assert_eq!(
+            auto_power_off_from(0x11, 0x00, false),
+            Ok(AutoPowerOff::Off)
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:setAutomaticPowerOff/_parseAutomaticPowerOff (by time: state = time code, DISABLE 0x11, time 0), sonyConfig.js:AutoPowerOffTime, c7d169b
+    #[test]
+    fn auto_power_off_by_time() {
+        let c = timed();
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min30))
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::Off)
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x11, 0x00]
+        );
+        assert_eq!(
+            auto_power_off_from(0x01, 0x01, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min30))
+        );
+        assert_eq!(
+            auto_power_off_from(0x03, 0x03, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Hour3))
+        );
+        assert_eq!(auto_power_off_from(0x11, 0x00, true), Ok(AutoPowerOff::Off));
+        assert_eq!(
+            auto_power_off_from(0x02, 0x02, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Hour1))
+        );
+        assert_eq!(
+            auto_power_off_from(0x00, 0x00, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min5))
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling, c7d169b; second byte 02 accepted: recorded ruling
+    #[test]
+    fn dsee_reply_accepts_type_01_and_02() {
+        assert_eq!(
+            Request::Dsee.payload(&caps(false)).unwrap(),
+            vec![0xE6, 0x02]
+        );
+        for (bytes, pushed) in [
+            ([0xE7, 0x01, 0x00, 0x01], false),
+            ([0xE7, 0x02, 0x00, 0x01], false),
+            ([0xE9, 0x01, 0x00, 0x01], true),
+            ([0xE9, 0x02, 0x00, 0x01], true),
+        ] {
+            assert_eq!(
+                decode(MessageType::Command1, &bytes).unwrap(),
+                Message::Dsee {
+                    enabled: true,
+                    pushed
+                }
+            );
+        }
+        assert_eq!(
+            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x00]).unwrap(),
+            Message::Dsee {
+                enabled: false,
+                pushed: false
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:setSpeakToChatEnabled/setSpeakToChatConfig/setPauseWhenTakenOff/setAutomaticPowerOff/setAudioUpsampling, c7d169b
+    #[test]
+    fn set_payloads_match_upstream() {
+        let c = timed();
+        assert_eq!(
+            Request::SetSpeakToChat(true).payload(&c).unwrap(),
+            vec![0xF8, 0x05, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetSpeakToChat(false).payload(&c).unwrap(),
+            vec![0xF8, 0x05, 0x01, 0x00]
+        );
+        assert_eq!(
+            Request::SetSpeakToChatConfig(SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::Low,
+                timeout: Speak2ChatTimeout::Standard
+            })
+            .payload(&c)
+            .unwrap(),
+            vec![0xFC, 0x05, 0x00, 0x02, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetPauseWhenTakenOff(true).payload(&c).unwrap(),
+            vec![0xF8, 0x03, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetPauseWhenTakenOff(false).payload(&c).unwrap(),
+            vec![0xF8, 0x03, 0x00, 0x00]
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Hour3))
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x03, 0x03]
+        );
+        assert_eq!(
+            Request::SetDsee(true).payload(&c).unwrap(),
+            vec![0xE8, 0x02, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetDsee(false).payload(&c).unwrap(),
+            vec![0xE8, 0x02, 0x00, 0x00]
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:booleanFromByte users (_parsePauseWhenTakenOff etc.), isValidByte in _parseSpeakToChatConfig/_parseAutomaticPowerOff, c7d169b; our rule: out-of-set is an error
+    #[test]
+    fn out_of_set_values_are_errors() {
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x03, 0x00, 0x02]),
+            Err(MessageError::OutOfRange {
+                what: "pause when taken off",
+                raw: 2
+            })
+        );
+        assert!(matches!(
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01, 0x02]),
+            Err(MessageError::OutOfRange { raw: 2, .. })
+        ));
+        assert!(matches!(
+            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x02]),
+            Err(MessageError::OutOfRange { raw: 2, .. })
+        ));
+        // open-ended enums keep the raw value
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x07, 0x00, 0x09]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Unknown(7),
+                    timeout: Speak2ChatTimeout::Unknown(9)
+                },
+                pushed: false
+            }
+        );
+        let bad_sens = Request::SetSpeakToChatConfig(SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::Unknown(7),
+            timeout: Speak2ChatTimeout::Short,
+        });
+        assert_eq!(
+            bad_sens.payload(&caps(false)),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat sensitivity",
+                raw: 7
+            })
+        );
+        let bad_timeout = Request::SetSpeakToChatConfig(SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::Auto,
+            timeout: Speak2ChatTimeout::Unknown(9),
+        });
+        assert_eq!(
+            bad_timeout.payload(&caps(false)),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat timeout",
+                raw: 9
+            })
+        );
+        let bad_time = Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(5)));
+        assert_eq!(
+            bad_time.payload(&timed()),
+            Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: 5
+            })
+        );
+        assert!(matches!(
+            auto_power_off_from(0x12, 0x00, false),
+            Err(MessageError::OutOfRange { raw: 0x12, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x10, 0x01, false),
+            Err(MessageError::OutOfRange { raw: 0x01, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x12, 0x00, true),
+            Err(MessageError::OutOfRange { raw: 0x12, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x10, 0x00, true),
+            Err(MessageError::OutOfRange { raw: 0x10, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x01, 0x07, true),
+            Err(MessageError::OutOfRange { raw: 0x07, .. })
+        ));
+    }
+
+    // derived-upstream: sonySocketV1.js:setAutomaticPowerOff (by-time branch only when _automaticPowerOffByTime); refusing instead of sending a different state: our deviation (rule A8), not upstream
+    #[test]
+    fn timed_power_off_not_on_model() {
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min5)).payload(&caps(false)),
+            Err(MessageError::NotOnModel {
+                what: "timed auto power off"
+            })
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff).payload(&timed()),
+            Err(MessageError::NotOnModel {
+                what: "auto power off when taken off"
+            })
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatEnable (len 4), _parseSpeakToChatConfig (len 6), _parsePauseWhenTakenOff (len 4), _parseAutomaticPowerOff (len 5), _parseAudioUpsampling (len 4), c7d169b
+    #[test]
+    fn wrong_length_is_an_error() {
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01]),
+            Err(too_short_err(0xF7, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01, 0x01, 0x00]),
+            Err(too_short_err(0xF7, 5))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xFB, 5))
+        );
+        assert_eq!(
+            decode(
+                MessageType::Command1,
+                &[0xFB, 0x05, 0x00, 0x01, 0x00, 0x01, 0x00]
+            ),
+            Err(too_short_err(0xFB, 7))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x03, 0x00]),
+            Err(too_short_err(0xF7, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF9, 0x03, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xF9, 5))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x04, 0x01, 0x10]),
+            Err(too_short_err(0xF7, 4))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x04, 0x01, 0x10, 0x00, 0x00]),
+            Err(too_short_err(0xF7, 6))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xE7, 0x01, 0x00]),
+            Err(too_short_err(0xE7, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xE9, 0x01, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xE9, 5))
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseVoiceNotifications / handleMessageType2 dispatch, c7d169b
+    #[test]
+    fn voice_notifications_only_on_command_2() {
+        assert_eq!(
+            decode(MessageType::Command2, &[0x47, 0x01, 0x01, 0x01]).unwrap(),
+            Message::VoiceNotifications {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x49, 0x01, 0x01, 0x00]).unwrap(),
+            Message::VoiceNotifications {
+                enabled: false,
+                pushed: true
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0x47, 0x01, 0x01, 0x01]).unwrap(),
+            Message::Unknown {
+                opcode: 0x47,
+                len: 4
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x47, 0x01, 0x01]),
+            Err(too_short_err(0x47, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x47, 0x01, 0x01, 0x02]),
+            Err(MessageError::OutOfRange {
+                what: "voice notifications",
+                raw: 2
+            })
+        );
+        // every other command-2 opcode is unknown
+        assert_eq!(
+            decode(MessageType::Command2, &[0x11, 0x00, 0x48, 0x00]).unwrap(),
+            Message::Unknown {
+                opcode: 0x11,
+                len: 4
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_getVoiceNotifications/setVoiceNotifications, c7d169b
+    #[test]
+    fn voice_notifications_set_bytes() {
+        let c = caps(true);
+        assert_eq!(
+            Request::VoiceNotifications.payload(&c).unwrap(),
+            vec![0x46, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetVoiceNotifications(true).payload(&c).unwrap(),
+            vec![0x48, 0x01, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetVoiceNotifications(false).payload(&c).unwrap(),
+            vec![0x48, 0x01, 0x01, 0x00]
+        );
+    }
+
+    fn host(addr: &str, conn: u8, name: &str) -> Vec<u8> {
+        let mut out = addr.as_bytes().to_vec();
+        out.push(conn);
+        out.push(u8::try_from(name.len()).unwrap());
+        out.extend_from_slice(name.as_bytes());
+        out
+    }
+
+    fn host_list(op: u8, hosts: &[Vec<u8>], pb: u8) -> Vec<u8> {
+        let mut out = vec![op, 0x01, u8::try_from(hosts.len()).unwrap()];
+        for h in hosts {
+            out.extend_from_slice(h);
+        }
+        out.push(pb);
+        out
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList / _getDeviceList, c7d169b
+    #[test]
+    fn paired_hosts_two_hosts_one_playing() {
+        assert_eq!(
+            Request::PairedHosts.payload(&caps(true)).unwrap(),
+            vec![0x36, 0x01]
+        );
+        let a = "02:00:00:00:00:0A";
+        let b = "02:00:00:00:00:0B";
+        let payload = host_list(
+            0x37,
+            &[host(a, 0x01, "Test Phone"), host(b, 0x00, "Test Laptop")],
+            0x01,
+        );
+        let mut addr_a = [0u8; 17];
+        addr_a.copy_from_slice(a.as_bytes());
+        let mut addr_b = [0u8; 17];
+        addr_b.copy_from_slice(b.as_bytes());
+        assert_eq!(
+            decode(MessageType::Command2, &payload).unwrap(),
+            Message::PairedHosts {
+                hosts: vec![
+                    PairedHostRaw {
+                        address: addr_a,
+                        name: "Test Phone".to_string(),
+                        connected: true,
+                        playing: true
+                    },
+                    PairedHostRaw {
+                        address: addr_b,
+                        name: "Test Laptop".to_string(),
+                        connected: false,
+                        playing: false
+                    },
+                ],
+                pushed: false
+            }
+        );
+        let pushed = host_list(0x39, &[host(a, 0x01, "Test Phone")], 0x00);
+        let Message::PairedHosts { hosts, pushed } =
+            decode(MessageType::Command2, &pushed).unwrap()
+        else {
+            panic!("not hosts");
+        };
+        assert!(pushed);
+        assert_eq!(hosts.len(), 1);
+        assert!(hosts[0].connected);
+        // trailing byte 0 is no host's play state: the connected host is not playing
+        assert!(!hosts[0].playing);
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (length check), c7d169b
+    #[test]
+    fn paired_hosts_bad_length_is_error() {
+        let a = "02:00:00:00:00:0A";
+        let good = host_list(0x37, &[host(a, 0x01, "Test Phone")], 0x01);
+        // a byte too many
+        let mut long = good.clone();
+        long.push(0x00);
+        assert_eq!(
+            decode(MessageType::Command2, &long),
+            Err(too_short_err(0x37, long.len()))
+        );
+        // trailing byte missing
+        let short = &good[..good.len() - 1];
+        assert_eq!(
+            decode(MessageType::Command2, short),
+            Err(too_short_err(0x37, short.len()))
+        );
+        // host cut inside its name
+        let cut = &good[..good.len() - 4];
+        assert_eq!(
+            decode(MessageType::Command2, cut),
+            Err(too_short_err(0x37, cut.len()))
+        );
+        // shorter than the 4-byte minimum
+        assert_eq!(
+            decode(MessageType::Command2, &[0x37, 0x01, 0x00]),
+            Err(too_short_err(0x37, 3))
+        );
+        // non-UTF-8 name
+        let mut bad = host_list(0x37, &[host(a, 0x01, "ab")], 0x01);
+        let name_at = 3 + 17 + 2;
+        bad[name_at] = 0xFF;
+        assert_eq!(
+            decode(MessageType::Command2, &bad),
+            Err(MessageError::BadUtf8)
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (`connectedStatus === payload[last]`), c7d169b
+    #[test]
+    fn paired_hosts_play_byte_matches_conn_not_zero() {
+        let a = "02:00:00:00:00:0A";
+        let b = "02:00:00:00:00:0B";
+        let payload = host_list(
+            0x37,
+            &[host(a, 0x01, "Test Phone"), host(b, 0x01, "Test Laptop")],
+            0x01,
+        );
+        let Message::PairedHosts { hosts, .. } = decode(MessageType::Command2, &payload).unwrap()
+        else {
+            panic!("not hosts");
+        };
+        // upstream keeps the last match
+        assert_eq!(
+            hosts.iter().map(|h| h.playing).collect::<Vec<_>>(),
+            vec![false, true]
+        );
+        // deliberate deviation from sonySocketV1.js:_parseDeviceList (the `connectedStatus ===
+        // payload[payload.length - 1]` test, ~line 757): upstream matches conn 0 against a
+        // trailing 0; we do not, because a disconnected host must never be shown as playing
+        let payload = host_list(0x37, &[host(a, 0x00, "Test Phone")], 0x00);
+        let Message::PairedHosts { hosts, .. } = decode(MessageType::Command2, &payload).unwrap()
+        else {
+            panic!("not hosts");
+        };
+        assert!(!hosts[0].connected);
+        assert!(!hosts[0].playing);
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (zero hosts), c7d169b
+    #[test]
+    fn paired_hosts_zero_hosts() {
+        assert_eq!(
+            decode(MessageType::Command2, &[0x37, 0x01, 0x00, 0x00]).unwrap(),
+            Message::PairedHosts {
+                hosts: Vec::new(),
+                pushed: false
+            }
+        );
+        // other sub-type: not a host list
+        assert_eq!(
+            decode(MessageType::Command2, &[0x37, 0x02, 0x00, 0x00]).unwrap(),
+            Message::Unknown {
+                opcode: 0x37,
+                len: 4
+            }
+        );
+    }
+
+    #[test]
+    fn paired_host_debug_hides_address_and_name() {
+        let h = PairedHostRaw {
+            address: *b"02:00:00:00:00:0A",
+            name: "Test Phone".to_string(),
+            connected: true,
+            playing: false,
+        };
+        let text = format!("{h:?}");
+        assert!(!text.contains("02:00"));
+        assert!(!text.contains("Test"));
+    }
+
+    // derived-upstream: sonySocketV1.js:_getVoiceNotifications/setVoiceNotifications/_getDeviceList use COMMAND_2, all others COMMAND_1, c7d169b
+    #[test]
+    fn request_channels() {
+        let c2 = [
+            Request::VoiceNotifications,
+            Request::SetVoiceNotifications(true),
+            Request::PairedHosts,
+        ];
+        for r in c2 {
+            assert_eq!(r.message_type(), MessageType::Command2);
+        }
+        let c1 = [
+            Request::ProtocolInfo,
+            Request::Firmware,
+            Request::SupportFunctions,
+            Request::Battery(BatteryKind::Single),
+            Request::Equalizer,
+            Request::NcAsm { asm_type: 2 },
+            Request::SetNcAsm(NcAsmSetting {
+                mode: ListeningMode::Off,
+                ambient_level: 1,
+                focus_on_voice: false,
+            }),
+            Request::SetEqPreset(EqPreset::Off),
+            Request::SetEqBands {
+                preset: EqPreset::Custom1,
+                bands: [0; 6],
+            },
+            Request::SpeakToChat,
+            Request::SetSpeakToChat(true),
+            Request::SpeakToChatConfig,
+            Request::SetSpeakToChatConfig(SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::Auto,
+                timeout: Speak2ChatTimeout::Standard,
+            }),
+            Request::PauseWhenTakenOff,
+            Request::SetPauseWhenTakenOff(true),
+            Request::AutoPowerOff,
+            Request::SetAutoPowerOff(AutoPowerOff::Off),
+            Request::Dsee,
+            Request::SetDsee(true),
+        ];
+        for r in c1 {
+            assert_eq!(r.message_type(), MessageType::Command1);
+        }
     }
 }

@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use dc_api::{EqPreset, ListeningMode};
+use dc_api::{
+    AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
+};
 
 /// dc: your Bluetooth headphones from the command line (device-center).
 ///
@@ -26,7 +28,8 @@ pub(crate) struct Cli {
 pub(crate) enum Command {
     /// One line per paired device: short id, name, model, link.
     List,
-    /// Battery, noise control, equalizer and firmware of one device, with their freshness.
+    /// Battery, noise control, equalizer, firmware and the other settings of one device, with their
+    /// freshness.
     Status {
         /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
         device: String,
@@ -83,6 +86,120 @@ pub(crate) enum Change {
         )]
         bands: Vec<i8>,
     },
+    /// Speak-to-chat on or off.
+    SpeakToChat {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Speak-to-chat sensitivity and duration. A part not given keeps the device's current one.
+    #[command(group = clap::ArgGroup::new("part").required(true).multiple(true))]
+    SpeakToChatConfig {
+        /// How easily your voice starts it.
+        #[arg(long, group = "part")]
+        sensitivity: Option<SensitivityArg>,
+        /// How long it waits before ending.
+        #[arg(long, group = "part")]
+        duration: Option<DurationArg>,
+    },
+    /// DSEE (audio upsampling) on or off.
+    Dsee {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Pause playback when the headphones are taken off, on or off.
+    PauseWhenTakenOff {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Automatic power off: off, on (when taken off) or after 5m, 30m, 1h or 3h.
+    AutoPowerOff {
+        /// When to power off.
+        when: PowerOffArg,
+    },
+    /// Voice notifications on or off.
+    VoiceNotifications {
+        /// On or off.
+        state: OnOff,
+    },
+}
+
+/// A speak-to-chat sensitivity on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SensitivityArg {
+    /// Automatic.
+    Auto,
+    /// High.
+    High,
+    /// Low.
+    Low,
+}
+
+impl SensitivityArg {
+    pub(crate) fn sensitivity(self) -> Speak2ChatSensitivity {
+        match self {
+            Self::Auto => Speak2ChatSensitivity::Auto,
+            Self::High => Speak2ChatSensitivity::High,
+            Self::Low => Speak2ChatSensitivity::Low,
+        }
+    }
+}
+
+/// A speak-to-chat duration on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum DurationArg {
+    /// Short.
+    Short,
+    /// Standard.
+    Standard,
+    /// Long.
+    Long,
+    /// Never ends on its own.
+    Off,
+}
+
+impl DurationArg {
+    pub(crate) fn timeout(self) -> Speak2ChatTimeout {
+        match self {
+            Self::Short => Speak2ChatTimeout::Short,
+            Self::Standard => Speak2ChatTimeout::Standard,
+            Self::Long => Speak2ChatTimeout::Long,
+            Self::Off => Speak2ChatTimeout::Off,
+        }
+    }
+}
+
+/// An automatic power off setting on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PowerOffArg {
+    /// Never powers off on its own.
+    Off,
+    /// Powers off when taken off.
+    On,
+    /// After 5 minutes.
+    #[value(name = "5m")]
+    Min5,
+    /// After 30 minutes.
+    #[value(name = "30m")]
+    Min30,
+    /// After 1 hour.
+    #[value(name = "1h")]
+    Hour1,
+    /// After 3 hours.
+    #[value(name = "3h")]
+    Hour3,
+}
+
+impl PowerOffArg {
+    pub(crate) fn setting(self) -> AutoPowerOff {
+        match self {
+            Self::Off => AutoPowerOff::Off,
+            Self::On => AutoPowerOff::WhenTakenOff,
+            Self::Min5 => AutoPowerOff::After(PowerOffTime::Min5),
+            Self::Min30 => AutoPowerOff::After(PowerOffTime::Min30),
+            Self::Hour1 => AutoPowerOff::After(PowerOffTime::Hour1),
+            Self::Hour3 => AutoPowerOff::After(PowerOffTime::Hour3),
+        }
+    }
 }
 
 /// A listening mode on the command line.
@@ -230,6 +347,50 @@ mod tests {
         );
         assert!(
             Cli::try_parse_from(["dc", "set", "x", "mode", "ambient", "--level", "21"]).is_err()
+        );
+    }
+
+    fn change(args: &[&str]) -> Change {
+        let mut all = vec!["dc", "set", "x"];
+        all.extend_from_slice(args);
+        let Command::Set { change, .. } = Cli::try_parse_from(all).unwrap().command else {
+            panic!("not a set command");
+        };
+        change
+    }
+
+    #[test]
+    fn auto_power_off_words_map_to_settings() {
+        for (word, want) in [
+            ("off", AutoPowerOff::Off),
+            ("on", AutoPowerOff::WhenTakenOff),
+            ("5m", AutoPowerOff::After(PowerOffTime::Min5)),
+            ("30m", AutoPowerOff::After(PowerOffTime::Min30)),
+            ("1h", AutoPowerOff::After(PowerOffTime::Hour1)),
+            ("3h", AutoPowerOff::After(PowerOffTime::Hour3)),
+        ] {
+            let Change::AutoPowerOff { when } = change(&["auto-power-off", word]) else {
+                panic!("{word}");
+            };
+            assert_eq!(when.setting(), want, "{word}");
+        }
+        assert!(Cli::try_parse_from(["dc", "set", "x", "auto-power-off", "2h"]).is_err());
+    }
+
+    #[test]
+    fn speak_to_chat_config_needs_at_least_one_part() {
+        assert!(Cli::try_parse_from(["dc", "set", "x", "speak-to-chat-config"]).is_err());
+        let Change::SpeakToChatConfig {
+            sensitivity,
+            duration,
+        } = change(&["speak-to-chat-config", "--duration", "off"])
+        else {
+            panic!("not a config");
+        };
+        assert_eq!(sensitivity, None);
+        assert_eq!(
+            duration.map(DurationArg::timeout),
+            Some(Speak2ChatTimeout::Off)
         );
     }
 }

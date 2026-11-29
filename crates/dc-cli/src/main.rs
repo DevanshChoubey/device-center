@@ -18,8 +18,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser as _;
-use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, WriteOutcome};
-use dc_core::{Freshness, LinkState, Reading};
+use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, SpeakToChatConfig, WriteOutcome};
+use dc_core::{Freshness, LinkState, Reading, WriteState};
 
 use crate::app::App;
 use crate::args::{Change, Cli, Command};
@@ -138,7 +138,9 @@ fn find(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
 fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
     let id = find(app, query)?.id;
     let (devices, settled) = app.wait_for(SETTLE_LIMIT, |d| {
-        d.iter().find(|s| s.id == id).is_none_or(select::settled)
+        d.iter()
+            .find(|s| s.id == id)
+            .is_none_or(|s| select::settled(s) && select::settings_settled(s))
     });
     let s = devices
         .into_iter()
@@ -223,22 +225,61 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
             }
         }
         Change::Eq { preset } => Ok(Setting::EqPreset(preset.preset())),
+        Change::SpeakToChat { state } => Ok(Setting::SpeakToChat(state.is_on())),
+        Change::SpeakToChatConfig {
+            sensitivity,
+            duration,
+        } => {
+            let current = confirmed_now(&s.speak_to_chat_config);
+            let sensitivity = sensitivity
+                .map(args::SensitivityArg::sensitivity)
+                .or(current.map(|c| c.sensitivity));
+            let timeout = duration
+                .map(args::DurationArg::timeout)
+                .or(current.map(|c| c.timeout));
+            match (sensitivity, timeout) {
+                (Some(sensitivity), Some(timeout)) => {
+                    Ok(Setting::SpeakToChatConfig(SpeakToChatConfig {
+                        sensitivity,
+                        timeout,
+                    }))
+                }
+                (None, _) | (_, None) => Err(Failure::new(
+                    1,
+                    format!(
+                        "The current speak-to-chat configuration of {} is not known ({}), so the \
+                         part you did not give cannot be kept. Give both --sensitivity and \
+                         --duration, or try again once `dc status` shows it.",
+                        render::device(s),
+                        reason(&s.speak_to_chat_config)
+                    ),
+                )),
+            }
+        }
+        Change::Dsee { state } => Ok(Setting::Dsee(state.is_on())),
+        Change::PauseWhenTakenOff { state } => Ok(Setting::PauseWhenTakenOff(state.is_on())),
+        Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
+        Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
     }
 }
 
-/// The noise-control setting the device reported on this link (live or read), never one carried
+/// The value of a setting the device reported on this link (live or read), never one carried
 /// over from an earlier link.
-fn current_listening(s: &DeviceSnapshot) -> Option<NcAsmSetting> {
-    match &s.listening {
+fn confirmed_now<T: Copy>(r: &Reading<WriteState<T>>) -> Option<T> {
+    match r {
         Reading::Value { value, freshness } => match freshness {
             Freshness::Live { .. } | Freshness::Snapshot { .. } => Some(*value.shown()),
             Freshness::Stale { .. } => None,
         },
         Reading::Unsupported { .. } | Reading::Error(_) => None,
     }
+}
+
+fn current_listening(s: &DeviceSnapshot) -> Option<NcAsmSetting> {
+    confirmed_now(&s.listening)
 }
 
 fn reason<T>(r: &Reading<T>) -> String {
@@ -252,24 +293,35 @@ fn reason<T>(r: &Reading<T>) -> String {
     }
 }
 
+/// The last confirmed value of a reading as `show` words it, with its freshness, or why the
+/// reading has none.
+fn confirmed<T>(
+    r: &Reading<WriteState<T>>,
+    show: impl Fn(&T) -> String,
+) -> Result<(String, Freshness), String> {
+    match r {
+        Reading::Value { value, freshness } => Ok((show(value.shown()), *freshness)),
+        Reading::Unsupported { reason } => Err(reason.clone()),
+        Reading::Error(e) => Err(e.to_string()),
+    }
+}
+
 /// "Not confirmed: still on `value` (`freshness`)", the value being the one the device last
 /// confirmed.
 fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
     let shown = match setting {
-        Setting::Listening(_) => match &s.listening {
-            Reading::Value { value, freshness } => {
-                Ok((render::listening(*value.shown()), *freshness))
-            }
-            Reading::Unsupported { reason } => Err(reason.clone()),
-            Reading::Error(e) => Err(e.to_string()),
-        },
-        Setting::EqPreset(_) | Setting::EqBands(_) => match &s.equalizer {
-            Reading::Value { value, freshness } => {
-                Ok((render::equalizer(*value.shown()), *freshness))
-            }
-            Reading::Unsupported { reason } => Err(reason.clone()),
-            Reading::Error(e) => Err(e.to_string()),
-        },
+        Setting::Listening(_) => confirmed(&s.listening, |v| render::listening(*v)),
+        Setting::EqPreset(_) | Setting::EqBands(_) => {
+            confirmed(&s.equalizer, |v| render::equalizer(*v))
+        }
+        Setting::SpeakToChat(_) => confirmed(&s.speak_to_chat, |v| render::switch(*v)),
+        Setting::SpeakToChatConfig(_) => confirmed(&s.speak_to_chat_config, |v| {
+            render::speak_to_chat_config(*v)
+        }),
+        Setting::Dsee(_) => confirmed(&s.dsee, |v| render::switch(*v)),
+        Setting::PauseWhenTakenOff(_) => confirmed(&s.pause_when_taken_off, |v| render::switch(*v)),
+        Setting::AutoPowerOff(_) => confirmed(&s.auto_power_off, |v| render::auto_power_off(*v)),
+        Setting::VoiceNotifications(_) => confirmed(&s.voice_notifications, |v| render::switch(*v)),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
@@ -284,7 +336,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::DeviceUnknown => format!("{device} is no longer paired; check `dc list`."),
         ApiError::NotConnected => format!("{device} is not connected. Connect it and try again."),
         ApiError::FeatureNotOnModel { feature, model } => {
-            format!("{feature} is not available on {model}.")
+            format!("{} is not available on {model}.", capitalised(feature))
         }
         ApiError::WritePending => format!(
             "An earlier change to {device} is still waiting for the device to confirm it. Wait \
@@ -303,6 +355,15 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
             format!("device-center cannot change {device}: {reason}.")
         }
         ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
+    }
+}
+
+/// `text` with its first character in upper case (a feature name starts a sentence).
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 

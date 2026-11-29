@@ -1,10 +1,15 @@
 //! What a front end sees of a device: one snapshot with every reading and its freshness.
 
+use std::fmt;
+
 use dc_core::{
     Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, WriteState,
 };
 
-pub use dc_protocol::sony::v1::{EqPreset, ListeningMode, NcAsmSetting};
+pub use dc_protocol::sony::v1::{
+    AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
+    Speak2ChatTimeout, SpeakToChatConfig,
+};
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +18,31 @@ pub struct Equalizer {
     pub preset: EqPreset,
     /// Band gains, -10 to 10.
     pub bands: [i8; 6],
+}
+
+/// One host (phone, laptop) the device is paired with, as the device lists it.
+///
+/// The Bluetooth address the device reports is deliberately not kept: it is not needed to show
+/// the list and must not reach a log or a front end. The name is personal too, so [`fmt::Debug`]
+/// prints only whether the host is connected and playing.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PairedHost {
+    /// The name the device shows for the host.
+    pub name: String,
+    /// Whether the host is connected to the device now.
+    pub connected: bool,
+    /// Whether this host is the one playing audio to the device.
+    pub playing: bool,
+}
+
+impl fmt::Debug for PairedHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairedHost")
+            .field("name", &"<redacted>")
+            .field("connected", &self.connected)
+            .field("playing", &self.playing)
+            .finish()
+    }
 }
 
 /// Everything known about one device, as of the moment it was published.
@@ -44,6 +74,20 @@ pub struct DeviceSnapshot {
     pub equalizer: Reading<WriteState<Equalizer>>,
     /// Firmware version.
     pub firmware: Reading<String>,
+    /// Speak-to-chat on or off.
+    pub speak_to_chat: Reading<WriteState<bool>>,
+    /// Speak-to-chat sensitivity and timeout.
+    pub speak_to_chat_config: Reading<WriteState<SpeakToChatConfig>>,
+    /// DSEE (audio upsampling) on or off.
+    pub dsee: Reading<WriteState<bool>>,
+    /// Pause playback when the device is taken off, on or off.
+    pub pause_when_taken_off: Reading<WriteState<bool>>,
+    /// Automatic power off.
+    pub auto_power_off: Reading<WriteState<AutoPowerOff>>,
+    /// Voice notifications on or off.
+    pub voice_notifications: Reading<WriteState<bool>>,
+    /// The hosts the device is paired with, in the order it lists them.
+    pub paired_hosts: Reading<Vec<PairedHost>>,
 }
 
 impl DeviceSnapshot {
@@ -67,6 +111,13 @@ impl DeviceSnapshot {
             listening: Reading::Error(ReadError::NotConnected),
             equalizer: Reading::Error(ReadError::NotConnected),
             firmware: Reading::Error(ReadError::NotConnected),
+            speak_to_chat: Reading::Error(ReadError::NotConnected),
+            speak_to_chat_config: Reading::Error(ReadError::NotConnected),
+            dsee: Reading::Error(ReadError::NotConnected),
+            pause_when_taken_off: Reading::Error(ReadError::NotConnected),
+            auto_power_off: Reading::Error(ReadError::NotConnected),
+            voice_notifications: Reading::Error(ReadError::NotConnected),
+            paired_hosts: Reading::Error(ReadError::NotConnected),
         }
     }
 }
@@ -80,6 +131,18 @@ pub enum Setting {
     EqPreset(EqPreset),
     /// Set the six band gains of the current preset.
     EqBands([i8; 6]),
+    /// Turn speak-to-chat on or off.
+    SpeakToChat(bool),
+    /// Set the speak-to-chat sensitivity and timeout together (written whole).
+    SpeakToChatConfig(SpeakToChatConfig),
+    /// Turn DSEE (audio upsampling) on or off.
+    Dsee(bool),
+    /// Turn pausing playback when the headphones are taken off on or off.
+    PauseWhenTakenOff(bool),
+    /// Set automatic power off; the variants a model accepts depend on the model.
+    AutoPowerOff(AutoPowerOff),
+    /// Turn voice notifications on or off.
+    VoiceNotifications(bool),
 }
 
 /// How a write ended.

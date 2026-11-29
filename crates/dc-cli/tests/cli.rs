@@ -28,6 +28,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
+const HOSTS_INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_settings_hosts_derived.txt");
 
 // derived-upstream: sonySocketV1.js:setAmbientSoundControl (WH-1000XM4 has wind noise reduction:
 // 68 02 11 02 00 01 00 0c for Ambient, voice off, level 12), then our read-back GET
@@ -35,14 +36,14 @@ const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.tx
 // hand from the framing algorithm (the frames of the dc-api session test
 // `write_confirmed_by_read_back`). Our seq after init is 0. The read-back is our deviation (rule
 // A5), not upstream.
-const SET_AMBIENT_12: &str = "1000 out 3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
 // derived-upstream: sonySocketV1.js:_parseAmbientSoundControl (m0 01, m1 02, m2 00 = Ambient,
 // voice 00, level 0c), device seq 0, acknowledged with seq 1; c7d169b, computed by hand.
-const RET_AMBIENT_12: &str = "1030 in 3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const RET_AMBIENT_12: &str = "1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 /// The message for a busy control channel (plan Task 10, "Copy").
 const BUSY: &str = "Another app is using the control channel of Studio Cans (WH-1000XM4). Close it \
@@ -605,4 +606,236 @@ fn record_flags_the_file_when_an_address_cannot_be_masked() {
     let out_path = env.dir.path().join("recorded.txt");
     let out = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
+// Frames of the writes below, copied from the dc-api session tests (`settings.rs`, "Frames of the
+// writes below"), which computed them by hand from the framing algorithm. derived-upstream: the
+// SET payloads are laid out as sonySocketV1.js builds them (setPauseWhenTakenOff F8 03 00 <v>,
+// setAudioUpsampling E8 02 00 <v>, setSpeakToChatConfig FC 05 00 <sens> 00 <timeout>), the
+// read-back GETs and the replies as the init reads them and the parse functions read them
+// (F6 03 / F7 03, E6 02 / E7 02, FA 05 / FB 05), commit c7d169b. The read-back is our deviation
+// (rule A5), not upstream.
+// Pause on to off, then the reply says off.
+const SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 04 f8 03 00 00 0c 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_PAUSE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 f7 03 00 00 0b 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+// DSEE off to on, but the reply says off (E7 02 00 00).
+const SET_DSEE_ON: &str = "1000 out 3e 0c 01 00 00 00 04 e8 02 00 01 fc 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 e6 02 f6 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_DSEE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 e7 02 00 00 fa 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+// Speak-to-chat configuration Low (02), Long (02): the same frames as the dc-api High/Long ones
+// with the sensitivity byte 01 -> 02 and the checksum +1 (0x17 -> 0x18 for the SET, 0x16 -> 0x17
+// for the reply), computed by hand. The init reads High/Long, so Long is the part the command
+// does not give and must keep.
+const SET_CONFIG_LOW_LONG: &str = "1000 out 3e 0c 01 00 00 00 06 fc 05 00 02 00 02 18 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 fa 05 0d 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_CONFIG_LOW_LONG: &str = "1030 in 3e 0c 01 00 00 00 06 fb 05 00 02 00 02 17 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+/// The label of a status line: the text before the first double space.
+fn label_of(line: &str) -> &str {
+    line.trim_start().split("  ").next().unwrap_or("")
+}
+
+fn status_line<'a>(text: &'a str, label: &str) -> &'a str {
+    text.lines()
+        .find(|l| label_of(l) == label)
+        .unwrap_or_else(|| panic!("no {label} line in {text}"))
+}
+
+#[test]
+fn status_shows_new_settings_with_freshness() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    // derived-upstream: the settings replies of xm4_init_derived.txt (header "settings-reads"),
+    // laid out as sonySocketV1.js reads them (_parseSpeakToChatEnable off, _parseSpeakToChatConfig
+    // High/Long, _parseAudioUpsampling off, _parsePauseWhenTakenOff on, _parseAutomaticPowerOff
+    // enabled and not by time on the XM4, _parseVoiceNotifications on, _parseDeviceList empty),
+    // c7d169b
+    for (label, value) in [
+        ("Speak-to-chat", "Off"),
+        ("Speak-to-chat sensitivity", "High"),
+        ("Speak-to-chat duration", "Long"),
+        ("DSEE", "Off"),
+        ("Pause when taken off", "On"),
+        ("Auto power off", "When taken off"),
+        ("Voice notifications", "On"),
+        ("Paired devices", "none connected"),
+    ] {
+        let line = status_line(&text, label);
+        let shown = line.trim_start()[label.len()..].trim_start();
+        assert!(
+            shown.starts_with(&format!("{value}  read ")),
+            "{label}: {line}"
+        );
+    }
+}
+
+#[test]
+fn set_pause_confirmed() {
+    let env = Env::new();
+    let fixture = env.fixture("set.txt", &format!("{INIT}{SET_PAUSE_OFF}{RET_PAUSE_OFF}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "pause-when-taken-off",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Studio Cans to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn set_dsee_not_confirmed_says_what_it_is_still_on() {
+    let env = Env::new();
+    let fixture = env.fixture("set.txt", &format!("{INIT}{SET_DSEE_ON}{RET_DSEE_OFF}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "dsee",
+        "on",
+    ]);
+    let text = stdout(&out);
+    // our deviation (rule A5), not upstream: the last confirmed value stays shown
+    assert!(
+        text.contains("Not confirmed: still on Off (read "),
+        "{text}"
+    );
+    assert_eq!(out.status.code(), Some(3));
+}
+
+#[test]
+fn set_speak_to_chat_config_keeps_known_part() {
+    let env = Env::new();
+    // --duration is not given: it is taken from the confirmed reading (Long), never defaulted; a
+    // different duration would be a frame the lockstep replay does not hold.
+    let fixture = env.fixture(
+        "set.txt",
+        &format!("{INIT}{SET_CONFIG_LOW_LONG}{RET_CONFIG_LOW_LONG}"),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "speak-to-chat-config",
+        "--sensitivity",
+        "low",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn set_speak_to_chat_config_refuses_unknown_part() {
+    let env = Env::new();
+    // The configuration reply (and its ACK) never arrives, so the reading is "no reply" and the
+    // duration cannot be kept.
+    let mut silent = String::new();
+    for line in INIT.lines().filter(|l| !l.starts_with("240 ")) {
+        silent.push_str(line);
+        silent.push('\n');
+    }
+    let fixture = env.fixture("silent.txt", &silent);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "speak-to-chat-config",
+        "--sensitivity",
+        "low",
+    ]);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        err.contains("speak-to-chat configuration of Studio Cans (WH-1000XM4) is not known"),
+        "{err}"
+    );
+    assert!(err.contains("--duration"), "{err}");
+    assert!(!stdout(&out).contains("Waiting"), "{}", stdout(&out));
+}
+
+#[test]
+fn speak_to_chat_config_needs_a_flag() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "speak-to-chat-config",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn auto_power_off_times_refused_on_xm4() {
+    let env = Env::new();
+    // The stream holds no SET frame: a frame written would never be answered.
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "auto-power-off",
+        "30m",
+    ]);
+    // derived-upstream: deviceConfigs/WH-1000XM4.js has "when taken off", not timed power off
+    // (c7d169b). The exit code is the one every FeatureNotOnModel refusal returns (1).
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("Timed auto power off is not available on WH-1000XM4."),
+        "{}",
+        stderr(&out)
+    );
+    // (The ticket is answered by the device task, so "Waiting for ..." may print first, as for
+    // every refusal; nothing is confirmed and the exit code is 1, not 3.)
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
+}
+
+#[test]
+fn paired_devices_line_has_no_address() {
+    let env = Env::new();
+    let fixture = env.fixture("hosts.txt", HOSTS_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    // derived-upstream: _parseDeviceList of the reply in xm4_settings_hosts_derived.txt: Test
+    // Laptop (connected, playing) and Test Phone (not connected), made-up names and addresses;
+    // only connected hosts are shown (c7d169b)
+    let line = status_line(&text, "Paired devices");
+    assert!(
+        line.trim_start()["Paired devices".len()..]
+            .trim_start()
+            .starts_with("Test Laptop (playing)  read "),
+        "{line}"
+    );
+    assert!(!text.contains("Test Phone"), "{text}");
+    for shown in [text, stderr(&out)] {
+        assert!(!shown.contains("02:00:00:aa"), "{shown}");
+    }
 }

@@ -77,3 +77,34 @@ settled.
 - The `device_id.rs` BLAKE3 test vector uses an address outside `02:00:00:xx:xx:xx`.
   Changing it needs new provenance for the expected value.
 - The provenance label for too-short frames should be worded more tightly.
+
+## XM4 remaining settings (plan `2026-11-29-xm4-remaining-settings`)
+
+- Mock change for the XM4 auto power off: on/off, no duration (the XM4 has "when taken off", not
+  timed power off).
+- Connect, disconnect and unpair of paired hosts are sensitive actions and need their own plan.
+- The DSEE/codec indicator is not built.
+- Owner steps: the hardware check and the observed fixture (`dc record`), then narrow the DSEE
+  type byte to the observed one (`docs/devices.md`, XM4 settings checklist).
+- Stale seq comments in `dc-cli` `tests/cli.rs`.
+- The REFRESH comment ("same values", `settings.rs`) is wrong for hosts.
+- The appended host frames (`frames.rs`, `cli.rs` `record_masks`) are out of order and reuse device
+  seq 0.
+- The `xm4_xm3()` test helper is misnamed.
+- `write.rs`: the unreachable Protocol, Support, Firmware and Battery arms fall back to
+  `nc_asm_read` (pre-existing).
+- A read-back that differs from the request is tested for DSEE only.
+- The CLI prints "Waiting for … to confirm" before an async refusal (`dc-cli/src/main.rs:~180`), although nothing was sent.
+- Command 2 messages match on opcode alone; the voice sub-type is not checked. Paired hosts check the length before the `01` sub-type, so a short unrelated `37/39` message turns the reading into an error. Revisit once there are captures.
+- The `speak-to-chat-config` CLI wording on models without it (XM3) says "Give both" before refusing; a kept `Unknown` part produces a refusal naming a part the user did not give.
+- A setting whose reading is `NoReply` cannot be written, even with on/off. The copy says "Try again in a moment", but only a refresh helps. The owner decides whether on/off writes are allowed from an error state.
+- The new write tests for speak-to-chat config and auto power off write the value init already reports; use a different target value.
+- Host names reach the terminal raw. Escape control characters in text the device sends.
+- The paired-host gate uses `dual_connection.is_some()`; consider `routing_indicator`.
+- Task 6: the CLI refusal test asserts `!Confirmed` only, with no frame-level proof that nothing was written.
+- Task 6: README `--replay` sentence needs a reflow; `refuses_unknown_part` takes about 5 s.
+- Task 3: no test for a `pb != 0` that matches no host, or for conn 0 with `pb != 0`; the non-01 sub-type Unknown and debug-redaction tests lack provenance comments; decode returns Empty before the kind check (harmless).
+- Task 1: per-row provenance in `every_model_matches_upstream_new_caps` omits the commit (the header carries it).
+- Task 2: a DSEE reply whose parameter type is neither 01 nor 02 decodes to `Unknown`, untested.
+- Task 2: the four private `PARAM_*` consts in `v1.rs` share one doc comment.
+- Task 2: with timed power off, a reply whose state and time bytes differ uses the time byte (as upstream does), untested.

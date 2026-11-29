@@ -87,6 +87,17 @@ impl NameRule {
     }
 }
 
+/// Which multipoint parts a model has (upstream `dualConnection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DualConnection {
+    /// Shows which device holds the connection (`hasRoutingIndicator`).
+    pub routing_indicator: bool,
+    /// Lets the user choose the routing (`hasRoutingControl`).
+    pub routing_control: bool,
+    /// Has the active-connection fix (`hasActiveFix`).
+    pub active_fix: bool,
+}
+
 /// Features a Sony model has, per its upstream config. A control is shown only if its flag is set.
 #[expect(
     clippy::struct_excessive_bools,
@@ -112,8 +123,12 @@ pub struct SonyCaps {
     pub pause_when_taken_off: bool,
     /// Voice notifications (`voiceNotifications`).
     pub voice_notifications: bool,
-    /// Multipoint connection settings present (`dualConnection`).
-    pub dual_connection: bool,
+    /// Speak-to-chat can be configured: sensitivity and timeout (`speakToChatConfig`).
+    pub speak_to_chat_config: bool,
+    /// Automatic power off by a timer (`automaticPowerOffByTime`).
+    pub auto_power_off_by_time: bool,
+    /// Multipoint connection settings present (`dualConnection`); the flags say which parts.
+    pub dual_connection: Option<DualConnection>,
     /// The model has ambient sound but no noise cancelling (`noNoiseCancelling`).
     pub no_noise_cancelling: bool,
 }
@@ -130,7 +145,9 @@ impl SonyCaps {
         auto_power_off_when_taken_off: false,
         pause_when_taken_off: false,
         voice_notifications: false,
-        dual_connection: false,
+        speak_to_chat_config: false,
+        auto_power_off_by_time: false,
+        dual_connection: None,
         no_noise_cancelling: false,
     };
 }
@@ -375,7 +392,91 @@ mod tests {
         assert_eq!(m.model.name, "WF-1000XM4");
     }
 
-    // derived-upstream: cfg/WH-1000XM4.js capability flags and batterySingle, c7d169b
+    fn model(name: &str) -> &'static ModelEntry {
+        SONY_MODELS.iter().find(|m| m.name == name).unwrap()
+    }
+
+    // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b
+    #[test]
+    fn xm4_new_caps() {
+        let c = model("WH-1000XM4").caps;
+        assert!(c.speak_to_chat && c.speak_to_chat_config && !c.auto_power_off_by_time);
+        assert_eq!(
+            c.dual_connection,
+            Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false
+            })
+        );
+    }
+
+    // derived-upstream: deviceConfigs/WH-1000XM3.js, c7d169b
+    #[test]
+    fn xm3_has_timed_power_off_and_no_speak_to_chat() {
+        let c = model("WH-1000XM3").caps;
+        assert!(
+            c.auto_power_off_by_time
+                && !c.speak_to_chat
+                && !c.pause_when_taken_off
+                && c.dual_connection.is_none()
+        );
+    }
+
+    // derived-upstream: one deviceConfigs/<name>.js per row (speakToChatConfig,
+    // automaticPowerOffByTime, dualConnection.{hasRoutingIndicator,hasRoutingControl,hasActiveFix}), c7d169b
+    #[test]
+    fn every_model_matches_upstream_new_caps() {
+        type Dual = Option<(bool, bool, bool)>;
+        const FULL: Dual = Some((true, true, true));
+        const IND: Dual = Some((true, false, false));
+        // (name, speakToChatConfig, automaticPowerOffByTime, dualConnection)
+        let table: [(&str, bool, bool, Dual); 23] = [
+            ("LinkBuds", true, false, FULL),     // LinkBuds.js
+            ("LinkBuds Fit", true, false, FULL), // LinkBudsFit.js
+            ("LinkBuds S", true, false, FULL),   // LinkBudsS.js
+            ("Sony ULT", false, false, None),    // Sony-ULT.js
+            ("WF-1000XM3", false, false, None),  // WF-1000XM3.js
+            ("WF-1000XM4", false, false, FULL),  // WF-1000XM4.js
+            ("WF-1000XM5", true, false, FULL),   // WF-1000XM5.js
+            ("WF-1000XM6", true, false, FULL),   // WF-1000XM6.js
+            ("WF-C500", false, false, None),     // WF-C500.js
+            ("WF-C510", false, false, None),     // WF-C510.js
+            ("WF-C700N", false, true, FULL),     // WF-C700N.js
+            ("WF-C710N", false, false, None),    // WF-C710N.js
+            ("WF-SP800N", false, false, None),   // WF-SP800N.js
+            ("WH-1000XM2", false, false, None),  // WH-1000XM2.js
+            ("WH-1000XM3", false, true, None),   // WH-1000XM3.js
+            ("WH-1000XM4", true, false, IND),    // WH-1000XM4.js
+            ("WH-1000XM5", true, false, FULL),   // WH-1000XM5.js
+            ("WH-1000XM6", true, false, FULL),   // WH-1000XM6.js
+            ("WH-CH720N", false, false, IND),    // WH-CH720N.js
+            ("WH-XB900N", false, true, None),    // WH-XB900N.js
+            ("WH-XB910N", false, false, IND),    // WH-XB910N.js
+            ("WI-C100", false, false, None),     // WI-C100.js
+            ("WI-SP600N", false, false, None),   // WI-SP600N.js
+        ];
+        assert_eq!(table.len(), SONY_MODELS.len());
+        for (name, cfg, by_time, dual) in table {
+            let c = model(name).caps;
+            assert_eq!(c.speak_to_chat_config, cfg, "{name} speak_to_chat_config");
+            assert_eq!(
+                c.auto_power_off_by_time, by_time,
+                "{name} auto_power_off_by_time"
+            );
+            let want =
+                dual.map(
+                    |(routing_indicator, routing_control, active_fix)| DualConnection {
+                        routing_indicator,
+                        routing_control,
+                        active_fix,
+                    },
+                );
+            assert_eq!(c.dual_connection, want, "{name} dual_connection");
+        }
+    }
+
+    // derived-upstream: deviceConfigs/WH-1000XM4.js capability flags and batterySingle, c7d169b
     #[test]
     fn xm4_entry_is_translated() {
         let m = SONY_MODELS.iter().find(|m| m.name == "WH-1000XM4").unwrap();
@@ -384,7 +485,7 @@ mod tests {
         assert_eq!(m.class, DeviceClass::Headphones);
         let c = &m.caps;
         assert!(c.ambient_sound_control && c.wind_noise_reduction && c.equalizer_six_bands);
-        assert!(c.speak_to_chat && c.audio_upsampling && c.dual_connection);
+        assert!(c.speak_to_chat && c.audio_upsampling && c.dual_connection.is_some());
         assert!(c.auto_power_off_when_taken_off && c.pause_when_taken_off && c.voice_notifications);
         assert!(!c.equalizer_ten_bands && !c.no_noise_cancelling);
     }
