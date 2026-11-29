@@ -1,7 +1,7 @@
 //! Tests for the Galaxy Buds Pro messages.
 
 use super::super::frame::{Framing, decode_frame, encode};
-use super::super::models::{GALAXY_MODELS, GalaxyModelId};
+use super::super::models::{GALAXY_MODELS, GalaxyModelId, Layout};
 use super::*;
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
@@ -97,6 +97,8 @@ fn pro_extended_status_decodes() {
     assert_eq!(s.sidetone, Field::Present(false));
 }
 
+// derived-upstream: galaxyBudsSocket.js :526-690, rev gates `rev >= 5/7/8/9` at :630-642 and the
+// EarlyExit `readByte` at :529-533, c7d169b; cut lengths from the brief.
 #[test]
 fn short_payload_marks_fields_absent() {
     // Rev 4 does not carry the later fields, whatever the length.
@@ -119,6 +121,8 @@ fn short_payload_marks_fields_absent() {
     assert_eq!(s.sidetone, Field::Absent);
 }
 
+// derived-upstream: galaxyBudsSocket.js `readByte` throws EarlyExit past the payload end
+// (:529-533), c7d169b; nothing is read from an empty payload.
 #[test]
 fn empty_payload_is_all_absent() {
     let s = extended(&status_frame(9, 0));
@@ -147,6 +151,8 @@ fn status_push_decodes() {
     );
 }
 
+// derived-upstream: galaxyBudsSocket.js setEqPresets :739-750 (wire `preset + 1`, 0 off) and
+// EqPresets :149-156 (TrebleBoost 4), c7d169b; plan call 4.
 #[test]
 fn eq_raw_5_is_treble_boost() {
     // Call 4: wire n is preset n-1, and EqPresets.TrebleBoost is 4 (galaxyBudsConfig.js:149-156).
@@ -157,6 +163,8 @@ fn eq_raw_5_is_treble_boost() {
     assert_eq!(extended(&f).eq, Field::Present(GalaxyEq::Off));
 }
 
+// derived-upstream: galaxyBudsConfig.js EqPresets :149-156 has presets 0..=4 only, c7d169b;
+// plan call 4 keeps an unlisted wire value as Unknown(raw).
 #[test]
 fn eq_raw_9_is_unknown() {
     let mut f = status_frame(9, 37);
@@ -186,6 +194,8 @@ fn firmware_push_decodes() {
     assert_eq!(decode(&bad, pro()), Err(MessageError::NotAscii));
 }
 
+// derived-upstream: galaxyBudsConfig.js GalaxyBudsAnc :127-132, GalaxyBudsEarDetectionState
+// :134-140, configureWindow.js timeout values 0..=2 :249-250, c7d169b; rule A3 keeps Unknown(raw).
 #[test]
 fn out_of_set_values_are_unknown() {
     let mut f = status_frame(9, 37);
@@ -207,6 +217,9 @@ fn out_of_set_values_are_unknown() {
     );
 }
 
+// derived-upstream: galaxyBudsSocket.js processData :142-216 (ids 0x77, 0x81, 0x84, 0x9B, 0x90,
+// 0x92), GalaxyBudsAnc :127-132, UNIVERSAL_MSG_ID_ACKNOWLEDGEMENT 0x42 (galaxyBudsConfig.js:84),
+// c7d169b.
 #[test]
 fn pushes_decode() {
     let one = |id, b| Frame {
@@ -253,20 +266,123 @@ fn pushes_decode() {
     );
 }
 
+// derived-upstream: the Pro branch only is ported (galaxyBudsSocket.js:526-690); every other
+// layout in the model table (galaxyBudsConfig.js model list, c7d169b) must refuse.
 #[test]
 fn extended_status_on_other_layouts_is_not_ported() {
     let f = decode_hex(PRO_STATUS);
-    for id in [
-        GalaxyModelId::Buds,
-        GalaxyModelId::Buds2,
-        GalaxyModelId::Buds3Pro,
+    let others: Vec<_> = GALAXY_MODELS
+        .iter()
+        .filter(|m| m.layout != Layout::Pro)
+        .collect();
+    for layout in [
+        Layout::Legacy,
+        Layout::Plus,
+        Layout::Live,
+        Layout::Buds2,
+        Layout::Buds2Pro,
+        Layout::Other,
     ] {
-        let m = model(id);
+        assert!(others.iter().any(|m| m.layout == layout), "{layout:?}");
+    }
+    for m in others {
         assert_eq!(
             decode(&f, m),
-            Err(MessageError::LayoutNotPorted { layout: m.layout })
+            Err(MessageError::LayoutNotPorted { layout: m.layout }),
+            "{}",
+            m.name
+        );
+        let status = Frame {
+            id: 0x60,
+            payload: vec![0, 1, 2, 0, 0, 0x11, 3, 0],
+        };
+        assert_eq!(
+            decode(&status, m),
+            Err(MessageError::LayoutNotPorted { layout: m.layout }),
+            "{}",
+            m.name
         );
     }
+}
+
+// Rule A1 / plan call 4: a byte outside 0 and 1 is not a reading. Upstream reads `=== 1`
+// (galaxyBudsSocket.js:603, :625, :634, :637, :642, :476), which turns 2..=255 into false; we
+// do not. Recorded in docs/upstream-sync.md.
+#[test]
+fn extended_on_off_bytes_outside_0_1_are_out_of_range() {
+    let of = |i: usize, raw: u8| {
+        let mut f = status_frame(9, 37);
+        f.payload[i] = raw;
+        extended(&f)
+    };
+    assert_eq!(of(10, 2).touch_lock, Field::OutOfRange { raw: 2 });
+    assert_eq!(of(10, 1).touch_lock, Field::Present(true));
+    assert_eq!(of(26, 7).detect_conversations, Field::OutOfRange { raw: 7 });
+    assert_eq!(
+        of(31, 255).outside_double_tap,
+        Field::OutOfRange { raw: 255 }
+    );
+    assert_eq!(of(32, 2).one_earbud, Field::OutOfRange { raw: 2 });
+    assert_eq!(of(36, 3).sidetone, Field::OutOfRange { raw: 3 });
+    assert_eq!(of(33, 2).ambient_custom, Field::OutOfRange { raw: 2 });
+    // The other fields are not disturbed.
+    assert_eq!(of(36, 3).left, Field::Present(72));
+}
+
+// Rule A1: read-side values outside the model's caps or the field's range are not readings.
+// Pro caps (GalaxyBudsPro.js:12-31, models.rs): ambient max 3, anc levels 1, custom volume 4;
+// stereo [0, 32] and tone [0, 4] (configureWindow.js:306-315, :722-733). Never clamped.
+#[test]
+fn extended_values_outside_caps_are_out_of_range() {
+    let of = |i: usize, raw: u8| {
+        let mut f = status_frame(9, 37);
+        f.payload[i] = raw;
+        extended(&f)
+    };
+    assert_eq!(of(23, 9).ambient_level, Field::OutOfRange { raw: 9 });
+    assert_eq!(of(23, 3).ambient_level, Field::Present(3));
+    assert_eq!(of(24, 2).anc_level, Field::OutOfRange { raw: 2 });
+    assert_eq!(of(29, 40).stereo_balance, Field::OutOfRange { raw: 40 });
+    assert_eq!(of(29, 32).stereo_balance, Field::Present(32));
+    // Left volume 5 (high nibble), right volume 5 (low nibble), tone 5.
+    assert_eq!(of(34, 0x52).ambient_custom, Field::OutOfRange { raw: 5 });
+    assert_eq!(of(34, 0x25).ambient_custom, Field::OutOfRange { raw: 5 });
+    assert_eq!(of(35, 5).ambient_custom, Field::OutOfRange { raw: 5 });
+    assert_eq!(
+        of(35, 4).ambient_custom,
+        Field::Present(AmbientCustom {
+            enabled: true,
+            left: 3,
+            right: 2,
+            tone: 4
+        })
+    );
+}
+
+// Same rule for pushes, as the file already does for 0x81 and 0x9B. 0x84: configureWindow.js
+// ambient range (galaxyBudsDevice.js:937-965); 0x90: upstream `Boolean(payload[0])`
+// (galaxyBudsSocket.js:483-486) folds 2..=255 into true, we do not.
+#[test]
+fn push_values_outside_range_are_errors() {
+    let one = |id, b| Frame {
+        id,
+        payload: vec![b],
+    };
+    assert_eq!(
+        decode(&one(0x84, 9), pro()),
+        Err(MessageError::OutOfRange {
+            what: "ambient level",
+            raw: 9
+        })
+    );
+    assert_eq!(decode(&one(0x84, 3), pro()), Ok(Message::AmbientLevel(3)));
+    assert_eq!(
+        decode(&one(0x90, 2), pro()),
+        Err(MessageError::OutOfRange {
+            what: "touch lock",
+            raw: 2
+        })
+    );
 }
 
 fn enc(r: &Request) -> Vec<u8> {
@@ -366,6 +482,8 @@ fn plain_payloads() {
     );
 }
 
+// derived-upstream: GalaxyBudsPro.js:12-31 (caps), configureWindow.js ranges :306-315 (stereo),
+// :722-733 (tone), galaxyBudsDevice.js:937-965 (levels), c7d169b; plan call 10 (empty cycle).
 #[test]
 fn ranges_are_checked() {
     let err = |r: Request| r.frame(pro()).unwrap_err();
@@ -432,6 +550,8 @@ fn ranges_are_checked() {
     assert!(custom(4, 4, 4).frame(pro()).is_ok());
 }
 
+// derived-upstream: the set* encoders (galaxyBudsSocket.js:703-900) send only listed values;
+// c7d169b. Rule A3: an Unknown(raw) is never written.
 #[test]
 fn unknown_values_are_not_sent() {
     let err = |r: Request| r.frame(pro()).unwrap_err();
@@ -454,6 +574,8 @@ fn unknown_values_are_not_sent() {
     ));
 }
 
+// derived-upstream: deviceConfigs/GalaxyBuds.js and GalaxyBudsPro.js `features` (c7d169b); the
+// UI only offers a control the model's table lists (configureWindow.js feature checks).
 #[test]
 fn features_the_model_lacks_are_refused() {
     // The original Buds has none of the Pro's settings.
@@ -484,6 +606,8 @@ fn features_the_model_lacks_are_refused() {
     ));
 }
 
+// derived-upstream: galaxyBudsSocket.js setNcCycleLegacy :794-813 vs setNcCycle :815-843 (the
+// newer encoding is not ported), c7d169b; `noiseTouchAndHoldNewVersion` per deviceConfigs.
 #[test]
 fn newer_touch_and_hold_models_do_not_get_the_legacy_cycle() {
     let cycle = CycleSet {

@@ -54,7 +54,7 @@ mod id {
 const STEREO_MAX: u8 = 32;
 /// Largest ambient-sound tone value (`configureWindow.js:722-733`, range `[0, 4]`).
 const TONE_MAX: u8 = 4;
-/// `[1, ClientSamsungDevice, AndroidSdkVersion]`, as the brief gives it (`:695-698`).
+/// `[1, ClientSamsungDevice, AndroidSdkVersion]`, as the brief gives it (`:692-696`).
 const MANAGER_INFO_PAYLOAD: [u8; 3] = [0x01, 0x01, 0x22];
 
 /// Why a message could not be decoded, or a request could not be encoded.
@@ -119,6 +119,11 @@ pub enum Field<T> {
     Absent,
     /// The firmware's revision does not carry it. Checked before [`Field::Absent`].
     NotInRevision,
+    /// The device sent a byte outside this field's allowed values; there is no value.
+    OutOfRange {
+        /// The raw byte (for a packed byte, the offending part).
+        raw: u8,
+    },
 }
 
 impl<T> Field<T> {
@@ -127,6 +132,7 @@ impl<T> Field<T> {
             Field::Present(v) => Field::Present(f(v)),
             Field::Absent => Field::Absent,
             Field::NotInRevision => Field::NotInRevision,
+            Field::OutOfRange { raw } => Field::OutOfRange { raw },
         }
     }
 
@@ -135,6 +141,7 @@ impl<T> Field<T> {
             Field::Present(v) => f(v),
             Field::Absent => Field::Absent,
             Field::NotInRevision => Field::NotInRevision,
+            Field::OutOfRange { raw } => Field::OutOfRange { raw },
         }
     }
 }
@@ -142,22 +149,24 @@ impl<T> Field<T> {
 /// The extended status of a Buds Pro (`_parseExtendedStatusUpdate`, Pro branch, `:526-690`).
 ///
 /// Every field is a [`Field`]: [`Field::NotInRevision`] when the firmware revision does not carry
-/// it, [`Field::Absent`] when the payload is too short to hold it.
+/// it, [`Field::Absent`] when the payload is too short to hold it, [`Field::OutOfRange`] when the
+/// byte is outside the field's allowed values or the model's caps (never clamped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtendedStatus {
     /// Firmware revision, byte 0.
     pub revision: Field<u8>,
-    /// Left battery percent, byte 2. 0 means the earbud is not connected (`:310-312`).
+    /// Left battery percent, byte 2. 0 means the earbud is not connected (`_processBattery`,
+    /// `:251-262`).
     pub left: Field<u8>,
     /// Right battery percent, byte 3.
     pub right: Field<u8>,
     /// Wear state, byte 6: left high nibble, right low nibble.
     pub wear: Field<Wear>,
-    /// Case battery percent, byte 7. Above 100 means no reading (`:304`).
+    /// Case battery percent, byte 7. Above 100 means no reading (`_processBattery`, `:251-262`).
     pub case: Field<u8>,
     /// Equalizer, byte 9.
     pub eq: Field<GalaxyEq>,
-    /// Touchpad lock, byte 10 (1 is locked, as upstream `:572`).
+    /// Touchpad lock, byte 10 (0 or 1; upstream reads `=== 1`, `:603`).
     pub touch_lock: Field<bool>,
     /// Touch-and-hold, byte 11: left high nibble, right low nibble.
     pub touch: Field<TouchAndHold>,
@@ -185,7 +194,7 @@ pub struct ExtendedStatus {
     pub sidetone: Field<bool>,
 }
 
-/// A battery and wear push (0x60, `_parseStatusUpdate`, `:492-510`).
+/// A battery and wear push (0x60, `_parseStatusUpdate`, `:507-524`).
 ///
 /// The charging mask (byte 7) is read upstream only on models with `charging_state`; the Pro has
 /// none, so it is not decoded.
@@ -245,7 +254,9 @@ fn byte(payload: &[u8], i: usize) -> Field<u8> {
 fn since<T>(revision: Field<u8>, min: u8, field: Field<T>) -> Field<T> {
     match revision {
         Field::Present(r) if r < min => Field::NotInRevision,
-        Field::Present(_) | Field::Absent | Field::NotInRevision => field,
+        Field::Present(_) | Field::Absent | Field::NotInRevision | Field::OutOfRange { .. } => {
+            field
+        }
     }
 }
 
@@ -270,20 +281,45 @@ fn cycle_from_byte(b: u8) -> NoiseCycle {
     }
 }
 
-fn ambient_custom(payload: &[u8]) -> Field<AmbientCustom> {
-    byte(payload, 33).and_then(|on| {
+/// 0 is off, 1 is on, anything else is no reading (rule A1). Upstream reads `=== 1`.
+fn on_off(b: u8) -> Field<bool> {
+    match b {
+        0 => Field::Present(false),
+        1 => Field::Present(true),
+        raw => Field::OutOfRange { raw },
+    }
+}
+
+/// The byte, or no reading if it is above `max`. Never clamped.
+fn at_most(b: u8, max: u8) -> Field<u8> {
+    if b <= max {
+        Field::Present(b)
+    } else {
+        Field::OutOfRange { raw: b }
+    }
+}
+
+fn ambient_custom(payload: &[u8], caps: &GalaxyCaps) -> Field<AmbientCustom> {
+    let max = caps.ambient_customize_volume;
+    byte(payload, 33).and_then(on_off).and_then(|enabled| {
         byte(payload, 34).and_then(|vol| {
-            byte(payload, 35).map(|tone| AmbientCustom {
-                enabled: on == 1,
-                left: vol >> 4,
-                right: vol & 0x0F,
-                tone,
+            at_most(vol >> 4, max).and_then(|left| {
+                at_most(vol & 0x0F, max).and_then(|right| {
+                    byte(payload, 35)
+                        .and_then(|tone| at_most(tone, TONE_MAX))
+                        .map(|tone| AmbientCustom {
+                            enabled,
+                            left,
+                            right,
+                            tone,
+                        })
+                })
             })
         })
     })
 }
 
-fn extended_status(p: &[u8]) -> ExtendedStatus {
+fn extended_status(p: &[u8], caps: &GalaxyCaps) -> ExtendedStatus {
     let revision = byte(p, 0);
     ExtendedStatus {
         revision,
@@ -292,19 +328,23 @@ fn extended_status(p: &[u8]) -> ExtendedStatus {
         wear: byte(p, 6).map(wear_pair),
         case: byte(p, 7),
         eq: byte(p, 9).map(GalaxyEq::from_wire),
-        touch_lock: byte(p, 10).map(|b| b == 1),
+        touch_lock: byte(p, 10).and_then(on_off),
         touch: byte(p, 11).map(nibbles),
         noise_control: byte(p, 12).map(NoiseControl::from_code),
         noise_cycle: byte(p, 21).map(cycle_from_byte),
-        ambient_level: byte(p, 23),
-        anc_level: byte(p, 24),
-        detect_conversations: byte(p, 26).map(|b| b == 1),
+        ambient_level: byte(p, 23).and_then(|b| at_most(b, caps.ambient_volume_max)),
+        anc_level: byte(p, 24).and_then(|b| at_most(b, caps.noise_reduction_levels)),
+        detect_conversations: byte(p, 26).and_then(on_off),
         conversation_timeout: byte(p, 27).map(ConversationTimeout::from_code),
-        stereo_balance: since(revision, 5, byte(p, 29)),
-        outside_double_tap: since(revision, 7, byte(p, 31).map(|b| b == 1)),
-        one_earbud: since(revision, 8, byte(p, 32).map(|b| b == 1)),
-        ambient_custom: since(revision, 8, ambient_custom(p)),
-        sidetone: since(revision, 9, byte(p, 36).map(|b| b == 1)),
+        stereo_balance: since(
+            revision,
+            5,
+            byte(p, 29).and_then(|b| at_most(b, STEREO_MAX)),
+        ),
+        outside_double_tap: since(revision, 7, byte(p, 31).and_then(on_off)),
+        one_earbud: since(revision, 8, byte(p, 32).and_then(on_off)),
+        ambient_custom: since(revision, 8, ambient_custom(p, caps)),
+        sidetone: since(revision, 9, byte(p, 36).and_then(on_off)),
     }
 }
 
@@ -370,7 +410,7 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
     Ok(match frame.id {
         id::EXTENDED_STATUS => {
             pro_only(model.layout)?;
-            Message::ExtendedStatus(extended_status(&frame.payload))
+            Message::ExtendedStatus(extended_status(&frame.payload, &model.caps))
         }
         id::STATUS => {
             pro_only(model.layout)?;
@@ -380,7 +420,11 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
             Message::NoiseControl(NoiseControl::from_code(require(frame, 0)?))
         }
         id::AMBIENT_ON => Message::AmbientOn(flag(frame, "ambient on/off")?),
-        id::AMBIENT_LEVEL => Message::AmbientLevel(require(frame, 0)?),
+        id::AMBIENT_LEVEL => Message::AmbientLevel(within(
+            "ambient level",
+            require(frame, 0)?,
+            model.caps.ambient_volume_max,
+        )?),
         id::NOISE_REDUCTION => Message::NoiseReduction(flag(frame, "noise reduction on/off")?),
         id::TOUCH_LOCK => {
             if uses_advanced_touch(&model.caps) {
@@ -388,8 +432,9 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
                     what: "advanced touch lock",
                 });
             }
-            // Upstream reads `Boolean(payload[0])` here (`_processTouchLock`, `:483-486`).
-            Message::TouchLock(require(frame, 0)? != 0)
+            // Upstream reads `Boolean(payload[0])` (`_processTouchLock`, `:483-486`), which
+            // folds 2..=255 into true; we refuse them.
+            Message::TouchLock(flag(frame, "touch lock")?)
         }
         id::TOUCH => Message::Touch(TouchAndHold {
             left: require(frame, 0)?,

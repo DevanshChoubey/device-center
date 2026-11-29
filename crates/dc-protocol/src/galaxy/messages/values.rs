@@ -87,7 +87,7 @@ pub struct Wear {
     pub right: WearState,
 }
 
-/// An equalizer preset. On the wire 0 is off and `n` is preset `n - 1` (`setEqPresets`, `:742-753`,
+/// An equalizer preset. On the wire 0 is off and `n` is preset `n - 1` (`setEqPresets`, `:739-750`,
 /// `EqPresets`, `galaxyBudsConfig.js:149-156`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GalaxyEq {
@@ -143,7 +143,7 @@ impl GalaxyEq {
 
 /// How long conversation detection stays on (`configureWindow.js:249-250`, values 0, 1, 2).
 ///
-/// Upstream folds any value above 2 into 1 (`_recvDetectConversationsDuration`, `:408-411`);
+/// Upstream folds any value above 2 into 1 (`_recvDetectConversationsDuration`, `:416-419`);
 /// we keep it as [`ConversationTimeout::Unknown`] instead, so a guess is not shown as a reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConversationTimeout {
