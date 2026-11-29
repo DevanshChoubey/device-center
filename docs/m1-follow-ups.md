@@ -77,3 +77,23 @@ settled.
 - The `device_id.rs` BLAKE3 test vector uses an address outside `02:00:00:xx:xx:xx`.
   Changing it needs new provenance for the expected value.
 - The provenance label for too-short frames should be worded more tightly.
+
+## XM4 remaining settings (plan `2026-11-29-xm4-remaining-settings`)
+
+- Mock change for the XM4 auto power off: on/off, no duration (the XM4 has "when taken off", not
+  timed power off).
+- Connect, disconnect and unpair of paired hosts are sensitive actions and need their own plan.
+- The DSEE/codec indicator is not built.
+- Owner steps: the hardware check and the observed fixture (`dc record`), then narrow the DSEE
+  type byte to the observed one (`docs/devices.md`, XM4 settings checklist).
+- Stale seq comments in `dc-cli` `tests/cli.rs`.
+- The REFRESH comment ("same values", `settings.rs`) is wrong for hosts.
+- The appended host frames (`frames.rs`, `cli.rs` `record_masks`) are out of order and reuse device
+  seq 0.
+- `settings.rs`: `masked >= 4` is not exact, and no masked-sink run covers the host list end to
+  end (`0x37`).
+- A comment in `sony_v1.rs` says upstream accepts DSEE type 02; it is our ruling.
+- The `xm4_xm3()` test helper is misnamed.
+- `write.rs`: the unreachable Protocol, Support, Firmware and Battery arms fall back to
+  `nc_asm_read` (pre-existing).
+- A read-back that differs from the request is tested for DSEE only.

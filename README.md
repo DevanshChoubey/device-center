@@ -40,12 +40,22 @@ cargo run -p dc-cli -- status <id-or-name>           # every value with how fres
 cargo run -p dc-cli -- set <id-or-name> mode ambient --level 12 --voice on
 cargo run -p dc-cli -- set <id-or-name> eq bass_boost
 cargo run -p dc-cli -- set <id-or-name> eq-bands 0 2 3 0 -1 1
+cargo run -p dc-cli -- set <id-or-name> speak-to-chat on             # or off
+cargo run -p dc-cli -- set <id-or-name> speak-to-chat-config --sensitivity high --duration long
+cargo run -p dc-cli -- set <id-or-name> dsee on                      # or off
+cargo run -p dc-cli -- set <id-or-name> pause-when-taken-off off     # or on
+cargo run -p dc-cli -- set <id-or-name> auto-power-off 30m           # off, on, 5m, 30m, 1h, 3h
+cargo run -p dc-cli -- set <id-or-name> voice-notifications on       # or off
 cargo run -p dc-cli -- watch <id-or-name>            # a line per change, until Ctrl-C
 cargo run -p dc-cli -- record <id-or-name> --out capture.txt
 ```
 
 A device is named by at least 4 characters of the id `dc list` prints, or by its exact name.
-`set` waits for the device to confirm the change and exits with 3 if it does not. `--replay
+`set` waits for the device to confirm the change and exits with 3 if it does not.
+`speak-to-chat-config` needs `--sensitivity` (auto, high, low), `--duration` (short, standard,
+long, off) or both; a part not given is kept from the value the device reported on this link, and
+refused if there is none. `auto-power-off on` means "when taken off" (the XM4); the times work only
+on models with timed power off. `--replay
 <fixture>` runs any command on a recorded fixture instead of Bluetooth, and `--trace-frames`
 prints every raw frame to stderr, tagged with the device's short id. `record` replaces the address
 and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and masks Bluetooth

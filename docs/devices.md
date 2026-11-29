@@ -58,6 +58,18 @@ the result (model, firmware, OS, BlueZ version, date) in the table above.
 - Drop a link while the device is still sending: the socket closes promptly and the phone or
   another app can connect afterwards.
 
+## Hardware checklist: Sony WH-1000XM4 settings (protocol v1)
+
+Manual checks for speak-to-chat, DSEE, pause when taken off, auto power off, voice notifications
+and the paired hosts, on a WH-1000XM4. Stop sonyd first. Record each as an `observed` capture
+(`dc record`: model, firmware, OS, date).
+
+- Which DSEE reply type byte arrives (01 or 02)? The codec accepts both until a capture shows it.
+- Does `36 01` get a host list?
+- Does auto power off read back?
+- Does every new setting confirm by read-back (`dc set` prints `Confirmed`)?
+- Does the speak-to-chat duration "Off" behave as upstream labels it?
+
 ## Hardware checklist: Sony earbuds (protocol v1)
 
 Manual checks for the earbud battery parts (left, right, case), on a v1 earbud model such as the
