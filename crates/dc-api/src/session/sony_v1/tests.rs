@@ -33,6 +33,8 @@ use crate::{
     WriteOutcome,
 };
 
+mod buds;
+
 const INIT: &str = include_str!("../../../tests/fixtures/xm4_init_derived.txt");
 const NO_EQ_INIT: &str = include_str!("../../../tests/fixtures/no_eq_init_derived.txt");
 

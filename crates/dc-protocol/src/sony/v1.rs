@@ -835,6 +835,20 @@ mod tests {
         );
     }
 
+    // derived-upstream for the layout: sonySocketV1.js:_parseBatteryStatus (Case: 11 02 <level> <status>), c7d169b;
+    // level 0 -> not reported is our deviation (rule A1), not upstream (upstream stores the 0, shown as 0%)
+    #[test]
+    fn case_zero_level_is_not_reported() {
+        assert_eq!(
+            decode(&[0x11, 0x02, 0x00, 0x00]).unwrap(),
+            Message::Battery {
+                kind: BatteryKind::Case,
+                pushed: false,
+                parts: vec![(Part::Case, None)]
+            }
+        );
+    }
+
     // derived-upstream: sonySocketV1.js:_parseAmbientSoundControl, sonyConfig.js NC_ASM_RET_PARAM=0x67, c7d169b, computed by hand from the algorithm
     #[test]
     fn decodes_nc_asm_ambient() {
