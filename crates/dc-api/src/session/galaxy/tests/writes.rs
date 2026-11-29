@@ -798,7 +798,7 @@ async fn a_refresh_in_flight_is_waited_for_and_does_not_decide_the_write() {
         frame_hex(0x61, &old),
         frame_hex(0x61, &new)
     );
-    let mut h = session(&tail).await;
+    let h = session(&tail).await;
     h.refresh().await;
     h.at(1_100).await;
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
@@ -871,7 +871,7 @@ async fn a_held_setting_is_followed_by_the_next() {
         frame_hex(0x61, &first_reply),
         frame_hex(0x61, &second_reply)
     );
-    let mut h = start(&init_with(&status_payload(), &tail), None).await;
+    let h = start(&init_with(&status_payload(), &tail), None).await;
     let first = h.set(nc(NoiseControl::NoiseReduction)).await;
     let second = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
