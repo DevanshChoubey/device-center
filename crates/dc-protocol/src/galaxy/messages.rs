@@ -1,0 +1,591 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), galaxyBudsSocket.js (processData,
+// _parseExtendedStatusUpdate, _parseStatusUpdate, _parseFirmwareVersion, _recvNoiseControlCycle,
+// the set* encoders, lines 140-900), galaxyBudsConfig.js (GalaxyBudsMsgIds, GalaxyBudsAnc,
+// EqPresets) and galaxyBudsDevice.js (value ranges), commit
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Galaxy Buds messages for the Buds Pro layout: typed decoding of pushes and replies, and typed
+//! requests with their wire forms.
+//!
+//! Only [`Layout::Pro`] status messages are decoded. The debug serial (0x29) is never requested.
+//! There is no ring or find request: those ids (0xA0, 0xA1, 0xA6) are sensitive (rule A4) and
+//! need a confirmation flow first.
+
+use thiserror::Error;
+
+use super::frame::{Frame, FrameError};
+use super::models::{GalaxyCaps, GalaxyModel, Layout};
+
+mod values;
+
+pub use values::{
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, TouchAndHold,
+    Wear, WearState,
+};
+
+/// Message ids (`GalaxyBudsMsgIds`, `galaxyBudsConfig.js:82-112`).
+mod id {
+    pub(super) const ACK: u8 = 0x42;
+    pub(super) const STATUS: u8 = 0x60;
+    pub(super) const EXTENDED_STATUS: u8 = 0x61;
+    pub(super) const ONE_EARBUD: u8 = 0x6F;
+    pub(super) const NOISE_CONTROL_UPDATE: u8 = 0x77;
+    pub(super) const NOISE_CONTROL: u8 = 0x78;
+    pub(super) const NOISE_CYCLE: u8 = 0x79;
+    pub(super) const DETECT_CONVERSATIONS: u8 = 0x7A;
+    pub(super) const CONVERSATION_TIMEOUT: u8 = 0x7B;
+    pub(super) const AMBIENT_ON: u8 = 0x81;
+    pub(super) const AMBIENT_CUSTOM: u8 = 0x82;
+    pub(super) const ANC_LEVEL: u8 = 0x83;
+    pub(super) const AMBIENT_LEVEL: u8 = 0x84;
+    pub(super) const MANAGER_INFO: u8 = 0x88;
+    pub(super) const SIDETONE: u8 = 0x8B;
+    pub(super) const STEREO_BALANCE: u8 = 0x8F;
+    pub(super) const TOUCH_LOCK: u8 = 0x90;
+    pub(super) const TOUCH: u8 = 0x92;
+    pub(super) const OUTSIDE_DOUBLE_TAP: u8 = 0x95;
+    pub(super) const NOISE_REDUCTION: u8 = 0x9B;
+    pub(super) const EQUALIZER: u8 = 0x56;
+    pub(super) const FIRMWARE: u8 = 0x68;
+}
+
+/// Largest stereo balance value (`configureWindow.js:306-315`, range `[0, 32]`).
+const STEREO_MAX: u8 = 32;
+/// Largest ambient-sound tone value (`configureWindow.js:722-733`, range `[0, 4]`).
+const TONE_MAX: u8 = 4;
+/// `[1, ClientSamsungDevice, AndroidSdkVersion]`, as the brief gives it (`:695-698`).
+const MANAGER_INFO_PAYLOAD: [u8; 3] = [0x01, 0x01, 0x22];
+
+/// Why a message could not be decoded, or a request could not be encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum MessageError {
+    /// The payload is shorter than the message needs.
+    #[error("message {id:#04x} too short ({len} bytes)")]
+    TooShort {
+        /// Message id.
+        id: u8,
+        /// Payload length received.
+        len: usize,
+    },
+    /// A value is outside the range the device can legitimately report or accept.
+    #[error("{what} out of range: {raw}")]
+    OutOfRange {
+        /// Which value.
+        what: &'static str,
+        /// The raw value.
+        raw: u8,
+    },
+    /// A request carries an `Unknown(raw)` value, which is never sent.
+    #[error("{what} has an unknown value ({raw}) and is not sent")]
+    Unknown {
+        /// Which value.
+        what: &'static str,
+        /// The raw value.
+        raw: u8,
+    },
+    /// The model does not have this feature.
+    #[error("not available on this model: {what}")]
+    NotOnModel {
+        /// The missing feature.
+        what: &'static str,
+    },
+    /// The model has the feature but its wire form is not ported yet.
+    #[error("not ported yet: {what}")]
+    NotPorted {
+        /// The feature.
+        what: &'static str,
+    },
+    /// Status messages of this layout are not decoded yet.
+    #[error("status layout {layout:?} is not ported yet")]
+    LayoutNotPorted {
+        /// The model's layout.
+        layout: Layout,
+    },
+    /// The firmware version holds a byte that is not printable ASCII.
+    #[error("firmware version is not printable ASCII")]
+    NotAscii,
+    /// The frame could not be encoded.
+    #[error(transparent)]
+    Frame(#[from] FrameError),
+}
+
+/// A value that may be missing, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field<T> {
+    /// The device reported it.
+    Present(T),
+    /// The revision carries it, but the payload is too short to hold it.
+    Absent,
+    /// The firmware's revision does not carry it. Checked before [`Field::Absent`].
+    NotInRevision,
+}
+
+impl<T> Field<T> {
+    fn map<U>(self, f: impl FnOnce(T) -> U) -> Field<U> {
+        match self {
+            Field::Present(v) => Field::Present(f(v)),
+            Field::Absent => Field::Absent,
+            Field::NotInRevision => Field::NotInRevision,
+        }
+    }
+
+    fn and_then<U>(self, f: impl FnOnce(T) -> Field<U>) -> Field<U> {
+        match self {
+            Field::Present(v) => f(v),
+            Field::Absent => Field::Absent,
+            Field::NotInRevision => Field::NotInRevision,
+        }
+    }
+}
+
+/// The extended status of a Buds Pro (`_parseExtendedStatusUpdate`, Pro branch, `:526-690`).
+///
+/// Every field is a [`Field`]: [`Field::NotInRevision`] when the firmware revision does not carry
+/// it, [`Field::Absent`] when the payload is too short to hold it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtendedStatus {
+    /// Firmware revision, byte 0.
+    pub revision: Field<u8>,
+    /// Left battery percent, byte 2. 0 means the earbud is not connected (`:310-312`).
+    pub left: Field<u8>,
+    /// Right battery percent, byte 3.
+    pub right: Field<u8>,
+    /// Wear state, byte 6: left high nibble, right low nibble.
+    pub wear: Field<Wear>,
+    /// Case battery percent, byte 7. Above 100 means no reading (`:304`).
+    pub case: Field<u8>,
+    /// Equalizer, byte 9.
+    pub eq: Field<GalaxyEq>,
+    /// Touchpad lock, byte 10 (1 is locked, as upstream `:572`).
+    pub touch_lock: Field<bool>,
+    /// Touch-and-hold, byte 11: left high nibble, right low nibble.
+    pub touch: Field<TouchAndHold>,
+    /// Noise control, byte 12.
+    pub noise_control: Field<NoiseControl>,
+    /// Noise cycle, byte 21.
+    pub noise_cycle: Field<NoiseCycle>,
+    /// Ambient level, byte 23.
+    pub ambient_level: Field<u8>,
+    /// Noise-cancelling level, byte 24.
+    pub anc_level: Field<u8>,
+    /// Voice detection, byte 26.
+    pub detect_conversations: Field<bool>,
+    /// Voice detection timeout, byte 27.
+    pub conversation_timeout: Field<ConversationTimeout>,
+    /// Stereo balance, byte 29, revision 5 and later.
+    pub stereo_balance: Field<u8>,
+    /// Double tap outside edge for volume, byte 31, revision 7 and later.
+    pub outside_double_tap: Field<bool>,
+    /// Noise control with one earbud, byte 32, revision 8 and later.
+    pub one_earbud: Field<bool>,
+    /// Custom ambient sound, bytes 33 to 35, revision 8 and later.
+    pub ambient_custom: Field<AmbientCustom>,
+    /// Sidetone, byte 36, revision 9 and later.
+    pub sidetone: Field<bool>,
+}
+
+/// A battery and wear push (0x60, `_parseStatusUpdate`, `:492-510`).
+///
+/// The charging mask (byte 7) is read upstream only on models with `charging_state`; the Pro has
+/// none, so it is not decoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatusUpdate {
+    /// Left battery percent, byte 1.
+    pub left: u8,
+    /// Right battery percent, byte 2.
+    pub right: u8,
+    /// Wear state, byte 5.
+    pub wear: Wear,
+    /// Case battery percent, byte 6.
+    pub case: u8,
+}
+
+/// A decoded message from the earbuds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// The full status (0x61).
+    ExtendedStatus(ExtendedStatus),
+    /// A battery and wear push (0x60).
+    Status(StatusUpdate),
+    /// The noise control mode changed (0x77).
+    NoiseControl(NoiseControl),
+    /// Ambient sound on or off (0x81).
+    AmbientOn(bool),
+    /// The ambient level changed (0x84).
+    AmbientLevel(u8),
+    /// Noise cancelling on or off (0x9B).
+    NoiseReduction(bool),
+    /// The touchpad lock changed (0x90).
+    TouchLock(bool),
+    /// The touch-and-hold options changed (0x92), raw values.
+    Touch(TouchAndHold),
+    /// The firmware version (0x68).
+    Firmware(String),
+    /// An acknowledgement (0x42). `id` is the first payload byte, which upstream does not read;
+    /// it is not verified to be the acknowledged id, so it never confirms a write on its own.
+    Ack {
+        /// First payload byte.
+        id: u8,
+    },
+    /// A message we do not decode; only the id and length are kept (rule A9).
+    Unknown {
+        /// Message id.
+        id: u8,
+        /// Payload length.
+        len: usize,
+    },
+}
+
+fn byte(payload: &[u8], i: usize) -> Field<u8> {
+    payload.get(i).map_or(Field::Absent, |&b| Field::Present(b))
+}
+
+/// `NotInRevision` when the known revision is below `min`, else the field itself.
+fn since<T>(revision: Field<u8>, min: u8, field: Field<T>) -> Field<T> {
+    match revision {
+        Field::Present(r) if r < min => Field::NotInRevision,
+        Field::Present(_) | Field::Absent | Field::NotInRevision => field,
+    }
+}
+
+fn wear_pair(b: u8) -> Wear {
+    Wear {
+        left: WearState::from_code(b >> 4),
+        right: WearState::from_code(b & 0x0F),
+    }
+}
+
+fn nibbles(b: u8) -> TouchAndHold {
+    TouchAndHold {
+        left: b >> 4,
+        right: b & 0x0F,
+    }
+}
+
+fn cycle_from_byte(b: u8) -> NoiseCycle {
+    NoiseCycle {
+        left: CycleSet::from_bits((b >> 4) & 7),
+        right: CycleSet::from_bits(b & 7),
+    }
+}
+
+fn ambient_custom(payload: &[u8]) -> Field<AmbientCustom> {
+    byte(payload, 33).and_then(|on| {
+        byte(payload, 34).and_then(|vol| {
+            byte(payload, 35).map(|tone| AmbientCustom {
+                enabled: on == 1,
+                left: vol >> 4,
+                right: vol & 0x0F,
+                tone,
+            })
+        })
+    })
+}
+
+fn extended_status(p: &[u8]) -> ExtendedStatus {
+    let revision = byte(p, 0);
+    ExtendedStatus {
+        revision,
+        left: byte(p, 2),
+        right: byte(p, 3),
+        wear: byte(p, 6).map(wear_pair),
+        case: byte(p, 7),
+        eq: byte(p, 9).map(GalaxyEq::from_wire),
+        touch_lock: byte(p, 10).map(|b| b == 1),
+        touch: byte(p, 11).map(nibbles),
+        noise_control: byte(p, 12).map(NoiseControl::from_code),
+        noise_cycle: byte(p, 21).map(cycle_from_byte),
+        ambient_level: byte(p, 23),
+        anc_level: byte(p, 24),
+        detect_conversations: byte(p, 26).map(|b| b == 1),
+        conversation_timeout: byte(p, 27).map(ConversationTimeout::from_code),
+        stereo_balance: since(revision, 5, byte(p, 29)),
+        outside_double_tap: since(revision, 7, byte(p, 31).map(|b| b == 1)),
+        one_earbud: since(revision, 8, byte(p, 32).map(|b| b == 1)),
+        ambient_custom: since(revision, 8, ambient_custom(p)),
+        sidetone: since(revision, 9, byte(p, 36).map(|b| b == 1)),
+    }
+}
+
+fn require(frame: &Frame, i: usize) -> Result<u8, MessageError> {
+    frame.payload.get(i).copied().ok_or(MessageError::TooShort {
+        id: frame.id,
+        len: frame.payload.len(),
+    })
+}
+
+fn flag(frame: &Frame, what: &'static str) -> Result<bool, MessageError> {
+    match require(frame, 0)? {
+        0 => Ok(false),
+        1 => Ok(true),
+        raw => Err(MessageError::OutOfRange { what, raw }),
+    }
+}
+
+fn status_update(frame: &Frame) -> Result<StatusUpdate, MessageError> {
+    Ok(StatusUpdate {
+        left: require(frame, 1)?,
+        right: require(frame, 2)?,
+        wear: wear_pair(require(frame, 5)?),
+        case: require(frame, 6)?,
+    })
+}
+
+fn firmware(frame: &Frame) -> Result<String, MessageError> {
+    let text = frame.payload.get(2..14).ok_or(MessageError::TooShort {
+        id: frame.id,
+        len: frame.payload.len(),
+    })?;
+    if !text.iter().all(|&b| b.is_ascii_graphic() || b == b' ') {
+        return Err(MessageError::NotAscii);
+    }
+    Ok(text.iter().map(|&b| char::from(b)).collect())
+}
+
+fn uses_advanced_touch(caps: &GalaxyCaps) -> bool {
+    caps.advanced_touch_lock || caps.advanced_touch_is_pinch
+}
+
+/// Decodes one frame from a model's earbuds.
+///
+/// Unknown ids decode to [`Message::Unknown`]; nothing is guessed.
+///
+/// # Errors
+/// [`MessageError::LayoutNotPorted`] for status messages (0x60, 0x61) on a layout other than
+/// [`Layout::Pro`]; [`MessageError::TooShort`] when a payload cannot hold its message;
+/// [`MessageError::OutOfRange`] for an on/off byte that is neither 0 nor 1;
+/// [`MessageError::NotPorted`] for a touch-lock push on a model with the advanced touch lock;
+/// [`MessageError::NotAscii`] for a firmware version with non-printable bytes.
+pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageError> {
+    let pro_only = |layout| match layout {
+        Layout::Pro => Ok(()),
+        Layout::Legacy
+        | Layout::Plus
+        | Layout::Live
+        | Layout::Buds2
+        | Layout::Buds2Pro
+        | Layout::Other => Err(MessageError::LayoutNotPorted { layout }),
+    };
+    Ok(match frame.id {
+        id::EXTENDED_STATUS => {
+            pro_only(model.layout)?;
+            Message::ExtendedStatus(extended_status(&frame.payload))
+        }
+        id::STATUS => {
+            pro_only(model.layout)?;
+            Message::Status(status_update(frame)?)
+        }
+        id::NOISE_CONTROL_UPDATE => {
+            Message::NoiseControl(NoiseControl::from_code(require(frame, 0)?))
+        }
+        id::AMBIENT_ON => Message::AmbientOn(flag(frame, "ambient on/off")?),
+        id::AMBIENT_LEVEL => Message::AmbientLevel(require(frame, 0)?),
+        id::NOISE_REDUCTION => Message::NoiseReduction(flag(frame, "noise reduction on/off")?),
+        id::TOUCH_LOCK => {
+            if uses_advanced_touch(&model.caps) {
+                return Err(MessageError::NotPorted {
+                    what: "advanced touch lock",
+                });
+            }
+            // Upstream reads `Boolean(payload[0])` here (`_processTouchLock`, `:483-486`).
+            Message::TouchLock(require(frame, 0)? != 0)
+        }
+        id::TOUCH => Message::Touch(TouchAndHold {
+            left: require(frame, 0)?,
+            right: require(frame, 1)?,
+        }),
+        id::FIRMWARE => Message::Firmware(firmware(frame)?),
+        id::ACK => Message::Ack {
+            id: require(frame, 0)?,
+        },
+        other => Message::Unknown {
+            id: other,
+            len: frame.payload.len(),
+        },
+    })
+}
+
+/// A request to the earbuds. Each carries its typed value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Ask for the extended status (0x61).
+    ExtendedStatus,
+    /// Send the manager info the earbuds expect after the first status (0x88).
+    ManagerInfo,
+    /// Set the noise control mode (0x78).
+    SetNoiseControl(NoiseControl),
+    /// Set the ambient level (0x84).
+    SetAmbientLevel(u8),
+    /// Set the noise-cancelling level (0x83).
+    SetAncLevel(u8),
+    /// Set the equalizer (0x56).
+    SetEq(GalaxyEq),
+    /// Lock or unlock the touchpad (0x90).
+    SetTouchLock(bool),
+    /// Set the touch-and-hold options, raw values (0x92).
+    SetTouch(TouchAndHold),
+    /// Set the touch-and-hold noise cycle (0x79).
+    SetNoiseCycle(NoiseCycle),
+    /// Voice detection on or off (0x7A).
+    SetDetectConversations(bool),
+    /// Voice detection timeout (0x7B).
+    SetConversationTimeout(ConversationTimeout),
+    /// Stereo balance, 0 to 32 (0x8F).
+    SetStereoBalance(u8),
+    /// Sidetone on or off (0x8B).
+    SetSidetone(bool),
+    /// Noise control with one earbud on or off (0x6F).
+    SetOneEarbud(bool),
+    /// Double tap outside edge for volume on or off (0x95).
+    SetOutsideDoubleTap(bool),
+    /// Custom ambient sound (0x82).
+    SetAmbientCustom(AmbientCustom),
+}
+
+fn needs(has: bool, what: &'static str) -> Result<(), MessageError> {
+    if has {
+        Ok(())
+    } else {
+        Err(MessageError::NotOnModel { what })
+    }
+}
+
+fn within(what: &'static str, raw: u8, max: u8) -> Result<u8, MessageError> {
+    if raw <= max {
+        Ok(raw)
+    } else {
+        Err(MessageError::OutOfRange { what, raw })
+    }
+}
+
+fn mode_needs(caps: &GalaxyCaps, mode: NoiseControl) -> Result<(), MessageError> {
+    needs(caps.noise_control, "noise control")?;
+    match mode {
+        NoiseControl::Off => Ok(()),
+        NoiseControl::NoiseReduction => needs(caps.noise_cancellation, "noise cancelling"),
+        NoiseControl::Ambient => needs(caps.ambient_sound, "ambient sound"),
+        NoiseControl::Adaptive => needs(caps.adaptive_noise_control, "adaptive noise control"),
+        NoiseControl::Unknown(raw) => Err(MessageError::Unknown {
+            what: "noise control",
+            raw,
+        }),
+    }
+}
+
+fn cycle_payload(caps: &GalaxyCaps, cycle: NoiseCycle) -> Result<Vec<u8>, MessageError> {
+    needs(caps.noise_control, "noise control")?;
+    if caps.noise_touch_and_hold_new_version {
+        return Err(MessageError::NotPorted {
+            what: "noise cycle of this model's newer touch-and-hold",
+        });
+    }
+    if !caps.noise_control_dual_side {
+        return Err(MessageError::NotPorted {
+            what: "single-side noise cycle",
+        });
+    }
+    if cycle.left.is_empty() || cycle.right.is_empty() {
+        return Err(MessageError::OutOfRange {
+            what: "noise cycle with no mode on a side",
+            raw: 0,
+        });
+    }
+    let mut out = Vec::with_capacity(6);
+    out.extend_from_slice(&cycle.left.bytes());
+    out.extend_from_slice(&cycle.right.bytes());
+    Ok(out)
+}
+
+impl Request {
+    /// The frame for this request on `model`, after checking it against the model's capabilities.
+    ///
+    /// # Errors
+    /// [`MessageError::NotOnModel`] when the model lacks the feature;
+    /// [`MessageError::OutOfRange`] for a level outside the model's range or a noise cycle that
+    /// leaves a side with no mode; [`MessageError::Unknown`] for an `Unknown(raw)` value;
+    /// [`MessageError::NotPorted`] for a wire form that is not ported yet.
+    pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
+        let caps = &model.caps;
+        let (id, payload) = match self {
+            Request::ExtendedStatus => (id::EXTENDED_STATUS, Vec::new()),
+            Request::ManagerInfo => (id::MANAGER_INFO, MANAGER_INFO_PAYLOAD.to_vec()),
+            Request::SetNoiseControl(mode) => {
+                mode_needs(caps, *mode)?;
+                (id::NOISE_CONTROL, vec![mode.code()])
+            }
+            Request::SetAmbientLevel(level) => {
+                needs(caps.ambient_sound_volume, "ambient sound volume")?;
+                let level = within("ambient level", *level, caps.ambient_volume_max)?;
+                (id::AMBIENT_LEVEL, vec![level])
+            }
+            Request::SetAncLevel(level) => {
+                needs(caps.noise_reduction_adjustments, "noise cancelling level")?;
+                let level = within(
+                    "noise cancelling level",
+                    *level,
+                    caps.noise_reduction_levels,
+                )?;
+                (id::ANC_LEVEL, vec![level])
+            }
+            Request::SetEq(eq) => (id::EQUALIZER, vec![eq.wire()?]),
+            Request::SetTouchLock(lock) => {
+                if uses_advanced_touch(caps) {
+                    return Err(MessageError::NotPorted {
+                        what: "advanced touch lock",
+                    });
+                }
+                (id::TOUCH_LOCK, vec![u8::from(*lock)])
+            }
+            Request::SetTouch(touch) => (id::TOUCH, vec![touch.left, touch.right]),
+            Request::SetNoiseCycle(cycle) => (id::NOISE_CYCLE, cycle_payload(caps, *cycle)?),
+            Request::SetDetectConversations(on) => {
+                needs(caps.detect_conversations, "voice detection")?;
+                (id::DETECT_CONVERSATIONS, vec![u8::from(*on)])
+            }
+            Request::SetConversationTimeout(timeout) => {
+                needs(caps.detect_conversations, "voice detection")?;
+                (id::CONVERSATION_TIMEOUT, vec![timeout.code()?])
+            }
+            Request::SetStereoBalance(bal) => {
+                needs(caps.stereo_pan, "stereo balance")?;
+                (
+                    id::STEREO_BALANCE,
+                    vec![within("stereo balance", *bal, STEREO_MAX)?],
+                )
+            }
+            Request::SetSidetone(on) => {
+                needs(caps.ambient_sidetone, "sidetone")?;
+                (id::SIDETONE, vec![u8::from(*on)])
+            }
+            Request::SetOneEarbud(on) => {
+                needs(
+                    caps.noise_controls_with_one_earbud,
+                    "noise control with one earbud",
+                )?;
+                (id::ONE_EARBUD, vec![u8::from(*on)])
+            }
+            Request::SetOutsideDoubleTap(on) => {
+                needs(caps.double_tap_volume, "double tap for volume")?;
+                (id::OUTSIDE_DOUBLE_TAP, vec![u8::from(*on)])
+            }
+            Request::SetAmbientCustom(custom) => {
+                needs(caps.ambient_customize, "custom ambient sound")?;
+                let max = caps.ambient_customize_volume;
+                (
+                    id::AMBIENT_CUSTOM,
+                    vec![
+                        u8::from(custom.enabled),
+                        within("custom ambient left volume", custom.left, max)?,
+                        within("custom ambient right volume", custom.right, max)?,
+                        within("custom ambient tone", custom.tone, TONE_MAX)?,
+                    ],
+                )
+            }
+        };
+        Ok(Frame { id, payload })
+    }
+}
+
+#[cfg(test)]
+mod tests;

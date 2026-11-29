@@ -1,0 +1,573 @@
+//! Tests for the Galaxy Buds Pro messages.
+
+use super::super::frame::{Framing, decode_frame, encode};
+use super::super::models::{GALAXY_MODELS, GalaxyModelId};
+use super::*;
+
+fn model(id: GalaxyModelId) -> &'static GalaxyModel {
+    GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
+}
+
+fn pro() -> &'static GalaxyModel {
+    model(GalaxyModelId::BudsPro)
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    s.split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+fn decode_hex(s: &str) -> Frame {
+    decode_frame(Framing::Standard, &hex(s)).unwrap()
+}
+
+// derived-upstream: galaxyBudsSocket.js _parseExtendedStatusUpdate :526-690 (Pro branch),
+// _encode, c7d169b,
+// computed by hand from the algorithm (independent script); values fictional
+// The same frame Task 2's `split_across_pushes` uses (frame.rs).
+const PRO_STATUS: &str = "fd 28 00 61 09 00 48 41 01 00 12 28 00 03 00 21 02 00 00 00 00 00 00 00 \
+        00 56 00 02 01 00 01 01 00 10 00 01 00 01 32 02 00 47 30 dd";
+
+fn status_frame(rev: u8, len: usize) -> Frame {
+    let mut f = decode_hex(PRO_STATUS);
+    f.payload[0] = rev;
+    f.payload.truncate(len);
+    f
+}
+
+fn extended(frame: &Frame) -> ExtendedStatus {
+    match decode(frame, pro()) {
+        Ok(Message::ExtendedStatus(s)) => s,
+        other => panic!("not an extended status: {other:?}"),
+    }
+}
+
+// derived-upstream: galaxyBudsSocket.js :526-690, configureWindow.js ranges, c7d169b
+#[test]
+fn pro_extended_status_decodes() {
+    let s = extended(&decode_hex(PRO_STATUS));
+    assert_eq!(s.revision, Field::Present(9));
+    assert_eq!(s.left, Field::Present(72));
+    assert_eq!(s.right, Field::Present(65));
+    assert_eq!(s.case, Field::Present(40));
+    assert_eq!(
+        s.wear,
+        Field::Present(Wear {
+            left: WearState::Wearing,
+            right: WearState::Idle
+        })
+    );
+    assert_eq!(s.eq, Field::Present(GalaxyEq::Dynamic));
+    assert_eq!(s.touch_lock, Field::Present(false));
+    assert_eq!(s.touch, Field::Present(TouchAndHold { left: 2, right: 1 }));
+    assert_eq!(s.noise_control, Field::Present(NoiseControl::Ambient));
+    let cycle = NoiseCycle {
+        left: CycleSet {
+            off: true,
+            ambient: false,
+            anc: true,
+        },
+        right: CycleSet {
+            off: false,
+            ambient: true,
+            anc: true,
+        },
+    };
+    assert_eq!(s.noise_cycle, Field::Present(cycle));
+    assert_eq!(s.ambient_level, Field::Present(2));
+    assert_eq!(s.anc_level, Field::Present(1));
+    assert_eq!(s.detect_conversations, Field::Present(true));
+    assert_eq!(
+        s.conversation_timeout,
+        Field::Present(ConversationTimeout::Seconds10)
+    );
+    assert_eq!(s.stereo_balance, Field::Present(16));
+    assert_eq!(s.outside_double_tap, Field::Present(true));
+    assert_eq!(s.one_earbud, Field::Present(false));
+    assert_eq!(
+        s.ambient_custom,
+        Field::Present(AmbientCustom {
+            enabled: true,
+            left: 3,
+            right: 2,
+            tone: 2
+        })
+    );
+    assert_eq!(s.sidetone, Field::Present(false));
+}
+
+#[test]
+fn short_payload_marks_fields_absent() {
+    // Rev 4 does not carry the later fields, whatever the length.
+    let s = extended(&status_frame(4, 29));
+    assert_eq!(s.stereo_balance, Field::NotInRevision);
+    assert_eq!(s.outside_double_tap, Field::NotInRevision);
+    assert_eq!(s.one_earbud, Field::NotInRevision);
+    assert_eq!(s.ambient_custom, Field::NotInRevision);
+    assert_eq!(s.sidetone, Field::NotInRevision);
+    assert_eq!(s.left, Field::Present(72));
+    assert!(matches!(s.wear, Field::Present(_)));
+    assert_eq!(s.noise_control, Field::Present(NoiseControl::Ambient));
+
+    // Rev 9 carries them, but 30 bytes hold only the balance.
+    let s = extended(&status_frame(9, 30));
+    assert_eq!(s.stereo_balance, Field::Present(16));
+    assert_eq!(s.outside_double_tap, Field::Absent);
+    assert_eq!(s.one_earbud, Field::Absent);
+    assert_eq!(s.ambient_custom, Field::Absent);
+    assert_eq!(s.sidetone, Field::Absent);
+}
+
+#[test]
+fn empty_payload_is_all_absent() {
+    let s = extended(&status_frame(9, 0));
+    assert_eq!(s.revision, Field::Absent);
+    assert_eq!(s.left, Field::Absent);
+    assert_eq!(s.stereo_balance, Field::Absent);
+    assert_eq!(s.sidetone, Field::Absent);
+}
+
+// derived-upstream: galaxyBudsSocket.js _parseStatusUpdate :492-510, c7d169b. Frame: Task 2's
+// STATUS fixture (frame.rs), CRC computed there by an independent script.
+#[test]
+fn status_push_decodes() {
+    let f = decode_hex("fd 0b 00 60 00 47 41 00 00 11 28 00 21 e8 dd");
+    assert_eq!(
+        decode(&f, pro()),
+        Ok(Message::Status(StatusUpdate {
+            left: 71,
+            right: 65,
+            wear: Wear {
+                left: WearState::Wearing,
+                right: WearState::Wearing
+            },
+            case: 40,
+        }))
+    );
+}
+
+#[test]
+fn eq_raw_5_is_treble_boost() {
+    // Call 4: wire n is preset n-1, and EqPresets.TrebleBoost is 4 (galaxyBudsConfig.js:149-156).
+    let mut f = status_frame(9, 37);
+    f.payload[9] = 5;
+    assert_eq!(extended(&f).eq, Field::Present(GalaxyEq::TrebleBoost));
+    f.payload[9] = 0;
+    assert_eq!(extended(&f).eq, Field::Present(GalaxyEq::Off));
+}
+
+#[test]
+fn eq_raw_9_is_unknown() {
+    let mut f = status_frame(9, 37);
+    f.payload[9] = 9;
+    assert_eq!(extended(&f).eq, Field::Present(GalaxyEq::Unknown(9)));
+}
+
+// derived-upstream: galaxyBudsSocket.js _parseFirmwareVersion :224-232, c7d169b. Payload bytes
+// 2..14 are "R190XXU0AUA1" in ASCII; CRC computed by an independent script.
+#[test]
+fn firmware_push_decodes() {
+    let f = decode_hex("fd 11 00 68 00 00 52 31 39 30 58 58 55 30 41 55 41 31 5d 01 dd");
+    assert_eq!(
+        decode(&f, pro()),
+        Ok(Message::Firmware("R190XXU0AUA1".to_string()))
+    );
+    let short = Frame {
+        id: 0x68,
+        payload: f.payload[..13].to_vec(),
+    };
+    assert_eq!(
+        decode(&short, pro()),
+        Err(MessageError::TooShort { id: 0x68, len: 13 })
+    );
+    let mut bad = f.clone();
+    bad.payload[3] = 0x07;
+    assert_eq!(decode(&bad, pro()), Err(MessageError::NotAscii));
+}
+
+#[test]
+fn out_of_set_values_are_unknown() {
+    let mut f = status_frame(9, 37);
+    f.payload[6] = 0x71;
+    f.payload[12] = 9;
+    f.payload[27] = 3;
+    let s = extended(&f);
+    assert_eq!(
+        s.wear,
+        Field::Present(Wear {
+            left: WearState::Unknown(7),
+            right: WearState::Wearing
+        })
+    );
+    assert_eq!(s.noise_control, Field::Present(NoiseControl::Unknown(9)));
+    assert_eq!(
+        s.conversation_timeout,
+        Field::Present(ConversationTimeout::Unknown(3))
+    );
+}
+
+#[test]
+fn pushes_decode() {
+    let one = |id, b| Frame {
+        id,
+        payload: vec![b],
+    };
+    let m = |f: &Frame| decode(f, pro());
+    assert_eq!(
+        m(&one(0x77, 1)),
+        Ok(Message::NoiseControl(NoiseControl::NoiseReduction))
+    );
+    assert_eq!(m(&one(0x81, 1)), Ok(Message::AmbientOn(true)));
+    assert_eq!(m(&one(0x84, 2)), Ok(Message::AmbientLevel(2)));
+    assert_eq!(m(&one(0x9b, 0)), Ok(Message::NoiseReduction(false)));
+    assert_eq!(m(&one(0x90, 1)), Ok(Message::TouchLock(true)));
+    assert_eq!(m(&one(0x42, 0x78)), Ok(Message::Ack { id: 0x78 }));
+    assert_eq!(
+        m(&Frame {
+            id: 0x92,
+            payload: vec![2, 3]
+        }),
+        Ok(Message::Touch(TouchAndHold { left: 2, right: 3 }))
+    );
+    assert_eq!(
+        m(&one(0x81, 2)),
+        Err(MessageError::OutOfRange {
+            what: "ambient on/off",
+            raw: 2
+        })
+    );
+    assert_eq!(
+        m(&Frame {
+            id: 0x84,
+            payload: vec![]
+        }),
+        Err(MessageError::TooShort { id: 0x84, len: 0 })
+    );
+    assert_eq!(
+        m(&Frame {
+            id: 0xA0,
+            payload: vec![1, 2]
+        }),
+        Ok(Message::Unknown { id: 0xA0, len: 2 })
+    );
+}
+
+#[test]
+fn extended_status_on_other_layouts_is_not_ported() {
+    let f = decode_hex(PRO_STATUS);
+    for id in [
+        GalaxyModelId::Buds,
+        GalaxyModelId::Buds2,
+        GalaxyModelId::Buds3Pro,
+    ] {
+        let m = model(id);
+        assert_eq!(
+            decode(&f, m),
+            Err(MessageError::LayoutNotPorted { layout: m.layout })
+        );
+    }
+}
+
+fn enc(r: &Request) -> Vec<u8> {
+    let f = r.frame(pro()).unwrap();
+    encode(Framing::Standard, &f).unwrap()
+}
+
+// derived-upstream: galaxyBudsSocket.js set* encoders :703-900 and _encode, c7d169b; each frame
+// computed by hand from the algorithm (independent script); values fictional.
+#[test]
+fn encodes_settings() {
+    let set = |a: bool, m: bool, c: bool| CycleSet {
+        off: a,
+        ambient: m,
+        anc: c,
+    };
+    let cases: Vec<(Request, &str)> = vec![
+        (Request::SetAmbientLevel(3), "fd 04 00 84 03 3f e7 dd"),
+        (Request::SetAncLevel(0), "fd 04 00 83 00 cb 4e dd"),
+        (Request::SetEq(GalaxyEq::Dynamic), "fd 04 00 56 03 7a 94 dd"),
+        (Request::SetEq(GalaxyEq::Clear), "fd 04 00 56 04 9d e4 dd"),
+        (
+            Request::SetEq(GalaxyEq::TrebleBoost),
+            "fd 04 00 56 05 bc f4 dd",
+        ),
+        (Request::SetEq(GalaxyEq::Off), "fd 04 00 56 00 19 a4 dd"),
+        (Request::SetTouchLock(true), "fd 04 00 90 01 ca 08 dd"),
+        (
+            Request::SetDetectConversations(false),
+            "fd 04 00 7a 00 92 e7 dd",
+        ),
+        (
+            Request::SetConversationTimeout(ConversationTimeout::Seconds15),
+            "fd 04 00 7b 02 e1 f4 dd",
+        ),
+        (Request::SetStereoBalance(20), "fd 04 00 8f 14 13 59 dd"),
+        (Request::SetSidetone(true), "fd 04 00 8b 01 43 d7 dd"),
+        (Request::SetOneEarbud(true), "fd 04 00 6f 01 35 0b dd"),
+        (
+            Request::SetOutsideDoubleTap(false),
+            "fd 04 00 95 00 1e e7 dd",
+        ),
+        (
+            Request::SetNoiseCycle(NoiseCycle {
+                left: set(true, false, true),
+                right: set(false, true, true),
+            }),
+            "fd 09 00 79 01 00 01 00 01 01 a9 bf dd",
+        ),
+        (
+            Request::SetNoiseControl(NoiseControl::NoiseReduction),
+            "fd 04 00 78 01 d1 91 dd",
+        ),
+    ];
+    for (request, want) in cases {
+        assert_eq!(enc(&request), hex(want), "{request:?}");
+    }
+}
+
+// derived-upstream: galaxyBudsSocket.js :703-900 payload shapes, c7d169b. The frames are not
+// checksummed here; only the payloads, whose bytes upstream builds directly.
+#[test]
+fn plain_payloads() {
+    let p = |r: Request| r.frame(pro()).unwrap();
+    assert_eq!(
+        p(Request::SetAmbientCustom(AmbientCustom {
+            enabled: true,
+            left: 3,
+            right: 4,
+            tone: 2
+        })),
+        Frame {
+            id: 0x82,
+            payload: vec![1, 3, 4, 2]
+        }
+    );
+    assert_eq!(
+        p(Request::SetTouch(TouchAndHold { left: 2, right: 1 })),
+        Frame {
+            id: 0x92,
+            payload: vec![2, 1]
+        }
+    );
+    assert_eq!(
+        p(Request::ExtendedStatus),
+        Frame {
+            id: 0x61,
+            payload: vec![]
+        }
+    );
+    assert_eq!(
+        p(Request::ManagerInfo),
+        Frame {
+            id: 0x88,
+            payload: vec![1, 1, 0x22]
+        }
+    );
+}
+
+#[test]
+fn ranges_are_checked() {
+    let err = |r: Request| r.frame(pro()).unwrap_err();
+    assert_eq!(
+        err(Request::SetAmbientLevel(4)),
+        MessageError::OutOfRange {
+            what: "ambient level",
+            raw: 4
+        }
+    );
+    assert!(matches!(
+        err(Request::SetAncLevel(2)),
+        MessageError::OutOfRange { raw: 2, .. }
+    ));
+    assert!(matches!(
+        err(Request::SetStereoBalance(33)),
+        MessageError::OutOfRange { raw: 33, .. }
+    ));
+    let custom = |left, right, tone| {
+        Request::SetAmbientCustom(AmbientCustom {
+            enabled: true,
+            left,
+            right,
+            tone,
+        })
+    };
+    assert!(matches!(
+        err(custom(1, 1, 5)),
+        MessageError::OutOfRange { raw: 5, .. }
+    ));
+    assert!(matches!(
+        err(custom(5, 1, 0)),
+        MessageError::OutOfRange { raw: 5, .. }
+    ));
+    let none = CycleSet {
+        off: false,
+        ambient: false,
+        anc: false,
+    };
+    let one = CycleSet { off: true, ..none };
+    for cycle in [
+        NoiseCycle {
+            left: none,
+            right: none,
+        },
+        NoiseCycle {
+            left: one,
+            right: none,
+        },
+        NoiseCycle {
+            left: none,
+            right: one,
+        },
+    ] {
+        assert!(matches!(
+            err(Request::SetNoiseCycle(cycle)),
+            MessageError::OutOfRange { .. }
+        ));
+    }
+    // The upper bounds themselves are fine.
+    assert!(Request::SetAmbientLevel(3).frame(pro()).is_ok());
+    assert!(Request::SetAncLevel(1).frame(pro()).is_ok());
+    assert!(Request::SetStereoBalance(32).frame(pro()).is_ok());
+    assert!(custom(4, 4, 4).frame(pro()).is_ok());
+}
+
+#[test]
+fn unknown_values_are_not_sent() {
+    let err = |r: Request| r.frame(pro()).unwrap_err();
+    assert_eq!(
+        err(Request::SetNoiseControl(NoiseControl::Unknown(9))),
+        MessageError::Unknown {
+            what: "noise control",
+            raw: 9
+        }
+    );
+    assert!(matches!(
+        err(Request::SetEq(GalaxyEq::Unknown(9))),
+        MessageError::Unknown { raw: 9, .. }
+    ));
+    assert!(matches!(
+        err(Request::SetConversationTimeout(
+            ConversationTimeout::Unknown(3)
+        )),
+        MessageError::Unknown { raw: 3, .. }
+    ));
+}
+
+#[test]
+fn features_the_model_lacks_are_refused() {
+    // The original Buds has none of the Pro's settings.
+    let buds = model(GalaxyModelId::Buds);
+    for r in [
+        Request::SetNoiseControl(NoiseControl::Off),
+        Request::SetAncLevel(0),
+        Request::SetStereoBalance(16),
+        Request::SetSidetone(true),
+        Request::SetOneEarbud(true),
+        Request::SetDetectConversations(true),
+        Request::SetAmbientCustom(AmbientCustom {
+            enabled: false,
+            left: 0,
+            right: 0,
+            tone: 0,
+        }),
+    ] {
+        assert!(
+            matches!(r.frame(buds), Err(MessageError::NotOnModel { .. })),
+            "{r:?}"
+        );
+    }
+    // The Pro has no adaptive mode.
+    assert!(matches!(
+        Request::SetNoiseControl(NoiseControl::Adaptive).frame(pro()),
+        Err(MessageError::NotOnModel { .. })
+    ));
+}
+
+#[test]
+fn newer_touch_and_hold_models_do_not_get_the_legacy_cycle() {
+    let cycle = CycleSet {
+        off: true,
+        ambient: true,
+        anc: true,
+    };
+    let req = Request::SetNoiseCycle(NoiseCycle {
+        left: cycle,
+        right: cycle,
+    });
+    let newer: Vec<_> = GALAXY_MODELS
+        .iter()
+        .filter(|m| m.caps.noise_touch_and_hold_new_version)
+        .collect();
+    assert_ne!(newer.len(), 0);
+    for m in newer {
+        assert!(
+            matches!(req.frame(m), Err(MessageError::NotPorted { .. })),
+            "{}",
+            m.name
+        );
+    }
+}
+
+// Rule A4: ring and find-my-buds are sensitive and have no request. The match below is
+// exhaustive, so a new variant fails to compile until it is listed here.
+#[test]
+fn no_ring_request_exists() {
+    let samples = [
+        Request::ExtendedStatus,
+        Request::ManagerInfo,
+        Request::SetNoiseControl(NoiseControl::Off),
+        Request::SetAmbientLevel(0),
+        Request::SetAncLevel(0),
+        Request::SetEq(GalaxyEq::Off),
+        Request::SetTouchLock(false),
+        Request::SetTouch(TouchAndHold { left: 0, right: 0 }),
+        Request::SetNoiseCycle(NoiseCycle {
+            left: CycleSet {
+                off: true,
+                ambient: false,
+                anc: false,
+            },
+            right: CycleSet {
+                off: true,
+                ambient: false,
+                anc: false,
+            },
+        }),
+        Request::SetDetectConversations(false),
+        Request::SetConversationTimeout(ConversationTimeout::Seconds5),
+        Request::SetStereoBalance(0),
+        Request::SetSidetone(false),
+        Request::SetOneEarbud(false),
+        Request::SetOutsideDoubleTap(false),
+        Request::SetAmbientCustom(AmbientCustom {
+            enabled: false,
+            left: 0,
+            right: 0,
+            tone: 0,
+        }),
+    ];
+    let listed = |r: &Request| match r {
+        Request::ExtendedStatus
+        | Request::ManagerInfo
+        | Request::SetNoiseControl(_)
+        | Request::SetAmbientLevel(_)
+        | Request::SetAncLevel(_)
+        | Request::SetEq(_)
+        | Request::SetTouchLock(_)
+        | Request::SetTouch(_)
+        | Request::SetNoiseCycle(_)
+        | Request::SetDetectConversations(_)
+        | Request::SetConversationTimeout(_)
+        | Request::SetStereoBalance(_)
+        | Request::SetSidetone(_)
+        | Request::SetOneEarbud(_)
+        | Request::SetOutsideDoubleTap(_)
+        | Request::SetAmbientCustom(_) => true,
+    };
+    for r in &samples {
+        assert!(listed(r));
+        let id = r.frame(pro()).unwrap().id;
+        assert!(![0xA0, 0xA1, 0xA6].contains(&id), "{r:?}");
+    }
+}
