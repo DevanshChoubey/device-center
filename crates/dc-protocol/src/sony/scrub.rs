@@ -11,7 +11,7 @@
 //!
 //! - the hosts of a paired-host list (`PERI_RET_PARAM`/`PERI_NTFY_PARAM` with `01`): each
 //!   17-byte ASCII address and each name, whatever they hold;
-//! - any ASCII address `XX:XX:XX:XX:XX:XX` (or with `_`);
+//! - any ASCII address `XX:XX:XX:XX:XX:XX` (or with `_`), whatever bytes are next to it;
 //! - the device's own address in binary, in either byte order;
 //! - any known device name (3 bytes or more).
 //!
@@ -289,17 +289,14 @@ impl Scrubber {
 
     fn hit_at(&self, bytes: &[u8], i: usize) -> Option<(usize, Hit)> {
         let rest = bytes.get(i..)?;
-        if let Some(window) = rest.get(..ADDRESS_LEN) {
-            let before_ok = i
-                .checked_sub(1)
-                .and_then(|p| bytes.get(p))
-                .is_none_or(|c| !c.is_ascii_alphanumeric());
-            let after_ok = rest
-                .get(ADDRESS_LEN)
-                .is_none_or(|c| !c.is_ascii_alphanumeric());
-            if before_ok && after_ok && is_address(window) && !self.is_placeholder(window) {
-                return Some((ADDRESS_LEN, Hit::Address));
-            }
+        // No guard on the neighbouring bytes: 17 bytes in the strict pattern are an address
+        // whatever is next to them (binary fields and free text alike). Missing one would leak
+        // it silently; a false match only masks or flags bytes that look like an address.
+        if let Some(window) = rest.get(..ADDRESS_LEN)
+            && is_address(window)
+            && !self.is_placeholder(window)
+        {
+            return Some((ADDRESS_LEN, Hit::Address));
         }
         if let Some(window) = rest.get(..RAW_ADDRESS_LEN) {
             let mut reversed = self.rules.address;
