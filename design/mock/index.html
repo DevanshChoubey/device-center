@@ -361,6 +361,14 @@ input[type=range]:disabled { opacity: .4; }
 .tray-off { color: var(--text-2); font-size: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
 .tray-off .card-art { width: 28px; height: 28px; opacity: .5; filter: none; }
 
+/* ---------- Linux, no desktop blur: GNOME gives the window a solid background (Adwaita window_bg) ---------- */
+body[data-blur="off"] { --window: #fafafb; }
+body[data-blur="off"][data-theme="dark"] { --window: #242424; }
+body[data-blur="off"] .window, body[data-blur="off"] .sidebar, body[data-blur="off"] .tray,
+body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+
 /* ---------- Mock-states panel (not part of the app) ---------- */
 .mockpanel {
   position: fixed; left: 16px; bottom: 16px; width: 250px; background: #0a0a0a; color: #eee; border-radius: 12px;
@@ -375,7 +383,7 @@ input[type=range]:disabled { opacity: .4; }
 .mockpanel.min > *:not(h3):not(.collapse) { display: none; }
 </style>
 </head>
-<body data-theme="dark">
+<body data-theme="dark" data-blur="on">
 
 <!-- ======================= Main window ======================= -->
 <div class="window" id="window">
@@ -411,6 +419,8 @@ input[type=range]:disabled { opacity: .4; }
   <div class="note">Not part of the app. Switches the states every screen must draw.</div>
   <label>Theme</label>
   <select id="m-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+  <label>Window material</label>
+  <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
   <label>Headphones link (WH-1000XM4)</label>
   <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option></select>
   <label>Battery reading</label>
@@ -435,7 +445,7 @@ const D = {
     parts: [{ key: "main", label: "Headphones", pct: 72 }],
     modes: ["nc", "ambient", "off"], mode: "nc", ambient: 12, voice: true,
     eq: { preset: "Custom", bands: [2, 3, 0, -1, 1], clearBass: 2 },
-    features: { dsee: true, speakToChat: false, autoOff: "After 30 minutes", multipoint: true },
+    features: { dsee: true, speakToChat: false, autoOff: true, multipoint: true },
     about: { firmware: "2.5.0", codec: "LDAC", serial: "Hidden" }
   },
   buds: {
@@ -471,7 +481,7 @@ const S = {
   view: "home", dev: null, sub: null, scrolled: false,
   pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
   dialog: null,
-  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes" }
+  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on" }
 };
 
 /* ---------- Icons and device drawings (our own, simple line art) ---------- */
@@ -626,7 +636,7 @@ function pageHeadphones(d) {
     <div class="group">
       ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${d.eq.preset} · DSEE Extreme on`, link: true, go: "sub:sound" })}
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch panel, Speak-to-Chat, quick attention", link: true, go: "sub:controls" })}
-      ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: `Auto power off: ${d.features.autoOff}`, link: true, go: "sub:battery" })}
+      ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: `Auto power off: ${d.features.autoOff ? "On" : "Off"}`, link: true, go: "sub:battery" })}
       ${row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: `${d.about.codec} · connected to 2 devices`, link: true, go: "sub:connection" })}
       ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
     </div>
@@ -715,7 +725,7 @@ function pageSub(d) {
         row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]);
     case "battery": return pageGeneric("Battery", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Charging notifications</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "chg")}</div>`,
-        row({ title: "Auto power off", value: d.features ? d.features.autoOff : "Off", link: true })], "Battery levels are read from the device itself, not estimated.");
+        `<div class="row noicon"><span class="row-main"><span class="row-title">Auto power off</span><span class="row-sub">Pauses, then powers off, when you take the headphones off. No timer.</span></span>${sw(d.features ? d.features.autoOff : false, "autoOff", !can)}</div>`], "Battery levels are read from the device itself, not estimated.");
     case "connection": return pageGeneric("Connection", [row({ title: "Codec", value: d.about.codec }), row({ title: "Connect to two devices", value: "On", link: true }), row({ title: "Bluetooth address", value: "Hidden", sub: "Shown only on request" })]);
     case "about": return pageGeneric("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: d.about ? d.about.firmware : "R930XXU1BWK5" }), row({ title: "Serial number", value: "Hidden" }), row({ title: "Support status", value: "Verified on Linux", link: true })], "Firmware updates are done in the maker's app for now.");
     case "ear": return pageGeneric("Ear detection", [`<div class="row noicon"><span class="row-main"><span class="row-title">Automatic ear detection</span></span>${sw(true, "ear", !can)}</div>`]);
@@ -820,6 +830,7 @@ function dialogHtml() {
 
 function render() {
   document.body.dataset.theme = S.mock.theme;
+  document.body.dataset.blur = S.mock.blur;
   document.getElementById("nav").innerHTML = navHtml();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
@@ -885,7 +896,7 @@ document.getElementById("content").addEventListener("scroll", e => {
   const s = e.target.scrollTop > 150;
   if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
 });
-for (const k of ["theme", "link", "batt", "write", "watch", "tray"]) {
+for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray"]) {
   document.getElementById("m-" + k).addEventListener("change", e => { S.mock[k] = e.target.value; S.pending = null; render(); });
 }
 document.getElementById("collapse").addEventListener("click", () => document.getElementById("mockpanel").classList.toggle("min"));

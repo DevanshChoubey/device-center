@@ -23,7 +23,18 @@ shown as current (rule A2).
 The dark panel in the bottom left ("Mock states") is not part of the app. It switches the states
 every screen must draw: light/dark, live / snapshot / link dropped / reconnecting, battery unknown,
 charging or low, how the device answers writes (confirms, confirms slowly, never confirms), and
-watch syncing or a feature the model lacks.
+watch syncing or a feature the model lacks, and the window material.
+
+**Window material.** "Linux, no desktop blur" (Window material control) draws the window on the
+solid background GNOME gives it when it cannot blur the desktop: #fafafb in light, #242424 in dark.
+The tray popover and dialogs go solid too and every backdrop blur is off; layout, tone, glass
+sidebar tint and colours are otherwise unchanged. Works in both themes. Every screen must draw
+both materials.
+
+**Auto power off (WH-1000XM4).** The XM4 has pause / power off when taken off, an on/off switch
+with no duration (upstream BudsLink v1 never reads one). Shown on Battery as a switch and on the
+Headphones page as "Auto power off: On". No mock device has a timed power off, so the mock has no
+duration picker; add one only for a model that really has a timer.
 
 Sidebar: Home carries an orange badge with the number of Needs attention items. Each device row has
 its icon in a tone chip inside a battery ring (lowest known part; green, orange at 30% or less, red
