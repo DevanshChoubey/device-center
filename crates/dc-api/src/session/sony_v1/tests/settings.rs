@@ -362,3 +362,198 @@ async fn refresh_reads_the_settings_again() {
     ));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Frames of the writes below. derived-upstream: the SET payloads are laid out as the upstream
+// functions build them (sonySocketV1.js:setPauseWhenTakenOff F8 03 00 <v>, setVoiceNotifications
+// 48 01 01 <v> on Command 2, setAudioUpsampling E8 02 00 <v>, setAutomaticPowerOff F8 04 01 <state>
+// <time>, setSpeakToChatConfig FC 05 00 <sens> 00 <timeout>), commit c7d169b; the read-back GETs
+// are the ones the init reads send (F6 03, 46 01 01, E6 02, F6 04, FA 05) and the replies are laid
+// out as the parse functions read them (F7 03, 47 01 01, E7 02, F7 04, FB 05). Every frame is
+// computed by hand from the framing algorithm (sonySocketBase.js:_encodeSonyMessage: kind, seq,
+// u32 length, payload, sum checksum, escaping of 3C/3D/3E) with a scratch script. Our seq after the
+// init is 1 (the last init command was seq 0) and the device's next is 1; the ACKs carry 1 - seq
+// (_encodeAck). The read-back step is our deviation (rule A5), not upstream.
+// Pause on to off, then the reply says off.
+const SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 04 f8 03 00 00 0c 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_PAUSE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 f7 03 00 00 0b 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+// Voice notifications on to off, Command 2 for the SET and the GET.
+const SET_VOICE_OFF: &str = "1000 out 3e 0e 01 00 00 00 04 48 01 01 00 5d 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0e 00 00 00 00 03 46 01 01 59 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_VOICE_OFF: &str = "1030 in 3e 0e 01 00 00 00 04 47 01 01 00 5c 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+// DSEE off to on, but the reply says off (E7 02 00 00).
+const SET_DSEE_ON: &str = "1000 out 3e 0c 01 00 00 00 04 e8 02 00 01 fc 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 e6 02 f6 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_DSEE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 e7 02 00 00 fa 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+// Auto power off when taken off (state 10, time 00, the XM4 shape), reply the same.
+const SET_APO_TAKEN_OFF: &str = "1000 out 3e 0c 01 00 00 00 05 f8 04 01 10 00 1f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 04 08 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_APO_TAKEN_OFF: &str = "1030 in 3e 0c 01 00 00 00 05 f7 04 01 10 00 1e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+// Speak-to-chat configuration High (01), Long (02), reply the same.
+const SET_CONFIG_HIGH_LONG: &str = "1000 out 3e 0c 01 00 00 00 06 fc 05 00 01 00 02 17 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 fa 05 0d 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_CONFIG_HIGH_LONG: &str = "1030 in 3e 0c 01 00 00 00 06 fb 05 00 01 00 02 16 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+#[tokio::test(start_paused = true)]
+async fn pause_write_confirmed_by_read_back() {
+    let mut h = start(
+        &format!("{INIT}{SET_PAUSE_OFF}{RET_PAUSE_OFF}"),
+        xm4(),
+        None,
+    )
+    .await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let outcome = h.set(Setting::PauseWhenTakenOff(false)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // derived-upstream: sonySocketV1.js:_parsePauseWhenTakenOff of the reply at 1030 (F7 03 00 00)
+    assert_eq!(h.state.borrow().pause_when_taken_off, value(false, 1030));
+    // Exactly one SET went out: lockstep replay records a second one as a mismatch.
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn voice_notifications_write_on_command_2() {
+    // The lockstep fixture holds the SET (48 01 01 00) and the GET (46 01 01) as Command 2 frames
+    // (kind 0e); a Command 1 frame would be a mismatch.
+    let mut h = start(
+        &format!("{INIT}{SET_VOICE_OFF}{RET_VOICE_OFF}"),
+        xm4(),
+        None,
+    )
+    .await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let outcome = h.set(Setting::VoiceNotifications(false)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // derived-upstream: sonySocketV1.js:_parseVoiceNotifications of the reply at 1030 (47 01 01 00)
+    assert_eq!(h.state.borrow().voice_notifications, value(false, 1030));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn dsee_write_not_confirmed_when_reply_differs() {
+    let mut h = start(&format!("{INIT}{SET_DSEE_ON}{RET_DSEE_OFF}"), xm4(), None).await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let outcome = h.set(Setting::Dsee(true)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling of the reply (E7 02 00 00): off;
+    // our deviation (rule A5), not upstream: the last confirmed value is shown, never the request
+    assert_eq!(
+        h.state.borrow().dsee,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: true,
+                last_confirmed: false,
+            },
+            freshness: snapshot_at(160),
+        }
+    );
+    // nothing is re-sent: one SET only
+    h.at(30_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert!(!h.task.is_finished());
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_power_off_write_on_xm4() {
+    let mut h = start(
+        &format!("{INIT}{SET_APO_TAKEN_OFF}{RET_APO_TAKEN_OFF}"),
+        xm4(),
+        None,
+    )
+    .await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let outcome = h
+        .set(Setting::AutoPowerOff(AutoPowerOff::WhenTakenOff))
+        .await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // derived-upstream: sonySocketV1.js:_parseAutomaticPowerOff of F7 04 01 10 00 (enabled, not
+    // by time on the XM4)
+    assert_eq!(
+        h.state.borrow().auto_power_off,
+        value(AutoPowerOff::WhenTakenOff, 1030)
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn speak_to_chat_config_write() {
+    let mut h = start(
+        &format!("{INIT}{SET_CONFIG_HIGH_LONG}{RET_CONFIG_HIGH_LONG}"),
+        xm4(),
+        None,
+    )
+    .await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let config = SpeakToChatConfig {
+        sensitivity: Speak2ChatSensitivity::High,
+        timeout: Speak2ChatTimeout::Long,
+    };
+    let outcome = h.set(Setting::SpeakToChatConfig(config)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatConfig of FB 05 00 01 00 02
+    assert_eq!(h.state.borrow().speak_to_chat_config, value(config, 1030));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn set_refused_when_not_on_model() {
+    // The XM3 has no speak-to-chat (sonyConfig / deviceConfigs/WH-1000XM3.js, c7d169b). The
+    // stream holds no SET frame, so any written frame is a mismatch.
+    let mut h = start(XM3_INIT, xm4_xm3(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h.set(Setting::SpeakToChat(true)).await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Speak-to-chat",
+            model: "WH-1000XM3",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn timed_power_off_refused_on_xm4() {
+    // sonySocketV1.js sends the timed shape only to models with timed power off; the XM4 has
+    // "when taken off" (deviceConfigs/WH-1000XM4.js, c7d169b). No SET frame in the stream.
+    let mut h = start(INIT, xm4(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h
+        .set(Setting::AutoPowerOff(AutoPowerOff::After(
+            PowerOffTime::Min30,
+        )))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "timed auto power off",
+            model: "WH-1000XM4",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    // the reading is untouched: nothing was marked pending
+    assert_eq!(
+        h.state.borrow().auto_power_off,
+        value(AutoPowerOff::WhenTakenOff, 200)
+    );
+}
