@@ -113,7 +113,8 @@ async fn init_reads_every_pro_reading_as_snapshot() {
     //   byte 10 = 0x00 -> _recvTouchpadLock :603, `=== 1` is false -> not locked;
     //   byte 21 = 0x56 -> _recvNoiseControlCycle :619 (bits 0-2 right: off 0, ambient 1, anc 1;
     //     bits 4-6 left: off 1, ambient 0, anc 1; :382-406);
-    //   byte 26 = 0x01 -> _recvDetectConversations :625, byte 27 = 0x01 -> :626 duration 1;
+    //   byte 26 = 0x01 -> _recvDetectConversations :625, byte 27 = 0x01 -> :626 duration 1
+    //     (the 5/10/15 s labels of the values [0, 1, 2]: configureWindow.js:249-250);
     //   byte 29 = 0x10 -> _recvStereoBal :631 -> 16; byte 31 = 0x01 -> :634 double tap on;
     //   byte 32 = 0x00 -> :637 one earbud off; bytes 33-35 = 01 32 02 -> :638
     //     _recvAmbientCustomization (:474-481: on, left 0x32 >> 4 = 3, right 0x32 & 0xF = 2, tone 2);
@@ -820,6 +821,26 @@ async fn an_advanced_touch_lock_is_never_read_from_the_status() {
         }
     );
     assert_eq!(g.eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
+}
+
+// derived-upstream: galaxyBudsSocket.js:_recvDetectConversationsDuration :416-419 folds a value
+// above 2 into 1 (10 s); configureWindow.js:249-250 lists only 0, 1 and 2, c7d169b. Our rule A1:
+// byte 27 = 3 is shown as the value we cannot name, never as 10 s (docs/upstream-sync.md).
+#[tokio::test(start_paused = true)]
+async fn a_conversation_timeout_above_2_is_not_folded_into_10_s() {
+    let mut payload = status_payload();
+    payload[27] = 3;
+    let mut h = start(&init_with(&payload, ""), None).await;
+    let s = h.init_done().await;
+    let g = s.galaxy.as_ref().unwrap();
+    assert_eq!(
+        g.conversation_timeout,
+        confirmed(ConversationTimeout::Unknown(3), snapshot_at(40))
+    );
+    assert_ne!(
+        g.conversation_timeout,
+        confirmed(ConversationTimeout::Seconds10, snapshot_at(40))
+    );
 }
 
 #[tokio::test(start_paused = true)]
