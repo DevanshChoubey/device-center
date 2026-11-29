@@ -168,16 +168,15 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         | LinkState::NotConnected { .. } => ReadError::NotConnected.to_string(),
     };
     if s.parts.is_empty() && s.battery.is_empty() {
-        let why = match (s.model, s.link) {
-            (None, LinkState::Connected { .. }) => ReadError::ModelNotRecognised.to_string(),
-            (Some(_), _)
-            | (
-                None,
-                LinkState::Connecting
-                | LinkState::Reconnecting { .. }
-                | LinkState::Lost { .. }
-                | LinkState::NotConnected { .. },
-            ) => not_read(),
+        let why = match s.link {
+            LinkState::Connected { .. } if s.model.is_none() => {
+                ReadError::ModelNotRecognised.to_string()
+            }
+            LinkState::Connected { .. }
+            | LinkState::Connecting
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. } => not_read(),
         };
         lines.push(("Battery".to_owned(), format!("—  {why}")));
     }
