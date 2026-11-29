@@ -9,8 +9,8 @@
 
 use super::frame::MessageType;
 use super::v1::{
-    BatteryKind, ListeningMode, Message, MessageError, NcAsmSetting, Request, band_to_wire,
-    battery_parts, bool_byte, decode_device_info, decode_eq, too_short,
+    BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError, NcAsmSetting, Request,
+    band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq, too_short,
 };
 use crate::model::SonyCaps;
 
@@ -48,8 +48,6 @@ const ASM_SEAMLESS: u8 = 0x22;
 /// `payload[1]` of a `67`/`69` message that is the ambient-sound button, not the control
 /// (`handleMessageType1` :1170).
 const NC_BUTTON: u8 = 0x30;
-/// The highest ambient level a device reports or accepts.
-const MAX_LEVEL: u8 = 20;
 
 // Battery type codes (`BatteryType` :76-83).
 const BATTERY_SINGLE_THD: u8 = 0x08;
@@ -326,7 +324,8 @@ pub fn message_type(request: &Request) -> MessageType {
 }
 
 /// Decodes one command payload of the given type on protocol v2. Opcodes no task handles yet
-/// decode to [`Message::Unknown`].
+/// decode to [`Message::Unknown`]. So do `67`/`69` for the ambient-sound button (`payload[1]` is
+/// `0x30`) and when the device listed no ambient-sound type, since such a reply cannot be read.
 ///
 /// # Errors
 /// [`MessageError`] when the payload is empty, has the wrong length, or holds a value outside
@@ -458,7 +457,9 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
     // with the auto and sensitivity bytes. `sub` exists only on the wind type.
     let (on, amb, sub, voice, level) = match payload {
         [_, _, _, on, voice, level] => (*on, 0x00, None, *voice, *level),
-        [_, _, _, on, amb, voice, level] | [_, _, _, on, amb, voice, level, _, _] => {
+        [_, _, _, on, amb, voice, level] => (*on, *amb, None, *voice, *level),
+        [_, _, _, on, amb, voice, level, auto, _] => {
+            bool_byte(*auto, "auto ambient")?;
             (*on, *amb, None, *voice, *level)
         }
         [_, _, _, on, amb, sub, voice, level] => (*on, *amb, Some(*sub), *voice, *level),
@@ -490,7 +491,7 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
         ambient_or_nc
     };
     let focus_on_voice = bool_byte(voice, "focus on voice")?;
-    if level > MAX_LEVEL {
+    if level > MAX_AMBIENT_LEVEL {
         return Err(MessageError::OutOfRange {
             what: "ambient level",
             raw: level,
@@ -851,7 +852,7 @@ mod tests {
     // derived-upstream: `handleMessageType1` :1131 and `handleMessageType2` :1233 switch only on
     // the opcodes they handle and silently drop the rest; we keep them visible as `Unknown`
     // (project rule A9), so the expected `Unknown` is our rule, upstream gives no value.
-    // Command-2 `07` is the T2 support list (:1235-1237). sonySocketV2.js, c7d169b.
+    // Command-2 `07` is the T2 support list (:1235-1237). [sonySocketV2.js, c7d169b]
     #[test]
     fn unhandled_opcodes_are_unknown() {
         let c = Context::default();
@@ -929,7 +930,7 @@ mod tests {
     // derived-upstream: `_parseAmbientSoundControl` :343-411 for the dual type (0x17): payload
     // `67 t 01 on amb voice level`; `on` 00 is off (:365), else `amb` 00 is ANC_ON (:380), voice is
     // payload[len-2] and the level payload[len-1] (:388-392). `NCASM_RET_PARAM` 67 / `NTFY` 69
-    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn nc_decode_dual_type() {
         assert_eq!(
@@ -962,7 +963,7 @@ mod tests {
     // derived-upstream: `_parseAmbientSoundControl` :343-411 for the wind type (0x15): sub byte
     // payload[5] 03 or 05 is WIND, 02 is ANC_ON/AMBIENT by payload[4] (:368-376). Upstream leaves
     // the mode unset for any other sub; we return `UnknownMode` (project rule A1).
-    // [sonySocketV2.js, c7d169b]
+    // [sonySocketV2.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn nc_decode_wind_type() {
         let wind = Message::NcAsm {
@@ -1003,7 +1004,7 @@ mod tests {
 
     // derived-upstream: `_parseAmbientSoundControl` :343-411: the no-NC types (ASM_ON_OFF 0x21,
     // ASM_SEAMLESS 0x22, sonyConfig.js :103-104) read as AMBIENT whenever `on` is set (:377-378).
-    // [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn nc_decode_no_nc_type() {
         for asm in [0x21, 0x22] {
@@ -1020,7 +1021,7 @@ mod tests {
     // derived-upstream: `_parseAmbientSoundControl` :343-411 for the NA type (0x19): two extra
     // trailing bytes (auto, sensitivity), voice at payload[len-4] and level at payload[len-3]
     // (:388-392). The auto/sensitivity bytes are not carried by `NcAsmSetting`.
-    // [sonySocketV2.js, c7d169b]
+    // [sonySocketV2.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn nc_decode_na_type() {
         assert_eq!(
@@ -1033,6 +1034,23 @@ mod tests {
                 setting: nc(ListeningMode::Ambient, false, 10),
                 pushed: false
             }
+        );
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :400-401 accepts the NA auto byte only as 00 or
+    // 01 (upstream then keeps its default for anything else); we return an error instead (project
+    // rule A8). [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_na_auto_byte_must_be_a_bool() {
+        assert_eq!(
+            decode_nc(
+                0x19,
+                &[0x67, 0x19, 0x01, 0x01, 0x01, 0x00, 0x0a, 0x02, 0x00]
+            ),
+            Err(MessageError::OutOfRange {
+                what: "auto ambient",
+                raw: 0x02
+            })
         );
     }
 
@@ -1059,8 +1077,9 @@ mod tests {
     }
 
     // derived-upstream: `_parseAmbientSoundControl` :343-411 reads voice and level from the end
-    // of the payload, so each type has one valid length (6, 7, 8 or 9 bytes, :344). We return
-    // `TooShort` for any other length (project rule A8). [sonySocketV2.js, c7d169b]
+    // of the payload and accepts any length from 6 to 9 (:344). The exact length per type (6 no
+    // NC, 7, 8 wind, 9 NA) is our deviation (project rule A8): we return `TooShort` for any other
+    // length. Re-check it against the first observed v2 capture. [sonySocketV2.js, c7d169b]
     #[test]
     fn nc_wrong_length_for_type_is_an_error() {
         assert!(matches!(
@@ -1096,7 +1115,7 @@ mod tests {
 
     // derived-upstream: `setAmbientSoundControl` :413-450 builds `[68, type, 01, on, amb?, sub?,
     // voice, max(1, level)]`: `amb` only when not a no-NC type (:436), `sub` (03 wind, else 02)
-    // only on 0x15 (:439-440). [sonySocketV2.js, c7d169b]
+    // only on 0x15 (:439-440). [sonySocketV2.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn nc_set_payloads_match_upstream() {
         let caps = SonyCaps::NONE;

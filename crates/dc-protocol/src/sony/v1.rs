@@ -12,7 +12,7 @@ use super::frame::MessageType;
 use crate::model::SonyCaps;
 
 /// Highest ambient-sound level the device accepts.
-const MAX_AMBIENT_LEVEL: u8 = 20;
+pub(super) const MAX_AMBIENT_LEVEL: u8 = 20;
 /// Bands are signed steps in this range; the wire carries them offset by [`BAND_OFFSET`].
 const MAX_BAND: i8 = 10;
 /// Offset between a signed EQ band and its wire value.
