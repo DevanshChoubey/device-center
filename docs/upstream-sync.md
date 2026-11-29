@@ -19,6 +19,7 @@ Reference commit when this repo was created: `c7d169b7d2a2e5b570cb2ae7fd01c72b4b
 | Brand module | BudsLink source | Synced to commit | Notes |
 | :--- | :--- | :--- | :--- |
 | `dc-transport` BlueZ backend (`bluez.rs`) | `profileManager.js`, `socketByProfile.js` | `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5` | Linux RFCOMM through a BlueZ `Profile1` |
+| `sony` (frame, v1, models): `dc-protocol` `sony/frame.rs`, `sony/v1.rs`, `sony/models.rs`; `dc-api` `session/sony_v1.rs` | `sonySocketBase.js`, `sonySocketV1.js`, `sonyConfig.js`, `deviceConfigs/*.js` (23 models) | `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5` | Protocol v1 only; v2 models are listed but not ported |
 
 ## Local deviations from upstream
 
@@ -27,3 +28,7 @@ Reference commit when this repo was created: `c7d169b7d2a2e5b570cb2ae7fd01c72b4b
 | BlueZ backend registers the profile per `open` with `AutoConnect` off | BlueZ must never hand us a connection the user did not ask for; the registration lives exactly as long as the link | Local design, not an upstream bug |
 | BlueZ backend tries `ConnectProfile` once within 10 s; upstream retries on a 700 ms timer for up to about 12 s | `dc-api` owns reconnects and retries (no silent retries, rule A5); `br-connection-busy` surfaces as `ProfileBusy` | Local design, not an upstream bug |
 | BlueZ backend closes a link by closing the RFCOMM socket and unregistering the profile; upstream also calls `Device1.DisconnectProfile` | Closing the fd ends the channel without touching the device's other profiles; to be checked on hardware (fast reopen after close) | Local design, not an upstream bug |
+| Sony v1: a write (SET) is sent once, never re-sent, and counts only once a read-back (GET) shows the new value; otherwise it is `NotConfirmed`. Upstream also sends a SET once and moves on after a 300 ms missed ack, but never confirms it | A setting is applied only when the device confirms it (rules A4, A5) | Local design, not an upstream bug |
+| Sony v1: out-of-range values are typed errors: ambient level above 20 (upstream substitutes 10), battery above 100 (upstream clamps to 0 to 100), EQ band outside -10 to 10 (upstream neither clamps nor checks) | Never show a guessed value as current (rule A1) | Local design, not an upstream bug |
+| Sony frames: the declared payload length is verified against the frame (upstream slices `subarray(7, 7 + payloadLen)` without checking) | A short or long frame is an error, not a truncated message | Local design, not an upstream bug |
+| Sony v1: each read (GET) is asked once per request, with no re-ask loop. Upstream re-sends unacknowledged GETs after 4 s, up to 4 rounds (`_pendingRequestRetries`, `resendPendingRequest`) | No silent retries (rule A5); a read with no reply shows `NoReply` | Local design, not an upstream bug |

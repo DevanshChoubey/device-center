@@ -28,6 +28,28 @@ Requires Rust 1.100 (pinned in `rust-toolchain.toml`).
 cargo build --workspace
 ```
 
+## Using `dc` (command line)
+
+`dc` is the command-line front end (Linux only for now). Stop any other app that holds the
+headphones' control channel first (for example `systemctl --user stop sonyd`).
+
+```bash
+cargo run -p dc-cli -- list                          # short id, name, model, link
+cargo run -p dc-cli -- status <id-or-name>           # every value with how fresh it is
+cargo run -p dc-cli -- set <id-or-name> mode ambient --level 12 --voice on
+cargo run -p dc-cli -- set <id-or-name> eq bass_boost
+cargo run -p dc-cli -- set <id-or-name> eq-bands 0 2 3 0 -1 1
+cargo run -p dc-cli -- watch <id-or-name>            # a line per change, until Ctrl-C
+cargo run -p dc-cli -- record <id-or-name> --out capture.txt
+```
+
+A device is named by at least 4 characters of the id `dc list` prints, or by its exact name.
+`set` waits for the device to confirm the change and exits with 3 if it does not. `--replay
+<fixture>` runs any command on a recorded fixture instead of Bluetooth, and `--trace-frames`
+prints every raw frame to stderr, tagged with the device's short id. `record` writes the address
+and name as `02:00:00:00:00:01` and `Studio Cans`; fill in the firmware, OS and date lines, and
+check every line for personal data before sharing a recording.
+
 ## Licence
 
 GPL-3.0-or-later, because device-center ports BudsLink. See [LICENSING.md](LICENSING.md) and

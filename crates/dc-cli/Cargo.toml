@@ -1,0 +1,29 @@
+[package]
+name = "dc-cli"
+description = "dc: the device-center command-line tool (list, status, set, watch, record)."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "dc"
+path = "src/main.rs"
+
+[dependencies]
+# Front ends import only dc-api and dc-core (rule C1). `testing` gives `dc --replay`.
+dc-api = { path = "../dc-api", features = ["testing"] }
+dc-core.workspace = true
+clap = { version = "4", features = ["derive"] }
+# Local wall-clock times (HH:MM:SS) from the system time zone database; no network.
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# Ctrl-C for `dc watch` and `dc record`, on every target.
+tokio = { workspace = true, features = ["signal"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

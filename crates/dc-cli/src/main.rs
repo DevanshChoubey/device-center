@@ -1,0 +1,291 @@
+//! `dc`, the device-center command-line tool: list paired devices, show a device's state with
+//! the freshness of every value, change a setting and wait for the device to confirm it, watch
+//! changes, and record a device's frames as a fixture.
+//!
+//! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
+//! command or the device it names is wrong (no match, or more than one), 3 the device did not
+//! confirm a change.
+
+mod app;
+mod args;
+mod follow;
+mod render;
+mod select;
+
+use std::fmt::Write as _;
+use std::io::{self, Write as _};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::Parser as _;
+use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, WriteOutcome};
+use dc_core::{LinkState, Reading};
+
+use crate::app::App;
+use crate::args::{Change, Cli, Command};
+
+/// How long `status` and `set` wait for a device's readings to settle. Init can take 35 s when
+/// the device does not answer (two requests asked three times, 5 s each, then 5 s for the rest).
+const SETTLE_LIMIT: Duration = Duration::from_secs(40);
+/// How long `list` waits for links that are being set up.
+const LIST_LIMIT: Duration = Duration::from_secs(15);
+
+/// Exit code: the device did not confirm a change.
+const NOT_CONFIRMED: u8 = 3;
+/// Exit code: the command or the device it names is wrong.
+const USAGE: u8 = 2;
+
+/// Why `dc` stops early: what to print and the exit code.
+#[derive(Debug)]
+struct Failure {
+    code: u8,
+    message: String,
+}
+
+impl Failure {
+    fn new(code: u8, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<io::Error> for Failure {
+    fn from(e: io::Error) -> Self {
+        Self::new(1, format!("Cannot write the output: {e}"))
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(code) => ExitCode::from(code),
+        Err(failure) => {
+            let _ = writeln!(io::stderr().lock(), "{}", failure.message);
+            ExitCode::from(failure.code)
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<u8, Failure> {
+    let record = matches!(cli.command, Command::Record { .. });
+    let app = App::start(cli, record)?;
+    let result = match &cli.command {
+        Command::List => list(&app),
+        Command::Status { device } => status(&app, device),
+        Command::Set { device, change } => set(&app, device, change),
+        Command::Watch { device } => follow::watch(&app, device, None),
+        Command::Record { device, out } => follow::watch(&app, device, Some(out)),
+    };
+    app.stop();
+    result
+}
+
+/// Writes one line to stdout.
+fn say(line: &str) -> Result<(), Failure> {
+    writeln!(io::stdout().lock(), "{line}")?;
+    Ok(())
+}
+
+fn setting_up(l: LinkState) -> bool {
+    match l {
+        LinkState::Connecting | LinkState::Reconnecting { .. } => true,
+        LinkState::Connected { .. } | LinkState::Lost { .. } | LinkState::NotConnected { .. } => {
+            false
+        }
+    }
+}
+
+fn list(app: &App) -> Result<u8, Failure> {
+    let (devices, _) = app.wait_for(LIST_LIMIT, |d| d.iter().all(|s| !setting_up(s.link)));
+    if devices.is_empty() {
+        say("No paired Bluetooth devices.")?;
+    }
+    for s in &devices {
+        say(&render::list_line(s))?;
+    }
+    Ok(0)
+}
+
+/// The one device `query` names.
+fn find(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
+    let devices = app.manager.devices();
+    let found = select::matching(&devices, query);
+    match found.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(Failure::new(
+            USAGE,
+            format!(
+                "No paired device matches \"{query}\". Give its exact name or at least {} \
+                 characters of its id; `dc list` shows both.",
+                select::MIN_PREFIX
+            ),
+        )),
+        many => {
+            let mut message = format!("\"{query}\" matches {} devices:", many.len());
+            for s in many {
+                let _ = write!(message, "\n  {}  {}", s.id.short(), render::device(s));
+            }
+            message.push_str("\nGive the id instead (at least 4 characters of it).");
+            Err(Failure::new(USAGE, message))
+        }
+    }
+}
+
+/// The device once its readings have settled (or after [`SETTLE_LIMIT`], saying so).
+fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
+    let id = find(app, query)?.id;
+    let (devices, settled) = app.wait_for(SETTLE_LIMIT, |d| {
+        d.iter().find(|s| s.id == id).is_none_or(select::settled)
+    });
+    let s = devices
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| Failure::new(1, "The device is no longer paired; check `dc list`."))?;
+    if !settled {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "{} has not answered every request after {} s; showing what is known.",
+            render::device(&s),
+            SETTLE_LIMIT.as_secs()
+        );
+    }
+    Ok(s)
+}
+
+fn status(app: &App, query: &str) -> Result<u8, Failure> {
+    let s = settle(app, query)?;
+    say(&render::header(&s))?;
+    if select::busy(&s) {
+        return Err(Failure::new(1, render::busy(&s)));
+    }
+    for (label, text) in render::status_lines(&s) {
+        say(&render::value_line(&label, &text))?;
+    }
+    Ok(0)
+}
+
+fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
+    let s = settle(app, query)?;
+    if select::busy(&s) {
+        return Err(Failure::new(1, render::busy(&s)));
+    }
+    let setting = setting(&s, change)?;
+    let ticket = app.manager.set(&s.id, setting);
+    if let Some(Err(e)) = ticket.poll() {
+        return Err(Failure::new(1, api_error(&s, &e)));
+    }
+    say(&format!("Waiting for {} to confirm…", render::name(&s)))?;
+    match ticket.wait() {
+        Ok(WriteOutcome::Confirmed) => {
+            say("Confirmed")?;
+            Ok(0)
+        }
+        Ok(WriteOutcome::NotConfirmed) => {
+            let now = app.device(s.id).unwrap_or(s);
+            say(&not_confirmed(&now, setting))?;
+            Ok(NOT_CONFIRMED)
+        }
+        Err(e) => Err(Failure::new(1, api_error(&s, &e))),
+    }
+}
+
+/// The setting to send. A level or voice setting not given is the device's confirmed one,
+/// never a default.
+fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
+    match change {
+        Change::Mode { mode, level, voice } => {
+            let current = s.listening.value().map(|w| *w.shown());
+            let ambient_level = level.or(current.map(|c| c.ambient_level));
+            let focus_on_voice = voice
+                .map(args::OnOff::is_on)
+                .or(current.map(|c| c.focus_on_voice));
+            match (ambient_level, focus_on_voice) {
+                (Some(ambient_level), Some(focus_on_voice)) => {
+                    Ok(Setting::Listening(NcAsmSetting {
+                        mode: mode.mode(),
+                        focus_on_voice,
+                        ambient_level,
+                    }))
+                }
+                (None, _) | (_, None) => Err(Failure::new(
+                    1,
+                    format!(
+                        "The current noise control of {} is not known ({}), so the level and \
+                         voice setting cannot be kept. Give both --level and --voice, or try again \
+                         once `dc status` shows it.",
+                        render::device(s),
+                        reason(&s.listening)
+                    ),
+                )),
+            }
+        }
+        Change::Eq { preset } => Ok(Setting::EqPreset(preset.preset())),
+        Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
+            .map(Setting::EqBands)
+            .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
+    }
+}
+
+fn reason<T>(r: &Reading<T>) -> String {
+    match r {
+        Reading::Value { .. } => "it has a value".to_owned(),
+        Reading::Unsupported { reason } => reason.clone(),
+        Reading::Error(e) => e.to_string(),
+    }
+}
+
+/// "Not confirmed: still on `value` (`freshness`)", the value being the one the device last
+/// confirmed.
+fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
+    let shown = match setting {
+        Setting::Listening(_) => match &s.listening {
+            Reading::Value { value, freshness } => {
+                Ok((render::listening(*value.shown()), *freshness))
+            }
+            Reading::Unsupported { reason } => Err(reason.clone()),
+            Reading::Error(e) => Err(e.to_string()),
+        },
+        Setting::EqPreset(_) | Setting::EqBands(_) => match &s.equalizer {
+            Reading::Value { value, freshness } => {
+                Ok((render::equalizer(*value.shown()), *freshness))
+            }
+            Reading::Unsupported { reason } => Err(reason.clone()),
+            Reading::Error(e) => Err(e.to_string()),
+        },
+    };
+    match shown {
+        Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
+        Err(why) => format!("Not confirmed; the current value is not known ({why})"),
+    }
+}
+
+/// A refusal from the device API, naming the device and what to do (rule B3).
+fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
+    let device = render::device(s);
+    match e {
+        ApiError::DeviceUnknown => format!("{device} is no longer paired; check `dc list`."),
+        ApiError::NotConnected => format!("{device} is not connected. Connect it and try again."),
+        ApiError::FeatureNotOnModel { feature, model } => {
+            format!("{feature} is not available on {model}.")
+        }
+        ApiError::WritePending => format!(
+            "An earlier change to {device} is still waiting for the device to confirm it. Wait \
+             for it to finish and try again."
+        ),
+        ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
+        ApiError::ControlChannelBusy => render::busy(s),
+        ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
+        ApiError::StateUnknown { feature } => {
+            format!("{device} has not reported its current {feature} yet. Try again in a moment.")
+        }
+        ApiError::TooManyRequests => format!(
+            "Too many requests are waiting for {device}. Wait for them to finish and try again."
+        ),
+        ApiError::NotSupported { reason } => {
+            format!("device-center cannot change {device}: {reason}.")
+        }
+        ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
+    }
+}
