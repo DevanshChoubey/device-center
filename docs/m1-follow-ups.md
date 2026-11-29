@@ -24,8 +24,8 @@ settled.
 - Done 2026-11-30 (fuzz, coverage, cross-target; no code changes were needed):
   - Fuzz: `cargo +nightly fuzz run sony_frame -- -max_total_time=300` on Linux x86_64 ran 4,737,227
     executions in 301 s with no crash, hang or out-of-memory. `sony_frame` is the only target in
-    `fuzz/`. A target for the v1 message parser does not exist yet; the engineering rules (untrusted input, parsers are fuzzed)
-    asks for one, so add it with the next protocol work.
+    `fuzz/`. A target for the v1 message parser does not exist yet; the engineering rules
+    (untrusted input, parsers are fuzzed) ask for one, so add it with the next protocol work.
   - Coverage: `cargo llvm-cov nextest --workspace`, 275 tests, 89.95% lines workspace-wide.
     Floor crates (85% lines, `docs/engineering-rules.md`): `dc-api` 89.60%, `dc-core` 97.25%,
     `dc-protocol` 98.26%, all above. Other crates: `dc-cli` 86.97%, `dc-transport` 72.98%
