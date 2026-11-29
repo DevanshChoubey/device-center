@@ -170,6 +170,7 @@ impl Kind {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.link = link;
+                s.parts = model.parts;
                 s.battery = model
                     .parts
                     .iter()
@@ -185,7 +186,10 @@ impl Kind {
             }
             // The supervisor takes the link from here once the device is connected.
             Self::SonyV1 { model, .. } => {
-                DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class))
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.parts = model.parts;
+                s
             }
         }
     }

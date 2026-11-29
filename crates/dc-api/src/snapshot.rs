@@ -1,7 +1,7 @@
 //! What a front end sees of a device: one snapshot with every reading and its freshness.
 
 use dc_core::{
-    Battery, DeviceClass, DeviceId, LinkState, PartReading, ReadError, Reading, WriteState,
+    Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, WriteState,
 };
 
 pub use dc_protocol::sony::v1::{EqPreset, ListeningMode, NcAsmSetting};
@@ -32,6 +32,10 @@ pub struct DeviceSnapshot {
     pub class: Option<DeviceClass>,
     /// Where the connection stands.
     pub link: LinkState,
+    /// The battery parts the model reports (left, right, case, or the single battery), in the
+    /// model's order. Empty when the model is not recognised. A front end lists every one of
+    /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
+    pub parts: &'static [Part],
     /// Battery per part, in the model's part order. A part appears once it has been read.
     pub battery: Vec<PartReading<Battery>>,
     /// Noise control / ambient sound.
@@ -43,8 +47,9 @@ pub struct DeviceSnapshot {
 }
 
 impl DeviceSnapshot {
-    /// A device that is not connected and has never been read: no battery parts yet, every other
-    /// reading [`ReadError::NotConnected`].
+    /// A device that is not connected and has never been read: no model parts known
+    /// ([`DeviceSnapshot::parts`] empty; the device manager fills them from the model), no
+    /// battery parts read yet, every other reading [`ReadError::NotConnected`].
     pub fn not_connected(
         id: DeviceId,
         name: Option<String>,
@@ -57,6 +62,7 @@ impl DeviceSnapshot {
             model,
             class,
             link: LinkState::NotConnected { last_seen: None },
+            parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),
             equalizer: Reading::Error(ReadError::NotConnected),

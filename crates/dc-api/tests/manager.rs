@@ -184,6 +184,8 @@ async fn lists_and_runs_xm4() {
     let s = h.first("init", init_done).await;
     // derived-upstream: cfg/WH-1000XM4.js (modalias prefix v054Cp0D58 → WH-1000XM4), c7d169b
     assert_eq!(s.model, Some("WH-1000XM4"));
+    // derived-upstream: cfg/WH-1000XM4.js batterySingle, c7d169b
+    assert_eq!(s.parts, &[Part::Single]);
     assert_eq!(s.name.as_deref(), Some("Studio Cans"));
     // derived-upstream: the init reply at fixture time 80 (xm4_init_derived.txt)
     assert_eq!(
@@ -207,6 +209,7 @@ async fn unknown_device_is_listed_not_recognised() {
     let s = h.first("listing", |_| true).await;
     // our rule A1: a device without a Sony UUID is listed, its readings say why they are empty
     assert_eq!(s.model, None);
+    assert_eq!(s.parts, &[] as &[Part]);
     assert_eq!(s.listening, Reading::Error(ReadError::ModelNotRecognised));
     assert_eq!(s.equalizer, Reading::Error(ReadError::ModelNotRecognised));
     assert_eq!(s.firmware, Reading::Error(ReadError::ModelNotRecognised));
@@ -238,6 +241,8 @@ async fn sony_v2_is_unsupported_and_never_opened() {
     };
     // derived-upstream: sonyDevice.js _initialize picks v2 when the v2 UUID is advertised
     assert_eq!(s.firmware, unsupported(()));
+    // derived-upstream: cfg/WH-1000XM4.js batterySingle, c7d169b
+    assert_eq!(s.parts, &[Part::Single]);
     assert!(
         matches!(&s.listening, Reading::Unsupported { reason } if reason == "Sony protocol v2 is not ported yet")
     );
