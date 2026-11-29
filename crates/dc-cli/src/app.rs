@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use dc_api::frames::{FrameRecord, FrameSink, recording_line};
+use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint, load_or_create_id_key};
 use dc_core::{Clock, DeviceId};
@@ -53,6 +53,8 @@ pub(crate) struct App {
     pub(crate) frames: Option<Receiver<FrameRecord>>,
     /// Frames `dc record` could not queue.
     pub(crate) dropped: Arc<AtomicUsize>,
+    /// Whether the frames come from a device or a replayed fixture (`--replay`).
+    pub(crate) recorded_from: RecordedFrom,
 }
 
 impl App {
@@ -94,12 +96,18 @@ impl App {
             .listed()
             .wait()
             .map_err(|e| Failure::new(1, format!("Cannot list paired Bluetooth devices: {e}")))?;
+        let recorded_from = if cli.replay.is_empty() {
+            RecordedFrom::Device
+        } else {
+            RecordedFrom::Replay
+        };
         Ok(Self {
             manager,
             wake,
             clock,
             frames,
             dropped,
+            recorded_from,
         })
     }
 

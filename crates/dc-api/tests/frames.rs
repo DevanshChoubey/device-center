@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use dc_api::frames::{
     FILL_IN, FrameDirection, FrameRecord, FrameSink, RECORDING_ADDRESS, RECORDING_NAME,
-    recording_header, recording_line, with_unmasked_warning,
+    RecordedFrom, recording_header, recording_line, with_unmasked_warning,
 };
 use dc_api::testing::{self, ReplayError, ReplayOptions, ReplayTransport};
 use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint};
@@ -136,7 +136,7 @@ async fn recording_replays_as_the_exchange_it_recorded() {
         config,
     );
     let s = first(&manager, init_done).await;
-    let mut text = recording_header(s.model);
+    let mut text = recording_header(s.model, RecordedFrom::Device);
     for record in records.lock().unwrap().iter() {
         text.push_str(&recording_line(record));
     }
@@ -161,9 +161,23 @@ async fn recording_replays_as_the_exchange_it_recorded() {
     assert_eq!(again.firmware, s.firmware);
 }
 
+// our rule A6 (specified behaviour): a recording of a replay is never observed
+#[test]
+fn a_recording_of_a_replay_is_pending_not_observed() {
+    let fixture = parse(&recording_header(Some("WH-1000XM4"), RecordedFrom::Replay)).unwrap();
+    assert_eq!(fixture.header_value("provenance"), Some("pending"));
+    assert!(
+        fixture
+            .header_value("recorded-from")
+            .is_some_and(|v| v.starts_with("replay")),
+        "{fixture:?}"
+    );
+    assert_eq!(fixture.header_value("address"), Some(RECORDING_ADDRESS));
+}
+
 #[test]
 fn recording_without_a_model_has_no_model_header() {
-    let fixture = parse(&recording_header(None)).unwrap();
+    let fixture = parse(&recording_header(None, RecordedFrom::Device)).unwrap();
     assert_eq!(fixture.header_value("model"), None);
     assert_eq!(fixture.header_value("address"), Some(RECORDING_ADDRESS));
 }
@@ -325,7 +339,10 @@ async fn a_masked_sink_gets_paired_hosts_masked_and_frames_still_valid() {
 
 #[test]
 fn an_unmasked_warning_goes_after_the_header_and_still_parses() {
-    let text = format!("{}0 out 3e 0c 3c\n", recording_header(Some("WH-1000XM4")));
+    let text = format!(
+        "{}0 out 3e 0c 3c\n",
+        recording_header(Some("WH-1000XM4"), RecordedFrom::Device)
+    );
     assert_eq!(with_unmasked_warning(&text, 0), text);
     let warned = with_unmasked_warning(&text, 2);
     let fixture = parse(&warned).unwrap();
@@ -337,7 +354,7 @@ fn an_unmasked_warning_goes_after_the_header_and_still_parses() {
 
 #[test]
 fn the_recording_note_claims_only_what_is_masked() {
-    let fixture = parse(&recording_header(None)).unwrap();
+    let fixture = parse(&recording_header(None, RecordedFrom::Device)).unwrap();
     let note = fixture.header_value("note").unwrap();
     assert!(note.contains("header address and name replaced"), "{note}");
     assert!(note.contains("inside decoded Sony frames"), "{note}");

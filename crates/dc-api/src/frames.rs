@@ -113,11 +113,34 @@ impl PartialEq for FrameSink {
 
 impl Eq for FrameSink {}
 
-/// The header of a recording of a device of `model` (its model table name, if recognised). The
-/// address and name are [`RECORDING_ADDRESS`] and [`RECORDING_NAME`]; `firmware`, `os` and
-/// `date` say [`FILL_IN`] for the person recording to complete.
-pub fn recording_header(model: Option<&str>) -> String {
-    let mut header = vec![("provenance".to_owned(), "observed".to_owned())];
+/// Where the frames of a recording came from, which decides its provenance (rule A6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordedFrom {
+    /// A device over the system's Bluetooth stack: `provenance: observed`.
+    Device,
+    /// A replayed fixture (`dc --replay`): the exchange is our own session's output played
+    /// against a fixture, not a capture from a device, so it is `provenance: pending`, with a
+    /// `recorded-from` line saying why.
+    Replay,
+}
+
+/// The header of a recording of a device of `model` (its model table name, if recognised),
+/// recorded `from` a device or a replay. The address and name are [`RECORDING_ADDRESS`] and
+/// [`RECORDING_NAME`]; `firmware`, `os` and `date` say [`FILL_IN`] for the person recording to
+/// complete.
+pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
+    let mut header = match from {
+        RecordedFrom::Device => vec![("provenance".to_owned(), "observed".to_owned())],
+        RecordedFrom::Replay => vec![
+            ("provenance".to_owned(), "pending".to_owned()),
+            (
+                "recorded-from".to_owned(),
+                "replay (dc --replay): our own session played against a fixture, not captured \
+                 from a device; give it real provenance before using it as an expected value"
+                    .to_owned(),
+            ),
+        ],
+    };
     if let Some(model) = model {
         header.push(("model".to_owned(), model.to_owned()));
     }
