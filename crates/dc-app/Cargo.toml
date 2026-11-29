@@ -27,6 +27,8 @@ dc-core.workspace = true
 # links (no URL opening, rule D6).
 eframe = { version = "0.36", default-features = false, features = ["accesskit", "wayland", "x11", "wgpu"] }
 egui = { version = "0.36", default-features = false }
+# SVG rasteriser (resvg) for the mock's icons and drawings; no other egui_extras feature.
+egui_extras = { version = "0.36", default-features = false, features = ["svg"] }
 clap = { version = "4", features = ["derive"] }
 # Local wall-clock times from the system time zone database; no network.
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
