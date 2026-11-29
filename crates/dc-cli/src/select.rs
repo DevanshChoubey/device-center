@@ -45,6 +45,26 @@ fn waiting<T>(r: &Reading<T>) -> bool {
     }
 }
 
+/// Whether the settings read after the first four (speak-to-chat, DSEE, pause, auto power off,
+/// voice notifications, paired hosts) have their answer. Only a connected device is waited for.
+pub(crate) fn settings_settled(s: &DeviceSnapshot) -> bool {
+    match s.link {
+        LinkState::Connected { .. } => {
+            !(waiting(&s.speak_to_chat)
+                || waiting(&s.speak_to_chat_config)
+                || waiting(&s.dsee)
+                || waiting(&s.pause_when_taken_off)
+                || waiting(&s.auto_power_off)
+                || waiting(&s.voice_notifications)
+                || waiting(&s.paired_hosts))
+        }
+        LinkState::Connecting
+        | LinkState::Reconnecting { .. }
+        | LinkState::Lost { .. }
+        | LinkState::NotConnected { .. } => true,
+    }
+}
+
 /// Whether `status` and `set` can show the device as it is: the link is not being set up, and
 /// while connected, every reading has its answer (a value, unsupported, or an error such as no
 /// reply or a busy channel). The device API publishes readings one by one, so this is checked
@@ -259,5 +279,29 @@ mod tests {
         unknown.firmware = Reading::Error(ReadError::ModelNotRecognised);
         assert!(settled(&unknown));
         assert!(!busy(&unknown));
+    }
+
+    fn unsupported<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: "x".to_owned(),
+        }
+    }
+
+    #[test]
+    fn connected_waits_for_the_settings_read_after_the_first_four() {
+        let s = connected(device(1, "a"));
+        assert!(!settings_settled(&s), "nothing read yet");
+        let mut done = s.clone();
+        done.speak_to_chat = unsupported();
+        done.speak_to_chat_config = unsupported();
+        done.dsee = Reading::Error(ReadError::NoReply);
+        done.pause_when_taken_off = unsupported();
+        done.auto_power_off = unsupported();
+        done.voice_notifications = unsupported();
+        assert!(!settings_settled(&done), "hosts not read yet");
+        done.paired_hosts = Reading::Error(ReadError::NotReported);
+        assert!(settings_settled(&done));
+        // a device that is not connected has nothing to wait for
+        assert!(settings_settled(&device(2, "b")));
     }
 }

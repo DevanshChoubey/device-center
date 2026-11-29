@@ -752,11 +752,11 @@ fn set_speak_to_chat_config_refuses_unknown_part() {
     let env = Env::new();
     // The configuration reply (and its ACK) never arrives, so the reading is "no reply" and the
     // duration cannot be kept.
-    let silent: String = INIT
-        .lines()
-        .filter(|l| !l.starts_with("240 "))
-        .map(|l| format!("{l}\n"))
-        .collect();
+    let mut silent = String::new();
+    for line in INIT.lines().filter(|l| !l.starts_with("240 ")) {
+        silent.push_str(line);
+        silent.push('\n');
+    }
     let fixture = env.fixture("silent.txt", &silent);
     let out = env.run(&[
         "--replay",
@@ -812,7 +812,9 @@ fn auto_power_off_times_refused_on_xm4() {
         "{}",
         stderr(&out)
     );
-    assert!(!stdout(&out).contains("Waiting"), "{}", stdout(&out));
+    // (The ticket is answered by the device task, so "Waiting for ..." may print first, as for
+    // every refusal; nothing is confirmed and the exit code is 1, not 3.)
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
 }
 
 #[test]
