@@ -1,3 +1,5 @@
+Brand-level status and roadmap: [brands.md](brands.md).
+
 # Devices
 
 A model is **Verified** only once a person reports it working on real hardware (rule E2).
