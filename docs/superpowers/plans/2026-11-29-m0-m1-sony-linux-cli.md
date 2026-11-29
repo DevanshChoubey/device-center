@@ -22,7 +22,7 @@
 - Every expected value in a test carries a provenance comment: `// derived-upstream: <file>:<function>, c7d169b` or `// observed: WH-1000XM4, fw <x>, Ubuntu <y>, <date>`.
 - Test addresses `02:00:00:00:00:0x`; test device names fictional ("Studio Cans").
 - Gates before every commit: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo nextest run --workspace`, `cargo deny check`.
-- Commits signed off (`git commit -s`), ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Commits signed off (`git commit -s`), with no co-author trailer.
 
 ## Review Focus
 

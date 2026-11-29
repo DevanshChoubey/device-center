@@ -107,7 +107,7 @@ git -C <scratch>/budslink checkout c7d169b
   `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps`.
 - Bug fixes and new behaviour start with a failing test, committed before the code that makes it
   pass. Never delete, ignore or loosen a test.
-- Commits signed off (`git commit -s`), ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Commits signed off (`git commit -s`), with no co-author trailer.
 
 ## Review Focus
 
