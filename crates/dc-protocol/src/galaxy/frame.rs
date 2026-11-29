@@ -305,6 +305,29 @@ mod tests {
         }
     }
 
+    // our rule L1 (no payload bytes in logs): the session logs these errors with `%`, so their
+    // text is pinned. It names an id, a size or a fixed phrase, never payload bytes.
+    #[test]
+    fn frame_errors_display_no_payload() {
+        assert_eq!(
+            FrameError::BadCrc { id: 0x60 }.to_string(),
+            "bad CRC on message 0x60"
+        );
+        assert_eq!(
+            FrameError::BadEnd.to_string(),
+            "missing start or end marker"
+        );
+        assert_eq!(
+            FrameError::TooLong { size: 5000 }.to_string(),
+            "frame too long (size 5000)"
+        );
+        assert_eq!(FrameError::TooShort.to_string(), "frame too short");
+        assert_eq!(
+            FrameError::PayloadTooLong.to_string(),
+            "payload too long for the header"
+        );
+    }
+
     // derived-doc: https://reveng.sourceforge.io/crc-catalogue/16.htm#crc.cat.crc-16-xmodem, 2026-11-30
     #[test]
     fn crc_check_value() {

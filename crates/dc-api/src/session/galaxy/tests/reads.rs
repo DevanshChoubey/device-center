@@ -104,15 +104,28 @@ async fn init_reads_every_pro_reading_as_snapshot() {
             },
         ]
     );
-    // derived-upstream: the same frame decoded in dc-protocol messages/tests.rs
-    // `pro_extended_status_decodes` (galaxyBudsSocket.js :526-690, c7d169b)
+    // derived-upstream: galaxyBudsSocket.js _parseExtendedStatusUpdate :526-690 at c7d169b, read
+    // at the offsets of the frame's 37-byte payload (revision 9):
+    //   byte 12 = 0x02 -> _processNCModes :617 -> GalaxyBudsAnc.AmbientSound (config :127-132);
+    //   byte 23 = 0x02 -> _processAmbientVolume :621 -> ambient level 2;
+    //   byte 24 = 0x01 -> _recvNoiseReductionLevel :622 -> noise-cancelling level 1;
+    //   byte 9 = 0x03 -> _processEqPresets :582 -> 3 - 1 = 2 = EqPresets.Dynamic (config :149-155);
+    //   byte 10 = 0x00 -> _recvTouchpadLock :603, `=== 1` is false -> not locked;
+    //   byte 21 = 0x56 -> _recvNoiseControlCycle :619 (bits 0-2 right: off 0, ambient 1, anc 1;
+    //     bits 4-6 left: off 1, ambient 0, anc 1; :382-406);
+    //   byte 26 = 0x01 -> _recvDetectConversations :625, byte 27 = 0x01 -> :626 duration 1;
+    //   byte 29 = 0x10 -> _recvStereoBal :631 -> 16; byte 31 = 0x01 -> :634 double tap on;
+    //   byte 32 = 0x00 -> :637 one earbud off; bytes 33-35 = 01 32 02 -> :638
+    //     _recvAmbientCustomization (:474-481: on, left 0x32 >> 4 = 3, right 0x32 & 0xF = 2, tone 2);
+    //   byte 36 = 0x00 -> :642 sidetone off.
     assert_eq!(g.noise_control, confirmed(NoiseControl::Ambient, at));
     assert_eq!(g.ambient_level, confirmed(2, at));
     assert_eq!(g.anc_level, confirmed(1, at));
     assert_eq!(g.eq, confirmed(GalaxyEq::Dynamic, at));
     assert_eq!(g.touch_lock, confirmed(false, at));
-    // byte 11 = 0x21: raw left 2, right 1; the Pro's touch table maps 2 to noise control and 1
-    // to the voice assistant (galaxyBudsConfig.js touch options, models.rs STANDARD_TOUCH)
+    // derived-upstream: byte 11 = 0x21 -> _recvTouchpadOptionL/R :606-607 (high nibble 2 left,
+    // low nibble 1 right); deviceConfigs/GalaxyBudsPro.js touchOptions :36-38 gives
+    // voiceAssistant 1 and noiseControl 2, c7d169b
     assert_eq!(
         g.touch_and_hold,
         confirmed(
@@ -582,8 +595,8 @@ async fn a_bad_frame_changes_nothing() {
                 .is_some_and(|g| g.ambient_level.value() == Some(&WriteState::Confirmed(3)))
         })
         .await;
-    // derived-upstream: galaxyBudsSocket.js processData AMBIENT_VOLUME :189-192 (0x84, the
-    // `fd 04 00 84 03 3f e7 dd` frame of dc-protocol messages/tests.rs), c7d169b
+    // derived-upstream: galaxyBudsSocket.js processData AMBIENT_VOLUME :189-192 (0x84,
+    // payload[0] is the level; the frame carries payload [03]), c7d169b
     let mut expected = before;
     expected.galaxy.as_mut().unwrap().ambient_level = confirmed(3, live_at(2200));
     assert_eq!(after, expected);

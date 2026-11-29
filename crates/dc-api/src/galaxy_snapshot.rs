@@ -375,10 +375,10 @@ mod tests {
         assert_eq!(s.link, LinkState::NotConnected { last_seen: None });
     }
 
-    // derived-upstream: galaxyBudsSocket.js advanced touch lock (`advancedTouchLock`, pinch
-    // models), c7d169b. The model has the feature; `Request::SetTouchLock` and `decode` of 0x90
-    // answer `MessageError::NotPorted { what: "advanced touch lock" }` (messages.rs), so the
-    // reading says "not ported", not "not available on the model".
+    // derived-upstream: galaxyBudsSocket.js :212 (`advancedTouchLock || advancedTouchIsPinch`
+    // takes the advanced path in processData) and :584-602 (the advanced bit layout), c7d169b.
+    // The model has the feature; `Request::SetTouchLock` and `decode` of 0x90 answer `MessageError::NotPorted { what: "advanced touch lock" }` (messages.rs), so
+    // the reading says "not ported", not "not available on the model".
     #[test]
     fn an_advanced_touch_lock_is_not_ported_rather_than_missing() {
         let copy = Some("the advanced touch lock on Galaxy Buds Pro is not ported yet");

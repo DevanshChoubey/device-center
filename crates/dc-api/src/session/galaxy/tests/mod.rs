@@ -1,8 +1,8 @@
 //! Galaxy Buds Pro session tests, replayed in lockstep over [`RecordedTransport`].
 //!
-//! The fixture lines are the frames of `dc-protocol`'s Task 2/3 tests (a Buds Pro extended
-//! status, a battery and wear push, a firmware push, a noise-control push), whose CRCs were
-//! computed by an independent script, plus our two requests. Times are milliseconds since the
+//! The fixture lines are frames laid out per the upstream parsers (a Buds Pro extended status, a
+//! battery and wear push, a firmware push, a noise-control push), whose CRCs were computed by an
+//! independent script, plus our two requests. Times are milliseconds since the
 //! link opened; the test clock follows tokio's paused clock from the same instant, so fixture
 //! times are reading times.
 //!

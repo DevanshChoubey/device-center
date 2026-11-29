@@ -695,3 +695,52 @@ fn no_ring_request_exists() {
         assert!(![0xA0, 0xA1, 0xA6].contains(&id), "{r:?}");
     }
 }
+
+// our rule L1 (no payload bytes in logs): the session logs a request error with `%`, so its text
+// is pinned. It carries an id, a length, a fixed feature name or a raw setting value, never
+// payload bytes, an address or a device name.
+#[test]
+fn message_errors_display_no_payload() {
+    let cases = [
+        (
+            MessageError::TooShort { id: 0x60, len: 3 },
+            "message 0x60 too short (3 bytes)",
+        ),
+        (
+            MessageError::OutOfRange {
+                what: "ambient level",
+                raw: 9,
+            },
+            "ambient level out of range: 9",
+        ),
+        (
+            MessageError::Unknown {
+                what: "noise control",
+                raw: 7,
+            },
+            "noise control has an unknown value (7) and is not sent",
+        ),
+        (
+            MessageError::NotOnModel { what: "sidetone" },
+            "not available on this model: sidetone",
+        ),
+        (
+            MessageError::NotPorted { what: "touch lock" },
+            "not ported yet: touch lock",
+        ),
+        (
+            MessageError::LayoutNotPorted {
+                layout: Layout::Pro,
+            },
+            "status layout Pro is not ported yet",
+        ),
+        (
+            MessageError::NotAscii,
+            "firmware version is not printable ASCII",
+        ),
+        (MessageError::Frame(FrameError::TooShort), "frame too short"),
+    ];
+    for (error, text) in cases {
+        assert_eq!(error.to_string(), text);
+    }
+}
