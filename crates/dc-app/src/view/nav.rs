@@ -1,0 +1,427 @@
+//! The sidebar: the Home badge and one row per device (design/mock/index.html:765-796).
+
+use dc_api::DeviceSnapshot;
+use dc_core::DeviceId;
+use egui::Color32;
+
+use super::device::LinkView;
+use super::device::{BatteryView, Level, batteries, display_name, fresh_line, link_view};
+use super::home::{alerts, in_connected_group, is_live, mode_line, recognised, tone};
+use super::time::{Now, at_phrase};
+
+/// The colour of a battery ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RingColor {
+    /// Above 30%.
+    Green,
+    /// 30% or less.
+    Orange,
+    /// 15% or less.
+    Red,
+    /// The device is not live, or its lowest part is an old value.
+    Grey,
+}
+
+/// The battery ring around a device's icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RingView {
+    /// The lowest known part's charge, or `None` when no part is known. Never 0 for unknown.
+    pub percent: Option<u8>,
+    /// Its colour.
+    pub color: RingColor,
+    /// No part is known: the track is dashed and has no arc (design/mock/index.html:768).
+    pub dashed: bool,
+}
+
+/// The one status line of a sidebar row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NavSub {
+    /// A current charge and what the device is set to: "72% · Noise Cancelling".
+    Status {
+        /// The lowest current part, `None` when none is current (drawn as a dash).
+        percent: Option<u8>,
+        /// The mode, or why there is none.
+        what: String,
+    },
+    /// An orange line: the link dropped, or the values are old.
+    Warn(String),
+    /// A line for a device that is not connected: "Last seen …".
+    Seen(String),
+}
+
+/// The unknown charge in a sidebar row (design/mock/index.html:783).
+const UNKNOWN_PERCENT: &str = "—";
+
+impl NavSub {
+    /// The text of the line.
+    pub fn text(&self) -> String {
+        match self {
+            NavSub::Status { percent, what } => {
+                let shown = percent.map_or_else(|| UNKNOWN_PERCENT.to_owned(), |p| format!("{p}%"));
+                // design/mock/index.html:784
+                format!("{shown} · {what}")
+            }
+            NavSub::Warn(text) | NavSub::Seen(text) => text.clone(),
+        }
+    }
+}
+
+/// One device in the sidebar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavItem {
+    /// The device.
+    pub id: DeviceId,
+    /// The name it is listed by.
+    pub name: String,
+    /// The status line.
+    pub sub: NavSub,
+    /// The battery ring.
+    pub ring: RingView,
+    /// The green bolt: a live device that says it is charging.
+    pub charging: bool,
+    /// The device is not live: the row is dimmed (`.nav-item.dim`).
+    pub dim: bool,
+    /// The chip's tone: its own when live, grey when not.
+    pub tone: Color32,
+}
+
+/// The sidebar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nav {
+    /// Devices with a link, including one that dropped.
+    pub connected: Vec<NavItem>,
+    /// Devices without one.
+    pub not_connected: Vec<NavItem>,
+    /// The Needs attention count on Home. The same list as the Home page's.
+    pub badge: usize,
+}
+
+/// The lowest known part: the one the ring and the status line report.
+fn lowest(parts: &[BatteryView]) -> Option<&BatteryView> {
+    parts
+        .iter()
+        .filter(|p| p.percent.is_some())
+        .min_by_key(|p| p.percent)
+}
+
+/// design/mock/index.html:765-774: the lowest known part; dashed when none is known; grey when
+/// not live; green, orange at 30% or less, red at 15% or less.
+fn ring(parts: &[BatteryView], live: bool) -> RingView {
+    let Some(part) = lowest(parts) else {
+        return RingView {
+            percent: None,
+            color: RingColor::Grey,
+            dashed: true,
+        };
+    };
+    let color = if live {
+        match part.level {
+            Level::Ok => RingColor::Green,
+            Level::Mid => RingColor::Orange,
+            Level::Low => RingColor::Red,
+            Level::Old => RingColor::Grey,
+        }
+    } else {
+        RingColor::Grey
+    };
+    RingView {
+        percent: part.percent,
+        color,
+        dashed: false,
+    }
+}
+
+fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
+    match *link {
+        LinkView::Live { .. } | LinkView::Snapshot { .. } => NavSub::Status {
+            // An old part is not a charge to show next to the mode.
+            percent: lowest(parts)
+                .filter(|p| p.level != Level::Old)
+                .and_then(|p| p.percent),
+            what: mode_line(snapshot),
+        },
+        // Connected, nothing current read: no charge, and the mode line says why.
+        LinkView::NoValues | LinkView::Busy => NavSub::Status {
+            percent: None,
+            what: mode_line(snapshot),
+        },
+        // G8: values from an earlier link, never a percentage that looks current.
+        LinkView::Earlier { .. } => NavSub::Warn(fresh_line(link, now, true).text),
+        // design/mock/index.html:784
+        LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
+        LinkView::Reconnecting { .. } => NavSub::Warn("Reconnecting…".to_owned()),
+        // design/mock/index.html:784 ("Last seen …"), G8 ("Connecting…").
+        LinkView::Connecting | LinkView::NotConnected { .. } => {
+            NavSub::Seen(fresh_line(link, now, true).text)
+        }
+    }
+}
+
+fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
+    let link = link_view(snapshot);
+    let live = is_live(&link);
+    let parts = batteries(snapshot);
+    NavItem {
+        id: snapshot.id,
+        name: display_name(snapshot),
+        sub: sub(snapshot, &link, &parts, now),
+        ring: ring(&parts, live),
+        charging: live && parts.iter().any(|p| p.charging),
+        dim: !live,
+        tone: tone(position, live),
+    }
+}
+
+/// The sidebar for `devices`: only recognised devices, tones by position.
+pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
+    let listed = recognised(devices);
+    let snapshots: Vec<&DeviceSnapshot> = listed.iter().map(|(_, d)| *d).collect();
+    let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
+    for (position, snapshot) in listed {
+        let row = item(snapshot, position, now);
+        if in_connected_group(&link_view(snapshot)) {
+            connected.push(row);
+        } else {
+            not_connected.push(row);
+        }
+    }
+    Nav {
+        connected,
+        not_connected,
+        badge: alerts(&snapshots, now).len(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::ListeningMode;
+    use dc_core::{DeviceId, LinkState, Part, PartReading, Reading, WriteState};
+
+    use super::*;
+    use crate::theme::tokens::{OFF_TONE, tone_for};
+    use crate::view::fixtures::{
+        at, commute_buds, gym_buds, live_at, lost, now, percent, read_at, setting, studio_cans,
+    };
+
+    fn phone() -> DeviceSnapshot {
+        DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([9; 16]),
+            Some("Pixel".to_owned()),
+            None,
+            None,
+        )
+    }
+
+    fn first(devices: &[DeviceSnapshot]) -> NavItem {
+        let n = nav(devices, &now());
+        n.connected
+            .into_iter()
+            .chain(n.not_connected)
+            .next()
+            .unwrap()
+    }
+
+    #[test]
+    fn nav_sub_forms() {
+        // derived-doc: design/mock/index.html:784 (`${pct} · ${what}`, "Link lost at 14:29",
+        // "Reconnecting…"); "Last seen …" for a device that is not connected (:784, :542).
+        let live = first(&[studio_cans(72)]);
+        assert_eq!(
+            live.sub,
+            NavSub::Status {
+                percent: Some(72),
+                what: "Noise Cancelling".to_owned()
+            }
+        );
+        assert_eq!(live.sub.text(), "72% · Noise Cancelling");
+
+        let gone = first(&[lost(studio_cans(72))]);
+        assert_eq!(gone.sub, NavSub::Warn("Link lost at 14:29".to_owned()));
+
+        let mut back = lost(studio_cans(72));
+        back.link = LinkState::Reconnecting {
+            lost_at: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(first(&[back]).sub, NavSub::Warn("Reconnecting…".to_owned()));
+
+        let off = first(&[gym_buds()]);
+        assert_eq!(
+            off.sub,
+            NavSub::Seen("Last seen yesterday, 19:05".to_owned())
+        );
+    }
+
+    #[test]
+    fn nav_sub_takes_the_lowest_part_and_dashes_the_unknown() {
+        // derived-doc: design/mock/index.html:780-783 (`Math.min(...known)`, `<b>—</b>`).
+        let buds = first(&[commute_buds()]);
+        assert_eq!(buds.sub.text(), "61% · Ambient Sound");
+        let mut none = studio_cans(72);
+        none.battery.clear();
+        let item = first(&[none]);
+        assert_eq!(item.sub.text(), "— · Noise Cancelling");
+        assert_eq!(item.ring.percent, None);
+    }
+
+    #[test]
+    fn values_from_an_earlier_link_do_not_look_current() {
+        // G8: "Connected · values from 14:29", never a percentage next to the mode.
+        let mut s = studio_cans(72);
+        let since = at("2026-11-25T14:29:00Z");
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = dc_core::Freshness::Stale { since };
+            }
+        }
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(setting(ListeningMode::NoiseCancelling)),
+            freshness: dc_core::Freshness::Stale { since },
+        };
+        let item = first(&[s]);
+        assert_eq!(
+            item.sub,
+            NavSub::Warn("Connected · values from 14:29".to_owned())
+        );
+        assert!(item.dim);
+        assert_eq!(item.ring.color, RingColor::Grey);
+    }
+
+    #[test]
+    fn ring_rules() {
+        // derived-doc: design/mock/index.html:771-774 (red at <= 15, orange at <= 30, else
+        // green; grey when not live; dashed when nothing is known) and NOTES.md sidebar.
+        let ring = |s: DeviceSnapshot| first(&[s]).ring;
+        assert_eq!(
+            ring(studio_cans(12)),
+            RingView {
+                percent: Some(12),
+                color: RingColor::Red,
+                dashed: false
+            }
+        );
+        assert_eq!(ring(studio_cans(15)).color, RingColor::Red);
+        assert_eq!(ring(studio_cans(16)).color, RingColor::Orange);
+        assert_eq!(ring(studio_cans(30)).color, RingColor::Orange);
+        assert_eq!(ring(studio_cans(31)).color, RingColor::Green);
+
+        let mut unknown = studio_cans(72);
+        unknown.battery[0].reading = Reading::Error(dc_core::ReadError::NotReported);
+        let r = ring(unknown);
+        assert!(r.dashed);
+        assert_eq!(r.percent, None);
+
+        // Not live: grey, and the old value is the arc (the mock draws it grey).
+        let r = ring(lost(studio_cans(72)));
+        assert_eq!(r.color, RingColor::Grey);
+        assert!(!r.dashed);
+
+        // The lowest part decides, not the first.
+        assert_eq!(ring(commute_buds()).percent, Some(61));
+    }
+
+    #[test]
+    fn a_polled_value_is_still_live() {
+        // derived-doc: design/mock/index.html:763 `isLiveish` includes `snapshot`.
+        let mut s = studio_cans(72);
+        s.battery[0].reading = Reading::Value {
+            value: percent(72, Some(false)),
+            freshness: read_at("2026-11-25T14:30:00Z"),
+        };
+        let item = first(&[s]);
+        assert!(!item.dim);
+        assert_eq!(item.ring.color, RingColor::Green);
+    }
+
+    #[test]
+    fn charging_bolt_only_when_live() {
+        // derived-doc: design/mock/index.html:785 (`charging = some part charging && live`).
+        let charging = |mut s: DeviceSnapshot| {
+            s.battery[0].reading = Reading::Value {
+                value: percent(40, Some(true)),
+                freshness: live_at("2026-11-25T14:32:00Z"),
+            };
+            s
+        };
+        assert!(first(&[charging(studio_cans(40))]).charging);
+        assert!(!first(&[lost(charging(studio_cans(40)))]).charging);
+        assert!(!first(&[studio_cans(40)]).charging);
+    }
+
+    #[test]
+    fn dim_and_tones_by_position() {
+        // derived-doc: design/mock/index.html:788 (`dim` and the inline `--tone`), plan call 7:
+        // the tone is the position among listed devices; grey when not live.
+        let n = nav(
+            &[studio_cans(72), commute_buds(), gym_buds(), phone()],
+            &now(),
+        );
+        assert_eq!(n.connected.len(), 2);
+        assert_eq!(n.not_connected.len(), 1);
+        assert_eq!(n.connected[0].tone, tone_for(0));
+        assert_eq!(n.connected[1].tone, tone_for(1));
+        assert!(!n.connected[0].dim);
+        assert_eq!(n.not_connected[0].tone, OFF_TONE);
+        assert!(n.not_connected[0].dim);
+        assert!(n.not_connected[0].ring.dashed);
+    }
+
+    #[test]
+    fn badge_counts_alerts() {
+        // derived-doc: design/mock/index.html:797-803 (`homeAlertCount`: the case, plus low
+        // battery, plus lost link, plus unconfirmed), the same list the Home page draws.
+        let devices = [commute_buds(), studio_cans(12)];
+        assert_eq!(nav(&devices, &now()).badge, 2);
+        assert_eq!(crate::view::home::home(&devices, &now()).alerts.len(), 2);
+        assert_eq!(nav(&[studio_cans(72)], &now()).badge, 0);
+        let mut unconfirmed = studio_cans(72);
+        unconfirmed.listening = Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: setting(ListeningMode::Off),
+                last_confirmed: setting(ListeningMode::NoiseCancelling),
+            },
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        assert_eq!(nav(&[unconfirmed], &now()).badge, 1);
+    }
+
+    #[test]
+    fn unrecognised_devices_are_not_listed() {
+        // derived-doc: plan call 8: a paired phone is neither listed nor counted.
+        let n = nav(&[phone(), studio_cans(12)], &now());
+        assert_eq!(n.connected.len(), 1);
+        assert_eq!(n.not_connected.len(), 0);
+        assert_eq!(n.badge, 1);
+        assert_eq!(n.connected[0].tone, tone_for(0));
+        let none = nav(&[phone()], &now());
+        assert_eq!(none.connected.len() + none.not_connected.len(), 0);
+        assert_eq!(none.badge, 0);
+    }
+
+    #[test]
+    fn v2_model_has_no_controls_and_says_why() {
+        // derived-doc: design/mock/index.html:782 shows a short reason where a mode would be
+        // ("Audio only"); here the status line carries the reason the reading gives.
+        const REASON: &str = "No controls for this model";
+        let mut s = studio_cans(80);
+        s.listening = Reading::Unsupported {
+            reason: REASON.to_owned(),
+        };
+        let item = first(&[s]);
+        assert_eq!(item.sub.text(), format!("80% · {REASON}"));
+    }
+
+    #[test]
+    fn an_unread_part_is_not_a_percentage() {
+        // The model lists Left, Right and Case; only Left has been read. The ring reports the
+        // part that is known and never a zero for the others.
+        let mut s = commute_buds();
+        s.battery = vec![PartReading {
+            part: Part::Left,
+            reading: Reading::Value {
+                value: percent(64, Some(false)),
+                freshness: live_at("2026-11-25T14:32:00Z"),
+            },
+        }];
+        assert_eq!(first(&[s]).ring.percent, Some(64));
+    }
+}

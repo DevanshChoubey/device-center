@@ -5,7 +5,9 @@
 //! earlier snapshot than the one it was handed.
 
 pub mod device;
+pub mod home;
 pub mod labels;
+pub mod nav;
 pub mod time;
 
 #[cfg(test)]
@@ -91,5 +93,88 @@ pub(crate) mod fixtures {
             focus_on_voice: false,
             ambient_level: 2,
         }
+    }
+
+    /// A device with its own id byte, parts and class, not connected and never read.
+    fn device(
+        id: u8,
+        name: &str,
+        model: &'static str,
+        class: DeviceClass,
+        parts: &'static [Part],
+    ) -> DeviceSnapshot {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([id; 16]),
+            Some(name.to_owned()),
+            Some(model),
+            Some(class),
+        );
+        s.parts = parts;
+        s
+    }
+
+    /// Commute Buds (the mock's name): connected, left 64% and right 61% read live at 14:32, the
+    /// case not reported, listening mode Ambient Sound confirmed.
+    pub(crate) fn commute_buds() -> DeviceSnapshot {
+        let mut s = device(
+            3,
+            "Commute Buds",
+            "Galaxy Buds Pro",
+            DeviceClass::Earbuds,
+            &[Part::Left, Part::Right, Part::Case],
+        );
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:00:00Z"),
+        };
+        let live = |part, pct| PartReading {
+            part,
+            reading: Reading::Value {
+                value: percent(pct, Some(false)),
+                freshness: live_at("2026-11-25T14:32:00Z"),
+            },
+        };
+        s.battery = vec![
+            live(Part::Left, 64),
+            live(Part::Right, 61),
+            PartReading {
+                part: Part::Case,
+                reading: Reading::Error(dc_core::ReadError::NotReported),
+            },
+        ];
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(setting(dc_api::ListeningMode::Ambient)),
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        s
+    }
+
+    /// Gym Buds: not connected, last seen yesterday 19:05, nothing read on this run.
+    pub(crate) fn gym_buds() -> DeviceSnapshot {
+        let mut s = device(
+            4,
+            "Gym Buds",
+            "Galaxy Buds FE",
+            DeviceClass::Earbuds,
+            &[Part::Left, Part::Right, Part::Case],
+        );
+        s.link = LinkState::NotConnected {
+            last_seen: Some(at("2026-11-24T19:05:00Z")),
+        };
+        s
+    }
+
+    /// `studio_cans` after its link dropped at 14:29: every value is old as of then.
+    pub(crate) fn lost(mut s: DeviceSnapshot) -> DeviceSnapshot {
+        let since = at("2026-11-25T14:29:00Z");
+        s.link = LinkState::Lost { at: since };
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = freshness.make_stale(since);
+            }
+        }
+        if let Reading::Value { freshness, .. } = &mut s.listening {
+            *freshness = freshness.make_stale(since);
+        }
+        s
     }
 }
