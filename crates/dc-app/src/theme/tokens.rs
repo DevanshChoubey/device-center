@@ -34,13 +34,12 @@ pub enum Material {
 }
 
 impl Material {
-    /// The material this platform draws: Linux always uses [`Material::Solid`].
+    /// The material the window draws: [`Material::Solid`] on every platform in M2. The plan keeps
+    /// [`Material::Translucent`] for M3 and says "Material is always 'Linux, no desktop blur'"
+    /// (docs/superpowers/plans/2026-11-30-m2-app-shell.md:250, :74-75; Windows and macOS
+    /// vibrancy is M3, :50).
     pub fn native() -> Self {
-        if cfg!(target_os = "linux") {
-            Self::Solid
-        } else {
-            Self::Translucent
-        }
+        Self::Solid
     }
 }
 
@@ -164,25 +163,21 @@ pub const TONES: [Color32; 5] = [
     Color32::from_rgb(0x93, 0xa0, 0xb8),
 ];
 
-/// The tone of a device that is not live: `.hero.off`, `.card.off` (design/mock/index.html:216).
+/// The tone of a device that is not live: `.hero.off`, `.card.off` (design/mock/index.html:216),
+/// and a dimmed sidebar item (:788, inline `--tone`).
 pub const OFF_TONE: Color32 = Color32::from_rgb(0x7d, 0x82, 0x93);
-/// The tone of a dimmed sidebar item: `.nav-item.dim` (design/mock/index.html:122).
-pub const NAV_DIM_TONE: Color32 = Color32::from_rgb(0x8b, 0x90, 0xa0);
 
-/// Row icon colour of Sound (design/mock/index.html:638).
-pub const ROW_ICON_SOUND: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
-/// Row icon colour of Controls & Gestures (design/mock/index.html:639).
-pub const ROW_ICON_CONTROLS: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
-/// Row icon colour of About (design/mock/index.html:642).
-pub const ROW_ICON_ABOUT: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x93);
-/// Row icon colour of Ear Detection (design/mock/index.html:658).
-pub const ROW_ICON_EAR: Color32 = Color32::from_rgb(0x14, 0xa3, 0xb8);
+/// How many tones there are before they repeat.
+const TONE_COUNT: usize = TONES.len();
 
 /// The tone of the device at `index` in the sidebar order; the five tones repeat.
+///
+/// Total without a fallback: the index is reduced modulo the number of tones (so it is always below
+/// the array length), the array is rotated left by that, and its first element is taken by an
+/// irrefutable pattern. `tests/tokens.rs` checks the result against [`TONES`] for 200 indices.
 pub fn tone_for(index: usize) -> Color32 {
-    index
-        .checked_rem(TONES.len())
-        .and_then(|i| TONES.get(i))
-        .copied()
-        .unwrap_or(OFF_TONE)
+    let mut rotated = TONES;
+    rotated.rotate_left(index % TONE_COUNT);
+    let [first, ..] = rotated;
+    first
 }

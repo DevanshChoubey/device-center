@@ -17,9 +17,7 @@ use std::collections::BTreeMap;
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::size;
 use dc_app::theme::text::{self, TextSpec};
-use dc_app::theme::tokens::{
-    self, Material, NAV_DIM_TONE, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for,
-};
+use dc_app::theme::tokens::{Material, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for};
 use egui::Color32;
 
 // derived-doc: the approved mock, design/mock/index.html (NOTES.md: approved 2026-11-29).
@@ -256,17 +254,31 @@ fn tone_order() {
 }
 
 #[test]
-fn off_and_row_tones() {
-    // derived-doc: mock :122 (.nav-item.dim), :216 (.hero.off), :638-658 (row icon colours).
-    assert_eq!(OFF_TONE, hex(&css(".hero.off", "--tone")));
-    assert_eq!(NAV_DIM_TONE, hex(&css(".nav-item.dim", "--tone")));
-    assert_eq!(tokens::ROW_ICON_SOUND, hex("#e5487a"));
-    assert_eq!(tokens::ROW_ICON_CONTROLS, hex("#8a5cf5"));
-    assert_eq!(tokens::ROW_ICON_ABOUT, hex("#8e8e93"));
-    assert_eq!(tokens::ROW_ICON_EAR, hex("#14a3b8"));
-    for c in ["#e5487a", "#8a5cf5", "#8e8e93", "#14a3b8"] {
-        assert!(MOCK.contains(&format!("color: \"{c}\"")), "{c}");
+fn tone_for_cycles_the_five_tones_for_any_index() {
+    // derived-doc: plan call 7 (tones repeat in mock order); every index maps to TONES[i % 5],
+    // so there is no index that reaches a fallback.
+    for i in 0..200_usize {
+        assert_eq!(tone_for(i), TONES[i % 5], "index {i}");
     }
+    assert_eq!(tone_for(usize::MAX), TONES[usize::MAX % 5]);
+}
+
+#[test]
+fn mix_rounds_a_tie_half_up() {
+    // derived-doc: CSS rounds a channel byte half up (same convention as the alpha byte in
+    // css_color above, 0.9 -> 229.5 -> 230). 50% white + 50% black is .5 * 255 = 127.5 -> 128.
+    assert_eq!(
+        mix(Color32::WHITE, 50, Mix::Color(Color32::BLACK)),
+        Color32::from_rgb(128, 128, 128)
+    );
+}
+
+#[test]
+fn off_tone() {
+    // derived-doc: mock :216 (.hero.off). A dimmed sidebar item uses the same grey: navHtml sets
+    // the tone inline (design/mock/index.html:788, `--tone:#7d8293`), which wins over
+    // `.nav-item.dim { --tone: #8b90a0 }` (:122), so that second grey is never drawn.
+    assert_eq!(OFF_TONE, hex(&css(".hero.off", "--tone")));
 }
 
 #[test]
@@ -280,10 +292,14 @@ fn theme_follows_the_system_and_defaults_to_dark() {
         ThemeMode::from_system(Some(egui::Theme::Light)),
         ThemeMode::Light
     );
-    // NOTES.md: Linux without desktop blur is solid; Linux always uses Solid.
-    if cfg!(target_os = "linux") {
-        assert_eq!(Material::native(), Material::Solid);
-    }
+}
+
+#[test]
+fn native_material_is_solid_everywhere_in_m2() {
+    // derived-doc: docs/superpowers/plans/2026-11-30-m2-app-shell.md:250 ("Material is always
+    // 'Linux, no desktop blur'"), :74-75 (Translucent is kept for M3, nothing in M2 verifies it)
+    // and :50 (Windows and macOS vibrancy is M3). So no platform draws Translucent yet.
+    assert_eq!(Material::native(), Material::Solid);
 }
 
 fn coords(spec: TextSpec) -> Vec<([u8; 4], f32)> {
@@ -348,7 +364,7 @@ fn css_opt(selector: &str, prop: &str) -> Option<String> {
 
 #[test]
 fn text_specs_match_mock_css() {
-    // derived-doc: each style against its rule in design/mock/index.html:74-340.
+    // derived-doc: each style against its rule (the line cite is on the constant in size.rs / text.rs).
     spec_matches(text::BODY, "body", 400);
     spec_matches(text::NAV_NAME, ".nav-name", 400);
     spec_matches(text::NAV_SUB, ".nav-sub", 400);
@@ -379,7 +395,7 @@ fn text_specs_match_mock_css() {
     spec_matches(text::TRAY_FOOT_BUTTON, ".tray-foot button", 400);
 }
 
-// derived-doc: each constant against its rule in design/mock/index.html:74-340.
+// derived-doc: each constant against its rule (the line cite is on the constant in size.rs / text.rs).
 const SIZE_CASES: [(&str, f32, &str, &str); 39] = [
     ("WINDOW_WIDTH", size::WINDOW_WIDTH, ".window", "width"),
     ("WINDOW_HEIGHT", size::WINDOW_HEIGHT, ".window", "height"),
@@ -519,7 +535,7 @@ const SIZE_CASES: [(&str, f32, &str, &str); 39] = [
 
 #[test]
 fn sizes_match_mock_css() {
-    // derived-doc: each constant against its rule in design/mock/index.html:74-340.
+    // derived-doc: each constant against its rule (the line cite is on the constant in size.rs / text.rs).
     for (name, value, selector, prop) in SIZE_CASES {
         assert_eq!(value, px(selector, prop), "{name}: {selector} {prop}");
     }

@@ -7,9 +7,9 @@ pub const INTER: &[u8] = include_bytes!("../../../../assets/fonts/InterVariable.
 
 const NAME: &str = "Inter";
 
-/// Registers Inter as the only font of both the Proportional and the Monospace family. Egui's
-/// default fonts are not built in (their licence is not allowed), so there is no fallback.
-pub fn install(ctx: &Context) {
+/// Inter as the only font of both the Proportional and the Monospace family. Egui's default
+/// fonts are not built in (their licence is not allowed), so there is no fallback.
+pub fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::empty();
     fonts.font_data.insert(
         NAME.to_owned(),
@@ -18,5 +18,10 @@ pub fn install(ctx: &Context) {
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         fonts.families.insert(family, vec![NAME.to_owned()]);
     }
-    ctx.set_fonts(fonts);
+    fonts
+}
+
+/// Registers [`definitions`] with the context.
+pub fn install(ctx: &Context) {
+    ctx.set_fonts(definitions());
 }
