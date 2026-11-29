@@ -1,0 +1,289 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyConfig.js, sonySocketV1.js, sonySocketV2.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The protocol seam of the Sony session: which wire dialect (v1 or v2) builds requests, decodes
+//! replies and reads a payload that did not decode. The session holds one [`Protocol`] and goes
+//! through it; it never names a dialect itself.
+
+use dc_protocol::model::SonyCaps;
+use dc_protocol::sony::frame::MessageType;
+use dc_protocol::sony::v1::{
+    self, AutoPowerOff, BatteryKind, ListeningMode, Message, MessageError, NcAsmSetting, Request,
+};
+use dc_protocol::sony::v2;
+
+use super::values::{Want, battery_kind};
+
+// Reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T1`), used only to tell which
+// reading a message that failed to decode belonged to.
+const V1_RET_DEVICE_INFO: u8 = 0x05;
+const V1_RET_BATTERY: u8 = 0x11;
+const V1_NTFY_BATTERY: u8 = 0x13;
+const V1_RET_EQ: u8 = 0x57;
+const V1_NTFY_EQ: u8 = 0x59;
+const V1_RET_NC_ASM: u8 = 0x67;
+const V1_NTFY_NC_ASM: u8 = 0x69;
+const V1_RET_SYSTEM_PARAM: u8 = 0xF7;
+const V1_NTFY_SYSTEM_PARAM: u8 = 0xF9;
+const V1_RET_SYSTEM_EXT: u8 = 0xFB;
+const V1_NTFY_SYSTEM_EXT: u8 = 0xFD;
+const V1_RET_AUDIO_PARAM: u8 = 0xE7;
+const V1_NTFY_AUDIO_PARAM: u8 = 0xE9;
+// Parameter ids inside the v1 system families (`sonySocketV1.js` `handleMessageType1` :850-864).
+const V1_PARAM_PAUSE: u8 = 0x03;
+const V1_PARAM_AUTO_POWER_OFF: u8 = 0x04;
+const V1_PARAM_SPEAK_TO_CHAT: u8 = 0x05;
+// Command-2 reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T2`).
+const V1_RET_PAIRED_HOSTS: u8 = 0x37;
+const V1_NTFY_PAIRED_HOSTS: u8 = 0x39;
+const V1_RET_VOICE: u8 = 0x47;
+const V1_NTFY_VOICE: u8 = 0x49;
+
+// Reply and notification opcodes of v2 (`sonyConfig.js` `PayloadTypeV2T1`, `PayloadTypeV2T2`).
+const V2_RET_DEVICE_INFO: u8 = 0x05;
+const V2_RET_BATTERY: u8 = 0x23;
+const V2_NTFY_BATTERY: u8 = 0x25;
+const V2_RET_POWER_PARAM: u8 = 0x27;
+const V2_NTFY_POWER_PARAM: u8 = 0x29;
+const V2_RET_EQ: u8 = 0x57;
+const V2_NTFY_EQ: u8 = 0x59;
+const V2_RET_NC_ASM: u8 = 0x67;
+const V2_NTFY_NC_ASM: u8 = 0x69;
+const V2_RET_SYSTEM_PARAM: u8 = 0xF7;
+const V2_NTFY_SYSTEM_PARAM: u8 = 0xF9;
+const V2_RET_SYSTEM_EXT: u8 = 0xFB;
+const V2_NTFY_SYSTEM_EXT: u8 = 0xFD;
+const V2_RET_AUDIO_PARAM: u8 = 0xE7;
+const V2_NTFY_AUDIO_PARAM: u8 = 0xE9;
+const V2_RET_PAIRED_HOSTS: u8 = 0x37;
+const V2_NTFY_PAIRED_HOSTS: u8 = 0x39;
+const V2_RET_VOICE: u8 = 0x47;
+const V2_NTFY_VOICE: u8 = 0x49;
+// Sub-types of the v2 parameter families (`sonySocketV2.js` `handleMessageType1` :1131-1231,
+// `handleMessageType2` :1233-).
+const V2_SUB_PAUSE: u8 = 0x01;
+const V2_SUB_SPEAK_TO_CHAT: u8 = 0x0C;
+const V2_SUB_DSEE: u8 = 0x01;
+const V2_SUB_VOICE: u8 = 0x03;
+/// `payload[1]` of a `67`/`69` that is the ambient-sound button, not the control (:1170).
+const V2_NC_BUTTON: u8 = 0x30;
+/// The sub-types of the v2 paired-host list (`_parseDeviceList`, :1019-1064).
+const V2_HOSTS_SUBS: [u8; 2] = [0x00, 0x02];
+// Battery type codes of the `_THD` kinds (`sonyConfig.js` `BatteryType` :76-83); 00..02 are
+// `values::battery_kind`.
+const BATTERY_SINGLE_THD: u8 = 0x08;
+const BATTERY_DUAL_THD: u8 = 0x09;
+const BATTERY_CASE_THD: u8 = 0x0A;
+
+/// The wire dialect a session speaks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Protocol {
+    /// Sony v1 (WH-1000XM4 and the like).
+    V1,
+    /// Sony v2 (WH-1000XM5, XM6 and the like).
+    // Constructed by `run_sony_v2` (Task 6), but the unit tests build it now.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "constructed by run_sony_v2 (Task 6)")
+    )]
+    V2 {
+        /// What the device's support list decided; `None` until the list has been seen.
+        context: Option<v2::Context>,
+    },
+}
+
+/// The reading a payload that did not decode belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Failed {
+    /// One of the settings read after the state, or the paired hosts.
+    Setting(Want),
+    /// The firmware version.
+    Firmware,
+    /// A battery: the kind its reply names, or `None` when it names none (every battery the
+    /// model has).
+    Battery(Option<BatteryKind>),
+    /// The noise-control state.
+    Listening,
+    /// The equalizer.
+    Equalizer,
+}
+
+impl Protocol {
+    /// The payload of `request`.
+    ///
+    /// # Errors
+    /// Any error of the dialect's payload builder.
+    pub(super) fn payload(
+        &self,
+        request: &Request,
+        caps: &SonyCaps,
+    ) -> Result<Vec<u8>, MessageError> {
+        match self {
+            Self::V1 => request.payload(caps),
+            Self::V2 { context } => match context {
+                Some(context) => v2::payload(request, caps, context),
+                None => v2::payload(request, caps, &v2::Context::default()),
+            },
+        }
+    }
+
+    /// The message type `request` goes out as.
+    pub(super) fn message_type(&self, request: &Request) -> MessageType {
+        match self {
+            Self::V1 => request.message_type(),
+            Self::V2 { .. } => v2::message_type(request),
+        }
+    }
+
+    /// Decodes one command payload. `V2` before its support list was seen decodes with
+    /// [`v2::Context::default`].
+    ///
+    /// # Errors
+    /// Any error of the dialect's decoder.
+    pub(super) fn decode(
+        &self,
+        kind: MessageType,
+        payload: &[u8],
+    ) -> Result<Message, MessageError> {
+        match self {
+            Self::V1 => v1::decode(kind, payload),
+            Self::V2 { context } => match context {
+                Some(context) => v2::decode(kind, payload, context),
+                None => v2::decode(kind, payload, &v2::Context::default()),
+            },
+        }
+    }
+
+    /// The automatic-power-off setting for the raw bytes of a reply.
+    ///
+    /// # Errors
+    /// [`MessageError::OutOfRange`] for a byte the dialect does not define.
+    pub(super) fn auto_power_off(
+        &self,
+        state: u8,
+        time: u8,
+        by_time: bool,
+    ) -> Result<AutoPowerOff, MessageError> {
+        match self {
+            Self::V1 => v1::auto_power_off_from(state, time, by_time),
+            Self::V2 { .. } => v2::auto_power_off_from(state, time, by_time),
+        }
+    }
+
+    /// The noise-control setting as the SET carries it, which is what a confirming report shows.
+    pub(super) fn as_sent(&self, setting: NcAsmSetting) -> NcAsmSetting {
+        match self {
+            Self::V1 => {
+                // `sonySocketV1.js` `setAmbientSoundControl`: the level is sent as at least 1 in
+                // Ambient and Off and as 0 otherwise.
+                let ambient_level = match setting.mode {
+                    ListeningMode::Ambient | ListeningMode::Off => setting.ambient_level.max(1),
+                    ListeningMode::NoiseCancelling | ListeningMode::Wind => 0,
+                };
+                NcAsmSetting {
+                    ambient_level,
+                    ..setting
+                }
+            }
+            Self::V2 { .. } => v2::as_sent(setting),
+        }
+    }
+
+    /// The reading a payload that did not decode belongs to, from its opcode and (for the
+    /// parameter families) its sub-type; `None` when it belongs to no reading.
+    pub(super) fn failed_reading(&self, kind: MessageType, payload: &[u8]) -> Option<Failed> {
+        let opcode = payload.first().copied()?;
+        let param = payload.get(1).copied();
+        match self {
+            Self::V1 => failed_v1(kind, opcode, param),
+            Self::V2 { .. } => failed_v2(kind, opcode, param),
+        }
+    }
+}
+
+fn failed_v1(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed> {
+    match kind {
+        MessageType::Command1 => match (opcode, param) {
+            (V1_RET_DEVICE_INFO, _) => Some(Failed::Firmware),
+            (V1_RET_BATTERY | V1_NTFY_BATTERY, code) => {
+                Some(Failed::Battery(code.and_then(battery_kind)))
+            }
+            (V1_RET_NC_ASM | V1_NTFY_NC_ASM, _) => Some(Failed::Listening),
+            (V1_RET_EQ | V1_NTFY_EQ, _) => Some(Failed::Equalizer),
+            (V1_RET_SYSTEM_PARAM | V1_NTFY_SYSTEM_PARAM, Some(V1_PARAM_PAUSE)) => {
+                Some(Failed::Setting(Want::PauseWhenTakenOff))
+            }
+            (V1_RET_SYSTEM_PARAM | V1_NTFY_SYSTEM_PARAM, Some(V1_PARAM_AUTO_POWER_OFF)) => {
+                Some(Failed::Setting(Want::AutoPowerOff))
+            }
+            (V1_RET_SYSTEM_PARAM | V1_NTFY_SYSTEM_PARAM, Some(V1_PARAM_SPEAK_TO_CHAT)) => {
+                Some(Failed::Setting(Want::SpeakToChat))
+            }
+            (V1_RET_SYSTEM_EXT | V1_NTFY_SYSTEM_EXT, Some(V1_PARAM_SPEAK_TO_CHAT)) => {
+                Some(Failed::Setting(Want::SpeakToChatConfig))
+            }
+            // Upstream accepts only parameter type 01 for DSEE; accepting 02 too is a recorded
+            // local ruling, pending a hardware capture.
+            (V1_RET_AUDIO_PARAM | V1_NTFY_AUDIO_PARAM, _) => Some(Failed::Setting(Want::Dsee)),
+            _ => None,
+        },
+        MessageType::Command2 => match opcode {
+            V1_RET_VOICE | V1_NTFY_VOICE => Some(Failed::Setting(Want::VoiceNotifications)),
+            V1_RET_PAIRED_HOSTS | V1_NTFY_PAIRED_HOSTS => Some(Failed::Setting(Want::PairedHosts)),
+            _ => None,
+        },
+        MessageType::Ack | MessageType::Unknown(_) => None,
+    }
+}
+
+fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed> {
+    match kind {
+        MessageType::Command1 => match (opcode, param) {
+            (V2_RET_DEVICE_INFO, _) => Some(Failed::Firmware),
+            (V2_RET_BATTERY | V2_NTFY_BATTERY, code) => {
+                Some(Failed::Battery(code.and_then(v2_battery_kind)))
+            }
+            (V2_RET_NC_ASM | V2_NTFY_NC_ASM, Some(V2_NC_BUTTON)) => None,
+            (V2_RET_NC_ASM | V2_NTFY_NC_ASM, _) => Some(Failed::Listening),
+            (V2_RET_EQ | V2_NTFY_EQ, _) => Some(Failed::Equalizer),
+            (V2_RET_POWER_PARAM | V2_NTFY_POWER_PARAM, _) => {
+                Some(Failed::Setting(Want::AutoPowerOff))
+            }
+            (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_PAUSE)) => {
+                Some(Failed::Setting(Want::PauseWhenTakenOff))
+            }
+            (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_SPEAK_TO_CHAT)) => {
+                Some(Failed::Setting(Want::SpeakToChat))
+            }
+            (V2_RET_SYSTEM_EXT | V2_NTFY_SYSTEM_EXT, Some(V2_SUB_SPEAK_TO_CHAT)) => {
+                Some(Failed::Setting(Want::SpeakToChatConfig))
+            }
+            (V2_RET_AUDIO_PARAM | V2_NTFY_AUDIO_PARAM, Some(V2_SUB_DSEE)) => {
+                Some(Failed::Setting(Want::Dsee))
+            }
+            _ => None,
+        },
+        MessageType::Command2 => match (opcode, param) {
+            (V2_RET_VOICE | V2_NTFY_VOICE, Some(V2_SUB_VOICE)) => {
+                Some(Failed::Setting(Want::VoiceNotifications))
+            }
+            (V2_RET_PAIRED_HOSTS | V2_NTFY_PAIRED_HOSTS, Some(sub))
+                if V2_HOSTS_SUBS.contains(&sub) =>
+            {
+                Some(Failed::Setting(Want::PairedHosts))
+            }
+            _ => None,
+        },
+        MessageType::Ack | MessageType::Unknown(_) => None,
+    }
+}
+
+/// Battery kind of a v2 type code (`BatteryType`, with the `_THD` codes of the dual-bud models).
+fn v2_battery_kind(code: u8) -> Option<BatteryKind> {
+    match code {
+        BATTERY_SINGLE_THD => Some(BatteryKind::Single),
+        BATTERY_DUAL_THD => Some(BatteryKind::Dual),
+        BATTERY_CASE_THD => Some(BatteryKind::Case),
+        other => battery_kind(other),
+    }
+}

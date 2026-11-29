@@ -122,11 +122,11 @@ impl Session {
                     return Err(self.not_on_model(FEATURE_EQUALIZER));
                 }
                 let request = Request::SetEqPreset(preset);
-                let payload = request.payload(&caps).map_err(refuse)?;
+                let payload = self.protocol.payload(&request, &caps).map_err(refuse)?;
                 Ok((
                     Target::EqPreset(preset),
                     payload,
-                    request.message_type(),
+                    self.protocol.message_type(&request),
                     Want::Equalizer,
                 ))
             }
@@ -139,11 +139,11 @@ impl Session {
                 // (rule A2), so it is not used.
                 let preset = self.current_eq_preset()?;
                 let request = Request::SetEqBands { preset, bands };
-                let payload = request.payload(&caps).map_err(refuse)?;
+                let payload = self.protocol.payload(&request, &caps).map_err(refuse)?;
                 Ok((
                     Target::EqBands(Equalizer { preset, bands }),
                     payload,
-                    request.message_type(),
+                    self.protocol.message_type(&request),
                     Want::Equalizer,
                 ))
             }
@@ -198,13 +198,14 @@ impl Session {
             return Err(self.not_on_model(FEATURE_NOISE_CANCELLING));
         }
         let request = Request::SetNcAsm(requested);
-        let payload = request
-            .payload(&caps)
+        let payload = self
+            .protocol
+            .payload(&request, &caps)
             .map_err(|error| refusal(&error, self.model.name))?;
         Ok((
-            Target::Listening(as_sent(requested)),
+            Target::Listening(self.protocol.as_sent(requested)),
             payload,
-            request.message_type(),
+            self.protocol.message_type(&request),
             Want::Listening,
         ))
     }
@@ -238,10 +239,11 @@ impl Session {
         if !has_setting(self.model, want) {
             return Err(self.not_on_model(feature));
         }
-        let payload = request
-            .payload(&self.model.caps)
+        let payload = self
+            .protocol
+            .payload(request, &self.model.caps)
             .map_err(|error| refusal(&error, self.model.name))?;
-        Ok((target, payload, request.message_type(), want))
+        Ok((target, payload, self.protocol.message_type(request), want))
     }
 
     fn not_on_model(&self, feature: &'static str) -> ApiError {
@@ -401,19 +403,6 @@ fn confirmed_value<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
             ..
         } => Some(value),
         Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
-    }
-}
-
-/// The setting as the SET carries it (`sonySocketV1.js` `setAmbientSoundControl`): the level is
-/// sent as at least 1 in Ambient and Off and as 0 otherwise, so that is what a report must show.
-fn as_sent(setting: NcAsmSetting) -> NcAsmSetting {
-    let ambient_level = match setting.mode {
-        ListeningMode::Ambient | ListeningMode::Off => setting.ambient_level.max(1),
-        ListeningMode::NoiseCancelling | ListeningMode::Wind => 0,
-    };
-    NcAsmSetting {
-        ambient_level,
-        ..setting
     }
 }
 

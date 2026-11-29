@@ -51,20 +51,20 @@ use dc_core::{
 };
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
-use dc_protocol::sony::v1::{
-    Message, MessageError, NcAsmSetting, Request, asm_type_for, auto_power_off_from, decode,
-};
+use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod protocol;
 mod values;
 mod write;
 
+use self::protocol::{Failed, Protocol};
 use self::values::{
-    Replies, Want, battery_kind, battery_kinds, freshness, gate, observe, parts_of, read_error,
-    text_read_error, time_out, unsupported, update,
+    Replies, Want, battery_kinds, freshness, gate, observe, parts_of, read_error, text_read_error,
+    time_out, unsupported, update,
 };
 use self::write::PendingWrite;
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -98,31 +98,6 @@ const SETTING_READS: [Want; 7] = [
     Want::SpeakToChatConfig,
     Want::PairedHosts,
 ];
-
-// Reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T1`), used only to tell which
-// reading a message that failed to decode belonged to.
-const OP_RET_DEVICE_INFO: u8 = 0x05;
-const OP_RET_BATTERY: u8 = 0x11;
-const OP_NTFY_BATTERY: u8 = 0x13;
-const OP_RET_EQ: u8 = 0x57;
-const OP_NTFY_EQ: u8 = 0x59;
-const OP_RET_NC_ASM: u8 = 0x67;
-const OP_NTFY_NC_ASM: u8 = 0x69;
-const OP_RET_SYSTEM_PARAM: u8 = 0xF7;
-const OP_NTFY_SYSTEM_PARAM: u8 = 0xF9;
-const OP_RET_SYSTEM_EXT: u8 = 0xFB;
-const OP_NTFY_SYSTEM_EXT: u8 = 0xFD;
-const OP_RET_AUDIO_PARAM: u8 = 0xE7;
-const OP_NTFY_AUDIO_PARAM: u8 = 0xE9;
-// Parameter ids inside the system families (`sonyConfig.js`).
-const PARAM_PAUSE: u8 = 0x03;
-const PARAM_AUTO_POWER_OFF: u8 = 0x04;
-const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
-// Command-2 reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T2`).
-const OP2_RET_PAIRED_HOSTS: u8 = 0x37;
-const OP2_NTFY_PAIRED_HOSTS: u8 = 0x39;
-const OP2_RET_VOICE_NOTIFICATIONS: u8 = 0x47;
-const OP2_NTFY_VOICE_NOTIFICATIONS: u8 = 0x49;
 
 /// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -272,41 +247,6 @@ fn setting_request(want: Want) -> Option<Request> {
     }
 }
 
-/// The setting a command payload that did not decode belongs to, from its opcode and (for the
-/// system families) its parameter id.
-fn failed_setting(kind: MessageType, payload: &[u8]) -> Option<Want> {
-    let opcode = payload.first().copied()?;
-    let param = payload.get(1).copied();
-    match kind {
-        MessageType::Command1 => match (opcode, param) {
-            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_PAUSE)) => {
-                Some(Want::PauseWhenTakenOff)
-            }
-            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_AUTO_POWER_OFF)) => {
-                Some(Want::AutoPowerOff)
-            }
-            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_SPEAK_TO_CHAT)) => {
-                Some(Want::SpeakToChat)
-            }
-            (OP_RET_SYSTEM_EXT | OP_NTFY_SYSTEM_EXT, Some(PARAM_SPEAK_TO_CHAT)) => {
-                Some(Want::SpeakToChatConfig)
-            }
-            // Upstream accepts only parameter type 01 for DSEE; accepting 02 too is a recorded local
-            // ruling, pending a hardware capture.
-            (OP_RET_AUDIO_PARAM | OP_NTFY_AUDIO_PARAM, _) => Some(Want::Dsee),
-            _ => None,
-        },
-        MessageType::Command2 => match opcode {
-            OP2_RET_VOICE_NOTIFICATIONS | OP2_NTFY_VOICE_NOTIFICATIONS => {
-                Some(Want::VoiceNotifications)
-            }
-            OP2_RET_PAIRED_HOSTS | OP2_NTFY_PAIRED_HOSTS => Some(Want::PairedHosts),
-            _ => None,
-        },
-        MessageType::Ack | MessageType::Unknown(_) => None,
-    }
-}
-
 /// Every value in the snapshot turns stale as of `now` (values already stale keep their time).
 fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
     for part in &mut s.battery {
@@ -372,6 +312,8 @@ struct Session {
     /// An ACK arrived since the last command was sent.
     acked: bool,
     model: &'static ModelEntry,
+    /// The wire dialect: every request is built, every payload decoded, through it.
+    protocol: Protocol,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
@@ -402,6 +344,7 @@ impl Session {
             seq: 0,
             acked: false,
             model,
+            protocol: Protocol::V1,
             clock,
             state,
             commands,
@@ -709,8 +652,11 @@ impl Session {
 
     /// Sends a request; returns when its reply is due (5 s after sending).
     async fn send_request(&mut self, request: &Request) -> Result<Instant, Stop> {
-        match request.payload(&self.model.caps) {
-            Ok(payload) => self.send_payload(request.message_type(), payload).await,
+        match self.protocol.payload(request, &self.model.caps) {
+            Ok(payload) => {
+                let kind = self.protocol.message_type(request);
+                self.send_payload(kind, payload).await
+            }
             Err(error) => {
                 debug!(%error, "request not sent");
                 Ok(Instant::now())
@@ -763,7 +709,7 @@ impl Session {
     }
 
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
-        match decode(kind, payload) {
+        match self.protocol.decode(kind, payload) {
             Ok(message) => self.apply(message),
             Err(error) => self.apply_error(kind, payload, &error),
         }
@@ -856,7 +802,11 @@ impl Session {
                 state,
                 time,
                 pushed,
-            } => match auto_power_off_from(state, time, self.model.caps.auto_power_off_by_time) {
+            } => match self.protocol.auto_power_off(
+                state,
+                time,
+                self.model.caps.auto_power_off_by_time,
+            ) {
                 Ok(setting) => {
                     self.apply_setting(Want::AutoPowerOff, setting, pushed, now, |s| {
                         &mut s.auto_power_off
@@ -1015,25 +965,21 @@ impl Session {
     /// session goes on).
     fn apply_error(&mut self, kind: MessageType, payload: &[u8], error: &MessageError) {
         debug!(%error, "message did not decode");
-        if let Some(want) = failed_setting(kind, payload) {
-            self.setting_failed(want, error);
+        let Some(failed) = self.protocol.failed_reading(kind, payload) else {
+            // Opcodes that belong to no reading. An undecodable protocol info is not an answer
+            // either: the ask goes on (re-asked after 5 s, up to three times).
             return;
-        }
-        if kind != MessageType::Command1 {
-            // Only the settings above have command-2 readings.
-            return;
-        }
+        };
         let reading_error = read_error(error);
-        match payload.first().copied() {
-            // An undecodable protocol info is not an answer: the ask goes on (re-asked after
-            // 5 s, up to three times). Other opcodes belong to no reading.
-            Some(OP_RET_DEVICE_INFO) => {
+        match failed {
+            Failed::Setting(want) => self.setting_failed(want, error),
+            Failed::Firmware => {
                 self.state
                     .send_modify(|s| s.firmware = Reading::Error(reading_error));
                 self.replies.bump(Want::Firmware);
             }
-            Some(OP_RET_BATTERY | OP_NTFY_BATTERY) => {
-                let kinds = match payload.get(1).copied().and_then(battery_kind) {
+            Failed::Battery(named) => {
+                let kinds = match named {
                     Some(kind) => vec![kind],
                     None => battery_kinds(self.model.parts),
                 };
@@ -1046,21 +992,20 @@ impl Session {
                     self.replies.bump(Want::Battery(kind));
                 }
             }
-            Some(OP_RET_NC_ASM | OP_NTFY_NC_ASM) => {
+            Failed::Listening => {
                 if self.listening_on() {
                     self.state
                         .send_modify(|s| s.listening = Reading::Error(reading_error));
                 }
                 self.replies.bump(Want::Listening);
             }
-            Some(OP_RET_EQ | OP_NTFY_EQ) => {
+            Failed::Equalizer => {
                 if self.equalizer_on() {
                     self.state
                         .send_modify(|s| s.equalizer = Reading::Error(reading_error));
                 }
                 self.replies.bump(Want::Equalizer);
             }
-            Some(_) | None => {}
         }
     }
 

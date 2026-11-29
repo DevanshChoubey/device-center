@@ -859,3 +859,5 @@ async fn busy_reset_keeps_unsupported_and_other_errors() {
     );
     assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
 }
+
+mod protocol;
