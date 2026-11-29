@@ -592,10 +592,21 @@ fn decode_nc_asm(payload: &[u8], pushed: bool) -> Result<Message, MessageError> 
             raw: *level,
         });
     }
+    // Upstream reads `payload[6] === 0x01`; any byte but 00 or 01 is an error here, not off.
+    let focus_on_voice = match *voice {
+        0x00 => false,
+        0x01 => true,
+        raw => {
+            return Err(MessageError::OutOfRange {
+                what: "focus on voice",
+                raw,
+            });
+        }
+    };
     Ok(Message::NcAsm {
         setting: NcAsmSetting {
             mode,
-            focus_on_voice: *voice == 0x01,
+            focus_on_voice,
             ambient_level: *level,
         },
         pushed,
