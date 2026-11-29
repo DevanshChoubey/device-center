@@ -1,0 +1,759 @@
+//! The device header: link and freshness line, batteries, names.
+
+use dc_api::DeviceSnapshot;
+use dc_core::{Battery, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp};
+
+use super::time::{Now, ago, at_phrase, day_time};
+
+/// Where a device's link and values stand, as one state a screen can name. Worked out from the
+/// link and the newest value (plan, call 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkView {
+    /// Connected, and the newest value was pushed by the device at `at`.
+    Live {
+        /// When the newest push arrived.
+        at: Timestamp,
+    },
+    /// Connected, and the newest value was polled at `at`.
+    Snapshot {
+        /// When the newest poll answered.
+        at: Timestamp,
+    },
+    /// Connected, and every value is from an earlier link (just reconnected, nothing read yet).
+    /// G8: the values are shown as old, never as live. Not one of the brief's variants; the
+    /// brief's list has nowhere to put these values' time.
+    Earlier {
+        /// When the earlier link dropped.
+        at: Timestamp,
+    },
+    /// Connected and nothing read yet.
+    NoValues,
+    /// A connection attempt is in progress.
+    Connecting,
+    /// Connected, but another app holds the control channel, so nothing can be read (G8).
+    Busy,
+    /// The link dropped and nothing is reconnecting it.
+    Lost {
+        /// When the link dropped.
+        at: Timestamp,
+    },
+    /// The link dropped and a reconnect is running.
+    Reconnecting {
+        /// When the link dropped.
+        lost_at: Timestamp,
+    },
+    /// Not connected.
+    NotConnected {
+        /// When the device was last connected, if ever.
+        last_seen: Option<Timestamp>,
+    },
+}
+
+/// The link and values of `snapshot` as one [`LinkView`].
+pub fn link_view(snapshot: &DeviceSnapshot) -> LinkView {
+    match snapshot.link {
+        LinkState::Connecting => LinkView::Connecting,
+        LinkState::Reconnecting { lost_at } => LinkView::Reconnecting { lost_at },
+        LinkState::Lost { at } => LinkView::Lost { at },
+        LinkState::NotConnected { last_seen } => LinkView::NotConnected { last_seen },
+        LinkState::Connected { .. } => connected_view(snapshot),
+    }
+}
+
+/// What a connected link shows: its newest current value, else values from an earlier link,
+/// else nothing (or a busy control channel).
+fn connected_view(snapshot: &DeviceSnapshot) -> LinkView {
+    let freshness = value_freshness(snapshot);
+    // The newest push or poll. Values from an earlier link never stand in for it.
+    let current = freshness
+        .iter()
+        .filter_map(|f| match f {
+            Freshness::Live { received_at } => Some((*received_at, true)),
+            Freshness::Snapshot { read_at } => Some((*read_at, false)),
+            Freshness::Stale { .. } => None,
+        })
+        .max_by_key(|(at, _)| *at);
+    if let Some((at, live)) = current {
+        return if live {
+            LinkView::Live { at }
+        } else {
+            LinkView::Snapshot { at }
+        };
+    }
+    let earlier = freshness
+        .iter()
+        .filter_map(|f| match f {
+            Freshness::Stale { since } => Some(*since),
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => None,
+        })
+        .max();
+    if let Some(at) = earlier {
+        return LinkView::Earlier { at };
+    }
+    if any_busy(snapshot) {
+        LinkView::Busy
+    } else {
+        LinkView::NoValues
+    }
+}
+
+fn freshness_of<T>(reading: &Reading<T>) -> Option<Freshness> {
+    match reading {
+        Reading::Value { freshness, .. } => Some(*freshness),
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
+fn is_busy<T>(reading: &Reading<T>) -> bool {
+    matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
+}
+
+/// The freshness of every reading that has a value.
+fn value_freshness(s: &DeviceSnapshot) -> Vec<Freshness> {
+    let batteries = s.battery.iter().map(|p| freshness_of(&p.reading));
+    batteries
+        .chain([
+            freshness_of(&s.listening),
+            freshness_of(&s.equalizer),
+            freshness_of(&s.firmware),
+            freshness_of(&s.speak_to_chat),
+            freshness_of(&s.speak_to_chat_config),
+            freshness_of(&s.dsee),
+            freshness_of(&s.pause_when_taken_off),
+            freshness_of(&s.auto_power_off),
+            freshness_of(&s.voice_notifications),
+            freshness_of(&s.paired_hosts),
+        ])
+        .flatten()
+        .collect()
+}
+
+fn any_busy(s: &DeviceSnapshot) -> bool {
+    s.battery.iter().any(|p| is_busy(&p.reading))
+        || [
+            is_busy(&s.listening),
+            is_busy(&s.equalizer),
+            is_busy(&s.firmware),
+            is_busy(&s.speak_to_chat),
+            is_busy(&s.speak_to_chat_config),
+            is_busy(&s.dsee),
+            is_busy(&s.pause_when_taken_off),
+            is_busy(&s.auto_power_off),
+            is_busy(&s.voice_notifications),
+            is_busy(&s.paired_hosts),
+        ]
+        .contains(&true)
+}
+
+/// How a freshness line is styled (the mock's `.fresh`, `.live`, `.stale`, `.off`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreshKind {
+    /// Connected and live (`.fresh.live`).
+    Live,
+    /// Connected, or in between (`.fresh`).
+    Plain,
+    /// Values from before a link loss (`.fresh.stale`).
+    Stale,
+    /// Not connected (`.fresh.off`).
+    Off,
+}
+
+/// The freshness line under a device's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FreshLine {
+    /// Its style.
+    pub kind: FreshKind,
+    /// Its text.
+    pub text: String,
+}
+
+/// The freshness line for `link`: the mock's copy, `short` for a card.
+pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
+    let fresh = |kind, text: String| FreshLine { kind, text };
+    match *link {
+        // design/mock/index.html:537
+        LinkView::Live { .. } if short => fresh(FreshKind::Live, "Connected".to_owned()),
+        LinkView::Live { at } => fresh(
+            FreshKind::Live,
+            format!("Connected · live, updated {}", ago(at, now)),
+        ),
+        // design/mock/index.html:538
+        LinkView::Snapshot { at } if short => {
+            fresh(FreshKind::Plain, format!("Read {}", ago(at, now)))
+        }
+        LinkView::Snapshot { at } => fresh(
+            FreshKind::Plain,
+            format!("Connected · last read {}", ago(at, now)),
+        ),
+        // G8: values from an earlier link on a live link are old, never live.
+        LinkView::Earlier { at } => fresh(
+            FreshKind::Stale,
+            format!("Connected · values from {}", day_time(at, now)),
+        ),
+        LinkView::NoValues => fresh(FreshKind::Plain, "Connected · not read yet".to_owned()),
+        LinkView::Connecting => fresh(FreshKind::Plain, "Connecting…".to_owned()),
+        LinkView::Busy if short => fresh(FreshKind::Plain, "Connected · in use".to_owned()),
+        LinkView::Busy => fresh(
+            FreshKind::Plain,
+            "Connected · another app is using the control channel".to_owned(),
+        ),
+        // design/mock/index.html:540
+        LinkView::Lost { at } if short => {
+            fresh(FreshKind::Stale, format!("Link lost {}", day_time(at, now)))
+        }
+        LinkView::Lost { at } => fresh(
+            FreshKind::Stale,
+            format!(
+                "Link lost {} · showing values from then",
+                at_phrase(at, now)
+            ),
+        ),
+        // design/mock/index.html:541
+        LinkView::Reconnecting { lost_at } => fresh(
+            FreshKind::Stale,
+            format!("Reconnecting… · values from {}", day_time(lost_at, now)),
+        ),
+        // design/mock/index.html:542
+        LinkView::NotConnected { last_seen: None } => {
+            fresh(FreshKind::Off, "Not connected".to_owned())
+        }
+        LinkView::NotConnected {
+            last_seen: Some(at),
+        } if short => fresh(FreshKind::Off, format!("Last seen {}", ago(at, now))),
+        LinkView::NotConnected {
+            last_seen: Some(at),
+        } => fresh(
+            FreshKind::Off,
+            format!("Not connected · last seen {}", ago(at, now)),
+        ),
+    }
+}
+
+/// The colour of a battery bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// Above 30%.
+    Ok,
+    /// 30% or less.
+    Mid,
+    /// 15% or less.
+    Low,
+    /// Not current: the link is not connected, or the value is stale.
+    Old,
+}
+
+/// One battery part as a screen draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatteryView {
+    /// The part's name: "Left", "Right", "Case", or the class name for a single battery.
+    pub label: String,
+    /// The charge, or `None` when it is not known. Never 0 for unknown.
+    pub percent: Option<u8>,
+    /// Whether the device says it is charging.
+    pub charging: bool,
+    /// The bar colour.
+    pub level: Level,
+    /// What follows the label: "charging", "not reported", "not read yet", or the reason there
+    /// is no value.
+    pub note: Option<String>,
+}
+
+/// One [`BatteryView`] per battery part the model has, in the model's order. A part not read on
+/// this link yet is "not read yet", not missing and not 0%.
+pub fn batteries(snapshot: &DeviceSnapshot) -> Vec<BatteryView> {
+    snapshot
+        .parts
+        .iter()
+        .map(|part| {
+            let reading = snapshot
+                .battery
+                .iter()
+                .find(|r| r.part == *part)
+                .map(|r| &r.reading);
+            battery_view(snapshot, *part, reading)
+        })
+        .collect()
+}
+
+fn battery_view(
+    snapshot: &DeviceSnapshot,
+    part: Part,
+    reading: Option<&Reading<Battery>>,
+) -> BatteryView {
+    let label = part_label(part, snapshot.class);
+    let link_up = is_connected(snapshot);
+    let unknown = |note: String| BatteryView {
+        label: label.clone(),
+        percent: None,
+        charging: false,
+        // design/mock/index.html:554: no bar is drawn, so the level only says old or not.
+        level: if link_up { Level::Ok } else { Level::Old },
+        note: Some(note),
+    };
+    match reading {
+        // A part the snapshot has not read on this link yet.
+        None => unknown(NOT_READ_YET.to_owned()),
+        Some(Reading::Value { value, freshness }) => {
+            let percent = value.percent.get();
+            let charging = value.charging == Some(true);
+            let old = !link_up || is_stale(*freshness);
+            BatteryView {
+                label,
+                percent: Some(percent),
+                charging,
+                level: level(percent, old),
+                note: charging.then(|| "charging".to_owned()),
+            }
+        }
+        Some(Reading::Unsupported { reason }) => unknown(reason.clone()),
+        Some(Reading::Error(e)) => unknown(read_error_note(e)),
+    }
+}
+
+const NOT_READ_YET: &str = "not read yet";
+
+/// design/mock/index.html:551: low at 15% or less, mid at 30% or less; old wins over both.
+fn level(percent: u8, old: bool) -> Level {
+    if old {
+        Level::Old
+    } else if percent <= 15 {
+        Level::Low
+    } else if percent <= 30 {
+        Level::Mid
+    } else {
+        Level::Ok
+    }
+}
+
+/// Why a battery has no value, in the words after the label. "Not reported" is the device not
+/// saying (the mock's copy); "not read yet" is this app not having an answer yet; both are
+/// different from 0%. Everything else is G8: the error's own message.
+fn read_error_note(error: &ReadError) -> String {
+    match error {
+        ReadError::NotReadYet => NOT_READ_YET.to_owned(),
+        ReadError::NotReported => "not reported".to_owned(),
+        ReadError::NotConnected
+        | ReadError::ModelNotRecognised
+        | ReadError::FeatureNotOnModel
+        | ReadError::NoReply
+        | ReadError::LinkDropped
+        | ReadError::ControlChannelBusy
+        | ReadError::InvalidValue { .. } => error.to_string(),
+    }
+}
+
+/// A part's name: "Left", "Right", "Case", or, for a device without parts, its class.
+fn part_label(part: Part, class: Option<DeviceClass>) -> String {
+    let name = match part {
+        Part::Left => "Left",
+        Part::Right => "Right",
+        Part::Case => "Case",
+        Part::Single => match class {
+            Some(DeviceClass::Headphones) => "Headphones",
+            Some(DeviceClass::Watch) => "Watch",
+            Some(DeviceClass::Band) => "Band",
+            Some(DeviceClass::Ring) => "Ring",
+            Some(DeviceClass::Earbuds | DeviceClass::Mic | DeviceClass::Other) | None => "Battery",
+        },
+    };
+    name.to_owned()
+}
+
+fn is_connected(snapshot: &DeviceSnapshot) -> bool {
+    match snapshot.link {
+        LinkState::Connected { .. } => true,
+        LinkState::Connecting
+        | LinkState::Reconnecting { .. }
+        | LinkState::Lost { .. }
+        | LinkState::NotConnected { .. } => false,
+    }
+}
+
+fn is_stale(freshness: Freshness) -> bool {
+    match freshness {
+        Freshness::Stale { .. } => true,
+        Freshness::Live { .. } | Freshness::Snapshot { .. } => false,
+    }
+}
+
+/// Whether a control for `reading` can be used: the link is connected and the reading is a
+/// value that is live or freshly read. Anything else is shown but disabled.
+pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
+    is_connected(snapshot)
+        && match reading {
+            Reading::Value { freshness, .. } => !is_stale(*freshness),
+            Reading::Unsupported { .. } | Reading::Error(_) => false,
+        }
+}
+
+/// The model name for the hero and About (G1: no brand until the snapshot has one).
+pub fn model_label(snapshot: &DeviceSnapshot) -> String {
+    snapshot
+        .model
+        .map_or_else(|| "Unrecognised device".to_owned(), str::to_owned)
+}
+
+/// The name a device is listed by (G8): its name, or its model name when it has none.
+pub fn display_name(snapshot: &DeviceSnapshot) -> String {
+    match snapshot.name.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        Some(_) | None => model_label(snapshot),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::DeviceSnapshot;
+    use dc_core::{
+        DeviceClass, DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading,
+        WriteState,
+    };
+
+    use super::*;
+    use crate::view::fixtures::{at, live_at, now, percent, read_at, studio_cans};
+
+    fn line(link: LinkView, short: bool) -> String {
+        fresh_line(&link, &now(), short).text
+    }
+
+    // derived-doc: design/mock/index.html:537-542, commit 3c2d043.
+    #[test]
+    fn fresh_lines_match_mock() {
+        let live = LinkView::Live {
+            at: at("2026-11-25T14:32:00Z"),
+        };
+        assert_eq!(line(live, false), "Connected · live, updated just now");
+        assert_eq!(line(live, true), "Connected");
+        let read = LinkView::Snapshot {
+            at: at("2026-11-25T14:30:00Z"),
+        };
+        assert_eq!(line(read, false), "Connected · last read 2 min ago");
+        assert_eq!(line(read, true), "Read 2 min ago");
+        let lost = LinkView::Lost {
+            at: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            line(lost, false),
+            "Link lost at 14:29 · showing values from then"
+        );
+        assert_eq!(line(lost, true), "Link lost 14:29");
+        let reconnecting = LinkView::Reconnecting {
+            lost_at: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            line(reconnecting, false),
+            "Reconnecting… · values from 14:29"
+        );
+        assert_eq!(
+            line(reconnecting, true),
+            "Reconnecting… · values from 14:29"
+        );
+        let off = LinkView::NotConnected {
+            last_seen: Some(at("2026-11-24T19:05:00Z")),
+        };
+        assert_eq!(
+            line(off, false),
+            "Not connected · last seen yesterday, 19:05"
+        );
+        assert_eq!(line(off, true), "Last seen yesterday, 19:05");
+    }
+
+    // derived-doc: design/mock/index.html:537-542 (the style class of each line), commit 3c2d043.
+    #[test]
+    fn fresh_kinds_match_mock() {
+        let kind = |l: LinkView| fresh_line(&l, &now(), false).kind;
+        let t = at("2026-11-25T14:29:00Z");
+        assert_eq!(kind(LinkView::Live { at: t }), FreshKind::Live);
+        assert_eq!(kind(LinkView::Snapshot { at: t }), FreshKind::Plain);
+        assert_eq!(kind(LinkView::Lost { at: t }), FreshKind::Stale);
+        assert_eq!(
+            kind(LinkView::Reconnecting { lost_at: t }),
+            FreshKind::Stale
+        );
+        assert_eq!(
+            kind(LinkView::NotConnected { last_seen: None }),
+            FreshKind::Off
+        );
+    }
+
+    // derived-doc: docs/m2-mock-gaps.md G8 (interim copy, owner decision open), G10.
+    #[test]
+    fn fresh_lines_for_undrawn_states_follow_g8() {
+        let t = at("2026-11-25T14:29:00Z");
+        assert_eq!(line(LinkView::Connecting, false), "Connecting…");
+        assert_eq!(line(LinkView::Connecting, true), "Connecting…");
+        assert_eq!(
+            line(LinkView::Earlier { at: t }, false),
+            "Connected · values from 14:29"
+        );
+        assert_eq!(
+            fresh_line(&LinkView::Earlier { at: t }, &now(), false).kind,
+            FreshKind::Stale,
+            "values from before are never styled as live"
+        );
+        assert_eq!(
+            line(LinkView::Busy, false),
+            "Connected · another app is using the control channel"
+        );
+        assert_eq!(line(LinkView::NoValues, false), "Connected · not read yet");
+        assert_eq!(
+            line(LinkView::NotConnected { last_seen: None }, false),
+            "Not connected"
+        );
+    }
+
+    #[test]
+    fn link_view_follows_the_newest_value() {
+        let mut s = studio_cans(72);
+        assert_eq!(
+            link_view(&s),
+            LinkView::Live {
+                at: at("2026-11-25T14:32:00Z")
+            }
+        );
+        // A newer poll wins over an older push (plan, call 10: the newest value).
+        s.firmware = Reading::Value {
+            value: "2.0.2".to_owned(),
+            freshness: read_at("2026-11-25T14:33:00Z"),
+        };
+        assert_eq!(
+            link_view(&s),
+            LinkView::Snapshot {
+                at: at("2026-11-25T14:33:00Z")
+            }
+        );
+    }
+
+    #[test]
+    fn link_view_of_each_link_state() {
+        let t = at("2026-11-25T14:29:00Z");
+        let mut s = studio_cans(72);
+        s.link = LinkState::Connecting;
+        assert_eq!(link_view(&s), LinkView::Connecting);
+        s.link = LinkState::Lost { at: t };
+        assert_eq!(link_view(&s), LinkView::Lost { at: t });
+        s.link = LinkState::Reconnecting { lost_at: t };
+        assert_eq!(link_view(&s), LinkView::Reconnecting { lost_at: t });
+        s.link = LinkState::NotConnected { last_seen: Some(t) };
+        assert_eq!(link_view(&s), LinkView::NotConnected { last_seen: Some(t) });
+    }
+
+    // Plan "Review Focus" 2: a reconnected XM4 has only values from the earlier link.
+    #[test]
+    fn connected_with_only_stale_values_is_earlier_never_live() {
+        let t = at("2026-11-25T14:29:00Z");
+        let mut s = studio_cans(72);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: percent(72, Some(false)),
+                freshness: Freshness::Stale { since: t },
+            },
+        }];
+        s.listening = Reading::Error(ReadError::NotReadYet);
+        assert_eq!(link_view(&s), LinkView::Earlier { at: t });
+    }
+
+    #[test]
+    fn connected_with_nothing_read_is_no_values_or_busy() {
+        let mut s = studio_cans(72);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::NotReadYet);
+        assert_eq!(link_view(&s), LinkView::NoValues);
+        s.listening = Reading::Error(ReadError::ControlChannelBusy);
+        assert_eq!(link_view(&s), LinkView::Busy);
+    }
+
+    #[test]
+    fn name_and_model_labels() {
+        let mut s = studio_cans(72);
+        assert_eq!(display_name(&s), "Studio Cans");
+        // G1: the model name alone, no brand.
+        assert_eq!(model_label(&s), "WH-1000XM4");
+        // G8: no name, or a blank one, shows the model name.
+        s.name = None;
+        assert_eq!(display_name(&s), "WH-1000XM4");
+        s.name = Some("  ".to_owned());
+        assert_eq!(display_name(&s), "WH-1000XM4");
+        s.model = None;
+        assert_eq!(display_name(&s), "Unrecognised device");
+    }
+
+    fn only(s: &DeviceSnapshot) -> BatteryView {
+        let mut all = batteries(s);
+        assert_eq!(all.len(), 1);
+        all.remove(0)
+    }
+
+    // derived-doc: design/mock/index.html:549-556, commit 3c2d043 ("—" and "not reported").
+    // `NotReadYet` is the app's own state (Task 2) and reads "not read yet", apart from the
+    // device's "not reported" (see the report: the brief said "not reported" for both).
+    #[test]
+    fn battery_unknown_is_dash_not_zero() {
+        let mut s = studio_cans(72);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Error(ReadError::NotReadYet),
+        }];
+        let b = only(&s);
+        assert_eq!(b.percent, None);
+        assert_eq!(b.note.as_deref(), Some("not read yet"));
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Error(ReadError::NotReported),
+        }];
+        let b = only(&s);
+        assert_eq!(b.percent, None);
+        assert_eq!(b.note.as_deref(), Some("not reported"));
+        assert_eq!(b.label, "Headphones");
+    }
+
+    // A part the snapshot has not read on this link yet (absent from `battery`) is not missing
+    // and not 0%.
+    #[test]
+    fn battery_part_not_yet_in_the_snapshot_is_not_read_yet() {
+        let mut s = studio_cans(72);
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.class = Some(DeviceClass::Earbuds);
+        s.battery = vec![PartReading {
+            part: Part::Left,
+            reading: Reading::Value {
+                value: percent(64, Some(false)),
+                freshness: live_at("2026-11-25T14:32:00Z"),
+            },
+        }];
+        let all = batteries(&s);
+        let labels: Vec<_> = all.iter().map(|b| b.label.as_str()).collect();
+        assert_eq!(labels, ["Left", "Right", "Case"]);
+        assert_eq!(all[0].percent, Some(64));
+        assert_eq!(all[1].percent, None);
+        assert_eq!(all[1].note.as_deref(), Some("not read yet"));
+        assert_eq!(all[2].percent, None);
+    }
+
+    // G8: other errors show "—" with the ReadError message as the note.
+    #[test]
+    fn battery_other_errors_carry_their_message() {
+        let mut s = studio_cans(72);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Error(ReadError::NoReply),
+        }];
+        let b = only(&s);
+        assert_eq!(b.percent, None);
+        assert_eq!(b.note.as_deref(), Some("the device did not reply"));
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Unsupported {
+                reason: "no battery on this model".to_owned(),
+            },
+        }];
+        assert_eq!(only(&s).note.as_deref(), Some("no battery on this model"));
+    }
+
+    // derived-doc: design/mock/index.html:551 (<= 15 low, <= 30 mid), commit 3c2d043.
+    #[test]
+    fn battery_low_and_mid() {
+        assert_eq!(only(&studio_cans(12)).level, Level::Low);
+        assert_eq!(only(&studio_cans(15)).level, Level::Low);
+        assert_eq!(only(&studio_cans(16)).level, Level::Mid);
+        assert_eq!(only(&studio_cans(30)).level, Level::Mid);
+        assert_eq!(only(&studio_cans(31)).level, Level::Ok);
+        assert_eq!(only(&studio_cans(72)).level, Level::Ok);
+        assert_eq!(only(&studio_cans(72)).percent, Some(72));
+        assert_eq!(only(&studio_cans(0)).percent, Some(0), "a real 0 stays 0");
+    }
+
+    // derived-doc: design/mock/index.html:549,551 (stale -> "old"), commit 3c2d043.
+    #[test]
+    fn stale_battery_is_old() {
+        let mut s = studio_cans(72);
+        s.link = LinkState::Lost {
+            at: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(only(&s).level, Level::Old);
+        assert_eq!(only(&s).percent, Some(72), "the value stays, drawn old");
+        // A connected link with a value from an earlier link is old too.
+        let mut s = studio_cans(72);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: percent(72, None),
+                freshness: Freshness::Stale {
+                    since: at("2026-11-25T14:29:00Z"),
+                },
+            },
+        }];
+        assert_eq!(only(&s).level, Level::Old);
+        // Low is not drawn low when it is old.
+        let mut s = studio_cans(12);
+        s.link = LinkState::NotConnected { last_seen: None };
+        assert_eq!(only(&s).level, Level::Old);
+    }
+
+    // derived-doc: design/mock/index.html:556 (" · charging"), commit 3c2d043.
+    #[test]
+    fn charging_note() {
+        let mut s = studio_cans(72);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: percent(72, Some(true)),
+                freshness: live_at("2026-11-25T14:32:00Z"),
+            },
+        }];
+        let b = only(&s);
+        assert!(b.charging);
+        assert_eq!(b.note.as_deref(), Some("charging"));
+        assert_eq!(only(&studio_cans(72)).note, None);
+    }
+
+    #[test]
+    fn single_battery_is_named_by_class() {
+        let name = |class: Option<DeviceClass>| {
+            let mut s = studio_cans(72);
+            s.class = class;
+            only(&s).label
+        };
+        assert_eq!(name(Some(DeviceClass::Headphones)), "Headphones");
+        assert_eq!(name(Some(DeviceClass::Watch)), "Watch");
+        assert_eq!(name(Some(DeviceClass::Mic)), "Battery");
+        assert_eq!(name(None), "Battery");
+    }
+
+    #[test]
+    fn can_write_needs_a_connected_link_and_a_current_value() {
+        let s = studio_cans(72);
+        assert!(can_write(&s, &s.listening));
+        let mut lost = s.clone();
+        lost.link = LinkState::Lost {
+            at: at("2026-11-25T14:29:00Z"),
+        };
+        assert!(!can_write(&lost, &lost.listening));
+        let mut stale = s.clone();
+        stale.listening = Reading::Value {
+            value: WriteState::Confirmed(crate::view::fixtures::nc()),
+            freshness: Freshness::Stale {
+                since: at("2026-11-25T14:29:00Z"),
+            },
+        };
+        assert!(!can_write(&stale, &stale.listening));
+        let polled = Reading::Value {
+            value: WriteState::Confirmed(crate::view::fixtures::nc()),
+            freshness: read_at("2026-11-25T14:30:00Z"),
+        };
+        assert!(can_write(&s, &polled));
+        let unread: Reading<WriteState<bool>> = Reading::Error(ReadError::NotReadYet);
+        assert!(!can_write(&s, &unread));
+        let unsupported: Reading<WriteState<bool>> = Reading::Unsupported {
+            reason: "x".to_owned(),
+        };
+        assert!(!can_write(&s, &unsupported));
+    }
+
+    #[test]
+    fn a_device_with_no_name_and_no_model_is_unrecognised() {
+        let s = DeviceSnapshot::not_connected(DeviceId::from_bytes([0; 16]), None, None, None);
+        assert_eq!(display_name(&s), "Unrecognised device");
+    }
+}

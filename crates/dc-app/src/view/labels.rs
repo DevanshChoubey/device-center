@@ -1,0 +1,486 @@
+//! Listening mode: labels, buttons, the status line and the ambient extra.
+
+use dc_api::{ApiError, DeviceSnapshot, ListeningMode, NcAsmSetting};
+use dc_core::{Reading, WriteState};
+
+use super::device::can_write;
+
+/// The buttons, in the mock's order (`modes: ["nc", "ambient", "off"]`). G2: the mock has three
+/// modes; Wind Noise Reduction has no button until the snapshot lists the modes a model has.
+const BUTTON_MODES: [ListeningMode; 3] = [
+    ListeningMode::NoiseCancelling,
+    ListeningMode::Ambient,
+    ListeningMode::Off,
+];
+
+/// A mode's name as the mock writes it (`MODE_LABEL`), with G2's Wind Noise Reduction.
+pub fn mode_label(mode: ListeningMode) -> &'static str {
+    match mode {
+        ListeningMode::NoiseCancelling => "Noise Cancelling",
+        ListeningMode::Ambient => "Ambient Sound",
+        ListeningMode::Wind => "Wind Noise Reduction",
+        ListeningMode::Off => "Off",
+    }
+}
+
+/// What the line under the mode buttons says. Chosen in this order: not live, waiting, failed,
+/// refused, confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModeStatus {
+    /// The device is not live: the mode shown is the last known one and nothing can be changed.
+    LastKnown,
+    /// A change was sent and the device has not confirmed it.
+    Waiting {
+        /// The mode asked for.
+        mode: ListeningMode,
+    },
+    /// The device did not confirm a change.
+    Failed {
+        /// The mode asked for.
+        requested: ListeningMode,
+        /// The mode the device last confirmed.
+        still: ListeningMode,
+    },
+    /// The device reported this mode.
+    Confirmed {
+        /// The confirmed mode.
+        mode: ListeningMode,
+    },
+    /// The last request was refused before it reached the device (G8): the error's text.
+    Refused(String),
+}
+
+/// The ambient level slider and the Focus on voice switch, shown while Ambient Sound is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmbientView {
+    /// The confirmed ambient level.
+    pub level: u8,
+    /// The confirmed Focus on voice setting.
+    pub voice: bool,
+    /// Whether the controls can be used.
+    pub enabled: bool,
+    /// A change to the level or the switch is waiting for the device.
+    pub pending: bool,
+}
+
+/// One mode button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeButton {
+    /// The mode it sets.
+    pub mode: ListeningMode,
+    /// Its label.
+    pub label: &'static str,
+    /// The device confirmed this mode.
+    pub on: bool,
+    /// A change to this mode is waiting for the device.
+    pub pending: bool,
+    /// Whether it can be clicked.
+    pub enabled: bool,
+}
+
+/// The listening-mode control as the mock draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModeBlock {
+    /// The buttons, in the mock's order.
+    pub buttons: Vec<ModeButton>,
+    /// The line under them.
+    pub status: ModeStatus,
+    /// The ambient level and voice controls, when Ambient Sound is the confirmed mode.
+    pub ambient: Option<AmbientView>,
+}
+
+impl ModeBlock {
+    /// The status line's text for the device called `name`.
+    pub fn status_text(&self, name: &str) -> String {
+        match &self.status {
+            // design/mock/index.html:611
+            ModeStatus::LastKnown => "Last known mode. Connect the device to change it.".to_owned(),
+            // design/mock/index.html:612
+            ModeStatus::Waiting { mode } => {
+                format!("Waiting for {name} to confirm {}…", mode_label(*mode))
+            }
+            // design/mock/index.html:613
+            ModeStatus::Failed { requested, still } => format!(
+                "{name} did not confirm {}. Still on {}.",
+                mode_label(*requested),
+                mode_label(*still)
+            ),
+            // design/mock/index.html:614
+            ModeStatus::Confirmed { mode } => {
+                format!("{} · confirmed by the device", mode_label(*mode))
+            }
+            ModeStatus::Refused(text) => text.clone(),
+        }
+    }
+
+    /// Whether the status line is drawn as an error (`.mode-status.err`).
+    pub fn status_is_error(&self) -> bool {
+        match self.status {
+            ModeStatus::Failed { .. } | ModeStatus::Refused(_) => true,
+            ModeStatus::LastKnown | ModeStatus::Waiting { .. } | ModeStatus::Confirmed { .. } => {
+                false
+            }
+        }
+    }
+}
+
+/// The mode control for `snapshot`, or `None` when it has no listening mode to show: the model
+/// does not have one, or nothing has been read yet. `refusal` is the last write refused for
+/// this device.
+pub fn mode_block(snapshot: &DeviceSnapshot, refusal: Option<&ApiError>) -> Option<ModeBlock> {
+    match &snapshot.listening {
+        Reading::Value { value, .. } => {
+            let can = can_write(snapshot, &snapshot.listening);
+            Some(build(value, can, refusal))
+        }
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
+fn build(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeBlock {
+    // The mode shown is always the last one the device confirmed (rule A5).
+    let shown = *write.shown();
+    let requested = match write {
+        WriteState::Pending { requested, .. } => Some(*requested),
+        WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => None,
+    };
+    let buttons = BUTTON_MODES
+        .iter()
+        .map(|&mode| ModeButton {
+            mode,
+            label: mode_label(mode),
+            on: shown.mode == mode,
+            pending: requested.is_some_and(|r| r.mode == mode && r.mode != shown.mode),
+            enabled: can,
+        })
+        .collect();
+    ModeBlock {
+        buttons,
+        status: status(write, can, refusal),
+        ambient: ambient(shown, requested, can),
+    }
+}
+
+/// design/mock/index.html:611-614, in the mock's order: not live, waiting, failed; the refusal
+/// (G8) comes after failed and before confirmed.
+fn status(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeStatus {
+    if !can {
+        return ModeStatus::LastKnown;
+    }
+    match write {
+        WriteState::Pending { requested, .. } => ModeStatus::Waiting {
+            mode: requested.mode,
+        },
+        WriteState::NotConfirmed {
+            requested,
+            last_confirmed,
+        } => ModeStatus::Failed {
+            requested: requested.mode,
+            still: last_confirmed.mode,
+        },
+        WriteState::Confirmed(confirmed) => match refusal {
+            Some(error) => ModeStatus::Refused(error.to_string()),
+            None => ModeStatus::Confirmed {
+                mode: confirmed.mode,
+            },
+        },
+    }
+}
+
+/// design/mock/index.html:616: the extra is drawn only while the confirmed mode is Ambient.
+fn ambient(shown: NcAsmSetting, requested: Option<NcAsmSetting>, can: bool) -> Option<AmbientView> {
+    match shown.mode {
+        ListeningMode::Ambient => Some(AmbientView {
+            level: shown.ambient_level,
+            voice: shown.focus_on_voice,
+            enabled: can,
+            pending: requested.is_some_and(|r| {
+                r.mode == ListeningMode::Ambient
+                    && (r.ambient_level != shown.ambient_level
+                        || r.focus_on_voice != shown.focus_on_voice)
+            }),
+        }),
+        ListeningMode::NoiseCancelling | ListeningMode::Wind | ListeningMode::Off => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::{ApiError, ListeningMode, NcAsmSetting};
+    use dc_core::{LinkState, ReadError, Reading, WriteState};
+
+    use super::*;
+    use crate::view::fixtures::{at, live_at, nc, setting, studio_cans};
+
+    fn with(write: WriteState<NcAsmSetting>) -> DeviceSnapshot {
+        let mut s = studio_cans(72);
+        s.listening = Reading::Value {
+            value: write,
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        s
+    }
+
+    fn pending(requested: ListeningMode, last: ListeningMode) -> WriteState<NcAsmSetting> {
+        WriteState::Pending {
+            requested: setting(requested),
+            last_confirmed: setting(last),
+            since: at("2026-11-25T14:32:00Z"),
+        }
+    }
+
+    fn not_confirmed(requested: ListeningMode, last: ListeningMode) -> WriteState<NcAsmSetting> {
+        WriteState::NotConfirmed {
+            requested: setting(requested),
+            last_confirmed: setting(last),
+        }
+    }
+
+    fn block(s: &DeviceSnapshot) -> ModeBlock {
+        mode_block(s, None).unwrap()
+    }
+
+    fn lost(mut s: DeviceSnapshot) -> DeviceSnapshot {
+        s.link = LinkState::Lost {
+            at: at("2026-11-25T14:29:00Z"),
+        };
+        s
+    }
+
+    // derived-doc: design/mock/index.html (:479 MODE_LABEL; modes nc, ambient, off), commit 3c2d043;
+    // "Wind Noise Reduction" is G2 of docs/m2-mock-gaps.md.
+    #[test]
+    fn mode_labels() {
+        assert_eq!(
+            mode_label(ListeningMode::NoiseCancelling),
+            "Noise Cancelling"
+        );
+        assert_eq!(mode_label(ListeningMode::Ambient), "Ambient Sound");
+        assert_eq!(mode_label(ListeningMode::Off), "Off");
+        assert_eq!(mode_label(ListeningMode::Wind), "Wind Noise Reduction");
+    }
+
+    // derived-doc: design/mock/index.html:612, commit 3c2d043 ("Waiting for ${d.name} to confirm
+    // ${MODE_LABEL[p.value]}…"); the requested button is the pending one, the confirmed one
+    // stays on.
+    #[test]
+    fn pending_marks_requested_keeps_on_confirmed() {
+        let s = with(pending(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ));
+        let b = block(&s);
+        let state = |m| {
+            let x = b.buttons.iter().find(|x| x.mode == m).unwrap();
+            (x.on, x.pending)
+        };
+        assert_eq!(state(ListeningMode::NoiseCancelling), (true, false));
+        assert_eq!(state(ListeningMode::Ambient), (false, true));
+        assert_eq!(state(ListeningMode::Off), (false, false));
+        assert_eq!(
+            b.status,
+            ModeStatus::Waiting {
+                mode: ListeningMode::Ambient
+            }
+        );
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Waiting for Studio Cans to confirm Ambient Sound…"
+        );
+        assert!(!b.status_is_error());
+    }
+
+    // derived-doc: design/mock/index.html:613, commit 3c2d043.
+    #[test]
+    fn not_confirmed_copy() {
+        let s = with(not_confirmed(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ));
+        let b = block(&s);
+        assert_eq!(
+            b.status,
+            ModeStatus::Failed {
+                requested: ListeningMode::Ambient,
+                still: ListeningMode::NoiseCancelling
+            }
+        );
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Studio Cans did not confirm Ambient Sound. Still on Noise Cancelling."
+        );
+        assert!(b.status_is_error());
+        // The device's last confirmed mode stays on; the requested one is not drawn as applied.
+        let on: Vec<_> = b.buttons.iter().filter(|x| x.on).map(|x| x.mode).collect();
+        assert_eq!(on, [ListeningMode::NoiseCancelling]);
+        assert!(b.buttons.iter().all(|x| !x.pending));
+    }
+
+    // derived-doc: design/mock/index.html:614, commit 3c2d043.
+    #[test]
+    fn confirmed_copy() {
+        let b = block(&studio_cans(72));
+        assert_eq!(
+            b.status,
+            ModeStatus::Confirmed {
+                mode: ListeningMode::NoiseCancelling
+            }
+        );
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Noise Cancelling · confirmed by the device"
+        );
+        assert!(!b.status_is_error());
+        assert!(b.buttons.iter().all(|x| x.enabled));
+        let labels: Vec<_> = b.buttons.iter().map(|x| x.label).collect();
+        assert_eq!(labels, ["Noise Cancelling", "Ambient Sound", "Off"]);
+    }
+
+    // derived-doc: design/mock/index.html:611-613, commit 3c2d043: `!can` is tested first, so a
+    // device that is not live shows the last known mode whatever a write was doing.
+    #[test]
+    fn not_live_is_last_known() {
+        let expect = |s: &DeviceSnapshot| {
+            let b = block(s);
+            assert_eq!(b.status, ModeStatus::LastKnown);
+            assert_eq!(
+                b.status_text("Studio Cans"),
+                "Last known mode. Connect the device to change it."
+            );
+            assert!(!b.status_is_error());
+            assert!(b.buttons.iter().all(|x| !x.enabled));
+            let on: Vec<_> = b.buttons.iter().filter(|x| x.on).map(|x| x.mode).collect();
+            assert_eq!(on, [ListeningMode::NoiseCancelling], "the last known mode");
+        };
+        expect(&lost(studio_cans(72)));
+        // Wins over Waiting and over Failed.
+        expect(&lost(with(pending(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ))));
+        expect(&lost(with(not_confirmed(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ))));
+        // And a value from an earlier link on a connected one.
+        let mut s = studio_cans(72);
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(nc()),
+            freshness: dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:29:00Z"),
+            },
+        };
+        expect(&s);
+        // A refusal does not outrank it either.
+        let l = lost(studio_cans(72));
+        let b = mode_block(&l, Some(&ApiError::NotConnected)).unwrap();
+        assert_eq!(b.status, ModeStatus::LastKnown);
+    }
+
+    // docs/m2-mock-gaps.md G8: a refused write is an error line with the ApiError text, after
+    // Waiting and Failed in precedence.
+    #[test]
+    fn refusal_follows_failed_and_precedes_confirmed() {
+        let refusal = ApiError::ControlChannelBusy;
+        let text = refusal.to_string();
+        let b = mode_block(&studio_cans(72), Some(&refusal)).unwrap();
+        assert_eq!(b.status, ModeStatus::Refused(text.clone()));
+        assert_eq!(b.status_text("Studio Cans"), text);
+        assert!(b.status_is_error());
+        let failed = with(not_confirmed(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ));
+        assert!(matches!(
+            mode_block(&failed, Some(&refusal)).unwrap().status,
+            ModeStatus::Failed { .. }
+        ));
+        let waiting = with(pending(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ));
+        assert!(matches!(
+            mode_block(&waiting, Some(&refusal)).unwrap().status,
+            ModeStatus::Waiting { .. }
+        ));
+    }
+
+    // docs/m2-mock-gaps.md G2: the mock has three modes; a reported Wind has no segment on.
+    #[test]
+    fn wind_reported_has_no_segment_on() {
+        let s = with(WriteState::Confirmed(setting(ListeningMode::Wind)));
+        let b = block(&s);
+        assert_eq!(b.buttons.len(), 3);
+        assert!(b.buttons.iter().all(|x| !x.on));
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Wind Noise Reduction · confirmed by the device"
+        );
+        assert_eq!(b.ambient, None);
+    }
+
+    // derived-doc: design/mock/index.html:616-617 (the extra is drawn only when the mode is
+    // ambient), commit 3c2d043.
+    #[test]
+    fn ambient_extra_only_in_ambient() {
+        assert_eq!(block(&studio_cans(72)).ambient, None);
+        let off = with(WriteState::Confirmed(setting(ListeningMode::Off)));
+        assert_eq!(block(&off).ambient, None);
+        let mut a = setting(ListeningMode::Ambient);
+        a.ambient_level = 7;
+        a.focus_on_voice = true;
+        let s = with(WriteState::Confirmed(a));
+        assert_eq!(
+            block(&s).ambient,
+            Some(AmbientView {
+                level: 7,
+                voice: true,
+                enabled: true,
+                pending: false
+            })
+        );
+        // Not live: shown, disabled.
+        let l = lost(with(WriteState::Confirmed(a)));
+        let v = block(&l).ambient.unwrap();
+        assert!(!v.enabled);
+        assert_eq!((v.level, v.voice), (7, true));
+        // The extra follows the confirmed mode, not the requested one.
+        let going = with(pending(
+            ListeningMode::Ambient,
+            ListeningMode::NoiseCancelling,
+        ));
+        assert_eq!(block(&going).ambient, None);
+    }
+
+    // G8: a change to the level or the switch while Ambient stays on is pending on the extra,
+    // not on a mode button.
+    #[test]
+    fn ambient_level_change_is_pending_on_the_extra() {
+        let mut was = setting(ListeningMode::Ambient);
+        was.ambient_level = 7;
+        let mut want = was;
+        want.ambient_level = 12;
+        let s = with(WriteState::Pending {
+            requested: want,
+            last_confirmed: was,
+            since: at("2026-11-25T14:32:00Z"),
+        });
+        let b = block(&s);
+        let v = b.ambient.unwrap();
+        assert!(v.pending);
+        assert_eq!(v.level, 7, "the confirmed level, not the requested one");
+        assert!(b.buttons.iter().all(|x| !x.pending));
+    }
+
+    #[test]
+    fn no_block_without_a_listening_mode() {
+        let mut s = studio_cans(72);
+        s.listening = Reading::Unsupported {
+            reason: "no noise control".to_owned(),
+        };
+        assert_eq!(mode_block(&s, None), None);
+        // Nothing read yet: there is no mode to show, so no block (never a guessed one).
+        s.listening = Reading::Error(ReadError::NotReadYet);
+        assert_eq!(mode_block(&s, None), None);
+    }
+}
