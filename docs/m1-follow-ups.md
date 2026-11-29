@@ -102,6 +102,9 @@ settled.
 - Host names reach the terminal raw. Escape control characters in text the device sends.
 - The paired-host gate uses `dual_connection.is_some()`; consider `routing_indicator`.
 - Task 6: the CLI refusal test asserts `!Confirmed` only, with no frame-level proof that nothing was written.
-- Task 6: the upstream-sync wording "upstream drops it" (unknown speak-to-chat codes) is unverified against `sonySocketV1.js:571-603`.
 - Task 6: README `--replay` sentence needs a reflow; `refuses_unknown_part` takes about 5 s.
 - Task 3: no test for a `pb != 0` that matches no host, or for conn 0 with `pb != 0`; the non-01 sub-type Unknown and debug-redaction tests lack provenance comments; decode returns Empty before the kind check (harmless).
+- Task 1: per-row provenance in `every_model_matches_upstream_new_caps` omits the commit (the header carries it).
+- Task 2: a DSEE reply whose parameter type is neither 01 nor 02 decodes to `Unknown`, untested.
+- Task 2: the four private `PARAM_*` consts in `v1.rs` share one doc comment.
+- Task 2: with timed power off, a reply whose state and time bytes differ uses the time byte (as upstream does), untested.
