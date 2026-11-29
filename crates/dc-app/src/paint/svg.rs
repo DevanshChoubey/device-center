@@ -188,6 +188,20 @@ impl ArtStyle {
     }
 }
 
+/// The reach of a drawing's shadow past its box on every side, in CSS pixels: the offset plus
+/// three standard deviations (a Gaussian is under 0.3% beyond that), rounded up. The texture of
+/// a shadowed drawing is the box plus this margin on each side, with the art unmoved in the
+/// middle; callers draw the texture over the box expanded by this much. `Chip` has none.
+pub fn shadow_margin(style: ArtStyle) -> f32 {
+    match style {
+        ArtStyle::Stage { drop_shadow } | ArtStyle::Card { drop_shadow } => {
+            let (dy, blur, _) = drop_shadow;
+            (dy.abs() + 3.0 * blur).ceil().max(0.0)
+        }
+        ArtStyle::Chip => 0.0,
+    }
+}
+
 /// The side of the drawing's viewBox, in its own units (all four are 120 by 120).
 const ART_VIEWBOX: f32 = 120.0;
 /// Largest raster side. A texture past this is a bug in the caller.
@@ -228,16 +242,29 @@ pub fn art_source(art: Art, style: ArtStyle, stroke: Color32, card: Color32, px:
             let dressed = dress(src, stroke, card);
             // CSS pixels of the box to viewBox units.
             let k = if px > 0.0 { ART_VIEWBOX / px } else { 1.0 };
+            // The canvas grows by the shadow's reach on every side; the art keeps its size and
+            // place (it is still at 0..120 in user units, the viewBox now starts at -m).
+            let m = shadow_margin(style) * k;
+            let w = ART_VIEWBOX + 2.0 * m;
+            let dressed = dressed.replacen(
+                r#"viewBox="0 0 120 120""#,
+                &format!(r#"viewBox="{} {} {w} {w}""#, -m, -m),
+                1,
+            );
             let filter = format!(
                 concat!(
-                    r##"<defs><filter id="ds" x="-50%" y="-50%" width="200%" height="200%">"##,
+                    r##"<defs><filter id="ds" filterUnits="userSpaceOnUse" "##,
+                    r##"x="{x}" y="{x}" width="{w}" height="{w}">"##,
                     r##"<feDropShadow dx="0" dy="{dy}" stdDeviation="{sd}" "##,
                     r##"flood-color="#000000" flood-opacity="{alpha}"/></filter></defs>"##,
                     r##"<g filter="url(#ds)">"##,
                 ),
+                x = -m,
+                w = w,
                 dy = dy * k,
-                // CSS blur radius is two standard deviations (css-backgrounds-3).
-                sd = blur / 2.0 * k,
+                // For `filter: drop-shadow()` the third length is the standard deviation itself
+                // (Filter Effects 1, section 13.1.10, ED 22 Sep 2026), unlike `box-shadow`.
+                sd = blur * k,
                 alpha = alpha,
             );
             // Wrap the shapes after the root tag; the root's own attributes stay on the root.
@@ -288,24 +315,72 @@ fn rasterise(source: &str, side: u32) -> Result<ColorImage, String> {
     )
 }
 
+/// What a cached texture was made from. Floats are keyed by their bits.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    Icon {
+        icon: Icon,
+        color: Color32,
+        px: u32,
+        ppp: u32,
+    },
+    Art {
+        art: Art,
+        style: StyleKey,
+        stroke: Color32,
+        card: Color32,
+        px: u32,
+        ppp: u32,
+    },
+}
+
+/// [`ArtStyle`] as a hashable key.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum StyleKey {
+    Stage([u32; 3]),
+    Card([u32; 3]),
+    Chip,
+}
+
+impl StyleKey {
+    fn of(style: ArtStyle) -> Self {
+        let bits = |(a, b, c): (f32, f32, f32)| [a.to_bits(), b.to_bits(), c.to_bits()];
+        match style {
+            ArtStyle::Stage { drop_shadow } => Self::Stage(bits(drop_shadow)),
+            ArtStyle::Card { drop_shadow } => Self::Card(bits(drop_shadow)),
+            ArtStyle::Chip => Self::Chip,
+        }
+    }
+}
+
 /// Textures of the mock's icons and drawings, rasterised once per distinct request.
 ///
-/// The key is the substituted SVG (which holds the variant, style, colours and, for a shadow, the
-/// size) plus the device pixel side (size times `pixels_per_point`), so a change of any argument
-/// or of the display scale makes a new texture.
+/// The key is the variant, style, colours, size and `pixels_per_point`, so a change of any of
+/// them makes a new texture, and the SVG is built only on a miss. There is no eviction: the set
+/// is fixed and small (26 icons, 4 drawings, a handful of sizes, colours and scales), so it
+/// stays bounded for the session. A failed rasterisation is cached as a blank texture too.
 #[derive(Default)]
 pub struct Svgs {
-    cache: HashMap<(String, u32), TextureHandle>,
+    cache: HashMap<Key, TextureHandle>,
 }
 
 impl Svgs {
     /// The icon in `color` for a box of `px` points.
     pub fn icon(&mut self, ctx: &Context, icon: Icon, color: Color32, px: f32) -> TextureHandle {
-        self.get(ctx, icon_source(icon, color), px)
+        let key = Key::Icon {
+            icon,
+            color,
+            px: px.to_bits(),
+            ppp: ctx.pixels_per_point().to_bits(),
+        };
+        self.get(ctx, key, px, || icon_source(icon, color))
     }
 
     /// The drawing in `style` for a box of `px` points. `stroke` replaces `currentColor` and
     /// `card` replaces `var(--card)`.
+    ///
+    /// A shadowed style returns a texture larger than the box by [`shadow_margin`] on every
+    /// side: draw it over the box expanded by that margin.
     pub fn art(
         &mut self,
         ctx: &Context,
@@ -315,18 +390,32 @@ impl Svgs {
         card: Color32,
         px: f32,
     ) -> TextureHandle {
-        self.get(ctx, art_source(art, style, stroke, card, px), px)
+        let key = Key::Art {
+            art,
+            style: StyleKey::of(style),
+            stroke,
+            card,
+            px: px.to_bits(),
+            ppp: ctx.pixels_per_point().to_bits(),
+        };
+        let total = px + 2.0 * shadow_margin(style);
+        self.get(ctx, key, total, || art_source(art, style, stroke, card, px))
     }
 
-    fn get(&mut self, ctx: &Context, source: String, px: f32) -> TextureHandle {
-        let side = raster_size(px, ctx.pixels_per_point());
-        let key = (source, side.unwrap_or(0));
+    /// The cached texture for `key`, or the one rasterised from `source()` at `total` points.
+    fn get(
+        &mut self,
+        ctx: &Context,
+        key: Key,
+        total: f32,
+        source: impl FnOnce() -> String,
+    ) -> TextureHandle {
         if let Some(tex) = self.cache.get(&key) {
             return tex.clone();
         }
-        let image = side
-            .ok_or_else(|| format!("no usable raster size for {px} points"))
-            .and_then(|side| rasterise(&key.0, side));
+        let image = raster_size(total, ctx.pixels_per_point())
+            .ok_or_else(|| format!("no usable raster size for {total} points"))
+            .and_then(|side| rasterise(&source(), side));
         let image = image.unwrap_or_else(|err| {
             // The sources are fixed assets, so this is a bug; draw nothing rather than panic.
             tracing::error!(%err, "svg did not rasterise");
@@ -380,8 +469,18 @@ mod tests {
         assert!(!s.contains("currentColor") && !s.contains("var(--card)"));
     }
 
+    /// The numeric value of the first `name="..."` attribute in `s`.
+    fn attr(s: &str, name: &str) -> f32 {
+        let rest = s.split(&format!(r#"{name}=""#)).nth(1).unwrap();
+        rest.split('"').next().unwrap().parse().unwrap()
+    }
+
     // derived-doc: design/mock/index.html:217: the hero's `drop-shadow(0 18px 30px rgba(0,0,0,.28))`
     // is in CSS pixels of the 170 px box; the 120-unit viewBox is 120/170 of that.
+    // derived-doc: https://drafts.csswg.org/filter-effects-1/#funcdef-filter-drop-shadow, section
+    // 13.1.10 (Editor's Draft of 22 Sep 2026, read 2026-11-30): the equivalent markup is
+    // `<feGaussianBlur stdDeviation="[radius]"/>`, and section 6.1 says the third length is "the
+    // standard deviation instead of blur radius". So stdDeviation is the 30 px itself, not 15.
     #[test]
     fn stage_style_adds_a_drop_shadow_filter() {
         let s = art_source(
@@ -394,17 +493,63 @@ mod tests {
             170.0,
         );
         assert!(s.contains("<filter"));
-        assert!(s.contains(r#"flood-opacity="0.28""#));
-        let attr = |name: &str| -> f32 {
-            let rest = s.split(&format!(r#"{name}=""#)).nth(1).unwrap();
-            rest.split('"').next().unwrap().parse().unwrap()
-        };
-        assert!((attr("dy") - 18.0 * 120.0 / 170.0).abs() < 1e-4, "{s}");
+        assert!((attr(&s, "flood-opacity") - 0.28).abs() < 1e-6, "{s}");
+        assert!((attr(&s, "dy") - 18.0 * 120.0 / 170.0).abs() < 1e-4, "{s}");
         assert!(
-            (attr("stdDeviation") - 15.0 * 120.0 / 170.0).abs() < 1e-4,
+            (attr(&s, "stdDeviation") - 30.0 * 120.0 / 170.0).abs() < 1e-4,
             "{s}"
         );
         assert!(s.contains(r#"filter="url(#ds)""#));
+    }
+
+    // The shadow is not clipped to the art's box in CSS, so the texture is the box plus a margin
+    // of the shadow's reach (offset plus three standard deviations) on every side.
+    // derived-doc: https://drafts.csswg.org/filter-effects-1/#funcdef-filter-drop-shadow (a
+    // Gaussian is under 0.3% beyond three standard deviations; Gaussian definition, filter
+    // effects 1 section 13.1.10).
+    #[test]
+    fn shadow_margin_is_offset_plus_three_sigma() {
+        let hero = ArtStyle::Stage {
+            drop_shadow: (18.0, 30.0, 0.28),
+        };
+        assert_eq!(shadow_margin(hero), 108.0);
+        assert_eq!(shadow_margin(ArtStyle::card()), 8.0 + 42.0);
+        assert_eq!(shadow_margin(ArtStyle::Chip), 0.0);
+    }
+
+    // The mock (design/mock/index.html:217) does not clip the hero's shadow at the art's 170 px
+    // box. Below the box the shadow is still visible and fades out smoothly to nothing at the
+    // texture's edge, with no hard step at the old boundary.
+    // derived-doc: https://drafts.csswg.org/filter-effects-1/#funcdef-filter-drop-shadow: the
+    // shadow is the art's alpha, offset by dy and blurred with sigma 30, so 31 px below the
+    // headphones' bottom edge (y = 98/120 of 170 = 139 px) it is still well inside one sigma.
+    #[test]
+    fn hero_shadow_below_the_art_box_is_not_clipped() {
+        let style = ArtStyle::Stage {
+            drop_shadow: (18.0, 30.0, 0.28),
+        };
+        let margin = shadow_margin(style);
+        let side = (170.0 + 2.0 * margin) as u32;
+        let src = art_source(Art::Headphones, style, Color32::WHITE, Color32::BLUE, 170.0);
+        let img = rasterise(&src, side).unwrap();
+        assert_eq!(img.size, [side as usize, side as usize]);
+        // The column under the left ear cup (x = 25 of 120 units, so 25 * 170 / 120 px in).
+        let col = (margin + 25.0 * 170.0 / 120.0) as usize;
+        let alpha = |y: usize| i32::from(img.pixels[y * side as usize + col].a());
+        let boundary = (margin + 170.0) as usize;
+        assert!(
+            alpha(boundary + 1) >= 4,
+            "shadow vanishes at the old boundary"
+        );
+        assert!(
+            (alpha(boundary - 1) - alpha(boundary + 1)).abs() <= 3,
+            "hard edge at the old boundary"
+        );
+        assert!(alpha(boundary + 40) < alpha(boundary + 1), "it fades");
+        assert!(
+            alpha(side as usize - 1) <= 2,
+            "it has faded out at the edge"
+        );
     }
 
     // derived-doc: https://www.w3.org/TR/SVG11/coords.html#ViewBoxAttribute: the viewBox scales
@@ -452,12 +597,25 @@ mod tests {
         let tex = svgs.art(
             &ctx,
             Art::Headphones,
-            ArtStyle::card(),
+            ArtStyle::Chip,
             Color32::WHITE,
             Color32::BLUE,
             170.0,
         );
         assert_eq!(tex.size(), [340, 340]);
+        // A shadowed drawing adds its margin on every side (and nothing else changes).
+        let hero = ArtStyle::Stage {
+            drop_shadow: (18.0, 30.0, 0.28),
+        };
+        let tex = svgs.art(
+            &ctx,
+            Art::Headphones,
+            hero,
+            Color32::WHITE,
+            Color32::BLUE,
+            170.0,
+        );
+        assert_eq!(tex.size(), [772, 772], "(170 + 2 * 108) * 2");
         drain(&ctx);
     }
 
@@ -508,5 +666,12 @@ mod tests {
             68.0,
         );
         assert!(s.contains("<filter"));
+        // 68 px box: the viewBox is 120/68 of CSS pixels.
+        assert!((attr(&s, "dy") - 8.0 * 120.0 / 68.0).abs() < 1e-4, "{s}");
+        assert!(
+            (attr(&s, "stdDeviation") - 14.0 * 120.0 / 68.0).abs() < 1e-4,
+            "{s}"
+        );
+        assert!((attr(&s, "flood-opacity") - 0.25).abs() < 1e-6, "{s}");
     }
 }
