@@ -36,59 +36,59 @@ const fn spec(
 
 /// `body`: design/mock/index.html:66.
 pub const BODY: TextSpec = spec(13.0, 400, 0.0, None);
-/// `.nav-name`: design/mock/index.html:74-340.
+/// `.nav-name`: design/mock/index.html:118.
 pub const NAV_NAME: TextSpec = spec(13.5, 600, 0.0, None);
-/// `.nav-sub`: design/mock/index.html:74-340.
+/// `.nav-sub`: design/mock/index.html:119.
 pub const NAV_SUB: TextSpec = spec(11.5, 400, 0.0, None);
-/// `.nav-label`: design/mock/index.html:74-340.
+/// `.nav-label`: design/mock/index.html:97.
 pub const NAV_LABEL: TextSpec = spec(12.0, 600, 0.0, None);
-/// `.nav-badge`: design/mock/index.html:74-340.
+/// `.nav-badge`: design/mock/index.html:128.
 pub const NAV_BADGE: TextSpec = spec(11.0, 700, 0.0, None);
-/// `.main-title`: design/mock/index.html:74-340.
+/// `.main-title`: design/mock/index.html:154.
 pub const MAIN_TITLE: TextSpec = spec(13.0, 600, 0.0, None);
-/// `.group-title`: design/mock/index.html:74-340.
+/// `.group-title`: design/mock/index.html:160.
 pub const GROUP_TITLE: TextSpec = spec(17.0, 650, -0.01, None);
-/// `.row-title`: design/mock/index.html:74-340.
+/// `.row-title`: design/mock/index.html:173.
 pub const ROW_TITLE: TextSpec = spec(13.5, 500, 0.0, None);
-/// `.row-sub`: design/mock/index.html:74-340.
+/// `.row-sub`: design/mock/index.html:174.
 pub const ROW_SUB: TextSpec = spec(12.0, 400, 0.0, Some(1.35));
-/// `.footnote`: design/mock/index.html:74-340.
+/// `.footnote`: design/mock/index.html:178.
 pub const FOOTNOTE: TextSpec = spec(12.0, 400, 0.0, Some(1.45));
-/// `.fresh`: design/mock/index.html:74-340.
+/// `.fresh`: design/mock/index.html:199.
 pub const FRESH: TextSpec = spec(12.0, 400, 0.0, None);
-/// `.hero-name`: design/mock/index.html:74-340.
+/// `.hero-name`: design/mock/index.html:221.
 pub const HERO_NAME: TextSpec = spec(36.0, 700, -0.03, Some(1.05));
-/// `.hero-model`: design/mock/index.html:74-340.
+/// `.hero-model`: design/mock/index.html:222.
 pub const HERO_MODEL: TextSpec = spec(14.0, 400, 0.0, None);
-/// `.batt-num`: design/mock/index.html:74-340.
+/// `.batt-num`: design/mock/index.html:230.
 pub const BATT_NUM: TextSpec = spec(40.0, 300, -0.04, Some(1.0));
-/// `.batt-num small`: design/mock/index.html:74-340.
+/// `.batt-num small`: design/mock/index.html:231.
 pub const BATT_NUM_UNIT: TextSpec = spec(17.0, 500, 0.0, None);
-/// `.batt-label`: design/mock/index.html:74-340.
+/// `.batt-label`: design/mock/index.html:239.
 pub const BATT_LABEL: TextSpec = spec(12.0, 400, 0.0, None);
-/// `.mode span`: design/mock/index.html:74-340.
+/// `.mode span`: design/mock/index.html:265.
 pub const MODE_LABEL: TextSpec = spec(13.0, 600, 0.0, None);
-/// `.mode-status`: design/mock/index.html:74-340.
+/// `.mode-status`: design/mock/index.html:271.
 pub const MODE_STATUS: TextSpec = spec(12.0, 400, 0.0, None);
-/// `.slider-row .lbl`: design/mock/index.html:74-340.
+/// `.slider-row .lbl`: design/mock/index.html:274.
 pub const SLIDER_LABEL: TextSpec = spec(12.5, 400, 0.0, None);
-/// `.home-head h1`: design/mock/index.html:74-340.
+/// `.home-head h1`: design/mock/index.html:279.
 pub const HOME_TITLE: TextSpec = spec(34.0, 700, -0.03, None);
-/// `.home-head p`: design/mock/index.html:74-340.
+/// `.home-head p`: design/mock/index.html:280.
 pub const HOME_SUB: TextSpec = spec(14.0, 400, 0.0, None);
-/// `.card-name`: design/mock/index.html:74-340.
+/// `.card-name`: design/mock/index.html:295.
 pub const CARD_NAME: TextSpec = spec(16.0, 650, -0.01, None);
-/// `.card-mode`: design/mock/index.html:74-340.
+/// `.card-mode`: design/mock/index.html:296.
 pub const CARD_MODE: TextSpec = spec(12.5, 400, 0.0, None);
-/// `.mb`: design/mock/index.html:74-340.
+/// `.mb`: design/mock/index.html:299.
 pub const MINIBATT: TextSpec = spec(12.0, 400, 0.0, None);
-/// `.metric b`: design/mock/index.html:74-340.
+/// `.metric b`: design/mock/index.html:319.
 pub const METRIC_VALUE: TextSpec = spec(30.0, 300, -0.03, None);
-/// `.dialog h2 (bold by default)`: design/mock/index.html:74-340.
+/// `.dialog h2 (bold by default)`: design/mock/index.html:333.
 pub const DIALOG_TITLE: TextSpec = spec(18.0, 700, -0.01, None);
-/// `.facts div`: design/mock/index.html:74-340.
+/// `.facts div`: design/mock/index.html:336.
 pub const FACTS_ROW: TextSpec = spec(12.5, 400, 0.0, None);
-/// `.tray-foot button`: design/mock/index.html:74-340.
+/// `.tray-foot button`: design/mock/index.html:361.
 pub const TRAY_FOOT_BUTTON: TextSpec = spec(12.0, 600, 0.0, None);
 
 /// The egui format of a style in `color`, set in Inter: `wght` is the weight and `opsz` the size
