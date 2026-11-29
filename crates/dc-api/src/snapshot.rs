@@ -131,6 +131,18 @@ pub enum Setting {
     EqPreset(EqPreset),
     /// Set the six band gains of the current preset.
     EqBands([i8; 6]),
+    /// Turn speak-to-chat on or off.
+    SpeakToChat(bool),
+    /// Set the speak-to-chat sensitivity and timeout together (written whole).
+    SpeakToChatConfig(SpeakToChatConfig),
+    /// Turn DSEE (audio upsampling) on or off.
+    Dsee(bool),
+    /// Turn pausing playback when the headphones are taken off on or off.
+    PauseWhenTakenOff(bool),
+    /// Set automatic power off; the variants a model accepts depend on the model.
+    AutoPowerOff(AutoPowerOff),
+    /// Turn voice notifications on or off.
+    VoiceNotifications(bool),
 }
 
 /// How a write ended.

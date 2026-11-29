@@ -453,18 +453,10 @@ async fn dsee_write_not_confirmed_when_reply_differs() {
     h.at(1000).await;
     let outcome = h.set(Setting::Dsee(true)).await;
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling of the reply (E7 02 00 00): off;
-    // our deviation (rule A5), not upstream: the last confirmed value is shown, never the request
-    assert_eq!(
-        h.state.borrow().dsee,
-        Reading::Value {
-            value: WriteState::NotConfirmed {
-                requested: true,
-                last_confirmed: false,
-            },
-            freshness: snapshot_at(160),
-        }
-    );
+    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling of the reply (E7 02 00 00): off.
+    // our deviation (rule A5), not upstream: the reading shows what the device reported (off,
+    // read at 1030), never the request; the outcome says the write was not applied
+    assert_eq!(h.state.borrow().dsee, value(false, 1030));
     // nothing is re-sent: one SET only
     h.at(30_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -520,7 +512,11 @@ async fn set_refused_when_not_on_model() {
     // The XM3 has no speak-to-chat (sonyConfig / deviceConfigs/WH-1000XM3.js, c7d169b). The
     // stream holds no SET frame, so any written frame is a mismatch.
     let mut h = start(XM3_INIT, xm4_xm3(), None).await;
-    settings_done(&mut h).await;
+    // the XM3's last settings read is auto power off (no paired-host list on it)
+    h.until("auto power off", |s| {
+        matches!(s.auto_power_off, Reading::Value { .. })
+    })
+    .await;
     let outcome = h.set(Setting::SpeakToChat(true)).await;
     assert_eq!(
         outcome.await.unwrap(),

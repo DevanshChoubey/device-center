@@ -5,17 +5,29 @@
 
 use dc_core::{Freshness, Reading, Timestamp, WriteError, WriteState};
 use dc_protocol::sony::frame::MessageType;
-use dc_protocol::sony::v1::{ListeningMode, MessageError, NcAsmSetting, Request};
+use dc_protocol::sony::v1::{
+    AutoPowerOff, ListeningMode, MessageError, NcAsmSetting, Request, SpeakToChatConfig,
+};
 use tokio::sync::oneshot;
 use tracing::debug;
 
 use super::values::{Want, time_out, update};
-use super::{FEATURE_EQUALIZER, FEATURE_LISTENING, FEATURE_NOISE_CANCELLING, Session, Stop};
+use super::{
+    FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
+    FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
+    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting,
+};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
 const STATE_EQUALIZER: &str = "equalizer";
+const STATE_SPEAK_TO_CHAT: &str = "speak-to-chat";
+const STATE_SPEAK_TO_CHAT_CONFIG: &str = "speak-to-chat configuration";
+const STATE_DSEE: &str = "DSEE";
+const STATE_PAUSE: &str = "pause when taken off";
+const STATE_AUTO_POWER_OFF: &str = "auto power off";
+const STATE_VOICE_NOTIFICATIONS: &str = "voice notifications";
 
 /// What a write asked for, and so what a report must show to confirm it.
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +38,18 @@ pub(super) enum Target {
     EqPreset(EqPreset),
     /// This preset with these bands.
     EqBands(Equalizer),
+    /// Speak-to-chat on or off.
+    SpeakToChat(bool),
+    /// This whole speak-to-chat configuration.
+    SpeakToChatConfig(SpeakToChatConfig),
+    /// DSEE on or off.
+    Dsee(bool),
+    /// Pause when taken off, on or off.
+    PauseWhenTakenOff(bool),
+    /// This automatic power off setting.
+    AutoPowerOff(AutoPowerOff),
+    /// Voice notifications on or off.
+    VoiceNotifications(bool),
 }
 
 /// The write in flight.
@@ -42,7 +66,7 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
-        let (target, payload, want) = match self.prepare(setting) {
+        let (target, payload, kind, want) = match self.prepare(setting) {
             Ok(prepared) => prepared,
             Err(error) => {
                 let _ = reply.send(Err(error));
@@ -55,7 +79,7 @@ impl Session {
         }
         self.write = Some(PendingWrite { target, reply });
         let before = self.replies.get(want);
-        let mut deadline = self.send_payload(MessageType::Command1, payload).await?;
+        let mut deadline = self.send_payload(kind, payload).await?;
         if self.replies.get(want) == before {
             let read_back = match want {
                 Want::Equalizer => Request::Equalizer,
@@ -82,34 +106,29 @@ impl Session {
     }
 
     /// Checks a write against the model and the protocol and builds its SET payload.
-    pub(super) fn prepare(&self, setting: Setting) -> Result<(Target, Vec<u8>, Want), ApiError> {
+    ///
+    /// Returns the target, the SET payload, the message type it goes out as (the request's own:
+    /// voice notifications are Command 2) and the reply that confirms it.
+    pub(super) fn prepare(
+        &self,
+        setting: Setting,
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
         let caps = self.model.caps;
         let refuse = |error: MessageError| refusal(&error, self.model.name);
         match setting {
-            Setting::Listening(requested) => {
-                if !caps.ambient_sound_control {
-                    return Err(self.not_on_model(FEATURE_LISTENING));
-                }
-                if caps.no_noise_cancelling && requested.mode == ListeningMode::NoiseCancelling {
-                    return Err(self.not_on_model(FEATURE_NOISE_CANCELLING));
-                }
-                let payload = Request::SetNcAsm(requested)
-                    .payload(&caps)
-                    .map_err(refuse)?;
-                Ok((
-                    Target::Listening(as_sent(requested)),
-                    payload,
-                    Want::Listening,
-                ))
-            }
+            Setting::Listening(requested) => self.prepare_listening(requested),
             Setting::EqPreset(preset) => {
                 if !caps.equalizer_six_bands {
                     return Err(self.not_on_model(FEATURE_EQUALIZER));
                 }
-                let payload = Request::SetEqPreset(preset)
-                    .payload(&caps)
-                    .map_err(refuse)?;
-                Ok((Target::EqPreset(preset), payload, Want::Equalizer))
+                let request = Request::SetEqPreset(preset);
+                let payload = request.payload(&caps).map_err(refuse)?;
+                Ok((
+                    Target::EqPreset(preset),
+                    payload,
+                    request.message_type(),
+                    Want::Equalizer,
+                ))
             }
             Setting::EqBands(bands) => {
                 if !caps.equalizer_six_bands {
@@ -118,30 +137,111 @@ impl Session {
                 // derived-upstream: sonyDevice.js:_setEqualizerCustomBands stores the bands
                 // under the current preset. A preset from the previous link is not current
                 // (rule A2), so it is not used.
-                let preset = match &self.state.borrow().equalizer {
-                    Reading::Value {
-                        value,
-                        freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
-                    } => value.shown().preset,
-                    Reading::Value {
-                        freshness: Freshness::Stale { .. },
-                        ..
-                    }
-                    | Reading::Unsupported { .. }
-                    | Reading::Error(_) => {
-                        return Err(Self::current_unknown(STATE_EQUALIZER));
-                    }
-                };
-                let payload = Request::SetEqBands { preset, bands }
-                    .payload(&caps)
-                    .map_err(refuse)?;
+                let preset = self.current_eq_preset()?;
+                let request = Request::SetEqBands { preset, bands };
+                let payload = request.payload(&caps).map_err(refuse)?;
                 Ok((
                     Target::EqBands(Equalizer { preset, bands }),
                     payload,
+                    request.message_type(),
                     Want::Equalizer,
                 ))
             }
+            Setting::SpeakToChat(on) => self.prepare_setting(
+                Want::SpeakToChat,
+                FEATURE_SPEAK_TO_CHAT,
+                &Request::SetSpeakToChat(on),
+                Target::SpeakToChat(on),
+            ),
+            Setting::SpeakToChatConfig(config) => self.prepare_setting(
+                Want::SpeakToChatConfig,
+                FEATURE_SPEAK_TO_CHAT_CONFIG,
+                &Request::SetSpeakToChatConfig(config),
+                Target::SpeakToChatConfig(config),
+            ),
+            Setting::Dsee(on) => self.prepare_setting(
+                Want::Dsee,
+                FEATURE_DSEE,
+                &Request::SetDsee(on),
+                Target::Dsee(on),
+            ),
+            Setting::PauseWhenTakenOff(on) => self.prepare_setting(
+                Want::PauseWhenTakenOff,
+                FEATURE_PAUSE,
+                &Request::SetPauseWhenTakenOff(on),
+                Target::PauseWhenTakenOff(on),
+            ),
+            Setting::AutoPowerOff(requested) => self.prepare_setting(
+                Want::AutoPowerOff,
+                FEATURE_AUTO_POWER_OFF,
+                &Request::SetAutoPowerOff(requested),
+                Target::AutoPowerOff(requested),
+            ),
+            Setting::VoiceNotifications(on) => self.prepare_setting(
+                Want::VoiceNotifications,
+                FEATURE_VOICE_NOTIFICATIONS,
+                &Request::SetVoiceNotifications(on),
+                Target::VoiceNotifications(on),
+            ),
         }
+    }
+
+    fn prepare_listening(
+        &self,
+        requested: NcAsmSetting,
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
+        let caps = self.model.caps;
+        if !caps.ambient_sound_control {
+            return Err(self.not_on_model(FEATURE_LISTENING));
+        }
+        if caps.no_noise_cancelling && requested.mode == ListeningMode::NoiseCancelling {
+            return Err(self.not_on_model(FEATURE_NOISE_CANCELLING));
+        }
+        let request = Request::SetNcAsm(requested);
+        let payload = request
+            .payload(&caps)
+            .map_err(|error| refusal(&error, self.model.name))?;
+        Ok((
+            Target::Listening(as_sent(requested)),
+            payload,
+            request.message_type(),
+            Want::Listening,
+        ))
+    }
+
+    /// The equalizer preset the device last reported on this link.
+    fn current_eq_preset(&self) -> Result<EqPreset, ApiError> {
+        match &self.state.borrow().equalizer {
+            Reading::Value {
+                value,
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            } => Ok(value.shown().preset),
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => Err(Self::current_unknown(STATE_EQUALIZER)),
+        }
+    }
+
+    /// A write of one of the settings read after the state: the model must have the feature, and
+    /// the protocol must accept the value on it. `want` is both the feature check and the reply
+    /// that confirms the write.
+    fn prepare_setting(
+        &self,
+        want: Want,
+        feature: &'static str,
+        request: &Request,
+        target: Target,
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
+        if !has_setting(self.model, want) {
+            return Err(self.not_on_model(feature));
+        }
+        let payload = request
+            .payload(&self.model.caps)
+            .map_err(|error| refusal(&error, self.model.name))?;
+        Ok((target, payload, request.message_type(), want))
     }
 
     fn not_on_model(&self, feature: &'static str) -> ApiError {
@@ -164,6 +264,24 @@ impl Session {
             Target::EqPreset(_) | Target::EqBands(_) => {
                 (FEATURE_EQUALIZER, Self::current_unknown(STATE_EQUALIZER))
             }
+            Target::SpeakToChat(_) => (
+                FEATURE_SPEAK_TO_CHAT,
+                Self::current_unknown(STATE_SPEAK_TO_CHAT),
+            ),
+            Target::SpeakToChatConfig(_) => (
+                FEATURE_SPEAK_TO_CHAT_CONFIG,
+                Self::current_unknown(STATE_SPEAK_TO_CHAT_CONFIG),
+            ),
+            Target::Dsee(_) => (FEATURE_DSEE, Self::current_unknown(STATE_DSEE)),
+            Target::PauseWhenTakenOff(_) => (FEATURE_PAUSE, Self::current_unknown(STATE_PAUSE)),
+            Target::AutoPowerOff(_) => (
+                FEATURE_AUTO_POWER_OFF,
+                Self::current_unknown(STATE_AUTO_POWER_OFF),
+            ),
+            Target::VoiceNotifications(_) => (
+                FEATURE_VOICE_NOTIFICATIONS,
+                Self::current_unknown(STATE_VOICE_NOTIFICATIONS),
+            ),
         };
         self.state.send_if_modified(|s| {
             result = match target {
@@ -177,6 +295,14 @@ impl Session {
                     now,
                 ),
                 Target::EqBands(requested) => request(&mut s.equalizer, |_| requested, now),
+                Target::SpeakToChat(on) => request(&mut s.speak_to_chat, |_| on, now),
+                Target::SpeakToChatConfig(config) => {
+                    request(&mut s.speak_to_chat_config, |_| config, now)
+                }
+                Target::Dsee(on) => request(&mut s.dsee, |_| on, now),
+                Target::PauseWhenTakenOff(on) => request(&mut s.pause_when_taken_off, |_| on, now),
+                Target::AutoPowerOff(setting) => request(&mut s.auto_power_off, |_| setting, now),
+                Target::VoiceNotifications(on) => request(&mut s.voice_notifications, |_| on, now),
             }
             .map_err(|missing| match missing {
                 Refused::Pending => ApiError::WritePending,
@@ -205,6 +331,20 @@ impl Session {
                 Target::EqBands(requested) => {
                     confirmed_value(&snapshot.equalizer) == Some(&requested)
                 }
+                Target::SpeakToChat(on) => confirmed_value(&snapshot.speak_to_chat) == Some(&on),
+                Target::SpeakToChatConfig(config) => {
+                    confirmed_value(&snapshot.speak_to_chat_config) == Some(&config)
+                }
+                Target::Dsee(on) => confirmed_value(&snapshot.dsee) == Some(&on),
+                Target::PauseWhenTakenOff(on) => {
+                    confirmed_value(&snapshot.pause_when_taken_off) == Some(&on)
+                }
+                Target::AutoPowerOff(setting) => {
+                    confirmed_value(&snapshot.auto_power_off) == Some(&setting)
+                }
+                Target::VoiceNotifications(on) => {
+                    confirmed_value(&snapshot.voice_notifications) == Some(&on)
+                }
             };
             if confirmed {
                 WriteOutcome::Confirmed
@@ -215,6 +355,12 @@ impl Session {
             self.state.send_modify(|s| match write.target {
                 Target::Listening(_) => update(&mut s.listening, time_out),
                 Target::EqPreset(_) | Target::EqBands(_) => update(&mut s.equalizer, time_out),
+                Target::SpeakToChat(_) => update(&mut s.speak_to_chat, time_out),
+                Target::SpeakToChatConfig(_) => update(&mut s.speak_to_chat_config, time_out),
+                Target::Dsee(_) => update(&mut s.dsee, time_out),
+                Target::PauseWhenTakenOff(_) => update(&mut s.pause_when_taken_off, time_out),
+                Target::AutoPowerOff(_) => update(&mut s.auto_power_off, time_out),
+                Target::VoiceNotifications(_) => update(&mut s.voice_notifications, time_out),
             });
             WriteOutcome::NotConfirmed
         };

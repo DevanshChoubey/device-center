@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use clap::Parser as _;
 use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, WriteOutcome};
-use dc_core::{Freshness, LinkState, Reading};
+use dc_core::{Freshness, LinkState, Reading, WriteState};
 
 use crate::app::App;
 use crate::args::{Change, Cli, Command};
@@ -252,6 +252,15 @@ fn reason<T>(r: &Reading<T>) -> String {
     }
 }
 
+/// The last confirmed value of a reading, shown plainly, with its freshness.
+fn plain<T: std::fmt::Debug>(r: &Reading<WriteState<T>>) -> Result<(String, Freshness), String> {
+    match r {
+        Reading::Value { value, freshness } => Ok((format!("{:?}", value.shown()), *freshness)),
+        Reading::Unsupported { reason } => Err(reason.clone()),
+        Reading::Error(e) => Err(e.to_string()),
+    }
+}
+
 /// "Not confirmed: still on `value` (`freshness`)", the value being the one the device last
 /// confirmed.
 fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
@@ -270,6 +279,13 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Reading::Unsupported { reason } => Err(reason.clone()),
             Reading::Error(e) => Err(e.to_string()),
         },
+        // The CLI commands for these settings come later; until then the value is shown plainly.
+        Setting::SpeakToChat(_) => plain(&s.speak_to_chat),
+        Setting::SpeakToChatConfig(_) => plain(&s.speak_to_chat_config),
+        Setting::Dsee(_) => plain(&s.dsee),
+        Setting::PauseWhenTakenOff(_) => plain(&s.pause_when_taken_off),
+        Setting::AutoPowerOff(_) => plain(&s.auto_power_off),
+        Setting::VoiceNotifications(_) => plain(&s.voice_notifications),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
