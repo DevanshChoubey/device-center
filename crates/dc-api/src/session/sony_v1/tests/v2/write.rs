@@ -82,6 +82,17 @@ const EQ_BRIGHT: &str = "1000 out 3e 0c 00 00 00 00 04 58 00 10 00 78 3c\n\
 1030 in 3e 0c 00 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c4 3c\n\
 1030 out 3e 01 01 00 00 00 00 02 3c\n";
 
+// derived-upstream: setEqualizerPreset (:620-631, `58 inquiry preset 00`, the inquiry byte 00 of
+// the T1 id 50 and Vocal = 14 of sonyConfig.js `EqualizerPreset`), GET `56 00`, and a reply of
+// _parseEqualizer (:595) that still holds the init's Bright (`57 00 10 06 0a 0c 0d 0a 09 0b`):
+// the device did not change preset. Frames computed by hand (framing: _encodeSonyMessage).
+const EQ_VOCAL_REPLY_BRIGHT: &str = "1000 out 3e 0c 00 00 00 00 04 58 00 14 00 7c 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 56 00 65 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c4 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
 // derived-upstream: setAutomaticPowerOff (:920, `28 05 state time`, state 11 = disabled), GET
 // `26 05`, reply of _parseAutomaticPowerOff `27 05 11 00`.
 const APO_OFF: &str = "1000 out 3e 0c 00 00 00 00 04 28 05 11 00 4e 3c\n\
@@ -211,6 +222,27 @@ async fn v2_eq_preset_uses_inquiry_type() {
             1030
         )
     );
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_eq_preset_not_confirmed_when_reply_differs() {
+    let h = ready(EQ_VOCAL_REPLY_BRIGHT).await;
+    let outcome = h.set(Setting::EqPreset(EqPreset::Vocal)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    // our rule A5: the reading shows what the device reported (Bright, read at 1030), never the
+    // request
+    assert_eq!(
+        h.state.borrow().equalizer,
+        value(
+            Equalizer {
+                preset: EqPreset::Bright,
+                bands: [0, 2, 3, 0, -1, 1],
+            },
+            1030
+        )
+    );
+    // nothing is re-sent: one SET and one GET only
     settled(&h).await;
 }
 

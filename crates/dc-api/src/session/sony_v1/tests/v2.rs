@@ -494,6 +494,26 @@ async fn v2_ten_band_model_does_not_read_eq() {
     quiet_after(&h, 1000).await;
 }
 
+// A ten-band model's equalizer is not ported, whether or not a session runs: the reason is the
+// same one the running session and the write path give (ours, rule A1), never "not on <model>".
+#[test]
+fn unreadable_ten_band_model_says_not_ported() {
+    // derived-upstream: deviceConfigs/WH-1000XM6.js (ten-band equalizer), c7d169b
+    let ten = model("WH-1000XM6");
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(ten.name),
+        Some(ten.class),
+    );
+    crate::session::sony_v1::unreadable(&mut s, ten, &ReadError::NotConnected);
+    assert_eq!(s.equalizer, unsupported(TEN_BANDS));
+    // a six-band model's equalizer is readable, so it shows the error
+    let six = xm5();
+    crate::session::sony_v1::unreadable(&mut s, six, &ReadError::NotConnected);
+    assert_eq!(s.equalizer, Reading::Error(ReadError::NotConnected));
+}
+
 #[tokio::test(start_paused = true)]
 async fn v2_paired_hosts_expose_no_address() {
     let text = XM5_INIT.replace(XM5_HOSTS_NONE, XM5_HOSTS_TWO);

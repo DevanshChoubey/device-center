@@ -189,6 +189,11 @@ pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &Rea
     };
     s.equalizer = if model.caps.equalizer_six_bands {
         Reading::Error(error.clone())
+    } else if model.caps.equalizer_ten_bands {
+        // The model has an equalizer we do not port; say so, as a running session does.
+        Reading::Unsupported {
+            reason: reads::TEN_BANDS.to_owned(),
+        }
     } else {
         unsupported(FEATURE_EQUALIZER, model)
     };
