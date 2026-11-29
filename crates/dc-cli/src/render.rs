@@ -372,12 +372,19 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     )
 }
 
+/// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
+/// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    format!(
-        "Another app is using the control channel of {}. Close it (for example: systemctl --user \
-         stop sonyd) and try again.",
-        device(s)
-    )
+    match &s.galaxy {
+        Some(_) => {
+            "Another app is using the earbuds' control channel; close it and try again".to_owned()
+        }
+        None => format!(
+            "Another app is using the control channel of {}. Close it (for example: systemctl \
+             --user stop sonyd) and try again.",
+            device(s)
+        ),
+    }
 }
 
 #[cfg(test)]

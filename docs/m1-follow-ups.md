@@ -143,7 +143,15 @@ settled.
 - Debug serial (0x29, cradle serial 0xCD): never asked (plan call 6). A later plan may show it
   behind an opt-in, with the scrubber already masking it in recordings.
 - Windows and macOS transport (neither has a Bluetooth backend yet, so Galaxy is Linux only).
-- The busy-channel message (`dc-cli` `render::busy`) tells a Galaxy user to stop `sonyd`; it was
-  written for Sony. Give it model-specific copy.
-- Galaxy text sent by the device (the firmware string) reaches the terminal raw, like the Sony
-  host names above. Escape control characters in both.
+- Owner-approved interim copy (2026-11-30); revisit after the Buds Pro hardware check:
+  - wear phrases "not connected", "out of the case, not worn", "in closed case";
+  - "Off (flat)" (equalizer), "none" (an empty cycle set), "other" (a touch action),
+    "N of 32" (stereo balance) and the noise-cycle sentence "Left ...; right ...".
+- Galaxy label overflow: "Noise control with one earbud" is 29 characters, past the 26-column
+  label width, so its value is pushed right of the others. Owner-approved interim (2026-11-30);
+  revisit with the copy above.
+- Busy channel: a Galaxy session now says "Another app is using the earbuds' control channel; close
+  it and try again" (owner-approved copy, 2026-11-30); Sony keeps the `sonyd` text. The choice is
+  by `DeviceSnapshot::galaxy`, not by a brand type (dc-core `Brand` has Sony only).
+- Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
+  not part of that: `firmware()` accepts only printable ASCII.

@@ -256,6 +256,28 @@ fn busy_channel_message() {
     assert_eq!(out.status.code(), Some(1));
 }
 
+/// The busy-channel remedy for a Galaxy device. Provenance: owner-approved copy, 2026-11-30.
+const GALAXY_BUSY: &str =
+    "Another app is using the earbuds' control channel; close it and try again";
+
+#[test]
+fn galaxy_busy_does_not_mention_sonyd() {
+    let env = Env::new();
+    let fixture = env.fixture("busy_buds.txt", &format!("{GALAXY_HEADER}# replay: busy\n"));
+    for args in [
+        &["status", "Pocket Buds"][..],
+        &["set", "Pocket Buds", "noise-control", "ambient"][..],
+    ] {
+        let mut full = vec!["--replay", path(&fixture)];
+        full.extend_from_slice(args);
+        let out = env.run(&full);
+        let all = format!("{}{}", stdout(&out), stderr(&out));
+        assert!(all.contains(GALAXY_BUSY), "{all}");
+        assert!(!all.contains("sonyd"), "{all}");
+        assert_eq!(out.status.code(), Some(1), "{all}");
+    }
+}
+
 #[test]
 fn list_shows_id_name_model_and_link_then_id_prefix_selects() {
     let env = Env::new();
@@ -812,8 +834,9 @@ fn auto_power_off_times_refused_on_xm4() {
         "{}",
         stderr(&out)
     );
-    // (The ticket is answered by the device task, so "Waiting for ..." may print first, as for
-    // every refusal; nothing is confirmed and the exit code is 1, not 3.)
+    // The refusal is made before anything is sent, so no "Waiting for ..." line is printed;
+    // nothing is confirmed and the exit code is 1, not 3.
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
     assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
 }
 
@@ -891,8 +914,9 @@ fn galaxy_status_shows_every_reading_with_freshness() {
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
     assert!(text.contains("Pocket Buds (Galaxy Buds Pro)"), "{text}");
-    // every value is one the dc-api session tests read from the same bytes (reads.rs,
-    // init_reads_every_pro_reading_as_snapshot), as a polled reply: "read <time>"
+    // every value but the wear is one the dc-api session tests read from the same layout (reads.rs,
+    // init_reads_every_pro_reading_as_snapshot, which has wear byte 0x12); here wear byte 6 is
+    // 0x13. Each is a polled reply: "read <time>"
     for (label, value) in [
         ("Battery, left", "72%"),
         ("Battery, right", "65%"),
@@ -1006,6 +1030,8 @@ fn set_refused_when_not_in_revision_exits_1() {
         stderr(&out)
     );
     assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
+    // nothing was sent, so nothing is waiting for the device
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
 #[test]
@@ -1061,12 +1087,38 @@ fn mask_times(text: &str) -> String {
     out
 }
 
-// The output of `dc status` on xm4_init_derived.txt, captured from the dc binary built at
-// 73b7525 with the dc-cli sources still exactly as at e04c812 (before the Galaxy CLI), times and
-// id masked. NO golden file exists in the repo (searched), so this is our own output pinned, not
-// an upstream-derived expectation (rule A6): it proves the Galaxy change altered no byte of the
-// Sony output, nothing more. The values in it are separately derived-upstream in
-// status_shows_freshness_for_every_value and status_shows_new_settings_with_freshness.
+// Expected `dc status` output for xm4_init_derived.txt, derived by hand (provenance:
+// derived-upstream, BudsLink c7d169b, src/lib/devices/sony/). Frame layout: `3e 0c seq len(4)
+// payload sum 3e`; payload[0] is the command id. Each value is the parse of one fixture frame
+// (line numbers of xm4_init_derived.txt):
+//   Battery 72%             line 23, payload 11 00 48 00: _parseBatteryStatus type=payload[1]=0
+//                           (single), level=payload[2]=0x48=72, charging=payload[3]=0
+//   Listening mode          line 30, payload 67 02 01 02 02 01 00 00: _parseAmbientSoundControl
+//                           m0=01, m1=02, m2=02 (not 00/01) gives ANC_ON
+//   Ambient level 0 of 20   same frame: level=payload[7]=0 (valid 0..=20)
+//   Focus on voice off      same frame: payload[6]=00
+//   Equalizer               line 27, payload 57 01 a1 06 0a 0c 0d 0a 09 0b: _parseEqualizer
+//                           preset=payload[2]=0xa1 (sonyConfig.js EqualizerPreset.CUSTOM_1), six
+//                           bands payload[4..10] minus 10 = 0 +2 +3 0 -1 +1
+//   Firmware 2.5.0          line 15, payload 05 02 05 32 2e 35 2e 30: _parseDeviceInfoFirmware
+//                           len=payload[2]=5, bytes "2.5.0"
+//   Speak-to-chat Off       line 51, payload f7 05 01 00: _parseSpeakToChatEnable
+//                           payload[2]=01, payload[3]=00
+//   ... sensitivity High    line 55, payload fb 05 00 01 00 02: _parseSpeakToChatConfig
+//                           payload[3]=01 (Speak2ChatSensitivity.HIGH)
+//   ... duration Long       same frame: payload[5]=02 (Speak2ChatTimeout.LONG)
+//   DSEE Off                line 39, payload e7 01 00 00: _parseAudioUpsampling payload[3]=00
+//   Pause when taken off On line 43, payload f7 03 00 01: _parsePauseWhenTakenOff payload[3]=01
+//   Auto power off          line 47, payload f7 04 01 10 00: _parseAutomaticPowerOff
+//                           state=payload[3]=0x10 (AutoPowerOffState.ENABLE), time=payload[4]=0;
+//                           WH-1000XM4 has no automaticPowerOffByTime, so no time is shown
+//   Voice notifications On  line 35, payload 47 01 01 01: _parseVoiceNotifications payload[3]=01
+//   Paired devices          line 58, payload 37 01 00 00: _parseDeviceList deviceCount=payload[2]=0
+// Label, layout and wording (column width, "read hh:mm:ss", "Noise Cancelling", "0 of 20",
+// "Custom 1, bands ...", "none connected", "When taken off") are copied from
+// crates/dc-cli/src/render.rs (its Sony lines are the same at e04c812 and now; only Galaxy
+// gating and visibility changed). The header
+// line's name and model come from the fixture header (lines 3-5); the id and times are masked.
 const SONY_STATUS_BASELINE: &str = "\
 Studio Cans (WH-1000XM4), id <ID>: connected since hh:mm:ss
   Battery                    72%  read hh:mm:ss
@@ -1107,4 +1159,54 @@ fn sony_status_output_unchanged() {
         SONY_STATUS_BASELINE
     );
     assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn a_sony_setting_on_a_galaxy_device_is_refused_with_its_reason() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "dsee",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    // plan call 11 (our design): a Galaxy session has no Sony settings; FeatureNotOnModel names
+    // the feature and the model (dc-api `begin`)
+    assert!(
+        stderr(&out).contains("Sony headphone settings is not available on Galaxy Buds Pro."),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_on_an_unported_model_is_refused_with_its_reason() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "live.txt",
+        "# provenance: derived-upstream\n# model: Galaxy Buds Live\n\
+         # address: 02:00:00:00:00:02\n# name: Pocket Live\n",
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Live",
+        "sidetone",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    // plan call 2: only the Buds Pro layout is ported (the dc-api manager's copy)
+    assert!(
+        stderr(&out).contains("this Galaxy Buds model's protocol is not ported yet"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
