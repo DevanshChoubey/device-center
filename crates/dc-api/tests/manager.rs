@@ -251,13 +251,17 @@ impl Transport for Profiled {
     }
 }
 
+fn is_not_ported<T>(r: &Reading<T>, not_ported: &str) -> bool {
+    matches!(r, Reading::Unsupported { reason } if reason == not_ported)
+}
+
 #[tokio::test(start_paused = true)]
 async fn sony_v2_device_runs_a_v2_session() {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Studio Cans".to_owned()),
         // derived-upstream: deviceConfigs/WH-1000XM5.js modaliasPrefix 'v054Cp0DF0', c7d169b
-        modalias: Some("bluetooth:v054Cp0DF0d0C00".to_owned()),
+        modalias: Some("bluetooth:v054Cp0DF0".to_owned()),
         uuids: vec![SONY_V1_UUID, SONY_V2_UUID],
         connected: true,
     };
@@ -305,13 +309,21 @@ async fn sony_v2_device_runs_a_v2_session() {
         }]
     );
     let not_ported = "Sony protocol v2 is not ported yet";
-    assert!(!matches!(&s.listening, Reading::Unsupported { reason } if reason == not_ported));
-    assert!(!matches!(&s.equalizer, Reading::Unsupported { reason } if reason == not_ported));
-    assert!(!matches!(&s.firmware, Reading::Unsupported { reason } if reason == not_ported));
+    // No reading anywhere in the snapshot is "not ported yet".
+    assert!(!is_not_ported(&s.listening, not_ported));
+    assert!(!is_not_ported(&s.equalizer, not_ported));
+    assert!(!is_not_ported(&s.firmware, not_ported));
+    assert!(!is_not_ported(&s.speak_to_chat, not_ported));
+    assert!(!is_not_ported(&s.speak_to_chat_config, not_ported));
+    assert!(!is_not_ported(&s.dsee, not_ported));
+    assert!(!is_not_ported(&s.pause_when_taken_off, not_ported));
+    assert!(!is_not_ported(&s.auto_power_off, not_ported));
+    assert!(!is_not_ported(&s.voice_notifications, not_ported));
+    assert!(!is_not_ported(&s.paired_hosts, not_ported));
     assert!(
         !s.battery
             .iter()
-            .any(|p| matches!(&p.reading, Reading::Unsupported { reason } if reason == not_ported))
+            .any(|p| is_not_ported(&p.reading, not_ported))
     );
 }
 
