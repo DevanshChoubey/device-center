@@ -14,16 +14,6 @@
     unreachable_pub,
     reason = "each test crate that includes the rig uses a part of it; its API is `pub` as the plan names it"
 )]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::arithmetic_side_effects,
-    clippy::float_arithmetic,
-    clippy::too_many_lines,
-    reason = "test support: a rig that cannot do what a test asks must stop the test"
-)]
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,6 +23,7 @@ use dc_app::DcApp;
 use dc_app::boot::{Boot, REPLAY_ID_KEY, Source};
 use dc_app::core::AppCore;
 use dc_app::route::{Route, SubPage};
+pub use dc_app::theme::tokens::ThemeMode;
 use dc_core::{Clock, Timestamp};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, HarnessBuilder};
@@ -46,21 +37,11 @@ const STEP_MS: i64 = 100;
 /// The rig clock when the link opens: the mock's 14:28:00Z on 2026-11-25.
 const START: &str = "2026-11-25T14:28:00Z";
 
-/// The theme of a rig. Task 7's `theme::ThemeMode` replaces this when it merges.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThemeMode {
-    /// The dark theme.
-    Dark,
-    /// The light theme.
-    Light,
-}
-
-impl ThemeMode {
-    fn egui(self) -> egui::Theme {
-        match self {
-            ThemeMode::Dark => egui::Theme::Dark,
-            ThemeMode::Light => egui::Theme::Light,
-        }
+/// The egui system theme that makes the app pick `theme` (`ThemeMode::from_system`).
+fn system_theme(theme: ThemeMode) -> egui::Theme {
+    match theme {
+        ThemeMode::Dark => egui::Theme::Dark,
+        ThemeMode::Light => egui::Theme::Light,
     }
 }
 
@@ -153,6 +134,10 @@ impl Plan {
     ///
     /// # Errors
     /// [`UnknownState`] when the id is not a state of the checklist's grammar.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table of the checklist's state ids, as long as the checklist is"
+    )]
     pub fn of(id: &str) -> Result<Plan, UnknownState> {
         let unknown = || UnknownState(id.to_owned());
         let mut parts = id.split('.');
@@ -264,6 +249,10 @@ impl Plan {
 }
 
 /// The text of a fixture of `tests/fixtures`.
+#[expect(
+    clippy::panic,
+    reason = "test support: a fixture that cannot be read must stop the test"
+)]
 pub fn fixture_text(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -273,6 +262,10 @@ pub fn fixture_text(name: &str) -> String {
 }
 
 /// Milliseconds since the Unix epoch of an RFC 3339 time.
+#[expect(
+    clippy::unwrap_used,
+    reason = "test support: a literal timestamp that does not parse must stop the test"
+)]
 fn epoch_ms(rfc3339: &str) -> i64 {
     let t: jiff::Timestamp = rfc3339.parse().unwrap();
     t.as_millisecond()
@@ -297,6 +290,11 @@ impl Rig {
     }
 
     /// As [`Rig::new`], with a reconnect backoff schedule in milliseconds (`None`: the default).
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a rig that cannot start must stop the test; millisecond counters are bounded"
+    )]
     pub fn with_backoff(
         fixture: &str,
         opts: ReplayOptions,
@@ -317,7 +315,7 @@ impl Rig {
         let builder: HarnessBuilder<DcApp> = Harness::<DcApp>::builder()
             .with_size(egui::vec2(SIZE.0, SIZE.1))
             .with_pixels_per_point(1.0)
-            .with_theme(theme.egui());
+            .with_theme(system_theme(theme));
         #[cfg(feature = "snapshots")]
         let builder = builder.wgpu();
         let harness = builder.build_eframe(move |cc| {
@@ -368,6 +366,10 @@ impl Rig {
         Rig::build(id, false)
     }
 
+    #[expect(
+        clippy::panic,
+        reason = "test support: an unknown state id must stop the test"
+    )]
     fn build(id: &str, with_ui_steps: bool) -> Rig {
         let plan = Plan::of(id).unwrap_or_else(|e| panic!("`{}` is not a state id", e.0));
         let mut rig = Rig::with_backoff(plan.fixture, plan.opts, plan.backoff_ms, plan.theme);
@@ -388,6 +390,11 @@ impl Rig {
     ///
     /// # Panics
     /// When the time is before the rig's time: time does not go back.
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a time that does not parse must stop the test; millisecond counters are bounded"
+    )]
     pub fn at(&mut self, hh_mm_ss: &str) {
         let target = self.midnight_ms + seconds_of_day(hh_mm_ss) * 1000;
         assert!(
@@ -432,6 +439,10 @@ impl Rig {
     }
 
     /// Scrolls the content by `points`, with the pointer over it.
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "a scroll distance in points, as egui takes it"
+    )]
     pub fn scroll(&mut self, points: f32) {
         self.harness.hover_at(egui::pos2(700.0, 400.0));
         self.harness.event(egui::Event::MouseWheel {
@@ -463,6 +474,10 @@ impl Rig {
     ///
     /// # Panics
     /// When no device is listed.
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: the replayed session has one device"
+    )]
     pub fn device(&self) -> &DeviceSnapshot {
         self.harness
             .state()
@@ -494,6 +509,10 @@ impl Rig {
 
     /// Waits (in real time, with the runtime not running) until the boot thread has started the
     /// manager.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a boot that never finishes must stop the test"
+    )]
     fn wait_for_boot(&mut self) {
         let started = Instant::now();
         loop {
@@ -515,6 +534,11 @@ impl Rig {
 }
 
 /// Seconds since midnight of `hh:mm:ss`.
+#[expect(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    reason = "test support: a time that does not parse must stop the test; seconds of one day"
+)]
 fn seconds_of_day(hh_mm_ss: &str) -> i64 {
     let mut parts = hh_mm_ss.split(':').map(|p| p.parse::<i64>().unwrap());
     let (h, m, s) = (

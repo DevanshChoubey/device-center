@@ -329,28 +329,29 @@ mod tests {
         })
     }
 
-    /// The brief's bound for a call that must not block (Task 6): 5 ms.
-    const NEVER_BLOCKS: Duration = Duration::from_millis(5);
-    /// No tick may take anywhere near this long, even on a machine that is badly overloaded: the
-    /// boot thread here sleeps 300 ms and a close waits 2 s, so a tick that waited for either
-    /// would exceed it.
+    /// The brief's bound for a tick (Task 6: under 20 ms), applied to the median of the ticks
+    /// that took something in: one tick can be paused by a loaded machine, a tick that blocks is
+    /// slow every time it works.
+    const NEVER_BLOCKS: Duration = Duration::from_millis(20);
+    /// No single tick may reach this, even on a machine that is badly overloaded: the boot thread
+    /// here sleeps 300 ms and a close waits 2 s, so a tick that waited for either would exceed it.
     const NEVER_THAT_LONG: Duration = Duration::from_millis(250);
 
-    /// Checks the ticks of one `until`. A tick that blocks is slow every time it does work,
-    /// while a loaded machine can pause any single tick, so the brief's bound is held by the
-    /// fastest tick that took something in, and no tick at all may be gross-slow. The wait a
-    /// blocking tick would make is on the runtime, which the test does not drive, so such a tick
-    /// would not return at all.
+    /// Checks the ticks of one `until` as `(changed, duration)`: the median of the working
+    /// (`changed`) ticks is under [`NEVER_BLOCKS`], no tick reaches [`NEVER_THAT_LONG`], and at
+    /// least one tick changed something, so the check is not vacuous.
     fn assert_ticks_do_not_block(ticks: &[(bool, Duration)]) {
         let slowest = ticks.iter().map(|(_, d)| *d).max().unwrap_or_default();
         assert!(slowest < NEVER_THAT_LONG, "a tick took {slowest:?}");
-        let fastest_working = ticks.iter().filter(|(c, _)| *c).map(|(_, d)| *d).min();
-        if let Some(fastest) = fastest_working {
-            assert!(
-                fastest < NEVER_BLOCKS,
-                "even the fastest tick that did work took {fastest:?}"
-            );
-        }
+        let mut working: Vec<Duration> =
+            ticks.iter().filter(|(c, _)| *c).map(|(_, d)| *d).collect();
+        assert!(!working.is_empty(), "no tick reported a change");
+        working.sort();
+        let median = working.get(working.len() / 2).copied().unwrap_or_default();
+        assert!(
+            median < NEVER_BLOCKS,
+            "the median of the working ticks took {median:?}"
+        );
     }
 
     /// Drives the runtime and ticks until `done`, checking that no tick blocks.
@@ -368,6 +369,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         panic!("the condition never held");
+    }
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_median_under_20_ms_passes_even_when_a_tick_stalled() {
+        // One tick paused by a loaded machine; the working ticks are mostly quick.
+        let ticks = [
+            (true, ms(1)),
+            (true, ms(2)),
+            (true, ms(10)),
+            (true, ms(90)),
+            (false, ms(0)),
+        ];
+        assert_ticks_do_not_block(&ticks);
+    }
+
+    #[test]
+    #[should_panic(expected = "median")]
+    fn a_median_of_20_ms_or_more_fails() {
+        assert_ticks_do_not_block(&[(true, ms(25)), (true, ms(30)), (true, ms(2))]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a tick took")]
+    fn a_tick_of_250_ms_fails_whatever_the_median() {
+        assert_ticks_do_not_block(&[(true, ms(1)), (true, ms(1)), (false, ms(250))]);
+    }
+
+    #[test]
+    #[should_panic(expected = "no tick reported a change")]
+    fn ticks_that_never_changed_prove_nothing() {
+        assert_ticks_do_not_block(&[(false, ms(1)), (false, ms(2))]);
     }
 
     #[test]

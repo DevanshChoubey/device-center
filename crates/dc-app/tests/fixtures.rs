@@ -5,16 +5,6 @@
 //! Expected values are the mock's (derived-doc: design/mock/index.html:443-450, commit
 //! 5b868be of this repository, the approved mock), never what a run printed.
 
-// Test helpers sit outside `#[test]` functions, which clippy's test allowances cover.
-#![allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    clippy::arithmetic_side_effects,
-    clippy::wildcard_enum_match_arm,
-    clippy::too_many_lines,
-    reason = "integration-test helpers and assertions: a state that is not the expected one must fail the test; wildcard arms and arithmetic are on test readings and times"
-)]
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,6 +17,10 @@ use dc_app::boot::REPLAY_ID_KEY;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use tokio::runtime::{Builder, Runtime};
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "test support: a fixture that cannot be read must stop the test"
+)]
 fn text(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -48,6 +42,10 @@ impl Session {
         Session::start_with(fixture, ReplayOptions::default())
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "test support: a session that cannot start must stop the test"
+    )]
     fn start_with(fixture: &str, opts: ReplayOptions) -> Session {
         let rt = Builder::new_current_thread()
             .enable_time()
@@ -72,6 +70,11 @@ impl Session {
         }
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: bounded millisecond counters, and a step that does not fit must stop the test"
+    )]
     fn run_to(&mut self, ms: u64) {
         while self.elapsed_ms < ms {
             let step = (ms - self.elapsed_ms).min(10);
@@ -87,6 +90,10 @@ impl Session {
         }
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "test support: the manager is Some until the session drops"
+    )]
     fn manager(&self) -> &DeviceManager {
         self.manager.as_ref().unwrap()
     }
@@ -97,6 +104,11 @@ impl Session {
 
     /// Runs until the ticket answers (at most 30 s of session time) and returns its answer and
     /// the milliseconds it took.
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: bounded millisecond counters; a ticket that errors must stop the test"
+    )]
     fn answer(&mut self, ticket: &Ticket<WriteOutcome>) -> (WriteOutcome, u64) {
         let from = self.elapsed_ms;
         loop {
@@ -145,7 +157,7 @@ fn base_shows_the_mocks_values() {
             assert_eq!(value.percent.get(), 72);
             assert!(matches!(freshness, Freshness::Live { .. }), "{freshness:?}");
         }
-        other => panic!("{other:?}"),
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => panic!("{other:?}"),
     }
     // :447 mode NC, ambient level 12, voice on
     assert_eq!(
@@ -240,7 +252,7 @@ fn battery_charging_and_low() {
             assert_eq!(value.charging, Some(true));
             assert!(matches!(freshness, Freshness::Live { .. }));
         }
-        other => panic!("{other:?}"),
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => panic!("{other:?}"),
     }
     let mut s = Session::start("xm4_mock_batt_low_derived.txt");
     s.run_to(2000);
@@ -250,7 +262,7 @@ fn battery_charging_and_low() {
             assert_eq!(value.charging, Some(false));
             assert!(matches!(freshness, Freshness::Live { .. }));
         }
-        other => panic!("{other:?}"),
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => panic!("{other:?}"),
     }
 }
 
@@ -293,13 +305,15 @@ fn write_slow_confirms_2200_ms_after_the_write() {
     let ticket = s.manager().set(&id, ambient_12_with_voice());
     s.run_to(2000);
     // One second after the click the write is pending, and the shown value is still the old one.
-    match &s.device().listening {
-        Reading::Value {
-            value: WriteState::Pending { last_confirmed, .. },
-            ..
-        } => assert_eq!(last_confirmed.mode, ListeningMode::NoiseCancelling),
-        other => panic!("{other:?}"),
-    }
+    let listening = s.device().listening;
+    let Reading::Value {
+        value: WriteState::Pending { last_confirmed, .. },
+        ..
+    } = &listening
+    else {
+        panic!("{listening:?}");
+    };
+    assert_eq!(last_confirmed.mode, ListeningMode::NoiseCancelling);
     let (outcome, took) = s.answer(&ticket);
     assert_eq!(outcome, WriteOutcome::Confirmed);
     assert!((1200..=1300).contains(&took), "{took} ms after t = 2000");
@@ -313,13 +327,15 @@ fn write_never_is_not_confirmed_and_the_link_stays_up() {
     assert_eq!(outcome, WriteOutcome::NotConfirmed);
     // The fixture matched every write the app made: the link did not close on a mismatch.
     assert!(matches!(s.device().link, LinkState::Connected { .. }));
-    match &s.device().listening {
-        Reading::Value {
-            value: WriteState::NotConfirmed { last_confirmed, .. },
-            ..
-        } => assert_eq!(last_confirmed.mode, ListeningMode::NoiseCancelling),
-        other => panic!("{other:?}"),
-    }
+    let listening = s.device().listening;
+    let Reading::Value {
+        value: WriteState::NotConfirmed { last_confirmed, .. },
+        ..
+    } = &listening
+    else {
+        panic!("{listening:?}");
+    };
+    assert_eq!(last_confirmed.mode, ListeningMode::NoiseCancelling);
 }
 
 #[test]
@@ -355,23 +371,59 @@ fn voice_switch_is_pending_for_2200_ms_after_ambient_is_confirmed() {
     });
     let second = s.manager().set(&id, voice_off);
     s.run_to(3000);
-    match &s.device().listening {
-        Reading::Value {
-            value:
-                WriteState::Pending {
-                    requested,
-                    last_confirmed,
-                    ..
-                },
-            ..
-        } => {
-            assert!(!requested.focus_on_voice);
-            assert!(last_confirmed.focus_on_voice);
-        }
-        other => panic!("{other:?}"),
-    }
+    let listening = s.device().listening;
+    let Reading::Value {
+        value:
+            WriteState::Pending {
+                requested,
+                last_confirmed,
+                ..
+            },
+        ..
+    } = &listening
+    else {
+        panic!("{listening:?}");
+    };
+    assert!(!requested.focus_on_voice);
+    assert!(last_confirmed.focus_on_voice);
     let (outcome, took) = s.answer(&second);
     assert_eq!(outcome, WriteOutcome::Confirmed);
     assert!((1200..=1300).contains(&took), "{took} ms after t = 3000");
     assert!(matches!(s.device().link, LinkState::Connected { .. }));
+}
+
+// derived-doc: design/mock/index.html:449 (DSEE on, two connected hosts); every fixture's header
+// says "DSEE on" and "two connected hosts", so every variant must show them, not only the base.
+#[test]
+fn every_variant_shows_dsee_on_and_two_connected_hosts() {
+    for name in [
+        "base",
+        "snapshot",
+        "batt_unknown",
+        "batt_charging",
+        "batt_low",
+        "write_confirms",
+        "write_slow",
+        "write_never",
+        "off",
+        "voice_pending",
+    ] {
+        let file = format!("xm4_mock_{name}_derived.txt");
+        let header = text(&file);
+        assert!(
+            header.contains("DSEE on") && header.contains("two connected hosts"),
+            "{file}: the header no longer says what the values are"
+        );
+        let mut s = Session::start(&file);
+        // batt_unknown holds the init exchange for the session's 5 s reply wait.
+        s.run_to(30_000);
+        let d = s.device();
+        assert_eq!(shown(&d.dsee), Some(true), "{file}: DSEE");
+        let hosts = d.paired_hosts.value().unwrap();
+        assert_eq!(hosts.len(), 2, "{file}: paired hosts");
+        assert!(
+            hosts.iter().all(|h| h.connected),
+            "{file}: two connected hosts: {hosts:?}"
+        );
+    }
 }

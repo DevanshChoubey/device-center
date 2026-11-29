@@ -1,14 +1,5 @@
 //! The state ids of `docs/m2-mock-checklist.md` and the rig that builds them.
 
-// Test helpers sit outside `#[test]` functions, which clippy's test allowances cover.
-#![allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    clippy::arithmetic_side_effects,
-    clippy::wildcard_enum_match_arm,
-    reason = "integration-test helpers and assertions: a state that is not the expected one must fail the test; wildcard arms and arithmetic are on test readings and times"
-)]
-
 mod rig;
 
 use dc_api::testing::ReplayOptions;
@@ -27,6 +18,10 @@ fn checklist_ids() -> Vec<String> {
         .collect()
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "test support: a literal timestamp that does not parse must stop the test"
+)]
 fn ms(rfc3339: &str) -> Timestamp {
     let t: jiff::Timestamp = rfc3339.parse().unwrap();
     Timestamp::from_millis(t.as_millisecond())
@@ -89,7 +84,9 @@ fn every_state_id_builds() {
                         assert_eq!(value.percent.get(), 72, "{id}");
                         assert!(matches!(freshness, Freshness::Snapshot { .. }), "{id}");
                     }
-                    other => panic!("{id}: {other:?}"),
+                    other @ (Reading::Unsupported { .. } | Reading::Error(_)) => {
+                        panic!("{id}: {other:?}")
+                    }
                 }
             }
             Variant::Stale => {
@@ -127,7 +124,9 @@ fn every_state_id_builds() {
                 assert_live(battery, 72, &id);
                 match battery {
                     Reading::Value { value, .. } => assert_eq!(value.charging, Some(true), "{id}"),
-                    other => panic!("{id}: {other:?}"),
+                    other @ (Reading::Unsupported { .. } | Reading::Error(_)) => {
+                        panic!("{id}: {other:?}")
+                    }
                 }
             }
             Variant::BattLow => {
@@ -138,6 +137,10 @@ fn every_state_id_builds() {
     }
 }
 
+#[expect(
+    clippy::panic,
+    reason = "an assertion helper: a reading that is not a value must fail the test"
+)]
 fn assert_live(battery: &Reading<dc_core::Battery>, percent: u8, id: &str) {
     match battery {
         Reading::Value { value, freshness } => {
@@ -147,10 +150,14 @@ fn assert_live(battery: &Reading<dc_core::Battery>, percent: u8, id: &str) {
                 "{id}: {freshness:?}"
             );
         }
-        other => panic!("{id}: {other:?}"),
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => panic!("{id}: {other:?}"),
     }
 }
 
+#[expect(
+    clippy::panic,
+    reason = "an assertion helper: a reading that is not a value must fail the test"
+)]
 fn assert_stale(battery: &Reading<dc_core::Battery>, id: &str) {
     match battery {
         Reading::Value { value, freshness } => {
@@ -164,7 +171,7 @@ fn assert_stale(battery: &Reading<dc_core::Battery>, id: &str) {
                 "{id}"
             );
         }
-        other => panic!("{id}: {other:?}"),
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => panic!("{id}: {other:?}"),
     }
 }
 
