@@ -81,6 +81,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
         with:
           targets: ${{ matrix.target }}
+      # rust-toolchain.toml selects the toolchain cargo uses; add the target to that one (the
+      # action above may install it under another name).
+      - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
