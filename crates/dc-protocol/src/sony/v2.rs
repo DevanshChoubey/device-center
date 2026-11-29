@@ -9,8 +9,10 @@
 
 use super::frame::MessageType;
 use super::v1::{
-    BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError, NcAsmSetting, Request,
-    band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq, too_short,
+    AutoPowerOff, BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
+    NcAsmSetting, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
+    SpeakToChatConfig, band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq,
+    too_short,
 };
 use crate::model::SonyCaps;
 
@@ -32,6 +34,37 @@ const OP_GET_EQ: u8 = 0x56;
 const OP_RET_EQ: u8 = 0x57;
 const OP_SET_EQ: u8 = 0x58;
 const OP_NTFY_EQ: u8 = 0x59;
+const OP_GET_POWER_PARAM: u8 = 0x26;
+const OP_RET_POWER_PARAM: u8 = 0x27;
+const OP_SET_POWER_PARAM: u8 = 0x28;
+const OP_NTFY_POWER_PARAM: u8 = 0x29;
+const OP_GET_AUDIO_PARAM: u8 = 0xE6;
+const OP_RET_AUDIO_PARAM: u8 = 0xE7;
+const OP_SET_AUDIO_PARAM: u8 = 0xE8;
+const OP_NTFY_AUDIO_PARAM: u8 = 0xE9;
+const OP_GET_SYSTEM_PARAM: u8 = 0xF6;
+const OP_RET_SYSTEM_PARAM: u8 = 0xF7;
+const OP_SET_SYSTEM_PARAM: u8 = 0xF8;
+const OP_NTFY_SYSTEM_PARAM: u8 = 0xF9;
+const OP_GET_SYSTEM_EXT_PARAM: u8 = 0xFA;
+const OP_RET_SYSTEM_EXT_PARAM: u8 = 0xFB;
+const OP_SET_SYSTEM_EXT_PARAM: u8 = 0xFC;
+const OP_NTFY_SYSTEM_EXT_PARAM: u8 = 0xFD;
+
+// Sub-types of the parameter opcodes (`handleMessageType1` :1131-1231).
+/// `E6`..`E9`: DSEE (audio upsampling).
+const SUB_DSEE: u8 = 0x01;
+/// `F6`..`F9`: pause when taken off.
+const SUB_PAUSE: u8 = 0x01;
+/// `F6`..`FD`: speak-to-chat, and its configuration on `FA`..`FD`.
+const SUB_SPEAK_TO_CHAT: u8 = 0x0C;
+/// `26`..`29`: automatic power off.
+const SUB_AUTO_POWER_OFF: u8 = 0x05;
+
+// `AutoPowerOffState` (sonyConfig.js :191-194) and the highest `AutoPowerOffTime` (:196-201).
+const APO_ENABLE: u8 = 0x10;
+const APO_DISABLE: u8 = 0x11;
+const APO_MAX_TIME: u8 = 0x03;
 
 /// `ValueType.FIXED`: the filler byte of a parameterless request.
 const VALUE_FIXED: u8 = 0x00;
@@ -173,7 +206,9 @@ const NO_NC: MessageError = MessageError::NotOnModel {
 /// # Errors
 /// Any error of [`Request::validate`]; [`MessageError::NotOnModel`] for a battery the device did
 /// not list, for noise control when the device listed no type, for noise cancelling on a type
-/// without it and for wind reduction off the wind type; [`MessageError::NotPorted`] for requests
+/// without it, for wind reduction off the wind type and for an auto-power-off setting the model's
+/// kind cannot express (`WhenTakenOff` on a timed model, `After` on a plain one);
+/// [`MessageError::NotPorted`] for requests
 /// a later task adds and for noise control on the adaptive-ambient type.
 ///
 /// The ASM type inside [`Request::NcAsm`] is ignored on v2: the GET uses the type the support
@@ -184,8 +219,6 @@ pub fn payload(
     context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
     request.validate()?;
-    // Caps matter to later requests (wind, timed power off); this task's requests do not use them.
-    let _ = caps;
     match request {
         Request::ProtocolInfo => Ok(vec![OP_GET_PROTOCOL_INFO, VALUE_FIXED]),
         Request::Firmware => Ok(vec![OP_GET_DEVICE_INFO, VALUE_FW_VERSION]),
@@ -220,19 +253,33 @@ pub fn payload(
             let asm = context.asm_type.ok_or(NO_NC)?;
             set_nc_asm(asm, *setting)
         }
-        Request::SpeakToChat | Request::SpeakToChatConfig => {
-            not_ported("speak-to-chat is not ported on protocol v2 yet")
+        Request::SpeakToChat => Ok(vec![OP_GET_SYSTEM_PARAM, SUB_SPEAK_TO_CHAT]),
+        // `setSpeakToChatEnabled` :475: the second byte is the inverted "disable" flag.
+        Request::SetSpeakToChat(on) => Ok(vec![
+            OP_SET_SYSTEM_PARAM,
+            SUB_SPEAK_TO_CHAT,
+            u8::from(!*on),
+            0x01,
+        ]),
+        Request::SpeakToChatConfig => Ok(vec![OP_GET_SYSTEM_EXT_PARAM, SUB_SPEAK_TO_CHAT]),
+        // `request.validate()` ran first and refuses an `Unknown` sensitivity or timeout.
+        Request::SetSpeakToChatConfig(config) => Ok(vec![
+            OP_SET_SYSTEM_EXT_PARAM,
+            SUB_SPEAK_TO_CHAT,
+            config.sensitivity.code(),
+            config.timeout.code(),
+        ]),
+        Request::PauseWhenTakenOff => Ok(vec![OP_GET_SYSTEM_PARAM, SUB_PAUSE]),
+        Request::SetPauseWhenTakenOff(on) => {
+            Ok(vec![OP_SET_SYSTEM_PARAM, SUB_PAUSE, u8::from(!*on)])
         }
-        Request::SetSpeakToChat(_) | Request::SetSpeakToChatConfig(_) => {
-            not_ported("setting speak-to-chat is not ported on protocol v2 yet")
+        Request::AutoPowerOff => Ok(vec![OP_GET_POWER_PARAM, SUB_AUTO_POWER_OFF]),
+        Request::SetAutoPowerOff(setting) => {
+            let (state, time) = auto_power_off_bytes(*setting, caps.auto_power_off_by_time)?;
+            Ok(vec![OP_SET_POWER_PARAM, SUB_AUTO_POWER_OFF, state, time])
         }
-        Request::PauseWhenTakenOff | Request::SetPauseWhenTakenOff(_) => {
-            not_ported("pause when taken off is not ported on protocol v2 yet")
-        }
-        Request::AutoPowerOff | Request::SetAutoPowerOff(_) => {
-            not_ported("automatic power off is not ported on protocol v2 yet")
-        }
-        Request::Dsee | Request::SetDsee(_) => not_ported("DSEE is not ported on protocol v2 yet"),
+        Request::Dsee => Ok(vec![OP_GET_AUDIO_PARAM, SUB_DSEE]),
+        Request::SetDsee(on) => Ok(vec![OP_SET_AUDIO_PARAM, SUB_DSEE, u8::from(*on)]),
         Request::VoiceNotifications | Request::SetVoiceNotifications(_) => {
             not_ported("voice notifications are not ported on protocol v2 yet")
         }
@@ -287,6 +334,56 @@ fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
     out.push(u8::from(setting.focus_on_voice));
     out.push(as_sent(setting).ambient_level);
     Ok(out)
+}
+
+// `setAutomaticPowerOff` :920 sends `[28, 05, state, byTime ? time : 00]`; the two refusals are
+// the settings the model's kind cannot express (as v1's `auto_power_off_bytes`).
+fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8), MessageError> {
+    match setting {
+        AutoPowerOff::Off => Ok((APO_DISABLE, 0x00)),
+        AutoPowerOff::WhenTakenOff if by_time => Err(MessageError::NotOnModel {
+            what: "auto power off when taken off",
+        }),
+        AutoPowerOff::WhenTakenOff => Ok((APO_ENABLE, 0x00)),
+        AutoPowerOff::After(_) if !by_time => Err(MessageError::NotOnModel {
+            what: "timed auto power off",
+        }),
+        AutoPowerOff::After(PowerOffTime::Unknown(raw)) => Err(MessageError::OutOfRange {
+            what: "auto power off time",
+            raw,
+        }),
+        AutoPowerOff::After(time) => Ok((APO_ENABLE, time.code())),
+    }
+}
+
+/// Interprets the raw bytes of a v2 automatic-power-off reply for a model, with or without timed
+/// power off.
+///
+/// v2 differs from v1: the state byte is `10` (enabled) or `11` (disabled)
+/// (`AutoPowerOffState`), and the time byte is `00..=03` on every model.
+///
+/// # Errors
+/// [`MessageError::OutOfRange`] for a time byte above `03` or a state byte other than `10`/`11`.
+pub fn auto_power_off_from(
+    state: u8,
+    time: u8,
+    by_time: bool,
+) -> Result<AutoPowerOff, MessageError> {
+    if time > APO_MAX_TIME {
+        return Err(MessageError::OutOfRange {
+            what: "auto power off time",
+            raw: time,
+        });
+    }
+    match state {
+        APO_DISABLE => Ok(AutoPowerOff::Off),
+        APO_ENABLE if by_time => Ok(AutoPowerOff::After(PowerOffTime::from_code(time))),
+        APO_ENABLE => Ok(AutoPowerOff::WhenTakenOff),
+        raw => Err(MessageError::OutOfRange {
+            what: "auto power off state",
+            raw,
+        }),
+    }
 }
 
 fn not_ported(what: &'static str) -> Result<Vec<u8>, MessageError> {
@@ -349,6 +446,14 @@ pub fn decode(
             OP_NTFY_NC_ASM => decode_nc_asm(payload, context, true),
             OP_RET_EQ => decode_eq(payload, false),
             OP_NTFY_EQ => decode_eq(payload, true),
+            OP_RET_SYSTEM_PARAM => decode_system_param(payload, false),
+            OP_NTFY_SYSTEM_PARAM => decode_system_param(payload, true),
+            OP_RET_SYSTEM_EXT_PARAM => decode_speak_to_chat_config(payload, false),
+            OP_NTFY_SYSTEM_EXT_PARAM => decode_speak_to_chat_config(payload, true),
+            OP_RET_POWER_PARAM => decode_auto_power_off(payload, false),
+            OP_NTFY_POWER_PARAM => decode_auto_power_off(payload, true),
+            OP_RET_AUDIO_PARAM => decode_audio_param(payload, false),
+            OP_NTFY_AUDIO_PARAM => decode_audio_param(payload, true),
             other => Ok(unknown(other, payload)),
         },
         MessageType::Command2 => match opcode {
@@ -363,6 +468,73 @@ fn unknown(opcode: u8, payload: &[u8]) -> Message {
     Message::Unknown {
         opcode,
         len: payload.len(),
+    }
+}
+
+// `handleMessageType1` :1195-1203: `F7`/`F9` carry pause (01), button modes (03, not ported, so
+// `Unknown`) and speak-to-chat (0C); any other sub-type is dropped upstream and `Unknown` here.
+fn decode_system_param(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload.get(1).copied() {
+        // `_parsePauseWhenTakenOff` :864: length 3, payload[2] is the "disabled" flag.
+        Some(SUB_PAUSE) => match payload {
+            [_, _, disabled] => Ok(Message::PauseWhenTakenOff {
+                enabled: !bool_byte(*disabled, "pause when taken off")?,
+                pushed,
+            }),
+            _ => Err(too_short(payload)),
+        },
+        // `_parseSpeakToChatEnable` :462: length 4, payload[2] is the "disable" flag.
+        Some(SUB_SPEAK_TO_CHAT) => match payload {
+            [_, _, disable, _] => Ok(Message::SpeakToChat {
+                enabled: !bool_byte(*disable, "speak-to-chat")?,
+                pushed,
+            }),
+            _ => Err(too_short(payload)),
+        },
+        Some(_) => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
+        None => Err(too_short(payload)),
+    }
+}
+
+// `_parseSpeakToChatConfig` :495: `FB 0C sens timeout`. Only sub-type 0C is handled (:1209).
+fn decode_speak_to_chat_config(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload {
+        [_, SUB_SPEAK_TO_CHAT, sens, timeout] => Ok(Message::SpeakToChatConfig {
+            config: SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::from_code(*sens),
+                timeout: Speak2ChatTimeout::from_code(*timeout),
+            },
+            pushed,
+        }),
+        [_, SUB_SPEAK_TO_CHAT, ..] => Err(too_short(payload)),
+        _ => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
+    }
+}
+
+// `_parseAutomaticPowerOff` :896: `27 05 state time`. Upstream ignores any other sub-type (:897).
+// The raw bytes are kept; [`auto_power_off_from`] reads them for the model.
+fn decode_auto_power_off(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload {
+        [_, SUB_AUTO_POWER_OFF, state, time] => Ok(Message::AutoPowerOff {
+            state: *state,
+            time: *time,
+            pushed,
+        }),
+        [_, SUB_AUTO_POWER_OFF, ..] => Err(too_short(payload)),
+        _ => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
+    }
+}
+
+// `handleMessageType1` :1218-1225: `E7`/`E9` carry DSEE (01), BGM mode (03) and device action
+// (04); the last two are not ported, so `Unknown`. `_parseAudioUpsampling` :666: length 3.
+fn decode_audio_param(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload {
+        [_, SUB_DSEE, value] => Ok(Message::Dsee {
+            enabled: bool_byte(*value, "dsee")?,
+            pushed,
+        }),
+        [_, SUB_DSEE, ..] => Err(too_short(payload)),
+        _ => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
     }
 }
 
@@ -513,9 +685,10 @@ mod tests {
 
     use super::super::frame::MessageType;
     use super::super::v1::{
-        BatteryKind, EqPreset, ListeningMode, Message, MessageError, NcAsmSetting, Request,
+        AutoPowerOff, BatteryKind, EqPreset, ListeningMode, Message, MessageError, NcAsmSetting,
+        PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
     };
-    use super::{Context, as_sent, decode, message_type, payload};
+    use super::{Context, as_sent, auto_power_off_from, decode, message_type, payload};
     use crate::model::SonyCaps;
 
     // `sonySocketV2.js` is at commit c7d169b throughout; line numbers are in that file.
@@ -876,16 +1049,17 @@ mod tests {
         ));
     }
 
-    // derived-upstream: the v2 DSEE request is `_getUpscalingIndicator` :956; it is not ported in
-    // this task, so `NotPorted` is our refusal (project rule A9), not an upstream value.
-    // [sonySocketV2.js, c7d169b]
+    // The voice-notification and paired-host requests are on Command 2 and not ported by this
+    // task, so `NotPorted` is our refusal (project rule A9), not an upstream value.
     #[test]
     fn later_requests_are_not_ported_yet() {
         let c = Context::default();
-        assert!(matches!(
-            payload(&Request::Dsee, &SonyCaps::NONE, &c),
-            Err(MessageError::NotPorted { .. })
-        ));
+        for request in [Request::VoiceNotifications, Request::PairedHosts] {
+            assert!(matches!(
+                payload(&request, &SonyCaps::NONE, &c),
+                Err(MessageError::NotPorted { .. })
+            ));
+        }
     }
 
     fn ctx_asm(asm: u8) -> Context {
@@ -1208,6 +1382,379 @@ mod tests {
         ] {
             assert_eq!(as_sent(nc(mode, true, 0)), nc(mode, true, 1));
             assert_eq!(as_sent(nc(mode, false, 7)), nc(mode, false, 7));
+        }
+    }
+
+    fn cmd1(bytes: &[u8]) -> Result<Message, MessageError> {
+        decode(MessageType::Command1, bytes, &Context::default())
+    }
+
+    fn send(request: &Request, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
+        payload(request, caps, &Context::default())
+    }
+
+    fn timed_caps() -> SonyCaps {
+        SonyCaps {
+            auto_power_off_by_time: true,
+            ..SonyCaps::NONE
+        }
+    }
+
+    // derived-upstream: `_getSpeakToChatEnabled` :452 sends `[F6, 0C]`; `_parseSpeakToChatEnable`
+    // :462 needs length 4 and reads payload[2] as the "disable" flag (`!disable` is enabled);
+    // `setSpeakToChatEnabled` :475 sends `[F8, 0C, on ? 00 : 01, 01]`. Opcodes F6/F7/F8/F9 are
+    // `PayloadTypeV2T1` SYSTEM_* (sonyConfig.js :349-352); the dispatcher is `handleMessageType1`
+    // :1131-1231 (sub-type 0C at :1195). [sonySocketV2.js + sonyConfig.js, c7d169b]
+    #[test]
+    fn speak_to_chat_roundtrip() {
+        let caps = SonyCaps::NONE;
+        assert_eq!(
+            send(&Request::SpeakToChat, &caps).unwrap(),
+            vec![0xf6, 0x0c]
+        );
+        assert_eq!(
+            send(&Request::SetSpeakToChat(true), &caps).unwrap(),
+            vec![0xf8, 0x0c, 0x00, 0x01]
+        );
+        assert_eq!(
+            send(&Request::SetSpeakToChat(false), &caps).unwrap(),
+            vec![0xf8, 0x0c, 0x01, 0x01]
+        );
+        assert_eq!(
+            cmd1(&[0xf7, 0x0c, 0x01, 0x01]).unwrap(),
+            Message::SpeakToChat {
+                enabled: false,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            cmd1(&[0xf9, 0x0c, 0x00, 0x01]).unwrap(),
+            Message::SpeakToChat {
+                enabled: true,
+                pushed: true
+            }
+        );
+    }
+
+    // derived-upstream: `_getSpeakToChatConfig` :485 sends `[FA, 0C]`; `_parseSpeakToChatConfig`
+    // :495 reads sensitivity payload[2] and timeout payload[3] (length 4 here, upstream accepts
+    // 4 or more, :496); `setSpeakToChatConfig` :518 sends `[FC, 0C, sens, timeout]`. Codes are
+    // `Speak2ChatSensitivity` / `Speak2ChatTimeout`, shared with v1 (v1.rs). Upstream drops an
+    // invalid code (:501-506); we keep it as `Unknown` and refuse to write it (rule A1).
+    // [sonySocketV2.js + sonyConfig.js, c7d169b]
+    #[test]
+    fn speak_to_chat_config_roundtrip() {
+        let caps = SonyCaps::NONE;
+        let config = SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::High,
+            timeout: Speak2ChatTimeout::Long,
+        };
+        assert_eq!(
+            send(&Request::SpeakToChatConfig, &caps).unwrap(),
+            vec![0xfa, 0x0c]
+        );
+        assert_eq!(
+            cmd1(&[0xfb, 0x0c, 0x01, 0x02]).unwrap(),
+            Message::SpeakToChatConfig {
+                config,
+                pushed: false
+            }
+        );
+        assert!(matches!(
+            cmd1(&[0xfd, 0x0c, 0x01, 0x02]),
+            Ok(Message::SpeakToChatConfig { pushed: true, .. })
+        ));
+        assert_eq!(
+            send(&Request::SetSpeakToChatConfig(config), &caps).unwrap(),
+            vec![0xfc, 0x0c, 0x01, 0x02]
+        );
+        assert_eq!(
+            cmd1(&[0xfb, 0x0c, 0x07, 0x02]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Unknown(7),
+                    timeout: Speak2ChatTimeout::Long
+                },
+                pushed: false
+            }
+        );
+        assert_eq!(
+            send(
+                &Request::SetSpeakToChatConfig(SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Unknown(7),
+                    timeout: Speak2ChatTimeout::Long
+                }),
+                &caps
+            ),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat sensitivity",
+                raw: 7
+            })
+        );
+    }
+
+    // derived-upstream: `_getPauseWhenTakenOff` :854 sends `[F6, 01]`; `_parsePauseWhenTakenOff`
+    // :864 needs length 3 and reads payload[2] as the "disabled" flag; `setPauseWhenTakenOff`
+    // :877 sends `[F8, 01, on ? 00 : 01]`. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn pause_roundtrip() {
+        let caps = SonyCaps::NONE;
+        assert_eq!(
+            send(&Request::PauseWhenTakenOff, &caps).unwrap(),
+            vec![0xf6, 0x01]
+        );
+        assert_eq!(
+            cmd1(&[0xf7, 0x01, 0x00]).unwrap(),
+            Message::PauseWhenTakenOff {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert!(matches!(
+            cmd1(&[0xf9, 0x01, 0x01]),
+            Ok(Message::PauseWhenTakenOff {
+                enabled: false,
+                pushed: true
+            })
+        ));
+        assert_eq!(
+            send(&Request::SetPauseWhenTakenOff(false), &caps).unwrap(),
+            vec![0xf8, 0x01, 0x01]
+        );
+        assert_eq!(
+            send(&Request::SetPauseWhenTakenOff(true), &caps).unwrap(),
+            vec![0xf8, 0x01, 0x00]
+        );
+    }
+
+    // derived-upstream: `AutoPowerOffState` sonyConfig.js :191-194 (ENABLE 10, DISABLE 11) and
+    // `AutoPowerOffTime` :196-201 (00..03). `_parseAutomaticPowerOff` :896 rejects any other
+    // state or time (:905-913) and reads `enabled = state == ENABLE`; the time only matters on
+    // by-time models (`setAutomaticPowerOff` :920 sends 00 otherwise). The `WhenTakenOff` /
+    // `After` split is our reading of those two flags (rule A1); the byte pairs are
+    // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
+    #[test]
+    fn auto_power_off_v2_meaning() {
+        assert_eq!(
+            auto_power_off_from(0x10, 0x00, false),
+            Ok(AutoPowerOff::WhenTakenOff)
+        );
+        assert_eq!(
+            auto_power_off_from(0x11, 0x00, false),
+            Ok(AutoPowerOff::Off)
+        );
+        assert_eq!(
+            auto_power_off_from(0x10, 0x01, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min30))
+        );
+        assert_eq!(auto_power_off_from(0x11, 0x02, true), Ok(AutoPowerOff::Off));
+        assert_eq!(
+            auto_power_off_from(0x12, 0x00, false),
+            Err(MessageError::OutOfRange {
+                what: "auto power off state",
+                raw: 0x12
+            })
+        );
+        assert_eq!(
+            auto_power_off_from(0x10, 0x04, true),
+            Err(MessageError::OutOfRange {
+                what: "auto power off time",
+                raw: 0x04
+            })
+        );
+    }
+
+    // derived-upstream: `_getAutomaticPowerOff` :886 sends `[26, 05]`; `setAutomaticPowerOff` :920
+    // sends `[28, 05, state, byTime ? time : 00]` with state 10 enable, 11 disable. Reply
+    // `27`/`29` (`POWER_RET_PARAM`, `POWER_NTFY_PARAM`, sonyConfig.js :331, :333) is routed by
+    // `handleMessageType1` :1155 to `_parseAutomaticPowerOff` :896 (length 4, sub-type 05).
+    // The two refusals mirror v1 (`auto_power_off_bytes`) for a model of the other kind (rule A1).
+    // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
+    #[test]
+    fn auto_power_off_set_payloads() {
+        let plain = SonyCaps::NONE;
+        let timed = timed_caps();
+        assert_eq!(
+            send(&Request::AutoPowerOff, &plain).unwrap(),
+            vec![0x26, 0x05]
+        );
+        assert_eq!(
+            send(
+                &Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff),
+                &plain
+            )
+            .unwrap(),
+            vec![0x28, 0x05, 0x10, 0x00]
+        );
+        assert_eq!(
+            send(&Request::SetAutoPowerOff(AutoPowerOff::Off), &plain).unwrap(),
+            vec![0x28, 0x05, 0x11, 0x00]
+        );
+        assert_eq!(
+            send(&Request::SetAutoPowerOff(AutoPowerOff::Off), &timed).unwrap(),
+            vec![0x28, 0x05, 0x11, 0x00]
+        );
+        assert_eq!(
+            send(
+                &Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Hour1)),
+                &timed
+            )
+            .unwrap(),
+            vec![0x28, 0x05, 0x10, 0x02]
+        );
+        assert_eq!(
+            send(
+                &Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff),
+                &timed
+            ),
+            Err(MessageError::NotOnModel {
+                what: "auto power off when taken off"
+            })
+        );
+        assert_eq!(
+            send(
+                &Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min5)),
+                &plain
+            ),
+            Err(MessageError::NotOnModel {
+                what: "timed auto power off"
+            })
+        );
+        assert_eq!(
+            send(
+                &Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(9))),
+                &timed
+            ),
+            // `Request::validate` refuses the unknown time before the payload is built.
+            Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: 9
+            })
+        );
+        assert_eq!(
+            cmd1(&[0x27, 0x05, 0x10, 0x01]).unwrap(),
+            Message::AutoPowerOff {
+                state: 0x10,
+                time: 0x01,
+                pushed: false
+            }
+        );
+        assert!(matches!(
+            cmd1(&[0x29, 0x05, 0x11, 0x00]),
+            Ok(Message::AutoPowerOff {
+                state: 0x11,
+                time: 0x00,
+                pushed: true
+            })
+        ));
+    }
+
+    // derived-upstream: `_getAudioUpsampling` :656 sends `[E6, 01]`; `_parseAudioUpsampling` :666
+    // needs length 3 and reads `enabled = bool(payload[2])`; `setAudioUpsampling` :679 sends
+    // `[E8, 01, on ? 01 : 00]`. `AUDIO_*` are E6..E9 (sonyConfig.js :337-340), sub-type 01 is
+    // routed at :1205. [sonySocketV2.js + sonyConfig.js, c7d169b]
+    #[test]
+    fn dsee_roundtrip() {
+        let caps = SonyCaps::NONE;
+        assert_eq!(send(&Request::Dsee, &caps).unwrap(), vec![0xe6, 0x01]);
+        assert_eq!(
+            cmd1(&[0xe7, 0x01, 0x01]).unwrap(),
+            Message::Dsee {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert!(matches!(
+            cmd1(&[0xe9, 0x01, 0x00]),
+            Ok(Message::Dsee {
+                enabled: false,
+                pushed: true
+            })
+        ));
+        assert_eq!(
+            send(&Request::SetDsee(false), &caps).unwrap(),
+            vec![0xe8, 0x01, 0x00]
+        );
+        assert_eq!(
+            send(&Request::SetDsee(true), &caps).unwrap(),
+            vec![0xe8, 0x01, 0x01]
+        );
+    }
+
+    // derived-upstream: `handleMessageType1` :1131-1231 handles F7/F9 only for sub-types 01, 03
+    // (button modes, not ported) and 0C, E7/E9 only for 01, 03 (BGM) and 04 (device action, not
+    // ported), and FB/FD only for 0C, and 27/29 only parses sub-type 05 (:897); upstream drops
+    // the rest, we keep them visible as `Unknown` (project rule A9), so `Unknown` is our rule.
+    // [sonySocketV2.js, c7d169b]
+    #[test]
+    fn system_sub_types_not_ours_are_unknown() {
+        for bytes in [
+            &[0xf7, 0x03, 0x01, 0x02][..],
+            &[0xe7, 0x03, 0x01],
+            &[0xe7, 0x04, 0x01],
+            &[0xfb, 0x01, 0x00, 0x00],
+            &[0xfd, 0x03, 0x00, 0x00],
+            &[0x27, 0x07, 0x00, 0x00],
+        ] {
+            assert_eq!(
+                cmd1(bytes).unwrap(),
+                Message::Unknown {
+                    opcode: bytes[0],
+                    len: bytes.len()
+                }
+            );
+        }
+    }
+
+    // derived-upstream: `booleanFromByte` returns null for any byte but 00/01 and the parsers
+    // :462, :864, :666 then return without a value; we return `OutOfRange` (project rule A1).
+    // [sonySocketV2.js, c7d169b]
+    #[test]
+    fn out_of_set_values_are_errors() {
+        assert_eq!(
+            cmd1(&[0xf7, 0x01, 0x02]),
+            Err(MessageError::OutOfRange {
+                what: "pause when taken off",
+                raw: 0x02
+            })
+        );
+        assert_eq!(
+            cmd1(&[0xe7, 0x01, 0x05]),
+            Err(MessageError::OutOfRange {
+                what: "dsee",
+                raw: 0x05
+            })
+        );
+        assert_eq!(
+            cmd1(&[0xf7, 0x0c, 0x02, 0x01]),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat",
+                raw: 0x02
+            })
+        );
+    }
+
+    // derived-upstream: the length checks of `_parseSpeakToChatEnable` :463 (4),
+    // `_parseSpeakToChatConfig` :496 (4), `_parsePauseWhenTakenOff` :865 (3),
+    // `_parseAutomaticPowerOff` :897 (4) and `_parseAudioUpsampling` :667 (3). Upstream accepts
+    // longer config and power-off payloads; the exact length is our deviation (rule A8), so one
+    // byte too short or too long is `TooShort`. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn wrong_length_is_an_error() {
+        for bytes in [
+            &[0xf7, 0x0c, 0x00][..],
+            &[0xfb, 0x0c, 0x01],
+            &[0xf7, 0x01, 0x00, 0x00],
+            &[0x27, 0x05, 0x10],
+            &[0xe7, 0x01, 0x01, 0x00],
+        ] {
+            assert_eq!(
+                cmd1(bytes),
+                Err(MessageError::TooShort {
+                    opcode: bytes[0],
+                    len: bytes.len()
+                })
+            );
         }
     }
 }
