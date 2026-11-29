@@ -12,6 +12,10 @@
 //! as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same way.
 //! The SET is never re-sent. The 0x42 ACK carries no value and settles nothing.
 //!
+//! A write of the value a reading already shows is still sent: any report that follows shows
+//! the device's value, so `Confirmed` says the device holds it now, which is what the user
+//! asked for; it does not claim the SET changed anything.
+//!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on
 //! this link.
 
@@ -147,7 +151,7 @@ fn unlisted(action: TouchAction) -> Option<u8> {
 }
 
 /// A write the protocol refuses to encode.
-fn refusal(error: &MessageError, model: &'static str) -> ApiError {
+pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
     match error {
         MessageError::NotOnModel { what } => ApiError::FeatureNotOnModel {
             feature: what,
@@ -157,10 +161,20 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
             ApiError::InvalidValue { what }
         }
         MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
-        MessageError::TooShort { .. }
-        | MessageError::LayoutNotPorted { .. }
-        | MessageError::NotAscii
-        | MessageError::Frame(_) => ApiError::InvalidValue { what: "setting" },
+        MessageError::LayoutNotPorted { .. } => ApiError::NotSupported {
+            reason: "this model's status layout is not ported yet",
+        },
+        // Decoding errors and encoding failures never come from a request this module builds;
+        // each is still named for what it is.
+        MessageError::TooShort { .. } => ApiError::InvalidValue {
+            what: "setting (message too short)",
+        },
+        MessageError::NotAscii => ApiError::InvalidValue {
+            what: "setting (text is not printable ASCII)",
+        },
+        MessageError::Frame(_) => ApiError::InvalidValue {
+            what: "setting (does not fit a frame)",
+        },
     }
 }
 
@@ -326,6 +340,12 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        // A 0x61 asked for earlier (a refresh, or the one of the write before) may be answered
+        // with values that predate this SET, and two replies cannot be told apart: wait for it,
+        // up to its 5 s, before the SET goes out. Other settings asked for meanwhile are held.
+        if let Some(due) = self.status_due.filter(|_| self.status_in_flight()) {
+            self.pump_until(due, |s| s.status_due.is_none()).await?;
+        }
         let request = match self.begin(setting) {
             Ok(request) => request,
             Err(error) => {

@@ -13,8 +13,8 @@
 //! change.
 
 use dc_protocol::galaxy::messages::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, Request,
-    TouchAndHold,
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, MessageError, NoiseControl, NoiseCycle,
+    Request, TouchAndHold,
 };
 
 use super::super::write::request_for;
@@ -780,5 +780,130 @@ async fn ambient_custom_confirmed_by_extended_status() {
     assert_eq!(
         g(&after).ambient_custom,
         confirmed(custom, snapshot_at(1100))
+    );
+}
+
+// derived-upstream: the Pro's extended status carries the ambient level at byte 23 (:621, c7d169b).
+// A refresh 0x61 is in flight when the SET is asked for: its reply may predate the SET, so the
+// session holds the write until that reply (or its 5 s) has passed, then sends the SET and its
+// own 0x61, and only the reply to that one decides. Frames, in order: refresh 0x61, SET, 0x61.
+#[tokio::test(start_paused = true)]
+async fn a_refresh_in_flight_is_waited_for_and_does_not_decide_the_write() {
+    let old = status_payload();
+    let mut new = status_payload();
+    new[23] = 3;
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n1300 in {}\n1300 out {SET_AMBIENT_LEVEL_3}\n1300 out {OUT_STATUS}\n\
+         1500 in {}\n",
+        frame_hex(0x61, &old),
+        frame_hex(0x61, &new)
+    );
+    let mut h = session(&tail).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    // the write waits: nothing is pending and the old value stands
+    h.at(1_200).await;
+    assert_eq!(
+        g(&h.state.borrow()).ambient_level,
+        confirmed(2, snapshot_at(40))
+    );
+    // the earlier reply (1300) is read as a refresh reply, not as the answer to the write: the
+    // write is then pending on top of the value that reply showed
+    h.at(1_400).await;
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        g(&s).ambient_level,
+        Reading::Value {
+            value: WriteState::Pending {
+                requested: 3,
+                last_confirmed: 2,
+                since: ms(1300),
+            },
+            freshness: snapshot_at(1300),
+        }
+    );
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(1500)));
+    nothing_else_sent(&h, 20_000).await;
+}
+
+// the held queue is bounded (rule D2): with the init still waiting, the ninth setting is turned
+// away at once and the eight held ones are answered when the status arrives; none sends a byte
+// (each is out of range).
+#[tokio::test(start_paused = true)]
+async fn the_held_queue_is_bounded() {
+    let fixture = format!(
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n3000 in {PRO_STATUS}\n\
+         3001 out {OUT_MANAGER_INFO}\n"
+    );
+    let h = start(&fixture, None).await;
+    let mut answers = Vec::new();
+    for _ in 0..=crate::session::COMMAND_CAPACITY {
+        answers.push(h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(9))).await);
+    }
+    let ninth = answers.pop().unwrap();
+    assert_eq!(ninth.await.unwrap(), Err(ApiError::TooManyRequests));
+    for held in answers {
+        assert_eq!(
+            held.await.unwrap(),
+            Err(ApiError::InvalidValue {
+                what: "ambient level"
+            })
+        );
+    }
+    nothing_else_sent(&h, 10_000).await;
+}
+
+// a setting held during init, then another asked for behind it: the first runs on the first
+// status, the second after it has settled (and after its 0x61 was answered), each confirmed by
+// its own report.
+#[tokio::test(start_paused = true)]
+async fn a_held_setting_is_followed_by_the_next() {
+    let mut first_reply = status_payload();
+    first_reply[12] = 1;
+    let mut second_reply = first_reply.clone();
+    second_reply[23] = 3;
+    let tail = format!(
+        "1000 out {SET_NOISE_REDUCTION}\n1000 out {OUT_STATUS}\n1100 in {PUSH_NOISE_REDUCTION}\n\
+         1200 in {}\n1200 out {SET_AMBIENT_LEVEL_3}\n1200 out {OUT_STATUS}\n1400 in {}\n",
+        frame_hex(0x61, &first_reply),
+        frame_hex(0x61, &second_reply)
+    );
+    let mut h = start(&init_with(&status_payload(), &tail), None).await;
+    let first = h.set(nc(NoiseControl::NoiseReduction)).await;
+    let second = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(1400)));
+    assert_eq!(
+        g(&s).noise_control,
+        confirmed(NoiseControl::NoiseReduction, snapshot_at(1400))
+    );
+    nothing_else_sent(&h, 10_000).await;
+}
+
+// the protocol's other errors never come from a request; each still says what it is
+#[test]
+fn a_not_ported_layout_is_not_supported() {
+    use super::super::write::refusal;
+    use dc_protocol::galaxy::models::Layout;
+    let model = "Galaxy Buds Pro";
+    assert_eq!(
+        refusal(
+            &MessageError::LayoutNotPorted {
+                layout: Layout::Live
+            },
+            model
+        ),
+        ApiError::NotSupported {
+            reason: "this model's status layout is not ported yet"
+        }
+    );
+    assert_ne!(
+        refusal(&MessageError::NotAscii, model),
+        refusal(&MessageError::TooShort { id: 0x61, len: 0 }, model)
     );
 }
