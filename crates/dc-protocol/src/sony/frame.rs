@@ -217,6 +217,15 @@ impl Decoder {
                 }
                 continue;
             }
+            if b == HEADER {
+                // Our deviation from upstream processData: escaping guarantees a raw start byte
+                // never occurs inside a valid frame, so it begins a new frame. The old fragment
+                // is reported as too short instead of swallowing the new frame.
+                out.push(Err(FrameError::TooShort));
+                self.pending.clear();
+                self.pending.push(b);
+                continue;
+            }
             self.pending.push(b);
             if b == TRAILER {
                 out.push(decode_frame(&self.pending));
@@ -235,7 +244,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    // derived-upstream: sonySocketV1.js _getProtocolInfo + sonySocketBase.js _encodeSonyMessage, c7d169b
+    // derived-upstream: sonySocketV1.js _getProtocolInfo + sonySocketBase.js _encodeSonyMessage, c7d169b, computed by hand from the algorithm
     #[test]
     fn encodes_get_protocol_info() {
         let f = Frame {
@@ -251,7 +260,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketBase.js _escapeBytes, c7d169b
+    // derived-upstream: sonySocketBase.js:_escapeBytes, c7d169b, computed by hand from the algorithm
     #[test]
     fn escapes_reserved_bytes_in_payload() {
         let f = Frame {
@@ -268,7 +277,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketBase.js _escapeBytes (3E -> 3D 2E, 3D -> 3D 2D), c7d169b
+    // derived-upstream: sonySocketBase.js _escapeBytes (3E -> 3D 2E, 3D -> 3D 2D), c7d169b, computed by hand from the algorithm
     #[test]
     fn escapes_start_and_escape_bytes() {
         let f = Frame {
@@ -285,7 +294,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketBase.js _escapeBytes applies to the checksum byte too, c7d169b
+    // derived-upstream: sonySocketBase.js _escapeBytes applies to the checksum byte too, c7d169b, computed by hand from the algorithm
     #[test]
     fn escapes_a_reserved_checksum_byte() {
         // body 0C 00 00 00 00 01 31: sum = 0x0C+0x01+0x31 = 0x3E, which must be escaped.
@@ -315,7 +324,7 @@ mod tests {
         assert_eq!(MessageType::Unknown(0x42).to_byte(), 0x42);
     }
 
-    // derived-upstream: sonySocketBase.js processData (discard until 3E, split on 3C, keep remainder), c7d169b
+    // derived-upstream: sonySocketBase.js processData (discard until 3E, split on 3C, keep remainder), c7d169b, computed by hand from the algorithm
     #[test]
     fn decoder_handles_split_joined_and_noise() {
         let a = encode(&Frame {
@@ -340,7 +349,7 @@ mod tests {
         assert!(matches!(&out[1], Ok(f) if f.payload == vec![0x11, 0x00, 0x48, 0x00]));
     }
 
-    // derived-upstream: sonySocketBase.js _decodeSonyMessage (checksum mismatch rejects frame), c7d169b
+    // derived-upstream: sonySocketBase.js _decodeSonyMessage (checksum mismatch rejects frame), c7d169b, computed by hand from the algorithm
     #[test]
     fn bad_checksum_is_an_error_and_decoder_continues() {
         let mut bad = encode(&Frame {
@@ -371,7 +380,7 @@ mod tests {
         );
     }
 
-    // derived-doc: task brief (A8: we verify the declared length, BudsLink trusts the slice).
+    // our deviation (rule A8/D5), not upstream: we verify the declared length, BudsLink trusts the slice.
     // Hand-built: kind 0C, seq 00, declared len 3, two payload bytes AA BB; checksum
     // 0C+00+00+00+00+03+AA+BB = 0x174 -> 0x74.
     #[test]
@@ -399,6 +408,21 @@ mod tests {
         );
     }
 
+    // our deviation (rule A8/D5), not upstream: upstream processData keeps a raw 3E inside a
+    // pending frame, so a truncated frame swallows the next good one; we resync at the 3E.
+    #[test]
+    fn truncated_frame_does_not_swallow_the_next_good_frame() {
+        let good = Frame {
+            kind: MessageType::Command1,
+            seq: 1,
+            payload: vec![0x11, 0x22],
+        };
+        let mut bytes = vec![0x3E, 0xAA, 0xBB];
+        bytes.extend(encode(&good));
+        let mut d = Decoder::new();
+        assert_eq!(d.push(&bytes), vec![Err(FrameError::TooShort), Ok(good)]);
+    }
+
     // derived-doc: task brief (body is 6 bytes plus a checksum byte).
     #[test]
     fn too_short_frames_are_errors() {
@@ -410,7 +434,7 @@ mod tests {
         );
     }
 
-    // derived-doc: task brief (pending frame capped at 4096 bytes, then resync at next 3E; our limit, rule D5).
+    // our deviation (rule A8/D5), not upstream: pending frame capped at 4096 bytes, then resync at next 3E.
     #[test]
     fn overlong_frame_is_an_error_then_decoder_resyncs() {
         let mut d = Decoder::new();
@@ -426,7 +450,7 @@ mod tests {
         assert_eq!(out, vec![Err(FrameError::TooLong), Ok(good)]);
     }
 
-    // derived-doc: task brief (cap is 4096 raw bytes including start and end bytes).
+    // our deviation (rule A8/D5), not upstream: cap is 4096 raw bytes including start and end bytes.
     #[test]
     fn frame_of_exactly_the_cap_is_accepted() {
         // 3E + 6 header + payload + chk + 3C = 4096 when payload has 4087 bytes of 0x00.
