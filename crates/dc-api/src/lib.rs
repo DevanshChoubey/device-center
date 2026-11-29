@@ -8,6 +8,7 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+mod confirm;
 mod device_id;
 mod error;
 mod events;
@@ -19,6 +20,7 @@ mod snapshot;
 pub mod testing;
 mod ticket;
 
+pub use confirm::Confirmation;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
