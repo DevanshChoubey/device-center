@@ -56,6 +56,10 @@ pub enum ReadError {
     /// itself may well be connected, for audio).
     #[error("another app is using the device's control channel")]
     ControlChannelBusy,
+    /// The device answered but did not report this part (for example a bud that is not in its
+    /// case or not linked). The part has no value: it is neither 0% nor its previous value.
+    #[error("the device did not report this part")]
+    NotReported,
     /// The device sent a value outside the allowed range.
     #[error("the device reported an invalid {what} (raw value {raw})")]
     InvalidValue {

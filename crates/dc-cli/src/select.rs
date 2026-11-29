@@ -39,6 +39,7 @@ fn waiting<T>(r: &Reading<T>) -> bool {
             | ReadError::NoReply
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
+            | ReadError::NotReported
             | ReadError::InvalidValue { .. } => false,
         },
     }
