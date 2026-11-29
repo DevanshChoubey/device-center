@@ -18,6 +18,7 @@ use crate::{
 
 const NO_DSEE_INIT: &str =
     include_str!("../../../../tests/fixtures/xm4_settings_no_dsee_derived.txt");
+const HOSTS_INIT: &str = include_str!("../../../../tests/fixtures/xm4_settings_hosts_derived.txt");
 const XM3_INIT: &str = include_str!("../../../../tests/fixtures/xm3_settings_init_derived.txt");
 
 /// Addresses and names the paired-host reply in the XM4 tail carries (made up).
@@ -50,7 +51,7 @@ async fn settings_done(h: &mut Harness) -> DeviceSnapshot {
 
 #[test]
 fn settings_streams_parse_and_render_canonically() {
-    for text in [NO_DSEE_INIT, XM3_INIT] {
+    for text in [NO_DSEE_INIT, XM3_INIT, HOSTS_INIT] {
         let fixture = parse(text).unwrap();
         assert_eq!(render(&fixture), text);
         assert_eq!(fixture.header_value("provenance"), Some("derived-upstream"));
@@ -61,7 +62,7 @@ fn settings_streams_parse_and_render_canonically() {
 fn the_hosts_in_the_tail_use_made_up_addresses() {
     // The scrubber (dc record) takes the host list as it does a real one: it masks both
     // addresses and both names and leaves nothing unmasked.
-    let fixture = parse(INIT).unwrap();
+    let fixture = parse(HOSTS_INIT).unwrap();
     let reply = fixture
         .lines
         .iter()
@@ -80,9 +81,9 @@ fn the_hosts_in_the_tail_use_made_up_addresses() {
         address: [2, 0, 0, 0, 0, 1],
         names: Vec::new(),
     });
-    let scrubbed = scrubber.push(&reply.bytes);
-    assert_eq!(scrubbed.unmasked, 0);
-    assert!(scrubbed.masked >= 4);
+    let outcome = scrubber.push(&reply.bytes);
+    assert_eq!(outcome.unmasked, 0);
+    assert!(outcome.masked >= 4);
 }
 
 #[tokio::test(start_paused = true)]
@@ -113,24 +114,12 @@ async fn settings_read_at_init() {
             240
         )
     );
-    // derived-upstream: sonySocketV1.js:_parseDeviceList (37 01 02, two hosts; the first has
-    // conn 01, the second conn 00, trailing play byte 01 names the last host with conn 01),
-    // at 260; the playing rule is ours (a disconnected host is never playing)
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (37 01 00 00: no hosts, play byte 00),
+    // at 260; a list with hosts is read in `paired_hosts_expose_no_address`
     assert_eq!(
         s.paired_hosts,
         Reading::Value {
-            value: vec![
-                PairedHost {
-                    name: "Test Laptop".to_owned(),
-                    connected: true,
-                    playing: true,
-                },
-                PairedHost {
-                    name: "Test Phone".to_owned(),
-                    connected: false,
-                    playing: false,
-                },
-            ],
+            value: Vec::new(),
             freshness: snapshot_at(260),
         }
     );
@@ -206,8 +195,29 @@ async fn unanswered_new_read_is_no_reply_only() {
 
 #[tokio::test(start_paused = true)]
 async fn paired_hosts_expose_no_address() {
-    let mut h = start(INIT, xm4(), None).await;
+    let mut h = start(HOSTS_INIT, xm4(), None).await;
     let s = settings_done(&mut h).await;
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (37 01 02, two hosts; the first has conn
+    // 01, the second conn 00, trailing play byte 01 names the last host with conn 01), at 260;
+    // the playing rule is ours (a disconnected host is never playing)
+    assert_eq!(
+        s.paired_hosts,
+        Reading::Value {
+            value: vec![
+                PairedHost {
+                    name: "Test Laptop".to_owned(),
+                    connected: true,
+                    playing: true,
+                },
+                PairedHost {
+                    name: "Test Phone".to_owned(),
+                    connected: false,
+                    playing: false,
+                },
+            ],
+            freshness: snapshot_at(260),
+        }
+    );
     let shown = format!("{s:?}");
     for address in HOST_ADDRESSES {
         assert!(!shown.contains(address), "{shown}");

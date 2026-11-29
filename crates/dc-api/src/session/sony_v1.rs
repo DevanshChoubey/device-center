@@ -802,6 +802,20 @@ impl Session {
                 bands,
                 pushed,
             } => self.apply_equalizer(Equalizer { preset, bands }, pushed, now),
+            message @ (Message::SpeakToChat { .. }
+            | Message::SpeakToChatConfig { .. }
+            | Message::PauseWhenTakenOff { .. }
+            | Message::Dsee { .. }
+            | Message::VoiceNotifications { .. }
+            | Message::AutoPowerOff { .. }
+            | Message::PairedHosts { .. }) => self.apply_settings_message(message, now),
+            Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
+        }
+    }
+
+    /// A report of one of the settings read after the state.
+    fn apply_settings_message(&mut self, message: Message, now: Timestamp) {
+        match message {
             Message::SpeakToChat { enabled, pushed } => {
                 self.apply_setting(Want::SpeakToChat, enabled, pushed, now, |s| {
                     &mut s.speak_to_chat
@@ -867,7 +881,13 @@ impl Session {
                 }
                 self.replies.bump(Want::PairedHosts);
             }
-            Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
+            Message::ProtocolInfo { .. }
+            | Message::Firmware(_)
+            | Message::SupportFunctions(_)
+            | Message::Battery { .. }
+            | Message::NcAsm { .. }
+            | Message::Equalizer { .. }
+            | Message::Unknown { .. } => {}
         }
     }
 
