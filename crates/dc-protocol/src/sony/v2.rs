@@ -526,7 +526,8 @@ fn decode_auto_power_off(payload: &[u8], pushed: bool) -> Result<Message, Messag
 }
 
 // `handleMessageType1` :1207-1219: `E7`/`E9` carry DSEE (01), BGM mode (03) and cinema mode
-// (04, `_parseCinemaMode`); the last two are not ported, so `Unknown`. `_parseAudioUpsampling` :666: length 3.
+// (04, `_parseCinemaMode`); the last two are not ported, so `Unknown`.
+// `_parseAudioUpsampling` :666: length 3.
 fn decode_audio_param(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     match payload {
         [_, SUB_DSEE, value] => Ok(Message::Dsee {
