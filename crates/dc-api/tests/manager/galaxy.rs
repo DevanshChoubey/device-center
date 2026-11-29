@@ -171,7 +171,8 @@ async fn unported_layout_is_unsupported_and_opens_no_link() {
 
 #[tokio::test(start_paused = true)]
 async fn sony_session_refuses_galaxy_setting() {
-    let mut h = start(Arc::new(xm4(INIT)));
+    let transport = xm4(INIT);
+    let mut h = start(Arc::new(transport.clone()));
     let s = h.first("init", init_done).await;
     h.at(500).await;
     let ticket = h
@@ -185,6 +186,10 @@ async fn sony_session_refuses_galaxy_setting() {
             model: "WH-1000XM4",
         })
     );
+    // "sends nothing", asserted: the replay is in lockstep and every `out` line of the init
+    // exchange is spent, so any byte written now would be recorded as a mismatch
+    h.at(1_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]

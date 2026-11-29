@@ -19,9 +19,10 @@ use super::{
 };
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
-/// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 /// The feature named when a Sony session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+
+/// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
 const STATE_EQUALIZER: &str = "equalizer";
 const STATE_SPEAK_TO_CHAT: &str = "speak-to-chat";

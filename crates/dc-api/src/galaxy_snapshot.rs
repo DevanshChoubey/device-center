@@ -7,7 +7,7 @@
 //! ([`DeviceSnapshot::galaxy`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, WriteState};
-use dc_protocol::galaxy::models::{GalaxyModel, Layout};
+use dc_protocol::galaxy::models::{GalaxyCaps, GalaxyModel, Layout};
 
 pub use dc_protocol::galaxy::messages::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, WearState,
@@ -154,6 +154,28 @@ fn gated<T>(has: bool, model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
     if has { fill(why) } else { unsupported(model) }
 }
 
+/// Whether a session can read and write the touch lock of this model. The advanced touch lock
+/// (pinch models) has no wire form yet: `decode` of 0x90 and `Request::SetTouchLock` answer
+/// `MessageError::NotPorted` for it.
+pub(crate) fn touch_lock_ported(caps: &GalaxyCaps) -> bool {
+    !(caps.advanced_touch_lock || caps.advanced_touch_is_pinch)
+}
+
+/// The touch lock reading: `Unsupported` as "not ported" when the model has the advanced touch
+/// lock (the feature exists, only its wire form is missing), else `fill`.
+fn touch_lock<T>(model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
+    if touch_lock_ported(&model.caps) {
+        fill(why)
+    } else {
+        Reading::Unsupported {
+            reason: format!(
+                "the advanced touch lock on {} is not ported yet",
+                model.name
+            ),
+        }
+    }
+}
+
 fn unsupported<T>(model: &GalaxyModel) -> Reading<T> {
     Reading::Unsupported {
         reason: format!("not available on {}", model.name),
@@ -164,7 +186,6 @@ impl GalaxyReadings {
     /// Every reading for `why`, except those the model lacks (rule A1).
     fn for_model(model: &GalaxyModel, why: Why<'_>) -> Self {
         let caps = &model.caps;
-        let touch_lock = !(caps.advanced_touch_lock || caps.advanced_touch_is_pinch);
         Self {
             wear: wear(why),
             noise_control: gated(caps.noise_control, model, why),
@@ -175,7 +196,7 @@ impl GalaxyReadings {
             conversation_timeout: gated(caps.detect_conversations, model, why),
             eq: fill(why),
             stereo_balance: gated(caps.stereo_pan, model, why),
-            touch_lock: gated(touch_lock, model, why),
+            touch_lock: touch_lock(model, why),
             touch_and_hold: fill(why),
             sidetone: gated(caps.ambient_sidetone, model, why),
             one_earbud: gated(caps.noise_controls_with_one_earbud, model, why),
@@ -315,6 +336,35 @@ mod tests {
         assert_eq!(g.eq, Reading::Error(ReadError::NotConnected));
         assert_eq!(g.noise_control, Reading::Error(ReadError::NotConnected));
         assert_eq!(s.link, LinkState::NotConnected { last_seen: None });
+    }
+
+    // derived-upstream: galaxyBudsSocket.js advanced touch lock (`advancedTouchLock`, pinch
+    // models), c7d169b. The model has the feature; `Request::SetTouchLock` and `decode` of 0x90
+    // answer `MessageError::NotPorted { what: "advanced touch lock" }` (messages.rs), so the
+    // reading says "not ported", not "not available on the model".
+    #[test]
+    fn an_advanced_touch_lock_is_not_ported_rather_than_missing() {
+        let copy = Some("the advanced touch lock on Galaxy Buds Pro is not ported yet");
+        let mut lock = model(GalaxyModelId::BudsPro);
+        lock.caps.advanced_touch_lock = true;
+        let mut pinch = model(GalaxyModelId::BudsPro);
+        pinch.caps.advanced_touch_is_pinch = true;
+        for pro in [lock, pinch] {
+            let mut s = snapshot();
+            galaxy_unreadable(&mut s, &pro, &ReadError::NotConnected);
+            assert_eq!(reason(&s.galaxy.unwrap().touch_lock), copy);
+        }
+        // a model with the plain touch lock reads it
+        let mut s = snapshot();
+        galaxy_unreadable(
+            &mut s,
+            &model(GalaxyModelId::BudsPro),
+            &ReadError::NotConnected,
+        );
+        assert_eq!(
+            s.galaxy.unwrap().touch_lock,
+            Reading::Error(ReadError::NotConnected)
+        );
     }
 
     #[test]
