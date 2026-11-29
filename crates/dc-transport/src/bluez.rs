@@ -150,16 +150,30 @@ pub(crate) fn map_bluer_error(e: &bluer::Error, stage: Stage) -> TransportError 
     if is_busy(&e.kind, &e.message, stage) {
         return TransportError::ProfileBusy;
     }
-    let not_found = matches!(e.kind, ErrorKind::NotFound | ErrorKind::DoesNotExist);
-    match (&e.kind, stage) {
-        (_, Stage::Adapter) if not_found => TransportError::AdapterMissing,
-        (_, Stage::Device) if not_found => TransportError::NotPaired,
-        // BlueZ answers NotReady when the adapter is not powered.
-        (ErrorKind::NotReady, _) => TransportError::AdapterOff,
-        (ErrorKind::Internal(InternalErrorKind::DBus(name)), _) if name == NOT_CONNECTED => {
-            TransportError::NotConnected
+    if matches!(e.kind, ErrorKind::NotFound | ErrorKind::DoesNotExist) {
+        match stage {
+            Stage::Adapter => return TransportError::AdapterMissing,
+            Stage::Device => return TransportError::NotPaired,
+            Stage::Register | Stage::Connect => {}
         }
-        _ => TransportError::Os(sanitize(&e.to_string())),
+    }
+    typed_kind(&e.kind).unwrap_or_else(|| TransportError::Os(sanitize(&e.to_string())))
+}
+
+/// Kinds with one meaning at every stage.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "bluer::ErrorKind is a foreign #[non_exhaustive] enum"
+)]
+fn typed_kind(kind: &ErrorKind) -> Option<TransportError> {
+    match kind {
+        // BlueZ src/device.c `device_connect_profiles` answers NotReady when the adapter is not
+        // powered (ERR_BREDR_CONN_ADAPTER_NOT_POWERED).
+        ErrorKind::NotReady => Some(TransportError::AdapterOff),
+        ErrorKind::Internal(InternalErrorKind::DBus(name)) if name == NOT_CONNECTED => {
+            Some(TransportError::NotConnected)
+        }
+        _ => None,
     }
 }
 
@@ -515,9 +529,10 @@ mod tests {
 
     #[test]
     fn modalias_format_matches_bluez() {
-        // derived-doc: BlueZ doc/org.bluez.Device.rst, `Modalias` property ("bluetooth:vXXXXpXXXXdXXXX",
-        // remote device ID, upper-case hex), read 2026-11-29; BudsLink sonyDevice.js
-        // (c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5) matches this string by substring.
+        // derived-upstream: BudsLink cfg/WH-1000XM4.js `modaliasPrefix: 'v054Cp0D58'`, matched by
+        // substring against BlueZ's Modalias in sonyDevice.js (c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5);
+        // the `source:vXXXXpXXXXdXXXX` layout (4 hex digits each) is what bluer 0.17.4 src/lib.rs
+        // `impl FromStr for Modalias` parses. d0C00 is a test input, not a real version.
         assert_eq!(
             modalias_string("bluetooth", 0x054C, 0x0D58, 0x0C00),
             "bluetooth:v054Cp0D58d0C00"
@@ -537,8 +552,10 @@ mod tests {
                 "{kind:?}"
             );
         }
-        // derived-doc: BlueZ doc/org.bluez.Device.rst `ConnectProfile` errors, read 2026-11-29;
-        // InProgress/AlreadyConnected/NotAvailable mean the service channel is taken.
+        // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/doc/org.bluez.Device.rst
+        // (read 2026-11-29) lists InProgress and NotAvailable for ConnectProfile; src/device.c
+        // `device_connect_profiles` returns InProgress with ERR_BREDR_CONN_BUSY. Reading all three
+        // (and AlreadyConnected) as "profile held elsewhere" is the task brief's mapping.
         for kind in [
             ErrorKind::InProgress,
             ErrorKind::AlreadyConnected,
@@ -563,7 +580,8 @@ mod tests {
 
     #[test]
     fn busy_kinds_are_not_busy_outside_their_stage() {
-        // derived-doc: as above; AlreadyExists is only a profile conflict at RegisterProfile.
+        // Behaviour defined here (stage-aware mapping): AlreadyExists is only a profile conflict at
+        // RegisterProfile, InProgress only at ConnectProfile.
         assert!(matches!(
             map_bluer_error(&err(ErrorKind::AlreadyExists, "x"), Stage::Device),
             TransportError::Os(_)
@@ -576,8 +594,11 @@ mod tests {
 
     #[test]
     fn other_kinds_map_to_typed_errors() {
-        // derived-doc: BlueZ doc/org.bluez.Device.rst and src/device.c (`btd_error_not_ready`
-        // when the adapter is not powered), read 2026-11-29.
+        // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/src/device.c (read
+        // 2026-11-29): `device_connect_profiles` returns NotReady with
+        // ERR_BREDR_CONN_ADAPTER_NOT_POWERED when the adapter is off. NotConnected: BlueZ's
+        // org.bluez.Error.NotConnected, which bluer 0.17.4 `From<dbus::Error>` keeps as
+        // Internal(DBus(name)). The Os text is bluer's `Error` Display ("{kind}: {message}").
         assert_eq!(
             // bluer has no NotConnected kind; it carries unknown BlueZ names as Internal(DBus).
             map_bluer_error(
@@ -629,9 +650,10 @@ mod tests {
 
     #[test]
     fn adapter_and_device_lookups_map_not_found() {
-        // bluer maps org.freedesktop.DBus.Error.UnknownObject to NotFound (bluer 0.17.4
-        // src/lib.rs `From<dbus::Error>`); `Session::default_adapter` returns NotFound when
-        // there is no adapter (src/session.rs).
+        // derived-upstream (bluer 0.17.4, the dependency): src/lib.rs `From<dbus::Error>` maps
+        // org.freedesktop.DBus.Error.UnknownObject to NotFound; src/session.rs
+        // `default_adapter` returns NotFound when there is no adapter; DoesNotExist is BlueZ's
+        // org.bluez.Error.DoesNotExist ("Bluetooth device does not exist", src/lib.rs).
         assert_eq!(
             map_bluer_error(&err(ErrorKind::NotFound, ""), Stage::Adapter),
             TransportError::AdapterMissing
