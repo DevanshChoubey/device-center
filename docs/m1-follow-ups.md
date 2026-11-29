@@ -90,10 +90,18 @@ settled.
 - The REFRESH comment ("same values", `settings.rs`) is wrong for hosts.
 - The appended host frames (`frames.rs`, `cli.rs` `record_masks`) are out of order and reuse device
   seq 0.
-- `settings.rs`: `masked >= 4` is not exact, and no masked-sink run covers the host list end to
-  end (`0x37`).
-- A comment in `sony_v1.rs` says upstream accepts DSEE type 02; it is our ruling.
 - The `xm4_xm3()` test helper is misnamed.
 - `write.rs`: the unreachable Protocol, Support, Firmware and Battery arms fall back to
   `nc_asm_read` (pre-existing).
 - A read-back that differs from the request is tested for DSEE only.
+- The CLI prints "Waiting for … to confirm" before an async refusal (`dc-cli/src/main.rs:~180`), although nothing was sent.
+- Command 2 messages match on opcode alone; the voice sub-type is not checked. Paired hosts check the length before the `01` sub-type, so a short unrelated `37/39` message turns the reading into an error. Revisit once there are captures.
+- The `speak-to-chat-config` CLI wording on models without it (XM3) says "Give both" before refusing; a kept `Unknown` part produces a refusal naming a part the user did not give.
+- A setting whose reading is `NoReply` cannot be written, even with on/off. The copy says "Try again in a moment", but only a refresh helps. The owner decides whether on/off writes are allowed from an error state.
+- The new write tests for speak-to-chat config and auto power off write the value init already reports; use a different target value.
+- Host names reach the terminal raw. Escape control characters in text the device sends.
+- The paired-host gate uses `dual_connection.is_some()`; consider `routing_indicator`.
+- Task 6: the CLI refusal test asserts `!Confirmed` only, with no frame-level proof that nothing was written.
+- Task 6: the upstream-sync wording "upstream drops it" (unknown speak-to-chat codes) is unverified against `sonySocketV1.js:571-603`.
+- Task 6: README `--replay` sentence needs a reflow; `refuses_unknown_part` takes about 5 s.
+- Task 3: no test for a `pb != 0` that matches no host, or for conn 0 with `pb != 0`; the non-01 sub-type Unknown and debug-redaction tests lack provenance comments; decode returns Empty before the kind check (harmless).

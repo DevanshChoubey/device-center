@@ -1074,8 +1074,8 @@ fn decode_system_ext(payload: &[u8], pushed: bool) -> Result<Message, MessageErr
 }
 
 fn decode_audio(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
-    // Upstream dispatches on `payload[1] === 0x01`; the device also answers with 02 (recorded
-    // ruling), so both are DSEE.
+    // Upstream dispatches on `payload[1] === 0x01` only. Accepting 02 too is a recorded local
+    // ruling, pending a hardware capture (02 has not been observed).
     if !matches!(payload.get(1).copied(), Some(0x01 | 0x02)) {
         return Ok(unknown(payload));
     }

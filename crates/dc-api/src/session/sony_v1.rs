@@ -15,18 +15,21 @@
 //!   (wait 5 s for the reply, ask up to 3 times), firmware, support functions (5 s, 3 times),
 //!   then battery per part kind, equalizer and noise control as the model table lists them.
 //!   Upstream (`_getCurrentState`) goes on to read, in this order, voice notifications (before
-//!   the equalizer), DSEE, pause when taken off, auto power off (only when the model has the
-//!   taken-off variant), speak-to-chat and its configuration. It never reads the paired hosts at
-//!   init. See the deviations below.
+//!   the equalizer), DSEE, pause when taken off, speak-to-chat and its configuration. It never
+//!   reads the paired hosts at init, and in practice never reads auto power off either: that GET
+//!   sits behind `this._automaticPowerOffWhenTakenOffSupported` (`sonySocketV1.js:1015`), a field
+//!   `SonySocketV1` never assigns (it assigns `_automaticPowerOffWhenTakenOff` at `:61`;
+//!   `sonyDevice.js:159` assigns the `Supported` name on a different object). A probable upstream
+//!   bug. See the deviations below.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
 //! - After the state above, init reads voice notifications, DSEE, pause when taken off, auto
 //!   power off, speak-to-chat, its configuration and the paired hosts, in that order and only
 //!   those the model has. This differs from upstream in three ways: voice notifications come
 //!   after the equalizer and noise control (upstream reads them before the equalizer); auto
-//!   power off is also read on by-time models (upstream reads it only when the model has the
-//!   taken-off variant); and the paired hosts are read at init (upstream does not). A refresh
-//!   reads them again, with the state.
+//!   power off (`F6 04`) is read on every model that has it, where upstream v1 never reads it at
+//!   init because of the field-name mismatch above; and the paired hosts are read at init
+//!   (upstream does not). A refresh reads them again, with the state.
 //! - Reads other than protocol info and support functions are asked once; a reading still
 //!   unanswered 5 s after the last request becomes `Error(NoReply)` (upstream re-queues them).
 //! - A write is sent once and never re-sent. It is confirmed by a read-back: after the SET's ACK
@@ -288,7 +291,8 @@ fn failed_setting(kind: MessageType, payload: &[u8]) -> Option<Want> {
             (OP_RET_SYSTEM_EXT | OP_NTFY_SYSTEM_EXT, Some(PARAM_SPEAK_TO_CHAT)) => {
                 Some(Want::SpeakToChatConfig)
             }
-            // Upstream accepts parameter type 01 and 02 for DSEE; the codec does too.
+            // Upstream accepts only parameter type 01 for DSEE; accepting 02 too is a recorded local
+            // ruling, pending a hardware capture.
             (OP_RET_AUDIO_PARAM | OP_NTFY_AUDIO_PARAM, _) => Some(Want::Dsee),
             _ => None,
         },

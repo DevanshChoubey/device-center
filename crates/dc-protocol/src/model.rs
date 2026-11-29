@@ -476,7 +476,7 @@ mod tests {
         }
     }
 
-    // derived-upstream: cfg/WH-1000XM4.js capability flags and batterySingle, c7d169b
+    // derived-upstream: deviceConfigs/WH-1000XM4.js capability flags and batterySingle, c7d169b
     #[test]
     fn xm4_entry_is_translated() {
         let m = SONY_MODELS.iter().find(|m| m.name == "WH-1000XM4").unwrap();
