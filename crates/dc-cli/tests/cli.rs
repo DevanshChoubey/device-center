@@ -405,7 +405,12 @@ fn record_writes_a_replayable_fixture_with_address_and_name_replaced() {
         "no reminder to check the file: {out}{err}"
     );
     let recorded = std::fs::read_to_string(&out_path).unwrap();
-    assert!(recorded.contains("# provenance: observed\n"), "{recorded}");
+    // Rule A6: a recording of a replay is our own session's output re-recorded, not captured
+    // from a device, so it is never stamped observed (the earlier assertion encoded the wrong
+    // behaviour). It is pending until a person gives it real provenance.
+    assert!(recorded.contains("# provenance: pending\n"), "{recorded}");
+    assert!(!recorded.contains("observed"), "{recorded}");
+    assert!(recorded.contains("# recorded-from: replay"), "{recorded}");
     assert!(
         recorded.contains("# address: 02:00:00:00:00:01\n"),
         "{recorded}"
