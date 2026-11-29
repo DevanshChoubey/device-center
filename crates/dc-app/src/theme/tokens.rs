@@ -1,0 +1,188 @@
+//! Colour tokens: the mock's `:root` and `[data-theme="dark"]` variables, and the device tones.
+
+use egui::Color32;
+
+/// Light or dark. Follows the system theme and defaults to dark (mock `body data-theme="dark"`,
+/// design/mock/index.html:387).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThemeMode {
+    /// The default.
+    #[default]
+    Dark,
+    /// The light theme.
+    Light,
+}
+
+impl ThemeMode {
+    /// The mode for `ctx.system_theme()`: dark when the system does not say.
+    pub fn from_system(theme: Option<egui::Theme>) -> Self {
+        match theme {
+            Some(egui::Theme::Light) => Self::Light,
+            Some(egui::Theme::Dark) | None => Self::Dark,
+        }
+    }
+}
+
+/// How the window is drawn (NOTES.md, "Window material").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Material {
+    /// A solid window background (GNOME's `window_bg` when the desktop cannot blur).
+    #[default]
+    Solid,
+    /// A translucent window background over a blurred desktop.
+    Translucent,
+}
+
+impl Material {
+    /// The material this platform draws: Linux always uses [`Material::Solid`].
+    pub fn native() -> Self {
+        if cfg!(target_os = "linux") {
+            Self::Solid
+        } else {
+            Self::Translucent
+        }
+    }
+}
+
+/// The mock's colour variables for one theme and material. Translucent colours are
+/// premultiplied, as egui draws them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    /// `--window`.
+    pub window: Color32,
+    /// `--glass`.
+    pub glass: Color32,
+    /// `--glass-hi`.
+    pub glass_hi: Color32,
+    /// `--line`.
+    pub line: Color32,
+    /// `--surface`.
+    pub surface: Color32,
+    /// `--surface-2`.
+    pub surface_2: Color32,
+    /// `--surface-3`.
+    pub surface_3: Color32,
+    /// `--card`.
+    pub card: Color32,
+    /// `--text`.
+    pub text: Color32,
+    /// `--text-2`.
+    pub text_2: Color32,
+    /// `--text-3`.
+    pub text_3: Color32,
+    /// `--sep`.
+    pub sep: Color32,
+    /// `--fill`.
+    pub fill: Color32,
+    /// `--fill-2`.
+    pub fill_2: Color32,
+    /// `--accent`.
+    pub accent: Color32,
+    /// `--green`.
+    pub green: Color32,
+    /// `--orange`.
+    pub orange: Color32,
+    /// `--red`.
+    pub red: Color32,
+}
+
+const fn c(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied_const(r, g, b, a)
+}
+
+// derived-doc: design/mock/index.html:12-40 (`:root`, the light theme).
+const LIGHT: Palette = Palette {
+    window: c(247, 248, 252, 214),
+    glass: c(255, 255, 255, 140),
+    glass_hi: c(255, 255, 255, 230),
+    line: c(20, 24, 40, 20),
+    surface: c(255, 255, 255, 235),
+    surface_2: c(20, 24, 40, 11),
+    surface_3: c(20, 24, 40, 20),
+    card: c(255, 255, 255, 255),
+    text: c(18, 20, 27, 255),
+    text_2: c(18, 20, 27, 153),
+    text_3: c(18, 20, 27, 92),
+    sep: c(18, 20, 27, 18),
+    fill: c(18, 20, 27, 15),
+    fill_2: c(18, 20, 27, 31),
+    accent: c(79, 93, 255, 255),
+    green: c(34, 180, 85, 255),
+    orange: c(240, 138, 0, 255),
+    red: c(229, 55, 45, 255),
+};
+
+// derived-doc: design/mock/index.html:41-61 (`[data-theme="dark"]`).
+const DARK: Palette = Palette {
+    window: c(20, 22, 30, 209),
+    glass: c(255, 255, 255, 18),
+    glass_hi: c(255, 255, 255, 41),
+    line: c(255, 255, 255, 23),
+    surface: c(255, 255, 255, 14),
+    surface_2: c(255, 255, 255, 13),
+    surface_3: c(255, 255, 255, 26),
+    card: c(35, 38, 51, 255),
+    text: c(243, 244, 248, 255),
+    text_2: c(236, 238, 246, 158),
+    text_3: c(236, 238, 246, 92),
+    sep: c(255, 255, 255, 18),
+    fill: c(255, 255, 255, 18),
+    fill_2: c(255, 255, 255, 36),
+    accent: c(128, 144, 255, 255),
+    green: c(61, 220, 111, 255),
+    orange: c(255, 170, 51, 255),
+    red: c(255, 90, 80, 255),
+};
+
+/// The solid window background, light: design/mock/index.html:366 (`#fafafb`).
+const SOLID_WINDOW_LIGHT: Color32 = Color32::from_rgb(0xfa, 0xfa, 0xfb);
+/// The solid window background, dark: design/mock/index.html:367 (`#242424`).
+const SOLID_WINDOW_DARK: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
+
+/// The palette for a theme and material. Only the window background differs between materials.
+pub fn palette(mode: ThemeMode, material: Material) -> Palette {
+    let (base, solid) = match mode {
+        ThemeMode::Dark => (DARK, SOLID_WINDOW_DARK),
+        ThemeMode::Light => (LIGHT, SOLID_WINDOW_LIGHT),
+    };
+    match material {
+        Material::Translucent => base,
+        Material::Solid => Palette {
+            window: solid,
+            ..base
+        },
+    }
+}
+
+/// The device tones, in the mock's device order (design/mock/index.html:444, :453, :460, :466,
+/// :473): indigo, violet, amber, teal, steel.
+pub const TONES: [Color32; 5] = [
+    Color32::from_rgb(0x6c, 0x7b, 0xff),
+    Color32::from_rgb(0xb6, 0x7c, 0xff),
+    Color32::from_rgb(0xff, 0x9a, 0x3d),
+    Color32::from_rgb(0x2f, 0xc9, 0xb4),
+    Color32::from_rgb(0x93, 0xa0, 0xb8),
+];
+
+/// The tone of a device that is not live: `.hero.off`, `.card.off` (design/mock/index.html:216).
+pub const OFF_TONE: Color32 = Color32::from_rgb(0x7d, 0x82, 0x93);
+/// The tone of a dimmed sidebar item: `.nav-item.dim` (design/mock/index.html:122).
+pub const NAV_DIM_TONE: Color32 = Color32::from_rgb(0x8b, 0x90, 0xa0);
+
+/// Row icon colour of Sound (design/mock/index.html:638).
+pub const ROW_ICON_SOUND: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
+/// Row icon colour of Controls & Gestures (design/mock/index.html:639).
+pub const ROW_ICON_CONTROLS: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
+/// Row icon colour of About (design/mock/index.html:642).
+pub const ROW_ICON_ABOUT: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x93);
+/// Row icon colour of Ear Detection (design/mock/index.html:658).
+pub const ROW_ICON_EAR: Color32 = Color32::from_rgb(0x14, 0xa3, 0xb8);
+
+/// The tone of the device at `index` in the sidebar order; the five tones repeat.
+pub fn tone_for(index: usize) -> Color32 {
+    index
+        .checked_rem(TONES.len())
+        .and_then(|i| TONES.get(i))
+        .copied()
+        .unwrap_or(OFF_TONE)
+}

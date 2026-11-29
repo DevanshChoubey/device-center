@@ -8,6 +8,7 @@ pub mod args;
 pub mod boot;
 pub mod core;
 pub mod route;
+pub mod theme;
 
 use std::sync::Arc;
 
