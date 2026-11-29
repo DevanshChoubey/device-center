@@ -1253,7 +1253,7 @@ mod tests {
     #[test]
     fn decodes_single_battery_reply() {
         assert_eq!(
-            decode(&[0x11, 0x00, 0x48, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x11, 0x00, 0x48, 0x00]).unwrap(),
             Message::Battery {
                 kind: BatteryKind::Single,
                 pushed: false,
@@ -1272,7 +1272,7 @@ mod tests {
     // status 02 (UNKNOWN) -> None is our deviation (rule A1), not upstream (upstream treats everything but 01 as discharging)
     #[test]
     fn decodes_case_battery_and_statuses() {
-        let case = |status: u8| decode(&[0x11, 0x02, 0x32, status]).unwrap();
+        let case = |status: u8| decode(MessageType::Command1, &[0x11, 0x02, 0x32, status]).unwrap();
         let charging = |m: Message| {
             let Message::Battery { parts, .. } = m else {
                 panic!("not a battery: {m:?}");
@@ -1294,7 +1294,7 @@ mod tests {
     #[test]
     fn dual_zero_level_is_not_reported() {
         assert_eq!(
-            decode(&[0x13, 0x01, 0x00, 0x00, 0x3D, 0x01]).unwrap(),
+            decode(MessageType::Command1, &[0x13, 0x01, 0x00, 0x00, 0x3D, 0x01]).unwrap(),
             Message::Battery {
                 kind: BatteryKind::Dual,
                 pushed: true,
@@ -1317,7 +1317,7 @@ mod tests {
     #[test]
     fn case_zero_level_is_not_reported() {
         assert_eq!(
-            decode(&[0x11, 0x02, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x11, 0x02, 0x00, 0x00]).unwrap(),
             Message::Battery {
                 kind: BatteryKind::Case,
                 pushed: false,
@@ -1330,7 +1330,11 @@ mod tests {
     #[test]
     fn decodes_nc_asm_ambient() {
         assert_eq!(
-            decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x01, 0x0C]).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x01, 0x0C]
+            )
+            .unwrap(),
             Message::NcAsm {
                 setting: NcAsmSetting {
                     mode: ListeningMode::Ambient,
@@ -1346,7 +1350,8 @@ mod tests {
     #[test]
     fn decodes_nc_asm_wind_nc_off() {
         let mode = |p: [u8; 8]| {
-            let Message::NcAsm { setting, pushed } = decode(&p).unwrap() else {
+            let Message::NcAsm { setting, pushed } = decode(MessageType::Command1, &p).unwrap()
+            else {
                 panic!("not nc/asm");
             };
             (setting.mode, pushed)
@@ -1379,13 +1384,19 @@ mod tests {
     #[test]
     fn focus_on_voice_other_than_0_or_1_is_an_error() {
         assert!(matches!(
-            decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x02, 0x0C]),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x02, 0x0C]
+            ),
             Err(MessageError::OutOfRange {
                 what: "focus on voice",
                 raw: 0x02
             })
         ));
-        let voice = |b: u8| match decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, b, 0x0C]) {
+        let voice = |b: u8| match decode(
+            MessageType::Command1,
+            &[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, b, 0x0C],
+        ) {
             Ok(Message::NcAsm { setting, .. }) => setting.focus_on_voice,
             other => panic!("{other:?}"),
         };
@@ -1397,28 +1408,37 @@ mod tests {
     #[test]
     fn out_of_range_values_are_errors() {
         assert!(matches!(
-            decode(&[0x11, 0x00, 0x65, 0x00]),
+            decode(MessageType::Command1, &[0x11, 0x00, 0x65, 0x00]),
             Err(MessageError::OutOfRange {
                 what: "battery level",
                 raw: 0x65
             })
         ));
         assert!(matches!(
-            decode(&[0x69, 0x02, 0x01, 0x02, 0x00, 0x01, 0x00, 0x15]),
+            decode(
+                MessageType::Command1,
+                &[0x69, 0x02, 0x01, 0x02, 0x00, 0x01, 0x00, 0x15]
+            ),
             Err(MessageError::OutOfRange {
                 what: "ambient level",
                 raw: 0x15
             })
         ));
         assert!(matches!(
-            decode(&[0x57, 0x01, 0xA0, 0x06, 0, 0, 21, 0, 0, 0]),
+            decode(
+                MessageType::Command1,
+                &[0x57, 0x01, 0xA0, 0x06, 0, 0, 21, 0, 0, 0]
+            ),
             Err(MessageError::OutOfRange {
                 what: "eq band",
                 ..
             })
         ));
         assert!(matches!(
-            decode(&[0x67, 0x02, 0x01, 0x05, 0x00, 0x01, 0x00, 0x00]),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x05, 0x00, 0x01, 0x00, 0x00]
+            ),
             Err(MessageError::UnknownMode {
                 m0: 1,
                 m1: 5,
@@ -1431,7 +1451,11 @@ mod tests {
     #[test]
     fn decodes_eq_and_unknown_preset() {
         assert_eq!(
-            decode(&[0x57, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x57, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
+            )
+            .unwrap(),
             Message::Equalizer {
                 preset: EqPreset::Custom1,
                 bands: [0, 2, 3, 0, -1, 1],
@@ -1440,7 +1464,11 @@ mod tests {
         );
         // our deviation (rule A3), not upstream: upstream drops unknown presets; we keep Unknown(0x77)
         assert_eq!(
-            decode(&[0x59, 0x01, 0x77, 0x06, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A]).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x59, 0x01, 0x77, 0x06, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A]
+            )
+            .unwrap(),
             Message::Equalizer {
                 preset: EqPreset::Unknown(0x77),
                 bands: [0; 6],
@@ -1449,7 +1477,10 @@ mod tests {
         );
         // our deviation (rule A8), not upstream: upstream ignores an EQ frame whose band count is not 6; we report it.
         assert!(matches!(
-            decode(&[0x57, 0x01, 0xA1, 0x05, 0, 0, 0, 0, 0, 0]),
+            decode(
+                MessageType::Command1,
+                &[0x57, 0x01, 0xA1, 0x05, 0, 0, 0, 0, 0, 0]
+            ),
             Err(MessageError::OutOfRange {
                 what: "eq band count",
                 raw: 5
@@ -1461,19 +1492,23 @@ mod tests {
     #[test]
     fn decodes_firmware_protocol_info_and_support() {
         assert_eq!(
-            decode(&[0x05, 0x02, 0x05, b'2', b'.', b'5', b'.', b'0']).unwrap(),
+            decode(
+                MessageType::Command1,
+                &[0x05, 0x02, 0x05, b'2', b'.', b'5', b'.', b'0']
+            )
+            .unwrap(),
             Message::Firmware("2.5.0".to_owned())
         );
         assert_eq!(
-            decode(&[0x01, 0x02, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x01, 0x02, 0x00]).unwrap(),
             Message::ProtocolInfo { major: 2, minor: 0 }
         );
         assert_eq!(
-            decode(&[0x05, 0x02, 0x02, 0xFF, 0xFE]),
+            decode(MessageType::Command1, &[0x05, 0x02, 0x02, 0xFF, 0xFE]),
             Err(MessageError::BadUtf8)
         );
         assert_eq!(
-            decode(&[0x07, 0x00, 0x03, 0x62, 0x10, 0x20]).unwrap(),
+            decode(MessageType::Command1, &[0x07, 0x00, 0x03, 0x62, 0x10, 0x20]).unwrap(),
             Message::SupportFunctions(vec![0x62, 0x10, 0x20])
         );
     }
@@ -1481,51 +1516,51 @@ mod tests {
     // derived-upstream: sonySocketV1.js:_parseProtocolInfo/_parseBatteryStatus/_parseDeviceInfoFirmware/_parseSupportFunctionInfo length guards (upstream ignores short frames; we return TooShort: our deviation (rule A8), not upstream), c7d169b
     #[test]
     fn short_and_empty_payloads_are_errors() {
-        assert_eq!(decode(&[]), Err(MessageError::Empty));
+        assert_eq!(decode(MessageType::Command1, &[]), Err(MessageError::Empty));
         assert_eq!(
-            decode(&[0x01, 0x02]),
+            decode(MessageType::Command1, &[0x01, 0x02]),
             Err(MessageError::TooShort {
                 opcode: 0x01,
                 len: 2
             })
         );
         assert_eq!(
-            decode(&[0x11, 0x00, 0x48]),
+            decode(MessageType::Command1, &[0x11, 0x00, 0x48]),
             Err(MessageError::TooShort {
                 opcode: 0x11,
                 len: 3
             })
         );
         assert_eq!(
-            decode(&[0x11, 0x01, 0x48, 0x00, 0x10]),
+            decode(MessageType::Command1, &[0x11, 0x01, 0x48, 0x00, 0x10]),
             Err(MessageError::TooShort {
                 opcode: 0x11,
                 len: 5
             })
         );
         assert_eq!(
-            decode(&[0x05, 0x02, 0x05, b'a']),
+            decode(MessageType::Command1, &[0x05, 0x02, 0x05, b'a']),
             Err(MessageError::TooShort {
                 opcode: 0x05,
                 len: 4
             })
         );
         assert_eq!(
-            decode(&[0x07, 0x00, 0x03, 0x62]),
+            decode(MessageType::Command1, &[0x07, 0x00, 0x03, 0x62]),
             Err(MessageError::TooShort {
                 opcode: 0x07,
                 len: 4
             })
         );
         assert_eq!(
-            decode(&[0x67, 0x02, 0x01]),
+            decode(MessageType::Command1, &[0x67, 0x02, 0x01]),
             Err(MessageError::TooShort {
                 opcode: 0x67,
                 len: 3
             })
         );
         assert_eq!(
-            decode(&[0x57, 0x01]),
+            decode(MessageType::Command1, &[0x57, 0x01]),
             Err(MessageError::TooShort {
                 opcode: 0x57,
                 len: 2
@@ -1537,7 +1572,7 @@ mod tests {
     #[test]
     fn unknown_opcode_is_kept() {
         assert_eq!(
-            decode(&[0xEE, 1, 2]).unwrap(),
+            decode(MessageType::Command1, &[0xEE, 1, 2]).unwrap(),
             Message::Unknown {
                 opcode: 0xEE,
                 len: 3
@@ -1545,7 +1580,7 @@ mod tests {
         );
         // A device-info reply that is not the firmware kind is kept, not guessed at.
         assert_eq!(
-            decode(&[0x05, 0x01, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0x05, 0x01, 0x00]).unwrap(),
             Message::Unknown {
                 opcode: 0x05,
                 len: 3
@@ -1607,7 +1642,7 @@ mod tests {
         // Property: no input panics (rule B2); no expected bytes.
         #[test]
         fn decode_never_panics(p in proptest::collection::vec(any::<u8>(), 0..64)) {
-            let _ = decode(&p);
+            let _ = decode(MessageType::Command1, &p);
         }
     }
 
@@ -1615,7 +1650,10 @@ mod tests {
     #[test]
     fn unknown_m2_under_m1_02_is_unknown_mode() {
         assert!(matches!(
-            decode(&[0x67, 0x02, 0x01, 0x02, 0x03, 0x01, 0x00, 0x00]),
+            decode(
+                MessageType::Command1,
+                &[0x67, 0x02, 0x01, 0x02, 0x03, 0x01, 0x00, 0x00]
+            ),
             Err(MessageError::UnknownMode {
                 m0: 1,
                 m1: 2,
@@ -1696,14 +1734,14 @@ mod tests {
             vec![0xF6, 0x05]
         );
         assert_eq!(
-            decode(&[0xF7, 0x05, 0x01, 0x01]).unwrap(),
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01, 0x01]).unwrap(),
             Message::SpeakToChat {
                 enabled: true,
                 pushed: false
             }
         );
         assert_eq!(
-            decode(&[0xF9, 0x05, 0x01, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xF9, 0x05, 0x01, 0x00]).unwrap(),
             Message::SpeakToChat {
                 enabled: false,
                 pushed: true
@@ -1719,7 +1757,7 @@ mod tests {
             vec![0xFA, 0x05]
         );
         assert_eq!(
-            decode(&[0xFB, 0x05, 0x00, 0x01, 0x00, 0x02]).unwrap(),
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x01, 0x00, 0x02]).unwrap(),
             Message::SpeakToChatConfig {
                 config: SpeakToChatConfig {
                     sensitivity: Speak2ChatSensitivity::High,
@@ -1729,7 +1767,7 @@ mod tests {
             }
         );
         assert_eq!(
-            decode(&[0xFD, 0x05, 0x00, 0x02, 0x00, 0x03]).unwrap(),
+            decode(MessageType::Command1, &[0xFD, 0x05, 0x00, 0x02, 0x00, 0x03]).unwrap(),
             Message::SpeakToChatConfig {
                 config: SpeakToChatConfig {
                     sensitivity: Speak2ChatSensitivity::Low,
@@ -1739,7 +1777,7 @@ mod tests {
             }
         );
         assert_eq!(
-            decode(&[0xFB, 0x05, 0x00, 0x00, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x00, 0x00, 0x00]).unwrap(),
             Message::SpeakToChatConfig {
                 config: SpeakToChatConfig {
                     sensitivity: Speak2ChatSensitivity::Auto,
@@ -1749,7 +1787,7 @@ mod tests {
             }
         );
         assert_eq!(
-            decode(&[0xFB, 0x05, 0x00, 0x00, 0x00, 0x01]).unwrap(),
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x00, 0x00, 0x01]).unwrap(),
             Message::SpeakToChatConfig {
                 config: SpeakToChatConfig {
                     sensitivity: Speak2ChatSensitivity::Auto,
@@ -1768,14 +1806,14 @@ mod tests {
             vec![0xF6, 0x03]
         );
         assert_eq!(
-            decode(&[0xF7, 0x03, 0x00, 0x01]).unwrap(),
+            decode(MessageType::Command1, &[0xF7, 0x03, 0x00, 0x01]).unwrap(),
             Message::PauseWhenTakenOff {
                 enabled: true,
                 pushed: false
             }
         );
         assert_eq!(
-            decode(&[0xF9, 0x03, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xF9, 0x03, 0x00, 0x00]).unwrap(),
             Message::PauseWhenTakenOff {
                 enabled: false,
                 pushed: true
@@ -1801,7 +1839,7 @@ mod tests {
         );
         assert_eq!(Request::AutoPowerOff.payload(&c).unwrap(), vec![0xF6, 0x04]);
         assert_eq!(
-            decode(&[0xF7, 0x04, 0x01, 0x10, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xF7, 0x04, 0x01, 0x10, 0x00]).unwrap(),
             Message::AutoPowerOff {
                 state: 0x10,
                 time: 0x00,
@@ -1867,7 +1905,7 @@ mod tests {
             ([0xE9, 0x02, 0x00, 0x01], true),
         ] {
             assert_eq!(
-                decode(&bytes).unwrap(),
+                decode(MessageType::Command1, &bytes).unwrap(),
                 Message::Dsee {
                     enabled: true,
                     pushed
@@ -1875,7 +1913,7 @@ mod tests {
             );
         }
         assert_eq!(
-            decode(&[0xE7, 0x01, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x00]).unwrap(),
             Message::Dsee {
                 enabled: false,
                 pushed: false
@@ -1932,23 +1970,23 @@ mod tests {
     #[test]
     fn out_of_set_values_are_errors() {
         assert_eq!(
-            decode(&[0xF7, 0x03, 0x00, 0x02]),
+            decode(MessageType::Command1, &[0xF7, 0x03, 0x00, 0x02]),
             Err(MessageError::OutOfRange {
                 what: "pause when taken off",
                 raw: 2
             })
         );
         assert!(matches!(
-            decode(&[0xF7, 0x05, 0x01, 0x02]),
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01, 0x02]),
             Err(MessageError::OutOfRange { raw: 2, .. })
         ));
         assert!(matches!(
-            decode(&[0xE7, 0x01, 0x00, 0x02]),
+            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x02]),
             Err(MessageError::OutOfRange { raw: 2, .. })
         ));
         // open-ended enums keep the raw value
         assert_eq!(
-            decode(&[0xFB, 0x05, 0x00, 0x07, 0x00, 0x09]).unwrap(),
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x07, 0x00, 0x09]).unwrap(),
             Message::SpeakToChatConfig {
                 config: SpeakToChatConfig {
                     sensitivity: Speak2ChatSensitivity::Unknown(7),
@@ -2029,36 +2067,298 @@ mod tests {
     // derived-upstream: sonySocketV1.js:_parseSpeakToChatEnable (len 4), _parseSpeakToChatConfig (len 6), _parsePauseWhenTakenOff (len 4), _parseAutomaticPowerOff (len 5), _parseAudioUpsampling (len 4), c7d169b
     #[test]
     fn wrong_length_is_an_error() {
-        assert_eq!(decode(&[0xF7, 0x05, 0x01]), Err(too_short_err(0xF7, 3)));
         assert_eq!(
-            decode(&[0xF7, 0x05, 0x01, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01]),
+            Err(too_short_err(0xF7, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF7, 0x05, 0x01, 0x01, 0x00]),
             Err(too_short_err(0xF7, 5))
         );
         assert_eq!(
-            decode(&[0xFB, 0x05, 0x00, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x01, 0x00]),
             Err(too_short_err(0xFB, 5))
         );
         assert_eq!(
-            decode(&[0xFB, 0x05, 0x00, 0x01, 0x00, 0x01, 0x00]),
+            decode(
+                MessageType::Command1,
+                &[0xFB, 0x05, 0x00, 0x01, 0x00, 0x01, 0x00]
+            ),
             Err(too_short_err(0xFB, 7))
         );
-        assert_eq!(decode(&[0xF7, 0x03, 0x00]), Err(too_short_err(0xF7, 3)));
         assert_eq!(
-            decode(&[0xF9, 0x03, 0x00, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xF7, 0x03, 0x00]),
+            Err(too_short_err(0xF7, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xF9, 0x03, 0x00, 0x01, 0x00]),
             Err(too_short_err(0xF9, 5))
         );
         assert_eq!(
-            decode(&[0xF7, 0x04, 0x01, 0x10]),
+            decode(MessageType::Command1, &[0xF7, 0x04, 0x01, 0x10]),
             Err(too_short_err(0xF7, 4))
         );
         assert_eq!(
-            decode(&[0xF7, 0x04, 0x01, 0x10, 0x00, 0x00]),
+            decode(MessageType::Command1, &[0xF7, 0x04, 0x01, 0x10, 0x00, 0x00]),
             Err(too_short_err(0xF7, 6))
         );
-        assert_eq!(decode(&[0xE7, 0x01, 0x00]), Err(too_short_err(0xE7, 3)));
         assert_eq!(
-            decode(&[0xE9, 0x01, 0x00, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xE7, 0x01, 0x00]),
+            Err(too_short_err(0xE7, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xE9, 0x01, 0x00, 0x01, 0x00]),
             Err(too_short_err(0xE9, 5))
         );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseVoiceNotifications / handleMessageType2 dispatch, c7d169b
+    #[test]
+    fn voice_notifications_only_on_command_2() {
+        assert_eq!(
+            decode(MessageType::Command2, &[0x47, 0x01, 0x01, 0x01]).unwrap(),
+            Message::VoiceNotifications {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x49, 0x01, 0x01, 0x00]).unwrap(),
+            Message::VoiceNotifications {
+                enabled: false,
+                pushed: true
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0x47, 0x01, 0x01, 0x01]).unwrap(),
+            Message::Unknown {
+                opcode: 0x47,
+                len: 4
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x47, 0x01, 0x01]),
+            Err(too_short_err(0x47, 3))
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x47, 0x01, 0x01, 0x02]),
+            Err(MessageError::OutOfRange {
+                what: "voice notifications",
+                raw: 2
+            })
+        );
+        // every other command-2 opcode is unknown
+        assert_eq!(
+            decode(MessageType::Command2, &[0x11, 0x00, 0x48, 0x00]).unwrap(),
+            Message::Unknown {
+                opcode: 0x11,
+                len: 4
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_getVoiceNotifications/setVoiceNotifications, c7d169b
+    #[test]
+    fn voice_notifications_set_bytes() {
+        let c = caps(true);
+        assert_eq!(
+            Request::VoiceNotifications.payload(&c).unwrap(),
+            vec![0x46, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetVoiceNotifications(true).payload(&c).unwrap(),
+            vec![0x48, 0x01, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetVoiceNotifications(false).payload(&c).unwrap(),
+            vec![0x48, 0x01, 0x01, 0x00]
+        );
+    }
+
+    fn host(addr: &str, conn: u8, name: &str) -> Vec<u8> {
+        let mut out = addr.as_bytes().to_vec();
+        out.push(conn);
+        out.push(name.len() as u8);
+        out.extend_from_slice(name.as_bytes());
+        out
+    }
+
+    fn host_list(op: u8, hosts: &[Vec<u8>], pb: u8) -> Vec<u8> {
+        let mut out = vec![op, 0x01, hosts.len() as u8];
+        for h in hosts {
+            out.extend_from_slice(h);
+        }
+        out.push(pb);
+        out
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList / _getDeviceList, c7d169b
+    #[test]
+    fn paired_hosts_two_hosts_one_playing() {
+        assert_eq!(
+            Request::PairedHosts.payload(&caps(true)).unwrap(),
+            vec![0x36, 0x01]
+        );
+        let a = "02:00:00:00:00:0A";
+        let b = "02:00:00:00:00:0B";
+        let payload = host_list(
+            0x37,
+            &[host(a, 0x01, "Test Phone"), host(b, 0x00, "Test Laptop")],
+            0x01,
+        );
+        let mut addr_a = [0u8; 17];
+        addr_a.copy_from_slice(a.as_bytes());
+        let mut addr_b = [0u8; 17];
+        addr_b.copy_from_slice(b.as_bytes());
+        assert_eq!(
+            decode(MessageType::Command2, &payload).unwrap(),
+            Message::PairedHosts {
+                hosts: vec![
+                    PairedHostRaw {
+                        address: addr_a,
+                        name: "Test Phone".to_string(),
+                        connected: true,
+                        playing: true
+                    },
+                    PairedHostRaw {
+                        address: addr_b,
+                        name: "Test Laptop".to_string(),
+                        connected: false,
+                        playing: false
+                    },
+                ],
+                pushed: false
+            }
+        );
+        let pushed = host_list(0x39, &[host(a, 0x01, "Test Phone")], 0x00);
+        let Message::PairedHosts { hosts, pushed } =
+            decode(MessageType::Command2, &pushed).unwrap()
+        else {
+            panic!("not hosts");
+        };
+        assert!(pushed);
+        assert_eq!(hosts.len(), 1);
+        assert!(hosts[0].connected);
+        // trailing byte 0 is no host's play state: the connected host is not playing
+        assert!(!hosts[0].playing);
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (length check), c7d169b
+    #[test]
+    fn paired_hosts_bad_length_is_error() {
+        let a = "02:00:00:00:00:0A";
+        let good = host_list(0x37, &[host(a, 0x01, "Test Phone")], 0x01);
+        // a byte too many
+        let mut long = good.clone();
+        long.push(0x00);
+        assert_eq!(
+            decode(MessageType::Command2, &long),
+            Err(too_short_err(0x37, long.len()))
+        );
+        // trailing byte missing
+        let short = &good[..good.len() - 1];
+        assert_eq!(
+            decode(MessageType::Command2, short),
+            Err(too_short_err(0x37, short.len()))
+        );
+        // host cut inside its name
+        let cut = &good[..good.len() - 4];
+        assert_eq!(
+            decode(MessageType::Command2, cut),
+            Err(too_short_err(0x37, cut.len()))
+        );
+        // shorter than the 4-byte minimum
+        assert_eq!(
+            decode(MessageType::Command2, &[0x37, 0x01, 0x00]),
+            Err(too_short_err(0x37, 3))
+        );
+        // non-UTF-8 name
+        let mut bad = host_list(0x37, &[host(a, 0x01, "ab")], 0x01);
+        let name_at = 3 + 17 + 2;
+        bad[name_at] = 0xFF;
+        assert_eq!(
+            decode(MessageType::Command2, &bad),
+            Err(MessageError::BadUtf8)
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (zero hosts), c7d169b
+    #[test]
+    fn paired_hosts_zero_hosts() {
+        assert_eq!(
+            decode(MessageType::Command2, &[0x37, 0x01, 0x00, 0x00]).unwrap(),
+            Message::PairedHosts {
+                hosts: Vec::new(),
+                pushed: false
+            }
+        );
+        // other sub-type: not a host list
+        assert_eq!(
+            decode(MessageType::Command2, &[0x37, 0x02, 0x00, 0x00]).unwrap(),
+            Message::Unknown {
+                opcode: 0x37,
+                len: 4
+            }
+        );
+    }
+
+    #[test]
+    fn paired_host_debug_hides_address_and_name() {
+        let h = PairedHostRaw {
+            address: *b"02:00:00:00:00:0A",
+            name: "Test Phone".to_string(),
+            connected: true,
+            playing: false,
+        };
+        let text = format!("{h:?}");
+        assert!(!text.contains("02:00"));
+        assert!(!text.contains("Test"));
+    }
+
+    // derived-upstream: sonySocketV1.js:_getVoiceNotifications/setVoiceNotifications/_getDeviceList use COMMAND_2, all others COMMAND_1, c7d169b
+    #[test]
+    fn request_channels() {
+        let c2 = [
+            Request::VoiceNotifications,
+            Request::SetVoiceNotifications(true),
+            Request::PairedHosts,
+        ];
+        for r in c2 {
+            assert_eq!(r.message_type(), MessageType::Command2);
+        }
+        let c1 = [
+            Request::ProtocolInfo,
+            Request::Firmware,
+            Request::SupportFunctions,
+            Request::Battery(BatteryKind::Single),
+            Request::Equalizer,
+            Request::NcAsm { asm_type: 2 },
+            Request::SetNcAsm(NcAsmSetting {
+                mode: ListeningMode::Off,
+                ambient_level: 1,
+                focus_on_voice: false,
+            }),
+            Request::SetEqPreset(EqPreset::Off),
+            Request::SetEqBands {
+                preset: EqPreset::Custom1,
+                bands: [0; 6],
+            },
+            Request::SpeakToChat,
+            Request::SetSpeakToChat(true),
+            Request::SpeakToChatConfig,
+            Request::SetSpeakToChatConfig(SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::Auto,
+                timeout: Speak2ChatTimeout::Standard,
+            }),
+            Request::PauseWhenTakenOff,
+            Request::SetPauseWhenTakenOff(true),
+            Request::AutoPowerOff,
+            Request::SetAutoPowerOff(AutoPowerOff::Off),
+            Request::Dsee,
+            Request::SetDsee(true),
+        ];
+        for r in c1 {
+            assert_eq!(r.message_type(), MessageType::Command1);
+        }
     }
 }
