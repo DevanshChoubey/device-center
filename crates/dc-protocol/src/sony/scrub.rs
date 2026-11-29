@@ -11,6 +11,8 @@
 //!
 //! - the hosts of a paired-host list (`PERI_RET_PARAM`/`PERI_NTFY_PARAM` with `01`): each
 //!   17-byte ASCII address and each name, whatever they hold;
+//!   a list that does not end exactly one byte after its last entry is blanked from the first
+//!   entry that could not be walked, and counted once as [`Scrubbed::unmasked`];
 //! - any ASCII address `XX:XX:XX:XX:XX:XX` (or with `_`), whatever bytes are next to it;
 //! - the device's own address in binary, in either byte order;
 //! - any known device name (3 bytes or more).
@@ -159,7 +161,8 @@ impl Scrubber {
             return;
         };
         let mut payload = frame.payload;
-        let masked = self.mask(&mut payload);
+        let (masked, unmasked) = self.mask(&mut payload);
+        out.unmasked = out.unmasked.saturating_add(unmasked);
         if masked == 0 {
             out.bytes.extend_from_slice(raw);
         } else {
@@ -202,9 +205,10 @@ impl Scrubber {
             .fold(ADDRESS_LEN, usize::max)
     }
 
-    /// Masks `payload` in place; returns how many addresses and names it masked.
-    fn mask(&mut self, payload: &mut [u8]) -> u32 {
-        let mut masked = self.mask_device_list(payload);
+    /// Masks `payload` in place; returns how many addresses and names it masked, and how many
+    /// host lists it could not walk (their unwalked rest is blanked, see `mask_device_list`).
+    fn mask(&mut self, payload: &mut [u8]) -> (u32, u32) {
+        let (mut masked, unmasked) = self.mask_device_list(payload);
         for (start, len, hit) in self.hits(payload) {
             let Some(window) = payload.get_mut(start..start.saturating_add(len)) else {
                 continue;
@@ -226,25 +230,33 @@ impl Scrubber {
             }
             masked = masked.saturating_add(1);
         }
-        masked
+        (masked, unmasked)
     }
 
     /// The paired-host list (sonySocketV1.js `_parseDeviceList`): `kind, 01, count`, then per
-    /// host 17 address bytes, a connected byte, a name length and the name.
-    fn mask_device_list(&mut self, payload: &mut [u8]) -> u32 {
+    /// host 17 address bytes, a connected byte, a name length and the name, and one last byte.
+    ///
+    /// Upstream accepts the list only when the walk ends exactly one byte before the end of the
+    /// payload. When it does not (the list is short, the count is wrong, the layout is not the
+    /// one we know), nothing after the last entry walked can be told from a host name, so all of
+    /// it is blanked and counted as one list not walked (the second number returned), never left
+    /// readable.
+    fn mask_device_list(&mut self, payload: &mut [u8]) -> (u32, u32) {
         let (Some(&kind), Some(&DEVICE_LIST), Some(&count)) =
             (payload.first(), payload.get(1), payload.get(2))
         else {
-            return 0;
+            return (0, 0);
         };
         if kind != PERI_RET_PARAM && kind != PERI_NTFY_PARAM {
-            return 0;
+            return (0, 0);
         }
         let mut masked = 0u32;
         let mut offset = 3usize;
+        let mut complete = true;
         for _ in 0..count {
             let end = offset.saturating_add(ADDRESS_LEN);
             let Some(address) = payload.get_mut(offset..end) else {
+                complete = false;
                 break;
             };
             if !self.is_placeholder(address) {
@@ -254,11 +266,13 @@ impl Scrubber {
             }
             // The connected byte, then the name length.
             let Some(&name_len) = payload.get(end.saturating_add(1)) else {
+                complete = false;
                 break;
             };
             let start = end.saturating_add(2);
             let stop = start.saturating_add(usize::from(name_len));
             let Some(name) = payload.get_mut(start..stop) else {
+                complete = false;
                 break;
             };
             if name.iter().any(|&b| b != NAME_MASK) {
@@ -267,7 +281,19 @@ impl Scrubber {
             }
             offset = stop;
         }
-        masked
+        if complete && offset.saturating_add(1) == payload.len() {
+            return (masked, 0);
+        }
+        match payload.get_mut(offset..) {
+            Some(rest) if !rest.is_empty() => {
+                if rest.iter().any(|&b| b != NAME_MASK) {
+                    rest.fill(NAME_MASK);
+                    masked = masked.saturating_add(1);
+                }
+                (masked, 1)
+            }
+            _ => (masked, 0),
+        }
     }
 
     /// Every pattern in `bytes`, as (start, length, kind), not overlapping, in order. Our own
@@ -451,6 +477,73 @@ mod tests {
         want.extend_from_slice(b"******");
         want.push(0x01);
         assert_eq!(decoded(&out.bytes), want);
+    }
+
+    /// A v1 host entry: address, connected byte, name length, name.
+    fn entry(address: &[u8; 17], conn: u8, name: &[u8]) -> Vec<u8> {
+        let mut e = address.to_vec();
+        e.push(conn);
+        e.push(u8::try_from(name.len()).unwrap());
+        e.extend_from_slice(name);
+        e
+    }
+
+    /// Scrubs `payload` as a v1 frame; the host names must not survive, the frame must still
+    /// decode, and the walk that could not finish must be reported.
+    fn assert_names_gone(payload: &[u8]) {
+        let mut s = Scrubber::new(rules());
+        let out = s.push(&frame(payload));
+        let got = decoded(&out.bytes);
+        assert_eq!(got.len(), payload.len());
+        for name in [&b"Desk Laptop"[..], b"Pocket Phone"] {
+            assert!(
+                !got.windows(name.len()).any(|w| w == name),
+                "{:?} left in {got:02x?}",
+                String::from_utf8_lossy(name)
+            );
+        }
+        assert!(out.unmasked > 0, "layout not walked, but nothing reported");
+    }
+
+    // Our rule D7 (specified behaviour), not upstream: a host list whose walk does not end one
+    // byte before the end of the payload (upstream `_parseDeviceList` requires exactly that)
+    // must not leave anything after the last walked entry readable.
+    #[test]
+    fn a_host_list_that_does_not_walk_cleanly_is_blanked_and_reported() {
+        let a = entry(b"02:00:00:AA:00:01", 0x01, b"Desk Laptop");
+        let b = entry(b"02:00:00:AA:00:02", 0x00, b"Pocket Phone");
+        // count too low: 1 announced, 2 present
+        let mut p = vec![0x39, 0x01, 0x01];
+        p.extend(&a);
+        p.extend(&b);
+        p.push(0x01);
+        assert_names_gone(&p);
+        // count too high: 3 announced, 2 present
+        p[2] = 0x03;
+        assert_names_gone(&p);
+        // name length longer than what is left
+        let mut p = vec![0x39, 0x01, 0x02];
+        p.extend(&a);
+        p.extend(&b);
+        p.push(0x01);
+        let at = 3 + a.len() + 17 + 1;
+        p[at] = 0x7f;
+        assert_names_gone(&p);
+        // name length shorter than the name: the rest of the name is left over
+        p[at] = 0x02;
+        assert_names_gone(&p);
+        // bytes after the playing byte
+        let mut p = vec![0x39, 0x01, 0x02];
+        p.extend(&a);
+        p.extend(&b);
+        p.extend_from_slice(&[0x01, b'P', b'o', b'c', b'k', b'e', b't', b' ', b'P']);
+        assert_names_gone(&p);
+    }
+
+    #[test]
+    fn a_clean_host_list_reports_nothing_unmasked() {
+        let out = Scrubber::new(rules()).push(&frame(&device_list()));
+        assert_eq!(out.unmasked, 0);
     }
 
     #[test]
