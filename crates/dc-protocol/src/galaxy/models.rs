@@ -280,7 +280,7 @@ const LIVE_TOUCH: TouchTable = TouchTable(&[
 ]);
 
 /// Number of Galaxy models in [`GALAXY_MODELS`].
-pub const GALAXY_MODEL_COUNT: usize = 13;
+const GALAXY_MODEL_COUNT: usize = 13;
 
 /// All supported Galaxy models, the Buds Pro first, then in upstream id order.
 pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
@@ -699,8 +699,11 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
     let by_id = facts
         .uuids
         .iter()
-        .find(|u| u.0[..14] == ID_PREFIX)
-        .and_then(|u| model_for_color_id(u16::from_be_bytes([u.0[14], u.0[15]])));
+        .find_map(|u| {
+            let [prefix @ .., hi, lo] = u.0;
+            (prefix == ID_PREFIX).then(|| u16::from_be_bytes([hi, lo]))
+        })
+        .and_then(model_for_color_id);
     let id = by_id.or_else(|| {
         facts
             .name
@@ -1190,7 +1193,6 @@ mod tests {
         }
         assert_eq!(by_id(0x0101), Some(M::Buds));
         assert_eq!(by_id(0x0100), None);
-        assert_eq!(by_id(0x0102 - 1), Some(M::Buds));
         assert_eq!(by_id(0x3801), Some(M::Buds2));
         assert_eq!(by_id(0x3800), None);
         assert_eq!(by_id(0x3802), None);
@@ -1288,5 +1290,62 @@ mod tests {
             Uuid128::parse("00001102-0000-1000-8000-00805f9b34fd"),
             Some(GALAXY_LEGACY_UUID)
         );
+    }
+
+    // derived-upstream: deviceConfigs/GalaxyBuds.js:21-29, GalaxyBudsPlus.js:25-32, GalaxyBudsLive.js:24-31, c7d169b
+    #[test]
+    fn legacy_touch_tables_match_upstream() {
+        use GalaxyModelId as M;
+        use TouchAction as T;
+        // (model, [(raw, action)] that must resolve, [raw] that must read as Unknown)
+        type Case<'a> = (M, &'a [(u8, T)], &'a [u8]);
+        let cases: [Case<'_>; 3] = [
+            // quickAmbientSound 1 and ambientSound 3 are not named.
+            (
+                M::Buds,
+                &[
+                    (0, T::VoiceAssistant),
+                    (2, T::Volume),
+                    (4, T::SpotifySpotOn),
+                    (5, T::OtherLeft),
+                    (6, T::OtherRight),
+                ],
+                &[1, 3],
+            ),
+            // ambientSound 2 is not named.
+            (
+                M::BudsPlus,
+                &[
+                    (1, T::VoiceAssistant),
+                    (3, T::Volume),
+                    (4, T::SpotifySpotOn),
+                    (5, T::OtherLeft),
+                    (6, T::OtherRight),
+                ],
+                &[2],
+            ),
+            // anc 2 is not named.
+            (
+                M::BudsLive,
+                &[
+                    (1, T::VoiceAssistant),
+                    (3, T::Volume),
+                    (4, T::SpotifySpotOn),
+                    (5, T::OtherLeft),
+                    (6, T::OtherRight),
+                ],
+                &[2],
+            ),
+        ];
+        for (id, named, unnamed) in cases {
+            let touch = model(id).touch;
+            for &(raw, action) in named {
+                assert_eq!(touch.action(raw), action, "{id:?} raw {raw}");
+                assert_eq!(touch.raw(action), Some(raw), "{id:?} {action:?}");
+            }
+            for &raw in unnamed {
+                assert_eq!(touch.action(raw), T::Unknown(raw), "{id:?} raw {raw}");
+            }
+        }
     }
 }
