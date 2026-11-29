@@ -25,10 +25,11 @@ use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::{Control, Shared, cancelled, error_kind};
-use crate::galaxy_snapshot::{SESSION_NOT_PORTED, Why, apply, galaxy_unreadable};
+use crate::DeviceSnapshot;
+use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::session::galaxy::run_galaxy;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
-use crate::{ApiError, DeviceSnapshot};
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
 /// it. A new family adds one variant and one arm in each method below.
@@ -70,7 +71,7 @@ impl SessionKind {
     ) -> SessionEnd {
         match self {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
-            Self::Galaxy { model, .. } => galaxy_stub(link, model, clock, state, commands).await,
+            Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
         }
     }
 
@@ -82,47 +83,6 @@ impl SessionKind {
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
         }
     }
-}
-
-/// The Galaxy Buds session until it is ported: holds the link, shows the readings as
-/// `Unsupported` (nothing is read, so nothing is guessed), refuses every write and ends on
-/// `Close`.
-async fn galaxy_stub(
-    link: dc_transport::Link,
-    model: &'static GalaxyModel,
-    clock: Clock,
-    state: watch::Sender<DeviceSnapshot>,
-    mut commands: mpsc::Receiver<SessionCommand>,
-) -> SessionEnd {
-    let since = clock.now();
-    state.send_modify(|s| {
-        s.link = LinkState::Connected { since };
-        apply(s, model, Why::NotPorted(SESSION_NOT_PORTED));
-    });
-    let closed = loop {
-        match commands.recv().await {
-            Some(SessionCommand::Set(_, reply)) => {
-                let _ = reply.send(Err(ApiError::NotSupported {
-                    reason: SESSION_NOT_PORTED,
-                }));
-            }
-            Some(SessionCommand::Refresh) => {}
-            Some(SessionCommand::Close) => break true,
-            None => break false,
-        }
-    };
-    drop(link);
-    let at = clock.now();
-    state.send_modify(|s| {
-        s.link = if closed {
-            LinkState::NotConnected {
-                last_seen: Some(at),
-            }
-        } else {
-            LinkState::Lost { at }
-        };
-    });
-    SessionEnd { initialised: false }
 }
 
 /// The device a supervisor looks after.

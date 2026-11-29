@@ -182,26 +182,66 @@ fn unsupported<T>(model: &GalaxyModel) -> Reading<T> {
     }
 }
 
+/// Which Galaxy-only readings a model has, from its capability table. One definition for the
+/// snapshot a model starts from and for the session that fills it, so the two cannot drift.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per Galaxy-only reading; this is a capability table"
+)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Has {
+    pub(crate) noise_control: bool,
+    pub(crate) ambient_level: bool,
+    pub(crate) anc_level: bool,
+    pub(crate) noise_cycle: bool,
+    pub(crate) detect_conversations: bool,
+    pub(crate) conversation_timeout: bool,
+    pub(crate) stereo_balance: bool,
+    pub(crate) sidetone: bool,
+    pub(crate) one_earbud: bool,
+    pub(crate) outside_double_tap: bool,
+    pub(crate) ambient_custom: bool,
+}
+
+impl Has {
+    pub(crate) fn of(model: &GalaxyModel) -> Self {
+        let caps = &model.caps;
+        Self {
+            noise_control: caps.noise_control,
+            ambient_level: caps.ambient_sound_volume,
+            anc_level: caps.noise_reduction_adjustments,
+            noise_cycle: caps.noise_control,
+            detect_conversations: caps.detect_conversations,
+            conversation_timeout: caps.detect_conversations,
+            stereo_balance: caps.stereo_pan,
+            sidetone: caps.ambient_sidetone,
+            one_earbud: caps.noise_controls_with_one_earbud,
+            outside_double_tap: caps.double_tap_volume,
+            ambient_custom: caps.ambient_customize,
+        }
+    }
+}
+
 impl GalaxyReadings {
     /// Every reading for `why`, except those the model lacks (rule A1).
     fn for_model(model: &GalaxyModel, why: Why<'_>) -> Self {
-        let caps = &model.caps;
+        let has = Has::of(model);
         Self {
             wear: wear(why),
-            noise_control: gated(caps.noise_control, model, why),
-            ambient_level: gated(caps.ambient_sound_volume, model, why),
-            anc_level: gated(caps.noise_reduction_adjustments, model, why),
-            noise_cycle: gated(caps.noise_control, model, why),
-            detect_conversations: gated(caps.detect_conversations, model, why),
-            conversation_timeout: gated(caps.detect_conversations, model, why),
+            noise_control: gated(has.noise_control, model, why),
+            ambient_level: gated(has.ambient_level, model, why),
+            anc_level: gated(has.anc_level, model, why),
+            noise_cycle: gated(has.noise_cycle, model, why),
+            detect_conversations: gated(has.detect_conversations, model, why),
+            conversation_timeout: gated(has.conversation_timeout, model, why),
             eq: fill(why),
-            stereo_balance: gated(caps.stereo_pan, model, why),
+            stereo_balance: gated(has.stereo_balance, model, why),
             touch_lock: touch_lock(model, why),
             touch_and_hold: fill(why),
-            sidetone: gated(caps.ambient_sidetone, model, why),
-            one_earbud: gated(caps.noise_controls_with_one_earbud, model, why),
-            outside_double_tap: gated(caps.double_tap_volume, model, why),
-            ambient_custom: gated(caps.ambient_customize, model, why),
+            sidetone: gated(has.sidetone, model, why),
+            one_earbud: gated(has.one_earbud, model, why),
+            outside_double_tap: gated(has.outside_double_tap, model, why),
+            ambient_custom: gated(has.ambient_custom, model, why),
         }
     }
 
@@ -288,9 +328,6 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
 pub(crate) fn galaxy_unreadable(s: &mut DeviceSnapshot, model: &GalaxyModel, error: &ReadError) {
     apply(s, model, Why::Error(error));
 }
-
-/// The sentence for readings of a Galaxy device whose session is not ported yet.
-pub(crate) const SESSION_NOT_PORTED: &str = "the Galaxy Buds session is not ported yet";
 
 #[cfg(test)]
 mod tests {

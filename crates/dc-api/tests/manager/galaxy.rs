@@ -7,7 +7,7 @@
 )]
 
 use super::*;
-use dc_api::{GalaxyReadings, GalaxySetting};
+use dc_api::{GalaxyReadings, GalaxySetting, NoiseControl, WearState};
 use dc_core::DeviceClass;
 use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
 
@@ -206,5 +206,108 @@ async fn testing_header_resolves_a_galaxy_model() {
     assert_eq!(
         h.first("listing", |_| true).await.model,
         Some("Galaxy Buds Pro")
+    );
+}
+
+const BUDS_PRO_INIT: &str = include_str!("../fixtures/buds_pro_init_derived.txt");
+
+// The Pro session through the supervisor: the init exchange and the pushes of
+// buds_pro_init_derived.txt arrive as readings, a link drop turns every one of them stale and
+// the manager reconnects and reads them again (the stub this replaces showed nothing).
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scenario: read, drop, reconnect; each step asserts its own readings"
+)]
+#[tokio::test(start_paused = true)]
+async fn galaxy_pro_session_reads_then_goes_stale_and_recovers() {
+    let transport = testing::recorded(
+        BUDS_PRO_INIT,
+        ReplayOptions {
+            disconnect_at_ms: Some(2000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    let s = h
+        .first("the noise-control push", |s| {
+            s.galaxy.as_ref().is_some_and(|g| {
+                g.noise_control.value()
+                    == Some(&WriteState::Confirmed(NoiseControl::NoiseReduction))
+            })
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Connected { since: ms(0) });
+    // derived-upstream: the fixture's battery push at 900 (L71 R65 case 40) and firmware push at
+    // 950 (galaxyBudsSocket.js :507-524, :224-232, c7d169b)
+    let live = Freshness::Live {
+        received_at: ms(900),
+    };
+    let levels: Vec<_> = s
+        .battery
+        .iter()
+        .map(|p| (p.part, p.reading.value().map(|b| b.percent.get())))
+        .collect();
+    assert_eq!(
+        levels,
+        vec![
+            (Part::Left, Some(71)),
+            (Part::Right, Some(65)),
+            (Part::Case, Some(40))
+        ]
+    );
+    assert!(s.battery.iter().all(|p| matches!(
+        p.reading,
+        Reading::Value { freshness, .. } if freshness == live
+    )));
+    assert_eq!(s.firmware.value().map(String::as_str), Some("R190XXU0AUA1"));
+    let g = s.galaxy.as_ref().unwrap();
+    assert!(
+        g.wear
+            .iter()
+            .all(|w| w.reading.value() == Some(&WearState::Wearing))
+    );
+
+    // the drop at 2000: the supervisor shows Reconnecting, and nothing is current
+    let s = h
+        .first("reconnecting", |s| {
+            matches!(s.link, LinkState::Reconnecting { .. })
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(2000) });
+    let stale = Freshness::Stale { since: ms(2000) };
+    assert!(s.battery.iter().all(|p| matches!(
+        p.reading,
+        Reading::Value { freshness, .. } if freshness == stale
+    )));
+    assert!(matches!(s.firmware, Reading::Value { freshness, .. } if freshness == stale));
+    let g = s.galaxy.as_ref().unwrap();
+    assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
+    assert!(matches!(g.eq, Reading::Value { freshness, .. } if freshness == stale));
+    assert!(
+        g.wear
+            .iter()
+            .all(|w| matches!(w.reading, Reading::Value { freshness, .. } if freshness == stale))
+    );
+
+    // after the first backoff (1000 ms) the link reopens and the init is read again
+    let s = h
+        .first("reconnected", |s| {
+            matches!(s.link, LinkState::Connected { since } if since == ms(3000))
+                && matches!(
+                    s.galaxy.as_ref().map(|g| &g.eq),
+                    Some(Reading::Value {
+                        freshness: Freshness::Snapshot { .. },
+                        ..
+                    })
+                )
+        })
+        .await;
+    assert_eq!(
+        s.battery
+            .iter()
+            .map(|p| p.reading.value().map(|b| b.percent.get()))
+            .collect::<Vec<_>>(),
+        vec![Some(72), Some(65), Some(40)]
     );
 }

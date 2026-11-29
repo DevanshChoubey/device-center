@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 
 use crate::{ApiError, Setting, WriteOutcome};
 
+pub(crate) mod galaxy;
 pub(crate) mod sony_v1;
 
 /// Capacity of a session's command channel (bounded, rule D2).
