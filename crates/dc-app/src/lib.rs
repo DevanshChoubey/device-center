@@ -4,14 +4,6 @@
 //! it. The manager is started on a boot thread ([`boot::Boot`]), so a slow or missing Bluetooth
 //! service never stops a frame.
 
-// An `expect` as the plan says would fail until the first layout code lands (Task 7), because an
-// expectation no code fulfils is itself a warning; Task 7 turns this `allow` into the `expect`.
-#![allow(
-    clippy::float_arithmetic,
-    clippy::cast_precision_loss,
-    reason = "egui layout and display ratios; rule A8 allows them in dc-app"
-)]
-
 pub mod args;
 pub mod boot;
 pub mod core;
