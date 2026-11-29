@@ -8,8 +8,10 @@
 
 mod app;
 mod args;
+mod args_galaxy;
 mod follow;
 mod render;
+mod render_galaxy;
 mod select;
 
 use std::fmt::Write as _;
@@ -260,6 +262,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::PauseWhenTakenOff { state } => Ok(Setting::PauseWhenTakenOff(state.is_on())),
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
+        Change::Galaxy(change) => change.setting(s),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -322,8 +325,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::PauseWhenTakenOff(_) => confirmed(&s.pause_when_taken_off, |v| render::switch(*v)),
         Setting::AutoPowerOff(_) => confirmed(&s.auto_power_off, |v| render::auto_power_off(*v)),
         Setting::VoiceNotifications(_) => confirmed(&s.voice_notifications, |v| render::switch(*v)),
-        // The CLI builds no Galaxy settings yet.
-        Setting::Galaxy(_) => Err("the CLI shows no Galaxy Buds settings yet".to_owned()),
+        Setting::Galaxy(galaxy) => match &s.galaxy {
+            Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
+            None => Err("the device has no Galaxy Buds readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

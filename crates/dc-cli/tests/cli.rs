@@ -839,3 +839,272 @@ fn paired_devices_line_has_no_address() {
         assert!(!shown.contains("02:00:00:aa"), "{shown}");
     }
 }
+
+// ---- Galaxy Buds Pro -------------------------------------------------------------------------
+
+const GALAXY_HEADER: &str = "# provenance: derived-upstream\n# model: Galaxy Buds Pro\n\
+# address: 02:00:00:00:00:01\n# name: Pocket Buds\n";
+// derived-upstream: galaxyBudsSocket.js:postConnectInitialization (0x61, empty payload) and
+// _sendManagerInfo ([01 01 22]), c7d169b; CRC-16/XMODEM of the id and payload, low byte first,
+// computed with an independent python script (the same frames as the dc-api session tests).
+const GALAXY_OUT_STATUS: &str = "fd 03 00 61 87 7c dd";
+const GALAXY_OUT_MANAGER_INFO: &str = "fd 06 00 88 01 01 22 da 58 dd";
+// derived-upstream: _parseExtendedStatusUpdate :526-690 (Pro branch, revision 9, 37 bytes), c7d169b.
+// Bytes 2, 3, 7 = 72, 65, 40 percent; byte 6 = 0x13: left high nibble 1 (Wearing), right low nibble
+// 3 (Case) per GalaxyBudsEarDetectionState (galaxyBudsConfig.js :134-140); byte 12 = 0x02 Ambient
+// sound; 23 = ambient level 2; 24 = noise-cancelling level 1; 9 = 3 -> EQ Dynamic; 10 = 0 touch
+// lock off; 11 = 0x21 touch and hold left noise control, right voice assistant (GalaxyBudsPro.js
+// touchOptions); 21 = 0x56 noise cycle (left off+anc, right ambient+anc); 26, 27 = 01 01 detect
+// conversations on, 10 s (configureWindow.js:249-250); 29 = 0x10 stereo balance 16; 31 = 01 double
+// tap volume on; 32 = 00 one earbud off; 33-35 = 01 32 02 ambient customization on, left 3, right
+// 2, tone 2; 36 = 00 sidetone off. Values fictional; CRC by the same independent script.
+const GALAXY_STATUS: &str = "fd 28 00 61 09 00 48 41 01 00 13 28 00 03 00 21 02 00 00 00 00 00 00 \
+00 00 56 00 02 01 00 01 01 00 10 00 01 00 01 32 02 00 6e be dd";
+// derived-upstream: the same frame as a revision 4 status of 29 bytes, which carries no sidetone
+// (_parseExtendedStatusUpdate :630-642 needs revision 9), c7d169b; CRC by the same script.
+const GALAXY_STATUS_REV4: &str = "fd 20 00 61 04 00 48 41 01 00 12 28 00 03 00 21 02 00 00 00 00 \
+00 00 00 00 56 00 02 01 00 01 01 00 00 b2 dd";
+// derived-upstream: setNCModes :727-731 sends [1] for noise reduction (id 0x78); the device
+// answers with a 0x77 update (processData :142-218), c7d169b; CRCs by the same script.
+const GALAXY_SET_NOISE_REDUCTION: &str = "fd 04 00 78 01 d1 91 dd";
+const GALAXY_PUSH_NOISE_REDUCTION: &str = "fd 04 00 77 01 ef 81 dd";
+
+fn galaxy_init(status: &str) -> String {
+    format!(
+        "{GALAXY_HEADER}0 out {GALAXY_OUT_STATUS}\n40 in {status}\n41 out {GALAXY_OUT_MANAGER_INFO}\n"
+    )
+}
+
+/// The text of the Galaxy status line `label`, after its padding.
+fn galaxy_line<'a>(text: &'a str, label: &str) -> &'a str {
+    let prefix = format!("  {label:<26} ");
+    text.lines()
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
+        .unwrap_or_else(|| panic!("no {label} line in {text}"))
+}
+
+#[test]
+fn galaxy_status_shows_every_reading_with_freshness() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Pocket Buds (Galaxy Buds Pro)"), "{text}");
+    // every value is one the dc-api session tests read from the same bytes (reads.rs,
+    // init_reads_every_pro_reading_as_snapshot), as a polled reply: "read <time>"
+    for (label, value) in [
+        ("Battery, left", "72%"),
+        ("Battery, right", "65%"),
+        ("Battery, case", "40%"),
+        ("Wear", "Left in ear, right in case"),
+        ("Noise control", "Ambient Sound"),
+        ("Ambient level", "2"),
+        ("Noise reduction level", "1"),
+        (
+            "Noise control cycle",
+            "Left Off, Noise Cancelling; right Ambient Sound, Noise Cancelling",
+        ),
+        ("Detect conversations", "On"),
+        ("Conversation timeout", "10 seconds"),
+        ("Equalizer", "Dynamic"),
+        ("Stereo balance", "16 of 32"),
+        ("Touch lock", "Off"),
+        (
+            "Touch and hold",
+            "Left noise control, right voice assistant",
+        ),
+        ("Sidetone", "Off"),
+        ("Noise control with one earbud", "Off"),
+        ("Double tap volume", "On"),
+        ("Ambient customization", "On, left 3, right 2, tone 2"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(
+            shown.starts_with(&format!("{value}  read ")),
+            "{label}: {shown}"
+        );
+    }
+    // no 0x68 push in this fixture: the firmware says why it has no value, never a default
+    assert!(galaxy_line(&text, "Firmware").starts_with("—  "), "{text}");
+    // none of the Sony lines is shown for a Galaxy device
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+#[test]
+fn set_noise_control_confirmed() {
+    let env = Env::new();
+    let tail = format!(
+        "1000 out {GALAXY_SET_NOISE_REDUCTION}\n1000 out {GALAXY_OUT_STATUS}\n\
+         1100 in {GALAXY_PUSH_NOISE_REDUCTION}\n"
+    );
+    let fixture = env.fixture("buds.txt", &format!("{}{tail}", galaxy_init(GALAXY_STATUS)));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "noise-control",
+        "anc",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Pocket Buds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn set_not_confirmed_exits_3_and_names_the_value_it_is_still_on() {
+    let env = Env::new();
+    // the device answers the 0x61 with the unchanged status: Ambient Sound, not Noise Cancelling
+    let tail = format!(
+        "1000 out {GALAXY_SET_NOISE_REDUCTION}\n1000 out {GALAXY_OUT_STATUS}\n\
+         1100 in {GALAXY_STATUS}\n"
+    );
+    let fixture = env.fixture("buds.txt", &format!("{}{tail}", galaxy_init(GALAXY_STATUS)));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "noise-control",
+        "anc",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on Ambient Sound (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn set_refused_when_not_in_revision_exits_1() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS_REV4));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "sidetone",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    // plan call 8 (our deviation): a field this firmware does not report cannot be confirmed
+    assert!(
+        stderr(&out).contains(
+            "this firmware does not report this setting, so a change could not be confirmed"
+        ),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
+}
+
+#[test]
+fn unported_model_status_says_not_ported() {
+    let env = Env::new();
+    // derived-upstream: galaxyBudsDetector.js models and deviceConfigs/GalaxyBudsLive.js
+    // (case battery), c7d169b; only the Buds Pro layout is decoded (plan call 2)
+    let fixture = env.fixture(
+        "live.txt",
+        "# provenance: derived-upstream\n# model: Galaxy Buds Live\n\
+         # address: 02:00:00:00:00:02\n# name: Pocket Live\n",
+    );
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Live"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    let copy = "—  Galaxy Buds Live support is not ported yet";
+    for label in [
+        "Battery, left",
+        "Battery, right",
+        "Battery, case",
+        "Firmware",
+        "Wear",
+        "Noise control",
+        "Equalizer",
+        "Touch and hold",
+        "Ambient customization",
+    ] {
+        assert_eq!(galaxy_line(&text, label), copy, "{label}");
+    }
+    assert!(!text.contains('%'), "{text}");
+}
+
+/// `text` with every `HH:MM:SS` replaced by `hh:mm:ss` (the times are the wall clock of the run).
+fn mask_times(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let is_time = bytes.get(i..i + 8).is_some_and(|w| {
+            w.iter().enumerate().all(|(k, b)| match k {
+                2 | 5 => *b == b':',
+                _ => b.is_ascii_digit(),
+            })
+        });
+        if is_time {
+            out.push_str("hh:mm:ss");
+            i += 8;
+        } else {
+            out.push(char::from(bytes[i]));
+            i += 1;
+        }
+    }
+    out
+}
+
+// The output of `dc status` on xm4_init_derived.txt, captured from the dc binary built at
+// 73b7525 with the dc-cli sources still exactly as at e04c812 (before the Galaxy CLI), times and
+// id masked. NO golden file exists in the repo (searched), so this is our own output pinned, not
+// an upstream-derived expectation (rule A6): it proves the Galaxy change altered no byte of the
+// Sony output, nothing more. The values in it are separately derived-upstream in
+// status_shows_freshness_for_every_value and status_shows_new_settings_with_freshness.
+const SONY_STATUS_BASELINE: &str = "\
+Studio Cans (WH-1000XM4), id <ID>: connected since hh:mm:ss
+  Battery                    72%  read hh:mm:ss
+  Listening mode             Noise Cancelling  read hh:mm:ss
+  Ambient level              0 of 20  read hh:mm:ss
+  Focus on voice             off  read hh:mm:ss
+  Equalizer                  Custom 1, bands 0 +2 +3 0 -1 +1  read hh:mm:ss
+  Firmware                   2.5.0  read hh:mm:ss
+  Speak-to-chat              Off  read hh:mm:ss
+  Speak-to-chat sensitivity  High  read hh:mm:ss
+  Speak-to-chat duration     Long  read hh:mm:ss
+  DSEE                       Off  read hh:mm:ss
+  Pause when taken off       On  read hh:mm:ss
+  Auto power off             When taken off  read hh:mm:ss
+  Voice notifications        On  read hh:mm:ss
+  Paired devices             none connected  read hh:mm:ss
+";
+
+#[test]
+fn sony_status_output_unchanged() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = mask_times(&stdout(&out));
+    // the id depends on the per-machine key: checked for its shape, then masked
+    let (head, rest) = text.split_once('\n').unwrap();
+    let id = head
+        .split_once(", id ")
+        .unwrap()
+        .1
+        .split(':')
+        .next()
+        .unwrap();
+    assert!(is_short_id(id), "{head}");
+    assert_eq!(
+        format!("{}\n{rest}", head.replace(id, "<ID>")),
+        SONY_STATUS_BASELINE
+    );
+    assert_eq!(stderr(&out), "");
+}

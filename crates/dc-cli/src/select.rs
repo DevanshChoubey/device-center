@@ -87,8 +87,32 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.listening)
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
+                && galaxy_settled(s)
         }
     }
+}
+
+/// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
+/// wait for).
+fn galaxy_settled(s: &DeviceSnapshot) -> bool {
+    let Some(g) = &s.galaxy else {
+        return true;
+    };
+    !(g.wear.iter().any(|p| waiting(&p.reading))
+        || waiting(&g.noise_control)
+        || waiting(&g.ambient_level)
+        || waiting(&g.anc_level)
+        || waiting(&g.noise_cycle)
+        || waiting(&g.detect_conversations)
+        || waiting(&g.conversation_timeout)
+        || waiting(&g.eq)
+        || waiting(&g.stereo_balance)
+        || waiting(&g.touch_lock)
+        || waiting(&g.touch_and_hold)
+        || waiting(&g.sidetone)
+        || waiting(&g.one_earbud)
+        || waiting(&g.outside_double_tap)
+        || waiting(&g.ambient_custom))
 }
 
 /// Whether another app holds the device's control channel.
