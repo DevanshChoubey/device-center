@@ -16,8 +16,14 @@ use crate::theme::tokens::{OFF_TONE, tone_for};
 /// A battery at or below this percentage is low (design/mock/index.html:591, `<= 15`).
 const LOW_AT: u8 = 15;
 
-/// The line under "Link lost" alerts (design/mock/index.html:592).
-const LINK_LOST_SUB: &str = "Values are from before then. Reconnecting automatically.";
+/// The line under a link-lost alert while a reconnect runs: the mock's full sub line
+/// (design/mock/index.html:592).
+const RECONNECTING_SUB: &str = "Values are from before then. Reconnecting automatically.";
+
+/// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
+/// (design/mock/index.html:592). `LinkState::Lost` is "no reconnect is running" (dc-core
+/// link.rs:20), so the second sentence would be false (owner decision 2026-11-30, gap G16).
+const LOST_SUB: &str = "Values are from before then.";
 
 /// The line under a case that does not report its battery (design/mock/index.html:594).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
@@ -315,9 +321,9 @@ fn battery_low(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
 }
 
 fn link_lost(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
-    let at = match d.link {
-        LinkState::Lost { at } => at,
-        LinkState::Reconnecting { lost_at } => lost_at,
+    let (at, sub) = match d.link {
+        LinkState::Lost { at } => (at, LOST_SUB),
+        LinkState::Reconnecting { lost_at } => (lost_at, RECONNECTING_SUB),
         LinkState::Connecting | LinkState::Connected { .. } | LinkState::NotConnected { .. } => {
             return None;
         }
@@ -326,7 +332,7 @@ fn link_lost(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
         kind: AlertKind::LinkLost,
         // design/mock/index.html:592
         title: format!("{} lost connection {}", display_name(d), at_phrase(at, now)),
-        sub: AlertSub::Text(LINK_LOST_SUB.to_owned()),
+        sub: AlertSub::Text(sub.to_owned()),
         target: Some(Route::Device(d.id)),
     })
 }
@@ -534,21 +540,31 @@ mod tests {
 
     #[test]
     fn link_lost_alert() {
-        // derived-doc: design/mock/index.html:592, for both `stale` (Lost) and `reconnecting`.
-        for s in [lost(studio_cans(72)), reconnecting(studio_cans(72))] {
-            let h = home(&[s], &now());
-            assert_eq!(h.alerts.len(), 1);
-            assert_eq!(h.alerts[0].kind, AlertKind::LinkLost);
-            assert_eq!(h.alerts[0].title, "Studio Cans lost connection at 14:29");
-            assert_eq!(
-                h.alerts[0].sub.text(),
-                Some("Values are from before then. Reconnecting automatically.")
-            );
-            assert_eq!(
-                h.alerts[0].target,
-                Some(Route::Device(DeviceId::from_bytes([2; 16])))
-            );
-        }
+        // derived-doc: design/mock/index.html:592 for `reconnecting`: the full sub line.
+        let h = home(&[reconnecting(studio_cans(72))], &now());
+        assert_eq!(h.alerts.len(), 1);
+        assert_eq!(h.alerts[0].kind, AlertKind::LinkLost);
+        assert_eq!(h.alerts[0].title, "Studio Cans lost connection at 14:29");
+        assert_eq!(
+            h.alerts[0].sub.text(),
+            Some("Values are from before then. Reconnecting automatically.")
+        );
+        assert_eq!(
+            h.alerts[0].target,
+            Some(Route::Device(DeviceId::from_bytes([2; 16])))
+        );
+    }
+
+    #[test]
+    fn lost_alert_does_not_claim_reconnecting() {
+        // The title is the mock's (:592). The sub is only the mock's first sentence
+        // (derived-doc: design/mock/index.html:592): dc-core link.rs:20 says `Lost` means "no
+        // reconnect is running", so "Reconnecting automatically." is dropped (owner decision
+        // 2026-11-30, gap G16).
+        let h = home(&[lost(studio_cans(72))], &now());
+        assert_eq!(h.alerts.len(), 1);
+        assert_eq!(h.alerts[0].title, "Studio Cans lost connection at 14:29");
+        assert_eq!(h.alerts[0].sub.text(), Some("Values are from before then."));
     }
 
     #[test]
