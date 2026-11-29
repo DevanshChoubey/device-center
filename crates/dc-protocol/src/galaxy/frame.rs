@@ -16,13 +16,13 @@ use super::models::GalaxyCaps;
 /// limit, not upstream's.
 pub const MAX_FRAME_BYTES: usize = 0x3FF + 4;
 
-/// Start and end markers for the standard framing (`galaxyBudsSocket.js:36-37`).
+/// Start and end markers for the standard framing (`galaxyBudsSocket.js:38-39`).
 const SOM_STANDARD: u8 = 0xFD;
 const EOM_STANDARD: u8 = 0xDD;
-/// Start and end markers for the legacy framing (`galaxyBudsSocket.js:34-35`).
+/// Start and end markers for the legacy framing (`galaxyBudsSocket.js:36-37`).
 const SOM_LEGACY: u8 = 0xFE;
 const EOM_LEGACY: u8 = 0xEE;
-/// Mask of the size bits in the standard header (`galaxyBudsSocket.js:93`).
+/// Mask of the size bits in the standard header (`galaxyBudsSocket.js:94`).
 const SIZE_MASK: usize = 0x3FF;
 /// Smallest `size`: the id byte and two CRC bytes.
 const MIN_SIZE: usize = 3;
@@ -171,7 +171,9 @@ fn header_size(framing: Framing, buf: &[u8]) -> Option<usize> {
 ///
 /// # Errors
 /// [`FrameError::BadEnd`] if `buf` does not start with the start marker,
-/// [`FrameError::TooShort`] if the size is below 3, [`FrameError::TooLong`] above the cap.
+/// [`FrameError::TooShort`] if the size is below 3. [`FrameError::TooLong`] cannot occur with
+/// the current header widths (the largest size gives exactly [`MAX_FRAME_BYTES`]); it is kept as a
+/// cap, so callers need no handling beyond reporting it.
 pub fn frame_len(framing: Framing, buf: &[u8]) -> Result<Option<usize>, FrameError> {
     match buf.first() {
         None => return Ok(None),
@@ -320,7 +322,8 @@ mod tests {
         }
     }
 
-    // derived-upstream: galaxyBudsSocket.js _encode/_checksum (:54-60, :118-135), c7d169b, computed by hand from the algorithm (independent script)
+    // derived-upstream: galaxyBudsSocket.js _encode/_checksum (:54-60, :118-135), c7d169b, computed by hand from the algorithm (independent script).
+    // The legacy row is NOT what upstream sends: it follows plan call 3 and upstream's _isLegacy branch (:122-123), which is dead code at c7d169b (`_isLegacy` is never assigned). Unobserved.
     #[test]
     fn encodes_reference_frames() {
         let cases: [(Framing, Frame, &[u8]); 6] = [
@@ -377,7 +380,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: galaxyBudsSocket.js _decode :93-95 (type from bit 0x1000, size = header & 0x3FF), c7d169b
+    // derived-upstream: galaxyBudsSocket.js _decode :92-94 (type from bit 0x1000, size = header & 0x3FF), c7d169b
     #[test]
     fn header_flag_bits_do_not_change_length() {
         let mut raw = STATUS;
@@ -388,6 +391,7 @@ mod tests {
         );
     }
 
+    // Legacy header `[type, size]` follows plan call 3 and upstream's _decode _isLegacy branch (:88-90), dead code at c7d169b (`_isLegacy` is never assigned); unobserved.
     #[test]
     fn legacy_decodes_with_size_in_second_header_byte() {
         let raw = [0xfe, 0x00, 0x03, 0x61, 0x87, 0x7c, 0xee];
@@ -440,6 +444,7 @@ mod tests {
         assert_eq!(out, vec![Err(FrameError::BadEnd), Ok(frame(0x61, &[]))]);
     }
 
+    // Brief decoder rules (size = header & 0x3FF, total = size + 4; upstream :94-98); size < 3 is our deviation (upstream clamps the payload to empty).
     #[test]
     fn size_below_minimum_is_too_short() {
         assert_eq!(
