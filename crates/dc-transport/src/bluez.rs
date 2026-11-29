@@ -10,10 +10,12 @@
 //!   address, with their UUIDs sorted.
 //! - `open` checks the device is paired and connected, registers a client `Profile1` for the
 //!   service UUID, calls `ConnectProfile` and accepts the matching `NewConnection`, all within
-//!   10 s. Requests for other devices are rejected. One task then pumps the RFCOMM stream:
-//!   reads of up to 1024 bytes go to `Link::rx` (capacity 64), chunks from `Link::tx` are
-//!   written. The link closes when the device closes the stream, an I/O error occurs, or either
-//!   half of the `Link` is dropped; the profile stays registered until then.
+//!   10 s (no reply: `Timeout`; `ConnectProfile` succeeded but the connection went to another
+//!   registration: `ProfileBusy`). Requests for other devices are rejected. A reader task sends
+//!   chunks of up to 1024 bytes to `Link::rx` (capacity 64), a writer task writes chunks from
+//!   `Link::tx`, and a supervisor holding the profile registration rejects any further
+//!   connection requests. The link closes when the device closes the stream, an I/O error
+//!   occurs, or either half of the `Link` is dropped; the profile stays registered until then.
 //! - `events` returns a fresh bounded subscriber (capacity 16) fed by a task that follows the
 //!   default adapter's devices and reports connection and identity changes of paired devices.
 //!   A full queue drops events rather than blocking. The task ends when the receiver is dropped,
@@ -28,6 +30,7 @@ use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::time::Duration;
 
+use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
 use bluer::rfcomm::{Profile, ProfileHandle, ReqError, Role, Stream};
 use bluer::{
     Adapter, AdapterEvent, Address, Device, DeviceEvent, DeviceProperty, ErrorKind,
@@ -37,7 +40,8 @@ use dc_protocol::model::Uuid128;
 use futures_util::stream::{SelectAll, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Instant, sleep_until, timeout_at};
 
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
@@ -45,6 +49,9 @@ use crate::{
 
 /// Overall limit for `open`: register, connect and accept.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// After `ConnectProfile` succeeds, how long to wait for our `NewConnection` before concluding
+/// another registration took it.
+const CONNECT_GRACE: Duration = Duration::from_secs(1);
 /// Largest chunk read from the RFCOMM stream at once.
 const READ_CHUNK: usize = 1024;
 /// Capacity of each `Link` channel.
@@ -214,6 +221,60 @@ fn device_event(
     }
 }
 
+/// How far `ConnectProfile` got when `open` stopped waiting without a stream of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnectState {
+    /// No reply yet.
+    Pending,
+    /// BlueZ reported the profile connected.
+    Succeeded,
+}
+
+/// The error when `open` gives up waiting for its `NewConnection`.
+///
+/// BlueZ answers `ConnectProfile` only after the profile that received `NewConnection` has
+/// answered it (`profile.c` `new_conn_reply`), and bluer answers it only after we accept. So a
+/// successful `ConnectProfile` with no request of ours means another registration took the
+/// connection: [`TransportError::ProfileBusy`]. Without even a reply it is a plain timeout.
+fn no_stream_error(state: ConnectState) -> TransportError {
+    match state {
+        ConnectState::Pending => TransportError::Timeout,
+        ConnectState::Succeeded => TransportError::ProfileBusy,
+    }
+}
+
+type DeviceStream = Pin<Box<dyn futures_util::Stream<Item = (Address, DeviceEvent)> + Send>>;
+
+/// The devices `events()` follows: whether each is paired, and its event stream, which ends when
+/// its stop sender is dropped.
+#[derive(Default)]
+struct Followed {
+    paired: BTreeMap<Address, bool>,
+    stops: BTreeMap<Address, oneshot::Sender<()>>,
+    streams: SelectAll<DeviceStream>,
+}
+
+impl Followed {
+    /// Starts following `address` with its device event stream.
+    fn track<S>(&mut self, address: Address, is_paired: bool, events: S)
+    where
+        S: futures_util::Stream<Item = DeviceEvent> + Send + 'static,
+    {
+        let (stop, stopped) = oneshot::channel();
+        self.paired.insert(address, is_paired);
+        self.stops.insert(address, stop);
+        self.streams.push(Box::pin(
+            events.take_until(stopped).map(move |e| (address, e)),
+        ));
+    }
+
+    /// Stops following `address` and ends its stream. Returns whether it was paired.
+    fn untrack(&mut self, address: Address) -> bool {
+        self.stops.remove(&address);
+        self.paired.remove(&address) == Some(true)
+    }
+}
+
 /// The [`Transport`] for Linux, talking to BlueZ over the D-Bus system bus.
 ///
 /// Cheap to clone; clones share the D-Bus session.
@@ -263,12 +324,12 @@ impl BluezTransport {
         }
     }
 
-    /// Registers the profile, connects it and accepts the connection for `address`.
-    async fn connect_rfcomm(
+    /// Checks the device and registers the client profile for `uuid`.
+    async fn prepare(
         &self,
         address: Address,
-        service: Uuid128,
-    ) -> Result<(Stream, ProfileHandle), TransportError> {
+        uuid: Uuid,
+    ) -> Result<(Device, ProfileHandle), TransportError> {
         let dev_err = |e: bluer::Error| map_bluer_error(&e, Stage::Device);
         let adapter = self.adapter().await?;
         let device = adapter.device(address).map_err(dev_err)?;
@@ -278,8 +339,9 @@ impl BluezTransport {
         if !device.is_connected().await.map_err(dev_err)? {
             return Err(TransportError::NotConnected);
         }
-        let uuid = Uuid::from_bytes(service.0);
-        let mut handle = self
+        // BlueZ refuses a second registration of a UUID with NotPermitted ("UUID already
+        // registered", `profile.c` `register_profile`), which maps to ProfileBusy.
+        let handle = self
             .session
             .register_profile(Profile {
                 uuid,
@@ -292,43 +354,85 @@ impl BluezTransport {
             })
             .await
             .map_err(|e| map_bluer_error(&e, Stage::Register))?;
-        let conn_err = |e: bluer::Error| map_bluer_error(&e, Stage::Connect);
-        // bluer answers BlueZ's NewConnection only after we accept or reject, and BlueZ may hold
-        // the ConnectProfile reply until then, so both run together.
-        let connect = device.connect_profile(&uuid);
-        tokio::pin!(connect);
-        let mut connected = false;
-        loop {
-            tokio::select! {
-                result = &mut connect, if !connected => {
-                    result.map_err(conn_err)?;
-                    connected = true;
-                }
-                request = handle.next() => {
-                    let Some(request) = request else {
-                        return Err(TransportError::Os("BlueZ released the profile".to_owned()));
-                    };
-                    if request.device() != address {
-                        request.reject(ReqError::Rejected);
-                        continue;
-                    }
-                    let stream = request.accept().map_err(conn_err)?;
-                    return Ok((stream, handle));
-                }
+        Ok((device, handle))
+    }
+}
+
+/// Calls `ConnectProfile` and accepts our `NewConnection`, by `deadline`.
+///
+/// Both run together: bluer answers BlueZ's `NewConnection` only after we accept or reject, and
+/// BlueZ holds the `ConnectProfile` reply until then. Requests for other devices are rejected.
+async fn connect_and_accept(
+    device: &Device,
+    mut handle: ProfileHandle,
+    uuid: Uuid,
+    deadline: Instant,
+) -> Result<(Stream, ProfileHandle), TransportError> {
+    let address = device.address();
+    let conn_err = |e: bluer::Error| map_bluer_error(&e, Stage::Connect);
+    let connect = device.connect_profile(&uuid);
+    tokio::pin!(connect);
+    let mut state = ConnectState::Pending;
+    let give_up = sleep_until(deadline);
+    tokio::pin!(give_up);
+    loop {
+        tokio::select! {
+            result = &mut connect, if state == ConnectState::Pending => {
+                result.map_err(conn_err)?;
+                state = ConnectState::Succeeded;
+                // Our request, if any, is already queued; allow a short grace for ordering.
+                let grace = Instant::now().checked_add(CONNECT_GRACE).unwrap_or(deadline);
+                give_up.as_mut().reset(grace.min(deadline));
             }
+            request = handle.next() => {
+                let Some(request) = request else {
+                    return Err(TransportError::Os("BlueZ released the profile".to_owned()));
+                };
+                if request.device() != address {
+                    request.reject(ReqError::Rejected);
+                    continue;
+                }
+                let stream = request.accept().map_err(conn_err)?;
+                return Ok((stream, handle));
+            }
+            () = &mut give_up => return Err(no_stream_error(state)),
         }
     }
 }
 
-/// Moves bytes between the RFCOMM stream and the `Link` channels until either side ends.
-/// Holding `profile` keeps the BlueZ registration alive for the life of the link.
-async fn pump(
-    mut stream: Stream,
-    profile: ProfileHandle,
-    mut from_host: mpsc::Receiver<Vec<u8>>,
+/// Runs a link: one task reads, one writes, and this supervisor owns the profile registration.
+///
+/// The link ends when the device closes the stream, on an I/O error, or when either half of the
+/// `Link` is dropped (the reader watches `rx` closing even while blocked, the writer ends when
+/// `tx` is dropped). The supervisor then aborts both tasks, which drops the socket halves, and
+/// drops the profile, which unregisters it. Further `NewConnection` requests to this profile are
+/// rejected so BlueZ never waits on them.
+async fn supervise(
+    stream: Stream,
+    mut profile: ProfileHandle,
+    from_host: mpsc::Receiver<Vec<u8>>,
     to_host: mpsc::Sender<Vec<u8>>,
 ) {
-    let (mut reader, mut writer) = stream.split();
+    let (reader, writer) = stream.into_split();
+    let mut reading = tokio::spawn(read_loop(reader, to_host));
+    let mut writing = tokio::spawn(write_loop(writer, from_host));
+    loop {
+        tokio::select! {
+            _ = &mut reading => break,
+            _ = &mut writing => break,
+            request = profile.next() => match request {
+                Some(request) => request.reject(ReqError::Rejected),
+                None => break,
+            },
+        }
+    }
+    reading.abort();
+    writing.abort();
+    drop(profile);
+}
+
+/// Device to host: chunks of up to [`READ_CHUNK`] bytes, until EOF, an error or `rx` closing.
+async fn read_loop(mut reader: OwnedReadHalf, to_host: mpsc::Sender<Vec<u8>>) {
     let mut buf = [0u8; READ_CHUNK];
     loop {
         tokio::select! {
@@ -336,34 +440,30 @@ async fn pump(
             read = reader.read(&mut buf) => {
                 let Ok(n) = read else { break };
                 let Some(chunk) = buf.get(..n).filter(|c| !c.is_empty()) else { break };
+                // Fails as soon as `rx` is dropped, even while the queue is full.
                 if to_host.send(chunk.to_vec()).await.is_err() {
-                    break;
-                }
-            }
-            chunk = from_host.recv() => {
-                let Some(chunk) = chunk else { break };
-                if writer.write_all(&chunk).await.is_err() {
                     break;
                 }
             }
         }
     }
-    let _ = writer.shutdown().await;
-    drop(profile);
 }
 
-type DeviceStream = Pin<Box<dyn futures_util::Stream<Item = (Address, DeviceEvent)> + Send>>;
+/// Host to device, until `tx` is dropped or a write fails.
+async fn write_loop(mut writer: OwnedWriteHalf, mut from_host: mpsc::Receiver<Vec<u8>>) {
+    while let Some(chunk) = from_host.recv().await {
+        if writer.write_all(&chunk).await.is_err() {
+            break;
+        }
+    }
+    let _ = writer.shutdown().await;
+}
 
-/// Follows `address`: records whether it is paired and adds its event stream. Returns whether it
-/// is paired. A device that cannot be queried is not followed.
-async fn follow(
-    adapter: &Adapter,
-    address: Address,
-    paired: &mut BTreeMap<Address, bool>,
-    streams: &mut SelectAll<DeviceStream>,
-) -> bool {
-    if paired.contains_key(&address) {
-        return paired.get(&address).copied().unwrap_or(false);
+/// Follows `address` unless it already is. Returns whether it is paired. A device that cannot
+/// be queried is not followed.
+async fn follow(adapter: &Adapter, address: Address, followed: &mut Followed) -> bool {
+    if let Some(&is_paired) = followed.paired.get(&address) {
+        return is_paired;
     }
     let Ok(device) = adapter.device(address) else {
         return false;
@@ -371,8 +471,7 @@ async fn follow(
     let (Ok(is_paired), Ok(events)) = (device.is_paired().await, device.events().await) else {
         return false;
     };
-    paired.insert(address, is_paired);
-    streams.push(Box::pin(events.map(move |e| (address, e))));
+    followed.track(address, is_paired, events);
     is_paired
 }
 
@@ -390,30 +489,29 @@ async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
         return;
     };
     let mut adapter_events = Box::pin(adapter_events);
-    let mut paired = BTreeMap::new();
-    let mut streams: SelectAll<DeviceStream> = SelectAll::new();
+    let mut followed = Followed::default();
     for address in adapter.device_addresses().await.unwrap_or_default() {
-        follow(&adapter, address, &mut paired, &mut streams).await;
+        follow(&adapter, address, &mut followed).await;
     }
     loop {
         tokio::select! {
             event = adapter_events.next() => match event {
                 None => return,
                 Some(AdapterEvent::DeviceAdded(address)) => {
-                    let known = paired.contains_key(&address);
-                    if follow(&adapter, address, &mut paired, &mut streams).await && !known {
+                    let known = followed.paired.contains_key(&address);
+                    if follow(&adapter, address, &mut followed).await && !known {
                         emit(tx, TransportEvent::Changed(BtAddr(address.0)));
                     }
                 }
                 Some(AdapterEvent::DeviceRemoved(address)) => {
-                    if paired.remove(&address) == Some(true) {
+                    if followed.untrack(address) {
                         emit(tx, TransportEvent::Changed(BtAddr(address.0)));
                     }
                 }
                 Some(AdapterEvent::PropertyChanged(_)) => {}
             },
-            Some((address, event)) = streams.next(), if !streams.is_empty() => {
-                if let Some(event) = device_event(&mut paired, address, &event) {
+            Some((address, event)) = followed.streams.next(), if !followed.streams.is_empty() => {
+                if let Some(event) = device_event(&mut followed.paired, address, &event) {
                     emit(tx, event);
                 }
             }
@@ -453,13 +551,18 @@ impl Transport for BluezTransport {
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
             let LinkProfile::Rfcomm { service } = profile;
-            let (stream, handle) =
-                tokio::time::timeout(OPEN_TIMEOUT, self.connect_rfcomm(Address(addr.0), service))
-                    .await
-                    .map_err(|_| TransportError::Timeout)??;
+            let deadline = Instant::now()
+                .checked_add(OPEN_TIMEOUT)
+                .unwrap_or_else(Instant::now);
+            let uuid = Uuid::from_bytes(service.0);
+            let (device, handle) = timeout_at(deadline, self.prepare(Address(addr.0), uuid))
+                .await
+                .map_err(|_| TransportError::Timeout)??;
+            let (stream, handle) = connect_and_accept(&device, handle, uuid, deadline).await?;
             let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
             let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
-            self.runtime.spawn(pump(stream, handle, from_host, to_host));
+            self.runtime
+                .spawn(supervise(stream, handle, from_host, to_host));
             Ok(Link { rx, tx })
         })
     }
@@ -729,6 +832,47 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn missing_connection_after_connect_ok_is_busy() {
+        // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/src/profile.c (read
+        // 2026-11-29): `ext_connect` sends NewConnection and `new_conn_reply` calls
+        // `btd_service_connecting_complete` only once that call is answered, so a successful
+        // ConnectProfile means some registration accepted the connection. If it was not ours,
+        // another holder has the channel. No reply at all is a plain timeout.
+        assert_eq!(
+            no_stream_error(ConnectState::Succeeded),
+            TransportError::ProfileBusy
+        );
+        assert_eq!(
+            no_stream_error(ConnectState::Pending),
+            TransportError::Timeout
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_device_stream_is_dropped() {
+        // Behaviour defined here (events contract): a removed device's stream ends, so adding
+        // it again never doubles its events.
+        let mut followed = Followed::default();
+        followed.track(A, true, futures_util::stream::pending());
+        assert!(followed.untrack(A));
+        assert!(!followed.untrack(A));
+        let next = tokio::time::timeout(Duration::from_millis(100), followed.streams.next()).await;
+        assert!(matches!(next, Ok(None)), "the removed stream must end");
+        followed.track(
+            A,
+            true,
+            futures_util::stream::iter([prop(DeviceProperty::Connected(true))]),
+        );
+        let mut seen = 0;
+        while let Ok(Some(_)) =
+            tokio::time::timeout(Duration::from_millis(100), followed.streams.next()).await
+        {
+            seen += 1;
+        }
+        assert_eq!(seen, 1);
     }
 
     #[test]
