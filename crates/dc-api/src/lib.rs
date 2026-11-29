@@ -11,6 +11,7 @@
 mod device_id;
 mod error;
 mod events;
+pub mod frames;
 mod manager;
 mod session;
 mod snapshot;
@@ -21,7 +22,7 @@ mod ticket;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
-pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig};
+pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
 pub use snapshot::{
     DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, Setting, WriteOutcome,
 };

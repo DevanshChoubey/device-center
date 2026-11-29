@@ -9,6 +9,8 @@
 //!   prefix>` so that it matches that model. Without `model` it advertises no Sony UUID and is
 //!   listed as not recognised.
 //! - `modalias` (optional): overrides the modalias built from `model`.
+//! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
+//!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
 //!
 //! The device is reported connected; every `open` replays the fixture from its start (see
 //! `dc_transport::RecordedTransport`).
@@ -57,6 +59,9 @@ pub enum ReplayError {
     /// Two fixtures replay the same address.
     #[error("two fixtures use the same address")]
     DuplicateAddress,
+    /// The `replay` header is not `busy`.
+    #[error("the fixture's replay header `{0}` is not `busy`")]
+    BadReplayOption(String),
 }
 
 /// A transport replaying one fixture as one paired device.
@@ -127,8 +132,13 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
         uuids,
         connected: true,
     };
+    let busy = match fixture.header_value("replay") {
+        None => options.busy,
+        Some("busy") => true,
+        Some(other) => return Err(ReplayError::BadReplayOption(other.to_owned())),
+    };
     let mut transport = RecordedTransport::new(device, fixture);
-    if options.busy {
+    if busy {
         transport = transport.busy();
     }
     if let Some(ms) = options.disconnect_at_ms {

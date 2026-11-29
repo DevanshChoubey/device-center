@@ -36,11 +36,15 @@ use tracing::{debug, info, info_span, warn};
 
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
+use crate::frames::{FrameSink, Tap};
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod start;
 mod supervisor;
+
+pub use start::SYSTEM_START_TIMEOUT;
 
 /// The default reconnect backoff, in milliseconds; the last delay repeats.
 pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
@@ -59,6 +63,10 @@ pub struct ManagerConfig {
     /// Delays before each reopen attempt, in milliseconds; the last one repeats, and the
     /// schedule starts over after a successful init. Empty means [`DEFAULT_BACKOFF_MS`].
     pub reconnect_backoff_ms: Vec<u64>,
+    /// Where every raw chunk of every control-channel link goes, if anywhere (for
+    /// `dc --trace-frames` and `dc record`; see [`frames`](crate::frames)). `None` by default:
+    /// raw frames are never logged unless asked for (rule D8).
+    pub frames: Option<FrameSink>,
 }
 
 impl ManagerConfig {
@@ -67,6 +75,7 @@ impl ManagerConfig {
         Self {
             id_key,
             reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
+            frames: None,
         }
     }
 
@@ -90,6 +99,7 @@ impl fmt::Debug for ManagerConfig {
         f.debug_struct("ManagerConfig")
             .field("id_key", &"<hidden>")
             .field("reconnect_backoff_ms", &self.reconnect_backoff_ms)
+            .field("frames", &self.frames)
             .finish()
     }
 }
@@ -291,39 +301,6 @@ impl fmt::Debug for DeviceManager {
 }
 
 impl DeviceManager {
-    /// Starts the manager on its own runtime (2 worker threads) and a `dc-api` thread.
-    ///
-    /// Returns at once; the first listing of paired devices runs in the background (see
-    /// [`DeviceManager::listed`]). `repaint` is called whenever a snapshot changes or a ticket is
-    /// answered.
-    ///
-    /// # Errors
-    /// [`ApiError::Startup`] if the runtime or its thread cannot be created.
-    pub fn start(
-        transport: Arc<dyn Transport>,
-        clock: Clock,
-        repaint: Repaint,
-        config: ManagerConfig,
-    ) -> Result<Self, ApiError> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("dc-api-worker")
-            .enable_all()
-            .build()
-            .map_err(|e| ApiError::Startup(e.to_string()))?;
-        let (manager, task) =
-            Self::build(runtime.handle().clone(), transport, clock, repaint, config);
-        std::thread::Builder::new()
-            .name("dc-api".to_owned())
-            .spawn(move || {
-                runtime.block_on(task);
-                // Dropped here, on a plain thread: pending tickets answer `Shutdown`.
-                drop(runtime);
-            })
-            .map_err(|e| ApiError::Startup(e.to_string()))?;
-        Ok(manager)
-    }
-
     /// Starts the manager on a runtime the caller owns (tests drive it on a paused clock).
     #[cfg(feature = "testing")]
     pub(crate) fn start_on(
@@ -345,6 +322,10 @@ impl DeviceManager {
         repaint: Repaint,
         config: ManagerConfig,
     ) -> (Self, impl Future<Output = ()> + Send + 'static) {
+        let transport = match &config.frames {
+            Some(sink) => Arc::new(Tap::new(transport, sink.clone(), config.id_key)),
+            None => transport,
+        };
         let shared = Arc::new(Shared {
             devices: Mutex::new(BTreeMap::new()),
             hub: Arc::new(Hub::default()),

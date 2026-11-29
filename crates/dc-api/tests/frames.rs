@@ -1,0 +1,227 @@
+//! Frame tap and recordings (`dc --trace-frames`, `dc record`), and the replay header that
+//! `dc --replay` reads, on tokio's paused clock.
+
+// clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use dc_api::frames::{
+    FILL_IN, FrameDirection, FrameRecord, FrameSink, RECORDING_ADDRESS, RECORDING_NAME,
+    recording_header, recording_line,
+};
+use dc_api::testing::{self, ReplayError, ReplayOptions, ReplayTransport};
+use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint};
+use dc_core::{Clock, LinkState, ReadError, Reading, Timestamp};
+use dc_transport::{Dir, parse};
+use tokio::runtime::Handle;
+use tokio::time::{Instant, timeout};
+
+const INIT: &str = include_str!("fixtures/xm4_init_derived.txt");
+
+fn start(transport: ReplayTransport, config: ManagerConfig) -> DeviceManager {
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let repaint: Repaint = Arc::new(|| {});
+    testing::start_on(&Handle::current(), transport, clock, repaint, config)
+}
+
+async fn first(
+    manager: &DeviceManager,
+    condition: impl Fn(&DeviceSnapshot) -> bool,
+) -> DeviceSnapshot {
+    let mut events = manager.subscribe();
+    timeout(Duration::from_secs(600), async {
+        loop {
+            if let Some(s) = manager.devices().into_iter().next().filter(&condition) {
+                return s;
+            }
+            events.recv().await.unwrap();
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out: {:?}", manager.devices()))
+}
+
+fn init_done(s: &DeviceSnapshot) -> bool {
+    matches!(s.listening, Reading::Value { .. })
+}
+
+fn collecting() -> (FrameSink, Arc<Mutex<Vec<FrameRecord>>>) {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink = FrameSink::new(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    (sink, records)
+}
+
+/// The fixture's chunks as (direction, bytes): what a tap of a replay of it must see.
+fn chunks(text: &str) -> Vec<(FrameDirection, Vec<u8>)> {
+    parse(text)
+        .unwrap()
+        .lines
+        .into_iter()
+        .map(|l| {
+            let dir = match l.dir {
+                Dir::In => FrameDirection::FromDevice,
+                Dir::Out => FrameDirection::ToDevice,
+            };
+            (dir, l.bytes)
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn tap_sees_every_chunk_in_both_directions() {
+    let (sink, records) = collecting();
+    let config = ManagerConfig {
+        frames: Some(sink),
+        ..ManagerConfig::new([7; 32])
+    };
+    let transport = testing::recorded(INIT, ReplayOptions::default()).unwrap();
+    let manager = start(transport, config);
+    let s = first(&manager, init_done).await;
+    let seen = records.lock().unwrap().clone();
+    // derived-upstream: every chunk of xm4_init_derived.txt, in file order (lockstep replay
+    // delivers and expects them in that order), nothing else
+    let got: Vec<(FrameDirection, Vec<u8>)> = seen
+        .iter()
+        .map(|r| (r.direction, r.bytes.clone()))
+        .collect();
+    assert_eq!(got, chunks(INIT));
+    assert!(seen.iter().all(|r| r.device == s.id && r.link == 1));
+    // Paused clock: each chunk is recorded at its fixture time.
+    let times: Vec<u64> = seen.iter().map(|r| r.at_ms).collect();
+    let fixture_times: Vec<u64> = parse(INIT).unwrap().lines.iter().map(|l| l.at_ms).collect();
+    assert_eq!(times, fixture_times);
+}
+
+#[tokio::test(start_paused = true)]
+async fn tapped_link_still_closes_on_shutdown() {
+    let (sink, _records) = collecting();
+    let config = ManagerConfig {
+        frames: Some(sink),
+        ..ManagerConfig::new([7; 32])
+    };
+    let transport = testing::recorded(INIT, ReplayOptions::default()).unwrap();
+    let manager = start(transport, config);
+    first(&manager, init_done).await;
+    let ticket = manager.shutdown();
+    timeout(Duration::from_secs(60), async {
+        while ticket.poll().is_none() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(ticket.poll(), Some(Ok(())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn recording_replays_as_the_exchange_it_recorded() {
+    let (sink, records) = collecting();
+    let config = ManagerConfig {
+        frames: Some(sink),
+        ..ManagerConfig::new([7; 32])
+    };
+    let manager = start(
+        testing::recorded(INIT, ReplayOptions::default()).unwrap(),
+        config,
+    );
+    let s = first(&manager, init_done).await;
+    let mut text = recording_header(s.model);
+    for record in records.lock().unwrap().iter() {
+        text.push_str(&recording_line(record));
+    }
+    let fixture = parse(&text).unwrap();
+    assert_eq!(fixture.header_value("provenance"), Some("observed"));
+    assert_eq!(fixture.header_value("model"), Some("WH-1000XM4"));
+    assert_eq!(fixture.header_value("address"), Some(RECORDING_ADDRESS));
+    assert_eq!(fixture.header_value("name"), Some(RECORDING_NAME));
+    for key in ["firmware", "os", "date"] {
+        assert_eq!(fixture.header_value(key), Some(FILL_IN), "{key}");
+    }
+    assert_eq!(chunks(&text), chunks(INIT));
+
+    // The recording replays: the same init, read from it.
+    let replay = start(
+        testing::recorded(&text, ReplayOptions::default()).unwrap(),
+        ManagerConfig::new([7; 32]),
+    );
+    let again = first(&replay, init_done).await;
+    assert_eq!(again.battery, s.battery);
+    assert_eq!(again.listening, s.listening);
+    assert_eq!(again.firmware, s.firmware);
+}
+
+#[test]
+fn recording_without_a_model_has_no_model_header() {
+    let fixture = parse(&recording_header(None)).unwrap();
+    assert_eq!(fixture.header_value("model"), None);
+    assert_eq!(fixture.header_value("address"), Some(RECORDING_ADDRESS));
+}
+
+#[test]
+fn recording_line_is_a_fixture_line() {
+    let record = FrameRecord {
+        device: dc_core::DeviceId::from_bytes([1; 16]),
+        link: 1,
+        at_ms: 120,
+        direction: FrameDirection::ToDevice,
+        bytes: vec![0x3e, 0x0c, 0x3c],
+    };
+    assert_eq!(recording_line(&record), "120 out 3e 0c 3c\n");
+    let record = FrameRecord {
+        direction: FrameDirection::FromDevice,
+        ..record
+    };
+    assert_eq!(recording_line(&record), "120 in 3e 0c 3c\n");
+}
+
+#[test]
+fn frame_sinks_compare_by_identity() {
+    let (a, _) = collecting();
+    let (b, _) = collecting();
+    assert_eq!(a, a.clone());
+    assert_ne!(a, b);
+    let config = ManagerConfig {
+        frames: Some(a),
+        ..ManagerConfig::new([7; 32])
+    };
+    assert!(format!("{config:?}").contains("frames: Some"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn replay_header_busy_makes_every_open_busy() {
+    // A header-only fixture: `dc --replay` cannot pass ReplayOptions, so the fixture says it.
+    let text = INIT.replace(
+        "# model: WH-1000XM4\n",
+        "# model: WH-1000XM4\n# replay: busy\n",
+    );
+    assert_ne!(text, INIT);
+    let manager = start(
+        testing::recorded(&text, ReplayOptions::default()).unwrap(),
+        ManagerConfig::new([7; 32]),
+    );
+    let s = first(&manager, |s| {
+        s.firmware == Reading::Error(ReadError::ControlChannelBusy)
+    })
+    .await;
+    assert!(matches!(s.link, LinkState::Connected { .. }));
+
+    let bad = INIT.replace(
+        "# model: WH-1000XM4\n",
+        "# model: WH-1000XM4\n# replay: sideways\n",
+    );
+    assert_eq!(
+        testing::recorded(&bad, ReplayOptions::default()).err(),
+        Some(ReplayError::BadReplayOption("sideways".to_owned()))
+    );
+}
