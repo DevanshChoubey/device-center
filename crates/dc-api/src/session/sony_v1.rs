@@ -14,13 +14,19 @@
 //! - Init (`sendInit`, `_requestDeviceInfoSupportFunctions`, `_getCurrentState`): protocol info
 //!   (wait 5 s for the reply, ask up to 3 times), firmware, support functions (5 s, 3 times),
 //!   then battery per part kind, equalizer and noise control as the model table lists them.
-//!   Upstream reads no other setting at init; see the deviations below.
+//!   Upstream (`_getCurrentState`) goes on to read, in this order, voice notifications (before
+//!   the equalizer), DSEE, pause when taken off, auto power off (only when the model has the
+//!   taken-off variant), speak-to-chat and its configuration. It never reads the paired hosts at
+//!   init. See the deviations below.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
-//! - After the state above, init also reads voice notifications, DSEE, pause when taken off,
-//!   auto power off, speak-to-chat, its configuration and the paired hosts, in that order and
-//!   only those the model has (a recorded plan call: upstream reads auto power off and the
-//!   host list on demand or not at all). A refresh reads them again, with the state.
+//! - After the state above, init reads voice notifications, DSEE, pause when taken off, auto
+//!   power off, speak-to-chat, its configuration and the paired hosts, in that order and only
+//!   those the model has. This differs from upstream in three ways: voice notifications come
+//!   after the equalizer and noise control (upstream reads them before the equalizer); auto
+//!   power off is also read on by-time models (upstream reads it only when the model has the
+//!   taken-off variant); and the paired hosts are read at init (upstream does not). A refresh
+//!   reads them again, with the state.
 //! - Reads other than protocol info and support functions are asked once; a reading still
 //!   unanswered 5 s after the last request becomes `Error(NoReply)` (upstream re-queues them).
 //! - A write is sent once and never re-sent. It is confirmed by a read-back: after the SET's ACK
