@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dc_core::{DeviceId, LinkState, ReadError, Timestamp};
+use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::model::{ModelEntry, Uuid128};
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
@@ -25,15 +25,57 @@ use tracing::{Instrument as _, Span, debug, info};
 
 use super::{Control, Shared, cancelled, error_kind};
 use crate::DeviceSnapshot;
-use crate::session::sony_v1::{SessionEnd, run_sony_v1, unreadable};
+use crate::session::sony_v1::{self, SessionEnd, run_sony_v1};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+
+/// Which protocol family drives a device's session, with what that family needs to open and run
+/// it. A new family adds one variant and one arm in each method below.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum SessionKind {
+    /// A Sony protocol v1 model, reached over RFCOMM.
+    SonyV1 {
+        /// The model's table entry.
+        model: &'static ModelEntry,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+}
+
+impl SessionKind {
+    /// How to open this device's control channel.
+    fn profile(&self) -> LinkProfile {
+        match self {
+            Self::SonyV1 { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+        }
+    }
+
+    /// Runs the session over `link` until it ends.
+    async fn run(
+        &self,
+        link: dc_transport::Link,
+        clock: Clock,
+        state: watch::Sender<DeviceSnapshot>,
+        commands: mpsc::Receiver<SessionCommand>,
+    ) -> SessionEnd {
+        match self {
+            Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
+        }
+    }
+
+    /// Every reading becomes `error`, except features the model lacks (see
+    /// [`sony_v1::unreadable`]).
+    fn unreadable(&self, s: &mut DeviceSnapshot, error: &ReadError) {
+        match self {
+            Self::SonyV1 { model, .. } => sony_v1::unreadable(s, model, error),
+        }
+    }
+}
 
 /// The device a supervisor looks after.
 pub(super) struct Target {
     pub(super) id: DeviceId,
     pub(super) addr: BtAddr,
-    pub(super) model: &'static ModelEntry,
-    pub(super) profile: Uuid128,
+    pub(super) kind: SessionKind,
     /// When the device was last connected before this supervisor started, if known (from
     /// [`connecting`]).
     pub(super) last_seen: Option<Timestamp>,
@@ -132,9 +174,7 @@ impl Supervisor {
 
     /// One open, and the session if it opened. `Err` ends the supervisor.
     async fn attempt_once(&mut self) -> Result<(), Exit> {
-        let profile = LinkProfile::Rfcomm {
-            service: self.target.profile,
-        };
+        let profile = self.target.kind.profile();
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
@@ -185,13 +225,10 @@ impl Supervisor {
         let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
         self.shared
             .set_control(self.target.id, Control::Session(commands.clone()));
-        let session = run_sony_v1(
-            link,
-            self.target.model,
-            self.shared.clock().clone(),
-            self.state.clone(),
-            rx,
-        );
+        let session =
+            self.target
+                .kind
+                .run(link, self.shared.clock().clone(), self.state.clone(), rx);
         tokio::pin!(session);
         let result = tokio::select! {
             biased;
@@ -242,11 +279,11 @@ impl Supervisor {
         let since = *self.busy_since.get_or_insert(now);
         debug!("control channel busy; retrying on the backoff");
         self.shared.set_control(self.target.id, Control::Busy);
-        let model = self.target.model;
+        let kind = self.target.kind;
         self.state.send_if_modified(|s| {
             let before = s.clone();
             s.link = LinkState::Connected { since };
-            unreadable(s, model, &ReadError::ControlChannelBusy);
+            kind.unreadable(s, &ReadError::ControlChannelBusy);
             *s != before
         });
     }
@@ -273,7 +310,7 @@ impl Supervisor {
     fn finish(&mut self, exit: Exit) {
         self.shared.set_control(self.target.id, Control::Idle);
         let now = self.now();
-        let model = self.target.model;
+        let kind = self.target.kind;
         let busy = self.busy_since.is_some();
         let last_seen = self.last_seen;
         self.state.send_if_modified(|s| {
@@ -300,7 +337,7 @@ impl Supervisor {
                 }
             };
             if busy {
-                unreadable(s, model, &ReadError::NotConnected);
+                kind.unreadable(s, &ReadError::NotConnected);
             }
             *s != before
         });
