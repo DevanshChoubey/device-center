@@ -322,6 +322,8 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::PauseWhenTakenOff(_) => confirmed(&s.pause_when_taken_off, |v| render::switch(*v)),
         Setting::AutoPowerOff(_) => confirmed(&s.auto_power_off, |v| render::auto_power_off(*v)),
         Setting::VoiceNotifications(_) => confirmed(&s.voice_notifications, |v| render::switch(*v)),
+        // The CLI builds no Galaxy settings yet.
+        Setting::Galaxy(_) => Err("the CLI shows no Galaxy Buds settings yet".to_owned()),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

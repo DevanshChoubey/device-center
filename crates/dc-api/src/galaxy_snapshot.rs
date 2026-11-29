@@ -1,0 +1,345 @@
+//! The Galaxy Buds part of a device snapshot: the readings only Galaxy Buds have, the settings a
+//! front end can ask for, and how a Galaxy device's snapshot is filled when no session reads it.
+//!
+//! Battery, parts and firmware of a Galaxy device live in the generic [`DeviceSnapshot`] fields,
+//! so there is no second battery anywhere. Every Sony-only field of a Galaxy device is
+//! `Unsupported`, and every Galaxy-only reading of any other device is absent
+//! ([`DeviceSnapshot::galaxy`] is `None`).
+
+use dc_core::{Part, PartReading, ReadError, Reading, WriteState};
+use dc_protocol::galaxy::models::{GalaxyModel, Layout};
+
+pub use dc_protocol::galaxy::messages::{
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, WearState,
+};
+pub use dc_protocol::galaxy::models::TouchAction;
+
+use crate::DeviceSnapshot;
+
+/// The touch-and-hold action of each earbud, mapped through the model's touch table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchHold {
+    /// What touch and hold does on the left earbud.
+    pub left: TouchAction,
+    /// What touch and hold does on the right earbud.
+    pub right: TouchAction,
+}
+
+/// The readings only Galaxy Buds have. Battery, parts and firmware are in the generic
+/// [`DeviceSnapshot`] fields.
+///
+/// Every reading says why it has no value when it has none (rule A1). A setting that can be
+/// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GalaxyReadings {
+    /// Whether each earbud is worn, in the order left, right.
+    pub wear: Vec<PartReading<WearState>>,
+    /// The noise control mode.
+    pub noise_control: Reading<WriteState<NoiseControl>>,
+    /// The ambient sound level.
+    pub ambient_level: Reading<WriteState<u8>>,
+    /// The noise-cancelling level.
+    pub anc_level: Reading<WriteState<u8>>,
+    /// The modes touch and hold cycles through, per earbud.
+    pub noise_cycle: Reading<WriteState<NoiseCycle>>,
+    /// Voice detection (detect conversations) on or off.
+    pub detect_conversations: Reading<WriteState<bool>>,
+    /// How long voice detection waits before it ends.
+    pub conversation_timeout: Reading<WriteState<ConversationTimeout>>,
+    /// The equalizer.
+    pub eq: Reading<WriteState<GalaxyEq>>,
+    /// Stereo balance, 0 to 32.
+    pub stereo_balance: Reading<WriteState<u8>>,
+    /// The touchpad lock.
+    pub touch_lock: Reading<WriteState<bool>>,
+    /// What touch and hold does on each earbud.
+    pub touch_and_hold: Reading<WriteState<TouchHold>>,
+    /// Sidetone on or off.
+    pub sidetone: Reading<WriteState<bool>>,
+    /// Noise control with one earbud on or off.
+    pub one_earbud: Reading<WriteState<bool>>,
+    /// Double tap on the outside edge for volume, on or off.
+    pub outside_double_tap: Reading<WriteState<bool>>,
+    /// Custom ambient sound.
+    pub ambient_custom: Reading<WriteState<AmbientCustom>>,
+}
+
+/// A Galaxy Buds setting a front end can ask the device to change. One variant per writable
+/// reading of [`GalaxyReadings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GalaxySetting {
+    /// Set the noise control mode.
+    NoiseControl(NoiseControl),
+    /// Set the ambient sound level.
+    AmbientLevel(u8),
+    /// Set the noise-cancelling level.
+    AncLevel(u8),
+    /// Set the modes touch and hold cycles through.
+    NoiseCycle(NoiseCycle),
+    /// Turn voice detection on or off.
+    DetectConversations(bool),
+    /// Set how long voice detection waits before it ends.
+    ConversationTimeout(ConversationTimeout),
+    /// Set the equalizer.
+    Eq(GalaxyEq),
+    /// Set the stereo balance, 0 to 32.
+    StereoBalance(u8),
+    /// Lock or unlock the touchpad.
+    TouchLock(bool),
+    /// Set what touch and hold does. A side left `None` keeps what the device last reported for
+    /// it; that is taken from a `Live` or `Snapshot` value only, never from a stale or missing
+    /// one, and the write is refused if there is none.
+    TouchAndHold {
+        /// The left earbud's action, or `None` to keep it.
+        left: Option<TouchAction>,
+        /// The right earbud's action, or `None` to keep it.
+        right: Option<TouchAction>,
+    },
+    /// Turn sidetone on or off.
+    Sidetone(bool),
+    /// Turn noise control with one earbud on or off.
+    OneEarbud(bool),
+    /// Turn double tap on the outside edge for volume on or off.
+    OutsideDoubleTap(bool),
+    /// Set the custom ambient sound.
+    AmbientCustom(AmbientCustom),
+}
+
+const PARTS_WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+const PARTS_WITHOUT_CASE: [Part; 2] = [Part::Left, Part::Right];
+const EARBUDS: [Part; 2] = [Part::Left, Part::Right];
+
+/// The battery parts a Galaxy model reports (derived-upstream: `caseBattery` in its config).
+pub(crate) fn parts(model: &GalaxyModel) -> &'static [Part] {
+    if model.caps.case_battery {
+        &PARTS_WITH_CASE
+    } else {
+        &PARTS_WITHOUT_CASE
+    }
+}
+
+/// Whether a session can read this model: only the Buds Pro layout is decoded (plan call 2).
+pub(crate) fn has_session(model: &GalaxyModel) -> bool {
+    match model.layout {
+        Layout::Pro => true,
+        Layout::Legacy
+        | Layout::Plus
+        | Layout::Live
+        | Layout::Buds2
+        | Layout::Buds2Pro
+        | Layout::Other => false,
+    }
+}
+
+/// Why a Galaxy reading has no value.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Why<'a> {
+    /// A read failed or cannot be made right now.
+    Error(&'a ReadError),
+    /// Nothing reads it in this build.
+    NotPorted(&'a str),
+}
+
+fn fill<T>(why: Why<'_>) -> Reading<T> {
+    match why {
+        Why::Error(error) => Reading::Error(error.clone()),
+        Why::NotPorted(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+    }
+}
+
+/// `fill`, unless the model lacks the feature.
+fn gated<T>(has: bool, model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
+    if has { fill(why) } else { unsupported(model) }
+}
+
+fn unsupported<T>(model: &GalaxyModel) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("not available on {}", model.name),
+    }
+}
+
+impl GalaxyReadings {
+    /// Every reading for `why`, except those the model lacks (rule A1).
+    fn for_model(model: &GalaxyModel, why: Why<'_>) -> Self {
+        let caps = &model.caps;
+        let touch_lock = !(caps.advanced_touch_lock || caps.advanced_touch_is_pinch);
+        Self {
+            wear: wear(why),
+            noise_control: gated(caps.noise_control, model, why),
+            ambient_level: gated(caps.ambient_sound_volume, model, why),
+            anc_level: gated(caps.noise_reduction_adjustments, model, why),
+            noise_cycle: gated(caps.noise_control, model, why),
+            detect_conversations: gated(caps.detect_conversations, model, why),
+            conversation_timeout: gated(caps.detect_conversations, model, why),
+            eq: fill(why),
+            stereo_balance: gated(caps.stereo_pan, model, why),
+            touch_lock: gated(touch_lock, model, why),
+            touch_and_hold: fill(why),
+            sidetone: gated(caps.ambient_sidetone, model, why),
+            one_earbud: gated(caps.noise_controls_with_one_earbud, model, why),
+            outside_double_tap: gated(caps.double_tap_volume, model, why),
+            ambient_custom: gated(caps.ambient_customize, model, why),
+        }
+    }
+
+    /// Every reading for `why`, whatever the model has.
+    fn all(why: Why<'_>) -> Self {
+        Self {
+            wear: wear(why),
+            noise_control: fill(why),
+            ambient_level: fill(why),
+            anc_level: fill(why),
+            noise_cycle: fill(why),
+            detect_conversations: fill(why),
+            conversation_timeout: fill(why),
+            eq: fill(why),
+            stereo_balance: fill(why),
+            touch_lock: fill(why),
+            touch_and_hold: fill(why),
+            sidetone: fill(why),
+            one_earbud: fill(why),
+            outside_double_tap: fill(why),
+            ambient_custom: fill(why),
+        }
+    }
+}
+
+fn wear(why: Why<'_>) -> Vec<PartReading<WearState>> {
+    EARBUDS
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: fill(why),
+        })
+        .collect()
+}
+
+/// Fills the snapshot of a Galaxy device that no session is reading: its parts and battery, the
+/// firmware, the Galaxy readings and the Sony fields.
+///
+/// Only the Buds Pro layout is decoded. For every other layout the readings are `Unsupported`
+/// with a sentence naming the model, whatever `why` says, because nothing could read them.
+pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
+    s.listening = unsupported(model);
+    s.equalizer = unsupported(model);
+    s.speak_to_chat = unsupported(model);
+    s.speak_to_chat_config = unsupported(model);
+    s.dsee = unsupported(model);
+    s.pause_when_taken_off = unsupported(model);
+    s.auto_power_off = unsupported(model);
+    s.voice_notifications = unsupported(model);
+    s.paired_hosts = unsupported(model);
+    let not_ported;
+    let (why, pro) = match model.layout {
+        Layout::Pro => (why, true),
+        Layout::Legacy
+        | Layout::Plus
+        | Layout::Live
+        | Layout::Buds2
+        | Layout::Buds2Pro
+        | Layout::Other => {
+            not_ported = format!("{} support is not ported yet", model.name);
+            (Why::NotPorted(&not_ported), false)
+        }
+    };
+    s.parts = parts(model);
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: fill(why),
+        })
+        .collect();
+    s.firmware = fill(why);
+    s.galaxy = Some(if pro {
+        GalaxyReadings::for_model(model, why)
+    } else {
+        GalaxyReadings::all(why)
+    });
+}
+
+/// Every reading of a Galaxy device becomes `error`, except those the model lacks (see
+/// [`apply`]). Used while no session can run: the control channel is busy, the device went away,
+/// or nothing has connected yet.
+pub(crate) fn galaxy_unreadable(s: &mut DeviceSnapshot, model: &GalaxyModel, error: &ReadError) {
+    apply(s, model, Why::Error(error));
+}
+
+/// The sentence for readings of a Galaxy device whose session is not ported yet.
+pub(crate) const SESSION_NOT_PORTED: &str = "the Galaxy Buds session is not ported yet";
+
+#[cfg(test)]
+mod tests {
+    use dc_core::{DeviceId, LinkState};
+    use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModelId};
+
+    use super::*;
+
+    fn model(id: GalaxyModelId) -> GalaxyModel {
+        *GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
+    }
+
+    fn reason<T>(r: &Reading<T>) -> Option<&str> {
+        match r {
+            Reading::Unsupported { reason } => Some(reason),
+            Reading::Value { .. } | Reading::Error(_) => None,
+        }
+    }
+
+    fn snapshot() -> DeviceSnapshot {
+        DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            None,
+            Some("Galaxy Buds Pro"),
+            Some(dc_core::DeviceClass::Earbuds),
+        )
+    }
+
+    // derived-upstream: galaxyBudsSocket.js set* encoders, c7d169b: each request is built only
+    // when the model's `features` flag is set (mirrored by `Request::frame`'s `needs` checks), so
+    // a reading the model lacks is `Unsupported` and the rest carry the error.
+    #[test]
+    fn a_feature_the_model_lacks_is_unsupported() {
+        let mut pro = model(GalaxyModelId::BudsPro);
+        pro.caps.stereo_pan = false;
+        pro.caps.ambient_sidetone = false;
+        let mut s = snapshot();
+        galaxy_unreadable(&mut s, &pro, &ReadError::NotConnected);
+        let g = s.galaxy.unwrap();
+        let lacks = |r: Option<&str>| r == Some("not available on Galaxy Buds Pro");
+        assert!(lacks(reason(&g.stereo_balance)));
+        assert!(lacks(reason(&g.sidetone)));
+        assert_eq!(g.eq, Reading::Error(ReadError::NotConnected));
+        assert_eq!(g.noise_control, Reading::Error(ReadError::NotConnected));
+        assert_eq!(s.link, LinkState::NotConnected { last_seen: None });
+    }
+
+    #[test]
+    fn the_case_is_a_part_only_with_a_case_battery() {
+        // derived-upstream: deviceConfigs/GalaxyBudsPro.js caseBattery, GalaxyBuds.js (none), c7d169b
+        assert_eq!(
+            parts(&model(GalaxyModelId::BudsPro)),
+            &[Part::Left, Part::Right, Part::Case]
+        );
+        assert_eq!(
+            parts(&model(GalaxyModelId::Buds)),
+            &[Part::Left, Part::Right]
+        );
+    }
+
+    #[test]
+    fn an_unported_layout_ignores_the_error() {
+        let mut s = snapshot();
+        galaxy_unreadable(
+            &mut s,
+            &model(GalaxyModelId::Buds2),
+            &ReadError::ControlChannelBusy,
+        );
+        let copy = "Galaxy Buds2 support is not ported yet";
+        assert!(matches!(&s.firmware, Reading::Unsupported { reason } if reason == copy));
+        assert!(matches!(&s.galaxy.unwrap().eq, Reading::Unsupported { reason } if reason == copy));
+    }
+}

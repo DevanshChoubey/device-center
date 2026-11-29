@@ -18,15 +18,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{ModelEntry, Uuid128};
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::{Control, Shared, cancelled, error_kind};
-use crate::DeviceSnapshot;
+use crate::galaxy_snapshot::{SESSION_NOT_PORTED, Why, apply, galaxy_unreadable};
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::{ApiError, DeviceSnapshot};
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
 /// it. A new family adds one variant and one arm in each method below.
@@ -39,13 +41,22 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Galaxy Buds model whose layout is ported, reached over RFCOMM.
+    Galaxy {
+        /// The model's table entry.
+        model: &'static GalaxyModel,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
 }
 
 impl SessionKind {
     /// How to open this device's control channel.
     fn profile(&self) -> LinkProfile {
         match self {
-            Self::SonyV1 { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            Self::SonyV1 { profile, .. } | Self::Galaxy { profile, .. } => {
+                LinkProfile::Rfcomm { service: *profile }
+            }
         }
     }
 
@@ -59,6 +70,7 @@ impl SessionKind {
     ) -> SessionEnd {
         match self {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
+            Self::Galaxy { model, .. } => galaxy_stub(link, model, clock, state, commands).await,
         }
     }
 
@@ -67,8 +79,50 @@ impl SessionKind {
     fn unreadable(&self, s: &mut DeviceSnapshot, error: &ReadError) {
         match self {
             Self::SonyV1 { model, .. } => sony_v1::unreadable(s, model, error),
+            Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
         }
     }
+}
+
+/// The Galaxy Buds session until it is ported: holds the link, shows the readings as
+/// `Unsupported` (nothing is read, so nothing is guessed), refuses every write and ends on
+/// `Close`.
+async fn galaxy_stub(
+    link: dc_transport::Link,
+    model: &'static GalaxyModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    mut commands: mpsc::Receiver<SessionCommand>,
+) -> SessionEnd {
+    let since = clock.now();
+    state.send_modify(|s| {
+        s.link = LinkState::Connected { since };
+        apply(s, model, Why::NotPorted(SESSION_NOT_PORTED));
+    });
+    let closed = loop {
+        match commands.recv().await {
+            Some(SessionCommand::Set(_, reply)) => {
+                let _ = reply.send(Err(ApiError::NotSupported {
+                    reason: SESSION_NOT_PORTED,
+                }));
+            }
+            Some(SessionCommand::Refresh) => {}
+            Some(SessionCommand::Close) => break true,
+            None => break false,
+        }
+    };
+    drop(link);
+    let at = clock.now();
+    state.send_modify(|s| {
+        s.link = if closed {
+            LinkState::NotConnected {
+                last_seen: Some(at),
+            }
+        } else {
+            LinkState::Lost { at }
+        };
+    });
+    SessionEnd { initialised: false }
 }
 
 /// The device a supervisor looks after.

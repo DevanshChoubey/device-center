@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
-use dc_protocol::galaxy::models::match_galaxy;
+use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
@@ -236,12 +236,39 @@ impl Tap {
         }
     }
 
+    /// The framing of the Galaxy model `addr` was matched to when it was last listed, if any.
+    fn galaxy_framing(&self, addr: BtAddr) -> Option<Framing> {
+        self.galaxy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&addr)
+            .copied()
+    }
+
+    /// Whether a link to `addr` would be recorded with the Galaxy scrubber.
+    #[cfg(test)]
+    pub(crate) fn chooses_galaxy(&self, addr: BtAddr) -> bool {
+        self.galaxy_framing(addr).is_some()
+    }
+
     fn next_link(&self, device: DeviceId) -> u32 {
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
         let n = links.entry(device).or_insert(0);
         *n = n.saturating_add(1);
         *n
     }
+}
+
+/// The Galaxy model a paired device matches, if any. The one place the facts of a device are
+/// turned into the "is this a Galaxy device" decision: the device manager (which opens the
+/// link) and the frame tap (which picks the recording scrubber) both call it, so a device is
+/// never opened as Galaxy and recorded as anything else, or the reverse.
+pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
+    match_galaxy(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
 }
 
 impl Transport for Tap {
@@ -260,12 +287,7 @@ impl Transport for Tap {
             drop(known);
             let mut matches = galaxy.lock().unwrap_or_else(PoisonError::into_inner);
             for device in &devices {
-                let facts = DeviceFacts {
-                    name: device.name.as_deref(),
-                    modalias: device.modalias.as_deref(),
-                    uuids: &device.uuids,
-                };
-                match match_galaxy(&facts) {
+                match galaxy_of(device) {
                     Some(m) => {
                         matches.insert(device.addr, Framing::of(&m.model.caps));
                     }
@@ -297,12 +319,7 @@ impl Transport for Tap {
                         .unwrap_or_else(PoisonError::into_inner)
                         .clone(),
                 };
-                let galaxy = self
-                    .galaxy
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .get(&addr)
-                    .copied();
+                let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
