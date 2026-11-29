@@ -1,0 +1,407 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyConfig.js, deviceConfigs/*.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Sony model table: one entry per upstream `deviceConfigs/<model>.js`, in upstream order.
+//!
+//! Upstream matches with the first entry (in this order) whose modalias prefix is contained in
+//! the device modalias or whose name pattern matches the device name. The order is therefore
+//! part of the data. Only the capability flags that [`SonyCaps`] names are translated.
+
+use dc_core::{DeviceClass, Part};
+
+use crate::model::{ModelEntry, NameRule, SonyCaps};
+
+/// Number of Sony models in [`SONY_MODELS`].
+pub const SONY_MODEL_COUNT: usize = 23;
+
+/// All supported Sony models, in upstream `SonyConfiguration` order.
+pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
+    // derived-upstream: deviceConfigs/LinkBuds.js, c7d169b
+    ModelEntry {
+        name: "LinkBuds",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0DDF"),
+        name_rule: NameRule::OneOf(&["LinkBuds"]),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/LinkBudsFit.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "LinkBuds Fit",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0EDB"),
+        name_rule: NameRule::Contains("LinkBuds Fit"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/LinkBudsS.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "LinkBuds S",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0DF4"),
+        name_rule: NameRule::Contains("LinkBuds S"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/Sony-ULT.js, c7d169b
+    ModelEntry {
+        name: "Sony ULT",
+        class: DeviceClass::Headphones,
+        modalias_prefix: None,
+        name_rule: NameRule::OneOf(&["Sony ULT", "ULT WEAR"]),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-1000XM3.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WF-1000XM3",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0CE0"),
+        name_rule: NameRule::Contains("WF-1000XM3"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-1000XM4.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WF-1000XM4",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0DE1"),
+        name_rule: NameRule::Contains("WF-1000XM4"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-1000XM5.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WF-1000XM5",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0E63"),
+        name_rule: NameRule::Contains("WF-1000XM5"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-1000XM6.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WF-1000XM6",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: None,
+        name_rule: NameRule::Contains("WF-1000XM6"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_ten_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-C500.js, c7d169b
+    ModelEntry {
+        name: "WF-C500",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0DD4"),
+        name_rule: NameRule::Contains("WF-C500"),
+        parts: &[Part::Left, Part::Right],
+        caps: SonyCaps {
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-C510.js, c7d169b
+    ModelEntry {
+        name: "WF-C510",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0F36"),
+        name_rule: NameRule::Contains("WF-C510"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            voice_notifications: true,
+            no_noise_cancelling: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-C700N.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WF-C700N",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0EC4"),
+        name_rule: NameRule::Contains("WF-C700N"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-C710N.js, c7d169b
+    ModelEntry {
+        name: "WF-C710N",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: None,
+        name_rule: NameRule::Contains("WF-C710N"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WF-SP800N.js, c7d169b
+    ModelEntry {
+        name: "WF-SP800N",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: None,
+        name_rule: NameRule::Contains("WF-SP800N"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-1000XM2.js, c7d169b
+    ModelEntry {
+        name: "WH-1000XM2",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0C67"),
+        name_rule: NameRule::Contains("WH-1000XM2"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-1000XM3.js, c7d169b (advertises v1 upstream)
+    ModelEntry {
+        name: "WH-1000XM3",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0CD3"),
+        name_rule: NameRule::Contains("WH-1000XM3"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (advertises v1 upstream)
+    ModelEntry {
+        name: "WH-1000XM4",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0D58"),
+        name_rule: NameRule::Contains("WH-1000XM4"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-1000XM5.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WH-1000XM5",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0DF0"),
+        name_rule: NameRule::Contains("WH-1000XM5"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-1000XM6.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WH-1000XM6",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0F8A"),
+        name_rule: NameRule::Contains("WH-1000XM6"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_ten_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-CH720N.js, c7d169b (advertises v2 upstream)
+    ModelEntry {
+        name: "WH-CH720N",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0EAF"),
+        name_rule: NameRule::Contains("WH-CH720N"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-XB900N.js, c7d169b
+    ModelEntry {
+        name: "WH-XB900N",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0CDC"),
+        name_rule: NameRule::Contains("WH-XB900N"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WH-XB910N.js, c7d169b
+    ModelEntry {
+        name: "WH-XB910N",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0DDC"),
+        name_rule: NameRule::Contains("WH-XB910N"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WI-C100.js, c7d169b
+    ModelEntry {
+        name: "WI-C100",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: None,
+        name_rule: NameRule::Contains("WI-C100"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-upstream: deviceConfigs/WI-SP600N.js, c7d169b
+    ModelEntry {
+        name: "WI-SP600N",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: Some("v054Cp0C7E"),
+        name_rule: NameRule::Contains("WI-SP600N"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            equalizer_six_bands: true,
+            voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+];
