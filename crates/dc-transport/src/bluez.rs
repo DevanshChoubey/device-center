@@ -658,7 +658,9 @@ mod tests {
         // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/doc/org.bluez.Device.rst
         // (read 2026-11-29) lists InProgress and NotAvailable for ConnectProfile; src/device.c
         // `device_connect_profiles` returns InProgress with ERR_BREDR_CONN_BUSY. Reading all three
-        // (and AlreadyConnected) as "profile held elsewhere" is the task brief's mapping.
+        // (and AlreadyConnected) as "profile held elsewhere" is our own specified mapping, not an
+        // upstream or documented value: upstream profileManager.js (c7d169b) retries any
+        // ConnectProfile failure on a 700 ms timer and names no error kinds.
         for kind in [
             ErrorKind::InProgress,
             ErrorKind::AlreadyConnected,

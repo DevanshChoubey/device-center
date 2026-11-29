@@ -398,7 +398,9 @@ mod tests {
         );
     }
 
-    // derived-doc: task brief (frame structure; escape byte directly before end byte is malformed).
+    // our specified behaviour (rule A8: frames are parsed exactly), not an upstream value:
+    // sonySocketBase.js `_unescapeBytes` (c7d169b) would consume the end byte as the escaped
+    // byte; an escape byte directly before the end byte is a malformed frame here.
     #[test]
     fn dangling_escape_is_an_error() {
         let mut d = Decoder::new();
@@ -423,7 +425,10 @@ mod tests {
         assert_eq!(d.push(&bytes), vec![Err(FrameError::TooShort), Ok(good)]);
     }
 
-    // derived-doc: task brief (body is 6 bytes plus a checksum byte).
+    // derived-upstream for the layout: sonySocketBase.js `_decodeSonyMessage` (c7d169b) reads
+    // kind, seq and a u32 length from bytes 1 to 6 and the checksum before the end byte, so a
+    // frame needs 6 body bytes plus a checksum; upstream does not check the length (it reads
+    // past the end), rejecting a shorter frame is our rule A8.
     #[test]
     fn too_short_frames_are_errors() {
         let mut d = Decoder::new();
