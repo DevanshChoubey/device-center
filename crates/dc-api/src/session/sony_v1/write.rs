@@ -11,12 +11,13 @@ use dc_protocol::sony::v1::{
 use tokio::sync::oneshot;
 use tracing::debug;
 
-use super::values::{Want, time_out, update};
+use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
     FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting,
 };
+use crate::session::reading::{time_out, update};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
 /// The feature named when a Sony session is asked for a Galaxy Buds setting.

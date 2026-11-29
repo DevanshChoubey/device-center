@@ -24,30 +24,10 @@ use dc_protocol::galaxy::models::GalaxyModel;
 
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::{GalaxyReadings, Has, TouchHold, parts, touch_lock_ported};
+use crate::session::reading::{observe, time_out, update};
 
 /// Why a field has no reading when the firmware does not send it.
 const NOT_REPORTED_BY_FIRMWARE: &str = "not reported by this firmware";
-
-/// Replaces a reading in place with `f` of it.
-fn update<T>(reading: &mut Reading<T>, f: impl FnOnce(Reading<T>) -> Reading<T>) {
-    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-    *reading = f(old);
-}
-
-/// The device reported `value`: it is the confirmed value now (`WriteState::observe`, which
-/// keeps a pending write of the same reading pending until the value matches).
-fn observe<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
-    update(reading, |old| match old {
-        Reading::Value { value: state, .. } => Reading::Value {
-            value: state.observe(value),
-            freshness,
-        },
-        Reading::Unsupported { .. } | Reading::Error(_) => Reading::Value {
-            value: WriteState::Confirmed(value),
-            freshness,
-        },
-    });
-}
 
 /// The field's value, or the reading that says why there is none.
 fn lacks<T, U>(field: Field<T>, what: &'static str) -> Result<T, Reading<U>> {
@@ -518,13 +498,7 @@ impl Visitor for Stale {
     }
 
     fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
-        update(reading, |r| match r {
-            Reading::Value { value, freshness } => Reading::Value {
-                value: value.time_out(),
-                freshness,
-            },
-            Reading::Unsupported { .. } | Reading::Error(_) => r,
-        });
+        update(reading, time_out);
         self.reading(reading);
     }
 }
