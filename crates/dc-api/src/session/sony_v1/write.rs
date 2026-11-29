@@ -11,6 +11,8 @@ use dc_protocol::sony::v1::{
 use tokio::sync::oneshot;
 use tracing::debug;
 
+use super::protocol::Protocol;
+use super::reads::TEN_BANDS;
 use super::values::{Want, time_out, update};
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
@@ -28,6 +30,20 @@ const STATE_DSEE: &str = "DSEE";
 const STATE_PAUSE: &str = "pause when taken off";
 const STATE_AUTO_POWER_OFF: &str = "auto power off";
 const STATE_VOICE_NOTIFICATIONS: &str = "voice notifications";
+
+/// The feature `setting` writes, as [`ApiError::StateUnknown`] names it.
+fn state_name(setting: Setting) -> &'static str {
+    match setting {
+        Setting::Listening(_) => STATE_LISTENING,
+        Setting::EqPreset(_) | Setting::EqBands(_) => STATE_EQUALIZER,
+        Setting::SpeakToChat(_) => STATE_SPEAK_TO_CHAT,
+        Setting::SpeakToChatConfig(_) => STATE_SPEAK_TO_CHAT_CONFIG,
+        Setting::Dsee(_) => STATE_DSEE,
+        Setting::PauseWhenTakenOff(_) => STATE_PAUSE,
+        Setting::AutoPowerOff(_) => STATE_AUTO_POWER_OFF,
+        Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
+    }
+}
 
 /// What a write asked for, and so what a report must show to confirm it.
 #[derive(Debug, Clone, Copy)]
@@ -116,12 +132,15 @@ impl Session {
     ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
         let caps = self.model.caps;
         let refuse = |error: MessageError| refusal(&error, self.model.name);
+        // A v2 SET is built from what the support list decided; before it was seen there is
+        // nothing to build it from.
+        if matches!(self.protocol, Protocol::V2 { context: None }) {
+            return Err(Self::current_unknown(state_name(setting)));
+        }
         match setting {
             Setting::Listening(requested) => self.prepare_listening(requested),
             Setting::EqPreset(preset) => {
-                if !caps.equalizer_six_bands {
-                    return Err(self.not_on_model(FEATURE_EQUALIZER));
-                }
+                self.check_equalizer()?;
                 let request = Request::SetEqPreset(preset);
                 let payload = self.protocol.payload(&request, &caps).map_err(refuse)?;
                 Ok((
@@ -132,9 +151,7 @@ impl Session {
                 ))
             }
             Setting::EqBands(bands) => {
-                if !caps.equalizer_six_bands {
-                    return Err(self.not_on_model(FEATURE_EQUALIZER));
-                }
+                self.check_equalizer()?;
                 // derived-upstream: sonyDevice.js:_setEqualizerCustomBands stores the bands
                 // under the current preset. A preset from the previous link is not current
                 // (rule A2), so it is not used.
@@ -209,6 +226,20 @@ impl Session {
             self.protocol.message_type(&request),
             Want::Listening,
         ))
+    }
+
+    /// The model must have the six-band equalizer; on v2 a ten-band model's is not ported (our
+    /// deviation, as its read: upstream writes it), which is a different refusal from a model
+    /// that has no equalizer.
+    fn check_equalizer(&self) -> Result<(), ApiError> {
+        let caps = &self.model.caps;
+        if matches!(self.protocol, Protocol::V2 { .. }) && caps.equalizer_ten_bands {
+            return Err(ApiError::NotSupported { reason: TEN_BANDS });
+        }
+        if !caps.equalizer_six_bands {
+            return Err(self.not_on_model(FEATURE_EQUALIZER));
+        }
+        Ok(())
     }
 
     /// The equalizer preset the device last reported on this link.

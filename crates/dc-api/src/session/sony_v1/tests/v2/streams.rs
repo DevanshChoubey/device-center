@@ -220,3 +220,65 @@ pub(super) const XM5_NO_EQ: &str = "# provenance: derived-upstream\n\
 250 in 3e 01 01 00 00 00 00 02 3c\n\
 260 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
 260 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: sonySocketV2.js:_getCurrentState (:1421-1434) and _parseAmbientSoundControl
+// (:343: the `19` type reply is nine bytes, `67 19 01 on amb voice level auto x`), c7d169b,
+// computed by hand from the algorithm. The WH-1000XM5 stream with the ASM id `6b` of the T1 list
+// replaced by `6d` (type `19`, adaptive ambient): the `66` GET and its reply carry `19`.
+pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+10 in 3e 01 01 00 00 00 00 02 3c\n\
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
+20 out 3e 01 01 00 00 00 00 02 3c\n\
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c\n\
+30 in 3e 01 00 00 00 00 00 01 3c\n\
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c\n\
+40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
+40 out 3e 01 00 00 00 00 00 01 3c\n\
+50 in 3e 01 01 00 00 00 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6d 00 04 3c\n\
+60 out 3e 01 01 00 00 00 00 02 3c\n\
+60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
+70 in 3e 01 00 00 00 00 00 01 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
+80 out 3e 01 00 00 00 00 00 01 3c\n\
+80 out 3e 0c 00 00 00 00 02 22 08 38 3c\n\
+90 in 3e 01 01 00 00 00 00 02 3c\n\
+90 out 3e 0c 01 00 00 00 02 56 00 65 3c\n\
+100 in 3e 0c 00 00 00 00 04 23 08 50 00 8b 3c\n\
+100 out 3e 01 01 00 00 00 00 02 3c\n\
+110 in 3e 01 00 00 00 00 00 01 3c\n\
+110 out 3e 0c 00 00 00 00 02 66 19 8d 3c\n\
+120 in 3e 0c 01 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c5 3c\n\
+120 out 3e 01 00 00 00 00 00 01 3c\n\
+130 in 3e 01 01 00 00 00 00 02 3c\n\
+140 in 3e 0c 00 00 00 00 09 67 19 01 01 01 01 0c 00 00 a5 3c\n\
+140 out 3e 01 01 00 00 00 00 02 3c\n\
+140 out 3e 0e 01 00 00 00 02 46 03 5a 3c\n\
+150 in 3e 01 00 00 00 00 00 01 3c\n\
+150 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
+160 in 3e 0e 01 00 00 00 04 47 03 00 00 5d 3c\n\
+160 out 3e 01 00 00 00 00 00 01 3c\n\
+170 in 3e 01 01 00 00 00 00 02 3c\n\
+170 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+180 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c\n\
+180 out 3e 01 01 00 00 00 00 02 3c\n\
+190 in 3e 01 00 00 00 00 00 01 3c\n\
+190 out 3e 0c 00 00 00 00 02 26 05 39 3c\n\
+200 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c\n\
+200 out 3e 01 00 00 00 00 00 01 3c\n\
+210 in 3e 01 01 00 00 00 00 02 3c\n\
+210 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
+220 in 3e 0c 00 00 00 00 04 27 05 10 00 4c 3c\n\
+220 out 3e 01 01 00 00 00 00 02 3c\n\
+230 in 3e 01 00 00 00 00 00 01 3c\n\
+230 out 3e 0c 00 00 00 00 02 fa 0c 14 3c\n\
+240 in 3e 0c 01 00 00 00 04 f7 0c 01 01 16 3c\n\
+240 out 3e 01 00 00 00 00 00 01 3c\n\
+250 in 3e 01 01 00 00 00 00 02 3c\n\
+250 out 3e 0e 01 00 00 00 02 36 02 49 3c\n\
+260 in 3e 0c 00 00 00 00 04 fb 0c 01 02 1a 3c\n\
+260 out 3e 01 01 00 00 00 00 02 3c\n\
+270 in 3e 01 00 00 00 00 00 01 3c\n\
+280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
+280 out 3e 01 00 00 00 00 00 01 3c\n";

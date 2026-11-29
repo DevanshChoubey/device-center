@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod streams;
+mod write;
 
 const XM5_INIT: &str = include_str!("../../../../tests/fixtures/xm5_init_derived.txt");
 const WF_INIT: &str = include_str!("../../../../tests/fixtures/wf_xm5_init_derived.txt");

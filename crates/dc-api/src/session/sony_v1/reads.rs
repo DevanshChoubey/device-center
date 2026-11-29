@@ -25,7 +25,7 @@ const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this
 /// The v2 list names no ambient-sound type (:1421-1435).
 const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
 /// Our deviation: upstream reads the ten-band equalizer (:1414-1415); it is not ported.
-const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
+pub(super) const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
 
 fn unsupported_because<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {

@@ -1,0 +1,336 @@
+//! Sony v2 writes (WH-1000XM5, WH-1000XM6), replayed in lockstep after the XM5 init stream.
+//!
+//! Lockstep catches a wrong or an extra frame (a mismatch), and a missing one too: the device's
+//! ACK and reply lines are released only after the host frame before them was written, so a
+//! write without its SET or its read-back GET never sees a reply and ends `NotConfirmed` (or
+//! hangs the wait). Every confirmed write below also checks the reading is the reply's own (its
+//! read time is the reply's line time, 1030). A refusal checks that nothing was written.
+//!
+//! Every SET is derived-upstream: the payload the named `set*` function of sonySocketV2.js builds
+//! (BudsLink c7d169b). Every read-back GET and every reply is our rule A5 (a write is confirmed
+//! only by reading it back; upstream does not read back), the reply laid out as the named parse
+//! function reads it. Frames are computed by hand from the upstream framing algorithm
+//! (`_encodeSonyMessage`) with a scratch encoder that is not committed. The host seq follows the
+//! end of `xm5_init_derived.txt` (its last command was seq 1, so the SET is seq 0, the GET seq 1),
+//! the device seq too (its last was 1, so the reply is seq 0). The XM5 values are synthetic, as
+//! in the init fixture.
+
+use super::*;
+use crate::session::sony_v1::{Protocol, Session};
+
+/// The frames a write exchange holds after init: SET at 1000, ACK and GET at 1010, ACK at 1020,
+/// reply and its ACK at 1030.
+// derived-upstream: sonySocketV2.js:setAmbientSoundControl :413-450 (`68 17 01 on amb voice
+// max(1, level)`), our GET `66 17` and the reply of _parseAmbientSoundControl (:343).
+const AMBIENT: &str = "1000 out 3e 0c 00 00 00 00 07 68 17 01 01 01 00 05 9a 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 66 17 8c 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 07 67 17 01 01 01 00 05 99 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setAmbientSoundControl :413-450, noise cancelling is `on 1, amb 0`, the
+// level 0 is sent as max(1, 0) = 1 (:443); reply `67 17 01 01 00 00 01`.
+const NC: &str = "1000 out 3e 0c 00 00 00 00 07 68 17 01 01 00 00 01 95 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 66 17 8c 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 07 67 17 01 01 00 00 01 94 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setPauseWhenTakenOff (`F8 01 d`, d the inverted flag: 01 = off), GET `F6 01`,
+// reply of _parsePauseWhenTakenOff `F7 01 01`.
+const PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setVoiceNotifications (:811, `48 03 d`, 01 = off) on Command 2 (frame kind
+// 0e), GET `46 03`, reply of _parseVoiceNotifications (:798) `47 03 01 00`.
+const VOICE_OFF: &str = "1000 out 3e 0e 00 00 00 00 03 48 03 01 5d 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0e 01 00 00 00 02 46 03 5a 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0e 00 00 00 00 04 47 03 01 00 5d 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setAudioUpsampling (`E8 01 00`: off), our GET `E6 01` (the DSEE GET, as
+// _getCurrentState sends it; never `12 03`, the indicator), reply of _parseAudioUpsampling
+// `E7 01 00`.
+const DSEE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 e8 01 00 f8 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 03 e7 01 00 f7 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+// as DSEE_OFF, the device answering `E7 01 01` (still on).
+const DSEE_OFF_REPLY_ON: &str = "1000 out 3e 0c 00 00 00 00 03 e8 01 00 f8 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setEqualizerPreset (`58 inquiry preset 00`, the inquiry byte 00 of the T1 id
+// 50 and Bright = 10), GET `56 00` (the XM5 init's), reply of _parseEqualizer (:595) as the init's.
+const EQ_BRIGHT: &str = "1000 out 3e 0c 00 00 00 00 04 58 00 10 00 78 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 56 00 65 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c4 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setAutomaticPowerOff (:920, `28 05 state time`, state 11 = disabled), GET
+// `26 05`, reply of _parseAutomaticPowerOff `27 05 11 00`.
+const APO_OFF: &str = "1000 out 3e 0c 00 00 00 00 04 28 05 11 00 4e 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 04 27 05 11 00 4d 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: setSpeakToChatEnabled (:475, `F8 0C d 01`, d the inverted flag: 00 = on), GET
+// `F6 0C`, reply of _parseSpeakToChatEnable `F7 0C 00 01`.
+const STC_ON: &str = "1000 out 3e 0c 00 00 00 00 04 f8 0c 00 01 15 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 04 f7 0c 00 01 14 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+/// The session after init, idle at 1000.
+async fn ready(exchange: &str) -> Harness {
+    let mut h = start_v2(&format!("{XM5_INIT}{exchange}"), xm5(), None).await;
+    hosts_done(&mut h).await;
+    h.at(1000).await;
+    h
+}
+
+/// Nothing re-sent and the link still up long after the write.
+async fn settled(h: &Harness) {
+    quiet_after(h, 30_000).await;
+    assert!(!h.task.is_finished());
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_ambient_write_confirmed() {
+    let h = ready(AMBIENT).await;
+    let requested = NcAsmSetting {
+        mode: ListeningMode::Ambient,
+        focus_on_voice: false,
+        ambient_level: 5,
+    };
+    let outcome = h.set(Setting::Listening(requested)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // the reading is the reply's (read at 1030); one SET and one GET, no more
+    assert_eq!(h.state.borrow().listening, value(requested, 1030));
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_nc_write_sends_level_one() {
+    let h = ready(NC).await;
+    let outcome = h
+        .set(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::NoiseCancelling,
+            focus_on_voice: false,
+            ambient_level: 0,
+        }))
+        .await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // derived-upstream: the level shown is the 1 the SET carried (`Math.max(1, level)`, :443)
+    assert_eq!(
+        h.state.borrow().listening,
+        value(
+            NcAsmSetting {
+                mode: ListeningMode::NoiseCancelling,
+                focus_on_voice: false,
+                ambient_level: 1,
+            },
+            1030
+        )
+    );
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_pause_write_confirmed() {
+    let h = ready(PAUSE_OFF).await;
+    let outcome = h.set(Setting::PauseWhenTakenOff(false)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().pause_when_taken_off, value(false, 1030));
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_voice_notifications_write_on_command_2() {
+    // the SET and the GET are kind `0e` in the stream; a Command 1 frame would be a mismatch
+    let h = ready(VOICE_OFF).await;
+    let outcome = h.set(Setting::VoiceNotifications(false)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().voice_notifications, value(false, 1030));
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_dsee_reads_back_dsee_not_the_indicator() {
+    // the GET in the stream is `E6 01`; the indicator read `12 03` would be a mismatch
+    let h = ready(DSEE_OFF).await;
+    let outcome = h.set(Setting::Dsee(false)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().dsee, value(false, 1030));
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_dsee_not_confirmed_when_reply_differs() {
+    let h = ready(DSEE_OFF_REPLY_ON).await;
+    let outcome = h.set(Setting::Dsee(false)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    // our deviation (rule A5): the reading shows what the device reported (on, read at 1030),
+    // never the request
+    assert_eq!(h.state.borrow().dsee, value(true, 1030));
+    // nothing is re-sent: one SET and one GET only
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_eq_preset_uses_inquiry_type() {
+    let h = ready(EQ_BRIGHT).await;
+    let outcome = h.set(Setting::EqPreset(EqPreset::Bright)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        h.state.borrow().equalizer,
+        value(
+            Equalizer {
+                preset: EqPreset::Bright,
+                bands: [0, 2, 3, 0, -1, 1],
+            },
+            1030
+        )
+    );
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_apo_write_when_taken_off() {
+    let h = ready(APO_OFF).await;
+    let outcome = h.set(Setting::AutoPowerOff(AutoPowerOff::Off)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        h.state.borrow().auto_power_off,
+        value(AutoPowerOff::Off, 1030)
+    );
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_speak_to_chat_write() {
+    let h = ready(STC_ON).await;
+    let outcome = h.set(Setting::SpeakToChat(true)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().speak_to_chat, value(true, 1030));
+    settled(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_wind_refused_on_dual_type() {
+    // the XM5 stream is the dual type `17`: wind reduction is not on it (v2::set_nc_asm); no frame
+    let h = ready("").await;
+    let outcome = h
+        .set(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::Wind,
+            focus_on_voice: false,
+            ambient_level: 5,
+        }))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "wind noise reduction",
+            model: "WH-1000XM5",
+        })
+    );
+    settled(&h).await;
+    // the refused write left the reading as it was read at init
+    assert!(matches!(
+        &h.state.borrow().listening,
+        Reading::Value { value: WriteState::Confirmed(_), freshness } if *freshness == snapshot_at(140)
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_ten_band_eq_write_refused() {
+    let mut h = start_v2(streams::XM5_NO_EQ, model("WH-1000XM6"), None).await;
+    hosts_done(&mut h).await;
+    let refused = Err(ApiError::NotSupported { reason: TEN_BANDS });
+    let outcome = h.set(Setting::EqPreset(EqPreset::Bright)).await;
+    assert_eq!(outcome.await.unwrap(), refused);
+    let outcome = h.set(Setting::EqBands([0, 2, 3, 0, -1, 1])).await;
+    assert_eq!(outcome.await.unwrap(), refused);
+    // no frame went out (lockstep holds none), and the reading still says why
+    quiet_after(&h, 1000).await;
+    assert_eq!(h.state.borrow().equalizer, unsupported(TEN_BANDS));
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_listening_refused_on_adaptive_ambient_type() {
+    // type `19` is read but not ported to write (v2::set_nc_asm): NotSupported, no frame
+    let mut h = start_v2(streams::XM5_ASM_NA, xm5(), None).await;
+    hosts_done(&mut h).await;
+    let outcome = h
+        .set(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::Ambient,
+            focus_on_voice: false,
+            ambient_level: 5,
+        }))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: "noise control on models with adaptive ambient sound is not ported yet",
+        })
+    );
+    quiet_after(&h, 1000).await;
+}
+
+#[tokio::test]
+async fn v2_write_before_the_support_list_is_state_unknown() {
+    // The session only takes commands after init, so this is the seam under it: `prepare` on a
+    // v2 session whose support list has not been seen builds nothing (no context to build from).
+    let (_to_session, rx) = mpsc::channel(1);
+    let (tx, _from_session) = mpsc::channel(1);
+    let (state, _watch) = watch::channel(DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some("WH-1000XM5"),
+        Some(xm5().class),
+    ));
+    let (_commands, command_rx) = mpsc::channel(COMMAND_CAPACITY);
+    let clock = Clock::from_source(Arc::new(|| Timestamp::from_millis(0)));
+    let mut session = Session::new(
+        dc_transport::Link { rx, tx },
+        xm5(),
+        clock,
+        state,
+        command_rx,
+    );
+    session.protocol = Protocol::V2 { context: None };
+    let refused = session.prepare(Setting::Dsee(false)).unwrap_err();
+    assert_eq!(refused, ApiError::StateUnknown { feature: "DSEE" });
+    let refused = session
+        .prepare(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::Ambient,
+            focus_on_voice: false,
+            ambient_level: 5,
+        }))
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        ApiError::StateUnknown {
+            feature: "noise control"
+        }
+    );
+}
