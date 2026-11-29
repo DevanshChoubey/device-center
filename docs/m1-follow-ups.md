@@ -1,0 +1,79 @@
+# M0+M1 follow-ups
+
+These items were found by the per-task and whole-branch reviews of the `m0-m1-sony-linux` branch
+and deliberately left open. None of them blocks M1. They are grouped by when they should be
+settled.
+
+## Owner checks (could not run in the build environment)
+
+- Hardware check, plan Task 10 Step 6. Stop sonyd first:
+  - `dc list`, `dc status`, `dc set … mode ambient --level 12` and `dc set … eq bass_boost` on a
+    WH-1000XM4.
+  - Switch the headphones off and on during `dc watch`.
+  - Watch for the NC write comparing level and voice it does not use; that can show up as
+    "Not confirmed".
+- Observed fixtures, Step 7:
+  - Make the recording with `dc record`, then fill in firmware, OS and date.
+  - Check the file for any real address or name, and reject any file whose provenance is
+    `pending`.
+  - Then mark the WH-1000XM4 Verified on Linux in `docs/devices.md`.
+- Confirm from a real capture what a case or bud at level 0 means. It is currently shown as
+  "not reported by the device".
+- ProfileBusy with nothing else holding the channel: capture the BlueZ error. NotAvailable is
+  currently mapped to ProfileBusy, which is ambiguous.
+- Fuzz run (`fuzz/`, needs nightly and cargo-fuzz), the 85% coverage floor, and the Windows and
+  macOS cross-target builds.
+
+## Before M2 (app shell)
+
+- Add `ReadError::NotReadYet`. During init, readings are `Error(NotConnected)` under a Connected
+  link, so `dc watch` shows "not connected" for a moment. `select::settled` uses that state as its
+  waiting marker.
+- An `Error(NotReported)` from an earlier link carries over a link loss without its age. Map it
+  the way busy readings are mapped.
+- `request()` / `mark_pending` take a stale value as `last_confirmed` for the EQ preset bands and
+  noise control.
+- The `testing` feature is enabled on dc-cli's normal dependency, so it unifies into every front
+  end. Add a dc-cli `replay` feature.
+- `jiff` `TimeZone::system()` silently falls back to UTC without zoneinfo (Windows).
+- `--replay` still creates the real device-id key file.
+- `dc watch` never prints a line for a value that disappears.
+- WI-C100 / WI-SP600N device class (Earbuds or neckband) is to be settled with the M2 mock.
+- Manager lifecycle:
+  - Dropping the manager without calling shutdown is untested.
+  - A busy channel followed by the device going away is untested.
+  - Shutdown does not cancel listing calls already in flight.
+  - A device that is removed and re-listed gets a second supervisor.
+  - The `start_on` event stream never ends.
+- The device-id key file is written after it is created. A temp file plus a no-replace link would
+  avoid a 0-byte read on two simultaneous first runs.
+
+## Protocol and transport, when convenient
+
+- Frame:
+  - encode has no size cap.
+  - Unescape is lenient, which matches upstream.
+  - `TooShort` is also used for frames that are too long.
+  - The proptest covers only a narrow range of sequence numbers and frame kinds.
+  - The `Decoder::push` doc does not mention resync.
+- `OutOfRange.raw` shows a negative EQ band in two's complement.
+- Battery status ≥ 0x04 decodes to charging `None`.
+- Battery frames accept trailing bytes.
+- `SONY_MODEL_COUNT` duplicates the table length.
+- `BtAddr` has a public field.
+- Fixture `render` can emit text that `parse` rejects.
+- BlueZ:
+  - The "busy" substring check is broad.
+  - `events()` is blind to devices whose follow fails and to adapters added later.
+  - A stuck write is noticed late.
+  - `Os("BlueZ released the profile")` is stringly typed.
+  - bluer logs device paths via `log`; cap that target if a log bridge is ever added.
+- Scrubber:
+  - A hex-colon run longer than 17 bytes is masked from its first match.
+  - On v2, host names outside the paired-host layout are not masked.
+  - Personal data other than addresses and known names is not masked (documented).
+- Spec §5.4 says reads are re-asked on upstream's schedule, but the code asks most reads once.
+  This is recorded in `docs/upstream-sync.md`; update the spec or the code.
+- The `device_id.rs` BLAKE3 test vector uses an address outside `02:00:00:xx:xx:xx`.
+  Changing it needs new provenance for the expected value.
+- The provenance label for too-short frames should be worded more tightly.

@@ -1,5 +1,21 @@
 //! Shared domain types for device-center.
 //!
-//! This crate will hold the types every other crate agrees on: `Freshness`, `ActionRisk`,
-//! `Battery`, `DeviceId`, `DeviceClass` and the `Clock` (rules A1 to A4 and C1 in
+//! This crate holds the types every other crate agrees on: `Freshness`, `Reading`, `Battery`,
+//! `DeviceId`, `DeviceClass` and the `Clock` (rules A1 to A4 and C1 in
 //! `docs/engineering-rules.md`). It depends on no other device-center crate.
+
+mod battery;
+mod device;
+mod link;
+mod reading;
+mod risk;
+mod time;
+mod write;
+
+pub use battery::{Battery, Part, PartReading, Percent};
+pub use device::{Brand, DeviceClass, DeviceId};
+pub use link::LinkState;
+pub use reading::{Freshness, ReadError, Reading};
+pub use risk::{ActionRisk, SensitiveKind};
+pub use time::{Clock, Timestamp};
+pub use write::{WriteError, WriteState};

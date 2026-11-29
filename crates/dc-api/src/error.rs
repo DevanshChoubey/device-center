@@ -1,0 +1,63 @@
+//! Errors the device API returns to front ends (rule B3: say what failed and what to do).
+
+use thiserror::Error;
+
+/// Why a request to the device API failed.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ApiError {
+    /// No known device matches the request.
+    #[error("no paired device matches; check the name or id with `dc list`")]
+    DeviceUnknown,
+    /// The device is not connected.
+    #[error("the device is not connected; connect it and try again")]
+    NotConnected,
+    /// The model does not have this feature.
+    #[error("{feature} is not available on {model}")]
+    FeatureNotOnModel {
+        /// The feature asked for.
+        feature: &'static str,
+        /// The model name.
+        model: &'static str,
+    },
+    /// An earlier change is still waiting for the device to confirm it.
+    #[error("a change is already waiting for the device to confirm it; wait for it to finish")]
+    WritePending,
+    /// The requested value is outside what the device accepts.
+    #[error("the {what} is not a value the device accepts")]
+    InvalidValue {
+        /// Which value.
+        what: &'static str,
+    },
+    /// Another program holds the device's control channel.
+    #[error("another app is using the device's control channel; close it and try again")]
+    ControlChannelBusy,
+    /// The Bluetooth link or stack failed.
+    #[error("Bluetooth error: {0}")]
+    Transport(String),
+    /// The device has not reported the current value of this feature yet, so a change cannot be
+    /// built on it.
+    #[error("the device has not reported its current {feature} yet; refresh and try again")]
+    StateUnknown {
+        /// The feature, in lower case ("noise control", "equalizer").
+        feature: &'static str,
+    },
+    /// Too many requests are already waiting for the device.
+    #[error("too many requests are waiting for the device; wait for them to finish")]
+    TooManyRequests,
+    /// device-center does not handle this device (its model is not recognised, or its protocol
+    /// is not ported yet); `reason` says which.
+    #[error("{reason}")]
+    NotSupported {
+        /// Why, as a sentence fragment ("this device's model is not recognised").
+        reason: &'static str,
+    },
+    /// The device-id key file could not be read or created.
+    #[error("cannot use the device-id key file: {0}")]
+    IdKey(String),
+    /// The device API could not start its background worker.
+    #[error("device-center could not start its background worker: {0}")]
+    Startup(String),
+    /// The device API is shutting down.
+    #[error("device-center is shutting down")]
+    Shutdown,
+}

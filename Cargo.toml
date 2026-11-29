@@ -10,6 +10,13 @@ repository = "https://github.com/DevanshChoubey/device-center"
 
 [workspace.dependencies]
 # Added as crates start using them.
+thiserror = "2"
+dc-core = { path = "crates/dc-core" }
+proptest = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+dc-protocol = { path = "crates/dc-protocol" }
+dc-transport = { path = "crates/dc-transport" }
+tracing = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

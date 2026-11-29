@@ -1,0 +1,417 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyDevice.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Model table types and device matching. Pure: the caller reads the facts from the OS.
+
+use dc_core::{DeviceClass, Part};
+
+use crate::sony::models::SONY_MODELS;
+
+/// A 128-bit Bluetooth UUID in big-endian byte order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Uuid128(pub [u8; 16]);
+
+impl Uuid128 {
+    /// Parses the canonical `8-4-4-4-12` hex form (either case). Returns `None` on anything else.
+    ///
+    /// This is a plain function, not a `const fn`; the Sony UUIDs are `const` byte arrays below.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut out = [0u8; 16];
+        let mut slots = out.iter_mut();
+        let mut high: Option<u8> = None;
+        if text.len() != 36 {
+            return None;
+        }
+        for (i, ch) in text.chars().enumerate() {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                if ch != '-' {
+                    return None;
+                }
+                continue;
+            }
+            let digit = u8::try_from(ch.to_digit(16)?).ok()?;
+            match high.take() {
+                None => high = Some(digit),
+                Some(h) => *slots.next()? = (h << 4) | digit,
+            }
+        }
+        (high.is_none() && slots.next().is_none()).then_some(Self(out))
+    }
+}
+
+/// Sony v1 profile UUID (`sonyDevice.js` `SonyUUIDv1`, `96cc203e-5068-46ad-b32d-e316f5e069ba`).
+pub const SONY_V1_UUID: Uuid128 = Uuid128([
+    0x96, 0xcc, 0x20, 0x3e, 0x50, 0x68, 0x46, 0xad, 0xb3, 0x2d, 0xe3, 0x16, 0xf5, 0xe0, 0x69, 0xba,
+]);
+/// Sony v2 profile UUID (`sonyDevice.js` `SonyUUIDv2`, `956c7b26-d49a-4ba8-b03f-b17d393cb6e2`).
+pub const SONY_V2_UUID: Uuid128 = Uuid128([
+    0x95, 0x6c, 0x7b, 0x26, 0xd4, 0x9a, 0x4b, 0xa8, 0xb0, 0x3f, 0xb1, 0x7d, 0x39, 0x3c, 0xb6, 0xe2,
+]);
+
+/// What the OS tells us about a paired device before any connection.
+#[derive(Debug, Clone, Copy)]
+pub struct DeviceFacts<'a> {
+    /// The advertised device name, if known.
+    pub name: Option<&'a str>,
+    /// The BlueZ-style modalias (`bluetooth:vXXXXpXXXXdXXXX`), if known.
+    pub modalias: Option<&'a str>,
+    /// Service UUIDs the device advertises.
+    pub uuids: &'a [Uuid128],
+}
+
+/// The Sony protocol family, chosen by the UUID the device advertises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    /// Sony protocol v1.
+    SonyV1,
+    /// Sony protocol v2.
+    SonyV2,
+}
+
+/// How a model's name is matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameRule {
+    /// The name contains this text (upstream `/.*X.*/`).
+    Contains(&'static str),
+    /// The name equals one of these (upstream `/^(A|B)$/`).
+    OneOf(&'static [&'static str]),
+}
+
+impl NameRule {
+    fn matches(&self, name: &str) -> bool {
+        match self {
+            Self::Contains(part) => name.contains(part),
+            Self::OneOf(names) => names.contains(&name),
+        }
+    }
+}
+
+/// Features a Sony model has, per its upstream config. A control is shown only if its flag is set.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per upstream capability; this is a capability table"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SonyCaps {
+    /// Noise-control / ambient-sound modes (`ambientSoundControl`).
+    pub ambient_sound_control: bool,
+    /// Wind noise reduction (`windNoiseReduction`).
+    pub wind_noise_reduction: bool,
+    /// Six-band equalizer (`equalizerSixBands`).
+    pub equalizer_six_bands: bool,
+    /// Ten-band equalizer (`equalizerTenBands`).
+    pub equalizer_ten_bands: bool,
+    /// Speak-to-chat (`speakToChatEnabled`).
+    pub speak_to_chat: bool,
+    /// Audio upsampling, DSEE (`audioUpsampling`).
+    pub audio_upsampling: bool,
+    /// Power off when taken off (`automaticPowerOffWhenTakenOff`).
+    pub auto_power_off_when_taken_off: bool,
+    /// Pause playback when taken off (`pauseWhenTakenOff`).
+    pub pause_when_taken_off: bool,
+    /// Voice notifications (`voiceNotifications`).
+    pub voice_notifications: bool,
+    /// Multipoint connection settings present (`dualConnection`).
+    pub dual_connection: bool,
+    /// The model has ambient sound but no noise cancelling (`noNoiseCancelling`).
+    pub no_noise_cancelling: bool,
+}
+
+impl SonyCaps {
+    /// No capabilities; entries start here and switch on what upstream lists.
+    pub const NONE: Self = Self {
+        ambient_sound_control: false,
+        wind_noise_reduction: false,
+        equalizer_six_bands: false,
+        equalizer_ten_bands: false,
+        speak_to_chat: false,
+        audio_upsampling: false,
+        auto_power_off_when_taken_off: false,
+        pause_when_taken_off: false,
+        voice_notifications: false,
+        dual_connection: false,
+        no_noise_cancelling: false,
+    };
+}
+
+/// One supported model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelEntry {
+    /// Model name (`name` in the upstream config).
+    pub name: &'static str,
+    /// Kind of device.
+    pub class: DeviceClass,
+    /// Prefix such as `v054Cp0D58` looked for inside the modalias, if upstream has one.
+    pub modalias_prefix: Option<&'static str>,
+    /// How the advertised name is matched.
+    pub name_rule: NameRule,
+    /// Parts that report a battery.
+    pub parts: &'static [Part],
+    /// Capability flags.
+    pub caps: SonyCaps,
+}
+
+impl ModelEntry {
+    fn matches(&self, facts: &DeviceFacts<'_>, modalias: &str) -> bool {
+        self.modalias_prefix.is_some_and(|p| modalias.contains(p))
+            || facts.name.is_some_and(|n| self.name_rule.matches(n))
+    }
+}
+
+/// A matched device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelMatch {
+    /// The table entry.
+    pub model: &'static ModelEntry,
+    /// The protocol family.
+    pub family: Family,
+    /// The advertised UUID that selected the family.
+    pub profile_uuid: Uuid128,
+}
+
+/// Outcome of matching a device against the model table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchResult {
+    /// A known Sony model.
+    Matched(ModelMatch),
+    /// Not a supported device (no Sony UUID, or no table entry matches).
+    NotSupported,
+    /// Sony UUID present but the OS has not reported the modalias yet.
+    NeedsModalias,
+}
+
+/// Matches a device against the Sony table.
+///
+/// Family (as upstream `SonyDevice._initialize`): v2 if the v2 UUID is advertised, even when v1
+/// is also present; v1 only when v1 alone is advertised; neither is [`MatchResult::NotSupported`].
+/// Without a modalias (or an empty one) the answer is [`MatchResult::NeedsModalias`]. Otherwise
+/// the first entry in table order whose modalias prefix is contained in the modalias or whose
+/// name rule matches the name wins (upstream `SonyConfiguration.find`). A missing name never
+/// matches by name (our choice; upstream would test the text "undefined").
+#[must_use]
+pub fn match_device(facts: &DeviceFacts<'_>) -> MatchResult {
+    let (family, profile_uuid) = if facts.uuids.contains(&SONY_V2_UUID) {
+        (Family::SonyV2, SONY_V2_UUID)
+    } else if facts.uuids.contains(&SONY_V1_UUID) {
+        (Family::SonyV1, SONY_V1_UUID)
+    } else {
+        return MatchResult::NotSupported;
+    };
+    let Some(modalias) = facts.modalias.filter(|m| !m.is_empty()) else {
+        return MatchResult::NeedsModalias;
+    };
+    match SONY_MODELS.iter().find(|m| m.matches(facts, modalias)) {
+        Some(model) => MatchResult::Matched(ModelMatch {
+            model,
+            family,
+            profile_uuid,
+        }),
+        None => MatchResult::NotSupported,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sony::models::SONY_MODELS;
+
+    const V1: &str = "96cc203e-5068-46ad-b32d-e316f5e069ba";
+    const V2: &str = "956c7b26-d49a-4ba8-b03f-b17d393cb6e2";
+
+    fn uuid(s: &str) -> Uuid128 {
+        Uuid128::parse(s).unwrap()
+    }
+
+    fn matched(r: MatchResult) -> ModelMatch {
+        match r {
+            MatchResult::Matched(m) => m,
+            other @ (MatchResult::NotSupported | MatchResult::NeedsModalias) => {
+                panic!("expected a match, got {other:?}")
+            }
+        }
+    }
+
+    // derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', sonyDevice.js SonyUUIDv1, c7d169b
+    #[test]
+    fn xm4_matches_by_modalias_on_v1() {
+        let u = [uuid(V1)];
+        let r = match_device(&DeviceFacts {
+            name: Some("Studio Cans"),
+            modalias: Some("bluetooth:v054Cp0D58d0C00"),
+            uuids: &u,
+        });
+        assert!(
+            matches!(r, MatchResult::Matched(m) if m.model.name == "WH-1000XM4" && m.family == Family::SonyV1)
+        );
+    }
+
+    // derived-upstream: cfg/WH-1000XM4.js pattern /.*WH-1000XM4.*/, c7d169b
+    #[test]
+    fn name_match_when_modalias_unknown_prefix() {
+        let u = [uuid(V1)];
+        let m = matched(match_device(&DeviceFacts {
+            name: Some("WH-1000XM4"),
+            modalias: Some("bluetooth:v0000p0000"),
+            uuids: &u,
+        }));
+        assert_eq!(m.model.name, "WH-1000XM4");
+    }
+
+    // derived-upstream: sonyDevice.js isSony: no Sony UUID returns supported 'no', c7d169b
+    #[test]
+    fn no_sony_uuid_is_not_supported() {
+        let r = match_device(&DeviceFacts {
+            name: Some("WH-1000XM4"),
+            modalias: Some("bluetooth:v054Cp0D58d0C00"),
+            uuids: &[],
+        });
+        assert_eq!(r, MatchResult::NotSupported);
+    }
+
+    // derived-upstream: sonyDevice.js isSony: Sony UUID without Modalias returns 'pending', c7d169b
+    #[test]
+    fn missing_modalias_needs_modalias() {
+        let u = [uuid(V1)];
+        let r = match_device(&DeviceFacts {
+            name: Some("WH-1000XM4"),
+            modalias: None,
+            uuids: &u,
+        });
+        assert_eq!(r, MatchResult::NeedsModalias);
+    }
+
+    // derived-upstream: cfg/WH-1000XM5.js modaliasPrefix 'v054Cp0DF0' (v2); sonyDevice.js SonyUUIDv2, c7d169b
+    #[test]
+    fn v2_uuid_selects_v2_family() {
+        let u = [uuid(V2)];
+        let m = matched(match_device(&DeviceFacts {
+            name: Some("Studio Cans"),
+            modalias: Some("bluetooth:v054Cp0DF0d0100"),
+            uuids: &u,
+        }));
+        assert_eq!(m.model.name, "WH-1000XM5");
+        assert_eq!(m.family, Family::SonyV2);
+        assert_eq!(m.profile_uuid, uuid(V2));
+    }
+
+    // derived-upstream: sonyDevice.js:_initialize, c7d169b
+    #[test]
+    fn v2_wins_when_both_uuids_advertised() {
+        let u = [uuid(V2), uuid(V1)];
+        let m = matched(match_device(&DeviceFacts {
+            name: None,
+            modalias: Some("bluetooth:v054Cp0D58d0C00"),
+            uuids: &u,
+        }));
+        assert_eq!(m.family, Family::SonyV2);
+        assert_eq!(m.profile_uuid, uuid(V2));
+    }
+
+    // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b
+    #[test]
+    fn table_has_23_unique_names() {
+        let mut names: Vec<&str> = SONY_MODELS.iter().map(|m| m.name).collect();
+        assert_eq!(names.len(), 23);
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 23);
+    }
+
+    // derived-upstream: cfg/LinkBuds.js pattern /^LinkBuds$/, cfg/LinkBudsS.js pattern /.*LinkBuds S.*/, cfg/LinkBudsFit.js pattern /.*LinkBuds Fit.*/, c7d169b
+    #[test]
+    fn linkbuds_names_pick_the_right_entry() {
+        let u = [uuid(V2)];
+        let by_name = |n: &str| {
+            matched(match_device(&DeviceFacts {
+                name: Some(n),
+                modalias: Some("bluetooth:v0000p0000"),
+                uuids: &u,
+            }))
+            .model
+            .name
+        };
+        assert_eq!(by_name("LinkBuds"), "LinkBuds");
+        assert_eq!(by_name("LinkBuds S"), "LinkBuds S");
+        assert_eq!(by_name("LinkBuds Fit"), "LinkBuds Fit");
+        assert_eq!(by_name("Studio LinkBuds S"), "LinkBuds S");
+        // /^LinkBuds$/ is anchored, so a longer name without a sibling suffix matches nothing.
+        let r = match_device(&DeviceFacts {
+            name: Some("LinkBudsX"),
+            modalias: Some("bluetooth:v0000p0000"),
+            uuids: &u,
+        });
+        assert_eq!(r, MatchResult::NotSupported);
+    }
+
+    // derived-upstream: cfg/Sony-ULT.js pattern /^(Sony ULT|ULT WEAR)$/, c7d169b
+    #[test]
+    fn sony_ult_matches_exact_names_only() {
+        let u = [uuid(V2)];
+        for (n, ok) in [
+            ("Sony ULT", true),
+            ("ULT WEAR", true),
+            ("Sony ULT 2", false),
+        ] {
+            let r = match_device(&DeviceFacts {
+                name: Some(n),
+                modalias: Some("bluetooth:v0000p0000"),
+                uuids: &u,
+            });
+            assert_eq!(matches!(r, MatchResult::Matched(_)), ok, "{n}");
+        }
+    }
+
+    // derived-upstream: sonyDevice.js SonyConfiguration.find: one pass in table order, each entry tried by modalias then name, c7d169b
+    #[test]
+    fn first_entry_in_table_order_wins() {
+        let u = [uuid(V2)];
+        // Modalias of WH-1000XM5 but name of WF-1000XM4: WF-1000XM4 comes first in the table.
+        let m = matched(match_device(&DeviceFacts {
+            name: Some("WF-1000XM4"),
+            modalias: Some("bluetooth:v054Cp0DF0d0100"),
+            uuids: &u,
+        }));
+        assert_eq!(m.model.name, "WF-1000XM4");
+    }
+
+    // derived-upstream: cfg/WH-1000XM4.js capability flags and batterySingle, c7d169b
+    #[test]
+    fn xm4_entry_is_translated() {
+        let m = SONY_MODELS.iter().find(|m| m.name == "WH-1000XM4").unwrap();
+        assert_eq!(m.modalias_prefix, Some("v054Cp0D58"));
+        assert_eq!(m.parts, &[Part::Single]);
+        assert_eq!(m.class, DeviceClass::Headphones);
+        let c = &m.caps;
+        assert!(c.ambient_sound_control && c.wind_noise_reduction && c.equalizer_six_bands);
+        assert!(c.speak_to_chat && c.audio_upsampling && c.dual_connection);
+        assert!(c.auto_power_off_when_taken_off && c.pause_when_taken_off && c.voice_notifications);
+        assert!(!c.equalizer_ten_bands && !c.no_noise_cancelling);
+    }
+
+    // derived-upstream: cfg/WF-C500.js batteryDual without batteryCase; cfg/WF-1000XM4.js batteryDual+batteryCase, c7d169b
+    #[test]
+    fn parts_follow_battery_flags() {
+        let parts = |n: &str| SONY_MODELS.iter().find(|m| m.name == n).unwrap().parts;
+        assert_eq!(parts("WF-C500"), &[Part::Left, Part::Right]);
+        assert_eq!(parts("WF-1000XM4"), &[Part::Left, Part::Right, Part::Case]);
+    }
+
+    // derived-upstream: cfg/WF-C510.js noNoiseCancelling, c7d169b
+    #[test]
+    fn wf_c510_has_no_noise_cancelling() {
+        let m = SONY_MODELS.iter().find(|m| m.name == "WF-C510").unwrap();
+        assert!(m.caps.no_noise_cancelling);
+    }
+
+    #[test]
+    fn uuid_parse_rejects_malformed() {
+        assert!(Uuid128::parse("96cc203e506846adb32de316f5e069ba").is_none());
+        assert!(Uuid128::parse("96cc203e-5068-46ad-b32d-e316f5e069bz").is_none());
+        assert!(Uuid128::parse("").is_none());
+        assert_eq!(
+            Uuid128::parse("96CC203E-5068-46AD-B32D-E316F5E069BA"),
+            Uuid128::parse(V1)
+        );
+    }
+}

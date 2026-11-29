@@ -18,6 +18,22 @@ Files containing ported logic name the BudsLink source file(s) and commit they w
 
 -------------------------------------------------------------------------------------------------
 
+On Linux, device-center links a vendored copy of libdbus (the D-Bus reference library), built
+from the C sources shipped in the `libdbus-sys` crate (0.2.7, dbus 1.14.4) through the `dbus`
+crate's `vendored` feature:
+
+  dbus - D-Bus message bus library
+  https://www.freedesktop.org/wiki/Software/dbus/
+  Copyright (C) 2002-2008 Red Hat, Inc.; Copyright (C) 2002-2003 CodeFactory AB;
+  Copyright (C) 2005 Novell, Inc.; Copyright (C) 2011-2012 Nokia Corporation;
+  Copyright (C) 2006-2018 Collabora Ltd.;
+  and other contributors named in the individual source files.
+  Offered under the Academic Free License 2.1 or the GNU General Public License, version 2 or
+  (at your option) any later version. device-center uses it under the GNU General Public
+  License, version 2 or later (and so under version 3); the AFL-2.1 option is not used.
+
+-------------------------------------------------------------------------------------------------
+
 device-center is not affiliated with, endorsed by, or sponsored by BudsLink or by Apple, Sony, Samsung,
 Google, Nothing, Bose, Xiaomi, Sennheiser, Edifier, Cambridge Audio, Anker (Soundcore), Realme,
 Oppo or OnePlus. All product and company names are trademarks of their respective holders and are

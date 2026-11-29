@@ -1,0 +1,29 @@
+[package]
+name = "dc-transport"
+description = "The Transport seam to the OS Bluetooth stack, recorded-fixture format and replay transport for device-center."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+dc-protocol.workspace = true
+
+# Rule B8: BlueZ over D-Bus, with libdbus vendored so no system headers are needed.
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { version = "0.17", features = ["bluetoothd", "rfcomm"] }
+# The vendored libdbus C code is AFL-2.1 OR GPL-2.0-or-later; we use it under GPL-2.0-or-later
+# (NOTICE, LICENSING.md). cargo-deny cannot see it: libdbus-sys declares MIT/Apache-2.0.
+dbus = { version = "0.9", features = ["vendored"] }
+futures-util = "0.3"
+tokio = { workspace = true, features = ["io-util", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

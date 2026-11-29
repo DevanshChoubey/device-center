@@ -1,0 +1,223 @@
+//! Test support for front ends (cargo feature `testing`, off by default): replayed transports and
+//! a manager on the caller's runtime. `dc --replay <fixture>` uses [`recorded`].
+//!
+//! A fixture's header describes the paired device it replays:
+//! - `address` (required): `AA:BB:CC:DD:EE:FF`; fixtures use `02:00:00:00:00:0x`.
+//! - `name` (optional): the advertised name.
+//! - `model` (optional): a model table name such as `WH-1000XM4`. The device is then presented
+//!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
+//!   prefix>` so that it matches that model. Without `model` it advertises no Sony UUID and is
+//!   listed as not recognised.
+//! - `modalias` (optional): overrides the modalias built from `model`.
+//! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
+//!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
+//!
+//! The device is reported connected; every `open` replays the fixture from its start (see
+//! `dc_transport::RecordedTransport`).
+
+use std::sync::Arc;
+
+use dc_core::Clock;
+use dc_protocol::model::SONY_V1_UUID;
+use dc_protocol::sony::models::SONY_MODELS;
+use dc_transport::{
+    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
+    TransportError, TransportEvent, parse,
+};
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+
+use crate::{DeviceManager, ManagerConfig, Repaint};
+
+/// An opaque transport for [`DeviceManager::start`] and [`start_on`].
+pub type ReplayTransport = Arc<dyn Transport>;
+
+/// How a replayed device behaves beyond its fixture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReplayOptions {
+    /// Every `open` fails as if another app held the control channel.
+    pub busy: bool,
+    /// Each link drops this many milliseconds after it opened (the device stays connected).
+    pub disconnect_at_ms: Option<u64>,
+}
+
+/// Why a fixture cannot be replayed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReplayError {
+    /// The fixture text does not parse.
+    #[error("the fixture does not parse: {0}")]
+    Fixture(String),
+    /// A required header is missing.
+    #[error("the fixture has no `# {0}:` header")]
+    MissingHeader(&'static str),
+    /// The `address` header is not an address.
+    #[error("the fixture's address header is not of the form 02:00:00:00:00:01")]
+    BadAddress,
+    /// The `model` header names no model in the table, or one without a modalias prefix.
+    #[error("the fixture's model `{0}` is not in the model table or has no modalias prefix")]
+    UnknownModel(String),
+    /// Two fixtures replay the same address.
+    #[error("two fixtures use the same address")]
+    DuplicateAddress,
+    /// The `replay` header is not `busy`.
+    #[error("the fixture's replay header `{0}` is not `busy`")]
+    BadReplayOption(String),
+}
+
+/// A transport replaying one fixture as one paired device.
+///
+/// # Errors
+/// [`ReplayError`] when the fixture does not parse or its header does not describe a device.
+pub fn recorded(
+    fixture_text: &str,
+    options: ReplayOptions,
+) -> Result<ReplayTransport, ReplayError> {
+    Ok(Arc::new(replayed_device(fixture_text, options)?))
+}
+
+/// A transport with one paired device per fixture.
+///
+/// # Errors
+/// As [`recorded`], and [`ReplayError::DuplicateAddress`].
+pub fn recorded_many(devices: &[(&str, ReplayOptions)]) -> Result<ReplayTransport, ReplayError> {
+    let mut replayed: Vec<RecordedTransport> = Vec::new();
+    for (text, options) in devices {
+        let device = replayed_device(text, *options)?;
+        let addr = first_addr(&device);
+        if replayed.iter().any(|d| first_addr(d) == addr) {
+            return Err(ReplayError::DuplicateAddress);
+        }
+        replayed.push(device);
+    }
+    Ok(Arc::new(Many { devices: replayed }))
+}
+
+/// Starts a manager on `runtime` instead of its own (for tests on a paused tokio clock). Its
+/// tasks run on `runtime`; otherwise it behaves as [`DeviceManager::start`].
+pub fn start_on(
+    runtime: &Handle,
+    transport: Arc<dyn Transport>,
+    clock: Clock,
+    repaint: Repaint,
+    config: ManagerConfig,
+) -> DeviceManager {
+    DeviceManager::start_on(runtime, transport, clock, repaint, config)
+}
+
+fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTransport, ReplayError> {
+    let fixture = parse(text).map_err(|e| ReplayError::Fixture(e.to_string()))?;
+    let addr = fixture
+        .header_value("address")
+        .ok_or(ReplayError::MissingHeader("address"))?;
+    let addr = BtAddr::parse(addr).ok_or(ReplayError::BadAddress)?;
+    let name = fixture.header_value("name").map(str::to_owned);
+    let (uuids, mut modalias) = match fixture.header_value("model") {
+        Some(model) => {
+            let prefix = SONY_MODELS
+                .iter()
+                .find(|m| m.name == model)
+                .and_then(|m| m.modalias_prefix)
+                .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
+            (vec![SONY_V1_UUID], Some(format!("bluetooth:{prefix}")))
+        }
+        None => (Vec::new(), None),
+    };
+    if let Some(m) = fixture.header_value("modalias") {
+        modalias = Some(m.to_owned());
+    }
+    let device = PairedDevice {
+        addr,
+        name,
+        modalias,
+        uuids,
+        connected: true,
+    };
+    let busy = match fixture.header_value("replay") {
+        None => options.busy,
+        Some("busy") => true,
+        Some(other) => return Err(ReplayError::BadReplayOption(other.to_owned())),
+    };
+    let mut transport = RecordedTransport::new(device, fixture);
+    if busy {
+        transport = transport.busy();
+    }
+    if let Some(ms) = options.disconnect_at_ms {
+        transport = transport.disconnect_at(ms);
+    }
+    Ok(transport)
+}
+
+fn first_addr(device: &RecordedTransport) -> Option<BtAddr> {
+    // `paired_devices` of a recorded transport is ready at once and lists exactly its device.
+    let listed = futures_ready(device.paired_devices());
+    listed.and_then(|l| l.into_iter().next()).map(|d| d.addr)
+}
+
+/// Polls a future once; `None` if it is not ready (never the case for a recorded listing).
+fn futures_ready(
+    mut future: BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>>,
+) -> Option<Vec<PairedDevice>> {
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    match future.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(result) => result.ok(),
+        std::task::Poll::Pending => None,
+    }
+}
+
+/// Several replayed devices behind one transport.
+struct Many {
+    devices: Vec<RecordedTransport>,
+}
+
+impl Transport for Many {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move {
+            let mut all = Vec::new();
+            for device in &self.devices {
+                all.extend(device.paired_devices().await?);
+            }
+            Ok(all)
+        })
+    }
+
+    fn open(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                if device
+                    .paired_devices()
+                    .await?
+                    .iter()
+                    .any(|d| d.addr == addr)
+                {
+                    return device.open(addr, profile).await;
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
+    /// Merges every device's events. Needs a tokio runtime to forward them; outside one the
+    /// stream is empty.
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        let (tx, rx) = mpsc::channel(16);
+        if let Ok(runtime) = Handle::try_current() {
+            for device in &self.devices {
+                let mut inner = device.events();
+                let tx = tx.clone();
+                runtime.spawn(async move {
+                    while let Some(event) = inner.recv().await {
+                        if tx.send(event).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        }
+        rx
+    }
+}

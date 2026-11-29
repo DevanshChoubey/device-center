@@ -20,7 +20,15 @@ allow = [
 # workspace crate must be added here on purpose.
 exceptions = [
   { allow = ["GPL-3.0-or-later"], crate = "dc-core" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-protocol" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-transport" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-api" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-cli" },
 ]
+
+# Vendored C sources inside -sys crates are not checked here (cargo-deny reads only the crate's
+# licence field). They are checked by hand and recorded in NOTICE and LICENSING.md: libdbus
+# (libdbus-sys, `dbus` "vendored") is AFL-2.1 OR GPL-2.0-or-later, used under GPL-2.0-or-later.
 
 [bans]
 multiple-versions = "warn"
