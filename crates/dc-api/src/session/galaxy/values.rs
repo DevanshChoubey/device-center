@@ -328,7 +328,7 @@ pub(super) fn apply_extended(
 
 /// The raw touch-and-hold options of both buds, through the model's touch table. A number the
 /// table does not list is kept as `Unknown(raw)`.
-fn touch_hold(model: &GalaxyModel, raw: TouchAndHold) -> TouchHold {
+pub(super) fn touch_hold(model: &GalaxyModel, raw: TouchAndHold) -> TouchHold {
     TouchHold {
         left: model.touch.action(raw.left),
         right: model.touch.action(raw.right),

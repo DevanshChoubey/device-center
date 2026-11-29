@@ -2,7 +2,7 @@
 // :142-218, postConnectInitialization :220-222, _sendManagerInfo :692-696), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Galaxy Buds Pro session: init, reads, pushes, stale on drop. Writes are Task 8.
+//! The Galaxy Buds Pro session: init, reads, pushes, confirmed writes, stale on drop.
 //!
 //! Behaviour ported from upstream:
 //! - The one request at connect is the extended status, 0x61 with an empty payload
@@ -29,6 +29,9 @@
 //! - A field the firmware does not send is `Unsupported`; a byte outside its range is
 //!   `Error(InvalidValue)`, never clamped (plan calls 4 and 8).
 //! - A frame that does not decode is logged by id and changes nothing.
+//! - A write sends its SET once and then one 0x61, and counts only when the device reports the
+//!   value (plan call 1; see `write`). It is never re-sent, there is one at a time, and a setting
+//!   asked for while the init still waits for the first status is held until it arrives.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -44,24 +47,23 @@ use dc_protocol::galaxy::models::GalaxyModel;
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
-use tracing::{Instrument as _, debug, info, info_span};
+use tracing::{Instrument as _, debug, info, info_span, trace};
 
 mod values;
+mod write;
 
 use self::values::{
     NoReply, NotBusy, Stale, apply_ambient_level, apply_extended, apply_firmware,
     apply_noise_control, apply_status_update, apply_touch, apply_touch_lock, visit,
 };
-use super::SessionCommand;
+use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
+use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::{ApiError, DeviceSnapshot};
 
 /// How long to wait for the extended status after asking (the wait Sony's session uses).
 const REPLY_WAIT: Duration = Duration::from_secs(5);
-
-/// The answer to a setting while writes are not ported.
-const WRITES_NOT_PORTED: &str = "changing Galaxy Buds settings is not ported yet";
 
 /// Drives one Galaxy Buds Pro over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -111,6 +113,11 @@ struct Session {
     manager_info_sent: bool,
     /// An extended status arrived on this link at least once.
     initialised: bool,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
+    /// Settings asked for while the session waited on the device, in order (bounded by
+    /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
+    deferred: VecDeque<SessionCommand>,
 }
 
 impl Session {
@@ -136,6 +143,8 @@ impl Session {
             status_count: 0,
             manager_info_sent: false,
             initialised: false,
+            write: None,
+            deferred: VecDeque::new(),
         }
     }
 
@@ -207,6 +216,10 @@ impl Session {
                 self.handle_frame(frame).await?;
                 continue;
             }
+            if let Some(command) = self.deferred.pop_front() {
+                self.command(command).await?;
+                continue;
+            }
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -219,10 +232,7 @@ impl Session {
 
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            SessionCommand::Set(_, reply) => {
-                refuse(reply);
-                Ok(())
-            }
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             // No status yet on this link: ask as the init does.
             SessionCommand::Refresh if !self.initialised => self.init().await,
             SessionCommand::Refresh if self.status_in_flight() => Ok(()),
@@ -232,8 +242,7 @@ impl Session {
     }
 
     /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
-    /// A command that arrives meanwhile is answered at once: settings are refused, a refresh is
-    /// moot (a read is under way).
+    /// A command that arrives meanwhile is held or answered at once, see [`Self::hold`].
     async fn pump_until(
         &mut self,
         deadline: Instant,
@@ -249,13 +258,32 @@ impl Session {
             }
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
-                command = self.commands.recv() => match command {
-                    None | Some(SessionCommand::Close) => return Err(Stop::Closed),
-                    Some(SessionCommand::Set(_, reply)) => refuse(reply),
-                    Some(SessionCommand::Refresh) => {}
-                },
+                command = self.commands.recv() => self.hold(command)?,
                 () = sleep_until(deadline) => return Ok(false),
             }
+        }
+    }
+
+    /// A command that arrived while waiting on the device. A setting is refused at once while a
+    /// write waits (one at a time, never queued behind another write); otherwise it is held
+    /// until the session is idle. A refresh is moot: a read is under way.
+    fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        match command {
+            None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
+            Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
+                // The held-back queue is full (bounded, rule D2).
+                let _ = reply.send(Err(ApiError::TooManyRequests));
+                Ok(())
+            }
+            Some(command @ SessionCommand::Set(..)) => {
+                self.deferred.push_back(command);
+                Ok(())
+            }
+            Some(SessionCommand::Refresh) => Ok(()),
         }
     }
 
@@ -353,12 +381,14 @@ impl Session {
             Message::AmbientOn(_) | Message::NoiseReduction(_) => {
                 debug!("on/off push of a model without combined noise control ignored");
             }
-            Message::Ack { .. } => debug!("acknowledgement"),
+            // Carries no value and settles nothing; only the id is logged.
+            Message::Ack { id } => trace!(id, "acknowledgement"),
             Message::Unknown { id, len } => debug!(id, len, "message not handled"),
         }
     }
 
-    /// The session ends: every value turns stale, queued writes are refused.
+    /// The session ends: every value turns stale, a write in flight is not confirmed, queued
+    /// writes are refused.
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         let link = match stop {
@@ -371,8 +401,13 @@ impl Session {
             s.link = link;
             visit(s, &mut Stale(now));
         });
+        self.abandon_write();
         self.commands.close();
+        let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
         while let Ok(command) = self.commands.try_recv() {
+            left.push(command);
+        }
+        for command in left {
             match command {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));
@@ -381,13 +416,6 @@ impl Session {
             }
         }
     }
-}
-
-/// Answers a setting: not yet (Task 8). Nothing is sent.
-fn refuse(reply: tokio::sync::oneshot::Sender<Result<crate::WriteOutcome, ApiError>>) {
-    let _ = reply.send(Err(ApiError::NotSupported {
-        reason: WRITES_NOT_PORTED,
-    }));
 }
 
 #[cfg(test)]

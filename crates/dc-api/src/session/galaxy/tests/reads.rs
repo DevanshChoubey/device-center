@@ -8,8 +8,6 @@ use dc_protocol::galaxy::messages::{
 use super::*;
 use crate::{TouchAction, TouchHold};
 
-const WRITES_NOT_PORTED: &str = "changing Galaxy Buds settings is not ported yet";
-
 fn unsupported<T>(r: &Reading<T>) -> bool {
     matches!(r, Reading::Unsupported { reason } if reason == "not reported by this firmware")
 }
@@ -736,18 +734,19 @@ async fn ambient_and_noise_reduction_pushes_are_ignored_on_the_pro() {
     assert_eq!(after, expected);
 }
 
-// our rule A5 (writes are Task 8): a Galaxy session refuses every setting for now, sends
-// nothing (lockstep: the fixture has no `out` line for it) and answers
+// our rule A5: a setting the session refuses sends nothing (lockstep: the fixture has no `out`
+// line for it) and leaves nothing pending. (Before writes were ported this asserted the stand-in
+// answer; the confirmed writes are in `writes.rs`.)
 #[tokio::test(start_paused = true)]
 async fn a_setting_is_refused_and_sends_nothing() {
     let mut h = start(INIT, None).await;
     h.init_done().await;
     h.at(2_000).await;
-    let answer = h.set(touch_lock_set()).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(9))).await;
     assert_eq!(
         answer.await.unwrap(),
-        Err(ApiError::NotSupported {
-            reason: WRITES_NOT_PORTED
+        Err(ApiError::InvalidValue {
+            what: "ambient level"
         })
     );
     h.at(3_000).await;
@@ -755,6 +754,7 @@ async fn a_setting_is_refused_and_sends_nothing() {
     // and nothing in the snapshot is pending
     let s = h.state.borrow().clone();
     let g = s.galaxy.as_ref().unwrap();
+    assert_eq!(g.ambient_level, confirmed(2, snapshot_at(40)));
     assert_eq!(g.touch_lock, confirmed(false, snapshot_at(40)));
 }
 

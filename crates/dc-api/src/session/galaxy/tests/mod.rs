@@ -33,6 +33,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
 mod reads;
+mod writes;
 
 pub(super) const INIT: &str = include_str!("../../../../tests/fixtures/buds_pro_init_derived.txt");
 
@@ -288,8 +289,4 @@ pub(super) fn confirmed<T>(value: T, freshness: Freshness) -> Reading<WriteState
         value: WriteState::Confirmed(value),
         freshness,
     }
-}
-
-pub(super) fn touch_lock_set() -> Setting {
-    Setting::Galaxy(GalaxySetting::TouchLock(true))
 }

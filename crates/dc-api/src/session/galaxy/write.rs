@@ -1,0 +1,444 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), galaxyBudsSocket.js (the setters
+// :715-889, `_encode` :140; the extended status and updates that confirm them, processData
+// :142-218, `_parseExtendedStatusUpdate` :526-690), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Writes in the Galaxy session: refuse, mark pending, send once, confirm by what the device
+//! reports.
+//!
+//! Galaxy has no per-setting GET (plan call 1). A write sends the SET once and then one 0x61. It
+//! is `Confirmed` by the first report of that setting, an extended status or its update push
+//! (0x77, 0x84, 0x90, 0x92), when the report equals the request. A report that differs ends it
+//! as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same way.
+//! The SET is never re-sent. The 0x42 ACK carries no value and settles nothing.
+//!
+//! Every refusal happens before a byte is sent, on the readings the device last reported on
+//! this link.
+
+use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold};
+use dc_protocol::galaxy::models::{GalaxyModel, TouchAction};
+use tokio::sync::oneshot;
+use tracing::debug;
+
+use super::values::touch_hold;
+use super::{Session, Stop};
+use crate::galaxy_snapshot::GalaxyReadings;
+use crate::session::reading::{time_out, update};
+use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
+
+/// The feature named when a Galaxy session is asked for a Sony setting.
+const FEATURE_SONY: &str = "Sony headphone settings";
+
+/// Why a reading of the model that the firmware does not send cannot be written.
+const NOT_REPORTED: &str =
+    "this firmware does not report this setting, so a change could not be confirmed";
+/// Why a setting whose wire form is not ported cannot be written.
+const NOT_PORTED: &str = "this model's form of this setting is not ported yet";
+
+/// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
+const NOISE_CONTROL: &str = "noise control";
+const AMBIENT_LEVEL: &str = "ambient level";
+const ANC_LEVEL: &str = "noise-cancelling level";
+const NOISE_CYCLE: &str = "noise cycle";
+const DETECT_CONVERSATIONS: &str = "voice detection";
+const CONVERSATION_TIMEOUT: &str = "conversation timeout";
+const EQUALIZER: &str = "equalizer";
+const STEREO_BALANCE: &str = "stereo balance";
+const TOUCH_LOCK: &str = "touch lock";
+const TOUCH_AND_HOLD: &str = "touch and hold";
+const SIDETONE: &str = "sidetone";
+const ONE_EARBUD: &str = "noise control with one earbud";
+const OUTSIDE_DOUBLE_TAP: &str = "double tap for volume";
+const AMBIENT_CUSTOM: &str = "custom ambient sound";
+
+/// The write in flight.
+#[derive(Debug)]
+pub(super) struct PendingWrite {
+    /// The request that went out; its value is what a report must show.
+    request: Request,
+    reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// Checks `setting` against the model and the readings and builds its request. Nothing is sent
+/// and nothing is changed.
+///
+/// A side of a touch-and-hold setting left `None` keeps the action the device last reported for
+/// it.
+///
+/// # Errors
+/// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
+/// - [`ApiError::InvalidValue`] for a value outside the model's range, an all-off noise cycle, a
+///   value we cannot name, or a touch action the model does not list.
+/// - [`ApiError::NotSupported`] when the firmware does not report the setting (call 8) or its
+///   wire form is not ported.
+/// - [`ApiError::StateUnknown`] when the reading is stale or has no value, and a touch side is
+///   to be kept or the write is to be built on it.
+/// - [`ApiError::WritePending`] when a write to this setting waits for the device.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature the plan fixes for callers"
+)]
+pub(crate) fn request_for(
+    setting: &GalaxySetting,
+    current: &GalaxyReadings,
+    model: &GalaxyModel,
+) -> Result<Request, ApiError> {
+    let request = match *setting {
+        GalaxySetting::NoiseControl(mode) => Request::SetNoiseControl(mode),
+        GalaxySetting::AmbientLevel(level) => Request::SetAmbientLevel(level),
+        GalaxySetting::AncLevel(level) => Request::SetAncLevel(level),
+        GalaxySetting::NoiseCycle(cycle) => Request::SetNoiseCycle(cycle),
+        GalaxySetting::DetectConversations(on) => Request::SetDetectConversations(on),
+        GalaxySetting::ConversationTimeout(timeout) => Request::SetConversationTimeout(timeout),
+        GalaxySetting::Eq(eq) => Request::SetEq(eq),
+        GalaxySetting::StereoBalance(balance) => Request::SetStereoBalance(balance),
+        GalaxySetting::TouchLock(on) => Request::SetTouchLock(on),
+        GalaxySetting::TouchAndHold { left, right } => touch_request(left, right, current, model)?,
+        GalaxySetting::Sidetone(on) => Request::SetSidetone(on),
+        GalaxySetting::OneEarbud(on) => Request::SetOneEarbud(on),
+        GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
+        GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
+    };
+    // The model's table and ranges are the protocol's to judge; the frame is not kept.
+    request
+        .frame(model)
+        .map_err(|error| refusal(&error, model.name))?;
+    ready(&request, current)?;
+    Ok(request)
+}
+
+/// The touch-and-hold request: the raw value of each side, from the action asked for or, for a
+/// side left `None`, from what the device last reported.
+fn touch_request(
+    left: Option<TouchAction>,
+    right: Option<TouchAction>,
+    current: &GalaxyReadings,
+    model: &GalaxyModel,
+) -> Result<Request, ApiError> {
+    let kept = if left.is_none() || right.is_none() {
+        Some(*usable(&current.touch_and_hold, TOUCH_AND_HOLD)?.shown())
+    } else {
+        None
+    };
+    let side = |asked: Option<TouchAction>, kept: Option<TouchAction>| match asked {
+        Some(action) => model.touch.raw(action).ok_or(ApiError::InvalidValue {
+            what: "touch and hold action",
+        }),
+        None => kept
+            .and_then(|action| model.touch.raw(action).or_else(|| unlisted(action)))
+            .ok_or(ApiError::StateUnknown {
+                feature: TOUCH_AND_HOLD,
+            }),
+    };
+    Ok(Request::SetTouch(TouchAndHold {
+        left: side(left, kept.map(|k| k.left))?,
+        right: side(right, kept.map(|k| k.right))?,
+    }))
+}
+
+/// The raw value the device reported for an action our table has no name for.
+fn unlisted(action: TouchAction) -> Option<u8> {
+    if let TouchAction::Unknown(raw) = action {
+        Some(raw)
+    } else {
+        None
+    }
+}
+
+/// A write the protocol refuses to encode.
+fn refusal(error: &MessageError, model: &'static str) -> ApiError {
+    match error {
+        MessageError::NotOnModel { what } => ApiError::FeatureNotOnModel {
+            feature: what,
+            model,
+        },
+        MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
+            ApiError::InvalidValue { what }
+        }
+        MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
+        MessageError::TooShort { .. }
+        | MessageError::LayoutNotPorted { .. }
+        | MessageError::NotAscii
+        | MessageError::Frame(_) => ApiError::InvalidValue { what: "setting" },
+    }
+}
+
+/// The confirmed state of a reading a write can be built on: a value the device reported on this
+/// link, with no write waiting.
+fn usable<'a, T>(
+    reading: &'a Reading<WriteState<T>>,
+    feature: &'static str,
+) -> Result<&'a WriteState<T>, ApiError> {
+    match reading {
+        Reading::Value { value, freshness } => match freshness {
+            Freshness::Stale { .. } => Err(ApiError::StateUnknown { feature }),
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => match value {
+                WriteState::Pending { .. } => Err(ApiError::WritePending),
+                WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => Ok(value),
+            },
+        },
+        Reading::Unsupported { .. } => Err(ApiError::NotSupported {
+            reason: NOT_REPORTED,
+        }),
+        Reading::Error(_) => Err(ApiError::StateUnknown { feature }),
+    }
+}
+
+/// Whether the reading `request` writes can be written now.
+fn ready(request: &Request, g: &GalaxyReadings) -> Result<(), ApiError> {
+    match request {
+        Request::SetNoiseControl(_) => usable(&g.noise_control, NOISE_CONTROL).map(drop),
+        Request::SetAmbientLevel(_) => usable(&g.ambient_level, AMBIENT_LEVEL).map(drop),
+        Request::SetAncLevel(_) => usable(&g.anc_level, ANC_LEVEL).map(drop),
+        Request::SetNoiseCycle(_) => usable(&g.noise_cycle, NOISE_CYCLE).map(drop),
+        Request::SetDetectConversations(_) => {
+            usable(&g.detect_conversations, DETECT_CONVERSATIONS).map(drop)
+        }
+        Request::SetConversationTimeout(_) => {
+            usable(&g.conversation_timeout, CONVERSATION_TIMEOUT).map(drop)
+        }
+        Request::SetEq(_) => usable(&g.eq, EQUALIZER).map(drop),
+        Request::SetStereoBalance(_) => usable(&g.stereo_balance, STEREO_BALANCE).map(drop),
+        Request::SetTouchLock(_) => usable(&g.touch_lock, TOUCH_LOCK).map(drop),
+        Request::SetTouch(_) => usable(&g.touch_and_hold, TOUCH_AND_HOLD).map(drop),
+        Request::SetSidetone(_) => usable(&g.sidetone, SIDETONE).map(drop),
+        Request::SetOneEarbud(_) => usable(&g.one_earbud, ONE_EARBUD).map(drop),
+        Request::SetOutsideDoubleTap(_) => {
+            usable(&g.outside_double_tap, OUTSIDE_DOUBLE_TAP).map(drop)
+        }
+        Request::SetAmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
+        // Not settings: never built by `request_for`.
+        Request::ExtendedStatus | Request::ManagerInfo => {
+            Err(ApiError::InvalidValue { what: "setting" })
+        }
+    }
+}
+
+/// The reading a request writes, with the value a report must show to confirm it.
+trait Slot {
+    /// Marks the write pending (`WriteState::request`).
+    fn start(&mut self, now: Timestamp) -> Result<(), ApiError>;
+    /// Whether the write still waits for the device.
+    fn is_pending(&self) -> bool;
+    /// Whether the device confirmed exactly the requested value.
+    fn is_confirmed(&self) -> bool;
+    /// No report came in time: a pending write becomes not confirmed.
+    fn time_out(&mut self);
+}
+
+struct Target<'a, T> {
+    reading: &'a mut Reading<WriteState<T>>,
+    want: T,
+    feature: &'static str,
+}
+
+impl<T: Clone + PartialEq> Slot for Target<'_, T> {
+    fn start(&mut self, now: Timestamp) -> Result<(), ApiError> {
+        let feature = self.feature;
+        match &mut *self.reading {
+            Reading::Value { value, .. } => {
+                *value = value
+                    .clone()
+                    .request(self.want.clone(), now)
+                    .map_err(|_| ApiError::WritePending)?;
+                Ok(())
+            }
+            Reading::Unsupported { .. } | Reading::Error(_) => {
+                Err(ApiError::StateUnknown { feature })
+            }
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        matches!(
+            &*self.reading,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+
+    fn is_confirmed(&self) -> bool {
+        matches!(
+            &*self.reading,
+            Reading::Value { value: WriteState::Confirmed(reported), .. }
+                if *reported == self.want
+        )
+    }
+
+    fn time_out(&mut self) {
+        update(self.reading, time_out);
+    }
+}
+
+/// The reading `request` writes. `None` for a request that is not a setting.
+fn slot<'a>(
+    g: &'a mut GalaxyReadings,
+    model: &GalaxyModel,
+    request: &Request,
+) -> Option<Box<dyn Slot + 'a>> {
+    fn target<'a, T: Clone + PartialEq + 'a>(
+        reading: &'a mut Reading<WriteState<T>>,
+        want: T,
+        feature: &'static str,
+    ) -> Box<dyn Slot + 'a> {
+        Box::new(Target {
+            reading,
+            want,
+            feature,
+        })
+    }
+    let slot = match *request {
+        Request::SetNoiseControl(v) => target(&mut g.noise_control, v, NOISE_CONTROL),
+        Request::SetAmbientLevel(v) => target(&mut g.ambient_level, v, AMBIENT_LEVEL),
+        Request::SetAncLevel(v) => target(&mut g.anc_level, v, ANC_LEVEL),
+        Request::SetNoiseCycle(v) => target(&mut g.noise_cycle, v, NOISE_CYCLE),
+        Request::SetDetectConversations(v) => {
+            target(&mut g.detect_conversations, v, DETECT_CONVERSATIONS)
+        }
+        Request::SetConversationTimeout(v) => {
+            target(&mut g.conversation_timeout, v, CONVERSATION_TIMEOUT)
+        }
+        Request::SetEq(v) => target(&mut g.eq, v, EQUALIZER),
+        Request::SetStereoBalance(v) => target(&mut g.stereo_balance, v, STEREO_BALANCE),
+        Request::SetTouchLock(v) => target(&mut g.touch_lock, v, TOUCH_LOCK),
+        Request::SetTouch(raw) => target(
+            &mut g.touch_and_hold,
+            touch_hold(model, raw),
+            TOUCH_AND_HOLD,
+        ),
+        Request::SetSidetone(v) => target(&mut g.sidetone, v, SIDETONE),
+        Request::SetOneEarbud(v) => target(&mut g.one_earbud, v, ONE_EARBUD),
+        Request::SetOutsideDoubleTap(v) => target(&mut g.outside_double_tap, v, OUTSIDE_DOUBLE_TAP),
+        Request::SetAmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
+        Request::ExtendedStatus | Request::ManagerInfo => return None,
+    };
+    Some(slot)
+}
+
+impl Session {
+    /// One write: refuse it, or mark it pending, send the SET once and one 0x61, and answer when
+    /// the device reports on it or 5 s have passed.
+    pub(super) async fn set(
+        &mut self,
+        setting: Setting,
+        reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    ) -> Result<(), Stop> {
+        let request = match self.begin(setting) {
+            Ok(request) => request,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        self.write = Some(PendingWrite {
+            request: request.clone(),
+            reply,
+        });
+        self.send(&request).await?;
+        let deadline = self.request_status().await?;
+        let reported = self.pump_until(deadline, Self::settled).await?;
+        self.conclude(reported);
+        Ok(())
+    }
+
+    /// Checks the setting and, if it can be written, marks it pending, in one step.
+    fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
+        let galaxy = match setting {
+            Setting::Galaxy(galaxy) => galaxy,
+            // A Galaxy session has no Sony settings.
+            Setting::Listening(_)
+            | Setting::EqPreset(_)
+            | Setting::EqBands(_)
+            | Setting::SpeakToChat(_)
+            | Setting::SpeakToChatConfig(_)
+            | Setting::Dsee(_)
+            | Setting::PauseWhenTakenOff(_)
+            | Setting::AutoPowerOff(_)
+            | Setting::VoiceNotifications(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_SONY,
+                    model: self.model.name,
+                });
+            }
+        };
+        let now = self.clock.now();
+        let model = self.model;
+        let mut result = Err(ApiError::StateUnknown {
+            feature: "settings",
+        });
+        self.state.send_if_modified(|s| {
+            let Some(g) = s.galaxy.as_mut() else {
+                return false;
+            };
+            result = request_for(&galaxy, g, model).and_then(|request| {
+                let mut slot =
+                    slot(g, model, &request).ok_or(ApiError::InvalidValue { what: "setting" })?;
+                slot.start(now)?;
+                Ok(request)
+            });
+            result.is_ok()
+        });
+        debug!(ok = result.is_ok(), "write requested");
+        result
+    }
+
+    /// Whether the write in flight no longer waits: the device reported on its reading.
+    fn settled(&self) -> bool {
+        let Some(write) = &self.write else {
+            return true;
+        };
+        let model = self.model;
+        let mut settled = true;
+        // Read-only: nothing is changed, so nobody is woken.
+        self.state.send_if_modified(|s| {
+            if let Some(slot) = s
+                .galaxy
+                .as_mut()
+                .and_then(|g| slot(g, model, &write.request))
+            {
+                settled = !slot.is_pending();
+            }
+            false
+        });
+        settled
+    }
+
+    /// Answers the write in flight: `reported` says whether the device reported in time.
+    fn conclude(&mut self, reported: bool) {
+        let Some(write) = self.write.take() else {
+            return;
+        };
+        let model = self.model;
+        let mut confirmed = false;
+        self.state.send_modify(|s| {
+            if let Some(mut slot) = s
+                .galaxy
+                .as_mut()
+                .and_then(|g| slot(g, model, &write.request))
+            {
+                if reported {
+                    confirmed = slot.is_confirmed();
+                } else {
+                    slot.time_out();
+                }
+            }
+        });
+        let outcome = if confirmed {
+            WriteOutcome::Confirmed
+        } else {
+            WriteOutcome::NotConfirmed
+        };
+        debug!(?outcome, "write finished");
+        let _ = write.reply.send(Ok(outcome));
+    }
+
+    /// The write in flight is not confirmed: the session ends.
+    pub(super) fn abandon_write(&mut self) {
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
+        }
+    }
+}
