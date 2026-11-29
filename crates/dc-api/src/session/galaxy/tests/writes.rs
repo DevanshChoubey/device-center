@@ -907,3 +907,97 @@ fn a_not_ported_layout_is_not_supported() {
         refusal(&MessageError::TooShort { id: 0x61, len: 0 }, model)
     );
 }
+
+// Writes held behind an earlier 0x61 (the wait in `Session::set`). The refresh 0x61 goes out at
+// 1000 and the setting is asked for at 1100, so the write waits until 6000 at the latest.
+
+// plan call 1 and rule A1: "link dropped" and "shutting down" are distinct results. The link
+// drops at 2000 while the write waits: the caller is told the device is not connected, and no
+// SET is ever sent (lockstep: the fixture has only the refresh 0x61).
+#[tokio::test(start_paused = true)]
+async fn link_lost_while_a_write_waits_is_not_connected() {
+    let tail = format!("1000 out {OUT_STATUS}\n");
+    let mut h = start(&init_with(&status_payload(), &tail), Some(2_000)).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(answer.await.unwrap(), Err(ApiError::NotConnected));
+    let (s, transport, _) = h.ended().await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert!(!is_pending(&g(&s).ambient_level));
+}
+
+// Close is the one case that answers Shutdown: the owner asked the session to end while the
+// write waited. Nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn close_while_a_write_waits_is_shutdown() {
+    let tail = format!("1000 out {OUT_STATUS}\n");
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    h.at(1_500).await;
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    assert_eq!(answer.await.unwrap(), Err(ApiError::Shutdown));
+    let (s, transport, _) = h.ended().await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert!(!is_pending(&g(&s).ambient_level));
+}
+
+// derived-upstream: _parseExtendedStatusUpdate :630-642: a revision 4 status of 29 bytes carries
+// no sidetone (needs revision 9), c7d169b. The refresh reply arrives while the write waits and
+// takes the sidetone away, so the refusal is decided on what the reply showed, after the wait:
+// no SET and no second 0x61 go out.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_is_decided_after_the_wait() {
+    let mut old_firmware = status_payload();
+    old_firmware[0] = 4;
+    old_firmware.truncate(29);
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n1300 in {}\n",
+        frame_hex(0x61, &old_firmware)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::Sidetone(true))).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: "this firmware does not report this setting, so a change could not be confirmed",
+        })
+    );
+    let s = h.state.borrow().clone();
+    assert!(unsupported(&g(&s).sidetone));
+    nothing_else_sent(&h, 20_000).await;
+}
+
+// derived-upstream: setAmbientVolume :715-719 and the ambient level at status byte 23 (:621),
+// c7d169b. The refresh is never answered: the wait ends at its 5 s (6000), then the SET and its
+// own 0x61 go out once, and the reply to that one confirms the write.
+#[tokio::test(start_paused = true)]
+async fn the_wait_expires_and_the_set_goes_out() {
+    let mut new = status_payload();
+    new[23] = 3;
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n6000 out {SET_AMBIENT_LEVEL_3}\n6000 out {OUT_STATUS}\n\
+         6100 in {}\n",
+        frame_hex(0x61, &new)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    // still waiting: nothing is pending and the old value stands
+    h.at(5_900).await;
+    assert_eq!(
+        g(&h.state.borrow()).ambient_level,
+        confirmed(2, snapshot_at(40))
+    );
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(6100)));
+    nothing_else_sent(&h, 20_000).await;
+}
