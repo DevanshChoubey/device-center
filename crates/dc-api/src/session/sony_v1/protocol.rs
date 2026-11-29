@@ -81,11 +81,6 @@ pub(super) enum Protocol {
     /// Sony v1 (WH-1000XM4 and the like).
     V1,
     /// Sony v2 (WH-1000XM5, XM6 and the like).
-    // Constructed by `run_sony_v2` (Task 6), but the unit tests build it now.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "constructed by run_sony_v2 (Task 6)")
-    )]
     V2 {
         /// What the device's support list decided; `None` until the list has been seen.
         context: Option<v2::Context>,
@@ -109,6 +104,31 @@ pub(super) enum Failed {
 }
 
 impl Protocol {
+    /// Whether init asks the command-2 support list after the command-1 one
+    /// (`_requestDeviceInfoSupportFunctionsV2`, v2 only).
+    pub(super) fn asks_support2(&self) -> bool {
+        match self {
+            Self::V1 => false,
+            Self::V2 { .. } => true,
+        }
+    }
+
+    /// What the device's v2 support list decided; `None` on v1 and before the list was seen.
+    pub(super) fn context(&self) -> Option<&v2::Context> {
+        match self {
+            Self::V1 => None,
+            Self::V2 { context } => context.as_ref(),
+        }
+    }
+
+    /// Stores what the T1 support list `ids` decides (v2); v1 keeps nothing here.
+    pub(super) fn learn(&mut self, ids: &[u8]) {
+        match self {
+            Self::V1 => {}
+            Self::V2 { context } => *context = Some(v2::Context::from_support(ids)),
+        }
+    }
+
     /// The payload of `request`.
     ///
     /// # Errors

@@ -36,6 +36,7 @@ use crate::{
 mod buds;
 mod settings;
 mod stale;
+mod v2;
 
 const INIT: &str = include_str!("../../../tests/fixtures/xm4_init_derived.txt");
 const NO_EQ_INIT: &str = include_str!("../../../tests/fixtures/no_eq_init_derived.txt");

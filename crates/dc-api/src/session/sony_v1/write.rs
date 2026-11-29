@@ -85,6 +85,7 @@ impl Session {
                 Want::Equalizer => Request::Equalizer,
                 Want::Protocol
                 | Want::Support
+                | Want::Support2
                 | Want::Firmware
                 | Want::Battery(_)
                 | Want::Listening => self.nc_asm_read(),
