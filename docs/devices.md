@@ -57,3 +57,16 @@ the result (model, firmware, OS, BlueZ version, date) in the table above.
   the socket and unregister the profile; upstream also calls `DisconnectProfile`).
 - Drop a link while the device is still sending: the socket closes promptly and the phone or
   another app can connect afterwards.
+
+## Hardware checklist: Sony earbuds (protocol v1)
+
+Manual checks for the earbud battery parts (left, right, case), on a v1 earbud model such as the
+WF-SP800N. Record each as an `observed` capture (`dc record`: model, firmware, OS, date).
+
+- Take one bud out of the case and put the other away (or let it go out of range): confirm with a
+  capture what the battery reply carries for the absent bud. device-center reads a bud level of
+  0 as "the device did not report this part" (upstream skips it); `dc status` must list that bud
+  as not reported, never 0% and never its earlier value.
+- Close the case lid with the buds out, and open it again: confirm with a capture whether a case
+  level of 0 means "not reported" (as device-center reads it; upstream shows 0%) or a really empty
+  case.

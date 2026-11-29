@@ -395,7 +395,8 @@ pub enum Message {
     Firmware(String),
     /// Ids of the functions the device supports.
     SupportFunctions(Vec<u8>),
-    /// Battery levels. `None` for a part means the device did not report it.
+    /// Battery levels. `None` for a part means the device did not report it (a bud or the case
+    /// sent level 0).
     Battery {
         /// Which battery this is about.
         kind: BatteryKind,
@@ -535,32 +536,35 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
             len: payload.len(),
         });
     };
+    // A bud or case level of 0 means the part did not report: not 0%. Upstream skips a bud at 0
+    // and stores a case at 0 (`_parseBatteryStatus`); the case is our deviation (rule A1).
+    let reported = |level: u8, status: u8| {
+        if level == 0 {
+            Ok(None)
+        } else {
+            battery_reading(level, status).map(Some)
+        }
+    };
     let parts = match kind {
-        BatteryKind::Single | BatteryKind::Case => {
+        BatteryKind::Single => {
             let [_, _, level, status, ..] = payload else {
                 return Err(too_short(payload));
             };
-            let part = match kind {
-                BatteryKind::Case => Part::Case,
-                BatteryKind::Single | BatteryKind::Dual => Part::Single,
+            vec![(Part::Single, Some(battery_reading(*level, *status)?))]
+        }
+        BatteryKind::Case => {
+            let [_, _, level, status, ..] = payload else {
+                return Err(too_short(payload));
             };
-            vec![(part, Some(battery_reading(*level, *status)?))]
+            vec![(Part::Case, reported(*level, *status)?)]
         }
         BatteryKind::Dual => {
             let [_, _, left, left_status, right, right_status, ..] = payload else {
                 return Err(too_short(payload));
             };
-            // A level of 0 means the bud did not report (upstream skips it): not 0%.
-            let side = |level: u8, status: u8| {
-                if level == 0 {
-                    Ok(None)
-                } else {
-                    battery_reading(level, status).map(Some)
-                }
-            };
             vec![
-                (Part::Left, side(*left, *left_status)?),
-                (Part::Right, side(*right, *right_status)?),
+                (Part::Left, reported(*left, *left_status)?),
+                (Part::Right, reported(*right, *right_status)?),
             ]
         }
     };

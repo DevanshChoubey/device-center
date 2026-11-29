@@ -24,6 +24,8 @@
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
+//! - A bud or the case reporting level 0 becomes `Error(NotReported)` for that part (rules A1,
+//!   A2). Upstream skips a bud at 0, keeping its old level, and shows a case at 0 as 0%.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -523,10 +525,13 @@ impl Session {
             } => {
                 let freshness = freshness(pushed, now);
                 for (part, battery) in parts {
-                    // A part the device did not report keeps its previous reading.
-                    if let Some(value) = battery {
-                        self.set_part(part, Reading::Value { value, freshness });
-                    }
+                    // A part the device did not report has no value: not 0%, and not its
+                    // previous value, which is not current (rules A1, A2; upstream keeps it).
+                    let reading = match battery {
+                        Some(value) => Reading::Value { value, freshness },
+                        None => Reading::Error(ReadError::NotReported),
+                    };
+                    self.set_part(part, reading);
                 }
                 self.replies.bump(Want::Battery(kind));
             }
