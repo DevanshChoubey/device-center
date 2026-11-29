@@ -1,0 +1,54 @@
+//! The icon and art assets are the mock's SVG, character for character.
+
+use dc_app::paint::svg::{Art, Icon};
+
+fn mock() -> std::io::Result<String> {
+    // derived-doc: design/mock/index.html, commit 3c2d043 (approved 2026-11-29).
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/mock/index.html");
+    std::fs::read_to_string(path)
+}
+
+fn without_xmlns(svg: &str) -> String {
+    svg.replacen(r#" xmlns="http://www.w3.org/2000/svg""#, "", 1)
+}
+
+#[test]
+fn icon_sources_appear_verbatim_in_mock() -> std::io::Result<()> {
+    let mock = mock()?;
+    for icon in Icon::ALL {
+        let src = icon.source();
+        assert!(
+            src.contains(r#"xmlns="http://www.w3.org/2000/svg""#),
+            "{icon:?}"
+        );
+        assert!(
+            mock.contains(&without_xmlns(src)),
+            "{icon:?} is not in the mock"
+        );
+    }
+    for art in Art::ALL {
+        let src = art.source();
+        assert!(
+            mock.contains(&without_xmlns(src)),
+            "{art:?} is not in the mock"
+        );
+    }
+    Ok(())
+}
+
+// Every file under assets/ belongs to a variant, so none is left stale after a rename.
+#[test]
+fn every_asset_file_is_used() -> std::io::Result<()> {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
+    for (dir, expected) in [("icons", Icon::ALL.len()), ("art", Art::ALL.len())] {
+        let n = std::fs::read_dir(format!("{root}/{dir}"))?.count();
+        assert_eq!(n, expected, "{dir}");
+    }
+    Ok(())
+}
+
+#[test]
+fn variants_are_the_mocks_26_icons_and_4_drawings() {
+    assert_eq!(Icon::ALL.len(), 26);
+    assert_eq!(Art::ALL.len(), 4);
+}
