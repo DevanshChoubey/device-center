@@ -10,7 +10,7 @@
 use super::frame::MessageType;
 use super::v1::{
     AutoPowerOff, BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
-    NcAsmSetting, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
+    NcAsmSetting, PairedHostRaw, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
     SpeakToChatConfig, band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq,
     too_short,
 };
@@ -38,6 +38,14 @@ const OP_GET_POWER_PARAM: u8 = 0x26;
 const OP_RET_POWER_PARAM: u8 = 0x27;
 const OP_SET_POWER_PARAM: u8 = 0x28;
 const OP_NTFY_POWER_PARAM: u8 = 0x29;
+// `PayloadTypeV2T2` (sonyConfig.js :359-376), the Command-2 opcodes this module handles.
+const OP_GET_PERI_PARAM: u8 = 0x36;
+const OP_RET_PERI_PARAM: u8 = 0x37;
+const OP_NTFY_PERI_PARAM: u8 = 0x39;
+const OP_GET_VOICE: u8 = 0x46;
+const OP_RET_VOICE: u8 = 0x47;
+const OP_SET_VOICE: u8 = 0x48;
+const OP_NTFY_VOICE: u8 = 0x49;
 const OP_GET_AUDIO_PARAM: u8 = 0xE6;
 const OP_RET_AUDIO_PARAM: u8 = 0xE7;
 const OP_SET_AUDIO_PARAM: u8 = 0xE8;
@@ -60,6 +68,12 @@ const SUB_PAUSE: u8 = 0x01;
 const SUB_SPEAK_TO_CHAT: u8 = 0x0C;
 /// `26`..`29`: automatic power off.
 const SUB_AUTO_POWER_OFF: u8 = 0x05;
+/// `46`..`49`: voice notifications (`handleMessageType2` :1272).
+const SUB_VOICE_NOTIFICATIONS: u8 = 0x03;
+/// Length of the ASCII address of a paired-host entry.
+const HOST_ADDRESS_LEN: usize = 17;
+/// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1040).
+const HOST_SKIPPED: usize = 3;
 
 // `AutoPowerOffState` (sonyConfig.js :191-194) and the highest `AutoPowerOffTime` (:196-201).
 const APO_ENABLE: u8 = 0x10;
@@ -208,8 +222,7 @@ const NO_NC: MessageError = MessageError::NotOnModel {
 /// not list, for noise control when the device listed no type, for noise cancelling on a type
 /// without it, for wind reduction off the wind type and for an auto-power-off setting the model's
 /// kind cannot express (`WhenTakenOff` on a timed model, `After` on a plain one);
-/// [`MessageError::NotPorted`] for requests
-/// a later task adds and for noise control on the adaptive-ambient type.
+/// [`MessageError::NotPorted`] for noise control on the adaptive-ambient type.
 ///
 /// The ASM type inside [`Request::NcAsm`] is ignored on v2: the GET uses the type the support
 /// list gave ([`Context::asm_type`]).
@@ -280,10 +293,14 @@ pub fn payload(
         }
         Request::Dsee => Ok(vec![OP_GET_AUDIO_PARAM, SUB_DSEE]),
         Request::SetDsee(on) => Ok(vec![OP_SET_AUDIO_PARAM, SUB_DSEE, u8::from(*on)]),
-        Request::VoiceNotifications | Request::SetVoiceNotifications(_) => {
-            not_ported("voice notifications are not ported on protocol v2 yet")
+        // `_getVoiceNotifications` :788; `setVoiceNotifications` :811 sends the inverted
+        // "disable" flag.
+        Request::VoiceNotifications => Ok(vec![OP_GET_VOICE, SUB_VOICE_NOTIFICATIONS]),
+        Request::SetVoiceNotifications(on) => {
+            Ok(vec![OP_SET_VOICE, SUB_VOICE_NOTIFICATIONS, u8::from(!*on)])
         }
-        Request::PairedHosts => not_ported("paired hosts are not ported on protocol v2 yet"),
+        // `_getDeviceList` :1011.
+        Request::PairedHosts => Ok(vec![OP_GET_PERI_PARAM, context.connection_type]),
     }
 }
 
@@ -458,10 +475,90 @@ pub fn decode(
         },
         MessageType::Command2 => match opcode {
             OP_RET_SUPPORT => decode_support(payload).map(Message::SupportFunctions2),
+            OP_RET_VOICE => decode_voice_notifications(payload, false),
+            OP_NTFY_VOICE => decode_voice_notifications(payload, true),
+            OP_RET_PERI_PARAM => decode_paired_hosts(payload, false),
+            OP_NTFY_PERI_PARAM => decode_paired_hosts(payload, true),
             other => Ok(unknown(other, payload)),
         },
         MessageType::Ack | MessageType::Unknown(_) => Ok(unknown(opcode, payload)),
     }
+}
+
+// `_parseVoiceNotifications` :798: `47 03 d [x]`, length 3 or 4; `d` is the "disable" flag
+// (booleanFromByte). Sub-type 20 (volume) and any other sub-type are not ported: `Unknown`.
+fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload {
+        [_, SUB_VOICE_NOTIFICATIONS, disable] | [_, SUB_VOICE_NOTIFICATIONS, disable, _] => {
+            Ok(Message::VoiceNotifications {
+                enabled: !bool_byte(*disable, "voice notifications")?,
+                pushed,
+            })
+        }
+        [_, SUB_VOICE_NOTIFICATIONS, ..] => Err(too_short(payload)),
+        _ => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
+    }
+}
+
+// `_parseDeviceList` :1019-1064: `37 (00|02) n {addr17 conn b b b nameLen name}*n pb`, ending
+// exactly one byte after the last host (:1060). Sub-type 01 is the source switch (:1250), not
+// ported: `Unknown`. Upstream's `playbackMac` (:1054) is the last host whose `conn` equals
+// `pb`, also a disconnected host when `pb` is 0. Deliberate deviation: `playing` needs
+// `conn != 0`, so a disconnected host is never shown as playing (rule A1).
+fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    if !matches!(payload.get(1), Some(0x00 | 0x02)) {
+        return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
+    }
+    if payload.len() < 4 {
+        return Err(too_short(payload));
+    }
+    let count = payload.get(2).copied().map_or(0, usize::from);
+    let mut offset = 3usize;
+    let mut hosts = Vec::new();
+    let mut conns = Vec::new();
+    for _ in 0..count {
+        let address_end = offset.saturating_add(HOST_ADDRESS_LEN);
+        let mut address = [0u8; HOST_ADDRESS_LEN];
+        match payload.get(offset..address_end) {
+            Some(bytes) => address.copy_from_slice(bytes),
+            None => return Err(too_short(payload)),
+        }
+        let len_at = address_end.saturating_add(1).saturating_add(HOST_SKIPPED);
+        let (Some(&conn), Some(&name_len)) = (payload.get(address_end), payload.get(len_at)) else {
+            return Err(too_short(payload));
+        };
+        let name_start = len_at.saturating_add(1);
+        let name_end = name_start.saturating_add(usize::from(name_len));
+        let Some(name_bytes) = payload.get(name_start..name_end) else {
+            return Err(too_short(payload));
+        };
+        let name = std::str::from_utf8(name_bytes)
+            .map_err(|_| MessageError::BadUtf8)?
+            .to_owned();
+        hosts.push(PairedHostRaw {
+            address,
+            name,
+            connected: conn != 0,
+            playing: false,
+        });
+        conns.push(conn);
+        offset = name_end;
+    }
+    let Some(&play_byte) = payload.get(offset) else {
+        return Err(too_short(payload));
+    };
+    if payload.len() != offset.saturating_add(1) {
+        return Err(too_short(payload));
+    }
+    let playing = if play_byte == 0 {
+        None
+    } else {
+        conns.iter().rposition(|conn| *conn == play_byte)
+    };
+    if let Some(host) = playing.and_then(|index| hosts.get_mut(index)) {
+        host.playing = true;
+    }
+    Ok(Message::PairedHosts { hosts, pushed })
 }
 
 fn unknown(opcode: u8, payload: &[u8]) -> Message {
@@ -1048,19 +1145,6 @@ mod tests {
             decode(MessageType::Command1, &[], &c),
             Err(MessageError::Empty)
         ));
-    }
-
-    // The voice-notification and paired-host requests are on Command 2 and not ported by this
-    // task, so `NotPorted` is our refusal (project rule A9), not an upstream value.
-    #[test]
-    fn later_requests_are_not_ported_yet() {
-        let c = Context::default();
-        for request in [Request::VoiceNotifications, Request::PairedHosts] {
-            assert!(matches!(
-                payload(&request, &SonyCaps::NONE, &c),
-                Err(MessageError::NotPorted { .. })
-            ));
-        }
     }
 
     fn ctx_asm(asm: u8) -> Context {
@@ -1781,5 +1865,238 @@ mod tests {
                 })
             );
         }
+    }
+
+    fn cmd2(bytes: &[u8]) -> Result<Message, MessageError> {
+        decode(MessageType::Command2, bytes, &Context::default())
+    }
+
+    // derived-upstream: `_getVoiceNotifications` :788 sends `[46, 03]` on Command 2;
+    // `_parseVoiceNotifications` :798 reads payload[2] as the "disable" flag (length 3 or 4, a
+    // length-4 reply carries one more byte); `setVoiceNotifications` :811 sends
+    // `[48, 03, on ? 00 : 01]`; `handleMessageType2` :1233-1281 dispatches `47`/`49` sub-type 03
+    // here and 20 (volume, not ported) elsewhere. `PayloadTypeV2T2` sonyConfig.js :359-376.
+    // The Command-1 reading of the same bytes is `Unknown`: `47` is not a T1 opcode.
+    // [sonySocketV2.js + sonyConfig.js, c7d169b]
+    #[test]
+    fn voice_notifications_v2() {
+        assert_eq!(
+            cmd2(&[0x47, 0x03, 0x00, 0x00]),
+            Ok(Message::VoiceNotifications {
+                enabled: true,
+                pushed: false
+            })
+        );
+        assert_eq!(
+            cmd2(&[0x49, 0x03, 0x01]),
+            Ok(Message::VoiceNotifications {
+                enabled: false,
+                pushed: true
+            })
+        );
+        assert_eq!(
+            cmd2(&[0x47, 0x20, 0x05]),
+            Ok(Message::Unknown {
+                opcode: 0x47,
+                len: 3
+            })
+        );
+        assert_eq!(
+            cmd1(&[0x47, 0x03, 0x00, 0x00]),
+            Ok(Message::Unknown {
+                opcode: 0x47,
+                len: 4
+            })
+        );
+        let caps = SonyCaps::NONE;
+        assert_eq!(
+            send(&Request::VoiceNotifications, &caps),
+            Ok(vec![0x46, 0x03])
+        );
+        assert_eq!(
+            send(&Request::SetVoiceNotifications(true), &caps),
+            Ok(vec![0x48, 0x03, 0x00])
+        );
+        assert_eq!(
+            send(&Request::SetVoiceNotifications(false), &caps),
+            Ok(vec![0x48, 0x03, 0x01])
+        );
+        assert_eq!(
+            message_type(&Request::VoiceNotifications),
+            MessageType::Command2
+        );
+    }
+
+    // Our refusals (rule A8): upstream drops these silently. A flag that is not 00/01
+    // (`booleanFromByte` :801 returns null) and a length other than 3 or 4 are errors, and a
+    // sub-type nobody handles is `Unknown`.
+    #[test]
+    fn voice_notifications_v2_bad_replies_are_errors() {
+        assert_eq!(
+            cmd2(&[0x47, 0x03, 0x02]),
+            Err(MessageError::OutOfRange {
+                what: "voice notifications",
+                raw: 0x02
+            })
+        );
+        for bytes in [&[0x47, 0x03][..], &[0x47, 0x03, 0x00, 0x00, 0x00]] {
+            assert_eq!(
+                cmd2(bytes),
+                Err(MessageError::TooShort {
+                    opcode: 0x47,
+                    len: bytes.len()
+                })
+            );
+        }
+        assert_eq!(
+            cmd2(&[0x49, 0x07, 0x00]),
+            Ok(Message::Unknown {
+                opcode: 0x49,
+                len: 3
+            })
+        );
+    }
+
+    /// A v2 host entry: 17 address bytes, `conn`, three bytes upstream skips, the name.
+    fn host_v2(address: &str, conn: u8, name: &str) -> Vec<u8> {
+        let mut out = address.as_bytes().to_vec();
+        out.push(conn);
+        out.extend_from_slice(&[0x00, 0x00, 0x00]);
+        out.push(u8::try_from(name.len()).unwrap());
+        out.extend_from_slice(name.as_bytes());
+        out
+    }
+
+    /// A v2 host list, built here from the layout in `_parseDeviceList` :1019-1064, with the
+    /// fictional hosts of the plan: Desk Laptop (conn 1) then Pocket Phone (conn 0).
+    fn host_list_v2(opcode: u8, sub: u8, play: u8) -> Vec<u8> {
+        let mut out = vec![opcode, sub, 0x02];
+        out.extend(host_v2("02:00:00:AA:00:01", 0x01, "Desk Laptop"));
+        out.extend(host_v2("02:00:00:AA:00:02", 0x00, "Pocket Phone"));
+        out.push(play);
+        out
+    }
+
+    fn hosts_of(message: Result<Message, MessageError>) -> Vec<(String, bool, bool)> {
+        let Ok(Message::PairedHosts { hosts, .. }) = message else {
+            panic!("not a host list: {message:?}");
+        };
+        hosts
+            .into_iter()
+            .map(|h| (h.name, h.connected, h.playing))
+            .collect()
+    }
+
+    // derived-upstream: `_parseDeviceList` :1019-1064 (entry = 17 address bytes, `conn`, 3
+    // skipped bytes :1040, name length, name; the payload must end exactly one byte after the
+    // last host, :1060) reached from `handleMessageType2` :1246-1253 for `37`/`39` with sub-type
+    // 00 or 02. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn paired_hosts_v2_layout() {
+        for sub in [0x00, 0x02] {
+            assert_eq!(
+                hosts_of(cmd2(&host_list_v2(0x37, sub, 0x01))),
+                vec![
+                    ("Desk Laptop".to_owned(), true, true),
+                    ("Pocket Phone".to_owned(), false, false),
+                ]
+            );
+        }
+        let Ok(Message::PairedHosts { pushed, hosts }) = cmd2(&host_list_v2(0x39, 0x02, 0x01))
+        else {
+            panic!("not a host list");
+        };
+        assert!(pushed);
+        assert_eq!(hosts.len(), 2);
+        assert_eq!(hosts[0].address, *b"02:00:00:AA:00:01");
+    }
+
+    // deviation from upstream: `:1054` also names a disconnected host (conn 0) the playing host
+    // when the trailing byte is 0; we never show a disconnected host as playing (rule A1).
+    #[test]
+    fn paired_hosts_v2_disconnected_host_never_playing() {
+        assert_eq!(
+            hosts_of(cmd2(&host_list_v2(0x37, 0x00, 0x00))),
+            vec![
+                ("Desk Laptop".to_owned(), true, false),
+                ("Pocket Phone".to_owned(), false, false),
+            ]
+        );
+    }
+
+    // Upstream returns when `payload.length !== offset + 1` (:1060); we return `TooShort`
+    // (our deviation, rule A8). Truncation anywhere is the same error.
+    #[test]
+    fn paired_hosts_v2_trailing_bytes_are_an_error() {
+        let mut bytes = host_list_v2(0x37, 0x00, 0x01);
+        bytes.push(0x00);
+        assert_eq!(
+            cmd2(&bytes),
+            Err(MessageError::TooShort {
+                opcode: 0x37,
+                len: bytes.len()
+            })
+        );
+        let whole = host_list_v2(0x37, 0x00, 0x01);
+        for cut in 0..whole.len() {
+            assert!(
+                matches!(cmd2(&whole[..cut]), Err(_) | Ok(Message::Unknown { .. })),
+                "cut {cut}"
+            );
+        }
+        assert_eq!(
+            cmd2(&whole[..whole.len() - 1]),
+            Err(MessageError::TooShort {
+                opcode: 0x37,
+                len: whole.len() - 1
+            })
+        );
+    }
+
+    // `_parseDeviceList` reads names with `TextDecoder` (replacement characters); we refuse a
+    // name that is not UTF-8 (the v1 rule). Sub-type 01 is the source-switch message, not ours.
+    #[test]
+    fn paired_hosts_v2_bad_name_and_source_switch() {
+        let mut bytes = vec![0x37, 0x00, 0x01];
+        let mut entry = host_v2("02:00:00:AA:00:01", 0x01, "xx");
+        let n = entry.len();
+        entry[n - 2] = 0xff;
+        entry[n - 1] = 0xfe;
+        bytes.extend(entry);
+        bytes.push(0x01);
+        assert_eq!(cmd2(&bytes), Err(MessageError::BadUtf8));
+        assert_eq!(
+            cmd2(&[0x37, 0x01, 0x00, 0x01]),
+            Ok(Message::Unknown {
+                opcode: 0x37,
+                len: 4
+            })
+        );
+        assert_eq!(
+            cmd2(&[0x3d, 0x00, 0x01]),
+            Ok(Message::Unknown {
+                opcode: 0x3d,
+                len: 3
+            })
+        );
+    }
+
+    // derived-upstream: `_getDeviceList` :1011 sends `[36, this._connectionType]`; the
+    // connection type is the T1 list's (`Context::connection_type`). [sonySocketV2.js, c7d169b]
+    #[test]
+    fn paired_hosts_request_uses_connection_type() {
+        let context = Context {
+            connection_type: 0x00,
+            ..Context::default()
+        };
+        assert_eq!(
+            payload(&Request::PairedHosts, &SonyCaps::NONE, &context),
+            Ok(vec![0x36, 0x00])
+        );
+        assert_eq!(
+            payload(&Request::PairedHosts, &SonyCaps::NONE, &Context::default()),
+            Ok(vec![0x36, 0x02])
+        );
+        assert_eq!(message_type(&Request::PairedHosts), MessageType::Command2);
     }
 }

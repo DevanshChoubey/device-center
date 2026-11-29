@@ -270,7 +270,9 @@ impl Transport for Tap {
                         .clone(),
                 };
                 let LinkProfile::Rfcomm { service } = profile;
-                if service == SONY_V1_UUID || service == SONY_V2_UUID {
+                if service == SONY_V2_UUID {
+                    Scrubber::v2(rules)
+                } else if service == SONY_V1_UUID {
                     Scrubber::new(rules)
                 } else {
                     Scrubber::unframed(rules)
@@ -378,5 +380,114 @@ impl LinkTap {
             rx: in_rx,
             tx: out_tx,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
+    #![allow(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test helpers outside #[test] functions"
+    )]
+
+    use std::sync::{Arc, Mutex};
+
+    use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID, Uuid128};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, parse};
+
+    use super::*;
+
+    const OWN: &str = "02:00:00:00:00:01";
+
+    /// A Sony frame by the upstream algorithm (sonySocketBase.js `_encodeSonyMessage`, c7d169b),
+    /// transcribed here rather than taken from our encoder.
+    fn sony_frame(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
+        let mut body = vec![kind, seq];
+        body.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+        body.extend_from_slice(payload);
+        let sum = body.iter().fold(0u8, |s, &b| s.wrapping_add(b));
+        body.push(sum);
+        let mut out = vec![0x3e];
+        for b in body {
+            if (0x3c..=0x3e).contains(&b) {
+                out.extend([0x3d, b & 0xef]);
+            } else {
+                out.push(b);
+            }
+        }
+        out.push(0x3c);
+        out
+    }
+
+    /// derived-upstream: sonySocketV2.js `_parseDeviceList` (:1019-1064: `37`, sub-type 00 or 02,
+    /// count, then address[17] conn b b b nameLen name, then the playing byte) in
+    /// `handleMessageType2` (:1246-1253), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5: one
+    /// fictional host.
+    fn v2_list(address: &[u8], name: &[u8]) -> Vec<u8> {
+        let mut p = vec![0x37, 0x02, 0x01];
+        p.extend_from_slice(address);
+        p.extend_from_slice(&[0x01, 0x00, 0x00, 0x00]);
+        p.push(u8::try_from(name.len()).unwrap());
+        p.extend_from_slice(name);
+        p.push(0x01);
+        p
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Opens a masked tap on `service` over a device that sends `frame`, and returns what the
+    /// sink recorded for it.
+    async fn recorded_on(service: Uuid128, frame: &[u8]) -> Vec<FrameRecord> {
+        let text = format!("# address: {OWN}\n10 in {}\n", hex(frame));
+        let device = PairedDevice {
+            addr: BtAddr::parse(OWN).unwrap(),
+            name: None,
+            modalias: None,
+            uuids: vec![service],
+            connected: true,
+        };
+        let inner = RecordedTransport::new(device, parse(&text).unwrap());
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let sink_records = Arc::clone(&records);
+        let sink =
+            FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+        let tap = Tap::new(Arc::new(inner), sink, [7; 32]);
+        let mut link = tap
+            .open(BtAddr::parse(OWN).unwrap(), LinkProfile::Rfcomm { service })
+            .await
+            .unwrap();
+        // The tap records a chunk before it hands it on.
+        link.rx.recv().await.unwrap();
+        records.lock().unwrap().clone()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn v2_link_uses_the_v2_scrubber() {
+        let list = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:AA:00:01", b"Desk Laptop"));
+        let seen = recorded_on(SONY_V2_UUID, &list).await;
+        let masked = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"***********"));
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, masked);
+        assert_eq!(seen[0].masked, 2);
+        assert_eq!(seen[0].unmasked, 0);
+    }
+
+    // Contrast: on a v1 link the same bytes are not a host list, so the name is not masked;
+    // only the ASCII address is caught by pattern.
+    #[tokio::test(start_paused = true)]
+    async fn v1_link_does_not_read_the_v2_layout() {
+        let list = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:AA:00:01", b"Desk Laptop"));
+        let seen = recorded_on(SONY_V1_UUID, &list).await;
+        let want = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"Desk Laptop"));
+        assert_eq!(seen[0].bytes, want);
+        assert_eq!(seen[0].masked, 1);
     }
 }
