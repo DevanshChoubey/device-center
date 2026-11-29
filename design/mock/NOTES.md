@@ -28,9 +28,10 @@ watch syncing or a feature the model lacks, and the window material.
 **Window material.** "Linux, no desktop blur" (Window material control) draws the window on the
 solid background GNOME gives it when it cannot blur the desktop: #fafafb in light, #242424 in dark.
 The tray popover and dialogs go solid too. The backdrop blur is off on the window, sidebar, tray,
-dialog and scrim only; the back button, the scrolled page title and the hero freshness line
-(`.back`, `.main-title`, `.hero .fresh`) keep theirs, as the mock's CSS has it (the CSS is what the
-owner saw and approved, so it wins over the earlier "every blur is off" wording). Layout, tone,
+dialog and scrim only; the back button, the page title pill (scrolled and sub-page) and the hero
+freshness line (`.back`, `.main-title`, `.hero .fresh`) keep theirs, as the mock's CSS has it (the CSS is what the
+owner saw and approved, so it wins over the earlier "every blur is off" wording; the mock-only
+menu bar behind the tray keeps its blur too). Layout, tone,
 glass sidebar tint and colours are otherwise unchanged. Works in both themes. Every screen must draw
 both materials.
 

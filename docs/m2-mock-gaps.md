@@ -6,8 +6,8 @@ reachable states it does not draw. Each is a row here with what M2 does in the m
 
 - Rows whose interim is **new copy or behaviour the mock does not have** (G2, G8, G10, G11) are
   not approved. They follow the mock's patterns.
-- Every row stays open until the owner approves the interim or changes the mock to replace it
-  (a mock change is its own approved change, rule F7). Task 22 re-checks the list.
+- Every row except G15 stays open until the owner approves the interim or changes the mock to replace it
+  (a mock change is its own approved change, rule F7). G15 was decided on the owner-approved CSS; the owner is asked to confirm. Task 22 re-checks the list.
 - Plan: `docs/superpowers/plans/2026-11-30-m2-app-shell.md`, "Calls made in this plan".
 
 | # | Gap | Interim in M2 | Owner decision |
