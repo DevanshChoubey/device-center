@@ -336,7 +336,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::DeviceUnknown => format!("{device} is no longer paired; check `dc list`."),
         ApiError::NotConnected => format!("{device} is not connected. Connect it and try again."),
         ApiError::FeatureNotOnModel { feature, model } => {
-            format!("{feature} is not available on {model}.")
+            format!("{} is not available on {model}.", capitalised(feature))
         }
         ApiError::WritePending => format!(
             "An earlier change to {device} is still waiting for the device to confirm it. Wait \
@@ -355,6 +355,15 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
             format!("device-center cannot change {device}: {reason}.")
         }
         ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
+    }
+}
+
+/// `text` with its first character in upper case (a feature name starts a sentence).
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 

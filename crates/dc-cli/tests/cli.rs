@@ -808,7 +808,7 @@ fn auto_power_off_times_refused_on_xm4() {
     // (c7d169b). The exit code is the one every FeatureNotOnModel refusal returns (1).
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        stderr(&out).contains("timed auto power off is not available on WH-1000XM4."),
+        stderr(&out).contains("Timed auto power off is not available on WH-1000XM4."),
         "{}",
         stderr(&out)
     );
