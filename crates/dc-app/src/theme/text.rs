@@ -91,6 +91,21 @@ pub const FACTS_ROW: TextSpec = spec(12.5, 400, 0.0, None);
 /// `.tray-foot button`: design/mock/index.html:361.
 pub const TRAY_FOOT_BUTTON: TextSpec = spec(12.0, 600, 0.0, None);
 
+/// `.row-value`: design/mock/index.html:175 (the body size; only its colour is set).
+pub const ROW_VALUE: TextSpec = spec(13.0, 400, 0.0, None);
+/// `.btn`: design/mock/index.html:187 (weight 600; the size is the body's).
+pub const BTN: TextSpec = spec(13.0, 600, 0.0, None);
+/// `.btn.small`: design/mock/index.html:191.
+pub const BTN_SMALL: TextSpec = spec(12.0, 600, 0.0, None);
+/// `.seg button`: design/mock/index.html:316.
+pub const SEG_BUTTON: TextSpec = spec(12.0, 500, 0.0, None);
+/// `.seg button.on`: design/mock/index.html:317 (weight 600; the size is `.seg button`'s).
+pub const SEG_BUTTON_ON: TextSpec = spec(12.0, 600, 0.0, None);
+/// `.banner`: design/mock/index.html:244 (the body size, `line-height: 1.45`).
+pub const BANNER: TextSpec = spec(13.0, 400, 0.0, Some(1.45));
+/// `.banner b`: design/mock/index.html:252.
+pub const BANNER_BOLD: TextSpec = spec(13.0, 600, 0.0, Some(1.45));
+
 /// The egui format of a style in `color`, set in Inter: `wght` is the weight and `opsz` the size
 /// clamped to the axis range (14 to 32), as a browser sets `font-optical-sizing: auto`; letter
 /// spacing is `em x size`; the line height is the multiple times the size.

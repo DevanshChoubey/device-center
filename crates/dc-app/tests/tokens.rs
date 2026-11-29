@@ -542,3 +542,162 @@ fn sizes_match_mock_css() {
     assert_eq!(size::SIDEBAR_COL, 272.0);
     assert!(css(".window", "grid-template-columns").starts_with("272px"));
 }
+
+// ---- Widget kit (Task 12) ----
+
+/// The numbers of a CSS value such as `30px 6px 10px` or `0 16px`, in order.
+fn nums(selector: &str, prop: &str) -> Vec<f32> {
+    css(selector, prop)
+        .split_whitespace()
+        .map(|t| {
+            t.trim_end_matches("px")
+                .parse()
+                .unwrap_or_else(|_| panic!("{selector} {prop}: {t}"))
+        })
+        .collect()
+}
+
+#[test]
+fn widget_sizes_match_mock_css() {
+    // derived-doc: each constant against its rule (the line cite is on the constant in size.rs).
+    assert_eq!(
+        nums(".group-title", "margin"),
+        [
+            size::GROUP_TITLE_MARGIN_TOP,
+            size::GROUP_TITLE_MARGIN_SIDE,
+            size::GROUP_TITLE_MARGIN_BOTTOM
+        ]
+    );
+    assert_eq!(css(".group", "border"), "1px solid var(--line)");
+    assert_eq!(size::GROUP_BORDER_WIDTH, 1.0);
+    assert_eq!(size::ROW_GAP, px(".row", "gap"));
+    assert_eq!(nums(".row", "padding"), [size::ROW_PAD_Y, size::ROW_PAD_X]);
+    assert_eq!(size::ROW_SEP_INSET_ICON, px(".row + .row::before", "left"));
+    assert_eq!(size::ROW_SEP_INSET, px(".row + .row::before", "right"));
+    assert_eq!(
+        size::ROW_SEP_INSET,
+        px(
+            ".row.plain + .row.plain::before, .row.noicon + .row::before, .row + .row.noicon::before",
+            "left"
+        )
+    );
+    assert_eq!(size::ROW_ICON_GLYPH, px(".row-icon svg", "width"));
+    assert_eq!(size::ROW_SUB_MARGIN_TOP, nums(".row-sub", "margin-top")[0]);
+    assert_eq!(size::CHEV_SIZE, px(".chev", "width"));
+    assert_eq!(size::SWITCH_KNOB_INSET, px(".switch::after", "top"));
+    assert_eq!(size::SWITCH_KNOB_INSET, px(".switch::after", "left"));
+    assert_eq!(size::SWITCH_KNOB_LEFT_ON, px(".switch.on::after", "left"));
+    assert_eq!(nums(".btn", "padding"), [0.0, size::BTN_PAD_X]);
+    assert_eq!(nums(".btn.small", "padding"), [0.0, size::BTN_SMALL_PAD_X]);
+    assert_eq!(size::RANGE_TRACK_HEIGHT, px("input[type=range]", "height"));
+    assert_eq!(
+        size::RANGE_TRACK_RADIUS,
+        px("input[type=range]", "border-radius")
+    );
+    assert_eq!(
+        size::RANGE_THUMB,
+        px("input[type=range]::-webkit-slider-thumb", "width")
+    );
+}
+
+#[test]
+fn widget_sizes_of_fresh_banner_and_seg_match_mock_css() {
+    // derived-doc: each constant against its rule (the line cite is on the constant in size.rs).
+    assert_eq!(size::FRESH_GAP, px(".fresh", "gap"));
+    assert_eq!(size::FRESH_DOT, px(".fresh i", "width"));
+    assert!(css(".fresh.live i", "box-shadow").starts_with("0 0 0 3px"));
+    assert_eq!(size::FRESH_DOT_RING, 3.0);
+    assert!(css(".fresh.off i", "border").starts_with("1.5px"));
+    assert_eq!(size::FRESH_DOT_OFF_BORDER, 1.5);
+    assert_eq!(size::FRESH_CAPSULE_HEIGHT, px(".hero .fresh", "height"));
+    assert_eq!(
+        nums(".hero .fresh", "padding"),
+        [0.0, size::FRESH_CAPSULE_PAD_X]
+    );
+    assert_eq!(size::BANNER_GAP, px(".banner", "gap"));
+    assert_eq!(
+        nums(".banner", "padding"),
+        [size::BANNER_PAD_Y, size::BANNER_PAD_X]
+    );
+    assert_eq!(size::BANNER_MARGIN_TOP, px(".banner", "margin-top"));
+    assert_eq!(
+        size::BANNER_LINE_HEIGHT,
+        css(".banner", "line-height").parse::<f32>().unwrap()
+    );
+    assert_eq!(size::BANNER_ICON, px(".banner svg", "width"));
+    assert_eq!(size::BANNER_ICON_TOP, px(".banner svg", "margin-top"));
+    assert_eq!(nums(".seg", "padding"), [size::SEG_PAD]);
+    assert_eq!(
+        nums(".seg button", "padding"),
+        [size::SEG_BTN_PAD_Y, size::SEG_BTN_PAD_X]
+    );
+}
+
+#[test]
+fn widget_text_specs_match_mock_css() {
+    // derived-doc: design/mock/index.html:66 (body 13px), :187, :191, :175, :316-317, :244, :252.
+    let body = px("body", "font-size");
+    assert_eq!(text::ROW_VALUE.size, body);
+    assert!(css_opt(".row-value", "font-size").is_none());
+    assert_eq!(text::BTN.size, body);
+    assert!(css_opt(".btn", "font-size").is_none());
+    assert_eq!(
+        text::BTN.weight,
+        css(".btn", "font-weight").parse::<u16>().unwrap()
+    );
+    spec_matches(text::BTN_SMALL, ".btn.small", 600);
+    spec_matches(text::SEG_BUTTON, ".seg button", 400);
+    assert_eq!(text::SEG_BUTTON_ON.size, text::SEG_BUTTON.size);
+    assert_eq!(
+        text::SEG_BUTTON_ON.weight,
+        css(".seg button.on", "font-weight").parse::<u16>().unwrap()
+    );
+    assert_eq!(text::BANNER.size, body);
+    assert_eq!(text::BANNER.line_height, Some(1.45));
+    assert_eq!(text::BANNER.weight, 400);
+    assert_eq!(
+        text::BANNER_BOLD.weight,
+        css(".banner b", "font-weight").parse::<u16>().unwrap()
+    );
+    assert_eq!(text::BANNER_BOLD.size, body);
+    assert_eq!(text::BANNER_BOLD.line_height, text::BANNER.line_height);
+}
+
+/// `x y blur rgba(0,0,0,a)` of a `box-shadow` value.
+fn black_shadow(value: &str) -> (f32, f32, f32, f32) {
+    let (offsets, rgba) = value.split_once("rgba(0,0,0,").unwrap();
+    let mut t = offsets
+        .split_whitespace()
+        .map(|t| t.trim_end_matches("px").parse::<f32>().unwrap());
+    let (x, y, blur) = (t.next().unwrap(), t.next().unwrap(), t.next().unwrap());
+    (x, y, blur, rgba.trim_end_matches(')').parse().unwrap())
+}
+
+#[test]
+fn widget_effects_match_mock_css() {
+    use dc_app::theme::effect::{self, BlackShadow};
+    // derived-doc: design/mock/index.html:181, :184, :185, :194, :196, :317.
+    let shadow = |s: BlackShadow| (s.x, s.y, s.blur, s.alpha);
+    assert_eq!(
+        shadow(effect::SWITCH_KNOB_SHADOW),
+        black_shadow(&css(".switch::after", "box-shadow"))
+    );
+    assert_eq!(
+        shadow(effect::RANGE_THUMB_SHADOW),
+        black_shadow(&css(
+            "input[type=range]::-webkit-slider-thumb",
+            "box-shadow"
+        ))
+    );
+    assert_eq!(
+        shadow(effect::SEG_ON_SHADOW),
+        black_shadow(&css(".seg button.on", "box-shadow"))
+    );
+    let opacity = |sel: &str| css(sel, "opacity").parse::<f32>().unwrap();
+    assert_eq!(effect::PENDING_OPACITY, opacity(".switch.pending"));
+    assert_eq!(effect::DISABLED_OPACITY, opacity(".switch:disabled"));
+    assert_eq!(
+        effect::RANGE_DISABLED_OPACITY,
+        opacity("input[type=range]:disabled")
+    );
+}

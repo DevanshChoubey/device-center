@@ -1,0 +1,186 @@
+//! The slider (mock `input[type=range]`, design/mock/index.html:193-196; the vertical form is
+//! the EQ band, :313).
+
+use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
+
+use super::{black_shadow, faded, radius};
+use crate::theme::effect::{RANGE_DISABLED_OPACITY, RANGE_THUMB_SHADOW};
+use crate::theme::size::{
+    EQ_BAND_SLIDER_HEIGHT, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
+};
+use crate::theme::tokens::Palette;
+
+/// What a slider reports in one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeOutcome {
+    /// Nothing happened.
+    Idle,
+    /// The thumb is being dragged and is at this value. Not a write: nothing is sent yet.
+    Dragging(i8),
+    /// The pointer was released (or a key pressed) at this value: the one moment to send.
+    Released(i8),
+}
+
+/// The value at distance `along` (0 to `length`) of a track whose thumb centre travels inset by
+/// half the thumb at both ends, as the browser's range input does.
+fn value_at(along: f32, length: f32, min: i8, max: i8) -> i8 {
+    let travel = (length - RANGE_THUMB).max(f32::EPSILON);
+    let fraction = ((along - RANGE_THUMB / 2.0) / travel).clamp(0.0, 1.0);
+    let span = f32::from(max) - f32::from(min);
+    let value = (f32::from(min) + (fraction * span).round()).clamp(f32::from(min), f32::from(max));
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "clamped to the i8 range above"
+    )]
+    {
+        value as i8
+    }
+}
+
+/// The inverse of [`value_at`]: where the thumb centre is, from the track's start.
+fn along_of(value: i8, length: f32, min: i8, max: i8) -> f32 {
+    let span = f32::from(max) - f32::from(min);
+    let fraction = if span > 0.0 {
+        (f32::from(value) - f32::from(min)) / span
+    } else {
+        0.0
+    };
+    RANGE_THUMB / 2.0 + fraction.clamp(0.0, 1.0) * (length - RANGE_THUMB).max(0.0)
+}
+
+/// Draws the slider with its thumb at `value` (what the device confirmed) between `min` and `max`.
+/// The thumb follows the pointer only while it is dragged and goes back to `value` after: the
+/// caller sends the [`RangeOutcome::Released`] value and shows what the device confirms. The
+/// horizontal slider is as wide as the space left; the vertical one has its minimum at the
+/// bottom (`writing-mode: vertical-lr; direction: rtl`) and is the EQ band's height. A slider
+/// that is not `enabled` is dimmed and reports nothing.
+pub fn range(
+    ui: &mut Ui,
+    value: i8,
+    min: i8,
+    max: i8,
+    vertical: bool,
+    enabled: bool,
+    pal: &Palette,
+) -> RangeOutcome {
+    let size = if vertical {
+        vec2(RANGE_THUMB, EQ_BAND_SLIDER_HEIGHT)
+    } else {
+        vec2(ui.available_width(), RANGE_THUMB)
+    };
+    let sense = if enabled {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| WidgetInfo::slider(enabled, f64::from(value), ""));
+    let length = if vertical {
+        rect.height()
+    } else {
+        rect.width()
+    };
+    let at = |p: Pos2| {
+        if vertical {
+            value_at(rect.bottom() - p.y, length, min, max)
+        } else {
+            value_at(p.x - rect.left(), length, min, max)
+        }
+    };
+    let held = ui.id().with(response.id).with("dc-range");
+    let mut outcome = RangeOutcome::Idle;
+    let mut shown = value;
+    if enabled {
+        outcome = outcome_of(ui, &response, held, &at, (value, min, max));
+        if let RangeOutcome::Dragging(v) = outcome {
+            shown = v;
+        }
+    }
+    paint(ui, rect, (shown, min, max), vertical, enabled, pal);
+    outcome
+}
+
+/// The frame's outcome, remembering the last dragged value so the release reports it even when
+/// the pointer has left the window.
+fn outcome_of(
+    ui: &Ui,
+    response: &Response,
+    held: egui::Id,
+    at: &impl Fn(Pos2) -> i8,
+    (value, min, max): (i8, i8, i8),
+) -> RangeOutcome {
+    let pointer = response.interact_pointer_pos().map(at);
+    if response.dragged()
+        && let Some(v) = pointer
+    {
+        ui.data_mut(|d| d.insert_temp(held, v));
+        return RangeOutcome::Dragging(v);
+    }
+    if response.drag_stopped() {
+        let last: Option<i8> = ui.data_mut(|d| d.remove_temp(held));
+        if let Some(v) = last.or(pointer) {
+            return RangeOutcome::Released(v);
+        }
+    }
+    if response.clicked()
+        && let Some(v) = pointer
+    {
+        return RangeOutcome::Released(v);
+    }
+    if response.has_focus() {
+        // Keep the arrow keys while focused: without a filter egui moves focus on them.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..egui::EventFilter::default()
+                },
+            );
+        });
+        let step = ui.input(|i| {
+            let up = i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowRight);
+            let down = i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowLeft);
+            i8::from(up) - i8::from(down)
+        });
+        if step != 0 {
+            return RangeOutcome::Released(value.saturating_add(step).clamp(min, max));
+        }
+    }
+    RangeOutcome::Idle
+}
+
+fn paint(
+    ui: &Ui,
+    rect: Rect,
+    (shown, min, max): (i8, i8, i8),
+    vertical: bool,
+    enabled: bool,
+    pal: &Palette,
+) {
+    let opacity = if enabled { 1.0 } else { RANGE_DISABLED_OPACITY };
+    let painter = ui.painter();
+    let (track, thumb_center) = if vertical {
+        let x = rect.center().x;
+        let track = Rect::from_center_size(rect.center(), vec2(RANGE_TRACK_HEIGHT, rect.height()));
+        let y = rect.bottom() - along_of(shown, rect.height(), min, max);
+        (track, pos2(x, y))
+    } else {
+        let y = rect.center().y;
+        let track = Rect::from_center_size(rect.center(), vec2(rect.width(), RANGE_TRACK_HEIGHT));
+        (
+            track,
+            pos2(rect.left() + along_of(shown, rect.width(), min, max), y),
+        )
+    };
+    painter.rect_filled(
+        track,
+        radius(RANGE_TRACK_RADIUS),
+        faded(pal.fill_2, opacity),
+    );
+    let thumb = Rect::from_center_size(thumb_center, vec2(RANGE_THUMB, RANGE_THUMB));
+    let round = radius(RANGE_THUMB / 2.0);
+    painter.add(black_shadow(RANGE_THUMB_SHADOW, opacity).as_shape(thumb, round));
+    painter.rect_filled(thumb, round, faded(Color32::WHITE, opacity));
+}
