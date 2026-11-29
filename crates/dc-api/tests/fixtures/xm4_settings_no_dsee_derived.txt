@@ -1,0 +1,30 @@
+# provenance: derived-upstream
+# upstream: BudsLink sonySocketV1.js (_getCurrentState read order is ours here: voice notifications, DSEE, pause, auto power off, speak-to-chat, speak-to-chat config, paired hosts; _parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: WH-1000XM4
+# note: TAIL of xm4_init_derived.txt: appended after its last line (the ACK of the noise-control reply); as xm4_settings_init_derived.txt but the DSEE reply never arrives; frames computed by hand from the upstream framing algorithm with a scratch script written from it, not with our encoder; values are fictional; hosts use made-up addresses 02:00:00:aa:00:xx and made-up names; device ACKs carry 1 - our seq by symmetry with _encodeAck (not observed)
+120 out 3e 0e 00 00 00 00 03 46 01 01 59 3c
+130 in 3e 01 01 00 00 00 00 02 3c
+130 out 3e 0c 01 00 00 00 02 e6 02 f7 3c
+140 in 3e 0e 00 00 00 00 04 47 01 01 01 5c 3c
+140 out 3e 01 01 00 00 00 00 02 3c
+150 in 3e 01 00 00 00 00 00 01 3c
+150 out 3e 0c 00 00 00 00 02 f6 03 07 3c
+160 in 3e 01 01 00 00 00 00 02 3c
+160 out 3e 0c 01 00 00 00 02 f6 04 09 3c
+170 in 3e 0c 01 00 00 00 04 f7 03 00 01 0c 3c
+170 out 3e 01 00 00 00 00 00 01 3c
+180 in 3e 01 00 00 00 00 00 01 3c
+180 out 3e 0c 00 00 00 00 02 f6 05 09 3c
+190 in 3e 0c 00 00 00 00 05 f7 04 01 10 00 1d 3c
+190 out 3e 01 01 00 00 00 00 02 3c
+200 in 3e 01 01 00 00 00 00 02 3c
+200 out 3e 0c 01 00 00 00 02 fa 05 0e 3c
+210 in 3e 0c 01 00 00 00 04 f7 05 01 00 0e 3c
+210 out 3e 01 00 00 00 00 00 01 3c
+220 in 3e 01 00 00 00 00 00 01 3c
+220 out 3e 0e 00 00 00 00 02 36 01 47 3c
+230 in 3e 0c 00 00 00 00 06 fb 05 00 01 00 02 15 3c
+230 out 3e 01 01 00 00 00 00 02 3c
+240 in 3e 01 01 00 00 00 00 02 3c
+250 in 3e 0e 01 00 00 00 3f 37 01 02 30 32 3a 30 30 3a 30 30 3a 61 61 3a 30 30 3a 30 31 01 0b 54 65 73 74 20 4c 61 70 74 6f 70 30 32 3a 30 30 3a 30 30 3a 61 61 3a 30 30 3a 30 32 00 0a 54 65 73 74 20 50 68 6f 6e 65 01 18 3c
+250 out 3e 01 00 00 00 00 00 01 3c

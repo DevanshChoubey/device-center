@@ -1,0 +1,16 @@
+# provenance: derived-upstream
+# upstream: BudsLink sonySocketV1.js (_getCurrentState read order is ours here: voice notifications, DSEE, pause, auto power off, speak-to-chat, speak-to-chat config, paired hosts; _parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: WH-1000XM3
+# note: TAIL of xm4_init_derived.txt (the XM3 init asks the same reads): appended after its last line (the ACK of the noise-control reply); voice notifications on, DSEE off, auto power off by time 1 h (state 02 time 02); no pause, speak-to-chat or hosts on this model; frames computed by hand from the upstream framing algorithm with a scratch script written from it, not with our encoder; values are fictional; hosts use made-up addresses 02:00:00:aa:00:xx and made-up names; device ACKs carry 1 - our seq by symmetry with _encodeAck (not observed)
+120 out 3e 0e 00 00 00 00 03 46 01 01 59 3c
+130 in 3e 01 01 00 00 00 00 02 3c
+130 out 3e 0c 01 00 00 00 02 e6 02 f7 3c
+140 in 3e 0e 00 00 00 00 04 47 01 01 01 5c 3c
+140 out 3e 01 01 00 00 00 00 02 3c
+150 in 3e 01 00 00 00 00 00 01 3c
+150 out 3e 0c 00 00 00 00 02 f6 04 08 3c
+160 in 3e 0c 01 00 00 00 04 e7 01 00 00 f9 3c
+160 out 3e 01 00 00 00 00 00 01 3c
+170 in 3e 01 01 00 00 00 00 02 3c
+180 in 3e 0c 00 00 00 00 05 f7 04 01 02 02 11 3c
+180 out 3e 01 01 00 00 00 00 02 3c

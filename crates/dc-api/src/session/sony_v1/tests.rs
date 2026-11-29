@@ -20,7 +20,7 @@ use dc_core::{
 use dc_protocol::model::{ModelEntry, SONY_V1_UUID, SonyCaps};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
-    BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
+    BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -34,10 +34,18 @@ use crate::{
 };
 
 mod buds;
+mod settings;
 mod stale;
 
 const INIT: &str = include_str!("../../../tests/fixtures/xm4_init_derived.txt");
 const NO_EQ_INIT: &str = include_str!("../../../tests/fixtures/no_eq_init_derived.txt");
+
+// The reads added after the first release of the init exchange. Each model's tail holds only the
+// new GET/reply exchanges its caps need and is spliced in after the init's last line by
+// `with_tail`, so the init fixtures above stay as they were.
+const XM4_TAIL: &str = include_str!("../../../tests/fixtures/xm4_settings_init_derived.txt");
+const NO_EQ_TAIL: &str = include_str!("../../../tests/fixtures/no_eq_settings_init_derived.txt");
+const BUDS_TAIL: &str = include_str!("../../../tests/fixtures/buds_settings_init_derived.txt");
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 const ID: [u8; 16] = [0xab; 16];
@@ -175,6 +183,59 @@ async fn start(text: &str, model: &'static ModelEntry, disconnect_ms: Option<u64
 
 /// As [`start`], with the seed snapshot changed by `seed` before the session starts.
 async fn start_seeded(
+    text: &str,
+    model: &'static ModelEntry,
+    disconnect_ms: Option<u64>,
+    seed: impl FnOnce(DeviceSnapshot) -> DeviceSnapshot,
+) -> Harness {
+    let text = match default_tail(model) {
+        Some(tail) => with_tail(text, tail),
+        None => text.to_owned(),
+    };
+    start_raw(&text, model, disconnect_ms, seed).await
+}
+
+/// The tail of the init exchange for the models the session tests use.
+fn default_tail(model: &ModelEntry) -> Option<&'static str> {
+    match model.name {
+        "WH-1000XM4" => Some(XM4_TAIL),
+        "Test Cans" => Some(NO_EQ_TAIL),
+        "WF-SP800N" => Some(BUDS_TAIL),
+        _ => None,
+    }
+}
+
+/// `text` with the lines of `tail` inserted after the init's noise-control reply and our ACK of
+/// it. A fixture that never gets that far (init fails) is returned as it is. Headers of `tail`
+/// are dropped.
+fn with_tail(text: &str, tail: &str) -> String {
+    let mut fixture = parse(text).unwrap();
+    let tail = parse(tail).unwrap();
+    let reply = fixture
+        .lines
+        .iter()
+        .position(|l| l.dir == Dir::In && l.bytes.get(7) == Some(&0x67));
+    let Some(reply) = reply else {
+        return text.to_owned();
+    };
+    // The reply and our ACK of it are two lines.
+    let at = (reply + 2).min(fixture.lines.len());
+    fixture.lines.splice(at..at, tail.lines);
+    render(&fixture)
+}
+
+/// As [`start`], with an explicit `tail` instead of the model's default one.
+async fn start_tail(
+    text: &str,
+    model: &'static ModelEntry,
+    tail: &str,
+    disconnect_ms: Option<u64>,
+) -> Harness {
+    start_raw(&with_tail(text, tail), model, disconnect_ms, |s| s).await
+}
+
+/// Replays exactly `text`.
+async fn start_raw(
     text: &str,
     model: &'static ModelEntry,
     disconnect_ms: Option<u64>,
