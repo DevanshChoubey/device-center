@@ -112,6 +112,7 @@ dependencies = [
 name = "dc-protocol"
 version = "0.0.0"
 dependencies = [
+ "dc-core",
  "proptest",
  "thiserror",
 ]
