@@ -124,6 +124,12 @@ pub enum MessageError {
     /// A text field (firmware version, host name) is not valid UTF-8.
     #[error("text in the message is not valid UTF-8")]
     BadUtf8,
+    /// The request exists in the message set but this protocol version does not send it yet.
+    #[error("{what}")]
+    NotPorted {
+        /// What is not ported.
+        what: &'static str,
+    },
 }
 
 /// Which battery a battery request or reply is about.
@@ -138,7 +144,7 @@ pub enum BatteryKind {
 }
 
 impl BatteryKind {
-    fn code(self) -> u8 {
+    pub(super) fn code(self) -> u8 {
         match self {
             BatteryKind::Single => 0x00,
             BatteryKind::Dual => 0x01,
@@ -146,7 +152,7 @@ impl BatteryKind {
         }
     }
 
-    fn from_code(code: u8) -> Option<Self> {
+    pub(super) fn from_code(code: u8) -> Option<Self> {
         match code {
             0x00 => Some(BatteryKind::Single),
             0x01 => Some(BatteryKind::Dual),
@@ -394,6 +400,8 @@ pub enum Request {
     Firmware,
     /// Ask which functions the device supports.
     SupportFunctions,
+    /// Ask for the Command-2 support list; asked on protocol v2 only.
+    SupportFunctions2,
     /// Ask for a battery level.
     Battery(BatteryKind),
     /// Ask for the equalizer.
@@ -480,6 +488,7 @@ impl Request {
             Request::ProtocolInfo
             | Request::Firmware
             | Request::SupportFunctions
+            | Request::SupportFunctions2
             | Request::Battery(_)
             | Request::Equalizer
             | Request::NcAsm { .. }
@@ -523,13 +532,19 @@ impl Request {
     /// Any error of [`Request::validate`], or [`MessageError::NotOnModel`] for
     /// [`ListeningMode::Wind`] on a model without wind-noise reduction, for a timed
     /// [`AutoPowerOff`] on a model without timed power off, or for
-    /// [`AutoPowerOff::WhenTakenOff`] on a model with it.
+    /// [`AutoPowerOff::WhenTakenOff`] on a model with it, or [`MessageError::NotPorted`] for
+    /// [`Request::SupportFunctions2`].
     pub fn payload(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         self.validate()?;
         Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],
             Request::Firmware => vec![OP_GET_DEVICE_INFO, DEVICE_INFO_FIRMWARE],
             Request::SupportFunctions => vec![OP_GET_SUPPORT, 0x00],
+            Request::SupportFunctions2 => {
+                return Err(MessageError::NotPorted {
+                    what: "the command-2 support list is not asked on protocol v1",
+                });
+            }
             Request::Battery(kind) => vec![OP_GET_BATTERY, kind.code()],
             Request::Equalizer => vec![OP_GET_EQ, 0x01],
             Request::NcAsm { asm_type } => vec![OP_GET_NC_ASM, *asm_type],
@@ -586,11 +601,12 @@ impl Request {
         })
     }
 
-    /// The message type this request is sent as: command 2 for voice notifications and paired
-    /// hosts, command 1 for everything else.
+    /// The message type this request is sent as: command 2 for the command-2 support list,
+    /// voice notifications and paired hosts, command 1 for everything else.
     pub fn message_type(&self) -> MessageType {
         match self {
-            Request::VoiceNotifications
+            Request::SupportFunctions2
+            | Request::VoiceNotifications
             | Request::SetVoiceNotifications(_)
             | Request::PairedHosts => MessageType::Command2,
             Request::ProtocolInfo
@@ -674,7 +690,7 @@ pub fn auto_power_off_from(
     }
 }
 
-fn check_preset(preset: EqPreset) -> Result<(), MessageError> {
+pub(super) fn check_preset(preset: EqPreset) -> Result<(), MessageError> {
     match preset {
         EqPreset::Unknown(raw) => Err(MessageError::OutOfRange {
             what: "eq preset",
@@ -695,7 +711,7 @@ fn check_preset(preset: EqPreset) -> Result<(), MessageError> {
     }
 }
 
-fn band_to_wire(band: i8) -> Result<u8, MessageError> {
+pub(super) fn band_to_wire(band: i8) -> Result<u8, MessageError> {
     band.checked_add(BAND_OFFSET)
         .and_then(|v| u8::try_from(v).ok())
         .ok_or(MessageError::OutOfRange {
@@ -772,14 +788,16 @@ pub enum Message {
     /// Protocol version.
     ProtocolInfo {
         /// Major version.
-        major: u8,
+        major: u16,
         /// Minor version.
-        minor: u8,
+        minor: u16,
     },
     /// Firmware version string.
     Firmware(String),
     /// Ids of the functions the device supports.
     SupportFunctions(Vec<u8>),
+    /// Ids of the Command-2 functions the device supports (protocol v2 only).
+    SupportFunctions2(Vec<u8>),
     /// Battery levels. `None` for a part means the device did not report it (a bud or the case
     /// sent level 0).
     Battery {
@@ -1007,7 +1025,7 @@ fn decode_command1(opcode: u8, payload: &[u8]) -> Result<Message, MessageError> 
 }
 
 /// Reads a 00/01 byte; upstream's `booleanFromByte` rejects anything else, and so do we.
-fn bool_byte(raw: u8, what: &'static str) -> Result<bool, MessageError> {
+pub(super) fn bool_byte(raw: u8, what: &'static str) -> Result<bool, MessageError> {
     match raw {
         0x00 => Ok(false),
         0x01 => Ok(true),
@@ -1088,7 +1106,7 @@ fn decode_audio(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     })
 }
 
-fn too_short(payload: &[u8]) -> MessageError {
+pub(super) fn too_short(payload: &[u8]) -> MessageError {
     MessageError::TooShort {
         opcode: payload.first().copied().unwrap_or(0),
         len: payload.len(),
@@ -1098,14 +1116,14 @@ fn too_short(payload: &[u8]) -> MessageError {
 fn decode_protocol_info(payload: &[u8]) -> Result<Message, MessageError> {
     match payload {
         [_, major, minor, ..] => Ok(Message::ProtocolInfo {
-            major: *major,
-            minor: *minor,
+            major: u16::from(*major),
+            minor: u16::from(*minor),
         }),
         _ => Err(too_short(payload)),
     }
 }
 
-fn decode_device_info(payload: &[u8]) -> Result<Message, MessageError> {
+pub(super) fn decode_device_info(payload: &[u8]) -> Result<Message, MessageError> {
     match payload {
         [_, DEVICE_INFO_FIRMWARE, n, rest @ ..] => {
             let n = usize::from(*n);
@@ -1133,17 +1151,28 @@ fn decode_support(payload: &[u8]) -> Result<Message, MessageError> {
     }
 }
 
-fn battery_reading(level: u8, status: u8) -> Result<Battery, MessageError> {
+/// v1 charging status byte: `00`/`03` not charging, `01` charging, anything else unknown.
+fn v1_charging(status: u8) -> Option<bool> {
+    match status {
+        0x00 | 0x03 => Some(false),
+        0x01 => Some(true),
+        _ => None,
+    }
+}
+
+fn battery_reading(
+    level: u8,
+    status: u8,
+    charging: fn(u8) -> Option<bool>,
+) -> Result<Battery, MessageError> {
     let percent = Percent::new(level).ok_or(MessageError::OutOfRange {
         what: "battery level",
         raw: level,
     })?;
-    let charging = match status {
-        0x00 | 0x03 => Some(false),
-        0x01 => Some(true),
-        _ => None,
-    };
-    Ok(Battery { percent, charging })
+    Ok(Battery {
+        percent,
+        charging: charging(status),
+    })
 }
 
 fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
@@ -1157,21 +1186,39 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
             len: payload.len(),
         });
     };
+    let parts = battery_parts(kind, payload, v1_charging)?;
+    Ok(Message::Battery {
+        kind,
+        pushed,
+        parts,
+    })
+}
+
+/// The parts of a battery reply (`opcode kind level status [level status]`), with the charging
+/// status byte read by `charging`.
+pub(super) fn battery_parts(
+    kind: BatteryKind,
+    payload: &[u8],
+    charging: fn(u8) -> Option<bool>,
+) -> Result<Vec<(Part, Option<Battery>)>, MessageError> {
     // A bud or case level of 0 means the part did not report: not 0%. Upstream skips a bud at 0
     // and stores a case at 0 (`_parseBatteryStatus`); the case is our deviation (rule A1).
     let reported = |level: u8, status: u8| {
         if level == 0 {
             Ok(None)
         } else {
-            battery_reading(level, status).map(Some)
+            battery_reading(level, status, charging).map(Some)
         }
     };
-    let parts = match kind {
+    Ok(match kind {
         BatteryKind::Single => {
             let [_, _, level, status, ..] = payload else {
                 return Err(too_short(payload));
             };
-            vec![(Part::Single, Some(battery_reading(*level, *status)?))]
+            vec![(
+                Part::Single,
+                Some(battery_reading(*level, *status, charging)?),
+            )]
         }
         BatteryKind::Case => {
             let [_, _, level, status, ..] = payload else {
@@ -1188,11 +1235,6 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
                 (Part::Right, reported(*right, *right_status)?),
             ]
         }
-    };
-    Ok(Message::Battery {
-        kind,
-        pushed,
-        parts,
     })
 }
 
@@ -1234,7 +1276,7 @@ fn decode_nc_asm(payload: &[u8], pushed: bool) -> Result<Message, MessageError> 
     })
 }
 
-fn decode_eq(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+pub(super) fn decode_eq(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     let [_, _, preset, count, raw_bands @ ..] = payload else {
         return Err(too_short(payload));
     };
@@ -2579,5 +2621,26 @@ mod tests {
         for r in c1 {
             assert_eq!(r.message_type(), MessageType::Command1);
         }
+    }
+
+    // derived-upstream: `sonySocketV1.js` has no `_getSupportInfoV2`; the Command-2 support list
+    // is asked by `sonySocketV2.js` :188 only (commit c7d169b), so v1 never sends or decodes it.
+    #[test]
+    fn support_functions_2_is_not_asked_on_v1() {
+        assert!(matches!(
+            Request::SupportFunctions2.payload(&caps(false)),
+            Err(MessageError::NotPorted { .. })
+        ));
+        assert_eq!(
+            Request::SupportFunctions2.message_type(),
+            MessageType::Command2
+        );
+        assert_eq!(
+            decode(MessageType::Command2, &[0x07, 0x00, 0x00]).unwrap(),
+            Message::Unknown {
+                opcode: 0x07,
+                len: 3
+            }
+        );
     }
 }

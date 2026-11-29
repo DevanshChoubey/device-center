@@ -789,6 +789,9 @@ impl Session {
                 self.asm_type = Some(asm_type_for(&ids));
                 self.replies.bump(Want::Support);
             }
+            Message::SupportFunctions2(ids) => {
+                debug!(count = ids.len(), "command-2 support list not used on v1");
+            }
             Message::Battery {
                 kind,
                 pushed,
@@ -894,6 +897,7 @@ impl Session {
             Message::ProtocolInfo { .. }
             | Message::Firmware(_)
             | Message::SupportFunctions(_)
+            | Message::SupportFunctions2(_)
             | Message::Battery { .. }
             | Message::NcAsm { .. }
             | Message::Equalizer { .. }

@@ -197,7 +197,8 @@ pub(super) fn text_read_error(error: &MessageError, what: &'static str) -> ReadE
         | MessageError::TooShort { .. }
         | MessageError::OutOfRange { .. }
         | MessageError::UnknownMode { .. }
-        | MessageError::NotOnModel { .. } => read_error(error),
+        | MessageError::NotOnModel { .. }
+        | MessageError::NotPorted { .. } => read_error(error),
     }
 }
 
@@ -223,6 +224,8 @@ pub(super) fn read_error(error: &MessageError) -> ReadError {
             what: "message",
             raw: 0,
         },
-        MessageError::NotOnModel { what } => ReadError::InvalidValue { what, raw: 0 },
+        MessageError::NotOnModel { what } | MessageError::NotPorted { what } => {
+            ReadError::InvalidValue { what, raw: 0 }
+        }
     }
 }
