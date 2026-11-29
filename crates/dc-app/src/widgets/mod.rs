@@ -81,6 +81,11 @@ pub(crate) fn square(side: f32) -> egui::Vec2 {
     vec2(side, side)
 }
 
+/// Where a row tells the widgets drawn on its right side the row's title (their accessible name).
+pub(crate) fn row_title_key() -> egui::Id {
+    egui::Id::new("dc-row-title")
+}
+
 /// A uniform corner radius of `px` points (clamped to egui's `u8` range).
 #[expect(clippy::cast_sign_loss, reason = "clamped to 0..=255 before the cast")]
 pub(crate) fn radius(px: f32) -> egui::CornerRadius {

@@ -36,7 +36,11 @@ pub fn switch(
     let sense = if live { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(SWITCH_WIDTH, SWITCH_HEIGHT), sense);
     let on = state == SwitchState::On;
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, on, ""));
+    // Named by the row it is drawn in (`row_with`), if any.
+    let name: String = ui
+        .data(|d| d.get_temp(super::row_title_key()))
+        .unwrap_or_default();
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, on, name.clone()));
     let opacity = if pending {
         PENDING_OPACITY
     } else if enabled {

@@ -324,12 +324,23 @@ fn range_harness<'a>(vertical: bool, enabled: bool) -> Harness<'a, Vec<RangeOutc
     let size = if vertical {
         vec2(80.0, 300.0)
     } else {
-        vec2(320.0, 80.0)
+        vec2(320.0, 100.0)
     };
     harness(size, Vec::new(), move |ui, seen: &mut Vec<RangeOutcome>| {
-        let out = range(ui, 0, -10, 10, vertical, enabled, &pal);
+        ui.add_space(40.0);
+        let out = ui
+            .allocate_ui(vec2(200.0, 150.0), |ui| {
+                range(ui, 0, -10, 10, vertical, enabled, &pal)
+            })
+            .inner;
         if out != RangeOutcome::Idle {
             seen.push(out);
+        }
+        // Focusable widgets above and to the right of the slider, so a stray arrow press has
+        // somewhere to move focus to.
+        for at in [(8.0, 6.0), (250.0, 44.0)] {
+            let rect = egui::Rect::from_min_size(Pos2::new(at.0, at.1), vec2(24.0, 24.0));
+            ui.put(rect, egui::Button::new("n"));
         }
     })
 }
@@ -400,6 +411,30 @@ fn disabled_range_reports_nothing() {
         Pos2::new(r.right() - 30.0, r.center().y),
     );
     assert!(h.state().is_empty(), "{:?}", h.state());
+}
+
+// derived-doc: plan Task 12 / global constraints: a slider sends on release; a key press is a
+// release at the new value. Each arrow press must move the value once, press after press (the
+// slider keeps arrow keys while focused, instead of focus moving to the next widget).
+#[test]
+fn range_arrow_keys_report_each_press() {
+    for (vertical, keys) in [
+        (false, [egui::Key::ArrowRight, egui::Key::ArrowRight]),
+        (true, [egui::Key::ArrowUp, egui::Key::ArrowUp]),
+    ] {
+        let mut h = range_harness(vertical, true);
+        h.get_by_role(Role::Slider).focus();
+        h.run();
+        for key in keys {
+            h.key_press(key);
+            h.run();
+        }
+        assert_eq!(
+            h.state(),
+            &[RangeOutcome::Released(1), RangeOutcome::Released(1)],
+            "the harness keeps the value at 0, so each press reports 0 + 1"
+        );
+    }
 }
 
 // ---- Row and group ----
@@ -967,4 +1002,44 @@ mod snapshots {
             }
         });
     }
+}
+
+// derived-doc: design/mock/index.html:575 (a switch is a button in a row; the row's title names
+// it). A switch drawn in `row_with` takes the row title as its accessible name.
+#[test]
+fn switch_in_a_row_is_named_by_the_row() {
+    let pal = dark();
+    let h = harness(vec2(700.0, 200.0), Svgs::default(), move |ui, svgs| {
+        let s = spec("Ear Detection");
+        dc_app::widgets::row::row_with(ui, svgs, &s, &pal, |ui| {
+            switch(ui, SwitchState::On, false, true, &pal);
+        });
+    });
+    h.get_by_role_and_label(Role::CheckBox, "Ear Detection");
+}
+
+// A click on the frame in which a row changes height is handled once, not once per pass.
+#[test]
+fn row_click_fires_once_when_the_row_changes_height() {
+    let pal = dark();
+    let long = "Battery and settings below are from then and may have changed. Controls are off until it reconnects.";
+    let mut h = harness(
+        vec2(420.0, 300.0),
+        (0_u32, false, Svgs::default()),
+        move |ui, st| {
+            let (n, grown, svgs) = st;
+            let s = RowSpec {
+                sub: grown.then_some(long),
+                chevron: true,
+                ..spec("Connection")
+            };
+            if row(ui, svgs, &s, &pal).clicked() {
+                *n += 1;
+            }
+        },
+    );
+    h.get_by_label("Connection").click();
+    h.state_mut().1 = true;
+    h.run();
+    assert_eq!(h.state().0, 1);
 }

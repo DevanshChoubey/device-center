@@ -128,6 +128,17 @@ fn outcome_of(
         return RangeOutcome::Released(v);
     }
     if response.has_focus() {
+        // Keep the arrow keys while focused: without a filter egui moves focus on them.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..egui::EventFilter::default()
+                },
+            );
+        });
         let step = ui.input(|i| {
             let up = i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowRight);
             let down = i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowLeft);

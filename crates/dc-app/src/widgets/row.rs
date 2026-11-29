@@ -154,7 +154,10 @@ fn draw_right(
             square(CHEV_SIZE),
         )));
     }
+    let title_key = super::row_title_key();
+    right_ui.data_mut(|d| d.insert_temp(title_key, spec.title.to_owned()));
     right(&mut right_ui);
+    right_ui.data_mut(|d| d.remove_temp::<String>(title_key));
     if let Some(value) = spec.value {
         right_ui.add(
             egui::Label::new(egui::WidgetText::from(
