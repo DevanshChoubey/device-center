@@ -13,8 +13,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dc_api::frames::{
-    FILL_IN, FrameDirection, FrameRecord, FrameSink, RECORDING_ADDRESS, RECORDING_NAME,
-    RecordedFrom, recording_header, recording_line, with_unmasked_warning,
+    FILL_IN, FrameDirection, FrameRecord, FrameSink, PROTOCOL_V2, RECORDING_ADDRESS,
+    RECORDING_NAME, RecordedFrom, recording_header, recording_header_with, recording_line,
+    with_unmasked_warning,
 };
 use dc_api::testing::{self, ReplayError, ReplayOptions, ReplayTransport};
 use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint};
@@ -410,4 +411,23 @@ fn the_recording_note_claims_only_what_is_masked() {
     assert!(note.contains("header address and name replaced"), "{note}");
     assert!(note.contains("inside decoded Sony frames"), "{note}");
     assert!(note.contains("not masked"), "{note}");
+}
+
+// our rule (specified behaviour): the protocol line follows the model line, and only when given
+#[test]
+fn recording_header_with_protocol_line() {
+    let text = recording_header_with(Some("WH-1000XM5"), RecordedFrom::Device, Some(PROTOCOL_V2));
+    let fixture = parse(&text).unwrap();
+    assert_eq!(fixture.header_value("protocol"), Some("v2"));
+    let model = text.find("# model: WH-1000XM5\n").unwrap();
+    assert!(
+        text[model..].starts_with("# model: WH-1000XM5\n# protocol: v2\n"),
+        "{text}"
+    );
+    let none = recording_header_with(Some("WH-1000XM4"), RecordedFrom::Device, None);
+    assert_eq!(parse(&none).unwrap().header_value("protocol"), None);
+    assert_eq!(
+        none,
+        recording_header(Some("WH-1000XM4"), RecordedFrom::Device)
+    );
 }

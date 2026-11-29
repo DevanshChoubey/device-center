@@ -138,6 +138,16 @@ pub enum RecordedFrom {
 /// [`RECORDING_NAME`]; `firmware`, `os` and `date` say [`FILL_IN`] for the person recording to
 /// complete.
 pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
+    recording_header_with(model, from, None)
+}
+
+/// [`recording_header`] with a `protocol` line after the `model` line when `protocol` is given
+/// (for example [`PROTOCOL_V2`], so the recording replays on the Sony v2 service).
+pub fn recording_header_with(
+    model: Option<&str>,
+    from: RecordedFrom,
+    protocol: Option<&str>,
+) -> String {
     let mut header = match from {
         RecordedFrom::Device => vec![("provenance".to_owned(), "observed".to_owned())],
         RecordedFrom::Replay => vec![
@@ -152,6 +162,9 @@ pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
     };
     if let Some(model) = model {
         header.push(("model".to_owned(), model.to_owned()));
+    }
+    if let Some(protocol) = protocol {
+        header.push((PROTOCOL_HEADER.to_owned(), protocol.to_owned()));
     }
     header.extend([
         ("address".to_owned(), RECORDING_ADDRESS.to_owned()),

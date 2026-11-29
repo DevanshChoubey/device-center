@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use dc_api::DeviceSnapshot;
 use dc_api::frames::{
-    FrameRecord, RecordedFrom, recording_header, recording_line, with_unmasked_warning,
+    FrameRecord, RecordedFrom, recording_header_with, recording_line, with_unmasked_warning,
 };
 use dc_core::DeviceId;
 
@@ -38,11 +38,16 @@ struct Recording {
 }
 
 impl Recording {
-    fn create(path: &Path, s: &DeviceSnapshot, from: RecordedFrom) -> Result<Self, Failure> {
+    fn create(
+        path: &Path,
+        s: &DeviceSnapshot,
+        from: RecordedFrom,
+        protocol: Option<&str>,
+    ) -> Result<Self, Failure> {
         let file = File::create(path)
             .map_err(|e| Failure::new(1, format!("Cannot create {}: {e}", path.display())))?;
         let mut out = BufWriter::new(file);
-        out.write_all(recording_header(s.model, from).as_bytes())?;
+        out.write_all(recording_header_with(s.model, from, protocol).as_bytes())?;
         out.flush()?;
         Ok(Self {
             out,
@@ -160,7 +165,10 @@ fn follow(
     let interrupted = on_interrupt(std::sync::Arc::clone(&app.wake))?;
     let s = find(app, query)?;
     let mut recording = record
-        .map(|p| Recording::create(p, &s, app.recorded_from))
+        .map(|p| {
+            let protocol = app.manager.protocol_header(&s.id);
+            Recording::create(p, &s, app.recorded_from, protocol)
+        })
         .transpose()?;
     let verb = if recording.is_some() {
         "Recording"

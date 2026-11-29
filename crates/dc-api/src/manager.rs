@@ -36,7 +36,7 @@ use tracing::{debug, info, info_span, warn};
 
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, Tap};
+use crate::frames::{FrameSink, PROTOCOL_V2, Tap};
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
@@ -408,6 +408,16 @@ impl DeviceManager {
                 Ticket::ready(Err(ApiError::TooManyRequests))
             }
             Err(mpsc::error::TrySendError::Closed(_)) => Ticket::ready(Err(ApiError::NotConnected)),
+        }
+    }
+
+    /// The fixture `protocol` header value a recording of this device needs: `Some(PROTOCOL_V2)`
+    /// for a Sony device on the v2 profile, `None` for every other device (a Sony v1 device
+    /// included, since an absent header means v1) and for an unknown one.
+    pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
+        match self.shared.devices().get(id).map(|e| e.kind) {
+            Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(Kind::SonyV1 { .. } | Kind::NotRecognised | Kind::NeedsModalias) | None => None,
         }
     }
 
