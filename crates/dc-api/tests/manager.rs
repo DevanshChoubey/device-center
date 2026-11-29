@@ -13,7 +13,7 @@
 )]
 
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -285,7 +285,8 @@ async fn open_busy_reports_error_reading() {
 }
 
 /// Wraps a recorded transport: the first `busy_opens` opens fail with `ProfileBusy`, open times
-/// are logged, the modalias can be withheld, and events can be injected.
+/// are logged, the modalias can be withheld, events can be injected, the device can be taken out
+/// of the listing, a listing can be made to never answer, and opens can be made slow.
 struct Scripted {
     inner: RecordedTransport,
     start: Instant,
@@ -295,6 +296,12 @@ struct Scripted {
     /// When set, every open fails with this error (after the busy ones).
     open_error: Mutex<Option<TransportError>>,
     injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
+    /// Whether the device is in the paired-device listing (it is by default).
+    listed: AtomicBool,
+    /// When set, every listing from then on never answers.
+    listing_hangs: AtomicBool,
+    /// How long each open takes before it answers, in milliseconds.
+    open_delay_ms: AtomicU64,
 }
 
 impl Scripted {
@@ -307,6 +314,9 @@ impl Scripted {
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
             open_error: Mutex::new(None),
             injected: Mutex::new(Vec::new()),
+            listed: AtomicBool::new(true),
+            listing_hangs: AtomicBool::new(false),
+            open_delay_ms: AtomicU64::new(0),
         }
     }
 
@@ -325,6 +335,12 @@ impl Scripted {
 impl Transport for Scripted {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         Box::pin(async move {
+            if self.listing_hangs.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            if !self.listed.load(Ordering::SeqCst) {
+                return Ok(Vec::new());
+            }
             let mut list = self.inner.paired_devices().await?;
             for d in &mut list {
                 d.modalias.clone_from(&self.modalias.lock().unwrap());
@@ -343,6 +359,10 @@ impl Transport for Scripted {
                 .lock()
                 .unwrap()
                 .push(self.start.elapsed().as_millis());
+            let delay = self.open_delay_ms.load(Ordering::SeqCst);
+            if delay > 0 {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
             let busy = self
                 .busy_opens
                 .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
@@ -736,4 +756,160 @@ async fn shutdown_with_a_full_command_queue_still_ends() {
     for ticket in &tickets {
         assert!(ticket.poll().is_some(), "every write is answered");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn drop_without_shutdown_closes_links() {
+    let transport = xm4(INIT);
+    let mut link_events = transport.events();
+    let mut h = start(Arc::new(transport.clone()));
+    h.first("init", init_done).await;
+    assert_eq!(
+        link_events.recv().await,
+        Some(TransportEvent::Connected(ADDR))
+    );
+    h.at(500).await;
+    // A front end that exits without calling shutdown still releases the control channel
+    // (rule D4).
+    drop(h.manager.take());
+    assert_eq!(
+        timeout(Duration::from_millis(100), link_events.recv()).await,
+        Ok(Some(TransportEvent::Disconnected(ADDR)))
+    );
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn busy_then_device_gone_is_removed() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), usize::MAX));
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let s = h
+        .first("busy", |s| {
+            s.firmware == Reading::Error(ReadError::ControlChannelBusy)
+        })
+        .await;
+    h.at(500).await;
+    // The device is unpaired while another app holds its channel.
+    scripted.listed.store(false, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    h.until("removed", <[DeviceSnapshot]>::is_empty).await;
+    h.at(60_000).await;
+    assert!(h.devices().is_empty(), "{:?}", h.devices());
+    assert_eq!(scripted.opens(), vec![0]);
+    assert_eq!(
+        h.manager().set(&s.id, Setting::EqBands([0; 6])).poll(),
+        Some(Err(ApiError::DeviceUnknown))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_cancels_listing_in_flight() {
+    // The first listing never answers.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    scripted.listing_hangs.store(true, Ordering::SeqCst);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.at(100).await;
+    let listed = h.manager().listed();
+    let ticket = h.manager.take().unwrap().shutdown();
+    assert_eq!(
+        timeout(Duration::from_secs(1), answer(&ticket)).await,
+        Ok(Ok(()))
+    );
+    assert_eq!(
+        timeout(Duration::from_secs(1), answer(&listed)).await,
+        Ok(Err(ApiError::Shutdown))
+    );
+    assert_eq!(scripted.opens(), Vec::<u128>::new());
+
+    // A supervisor's listing (after the first backoff delay, at 1000) never answers.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), usize::MAX));
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.first("busy", |s| {
+        s.firmware == Reading::Error(ReadError::ControlChannelBusy)
+    })
+    .await;
+    scripted.listing_hangs.store(true, Ordering::SeqCst);
+    h.at(1500).await;
+    let ticket = h.manager.take().unwrap().shutdown();
+    assert_eq!(
+        timeout(Duration::from_secs(1), answer(&ticket)).await,
+        Ok(Ok(()))
+    );
+    assert_eq!(scripted.opens(), vec![0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn relisted_device_gets_one_supervisor() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), usize::MAX));
+    // Each open takes 300 ms, so the first supervisor is still opening when the device is
+    // removed (at 100) and listed again (at 200).
+    scripted.open_delay_ms.store(300, Ordering::SeqCst);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.at(100).await;
+    scripted.listed.store(false, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    h.until("removed", <[DeviceSnapshot]>::is_empty).await;
+    h.at(200).await;
+    scripted.listed.store(true, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    h.until("listed again", |d| d.len() == 1).await;
+    h.at(10_000).await;
+    // The first supervisor ends when its open answers (at 300). The second opens at 200 and then
+    // once per backoff step after each 300 ms open: 500 + 1000, 1800 + 2000, 4100 + 5000.
+    assert_eq!(scripted.opens(), vec![0, 200, 1500, 3800, 9100]);
+    let s = h.devices().remove(0);
+    assert_eq!(s.firmware, Reading::Error(ReadError::ControlChannelBusy));
+    assert_eq!(
+        h.manager().set(&s.id, Setting::EqBands([0; 6])).poll(),
+        Some(Err(ApiError::ControlChannelBusy))
+    );
+}
+
+/// Reads `events` until it ends, failing if it does not end within a minute of tokio time.
+async fn until_ended(events: &mut mpsc::Receiver<DeviceEvent>) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        match timeout(deadline - Instant::now(), events.recv()).await {
+            Ok(Some(DeviceEvent::Changed(_))) => {}
+            Ok(None) => return,
+            Err(elapsed) => panic!("{elapsed}: the event stream did not end"),
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn event_stream_ends_after_shutdown_start_on() {
+    let mut h = start(Arc::new(xm4(INIT)));
+    h.first("init", init_done).await;
+    let mut second = h.manager().subscribe();
+    let ticket = h.manager.take().unwrap().shutdown();
+    assert_eq!(
+        timeout(Duration::from_secs(1), answer(&ticket)).await,
+        Ok(Ok(()))
+    );
+    until_ended(&mut h.events).await;
+    until_ended(&mut second).await;
+}
+
+/// The public entry, on its own runtime and real time.
+#[test]
+fn event_stream_ends_after_shutdown_start() {
+    let transport = testing::recorded(INIT, ReplayOptions::default()).unwrap();
+    let manager = DeviceManager::start(
+        transport,
+        Clock::system(),
+        Arc::new(|| {}),
+        ManagerConfig::new([7; 32]),
+    )
+    .unwrap();
+    let mut events = manager.subscribe();
+    assert_eq!(manager.listed().wait(), Ok(()));
+    assert_eq!(manager.shutdown().wait(), Ok(()));
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while events.blocking_recv().is_some() {}
+        let _ = done_tx.send(());
+    });
+    // A bound only for a failing run; a passing run ends as soon as the stream does.
+    assert_eq!(done_rx.recv_timeout(Duration::from_secs(30)), Ok(()));
 }

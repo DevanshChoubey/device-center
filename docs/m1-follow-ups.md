@@ -53,11 +53,16 @@ settled.
 - `dc watch` never prints a line for a value that disappears.
 - WI-C100 / WI-SP600N device class (Earbuds or neckband) is to be settled with the M2 mock.
 - Manager lifecycle:
-  - Dropping the manager without calling shutdown is untested.
-  - A busy channel followed by the device going away is untested.
-  - Shutdown does not cancel listing calls already in flight.
-  - A device that is removed and re-listed gets a second supervisor.
-  - The `start_on` event stream never ends.
+  - Done 2026-11-30 (test `drop_without_shutdown_closes_links`; no code change was needed):
+    dropping the manager without calling shutdown is untested.
+  - Done 2026-11-30 (test `busy_then_device_gone_is_removed`; no code change was needed): a busy
+    channel followed by the device going away is untested.
+  - Done 2026-11-30 (`shutdown_cancels_listing_in_flight`): shutdown does not cancel listing calls
+    already in flight. The manager's and the supervisors' listings now race the shutdown.
+  - Done 2026-11-30 (`relisted_device_gets_one_supervisor`): a device that is removed and
+    re-listed gets a second supervisor. An ending supervisor now touches only the entry it served.
+  - Done 2026-11-30 (`event_stream_ends_after_shutdown_start_on`): the `start_on` event stream
+    never ends. The manager closes its event hub once every supervisor has ended.
 - The device-id key file is written after it is created. A temp file plus a no-replace link would
   avoid a 0-byte read on two simultaneous first runs.
 

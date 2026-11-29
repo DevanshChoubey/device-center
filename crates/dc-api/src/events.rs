@@ -8,8 +8,12 @@
 //! costs at most one pending entry per device, and every changed id is still reported once the
 //! reader catches up. Order within the set is by id: an event says only "this device changed;
 //! read its snapshot".
+//!
+//! When the manager has shut down (or its handle was dropped) it closes the hub: each sender
+//! task sends the ids still in its set and then ends, so every receiver yields `None`.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::DeviceId;
@@ -30,6 +34,8 @@ pub enum DeviceEvent {
 struct Subscriber {
     dirty: Mutex<BTreeSet<DeviceId>>,
     wake: Notify,
+    /// Set (then `wake` notified) when the hub closes.
+    closed: AtomicBool,
 }
 
 impl Subscriber {
@@ -42,6 +48,8 @@ impl Subscriber {
 #[derive(Default)]
 pub(crate) struct Hub {
     subscribers: Mutex<Vec<Arc<Subscriber>>>,
+    /// Whether [`Hub::close`] was called; read and written under the `subscribers` lock.
+    closed: AtomicBool,
 }
 
 impl Hub {
@@ -51,20 +59,36 @@ impl Hub {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A new subscriber; its sender task runs on `runtime` until the receiver is dropped.
+    /// A new subscriber; its sender task runs on `runtime` until the receiver is dropped or the
+    /// hub is closed.
     pub(crate) fn subscribe(self: &Arc<Self>, runtime: &Handle) -> mpsc::Receiver<DeviceEvent> {
         let (tx, rx) = mpsc::channel(EVENT_CAPACITY);
+        let mut subscribers = self.subscribers();
+        // Under the lock, so a close either sees this subscriber or this sees the close.
         let subscriber = Arc::new(Subscriber {
             dirty: Mutex::new(BTreeSet::new()),
             wake: Notify::new(),
+            closed: AtomicBool::new(self.closed.load(Ordering::SeqCst)),
         });
-        self.subscribers().push(Arc::clone(&subscriber));
+        subscribers.push(Arc::clone(&subscriber));
+        drop(subscribers);
         let hub = Arc::clone(self);
         runtime.spawn(async move {
             send_loop(&subscriber, &tx).await;
             hub.subscribers().retain(|s| !Arc::ptr_eq(s, &subscriber));
         });
         rx
+    }
+
+    /// Ends every event stream once the ids already changed are sent; later changes are not
+    /// reported. Never blocks.
+    pub(crate) fn close(&self) {
+        let subscribers = self.subscribers();
+        self.closed.store(true, Ordering::SeqCst);
+        for subscriber in subscribers.iter() {
+            subscriber.closed.store(true, Ordering::SeqCst);
+            subscriber.wake.notify_one();
+        }
     }
 
     /// Device `id` changed. Never blocks.
@@ -76,13 +100,10 @@ impl Hub {
     }
 }
 
-/// Moves dirty ids into the channel until the receiver is dropped.
+/// Moves dirty ids into the channel until the receiver is dropped, or until the hub is closed
+/// and the set is empty (dropping `tx` then ends the stream).
 async fn send_loop(subscriber: &Subscriber, tx: &mpsc::Sender<DeviceEvent>) {
     loop {
-        tokio::select! {
-            () = subscriber.wake.notified() => {}
-            () = tx.closed() => return,
-        }
         loop {
             // Wait for room first, so an id stays in the set (and keeps merging) while full.
             let Ok(permit) = tx.reserve().await else {
@@ -93,6 +114,15 @@ async fn send_loop(subscriber: &Subscriber, tx: &mpsc::Sender<DeviceEvent>) {
                 Some(id) => permit.send(DeviceEvent::Changed(id)),
                 None => break,
             }
+        }
+        // Checked after the set ran empty: a close notified while sending is not missed, since
+        // `notify_one` keeps its permit for the next wait.
+        if subscriber.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        tokio::select! {
+            () = subscriber.wake.notified() => {}
+            () = tx.closed() => return,
         }
     }
 }
@@ -161,6 +191,21 @@ mod tests {
         }
         assert_eq!(rest.len(), EVENT_CAPACITY);
         assert_eq!(rest.last(), Some(&id(0)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn close_sends_pending_ids_then_ends_every_stream() {
+        let hub = Arc::new(Hub::default());
+        let mut rx = hub.subscribe(&Handle::current());
+        hub.changed(id(1));
+        hub.close();
+        assert_eq!(rx.recv().await, Some(DeviceEvent::Changed(id(1))));
+        assert_eq!(rx.recv().await, None);
+        // A subscriber made after the close ends at once.
+        let mut late = hub.subscribe(&Handle::current());
+        assert_eq!(late.recv().await, None);
+        settle().await;
+        assert!(hub.subscribers().is_empty());
     }
 
     #[tokio::test(start_paused = true)]

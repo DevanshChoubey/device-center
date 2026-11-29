@@ -13,6 +13,11 @@
 //!
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
 //! (or the manager restarting it) reopen in a tight loop.
+//!
+//! A device removed from the listing ends its supervisor at the next step (a listing, an open
+//! answering, a backoff); if it is listed again meanwhile, the new entry has its own supervisor
+//! and the old one never opens it or touches its control state. Every listing a supervisor makes
+//! races the shutdown.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +28,7 @@ use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
-use super::{Control, Shared, cancelled, error_kind};
+use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -113,14 +118,15 @@ enum Exit {
     Gone,
 }
 
-/// Runs until shutdown or until the device is gone; returns the device's id.
+/// Runs until shutdown or until the device is gone; returns the device's id and snapshot
+/// channel (which tells the manager which entry this supervisor served).
 pub(super) async fn run(
     shared: Arc<Shared>,
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
     span: Span,
-) -> DeviceId {
+) -> (DeviceId, watch::Sender<DeviceSnapshot>) {
     let id = target.id;
     let mut supervisor = Supervisor {
         cancel: shared.cancel.subscribe(),
@@ -136,10 +142,10 @@ pub(super) async fn run(
         let exit = supervisor.serve().await;
         supervisor.finish(exit);
         info!(?exit, "supervisor ended");
+        (id, supervisor.state)
     }
     .instrument(span)
-    .await;
-    id
+    .await
 }
 
 struct Supervisor {
@@ -161,6 +167,28 @@ impl Supervisor {
         self.shared.clock().now()
     }
 
+    /// Whether the device has left the listing (its entry, and the sender of `os_connected`,
+    /// are gone).
+    fn removed(&self) -> bool {
+        self.os_connected.has_changed().is_err()
+    }
+
+    /// Sets this device's control state, unless the device left the listing.
+    fn set_control(&self, control: Control) {
+        self.shared
+            .set_control(self.target.id, &self.state, control);
+    }
+
+    /// Whether the OS lists the device connected right now and it is still this supervisor's;
+    /// `Err` on shutdown.
+    async fn listed_connected(&mut self) -> Result<bool, Exit> {
+        let addr = self.target.addr;
+        match or_cancelled(&mut self.cancel, self.shared.os_connected(addr)).await {
+            Some(connected) => Ok(connected && !self.removed()),
+            None => Err(Exit::Shutdown),
+        }
+    }
+
     async fn serve(&mut self) -> Exit {
         loop {
             if let Err(exit) = self.attempt_once().await {
@@ -174,12 +202,19 @@ impl Supervisor {
 
     /// One open, and the session if it opened. `Err` ends the supervisor.
     async fn attempt_once(&mut self) -> Result<(), Exit> {
+        if self.removed() {
+            return Err(Exit::Gone);
+        }
         let profile = self.target.kind.profile();
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
             opened = self.shared.transport().open(self.target.addr, profile) => opened,
         };
+        if self.removed() {
+            debug!("device left the listing while opening");
+            return Err(Exit::Gone);
+        }
         match opened {
             Ok(link) => {
                 self.busy_since = None;
@@ -199,7 +234,7 @@ impl Supervisor {
                 | TransportError::AdapterMissing
                 | TransportError::AdapterOff),
             ) => {
-                if self.shared.os_connected(self.target.addr).await {
+                if self.listed_connected().await? {
                     debug!(
                         error = error_kind(&error),
                         "open failed though the device is listed connected; retrying on the backoff"
@@ -223,8 +258,7 @@ impl Supervisor {
     /// Runs the session until the link drops (`Ok`) or the manager shuts down (`Err`).
     async fn session(&mut self, link: dc_transport::Link) -> Result<SessionEnd, Exit> {
         let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-        self.shared
-            .set_control(self.target.id, Control::Session(commands.clone()));
+        self.set_control(Control::Session(commands.clone()));
         let session =
             self.target
                 .kind
@@ -235,7 +269,7 @@ impl Supervisor {
             () = cancelled(&mut self.cancel) => Err(()),
             end = &mut session => Ok(end),
         };
-        self.shared.set_control(self.target.id, Control::Idle);
+        self.set_control(Control::Idle);
         if let Ok(end) = result {
             return Ok(end);
         }
@@ -256,7 +290,7 @@ impl Supervisor {
     /// The link dropped (the session set `Lost { at }`): reconnect if the OS still reports the
     /// device connected.
     async fn lost(&mut self) -> Result<(), Exit> {
-        if !self.shared.os_connected(self.target.addr).await {
+        if !self.listed_connected().await? {
             return Err(Exit::Gone);
         }
         let now = self.now();
@@ -278,7 +312,7 @@ impl Supervisor {
         let now = self.now();
         let since = *self.busy_since.get_or_insert(now);
         debug!("control channel busy; retrying on the backoff");
-        self.shared.set_control(self.target.id, Control::Busy);
+        self.set_control(Control::Busy);
         let kind = self.target.kind;
         self.state.send_if_modified(|s| {
             let before = s.clone();
@@ -299,7 +333,7 @@ impl Supervisor {
             () = gone(&mut self.os_connected) => return Err(Exit::Gone),
             () = tokio::time::sleep(Duration::from_millis(delay)) => {}
         }
-        if self.shared.os_connected(self.target.addr).await {
+        if self.listed_connected().await? {
             Ok(())
         } else {
             Err(Exit::Gone)
@@ -308,7 +342,7 @@ impl Supervisor {
 
     /// The final snapshot once no session will run.
     fn finish(&mut self, exit: Exit) {
-        self.shared.set_control(self.target.id, Control::Idle);
+        self.set_control(Control::Idle);
         let now = self.now();
         let kind = self.target.kind;
         let busy = self.busy_since.is_some();

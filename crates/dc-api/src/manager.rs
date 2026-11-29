@@ -240,6 +240,18 @@ pub(crate) async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     let _ = cancel.wait_for(|c| *c).await;
 }
 
+/// `work`'s output, or `None` if the manager shuts down first (`work` is then dropped).
+pub(crate) async fn or_cancelled<T>(
+    cancel: &mut watch::Receiver<bool>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = cancelled(cancel) => None,
+        out = work => Some(out),
+    }
+}
+
 /// Who holds a Sony v1 device's control channel right now.
 #[derive(Debug)]
 pub(crate) enum Control {
@@ -279,9 +291,18 @@ impl Shared {
         self.devices.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sets the control state of device `id`, if it is still listed.
-    pub(crate) fn set_control(&self, id: DeviceId, control: Control) {
-        if let Some(entry) = self.devices().get_mut(&id) {
+    /// Sets the control state of device `id`, if it is still the entry whose snapshot is
+    /// `state` (a device removed and listed again is a new entry its old supervisor never
+    /// touches).
+    pub(crate) fn set_control(
+        &self,
+        id: DeviceId,
+        state: &watch::Sender<DeviceSnapshot>,
+        control: Control,
+    ) {
+        if let Some(entry) = self.devices().get_mut(&id)
+            && entry.state.same_channel(state)
+        {
             entry.control = control;
         }
     }
@@ -408,7 +429,8 @@ impl DeviceManager {
     }
 
     /// A bounded stream (256) of change events. When the reader falls behind, changes of one
-    /// device merge into one pending event; no session ever waits for a reader.
+    /// device merge into one pending event; no session ever waits for a reader. The stream ends
+    /// (`recv` yields `None`) once the manager has shut down or its handle was dropped.
     pub fn subscribe(&self) -> mpsc::Receiver<DeviceEvent> {
         self.shared.hub.subscribe(&self.shared.runtime)
     }
@@ -454,8 +476,9 @@ impl DeviceManager {
         Ticket::ready(result)
     }
 
-    /// Closes every link and stops the manager. The ticket answers once every session has
-    /// ended (each device then shows `NotConnected` with its values stale).
+    /// Closes every link and stops the manager, cancelling any listing of paired devices in
+    /// flight. The ticket answers once every session has ended (each device then shows
+    /// `NotConnected` with its values stale); every event stream then ends.
     pub fn shutdown(mut self) -> Ticket<()> {
         let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
         if let Some(shutdown) = self.shutdown.take() {
@@ -467,6 +490,8 @@ impl DeviceManager {
     }
 }
 
+/// Dropping the handle shuts the manager down as [`DeviceManager::shutdown`] does, without a
+/// ticket: every link is closed and every event stream ends.
 impl Drop for DeviceManager {
     fn drop(&mut self) {
         self.shared.cancel.send_replace(true);
@@ -491,45 +516,63 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
     }
 }
 
-/// The manager task: list, react to events and supervisor exits, shut down.
+/// The supervisor tasks; each ends with its device's id and snapshot channel.
+type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>)>;
+
+/// The manager task: list, react to events and supervisor exits, shut down (also when the
+/// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
+/// hold it up; once every supervisor has ended, every event stream ends.
 async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>) {
     let mut cancel = shared.cancel.subscribe();
     let mut events = shared.transport.events();
     let mut events_open = true;
-    let mut supervisors: JoinSet<DeviceId> = JoinSet::new();
-    let first = relist(&shared, &mut supervisors).await;
-    shared.listed.send_replace(Some(first));
-    loop {
-        tokio::select! {
-            biased;
-            () = cancelled(&mut cancel) => break,
-            Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
-                if let Ok(id) = done
-                    && let Some(entry) = shared.devices().get_mut(&id)
-                {
-                    entry.supervised = false;
-                    entry.control = Control::Idle;
+    let mut supervisors = Supervisors::new();
+    async {
+        let first = or_cancelled(&mut cancel, relist(&shared, &mut supervisors)).await;
+        shared
+            .listed
+            .send_replace(Some(first.unwrap_or(Err(ApiError::Shutdown))));
+        loop {
+            tokio::select! {
+                biased;
+                () = cancelled(&mut cancel) => return,
+                Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
+                    // Only the entry this supervisor served: a device removed and listed again
+                    // is a new entry with its own supervisor.
+                    if let Ok((id, state)) = done
+                        && let Some(entry) = shared.devices().get_mut(&id)
+                        && entry.state.same_channel(&state)
+                    {
+                        entry.supervised = false;
+                        entry.control = Control::Idle;
+                    }
                 }
-                // The device may have come back while its supervisor was finishing.
-                let _ = relist(&shared, &mut supervisors).await;
+                event = events.recv(), if events_open => match event {
+                    Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
+                        | TransportEvent::Changed(_)) => {}
+                    None => {
+                        warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
+                        events_open = false;
+                        continue;
+                    }
+                },
             }
-            event = events.recv(), if events_open => match event {
-                Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
-                    | TransportEvent::Changed(_)) => {
-                    let _ = relist(&shared, &mut supervisors).await;
-                }
-                None => {
-                    warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
-                    events_open = false;
-                }
-            },
+            // An event, or a supervisor ended (the device may have come back meanwhile).
+            if or_cancelled(&mut cancel, relist(&shared, &mut supervisors))
+                .await
+                .is_none()
+            {
+                return;
+            }
         }
     }
+    .await;
     info!("shutting down");
     while supervisors.join_next().await.is_some() {}
     for entry in shared.devices().values_mut() {
         entry.control = Control::Idle;
     }
+    shared.hub.close();
     if let Ok(completer) = shutdown.try_recv() {
         completer.complete(Ok(()));
     }
@@ -538,7 +581,7 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
 /// names and model matches, and starts a supervisor for every connected Sony v1 device without
 /// one.
-async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Result<(), ApiError> {
+async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,
         Err(error) => {
@@ -711,77 +754,4 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backoff_repeats_the_last_delay() {
-        let config = ManagerConfig::new([0; 32]);
-        let delays: Vec<u64> = (0..7).map(|i| config.backoff_ms(i)).collect();
-        assert_eq!(
-            delays,
-            vec![1000, 2000, 5000, 10_000, 30_000, 30_000, 30_000]
-        );
-        let empty = ManagerConfig {
-            reconnect_backoff_ms: Vec::new(),
-            ..config
-        };
-        assert_eq!(empty.backoff_ms(0), 1000);
-    }
-
-    // our rule D9 (specified behaviour, no busy reconnect loop): every delay is at least
-    // MIN_BACKOFF_MS, 100 ms, whatever the configuration says
-    #[test]
-    fn backoff_is_never_below_100_ms() {
-        let config = ManagerConfig {
-            reconnect_backoff_ms: vec![0, 99, 100, 250],
-            ..ManagerConfig::new([0; 32])
-        };
-        let delays: Vec<u64> = (0..5).map(|i| config.backoff_ms(i)).collect();
-        assert_eq!(delays, vec![100, 100, 100, 250, 250]);
-        let zero = ManagerConfig {
-            reconnect_backoff_ms: vec![0],
-            ..config
-        };
-        assert_eq!(zero.backoff_ms(3), 100);
-    }
-
-    #[tokio::test]
-    async fn a_connected_v1_device_is_connecting_once_listed() {
-        // `listed()` answers right after the first listing; a front end reading the devices then
-        // must not see a connected device as not connected because its supervisor has not run
-        // yet (rule A2). No await between the listing and the check: the supervisor cannot run.
-        let device = dc_transport::PairedDevice {
-            addr: BtAddr([2, 0, 0, 0, 0, 1]),
-            name: Some("Studio Cans".to_owned()),
-            // derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
-            modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
-            uuids: vec![dc_protocol::model::SONY_V1_UUID],
-            connected: true,
-        };
-        let transport = Arc::new(dc_transport::RecordedTransport::new(
-            device,
-            dc_transport::parse("").unwrap(),
-        ));
-        let (manager, _task) = DeviceManager::build(
-            Handle::current(),
-            transport,
-            Clock::system(),
-            Arc::new(|| {}),
-            ManagerConfig::new([0; 32]),
-        );
-        let mut supervisors = JoinSet::new();
-        relist(&manager.shared, &mut supervisors).await.unwrap();
-        let devices = manager.devices();
-        assert_eq!(devices.len(), 1);
-        assert_eq!(devices[0].model, Some("WH-1000XM4"));
-        assert_eq!(devices[0].link, LinkState::Connecting);
-        supervisors.abort_all();
-    }
-
-    #[test]
-    fn config_debug_hides_the_key() {
-        let text = format!("{:?}", ManagerConfig::new([0xab; 32]));
-        assert!(!text.contains("171") && !text.contains("ab"), "{text}");
-    }
-}
+mod tests;
