@@ -27,6 +27,7 @@ use dc_transport::{
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
+use crate::frames::{FrameSink, Tap};
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -102,6 +103,13 @@ pub fn start_on(
     config: ManagerConfig,
 ) -> DeviceManager {
     DeviceManager::start_on(runtime, transport, clock, repaint, config)
+}
+
+/// `transport` with the frame tap of `sink` on its links, as a manager built with
+/// [`ManagerConfig::frames`] wraps it, so a test can open a link and read what the sink records.
+/// The tap learns which paired devices are Galaxy Buds from `paired_devices`, so call that first.
+pub fn tapped(transport: ReplayTransport, sink: FrameSink, id_key: [u8; 32]) -> ReplayTransport {
+    Arc::new(Tap::new(transport, sink, id_key))
 }
 
 fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTransport, ReplayError> {
