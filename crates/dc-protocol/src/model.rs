@@ -87,6 +87,17 @@ impl NameRule {
     }
 }
 
+/// Which multipoint parts a model has (upstream `dualConnection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DualConnection {
+    /// Shows which device holds the connection (`hasRoutingIndicator`).
+    pub routing_indicator: bool,
+    /// Lets the user choose the routing (`hasRoutingControl`).
+    pub routing_control: bool,
+    /// Has the active-connection fix (`hasActiveFix`).
+    pub active_fix: bool,
+}
+
 /// Features a Sony model has, per its upstream config. A control is shown only if its flag is set.
 #[expect(
     clippy::struct_excessive_bools,
@@ -112,8 +123,12 @@ pub struct SonyCaps {
     pub pause_when_taken_off: bool,
     /// Voice notifications (`voiceNotifications`).
     pub voice_notifications: bool,
-    /// Multipoint connection settings present (`dualConnection`).
-    pub dual_connection: bool,
+    /// Speak-to-chat can be configured: sensitivity and timeout (`speakToChatConfig`).
+    pub speak_to_chat_config: bool,
+    /// Automatic power off by a timer (`automaticPowerOffByTime`).
+    pub auto_power_off_by_time: bool,
+    /// Multipoint connection settings present (`dualConnection`); the flags say which parts.
+    pub dual_connection: Option<DualConnection>,
     /// The model has ambient sound but no noise cancelling (`noNoiseCancelling`).
     pub no_noise_cancelling: bool,
 }
@@ -130,7 +145,9 @@ impl SonyCaps {
         auto_power_off_when_taken_off: false,
         pause_when_taken_off: false,
         voice_notifications: false,
-        dual_connection: false,
+        speak_to_chat_config: false,
+        auto_power_off_by_time: false,
+        dual_connection: None,
         no_noise_cancelling: false,
     };
 }
@@ -410,10 +427,11 @@ mod tests {
     // automaticPowerOffByTime, dualConnection.{hasRoutingIndicator,hasRoutingControl,hasActiveFix}), c7d169b
     #[test]
     fn every_model_matches_upstream_new_caps() {
-        const FULL: Option<(bool, bool, bool)> = Some((true, true, true));
-        const IND: Option<(bool, bool, bool)> = Some((true, false, false));
+        type Dual = Option<(bool, bool, bool)>;
+        const FULL: Dual = Some((true, true, true));
+        const IND: Dual = Some((true, false, false));
         // (name, speakToChatConfig, automaticPowerOffByTime, dualConnection)
-        let table: [(&str, bool, bool, Option<(bool, bool, bool)>); 23] = [
+        let table: [(&str, bool, bool, Dual); 23] = [
             ("LinkBuds", true, false, FULL),     // LinkBuds.js
             ("LinkBuds Fit", true, false, FULL), // LinkBudsFit.js
             ("LinkBuds S", true, false, FULL),   // LinkBudsS.js
@@ -442,12 +460,18 @@ mod tests {
         for (name, cfg, by_time, dual) in table {
             let c = model(name).caps;
             assert_eq!(c.speak_to_chat_config, cfg, "{name} speak_to_chat_config");
-            assert_eq!(c.auto_power_off_by_time, by_time, "{name} auto_power_off_by_time");
-            let want = dual.map(|(routing_indicator, routing_control, active_fix)| DualConnection {
-                routing_indicator,
-                routing_control,
-                active_fix,
-            });
+            assert_eq!(
+                c.auto_power_off_by_time, by_time,
+                "{name} auto_power_off_by_time"
+            );
+            let want =
+                dual.map(
+                    |(routing_indicator, routing_control, active_fix)| DualConnection {
+                        routing_indicator,
+                        routing_control,
+                        active_fix,
+                    },
+                );
             assert_eq!(c.dual_connection, want, "{name} dual_connection");
         }
     }
