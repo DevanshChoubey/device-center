@@ -145,6 +145,12 @@ fn any_busy(s: &DeviceSnapshot) -> bool {
         .contains(&true)
 }
 
+/// The text of the `.banner.err` that says another app holds the control channel (G8): the
+/// `ReadError` message, or `None` when no reading is blocked that way.
+pub fn busy_note(snapshot: &DeviceSnapshot) -> Option<String> {
+    any_busy(snapshot).then(|| ReadError::ControlChannelBusy.to_string())
+}
+
 /// How a freshness line is styled (the mock's `.fresh`, `.live`, `.stale`, `.off`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FreshKind {
@@ -190,13 +196,10 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
             FreshKind::Stale,
             format!("Connected · values from {}", day_time(at, now)),
         ),
-        LinkView::NoValues => fresh(FreshKind::Plain, "Connected · not read yet".to_owned()),
+        // G8 has no freshness copy for these: the mock's plain "Connected". Each value says
+        // for itself that it is not read; a busy channel is a banner (`busy_note`).
+        LinkView::NoValues | LinkView::Busy => fresh(FreshKind::Plain, "Connected".to_owned()),
         LinkView::Connecting => fresh(FreshKind::Plain, "Connecting…".to_owned()),
-        LinkView::Busy if short => fresh(FreshKind::Plain, "Connected · in use".to_owned()),
-        LinkView::Busy => fresh(
-            FreshKind::Plain,
-            "Connected · another app is using the control channel".to_owned(),
-        ),
         // design/mock/index.html:540
         LinkView::Lost { at } if short => {
             fresh(FreshKind::Stale, format!("Link lost {}", day_time(at, now)))
@@ -292,11 +295,12 @@ fn battery_view(
     };
     match reading {
         // A part the snapshot has not read on this link yet.
-        None => unknown(NOT_READ_YET.to_owned()),
+        None => unknown(ReadError::NotReadYet.to_string()),
         Some(Reading::Value { value, freshness }) => {
             let percent = value.percent.get();
-            let charging = value.charging == Some(true);
             let old = !link_up || is_stale(*freshness);
+            // An old value does not claim it is charging now.
+            let charging = value.charging == Some(true) && !old;
             BatteryView {
                 label,
                 percent: Some(percent),
@@ -309,8 +313,6 @@ fn battery_view(
         Some(Reading::Error(e)) => unknown(read_error_note(e)),
     }
 }
-
-const NOT_READ_YET: &str = "not read yet";
 
 /// design/mock/index.html:551: low at 15% or less, mid at 30% or less; old wins over both.
 fn level(percent: u8, old: bool) -> Level {
@@ -330,9 +332,11 @@ fn level(percent: u8, old: bool) -> Level {
 /// different from 0%. Everything else is G8: the error's own message.
 fn read_error_note(error: &ReadError) -> String {
     match error {
-        ReadError::NotReadYet => NOT_READ_YET.to_owned(),
+        // design/mock/index.html:556
         ReadError::NotReported => "not reported".to_owned(),
-        ReadError::NotConnected
+        // The mock has no copy for these: the error's own message.
+        ReadError::NotReadYet
+        | ReadError::NotConnected
         | ReadError::ModelNotRecognised
         | ReadError::FeatureNotOnModel
         | ReadError::NoReply
@@ -412,6 +416,9 @@ mod tests {
     use super::*;
     use crate::view::fixtures::{at, live_at, now, percent, read_at, studio_cans};
 
+    /// `ReadError::NotReadYet`'s message (dc-core reading.rs).
+    const NOT_READ_YET: &str = "not read from the device yet";
+
     fn line(link: LinkView, short: bool) -> String {
         fresh_line(&link, &now(), short).text
     }
@@ -476,7 +483,8 @@ mod tests {
         );
     }
 
-    // derived-doc: docs/m2-mock-gaps.md G8 (interim copy, owner decision open), G10.
+    // derived-doc: docs/m2-mock-gaps.md G8 ("Connecting: freshness 'Connecting…'"; "Stale values on
+    // a live link: 'Connected · values from 14:29'"), G10 for the time.
     #[test]
     fn fresh_lines_for_undrawn_states_follow_g8() {
         let t = at("2026-11-25T14:29:00Z");
@@ -492,14 +500,38 @@ mod tests {
             "values from before are never styled as live"
         );
         assert_eq!(
-            line(LinkView::Busy, false),
-            "Connected · another app is using the control channel"
-        );
-        assert_eq!(line(LinkView::NoValues, false), "Connected · not read yet");
-        assert_eq!(
             line(LinkView::NotConnected { last_seen: None }, false),
             "Not connected"
         );
+    }
+
+    // derived-doc: design/mock/index.html:537 (the short live form is plain "Connected"). G8 has
+    // no freshness copy for "connected, nothing read" or "control channel busy": the line is the
+    // mock's plain "Connected" and each value says for itself that it is not read.
+    #[test]
+    fn nothing_read_and_busy_say_plain_connected() {
+        for link in [LinkView::NoValues, LinkView::Busy] {
+            for short in [false, true] {
+                let l = fresh_line(&link, &now(), short);
+                assert_eq!(l.text, "Connected");
+                assert_eq!(l.kind, FreshKind::Plain);
+            }
+        }
+    }
+
+    // derived-doc: docs/m2-mock-gaps.md G8 ("Busy: .banner.err with the ReadError message"); the
+    // message is dc-core's `ReadError::ControlChannelBusy` Display.
+    #[test]
+    fn busy_note_carries_the_read_error_message() {
+        let mut s = studio_cans(72);
+        assert_eq!(busy_note(&s), None);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::ControlChannelBusy);
+        assert_eq!(
+            busy_note(&s).as_deref(),
+            Some("another app is using the device's control channel")
+        );
+        assert_eq!(link_view(&s), LinkView::Busy);
     }
 
     #[test]
@@ -586,8 +618,8 @@ mod tests {
     }
 
     // derived-doc: design/mock/index.html:549-556, commit 3c2d043 ("—" and "not reported").
-    // `NotReadYet` is the app's own state (Task 2) and reads "not read yet", apart from the
-    // device's "not reported" (see the report: the brief said "not reported" for both).
+    // `NotReadYet` is the app's own state (Task 2); the mock has no copy for it, so its note is
+    // dc-core's `ReadError::NotReadYet` message, distinct from the device's "not reported".
     #[test]
     fn battery_unknown_is_dash_not_zero() {
         let mut s = studio_cans(72);
@@ -597,7 +629,7 @@ mod tests {
         }];
         let b = only(&s);
         assert_eq!(b.percent, None);
-        assert_eq!(b.note.as_deref(), Some("not read yet"));
+        assert_eq!(b.note.as_deref(), Some(NOT_READ_YET));
         s.battery = vec![PartReading {
             part: Part::Single,
             reading: Reading::Error(ReadError::NotReported),
@@ -627,7 +659,7 @@ mod tests {
         assert_eq!(labels, ["Left", "Right", "Case"]);
         assert_eq!(all[0].percent, Some(64));
         assert_eq!(all[1].percent, None);
-        assert_eq!(all[1].note.as_deref(), Some("not read yet"));
+        assert_eq!(all[1].note.as_deref(), Some(NOT_READ_YET));
         assert_eq!(all[2].percent, None);
     }
 
@@ -706,6 +738,35 @@ mod tests {
         assert!(b.charging);
         assert_eq!(b.note.as_deref(), Some("charging"));
         assert_eq!(only(&studio_cans(72)).note, None);
+    }
+
+    // A lost or stale value is not current, so it does not claim "charging" (the mock's template
+    // would, design/mock/index.html:556; the truth rule outranks it).
+    #[test]
+    fn stale_or_lost_battery_does_not_claim_charging() {
+        let charging = |freshness| PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: percent(72, Some(true)),
+                freshness,
+            },
+        };
+        let mut lost = studio_cans(72);
+        lost.battery = vec![charging(live_at("2026-11-25T14:32:00Z"))];
+        lost.link = LinkState::Lost {
+            at: at("2026-11-25T14:29:00Z"),
+        };
+        let b = only(&lost);
+        assert!(!b.charging);
+        assert_eq!(b.note, None);
+        let mut stale = studio_cans(72);
+        stale.battery = vec![charging(Freshness::Stale {
+            since: at("2026-11-25T14:29:00Z"),
+        })];
+        let b = only(&stale);
+        assert!(!b.charging);
+        assert_eq!(b.note, None);
+        assert_eq!(b.percent, Some(72));
     }
 
     #[test]

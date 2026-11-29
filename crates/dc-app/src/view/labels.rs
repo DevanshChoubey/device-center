@@ -124,16 +124,37 @@ impl ModeBlock {
     }
 }
 
-/// The mode control for `snapshot`, or `None` when it has no listening mode to show: the model
-/// does not have one, or nothing has been read yet. `refusal` is the last write refused for
-/// this device.
-pub fn mode_block(snapshot: &DeviceSnapshot, refusal: Option<&ApiError>) -> Option<ModeBlock> {
+/// What the listening-mode control shows for a device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModeView {
+    /// The mode and its buttons.
+    Block(ModeBlock),
+    /// The model has no listening mode: draw nothing.
+    Unsupported,
+    /// The reading is an error (not read yet, no reply, busy, ...): draw "—" with this message
+    /// (G8). No mode is guessed.
+    Unavailable(String),
+}
+
+impl ModeView {
+    /// The block, if there is one.
+    pub fn into_block(self) -> Option<ModeBlock> {
+        match self {
+            ModeView::Block(block) => Some(block),
+            ModeView::Unsupported | ModeView::Unavailable(_) => None,
+        }
+    }
+}
+
+/// The mode control for `snapshot`. `refusal` is the last write refused for this device.
+pub fn mode_block(snapshot: &DeviceSnapshot, refusal: Option<&ApiError>) -> ModeView {
     match &snapshot.listening {
         Reading::Value { value, .. } => {
             let can = can_write(snapshot, &snapshot.listening);
-            Some(build(value, can, refusal))
+            ModeView::Block(build(value, can, refusal))
         }
-        Reading::Unsupported { .. } | Reading::Error(_) => None,
+        Reading::Unsupported { .. } => ModeView::Unsupported,
+        Reading::Error(error) => ModeView::Unavailable(error.to_string()),
     }
 }
 
@@ -237,7 +258,7 @@ mod tests {
     }
 
     fn block(s: &DeviceSnapshot) -> ModeBlock {
-        mode_block(s, None).unwrap()
+        mode_block(s, None).into_block().unwrap()
     }
 
     fn lost(mut s: DeviceSnapshot) -> DeviceSnapshot {
@@ -373,7 +394,9 @@ mod tests {
         expect(&s);
         // A refusal does not outrank it either.
         let l = lost(studio_cans(72));
-        let b = mode_block(&l, Some(&ApiError::NotConnected)).unwrap();
+        let b = mode_block(&l, Some(&ApiError::NotConnected))
+            .into_block()
+            .unwrap();
         assert_eq!(b.status, ModeStatus::LastKnown);
     }
 
@@ -383,7 +406,9 @@ mod tests {
     fn refusal_follows_failed_and_precedes_confirmed() {
         let refusal = ApiError::ControlChannelBusy;
         let text = refusal.to_string();
-        let b = mode_block(&studio_cans(72), Some(&refusal)).unwrap();
+        let b = mode_block(&studio_cans(72), Some(&refusal))
+            .into_block()
+            .unwrap();
         assert_eq!(b.status, ModeStatus::Refused(text.clone()));
         assert_eq!(b.status_text("Studio Cans"), text);
         assert!(b.status_is_error());
@@ -392,7 +417,10 @@ mod tests {
             ListeningMode::NoiseCancelling,
         ));
         assert!(matches!(
-            mode_block(&failed, Some(&refusal)).unwrap().status,
+            mode_block(&failed, Some(&refusal))
+                .into_block()
+                .unwrap()
+                .status,
             ModeStatus::Failed { .. }
         ));
         let waiting = with(pending(
@@ -400,7 +428,10 @@ mod tests {
             ListeningMode::NoiseCancelling,
         ));
         assert!(matches!(
-            mode_block(&waiting, Some(&refusal)).unwrap().status,
+            mode_block(&waiting, Some(&refusal))
+                .into_block()
+                .unwrap()
+                .status,
             ModeStatus::Waiting { .. }
         ));
     }
@@ -472,15 +503,26 @@ mod tests {
         assert!(b.buttons.iter().all(|x| !x.pending));
     }
 
+    // derived-doc: docs/m2-mock-gaps.md G8 ("a reading in error: '—' with the ReadError message").
+    // Unsupported (the model has no listening mode) draws nothing; an error or a mode not read
+    // yet is a different thing and carries its reason. Never a guessed mode.
     #[test]
-    fn no_block_without_a_listening_mode() {
+    fn unsupported_is_not_the_same_as_not_read_yet() {
         let mut s = studio_cans(72);
         s.listening = Reading::Unsupported {
             reason: "no noise control".to_owned(),
         };
-        assert_eq!(mode_block(&s, None), None);
-        // Nothing read yet: there is no mode to show, so no block (never a guessed one).
+        assert_eq!(mode_block(&s, None), ModeView::Unsupported);
         s.listening = Reading::Error(ReadError::NotReadYet);
-        assert_eq!(mode_block(&s, None), None);
+        assert_eq!(
+            mode_block(&s, None),
+            ModeView::Unavailable("not read from the device yet".to_owned())
+        );
+        s.listening = Reading::Error(ReadError::NoReply);
+        assert_eq!(
+            mode_block(&s, None),
+            ModeView::Unavailable("the device did not reply".to_owned())
+        );
+        assert!(mode_block(&s, None).into_block().is_none());
     }
 }

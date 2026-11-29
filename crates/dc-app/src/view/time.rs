@@ -144,10 +144,11 @@ mod tests {
         assert_eq!(at_phrase(at("2026-11-25T08:00:00Z"), &n), "at 08:00");
     }
 
-    // Days are the viewer's days: 23:30 UTC on the 24th is 00:30 on the 25th in Berlin (UTC+1).
+    // Days are the viewer's days: 23:30 UTC on the 24th is 00:30 on the 25th at UTC+1.
     #[test]
     fn days_follow_the_zone() {
-        let tz = TimeZone::get("Europe/Berlin").unwrap();
+        // A fixed UTC+1 (Berlin in November), so no system zone database is needed.
+        let tz = TimeZone::fixed(jiff::tz::offset(1));
         let n = Now {
             at: at("2026-11-25T14:32:00Z"),
             tz,
