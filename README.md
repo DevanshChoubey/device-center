@@ -10,7 +10,7 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 **Status:** pre-alpha. The `dc` command line reads and changes Sony protocol v1 headphones on
 Linux, not yet tried on real hardware; see [docs/devices.md](docs/devices.md) for what has been
-ported and verified.
+ported and verified. Brands and roadmap: [docs/brands.md](docs/brands.md).
 
 ## Principles
 
