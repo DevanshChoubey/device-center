@@ -49,6 +49,10 @@ pub use start::SYSTEM_START_TIMEOUT;
 /// The default reconnect backoff, in milliseconds; the last delay repeats.
 pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 
+/// The shortest reconnect delay, in milliseconds: a shorter configured delay is raised to this,
+/// so a reopen never runs in a busy loop (rule D9).
+const MIN_BACKOFF_MS: u64 = 100;
+
 /// Readings of a Sony device whose protocol v2 is not ported.
 pub(crate) const SONY_V2_REASON: &str = "Sony protocol v2 is not ported yet";
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
@@ -61,7 +65,8 @@ pub struct ManagerConfig {
     /// [`load_or_create_id_key`]: crate::load_or_create_id_key
     pub id_key: [u8; 32],
     /// Delays before each reopen attempt, in milliseconds; the last one repeats, and the
-    /// schedule starts over after a successful init. Empty means [`DEFAULT_BACKOFF_MS`].
+    /// schedule starts over after a successful init. Empty means [`DEFAULT_BACKOFF_MS`]. A delay
+    /// below 100 ms is raised to 100 ms, so a reopen never runs in a busy loop.
     pub reconnect_backoff_ms: Vec<u64>,
     /// Where every raw chunk of every control-channel link goes, if anywhere (for
     /// `dc --trace-frames` and `dc record`; see [`frames`](crate::frames)). `None` by default:
@@ -79,7 +84,7 @@ impl ManagerConfig {
         }
     }
 
-    /// The delay before reopen attempt `attempt` (0-based).
+    /// The delay before reopen attempt `attempt` (0-based), at least `MIN_BACKOFF_MS`.
     pub(crate) fn backoff_ms(&self, attempt: usize) -> u64 {
         let schedule = if self.reconnect_backoff_ms.is_empty() {
             &DEFAULT_BACKOFF_MS[..]
@@ -91,6 +96,7 @@ impl ManagerConfig {
             .or(schedule.last())
             .copied()
             .unwrap_or(1000)
+            .max(MIN_BACKOFF_MS)
     }
 }
 
