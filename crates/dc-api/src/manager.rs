@@ -576,7 +576,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Re
         }
         (shared.repaint)();
     }
-    for (id, addr, model, profile, state, os_connected) in start {
+    for (id, addr, kind, state, os_connected) in start {
         let span = info_span!("device", device = %id.short());
         let last_seen = supervisor::connecting(&state);
         supervisors.spawn(supervisor::run(
@@ -584,8 +584,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Re
             supervisor::Target {
                 id,
                 addr,
-                model,
-                profile,
+                kind,
                 last_seen,
             },
             state,
@@ -599,8 +598,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Re
 type Start = (
     DeviceId,
     BtAddr,
-    &'static ModelEntry,
-    Uuid128,
+    supervisor::SessionKind,
     watch::Sender<DeviceSnapshot>,
     watch::Receiver<bool>,
 );
@@ -659,8 +657,7 @@ fn upsert(
                 Some((
                     id,
                     entry.addr,
-                    model,
-                    profile,
+                    supervisor::SessionKind::SonyV1 { model, profile },
                     entry.state.clone(),
                     entry.os_connected.subscribe(),
                 ))
