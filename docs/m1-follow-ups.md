@@ -48,6 +48,9 @@ settled.
   noise control.
 - The `testing` feature is enabled on dc-cli's normal dependency, so it unifies into every front
   end. Add a dc-cli `replay` feature.
+- Removing a device does not end its running session or cancel an in-flight open. A re-listed
+  device's new supervisor can then see a real `ProfileBusy` from our own old link and show
+  `ControlChannelBusy` until a backoff retry. Race the open and the session against removal.
 - `jiff` `TimeZone::system()` silently falls back to UTC without zoneinfo (Windows).
 - `--replay` still creates the real device-id key file.
 - `dc watch` never prints a line for a value that disappears.

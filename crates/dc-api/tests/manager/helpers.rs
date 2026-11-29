@@ -1,0 +1,289 @@
+//! Shared helpers for the manager tests.
+
+// clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use dc_api::testing::{self};
+use dc_api::{ApiError, DeviceEvent, DeviceManager, DeviceSnapshot, ManagerConfig, Repaint};
+use dc_core::{Battery, Clock, Freshness, Part, PartReading, Percent, Reading, Timestamp};
+use dc_protocol::model::SONY_V1_UUID;
+use dc_transport::{
+    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
+    TransportError, TransportEvent, parse,
+};
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep_until, timeout};
+
+pub(crate) const INIT: &str = include_str!("../fixtures/xm4_init_derived.txt");
+pub(crate) const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
+// derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
+pub(crate) const XM4_MODALIAS: &str = "bluetooth:v054Cp0D58d0C00";
+
+// derived-upstream: sonySocketV1.js:setAmbientSoundControl + our read-back GET, and
+// _parseAmbientSoundControl for the reply; c7d169b, computed by hand (the same frames as the
+// session test `write_confirmed_by_read_back`).
+pub(crate) const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+pub(crate) fn xm4_device() -> PairedDevice {
+    PairedDevice {
+        addr: ADDR,
+        name: Some("Studio Cans".to_owned()),
+        modalias: Some(XM4_MODALIAS.to_owned()),
+        uuids: vec![SONY_V1_UUID],
+        connected: true,
+    }
+}
+
+pub(crate) fn xm4(text: &str) -> RecordedTransport {
+    RecordedTransport::new(xm4_device(), parse(text).unwrap())
+}
+
+pub(crate) fn ms(t: i64) -> Timestamp {
+    Timestamp::from_millis(t)
+}
+
+pub(crate) fn battery_72(freshness: Freshness) -> Vec<PartReading<Battery>> {
+    // derived-upstream: sonySocketV1.js:_parseBatteryStatus (11 00 48 00: 72%, not charging)
+    vec![PartReading {
+        part: Part::Single,
+        reading: Reading::Value {
+            value: Battery {
+                percent: Percent::new(72).unwrap(),
+                charging: Some(false),
+            },
+            freshness,
+        },
+    }]
+}
+
+pub(crate) struct Harness {
+    pub manager: Option<DeviceManager>,
+    pub events: mpsc::Receiver<DeviceEvent>,
+    pub start: Instant,
+    pub repaints: Arc<AtomicUsize>,
+}
+
+pub(crate) fn start(transport: Arc<dyn Transport>) -> Harness {
+    start_with(transport, ManagerConfig::new([7; 32]))
+}
+
+pub(crate) fn start_with(transport: Arc<dyn Transport>, config: ManagerConfig) -> Harness {
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let repaints = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&repaints);
+    let repaint: Repaint = Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let manager = testing::start_on(&Handle::current(), transport, clock, repaint, config);
+    let events = manager.subscribe();
+    Harness {
+        manager: Some(manager),
+        events,
+        start,
+        repaints,
+    }
+}
+
+impl Harness {
+    pub(crate) fn manager(&self) -> &DeviceManager {
+        self.manager.as_ref().unwrap()
+    }
+
+    pub(crate) fn devices(&self) -> Vec<DeviceSnapshot> {
+        self.manager().devices()
+    }
+
+    /// Waits (on change events) until `condition` holds for the device list.
+    pub(crate) async fn until(
+        &mut self,
+        what: &str,
+        mut condition: impl FnMut(&[DeviceSnapshot]) -> bool,
+    ) -> Vec<DeviceSnapshot> {
+        let deadline = Instant::now() + Duration::from_secs(600);
+        loop {
+            let devices = self.devices();
+            if condition(&devices) {
+                return devices;
+            }
+            match timeout(deadline - Instant::now(), self.events.recv()).await {
+                Ok(Some(DeviceEvent::Changed(_))) => {}
+                Ok(None) => panic!("event stream ended before {what}: {devices:?}"),
+                Err(elapsed) => panic!("{elapsed} waiting for {what}: {devices:?}"),
+            }
+        }
+    }
+
+    pub(crate) async fn first(
+        &mut self,
+        what: &str,
+        mut condition: impl FnMut(&DeviceSnapshot) -> bool,
+    ) -> DeviceSnapshot {
+        self.until(what, |d| d.first().is_some_and(&mut condition))
+            .await
+            .remove(0)
+    }
+
+    pub(crate) async fn at(&self, t: u64) {
+        sleep_until(self.start + Duration::from_millis(t)).await;
+    }
+
+    pub(crate) fn now_ms(&self) -> u128 {
+        self.start.elapsed().as_millis()
+    }
+}
+
+/// Polls a ticket on the paused clock until it is answered (`wait` would block the test's only
+/// thread).
+pub(crate) async fn answer<T: Clone>(ticket: &dc_api::Ticket<T>) -> Result<T, ApiError> {
+    for _ in 0..100_000 {
+        if let Some(answer) = ticket.poll() {
+            return answer;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("ticket not answered");
+}
+
+pub(crate) fn init_done(s: &DeviceSnapshot) -> bool {
+    matches!(s.listening, Reading::Value { .. })
+}
+
+/// Wraps a recorded transport: the first `busy_opens` opens fail with `ProfileBusy`, open times
+/// are logged, the modalias can be withheld, events can be injected, the device can be taken out
+/// of the listing, a listing can be made to never answer, and opens can be made slow.
+pub(crate) struct Scripted {
+    pub inner: RecordedTransport,
+    pub start: Instant,
+    pub busy_opens: AtomicUsize,
+    pub opens: Mutex<Vec<u128>>,
+    pub modalias: Mutex<Option<String>>,
+    /// When set, every open fails with this error (after the busy ones).
+    pub open_error: Mutex<Option<TransportError>>,
+    pub injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
+    /// Whether the device is in the paired-device listing (it is by default).
+    pub listed: AtomicBool,
+    /// When set, every listing from then on never answers.
+    pub listing_hangs: AtomicBool,
+    /// How long each open takes before it answers, in milliseconds.
+    pub open_delay_ms: AtomicU64,
+}
+
+impl Scripted {
+    pub(crate) fn new(inner: RecordedTransport, busy_opens: usize) -> Self {
+        Self {
+            inner,
+            start: Instant::now(),
+            busy_opens: AtomicUsize::new(busy_opens),
+            opens: Mutex::new(Vec::new()),
+            modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
+            open_error: Mutex::new(None),
+            injected: Mutex::new(Vec::new()),
+            listed: AtomicBool::new(true),
+            listing_hangs: AtomicBool::new(false),
+            open_delay_ms: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn opens(&self) -> Vec<u128> {
+        self.opens.lock().unwrap().clone()
+    }
+
+    pub(crate) async fn inject(&self, event: TransportEvent) {
+        let senders = self.injected.lock().unwrap().clone();
+        for tx in senders {
+            tx.send(event).await.unwrap();
+        }
+    }
+}
+
+impl Transport for Scripted {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move {
+            if self.listing_hangs.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            if !self.listed.load(Ordering::SeqCst) {
+                return Ok(Vec::new());
+            }
+            let mut list = self.inner.paired_devices().await?;
+            for d in &mut list {
+                d.modalias.clone_from(&self.modalias.lock().unwrap());
+            }
+            Ok(list)
+        })
+    }
+
+    fn open(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        Box::pin(async move {
+            self.opens
+                .lock()
+                .unwrap()
+                .push(self.start.elapsed().as_millis());
+            let delay = self.open_delay_ms.load(Ordering::SeqCst);
+            if delay > 0 {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
+            let busy = self
+                .busy_opens
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            if busy {
+                return Err(TransportError::ProfileBusy);
+            }
+            let failure = self.open_error.lock().unwrap().clone();
+            if let Some(error) = failure {
+                return Err(error);
+            }
+            self.inner.open(addr, profile).await
+        })
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        let (tx, rx) = mpsc::channel(16);
+        self.injected.lock().unwrap().push(tx);
+        rx
+    }
+}
+
+pub(crate) fn header_only(address: &str, name: Option<&str>) -> String {
+    let mut text = format!("# provenance: derived-upstream\n# address: {address}\n");
+    if let Some(name) = name {
+        writeln!(text, "# name: {name}").unwrap();
+    }
+    text
+}
+
+/// Reads `events` until it ends, failing if it does not end within a minute of tokio time.
+pub(crate) async fn until_ended(events: &mut mpsc::Receiver<DeviceEvent>) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        match timeout(deadline - Instant::now(), events.recv()).await {
+            Ok(Some(DeviceEvent::Changed(_))) => {}
+            Ok(None) => return,
+            Err(elapsed) => panic!("{elapsed}: the event stream did not end"),
+        }
+    }
+}

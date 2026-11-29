@@ -104,6 +104,10 @@ impl Hub {
 /// and the set is empty (dropping `tx` then ends the stream).
 async fn send_loop(subscriber: &Subscriber, tx: &mpsc::Sender<DeviceEvent>) {
     loop {
+        // Read before the drain: `changed` inserts and `close` stores under one lock, so a
+        // change notified before the close is in the set the drain below empties. Reading after
+        // the drain could miss one that landed between the two.
+        let closed = subscriber.closed.load(Ordering::SeqCst);
         loop {
             // Wait for room first, so an id stays in the set (and keeps merging) while full.
             let Ok(permit) = tx.reserve().await else {
@@ -115,9 +119,9 @@ async fn send_loop(subscriber: &Subscriber, tx: &mpsc::Sender<DeviceEvent>) {
                 None => break,
             }
         }
-        // Checked after the set ran empty: a close notified while sending is not missed, since
-        // `notify_one` keeps its permit for the next wait.
-        if subscriber.closed.load(Ordering::SeqCst) {
+        // A close that comes after the read above is not missed: `notify_one` keeps its permit
+        // for the next wait, and the next round drains again.
+        if closed {
             return;
         }
         tokio::select! {

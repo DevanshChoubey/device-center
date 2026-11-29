@@ -431,6 +431,10 @@ impl DeviceManager {
     /// A bounded stream (256) of change events. When the reader falls behind, changes of one
     /// device merge into one pending event; no session ever waits for a reader. The stream ends
     /// (`recv` yields `None`) once the manager has shut down or its handle was dropped.
+    ///
+    /// A stream that ends means every device is now not connected: changes after the close are
+    /// not delivered, so a front end must show each device as not connected from then on and
+    /// never keep drawing its last values as live.
     pub fn subscribe(&self) -> mpsc::Receiver<DeviceEvent> {
         self.shared.hub.subscribe(&self.shared.runtime)
     }
