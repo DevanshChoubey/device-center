@@ -181,15 +181,20 @@ pub enum MatchResult {
     NeedsModalias,
 }
 
-/// Matches a device like upstream `isSony` and `SonyConfiguration.find`: v1 UUID first, then v2;
-/// without a modalias the answer is [`MatchResult::NeedsModalias`]; otherwise the first entry in
-/// table order whose modalias prefix or name rule matches.
+/// Matches a device against the Sony table.
+///
+/// Family (as upstream `SonyDevice._initialize`): v2 if the v2 UUID is advertised, even when v1
+/// is also present; v1 only when v1 alone is advertised; neither is [`MatchResult::NotSupported`].
+/// Without a modalias (or an empty one) the answer is [`MatchResult::NeedsModalias`]. Otherwise
+/// the first entry in table order whose modalias prefix is contained in the modalias or whose
+/// name rule matches the name wins (upstream `SonyConfiguration.find`). A missing name never
+/// matches by name (our choice; upstream would test the text "undefined").
 #[must_use]
 pub fn match_device(facts: &DeviceFacts<'_>) -> MatchResult {
-    let (family, profile_uuid) = if facts.uuids.contains(&SONY_V1_UUID) {
-        (Family::SonyV1, SONY_V1_UUID)
-    } else if facts.uuids.contains(&SONY_V2_UUID) {
+    let (family, profile_uuid) = if facts.uuids.contains(&SONY_V2_UUID) {
         (Family::SonyV2, SONY_V2_UUID)
+    } else if facts.uuids.contains(&SONY_V1_UUID) {
+        (Family::SonyV1, SONY_V1_UUID)
     } else {
         return MatchResult::NotSupported;
     };
@@ -290,16 +295,17 @@ mod tests {
         assert_eq!(m.profile_uuid, uuid(V2));
     }
 
-    // derived-upstream: sonyDevice.js SonyUUIDv1 is checked before v2 in profile selection, c7d169b
+    // derived-upstream: sonyDevice.js:_initialize, c7d169b
     #[test]
-    fn v1_wins_when_both_uuids_advertised() {
+    fn v2_wins_when_both_uuids_advertised() {
         let u = [uuid(V2), uuid(V1)];
         let m = matched(match_device(&DeviceFacts {
             name: None,
             modalias: Some("bluetooth:v054Cp0D58d0C00"),
             uuids: &u,
         }));
-        assert_eq!(m.family, Family::SonyV1);
+        assert_eq!(m.family, Family::SonyV2);
+        assert_eq!(m.profile_uuid, uuid(V2));
     }
 
     // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b
