@@ -129,9 +129,11 @@ impl App {
         }
     }
 
-    /// Closes every link (rule D4) and stops the manager.
-    pub(crate) fn stop(self) {
+    /// Closes every link (rule D4) and stops the manager. Returns the frame queue (for `dc
+    /// record` to take the last frames) and how many frames it could not hold.
+    pub(crate) fn stop(self) -> (Option<Receiver<FrameRecord>>, usize) {
         let _ = self.manager.shutdown().wait();
+        (self.frames, self.dropped.load(Ordering::Relaxed))
     }
 }
 
@@ -143,7 +145,14 @@ fn frame_sink(
     if !trace && record.is_none() {
         return None;
     }
-    Some(FrameSink::new(move |r: &FrameRecord| {
+    // A recording gets masked frames (and so does tracing during a recording); tracing alone
+    // shows them as they are.
+    let make = if record.is_some() {
+        FrameSink::masked
+    } else {
+        FrameSink::new
+    };
+    Some(make(move |r: &FrameRecord| {
         if trace {
             // Short id only: never the address or the name (rule D7).
             let _ = writeln!(

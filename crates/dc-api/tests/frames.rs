@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use dc_api::frames::{
     FILL_IN, FrameDirection, FrameRecord, FrameSink, RECORDING_ADDRESS, RECORDING_NAME,
-    recording_header, recording_line,
+    recording_header, recording_line, with_unmasked_warning,
 };
 use dc_api::testing::{self, ReplayError, ReplayOptions, ReplayTransport};
 use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint};
@@ -176,6 +176,8 @@ fn recording_line_is_a_fixture_line() {
         at_ms: 120,
         direction: FrameDirection::ToDevice,
         bytes: vec![0x3e, 0x0c, 0x3c],
+        masked: 0,
+        unmasked: 0,
     };
     assert_eq!(recording_line(&record), "120 out 3e 0c 3c\n");
     let record = FrameRecord {
@@ -224,4 +226,120 @@ async fn replay_header_busy_makes_every_open_busy() {
         testing::recorded(&bad, ReplayOptions::default()).err(),
         Some(ReplayError::BadReplayOption("sideways".to_owned()))
     );
+}
+
+/// A Sony v1 frame by the upstream algorithm (sonySocketBase.js `_encodeSonyMessage`, c7d169b),
+/// transcribed here rather than taken from our encoder.
+fn sony_frame(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
+    let mut body = vec![kind, seq];
+    body.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+    body.extend_from_slice(payload);
+    let sum = body.iter().fold(0u8, |s, &b| s.wrapping_add(b));
+    body.push(sum);
+    let mut out = vec![0x3e];
+    for b in body {
+        if (0x3c..=0x3e).contains(&b) {
+            out.extend([0x3d, b & 0xef]);
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(0x3c);
+    out
+}
+
+/// derived-upstream: sonySocketV1.js `_parseDeviceList` (:724-790), `PERI_NTFY_PARAM` (0x39,
+/// sonyConfig.js PTV1T2) in `handleMessageType2` (:915-920), commit
+/// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5: one paired host, fictional address and name.
+fn device_list_payload(mac: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut p = vec![0x39, 0x01, 0x01];
+    p.extend_from_slice(mac);
+    p.push(0x01);
+    p.push(u8::try_from(name.len()).unwrap());
+    p.extend_from_slice(name);
+    p.push(0x01);
+    p
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_masked_sink_gets_paired_hosts_masked_and_frames_still_valid() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let config = ManagerConfig {
+        frames: Some(sink),
+        ..ManagerConfig::new([7; 32])
+    };
+    let list = sony_frame(
+        0x0e,
+        0x00,
+        &device_list_payload(b"5A:11:22:33:44:55", b"Pixel Phone"),
+    );
+    // Our ACK of the device's seq-0 command: seq 1, empty payload (as in INIT).
+    let text = format!(
+        "{INIT}200 in {}\n200 out 3e 01 01 00 00 00 00 02 3c\n",
+        hex(&list)
+    );
+    let transport = testing::recorded(&text, ReplayOptions::default()).unwrap();
+    let manager = start(transport, config);
+    first(&manager, init_done).await;
+    // The ACK going out shows the session decoded the (unmasked) frame it was handed.
+    timeout(Duration::from_secs(60), async {
+        while records.lock().unwrap().len() < chunks(&text).len() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let seen = records.lock().unwrap().clone();
+    let got: Vec<(FrameDirection, Vec<u8>)> = seen
+        .iter()
+        .map(|r| (r.direction, r.bytes.clone()))
+        .collect();
+    let mut want = chunks(&text);
+    let masked = sony_frame(
+        0x0e,
+        0x00,
+        &device_list_payload(b"02:00:00:00:00:02", b"***********"),
+    );
+    if let Some(last_in) = want
+        .iter_mut()
+        .rev()
+        .find(|(d, _)| *d == FrameDirection::FromDevice)
+    {
+        last_in.1 = masked;
+    }
+    assert_eq!(got, want);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 2);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+#[test]
+fn an_unmasked_warning_goes_after_the_header_and_still_parses() {
+    let text = format!("{}0 out 3e 0c 3c\n", recording_header(Some("WH-1000XM4")));
+    assert_eq!(with_unmasked_warning(&text, 0), text);
+    let warned = with_unmasked_warning(&text, 2);
+    let fixture = parse(&warned).unwrap();
+    let warning = fixture.header_value("warning").unwrap();
+    assert!(warning.starts_with("2 Bluetooth address"), "{warning}");
+    assert_eq!(fixture.lines.len(), 1);
+    assert!(warned.ends_with("0 out 3e 0c 3c\n"), "{warned}");
+}
+
+#[test]
+fn the_recording_note_claims_only_what_is_masked() {
+    let fixture = parse(&recording_header(None)).unwrap();
+    let note = fixture.header_value("note").unwrap();
+    assert!(note.contains("header address and name replaced"), "{note}");
+    assert!(note.contains("inside decoded Sony frames"), "{note}");
+    assert!(note.contains("not masked"), "{note}");
 }

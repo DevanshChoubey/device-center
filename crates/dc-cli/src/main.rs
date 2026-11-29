@@ -75,8 +75,9 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::List => list(&app),
         Command::Status { device } => status(&app, device),
         Command::Set { device, change } => set(&app, device, change),
-        Command::Watch { device } => follow::watch(&app, device, None),
-        Command::Record { device, out } => follow::watch(&app, device, Some(out)),
+        Command::Watch { device } => follow::watch(&app, device),
+        // Stops the manager itself, to take the frames flushed as the links close.
+        Command::Record { device, out } => return follow::record(app, device, out),
     };
     app.stop();
     result

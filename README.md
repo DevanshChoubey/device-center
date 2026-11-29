@@ -47,9 +47,11 @@ cargo run -p dc-cli -- record <id-or-name> --out capture.txt
 A device is named by at least 4 characters of the id `dc list` prints, or by its exact name.
 `set` waits for the device to confirm the change and exits with 3 if it does not. `--replay
 <fixture>` runs any command on a recorded fixture instead of Bluetooth, and `--trace-frames`
-prints every raw frame to stderr, tagged with the device's short id. `record` writes the address
-and name as `02:00:00:00:00:01` and `Studio Cans`; fill in the firmware, OS and date lines, and
-check every line for personal data before sharing a recording.
+prints every raw frame to stderr, tagged with the device's short id. `record` replaces the address
+and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and masks Bluetooth
+addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
+mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
+OS and date lines, and check every line before sharing a recording.
 
 ## Licence
 

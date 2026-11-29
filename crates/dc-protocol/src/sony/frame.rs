@@ -10,9 +10,9 @@
 use thiserror::Error;
 
 /// Start-of-frame byte.
-const HEADER: u8 = 0x3E;
+pub(super) const HEADER: u8 = 0x3E;
 /// End-of-frame byte.
-const TRAILER: u8 = 0x3C;
+pub(super) const TRAILER: u8 = 0x3C;
 /// Escape byte: the next byte is a reserved byte with bit 4 cleared.
 const ESCAPE: u8 = 0x3D;
 /// Mask applied to a reserved byte when escaping.
@@ -26,7 +26,7 @@ const COMMAND_2: u8 = 0x0E;
 
 /// Largest pending frame, in raw bytes including start and end bytes. Our limit (rule D5), not
 /// upstream's.
-const MAX_FRAME_BYTES: usize = 4096;
+pub(super) const MAX_FRAME_BYTES: usize = 4096;
 /// Smallest unescaped body-plus-checksum: kind, seq, 4 length bytes, checksum.
 const MIN_UNESCAPED: usize = 7;
 
@@ -158,7 +158,7 @@ fn unescape(bytes: &[u8]) -> Result<Vec<u8>, FrameError> {
 }
 
 /// Decodes one raw frame, `HEADER ... TRAILER` inclusive.
-fn decode_frame(raw: &[u8]) -> Result<Frame, FrameError> {
+pub(super) fn decode_frame(raw: &[u8]) -> Result<Frame, FrameError> {
     let inner = raw
         .strip_prefix(&[HEADER])
         .and_then(|r| r.strip_suffix(&[TRAILER]))

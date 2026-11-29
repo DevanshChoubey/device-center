@@ -451,3 +451,151 @@ fn watch_prints_changes_until_interrupted() {
     assert!(text.contains("72%  read "), "{text}");
     assert!(text.contains("Noise Cancelling"), "{text}");
 }
+
+/// A Sony v1 frame, by the upstream algorithm (sonySocketBase.js `_encodeSonyMessage`, c7d169b):
+/// `3E ‖ esc(kind, seq, len u32 BE, payload, checksum) ‖ 3C`, checksum the byte sum mod 256,
+/// and 3C/3D/3E escaped as `3D, b & EF`.
+#[cfg(unix)]
+fn sony_frame(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
+    let mut body = vec![kind, seq];
+    body.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+    body.extend_from_slice(payload);
+    let sum = body.iter().fold(0u8, |s, &b| s.wrapping_add(b));
+    body.push(sum);
+    let mut out = vec![0x3e];
+    for b in body {
+        if (0x3c..=0x3e).contains(&b) {
+            out.extend([0x3d, b & 0xef]);
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(0x3c);
+    out
+}
+
+#[cfg(unix)]
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The phone a multipoint headset reports in its paired-host list.
+#[cfg(unix)]
+const PHONE_MAC: &str = "5A:11:22:33:44:55";
+#[cfg(unix)]
+const PHONE_NAME: &str = "Pixel Phone";
+
+/// derived-upstream: sonySocketV1.js `_parseDeviceList` (:724-790) and the `PERI_NTFY_PARAM` case of
+/// `handleMessageType2` (:915-920), sonyConfig.js `PTV1T2.PERI_NTFY_PARAM` = 0x39, BudsLink commit
+/// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5: a command-2 frame with payload `39 01 <count>`, then
+/// per host 17 ASCII address bytes, a connected byte, a name length and the name, then one
+/// playback byte. The host's address and name are fictional.
+#[cfg(unix)]
+fn device_list_frame() -> Vec<u8> {
+    let mut payload = vec![0x39, 0x01, 0x01];
+    payload.extend_from_slice(PHONE_MAC.as_bytes());
+    payload.push(0x01);
+    payload.push(u8::try_from(PHONE_NAME.len()).unwrap());
+    payload.extend_from_slice(PHONE_NAME.as_bytes());
+    payload.push(0x01);
+    sony_frame(0x0e, 0x00, &payload)
+}
+
+/// Records `extra` lines after the init exchange and returns (code, stdout, stderr, file).
+#[cfg(unix)]
+fn record_with(env: &Env, extra: &str) -> (Option<i32>, String, String, String) {
+    let source = format!("{INIT}{extra}");
+    let fixture = env.fixture("extra.txt", &source);
+    let out_path = env.dir.path().join("recorded.txt");
+    let expected_lines = source.lines().filter(|l| !l.starts_with('#')).count();
+    let child = spawn(
+        env,
+        &[
+            "--replay",
+            path(&fixture),
+            "record",
+            "Studio Cans",
+            "--out",
+            path(&out_path),
+        ],
+    );
+    wait_until("every chunk recorded", || {
+        std::fs::read_to_string(&out_path)
+            .is_ok_and(|t| t.lines().filter(|l| !l.starts_with('#')).count() >= expected_lines)
+    });
+    interrupt(&child);
+    let (code, out, err) = finish(child);
+    (code, out, err, std::fs::read_to_string(&out_path).unwrap())
+}
+
+#[cfg(unix)]
+#[test]
+fn record_masks_paired_host_addresses_and_names_inside_frames() {
+    let env = Env::new();
+    // Our ACK of the device's seq-0 command is seq 1 with an empty payload (as in INIT).
+    let extra = format!(
+        "200 in {}\n200 out 3e 01 01 00 00 00 00 02 3c\n",
+        hex(&device_list_frame())
+    );
+    let (code, _, err, recorded) = record_with(&env, &extra);
+    assert_eq!(code, Some(0));
+    assert!(!recorded.contains(&hex(PHONE_MAC.as_bytes())), "{recorded}");
+    assert!(
+        !recorded.contains(&hex(&PHONE_MAC.as_bytes()[..8])),
+        "{recorded}"
+    );
+    assert!(
+        !recorded.contains(&hex(PHONE_NAME.as_bytes())),
+        "{recorded}"
+    );
+    assert!(recorded.contains(&hex(b"02:00:00:00:00:02")), "{recorded}");
+    assert!(!recorded.contains("# warning:"), "{recorded}");
+    assert!(
+        recorded.contains("header address and name replaced"),
+        "{recorded}"
+    );
+    assert!(err.contains("masked"), "{err}");
+    // The masked frame is still a valid frame: same length, checksum recomputed, so the
+    // session acknowledges it on replay and the exchange replays to the end.
+    let masked = recorded
+        .lines()
+        .find(|l| l.contains(" in ") && l.contains(&hex(b"02:00:00:00:00:02")))
+        .unwrap();
+    let bytes: Vec<u8> = masked
+        .split(' ')
+        .skip(2)
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    assert_eq!(bytes.len(), device_list_frame().len());
+    let mut payload = vec![0x39, 0x01, 0x01];
+    payload.extend_from_slice(b"02:00:00:00:00:02");
+    payload.extend_from_slice(&[0x01, 0x0b]);
+    payload.extend_from_slice(b"***********");
+    payload.push(0x01);
+    assert_eq!(bytes, sony_frame(0x0e, 0x00, &payload));
+    let out_path = env.dir.path().join("recorded.txt");
+    let out = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn record_flags_the_file_when_an_address_cannot_be_masked() {
+    let env = Env::new();
+    // Bytes outside any frame (the session discards them), holding an address split over two
+    // chunks: they cannot be masked as part of a frame, so the file must say so.
+    let mac = PHONE_MAC.as_bytes();
+    let extra = format!("200 in {}\n210 in {}\n", hex(&mac[..6]), hex(&mac[6..]));
+    let (code, _, err, recorded) = record_with(&env, &extra);
+    assert_eq!(code, Some(0));
+    assert!(recorded.contains("# warning:"), "{recorded}");
+    assert!(err.contains("could not be masked"), "{err}");
+    // The warning is a header line: the file still parses and replays.
+    let out_path = env.dir.path().join("recorded.txt");
+    let out = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}

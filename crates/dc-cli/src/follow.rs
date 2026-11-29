@@ -5,10 +5,11 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write as _};
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use dc_api::DeviceSnapshot;
-use dc_api::frames::{FrameRecord, recording_header, recording_line};
+use dc_api::frames::{FrameRecord, recording_header, recording_line, with_unmasked_warning};
 use dc_core::DeviceId;
 
 use crate::app::{App, on_interrupt};
@@ -16,6 +17,9 @@ use crate::{Failure, find, render, say};
 
 /// How often the loop looks for frames when nothing else wakes it.
 const TICK: Duration = Duration::from_millis(200);
+/// How long to wait, once the links are closed, for the last frames (a frame held back for its
+/// end byte is recorded when its link closes).
+const DRAIN: Duration = Duration::from_millis(500);
 
 /// The fixture being written by `dc record`.
 struct Recording {
@@ -24,9 +28,10 @@ struct Recording {
     link: Option<u32>,
     lines: usize,
     later_links: bool,
-    /// The device's name as the system reports it, to warn if it appears inside a frame.
-    name: Option<Vec<u8>>,
-    name_in_frames: bool,
+    /// Addresses and names masked inside frames.
+    masked: u32,
+    /// Addresses and names found where they could not be masked.
+    unmasked: u32,
 }
 
 impl Recording {
@@ -41,12 +46,8 @@ impl Recording {
             link: None,
             lines: 0,
             later_links: false,
-            name: s
-                .name
-                .as_ref()
-                .map(|n| n.as_bytes().to_vec())
-                .filter(|n| !n.is_empty()),
-            name_in_frames: false,
+            masked: 0,
+            unmasked: 0,
         })
     }
 
@@ -59,11 +60,8 @@ impl Recording {
             self.later_links = true;
             return Ok(());
         }
-        if let Some(name) = &self.name
-            && r.bytes.windows(name.len()).any(|w| w == name.as_slice())
-        {
-            self.name_in_frames = true;
-        }
+        self.masked = self.masked.saturating_add(r.masked);
+        self.unmasked = self.unmasked.saturating_add(r.unmasked);
         self.out.write_all(recording_line(r).as_bytes())?;
         self.out.flush()?;
         self.lines = self.lines.saturating_add(1);
@@ -83,11 +81,19 @@ impl Recording {
                 "The link dropped and reopened; only the first link was recorded.".to_owned(),
             );
         }
-        if self.name_in_frames {
-            lines.push(
-                "The device's name appears inside a frame; replace those bytes before sharing."
-                    .to_owned(),
-            );
+        if self.masked > 0 {
+            lines.push(format!(
+                "{} Bluetooth addresses and device names inside frames were masked.",
+                self.masked
+            ));
+        }
+        if self.unmasked > 0 {
+            lines.push(format!(
+                "{} Bluetooth addresses or device names could not be masked (outside a \
+                 decodable frame); the file says so in a `# warning:` line. Find and replace \
+                 them before sharing.",
+                self.unmasked
+            ));
         }
         if dropped > 0 {
             lines.push(format!(
@@ -99,9 +105,55 @@ impl Recording {
     }
 }
 
-/// Prints the device's state, then a line for every change, until Ctrl-C. With `record`, also
-/// writes the device's frames there.
-pub(crate) fn watch(app: &App, query: &str, record: Option<&Path>) -> Result<u8, Failure> {
+/// `dc watch`: prints the device's state, then a line for every change, until Ctrl-C.
+pub(crate) fn watch(app: &App, query: &str) -> Result<u8, Failure> {
+    follow(app, query, None)?;
+    Ok(0)
+}
+
+/// `dc record`: like watch, writing the device's frames to `path`. Stops the manager (closing the
+/// links flushes the last frames), then finishes the file.
+pub(crate) fn record(app: App, query: &str, path: &Path) -> Result<u8, Failure> {
+    let followed = follow(&app, query, Some(path));
+    let (frames, dropped) = app.stop();
+    let Some((mut rec, device)) = followed? else {
+        return Ok(0);
+    };
+    if let Some(frames) = frames {
+        drain(&frames, &mut rec, device)?;
+    }
+    rec.out.flush()?;
+    if rec.unmasked > 0 {
+        let text = std::fs::read_to_string(path)?;
+        std::fs::write(path, with_unmasked_warning(&text, rec.unmasked))?;
+    }
+    let mut err = io::stderr().lock();
+    for line in rec.summary(path, dropped) {
+        writeln!(err, "{line}")?;
+    }
+    Ok(0)
+}
+
+/// Takes the frames still queued, waiting up to [`DRAIN`] for each.
+fn drain(
+    frames: &Receiver<FrameRecord>,
+    rec: &mut Recording,
+    device: DeviceId,
+) -> Result<(), Failure> {
+    loop {
+        match frames.recv_timeout(DRAIN) {
+            Ok(r) => rec.take(device, &r)?,
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+    }
+}
+
+/// The watch loop; with `record`, the recording so far and the device.
+fn follow(
+    app: &App,
+    query: &str,
+    record: Option<&Path>,
+) -> Result<Option<(Recording, DeviceId)>, Failure> {
     let interrupted = on_interrupt(std::sync::Arc::clone(&app.wake))?;
     let s = find(app, query)?;
     let mut recording = record.map(|p| Recording::create(p, &s)).transpose()?;
@@ -145,16 +197,5 @@ pub(crate) fn watch(app: &App, query: &str, record: Option<&Path>) -> Result<u8,
         }
         lines = new_lines;
     }
-    if let (Some(rec), Some(path)) = (recording.as_mut(), record) {
-        if let Some(frames) = app.frames.as_ref() {
-            while let Ok(r) = frames.try_recv() {
-                rec.take(s.id, &r)?;
-            }
-        }
-        let mut err = io::stderr().lock();
-        for line in rec.summary(path, app.dropped.load(Ordering::Relaxed)) {
-            writeln!(err, "{line}")?;
-        }
-    }
-    Ok(0)
+    Ok(recording.map(|rec| (rec, s.id)))
 }
