@@ -9,8 +9,8 @@
 
 use super::frame::MessageType;
 use super::v1::{
-    BatteryKind, Message, MessageError, Request, band_to_wire, battery_parts, check_preset,
-    decode_device_info, decode_eq, too_short,
+    BatteryKind, Message, MessageError, Request, band_to_wire, battery_parts, decode_device_info,
+    decode_eq, too_short,
 };
 use crate::model::SonyCaps;
 
@@ -48,6 +48,10 @@ const FN_BATTERY_CASE: u8 = 0x22;
 const FN_BATTERY_SINGLE_THD: u8 = 0x28;
 const FN_BATTERY_DUAL_THD: u8 = 0x29;
 const FN_BATTERY_CASE_THD: u8 = 0x2A;
+// 0x30 is a `FunctionTypeV2T2` id (PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT), but upstream tests it
+// against the T1 list: `_getCurrentState` :1461 calls `_supports` (:82, reads the T1 list), not
+// `_supportsV2` (:86). We match upstream on purpose; do not "fix" this to read the T2 list.
+// [sonySocketV2.js, c7d169b]
 const FN_PAIRING_CLASSIC_BT: u8 = 0x30;
 const FN_EQ_PRESET: u8 = 0x50;
 const FN_EQ_EBB: u8 = 0x51;
@@ -178,7 +182,7 @@ pub fn payload(
             Ok(vec![OP_SET_EQ, context.eq_inquiry, preset.code(), 0x00])
         }
         Request::SetEqBands { preset, bands } => {
-            check_preset(*preset)?;
+            // `payload` ran `request.validate()` first, which checks the preset and the bands.
             let mut out = vec![OP_SET_EQ, context.eq_inquiry, preset.code(), EQ_BANDS];
             for band in bands {
                 out.push(band_to_wire(*band)?);
@@ -367,7 +371,7 @@ mod tests {
 
     // derived-upstream: `_getCurrentState` :1383-1400 tests THD (`0x28`, `0x29`, `0x2A`) before
     // the indicator ids (`0x20`, `0x21`, `0x22`); `BatteryType` sonyConfig.js :76-83 gives the
-    // codes THD `08 09 0A`, indicator `00 01 02`.
+    // codes THD `08 09 0A`, indicator `00 01 02`. [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn context_from_support_picks_thd_first() {
         let c = Context::from_support(&[0x20, 0x28, 0x21, 0x22, 0x2A]);
@@ -380,7 +384,7 @@ mod tests {
     // derived-upstream: `_getCurrentState` :1401-1430 `if/else if` chains. EQ order PRESET_EQ
     // (0x50 -> 00), EBB (0x51 -> 01), NON_CUSTOMIZABLE (0x52 -> 02), AND_ERRORCODE (0x57 -> 04),
     // CUSTOM_EQ (0x55 -> 31), else EBB (01), codes from `EqInquiryType` sonyConfig.js :152-158.
-    // ASM order :1411-1420: 0x6D, 0x6B, 0x68, 0x67, 0x66, else unset.
+    // ASM order :1421-1430: 0x6D, 0x6B, 0x68, 0x67, 0x66, else unset. [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn context_from_support_eq_and_asm_order() {
         assert_eq!(Context::from_support(&[0x55, 0x51]).eq_inquiry, 0x01);
@@ -396,7 +400,8 @@ mod tests {
     }
 
     // derived-upstream: `_getCurrentState` :1461-1466 picks PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT
-    // (00) when listed, else the class-of-device type (02). Task brief: tested against the T1 list.
+    // (00) when listed, else the class-of-device type (02). The id is a T2 id tested against the T1
+    // list, as upstream does (`_supports` :82 reads T1). [sonySocketV2.js, c7d169b]
     #[test]
     fn context_connection_type_reads_the_t1_list() {
         assert_eq!(Context::from_support(&[0x30]).connection_type, 0x00);
@@ -405,7 +410,7 @@ mod tests {
     }
 
     // derived-upstream: `_parseProtocolInfo` :97-118 reads payload[1..5] as one big-endian u32
-    // and splits it into major (high 16) and minor (low 16); it ignores shorter payloads.
+    // and splits it into major (high 16) and minor (low 16); it ignores shorter payloads. [sonySocketV2.js, c7d169b]
     #[test]
     fn protocol_info_is_big_endian_u16_pair() {
         let c = Context::default();
@@ -427,7 +432,7 @@ mod tests {
     }
 
     // derived-upstream: `_parseSupportFunctionInfo` :151-186 reads `n = payload[2]` and n
-    // (id, priority) pairs from payload[3..]; it needs 3 + 2n bytes.
+    // (id, priority) pairs from payload[3..]; it needs 3 + 2n bytes. [sonySocketV2.js, c7d169b]
     #[test]
     fn support_t1_has_priority_pairs() {
         let c = Context::default();
@@ -451,7 +456,7 @@ mod tests {
     }
 
     // derived-upstream: `_parseSupportFunctionInfoV2` :195 has the same layout as T1 but is the
-    // handler of the COMMAND_2 reply (`PTV2T2.CONNECT_RET_SUPPORT_FUNCTION`, call at :1237).
+    // handler of the COMMAND_2 reply (`PTV2T2.CONNECT_RET_SUPPORT_FUNCTION`, call at :1237). [sonySocketV2.js, c7d169b]
     #[test]
     fn support_t2_only_on_command_2() {
         let c = Context::default();
@@ -469,7 +474,7 @@ mod tests {
     // derived-upstream: `_parseBatteryStatus` :286-330 and `BatteryType` sonyConfig.js :76-83:
     // 08/09/0A are single/dual/case THD, laid out as the indicator types (level then status;
     // dual has two pairs). `BatteryStatus` :85-90: 00 not charging, 01 charging, 03 charged.
-    // 0x25 is `POWER_NTFY_STATUS`, 0x23 `POWER_RET_STATUS` (sonyConfig.js :318-357).
+    // 0x25 is `POWER_NTFY_STATUS`, 0x23 `POWER_RET_STATUS` (sonyConfig.js :318-357). [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn battery_thd_codes_map_to_kinds() {
         let c = Context::default();
@@ -515,7 +520,7 @@ mod tests {
     }
 
     // derived-upstream: `BatteryStatus.UNKNOWN` = 02 (sonyConfig.js :85-90). Upstream folds it
-    // into "discharging" (:293-298); we report it as unknown (rule A1).
+    // into "discharging" (:293-298); we report it as unknown (rule A1). [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn battery_status_02_is_unknown_charging() {
         let c = Context::default();
@@ -529,8 +534,8 @@ mod tests {
         );
     }
 
-    // derived-upstream: `_parseBatteryStatus` :306 clamps with `Math.min(payload[2], 100)`; a
-    // level above 100 is impossible for a real device, so we reject rather than clamp (rule A8).
+    // derived-upstream: `_parseBatteryStatus` :305 clamps with `Math.min(payload[2], 100)`; a
+    // level above 100 is impossible for a real device, so we reject rather than clamp (rule A8). [sonySocketV2.js, c7d169b]
     #[test]
     fn battery_level_above_100_is_an_error() {
         let c = Context::default();
@@ -544,7 +549,7 @@ mod tests {
     }
 
     // derived-upstream: `_getSingleThdBatteryRequest` :232 sends `[POWER_GET_STATUS (22), type]`
-    // with the type chosen from the support list (:1383-1400).
+    // with the type chosen from the support list (:1383-1400). [sonySocketV2.js, c7d169b]
     #[test]
     fn battery_request_uses_the_context_code() {
         let with = Context {
@@ -576,7 +581,7 @@ mod tests {
     // :620 `[58, inq, preset, 00]`; `setEqualizer` :633 `[58, inq, preset, 06, band+10 ...]`.
     // Preset codes (Bright 10, Custom1 A1) match sonyConfig.js `EqualizerPreset`. Bands
     // [0, 2, 3, 0, -1, 1] + 10 = 0a 0c 0d 0a 09 0b. `_parseEqualizer` :595 reads preset at [2],
-    // count at [3], bands from [4] minus 10.
+    // count at [3], bands from [4] minus 10. [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn eq_uses_the_inquiry_type() {
         let c = ctx_eq(0x00);
@@ -627,7 +632,7 @@ mod tests {
     // derived-upstream: `_parseEqualizer` :595 accepts a count of 0x0A only for ten-band
     // models (14 bytes, offset 6). The six-band codec here does not carry ten bands, so a
     // 14-byte reply is `TooShort` (length is checked first) and a 10-byte reply claiming ten
-    // bands is `OutOfRange` on the band count.
+    // bands is `OutOfRange` on the band count. [sonySocketV2.js, c7d169b]
     #[test]
     fn eq_ten_band_reply_is_an_error() {
         let c = Context::default();
@@ -650,7 +655,7 @@ mod tests {
 
     // derived-upstream: `_getProtocolInfo` :90 `[00, 00]` (CMD1), `_getDeviceInfoFirmware` :121
     // `[04, FW_VERSION=02]`, `_getSupportInfo` :144 `[06, 00]` (CMD1), `_getSupportInfoV2` :188
-    // `[06, 00]` on COMMAND_2.
+    // `[06, 00]` on COMMAND_2. [sonySocketV2.js, c7d169b]
     #[test]
     fn init_requests_match_upstream() {
         let c = Context::default();
@@ -679,8 +684,10 @@ mod tests {
         }
     }
 
-    // derived-upstream: unhandled opcodes stay visible; Command-2 `07` is the T2 support list
-    // and every other Command-2 opcode is not handled in this task (rule A9).
+    // derived-upstream: `handleMessageType1` :1131 and `handleMessageType2` :1233 switch only on
+    // the opcodes they handle and silently drop the rest; we keep them visible as `Unknown`
+    // (project rule A9), so the expected `Unknown` is our rule, upstream gives no value.
+    // Command-2 `07` is the T2 support list (:1235-1237). sonySocketV2.js, c7d169b.
     #[test]
     fn unhandled_opcodes_are_unknown() {
         let c = Context::default();
@@ -704,6 +711,9 @@ mod tests {
         ));
     }
 
+    // derived-upstream: the v2 DSEE request is `_getUpscalingIndicator` :956; it is not ported in
+    // this task, so `NotPorted` is our refusal (project rule A9), not an upstream value.
+    // [sonySocketV2.js, c7d169b]
     #[test]
     fn later_requests_are_not_ported_yet() {
         let c = Context::default();
