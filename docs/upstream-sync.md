@@ -18,10 +18,11 @@ Reference commit when this repo was created: `c7d169b7d2a2e5b570cb2ae7fd01c72b4b
 
 | Brand module | BudsLink source | Synced to commit | Notes |
 | :--- | :--- | :--- | :--- |
-| _none ported yet_ | | | |
+| `dc-transport` BlueZ backend (`bluez.rs`) | `profileManager.js`, `socketByProfile.js` | `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5` | Linux RFCOMM through a BlueZ `Profile1` |
 
 ## Local deviations from upstream
 
 | What | Why | Upstream issue / PR |
 | :--- | :--- | :--- |
-| _none_ | | |
+| BlueZ backend registers the profile per `open` with `AutoConnect` off | BlueZ must never hand us a connection the user did not ask for; the registration lives exactly as long as the link | Local design, not an upstream bug |
+| BlueZ backend tries `ConnectProfile` once within 10 s; upstream retries on a 700 ms timer for up to about 12 s | `dc-api` owns reconnects and retries (no silent retries, rule A5); `br-connection-busy` surfaces as `ProfileBusy` | Local design, not an upstream bug |
