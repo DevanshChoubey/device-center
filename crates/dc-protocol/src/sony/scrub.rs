@@ -469,6 +469,26 @@ mod tests {
         );
     }
 
+    // our rule D7 (specified behaviour): inside a frame, 17 bytes in the strict address pattern
+    // are an address whatever byte comes before or after them
+    #[test]
+    fn an_address_next_to_letters_or_digits_is_masked_and_counted() {
+        let mut s = Scrubber::new(rules());
+        let out = s.push(&frame(b"\x3d\x00x02:00:00:AB:CD:EFy 702_00_00_ab_cd_ef9"));
+        assert_eq!((out.masked, out.unmasked), (2, 0));
+        assert_eq!(
+            decoded(&out.bytes),
+            b"\x3d\x00x02:00:00:00:00:02y 702_00_00_00_00_029".to_vec()
+        );
+    }
+
+    #[test]
+    fn stray_address_next_to_letters_is_counted() {
+        let mut s = Scrubber::new(rules());
+        let out = s.push(b"x02:00:00:AB:CD:EFy");
+        assert_eq!((out.masked, out.unmasked), (0, 1));
+    }
+
     #[test]
     fn binary_address_and_known_names_are_masked() {
         let mut s = Scrubber::new(rules());
