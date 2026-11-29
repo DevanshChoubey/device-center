@@ -1,0 +1,57 @@
+# Mock notes
+
+`index.html` is the design contract for `dc-app` (rules F6, F7). One self-contained file with no
+network requests: open it from disk in any browser. All device names and readings are fictional;
+model names appear only as compatibility labels. Device drawings and icons are our own line art.
+
+**Status: approved 2026-11-29.** Changes to any screen start here (rule F7).
+
+Look (second pass, after "doesn't look modern" feedback on the flat first draft): Liquid Glass
+era desktop app. Content is colour, chrome is glass. Each device has its own tone (Studio Cans
+indigo, Commute Buds violet, Run Watch amber, Gym Buds teal, Field Mic steel) used for its stage,
+card, sidebar chip and the selected listening mode; a device that is not live drops to grey. The
+sidebar, back button, title, tray and dialogs float as translucent panels over a coloured desktop.
+Battery is large light numerals with a thin bar per part. Dark is the default; light is a full
+theme. Fonts: system stack (SF Pro, Inter, Segoe UI Variable, Ubuntu Sans), no web fonts.
+
+Layout: follows Apple's AirPods settings pattern (device as a top-level entry, a header with
+name and battery per part, the one most-used control on the first screen, everything else in a few
+grouped menus, and quick access from the menu bar / tray). Where it goes beyond that pattern: a
+disconnected or dropped device stays visible with when it was last seen, and its values are never
+shown as current (rule A2).
+
+The dark panel in the bottom left ("Mock states") is not part of the app. It switches the states
+every screen must draw: light/dark, live / snapshot / link dropped / reconnecting, battery unknown,
+charging or low, how the device answers writes (confirms, confirms slowly, never confirms), and
+watch syncing or a feature the model lacks.
+
+Sidebar: Home carries an orange badge with the number of Needs attention items. Each device row has
+its icon in a tone chip inside a battery ring (lowest known part; green, orange at 30% or less, red
+at 15% or less; dashed when nothing is reported; grey when not live; a green bolt while charging),
+the name, and one status line: "61% · Ambient Sound", "Link lost at 14:29" in orange, or "Last seen
+…" for not-connected devices (never a percentage that looks current). Footer: an Add device capsule
+and a round Settings button.
+
+## Surfaces
+
+| Surface | How to reach it | What it shows |
+| --- | --- | --- |
+| Tray / menu-bar popover | Right of the window (headphone icon in the fake menu bar toggles it) | Each connected device: battery per part, freshness, one-click listening mode; not-connected devices with Connect |
+| Home | Sidebar > Home | Needs attention (low battery, link lost, unconfirmed change, unreported reading), connected and not-connected device cards |
+| Headphones page | Sidebar > Studio Cans | Header with battery and freshness, listening mode (Noise Cancelling / Ambient / Off, ambient level, focus on voice), More: Sound, Controls & Gestures, Battery, Connection, About; Forget |
+| Earbuds page | Sidebar > Commute Buds | Left / right / case battery (case not reported), ear state, listening mode, Ear Detection, Find My Buds (confirmed, hearing warning) |
+| Watch page | Sidebar > Run Watch | Steps, heart rate, sleep with sync time; health data stays on this computer; Notifications opt-in per category; Health & Activity export/delete; Find My Watch |
+| Not-connected device | Sidebar > Gym Buds | Dimmed header, last-seen banner with Connect, last known values, controls off |
+| Device without controls | Sidebar > Field Mic | Says plainly there are no controls for this model and where its battery comes from |
+| Sub pages | Any row in More | Sound (EQ preset, 5 bands, Clear Bass, DSEE), Controls, Battery, Connection, About, Ear detection, Notifications, Health |
+| Add device | Sidebar footer | Nearby devices while scanning, supported or audio-only |
+| Settings | Sidebar footer or tray | Tray, login, low-battery alerts, privacy (no network, update check off, log hides addresses) |
+| Confirmations | Find My Buds, Find My Watch, Forget | Device, model, part and effect named before acting (rule A4) |
+
+## Behaviour the mock demonstrates
+
+- A listening-mode change shows as pending (dashed outline, spinner, "Waiting for … to confirm")
+  until the device confirms it. With "Never confirms", it fails with "Still on …" and Try again,
+  and Home lists it under Needs attention (rule A5).
+- Unknown battery shows "—" with "not reported", never 0% (rule A1).
+- Link dropped: orange freshness line, banner, grey battery, controls disabled (rule A2).

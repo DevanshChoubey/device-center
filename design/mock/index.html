@@ -1,0 +1,896 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device Center — mock</title>
+<!-- Design contract for dc-app (rules F6, F7). Self-contained: no network requests.
+     All device names and readings are fictional. Notes: NOTES.md -->
+<style>
+/* Direction: Liquid Glass era desktop app. Content is colour (each device has its own tone),
+   chrome is glass that floats over it. Dark is the default; light is a full theme. */
+:root {
+  --font: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI Variable Text", "Ubuntu Sans", system-ui, sans-serif;
+  --display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter Display", "Inter", "Segoe UI Variable Display", "Ubuntu Sans", system-ui, sans-serif;
+  --wall: radial-gradient(60% 70% at 15% 20%, #3b4bd8 0%, transparent 60%),
+          radial-gradient(50% 60% at 85% 30%, #b04fd6 0%, transparent 60%),
+          radial-gradient(70% 60% at 60% 100%, #0f9a8f 0%, transparent 60%), #1b1f3a;
+  --window: rgba(247, 248, 252, 0.84);
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-hi: rgba(255, 255, 255, 0.9);
+  --line: rgba(20, 24, 40, 0.08);
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-2: rgba(20, 24, 40, 0.045);
+  --surface-3: rgba(20, 24, 40, 0.08);
+  --card: #ffffff;
+  --text: #12141b;
+  --text-2: rgba(18, 20, 27, 0.6);
+  --text-3: rgba(18, 20, 27, 0.36);
+  --sep: rgba(18, 20, 27, 0.07);
+  --fill: rgba(18, 20, 27, 0.06);
+  --fill-2: rgba(18, 20, 27, 0.12);
+  --accent: #4f5dff;
+  --green: #22b455;
+  --orange: #f08a00;
+  --red: #e5372d;
+  --shadow: 0 40px 100px rgba(10, 12, 40, 0.45), 0 8px 24px rgba(10, 12, 40, 0.2);
+  --float: 0 12px 40px rgba(10, 12, 40, 0.14), inset 0 1px 0 var(--glass-hi);
+  --tone: var(--accent);
+}
+[data-theme="dark"] {
+  --window: rgba(20, 22, 30, 0.82);
+  --glass: rgba(255, 255, 255, 0.07);
+  --glass-hi: rgba(255, 255, 255, 0.16);
+  --line: rgba(255, 255, 255, 0.09);
+  --surface: rgba(255, 255, 255, 0.055);
+  --surface-2: rgba(255, 255, 255, 0.05);
+  --surface-3: rgba(255, 255, 255, 0.1);
+  --card: #232633;
+  --text: #f3f4f8;
+  --text-2: rgba(236, 238, 246, 0.62);
+  --text-3: rgba(236, 238, 246, 0.36);
+  --sep: rgba(255, 255, 255, 0.07);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-2: rgba(255, 255, 255, 0.14);
+  --accent: #8090ff;
+  --green: #3ddc6f;
+  --orange: #ffaa33;
+  --red: #ff5a50;
+  --shadow: 0 40px 100px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --float: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--glass-hi);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font); font-size: 13px; color: var(--text); background: var(--wall); background-attachment: fixed;
+  -webkit-font-smoothing: antialiased; display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; padding: 32px; gap: 28px;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hidden { display: none !important; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 0s !important; } }
+
+/* ---------- Window: content is opaque-ish, chrome floats as glass ---------- */
+.window {
+  width: 1140px; height: 780px; background: var(--window); border-radius: 26px;
+  backdrop-filter: blur(60px) saturate(1.6); -webkit-backdrop-filter: blur(60px) saturate(1.6);
+  box-shadow: var(--shadow); display: grid; grid-template-columns: 272px 1fr; overflow: hidden;
+  position: relative; flex-shrink: 0;
+}
+.sidebar {
+  margin: 10px 0 10px 10px; border-radius: 20px; background: var(--glass); border: 1px solid var(--line);
+  box-shadow: var(--float); display: flex; flex-direction: column; min-height: 0;
+  backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8);
+}
+.titlebar { height: 46px; display: flex; align-items: center; padding: 0 16px; gap: 8px; flex-shrink: 0; }
+.dots { display: flex; gap: 8px; }
+.dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+.dots i:nth-child(1) { background: #ff5f57; } .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+.search {
+  margin: 2px 12px 8px; height: 32px; border-radius: 999px; background: var(--fill); display: flex;
+  align-items: center; gap: 7px; padding: 0 12px; color: var(--text-3);
+}
+.search svg { width: 14px; height: 14px; }
+.nav { overflow-y: auto; padding: 0 8px 12px; flex: 1; }
+.nav-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-2); padding: 18px 10px 6px; }
+.nav-label small { font-weight: 500; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.nav-item {
+  display: flex; align-items: center; gap: 11px; min-height: 52px; padding: 6px 10px 6px 7px; border-radius: 16px;
+  cursor: pointer; border: 0; background: none; width: 100%; text-align: left; transition: background .15s;
+}
+.nav-item:hover { background: var(--fill); }
+.nav-item.active {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 30%, transparent), color-mix(in srgb, var(--tone) 12%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 38%, transparent), inset 0 1px 0 var(--glass-hi);
+}
+.nav-avatar { position: relative; width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; }
+.nav-avatar > svg.ringsvg { position: absolute; inset: 0; width: 40px; height: 40px; transform: rotate(-90deg); }
+.nav-chip {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--tone) 26%, transparent); color: color-mix(in srgb, var(--tone) 65%, var(--text));
+}
+.nav-chip svg { width: 17px; height: 17px; }
+.nav-avatar .bolt { position: absolute; right: -1px; bottom: -1px; width: 15px; height: 15px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; }
+.nav-avatar .bolt svg { width: 10px; height: 10px; }
+.nav-text { flex: 1; min-width: 0; line-height: 1.25; }
+.nav-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 600; font-size: 13.5px; }
+.nav-sub { font-size: 11.5px; color: var(--text-2); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-sub b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.nav-sub.warn { color: var(--orange); }
+.nav-item.dim { --tone: #8b90a0; }
+.nav-item.dim .nav-name { color: var(--text-2); font-weight: 500; }
+.nav-item.dim .nav-sub b { color: var(--text-2); font-weight: 500; }
+.nav-home { min-height: 40px; padding-left: 12px; }
+.nav-home .nav-chip { width: 28px; height: 28px; background: var(--fill); color: var(--text); }
+.nav-home.active { --tone: var(--accent); }
+.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.sidebar-foot { padding: 10px; display: flex; gap: 8px; }
+.add-btn {
+  flex: 1; height: 38px; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--fill); transition: background .15s;
+}
+.add-btn:hover, .gear-btn:hover { background: var(--fill-2); }
+.add-btn svg { width: 16px; height: 16px; }
+.gear-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--fill); cursor: pointer; display: grid; place-items: center; color: var(--text-2); }
+.gear-btn svg { width: 18px; height: 18px; }
+.add-btn.active, .gear-btn.active { background: color-mix(in srgb, var(--accent) 25%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
+
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+.main-bar {
+  position: absolute; top: 12px; left: 20px; right: 20px; height: 40px; z-index: 5;
+  display: flex; align-items: center; gap: 10px; pointer-events: none;
+}
+.main-bar > * { pointer-events: auto; }
+.back, .main-title {
+  height: 36px; border-radius: 999px; display: inline-flex; align-items: center; padding: 0 14px;
+  background: var(--glass); border: 1px solid var(--line); box-shadow: var(--float);
+  backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8);
+}
+.main-bar:empty { display: none; }
+.back { cursor: pointer; gap: 4px; font-weight: 500; padding-left: 10px; color: var(--text); }
+.back svg { width: 16px; height: 16px; }
+.main-title { font-size: 13px; font-weight: 600; }
+.content { overflow-y: auto; flex: 1; padding: 22px 28px 48px; }
+.content-inner { max-width: 700px; margin: 0 auto; }
+.main-bar:not(:empty) + .content { padding-top: 64px; }
+
+/* ---------- Building blocks ---------- */
+.group-title { font-family: var(--display); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; margin: 30px 6px 10px; }
+.group { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 16px; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; right: 16px; left: 60px; border-top: 1px solid var(--sep); }
+.row.plain + .row.plain::before, .row.noicon + .row::before, .row + .row.noicon::before { left: 16px; }
+.row.link { cursor: pointer; transition: background .15s; }
+.row.link:hover { background: var(--surface-2); }
+.row-icon {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+  background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--c);
+}
+.row-icon svg { width: 16px; height: 16px; }
+.row-main { flex: 1; min-width: 0; }
+.row-title { display: block; font-size: 13.5px; font-weight: 500; }
+.row-sub { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
+.row-value { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.chev { width: 12px; height: 12px; color: var(--text-3); flex-shrink: 0; }
+.danger { color: var(--red); }
+.footnote { font-size: 12px; color: var(--text-2); margin: 9px 16px 0; line-height: 1.45; }
+
+.switch { width: 44px; height: 26px; border-radius: 13px; background: var(--fill-2); position: relative; border: 0; cursor: pointer; flex-shrink: 0; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); transition: left .2s; }
+.switch.on { background: var(--green); }
+.switch.on::after { left: 21px; }
+.switch.pending { opacity: .55; }
+.switch:disabled { cursor: default; opacity: .4; }
+
+.btn { height: 32px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; transition: background .15s; }
+.btn:hover { background: var(--fill-2); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.red { background: var(--red); color: #fff; }
+.btn.small { height: 26px; padding: 0 12px; font-size: 12px; }
+
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 3px; background: var(--fill-2); outline: none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.3); cursor: pointer; }
+input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 2px 8px rgba(0,0,0,.3); cursor: pointer; }
+input[type=range]:disabled { opacity: .4; }
+
+/* Freshness capsule (rule A2) */
+.fresh { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); }
+.fresh i { width: 7px; height: 7px; border-radius: 50%; display: block; background: var(--text-3); flex-shrink: 0; }
+.fresh.live i { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); }
+.fresh.stale { color: var(--orange); }
+.fresh.stale i { background: var(--orange); }
+.fresh.off i { background: transparent; border: 1.5px solid var(--text-3); }
+
+/* ---------- Device stage: the one bold element ---------- */
+.hero {
+  position: relative; overflow: hidden; border-radius: 30px; padding: 30px 32px 28px; margin-top: 4px;
+  display: grid; grid-template-columns: 170px 1fr; gap: 10px 30px; align-items: center;
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--line));
+  background:
+    radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--tone) 70%, transparent) 0%, transparent 62%),
+    radial-gradient(70% 90% at 100% 100%, color-mix(in srgb, var(--tone) 35%, transparent) 0%, transparent 70%),
+    color-mix(in srgb, var(--tone) 14%, var(--card));
+}
+.hero.off { --tone: #7d8293; }
+.hero-art { width: 170px; height: 170px; color: #fff; grid-row: span 4; filter: drop-shadow(0 18px 30px rgba(0,0,0,.28)); --card: color-mix(in srgb, var(--tone) 55%, #0c0e16); }
+[data-theme="light"] .hero-art { color: color-mix(in srgb, var(--tone) 30%, #10121a); --card: #fff; }
+.hero-art svg { width: 100%; height: 100%; }
+.hero.off .hero-art { opacity: .55; }
+.hero-name { font-family: var(--display); font-size: 36px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; }
+.hero-model { color: var(--text-2); font-size: 14px; margin-top: -4px; }
+.hero .fresh {
+  justify-self: start; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--glass);
+  border: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--text);
+}
+.hero .fresh.stale { color: var(--orange); }
+.batteries { display: flex; gap: 14px; margin-top: 10px; }
+.batt { flex: 1; max-width: 150px; min-width: 0; }
+.batt-num { font-family: var(--display); font-size: 40px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 4px; }
+.batt-num small { font-size: 17px; font-weight: 500; color: var(--text-2); letter-spacing: 0; }
+.batt-num .bolt { width: 16px; height: 16px; color: var(--green); align-self: center; }
+.batt-num.unknown { color: var(--text-3); }
+.batt-bar { height: 5px; border-radius: 3px; background: var(--fill-2); margin: 10px 0 7px; overflow: hidden; }
+.batt-bar b { display: block; height: 100%; border-radius: 3px; background: var(--green); }
+.batt-bar b.mid { background: var(--orange); }
+.batt-bar b.low { background: var(--red); }
+.batt-bar b.old { background: var(--text-3); }
+.batt-label { font-size: 12px; color: var(--text-2); }
+.batt.stale .batt-num { color: var(--text-2); }
+
+.banner {
+  display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 18px; margin-top: 14px;
+  background: var(--surface); border: 1px solid var(--line); line-height: 1.45;
+}
+.banner svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
+.banner.warn { background: color-mix(in srgb, var(--orange) 12%, var(--surface)); border-color: color-mix(in srgb, var(--orange) 30%, transparent); }
+.banner.warn svg { color: var(--orange); }
+.banner.info svg { color: var(--text-2); }
+.banner.err svg { color: var(--red); }
+.banner .grow { flex: 1; }
+.banner b { font-weight: 600; }
+
+/* ---------- Listening mode: glass segmented control ---------- */
+.modes {
+  display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 4px; padding: 5px; margin: 14px;
+  border-radius: 999px; background: var(--fill); border: 1px solid var(--line);
+}
+.mode {
+  border: 0; background: none; border-radius: 999px; height: 46px; cursor: pointer; position: relative;
+  display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); transition: background .2s, color .2s;
+}
+.mode:hover { color: var(--text); }
+.mode svg { width: 20px; height: 20px; }
+.mode span { font-size: 13px; font-weight: 600; }
+.mode.on { background: var(--tone); color: #fff; box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
+.mode.pending { outline: 2px dashed var(--tone); outline-offset: -3px; color: var(--text); }
+.mode .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tone); border-right-color: transparent; animation: spin .8s linear infinite; }
+.mode:disabled { cursor: default; opacity: .45; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.mode-status { padding: 0 20px 14px; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; min-height: 18px; }
+.mode-status.err { color: var(--red); }
+.slider-row { display: flex; align-items: center; gap: 14px; padding: 6px 16px 16px; }
+.slider-row .lbl { font-size: 12.5px; color: var(--text-2); width: 100px; }
+.slider-row .val { width: 28px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+
+/* ---------- Home ---------- */
+.home-head { padding: 26px 4px 0; }
+.home-head h1 { font-family: var(--display); font-size: 34px; font-weight: 700; margin: 0; letter-spacing: -0.03em; }
+.home-head p { margin: 4px 0 0; color: var(--text-2); font-size: 14px; }
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.card {
+  border-radius: 24px; padding: 18px; cursor: pointer; display: flex; gap: 16px; align-items: center; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--line));
+  background: radial-gradient(100% 140% at 0% 0%, color-mix(in srgb, var(--tone) 38%, transparent) 0%, transparent 65%), color-mix(in srgb, var(--tone) 8%, var(--card));
+  transition: border-color .15s;
+}
+.card:hover { border-color: color-mix(in srgb, var(--tone) 60%, transparent); }
+.card.off { --tone: #7d8293; background: var(--surface); border-color: var(--line); }
+.card-art { width: 68px; height: 68px; flex-shrink: 0; color: #fff; --card: color-mix(in srgb, var(--tone) 55%, #0c0e16); filter: drop-shadow(0 8px 14px rgba(0,0,0,.25)); }
+[data-theme="light"] .card-art { color: color-mix(in srgb, var(--tone) 30%, #10121a); --card: #fff; }
+.card-art svg { width: 100%; height: 100%; }
+.card.off .card-art { opacity: .5; filter: none; }
+.card-main { flex: 1; min-width: 0; }
+.card-name { font-family: var(--display); font-weight: 650; font-size: 16px; letter-spacing: -0.01em; display: block; }
+.card-mode { color: var(--text-2); font-size: 12.5px; display: block; margin-top: 2px; }
+.card .fresh { margin-top: 8px; font-size: 11.5px; }
+.minibatt { display: flex; gap: 12px; margin-top: 9px; }
+.mb { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mb-bar { width: 24px; height: 11px; border-radius: 4px; border: 1.5px solid var(--text-3); padding: 1px; position: relative; }
+.mb-bar::after { content: ""; position: absolute; right: -4px; top: 2.5px; width: 2px; height: 3px; border-radius: 0 1px 1px 0; background: var(--text-3); }
+.mb-bar b { display: block; height: 100%; border-radius: 2px; background: var(--green); }
+.mb-bar b.low { background: var(--red); }
+.mb-bar b.mid { background: var(--orange); }
+.mb strong { color: var(--text); font-weight: 600; }
+.mb-bar b.old { background: var(--text-3); }
+.minibatt.stale .mb strong { color: var(--text-2); font-weight: 500; }
+
+/* ---------- Sub pages ---------- */
+.eq { display: flex; justify-content: space-between; gap: 6px; padding: 22px 20px 10px; height: 230px; }
+.eq-band { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; }
+.eq-band input { writing-mode: vertical-lr; direction: rtl; width: 6px; height: 150px; }
+.eq-band span { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.eq-band b { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; background: var(--fill); border-radius: 999px; padding: 3px; }
+.seg button { border: 0; background: none; padding: 5px 14px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 500; }
+.seg button.on { background: var(--card); box-shadow: 0 2px 8px rgba(0,0,0,.15); font-weight: 600; }
+.metric { display: flex; align-items: baseline; gap: 5px; }
+.metric b { font-family: var(--display); font-size: 30px; font-weight: 300; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.metric span { color: var(--text-2); }
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); }
+.metrics > div { padding: 16px; }
+.metrics > div + div { border-left: 1px solid var(--sep); }
+.metrics .k { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+.metrics .k svg { width: 13px; height: 13px; }
+.spark { width: 100%; height: 34px; margin-top: 6px; }
+
+/* ---------- Dialog ---------- */
+.scrim { position: absolute; inset: 0; background: rgba(5,6,15,.35); display: grid; place-items: center; z-index: 20; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.dialog { width: 380px; background: var(--window); border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--shadow); padding: 26px 24px 20px; text-align: center; backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8); }
+.dialog-icon { width: 58px; height: 58px; margin: 0 auto 12px; color: var(--orange); }
+.dialog-icon svg { width: 100%; height: 100%; }
+.dialog h2 { font-family: var(--display); font-size: 18px; letter-spacing: -0.01em; margin: 0 0 6px; }
+.dialog p { margin: 0 0 10px; color: var(--text-2); line-height: 1.5; }
+.facts { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; margin: 14px 0 16px; }
+.facts div { display: flex; justify-content: space-between; gap: 10px; padding: 9px 14px; font-size: 12.5px; }
+.facts div + div { border-top: 1px solid var(--sep); }
+.facts span { color: var(--text-2); }
+.dialog-actions { display: flex; gap: 8px; }
+.dialog-actions .btn { flex: 1; height: 38px; }
+
+/* ---------- Tray popover ---------- */
+.tray-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.menubar { width: 340px; height: 28px; border-radius: 999px; background: rgba(255,255,255,.22); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 12px; font-size: 12px; font-weight: 600; color: #fff; }
+.menubar .tray-btn { width: 24px; height: 20px; display: grid; place-items: center; border-radius: 999px; border: 0; background: rgba(255,255,255,.25); cursor: pointer; color: inherit; padding: 0; }
+.menubar svg { width: 15px; height: 15px; }
+.tray { width: 330px; background: var(--window); border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow); padding: 8px; backdrop-filter: blur(50px) saturate(1.8); -webkit-backdrop-filter: blur(50px) saturate(1.8); }
+.tray-dev { border-radius: 20px; padding: 10px 10px 4px; }
+.tray-dev + .tray-dev { margin-top: 4px; }
+.tray-dev:hover { background: var(--surface-2); }
+.tray-top { display: flex; align-items: center; gap: 10px; }
+.tray-top .card-art { width: 34px; height: 34px; filter: none; }
+.tray-name { font-weight: 600; flex: 1; }
+.tray .fresh { font-size: 11px; }
+.tray .minibatt { margin: 6px 0 0 44px; }
+.tray .modes { margin: 8px 0 6px 44px; padding: 3px; gap: 2px; }
+.tray .mode { height: 30px; gap: 4px; }
+.tray .mode svg { width: 15px; height: 15px; }
+.tray .mode span { font-size: 11px; }
+.tray-foot { border-top: 1px solid var(--sep); margin-top: 6px; padding: 10px 10px 4px; display: flex; justify-content: space-between; }
+.tray-foot button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; padding: 0; }
+.tray-off { color: var(--text-2); font-size: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
+.tray-off .card-art { width: 28px; height: 28px; opacity: .5; filter: none; }
+
+/* ---------- Mock-states panel (not part of the app) ---------- */
+.mockpanel {
+  position: fixed; left: 16px; bottom: 16px; width: 250px; background: #0a0a0a; color: #eee; border-radius: 12px;
+  padding: 12px 12px 10px; font-size: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 100; font-family: var(--font);
+  border: 1px dashed #555;
+}
+.mockpanel h3 { margin: 0 0 2px; font-size: 12px; }
+.mockpanel .note { color: #999; font-size: 10.5px; margin-bottom: 8px; }
+.mockpanel label { display: block; color: #aaa; font-size: 11px; margin: 8px 0 3px; }
+.mockpanel select { width: 100%; background: #222; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 4px 6px; font: inherit; }
+.mockpanel .collapse { position: absolute; top: 8px; right: 10px; background: none; border: 0; color: #888; cursor: pointer; }
+.mockpanel.min > *:not(h3):not(.collapse) { display: none; }
+</style>
+</head>
+<body data-theme="dark">
+
+<!-- ======================= Main window ======================= -->
+<div class="window" id="window">
+  <aside class="sidebar">
+    <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div></div>
+    <div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sidebar-foot">
+      <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg>Add device</button>
+      <button class="gear-btn" data-go="settings" id="gearBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></button>
+    </div>
+  </aside>
+  <section class="main">
+    <div class="main-bar" id="mainbar"></div>
+    <div class="content" id="content"><div class="content-inner" id="page"></div></div>
+  </section>
+  <div id="dialog"></div>
+</div>
+
+<!-- ======================= Tray / menu-bar popover ======================= -->
+<div class="tray-wrap" id="trayWrap">
+  <div class="menubar">
+    <span>Wed 14:32</span>
+    <button class="tray-btn" id="trayBtn" title="Device Center"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 11a6 6 0 0 1 12 0"/><rect x="2.8" y="10.5" width="3.4" height="5.5" rx="1.4"/><rect x="13.8" y="10.5" width="3.4" height="5.5" rx="1.4"/></svg></button>
+  </div>
+  <div class="tray" id="tray"></div>
+</div>
+
+<!-- ======================= Mock states (not part of the app) ======================= -->
+<div class="mockpanel" id="mockpanel">
+  <button class="collapse" id="collapse">–</button>
+  <h3>Mock states</h3>
+  <div class="note">Not part of the app. Switches the states every screen must draw.</div>
+  <label>Theme</label>
+  <select id="m-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+  <label>Headphones link (WH-1000XM4)</label>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option></select>
+  <label>Battery reading</label>
+  <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
+  <label>Device answer to writes</label>
+  <select id="m-write"><option value="confirm">Confirms</option><option value="slow">Confirms slowly</option><option value="none">Never confirms</option></select>
+  <label>Watch</label>
+  <select id="m-watch"><option value="synced">Synced</option><option value="syncing">Syncing</option><option value="notsupported">Feature not on model</option></select>
+  <label>Show tray popover</label>
+  <select id="m-tray"><option value="yes">Yes</option><option value="no">No</option></select>
+</div>
+
+<script>
+/* =================================================================================
+   Fictional data. Readings carry freshness (rule A2); unknown is null, never 0 (A1).
+   ================================================================================= */
+const NOW = "14:32";
+const D = {
+  xm4: {
+    id: "xm4", tone: "#6c7bff", cls: "headphones", name: "Studio Cans", model: "Sony WH-1000XM4", brand: "Sony",
+    link: "live", seen: "now",
+    parts: [{ key: "main", label: "Headphones", pct: 72 }],
+    modes: ["nc", "ambient", "off"], mode: "nc", ambient: 12, voice: true,
+    eq: { preset: "Custom", bands: [2, 3, 0, -1, 1], clearBass: 2 },
+    features: { dsee: true, speakToChat: false, autoOff: "After 30 minutes", multipoint: true },
+    about: { firmware: "2.5.0", codec: "LDAC", serial: "Hidden" }
+  },
+  buds: {
+    id: "buds", tone: "#b67cff", cls: "earbuds", name: "Commute Buds", model: "Samsung Galaxy Buds Pro", brand: "Samsung",
+    link: "live", seen: "now",
+    parts: [{ key: "l", label: "Left", pct: 64 }, { key: "r", label: "Right", pct: 61 }, { key: "case", label: "Case", pct: null }],
+    modes: ["nc", "ambient", "off"], mode: "ambient", ambient: 2, voice: false, wear: "Both in ear",
+    about: { firmware: "R190XXU0AWA1", codec: "Samsung Seamless", serial: "Hidden" }
+  },
+  watch: {
+    id: "watch", tone: "#ff9a3d", cls: "watch", name: "Run Watch", model: "Galaxy Watch 6", brand: "Samsung",
+    link: "snapshot", seen: "4 min ago",
+    parts: [{ key: "main", label: "Watch", pct: 58 }],
+    health: { steps: 6412, hr: 71, sleep: "7 h 12 min" }
+  },
+  fe: {
+    id: "fe", tone: "#2fc9b4", cls: "earbuds", name: "Gym Buds", model: "Samsung Galaxy Buds FE", brand: "Samsung",
+    link: "off", seen: "yesterday, 19:05",
+    parts: [{ key: "l", label: "Left", pct: 40 }, { key: "r", label: "Right", pct: 38 }, { key: "case", label: "Case", pct: 90 }],
+    modes: ["nc", "ambient", "off"], mode: "nc",
+    about: { firmware: "R400NXXU0AWE3", codec: "AAC", serial: "Hidden" }
+  },
+  mic: {
+    id: "mic", tone: "#93a0b8", cls: "mic", name: "Field Mic", model: "DJI Mic Mini", brand: "DJI",
+    link: "unsupported", seen: "now",
+    parts: [{ key: "main", label: "Battery", pct: 80 }]
+  }
+};
+const ORDER = ["xm4", "buds", "watch", "fe", "mic"];
+const MODE_LABEL = { nc: "Noise Cancelling", ambient: "Ambient Sound", off: "Off" };
+
+const S = {
+  view: "home", dev: null, sub: null, scrolled: false,
+  pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
+  dialog: null,
+  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes" }
+};
+
+/* ---------- Icons and device drawings (our own, simple line art) ---------- */
+const I = {
+  chev: '<svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>',
+  back: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3 5 8l5 5"/></svg>',
+  home: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 9 10 3.5 16.5 9v7a1 1 0 0 1-1 1h-3.5v-5h-4v5H4.5a1 1 0 0 1-1-1z"/></svg>',
+  nc: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><circle cx="13" cy="13" r="4.5" fill="currentColor" stroke="none"/></svg>',
+  ambient: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="3.2"/><path d="M7.5 7.5a7.8 7.8 0 0 0 0 11M18.5 7.5a7.8 7.8 0 0 1 0 11M4.3 4.3a12.3 12.3 0 0 0 0 17.4M21.7 4.3a12.3 12.3 0 0 1 0 17.4"/></svg>',
+  off: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><path d="M7.5 18.5 18.5 7.5"/></svg>',
+  bolt: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>',
+  warn: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 3 2.5 16.5h15z"/><path d="M10 8v4M10 14.3v.2"/></svg>',
+  info: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5M10 6.3v.2"/></svg>',
+  sound: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6v4M6 4v8M9 2.5v11M12 5v6"/></svg>',
+  hand: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5.5 8V3.2a1.2 1.2 0 0 1 2.4 0V7M7.9 6.5V2.4a1.2 1.2 0 0 1 2.4 0V7M10.3 6.8V4a1.2 1.2 0 0 1 2.4 0v5.5c0 2.6-1.9 4.5-4.4 4.5-1.7 0-2.8-.8-3.7-2.1L2.8 9.4a1.1 1.1 0 0 1 1.7-1.4L5.5 9"/></svg>',
+  battery: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="4.5" width="11" height="7" rx="1.6"/><path d="M14.5 7v2"/><path d="M3.5 6.5h5v3h-5z" fill="currentColor" stroke="none"/></svg>',
+  link: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6.5 9.5 9.5 6.5M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"/></svg>',
+  ear: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6a3.5 3.5 0 0 1 7 0c0 2.2-2 2.6-2 4.5a2 2 0 0 1-3.8.9"/><path d="M7 6.2a1 1 0 0 1 2 0"/></svg>',
+  find: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="5.5"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15"/></svg>',
+  about: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.8v.2"/></svg>',
+  heart: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 14s-5.5-3.3-5.5-7.3A3 3 0 0 1 8 5a3 3 0 0 1 5.5 1.7C13.5 10.7 8 14 8 14z"/></svg>',
+  steps: '<svg viewBox="0 0 16 16" fill="currentColor"><ellipse cx="5" cy="5" rx="2" ry="3"/><ellipse cx="11" cy="9" rx="2" ry="3"/><circle cx="5" cy="10.5" r="1.3"/><circle cx="11" cy="14" r="1.3"/></svg>',
+  moon: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M10.5 2a6 6 0 1 0 3.5 10.3A6.5 6.5 0 0 1 10.5 2z"/></svg>',
+  bell: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8zM6.5 14h3"/></svg>',
+  lock: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9"/></svg>',
+  speaker: '<svg viewBox="0 0 54 54" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M10 21h8l10-8v28l-10-8h-8z"/><path d="M35 19a11 11 0 0 1 0 16M40 13a19 19 0 0 1 0 28"/></svg>'
+};
+const ART = {
+  headphones: '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M22 70V58a38 38 0 0 1 76 0v12"/><rect x="14" y="62" width="22" height="36" rx="10" fill="var(--card)"/><rect x="84" y="62" width="22" height="36" rx="10" fill="var(--card)"/><path d="M36 74h-4M84 74h4"/></svg>',
+  earbuds: '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M24 50a15 15 0 1 1 30 0c0 7-5 11-11 13l-2 13a5 5 0 0 1-10 0V58" fill="var(--card)"/><path d="M96 50a15 15 0 1 0-30 0c0 7 5 11 11 13l2 13a5 5 0 0 0 10 0V58" fill="var(--card)"/><circle cx="39" cy="49" r="5"/><circle cx="81" cy="49" r="5"/></svg>',
+  watch: '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M44 30l3-16h26l3 16M44 90l3 16h26l3-16"/><rect x="34" y="30" width="52" height="60" rx="16" fill="var(--card)"/><path d="M60 46v14l9 6"/><path d="M86 52h4v10h-4"/></svg>',
+  mic: '<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><rect x="44" y="18" width="32" height="54" rx="16" fill="var(--card)"/><path d="M34 58a26 26 0 0 0 52 0M60 84v18M46 102h28"/></svg>'
+};
+
+/* ---------- Derived view of a device under the current mock state ---------- */
+function view(id) {
+  const d = structuredClone(D[id]);
+  if (id === "xm4") {
+    d.link = S.mock.link;
+    if (S.mock.batt === "unknown") d.parts[0].pct = null;
+    if (S.mock.batt === "low") d.parts[0].pct = 12;
+    if (S.mock.batt === "charging") d.parts[0].charging = true;
+    d.mode = D.xm4.mode; d.eq = D.xm4.eq;
+  }
+  if (id === "buds") d.mode = D.buds.mode;
+  if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
+  return d;
+}
+function freshness(d, short) {
+  switch (d.link) {
+    case "live": return `<span class="fresh live"><i></i>${short ? "Connected" : "Connected · live, updated just now"}</span>`;
+    case "snapshot": return `<span class="fresh"><i></i>${short ? "Read " + (d.id === "xm4" ? "2 min ago" : d.seen) : "Connected · last read " + (d.id === "xm4" ? "2 min ago" : d.seen)}</span>`;
+    case "syncing": return `<span class="fresh live"><i></i>Syncing…</span>`;
+    case "stale": return `<span class="fresh stale"><i></i>${short ? "Link lost 14:29" : "Link lost at 14:29 · showing values from then"}</span>`;
+    case "reconnecting": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
+    case "off": return `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
+    case "unsupported": return `<span class="fresh"><i></i>Connected · audio only</span>`;
+  }
+}
+const isLiveish = d => d.link === "live" || d.link === "snapshot" || d.link === "syncing";
+
+/* ---------- Battery ---------- */
+function batteries(d) {
+  const stale = !isLiveish(d);
+  return `<div class="batteries">${d.parts.map(p => {
+    const cls = stale ? "old" : p.pct == null ? "" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
+    return `<div class="batt ${stale ? "stale" : ""}">
+      <div class="batt-num ${p.pct == null ? "unknown" : ""}">${p.pct == null ? "—" : `${p.pct}<small>%</small>`}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div>
+      <div class="batt-bar">${p.pct == null ? "" : `<b class="${cls}" style="width:${p.pct}%"></b>`}</div>
+      <div class="batt-label">${p.label}${p.pct == null ? " · not reported" : p.charging ? " · charging" : ""}</div></div>`;
+  }).join("")}</div>`;
+}
+function mini(d) {
+  const stale = !isLiveish(d) && d.link !== "unsupported";
+  return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.map(p => {
+    if (p.pct == null) return `<span class="mb"><span class="mb-bar"></span>${d.parts.length > 1 ? p.label[0] + " " : ""}—</span>`;
+    const cls = stale ? "old" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
+    return `<span class="mb"><span class="mb-bar"><b class="${cls}" style="width:${p.pct}%"></b></span>${d.parts.length > 1 ? p.label[0] + " " : ""}<strong>${p.pct}%</strong></span>`;
+  }).join("")}</div>`;
+}
+
+/* ---------- Rows ---------- */
+const row = (o) => `<div class="row ${o.link ? "link" : ""} ${o.icon ? "" : "noicon"}" ${o.go ? `data-go="${o.go}"` : ""} ${o.act ? `data-act="${o.act}"` : ""}>
+  ${o.icon ? `<span class="row-icon" style="--c:${o.color || "var(--accent)"}">${o.icon}</span>` : ""}
+  <span class="row-main"><span class="row-title ${o.danger ? "danger" : ""}">${o.title}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ""}</span>
+  ${o.value != null ? `<span class="row-value">${o.value}</span>` : ""}${o.right || ""}${o.link ? I.chev : ""}</div>`;
+const sw = (on, key, disabled) => {
+  const p = S.pending && S.pending.field === key;
+  return `<button class="switch ${on ? "on" : ""} ${p ? "pending" : ""}" data-toggle="${key}" ${disabled ? "disabled" : ""}></button>`;
+};
+
+/* =================================================================================
+   Pages
+   ================================================================================= */
+function pageHome() {
+  const live = ORDER.map(view).filter(d => d.link !== "off");
+  const off = ORDER.map(view).filter(d => d.link === "off");
+  const card = d => `<button class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
+      <span class="card-art">${ART[d.cls]}</span>
+      <span class="card-main"><span class="card-name">${d.name}</span>
+        <span class="card-mode">${d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model"}</span>
+        ${mini(d)}${freshness(d, true)}</span></button>`;
+  const xm = view("xm4");
+  const alerts = [];
+  if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
+  if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
+  if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
+  alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
+  return `
+    <div class="home-head"><h1>Your devices</h1><p>${live.length} connected · ${off.length} not connected</p></div>
+    <div class="group-title">Needs attention</div><div class="group">${alerts.join("")}</div>
+    <div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>
+    <div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>`;
+}
+
+function modesBlock(d, compact) {
+  const p = S.pending && S.pending.dev === d.id && S.pending.field === "mode" ? S.pending : null;
+  const can = isLiveish(d);
+  const buttons = d.modes.map(m => {
+    const on = d.mode === m, pend = p && p.state === "pending" && p.value === m;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can ? "" : "disabled"}>${pend ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : MODE_LABEL[m]}</span></button>`;
+  }).join("");
+  if (compact) return `<div class="modes" style="--n:${d.modes.length}">${buttons}</div>`;
+  let status = "";
+  if (!can) status = `<div class="mode-status">Last known mode. Connect the device to change it.</div>`;
+  else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
+  else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
+  else status = `<div class="mode-status">${MODE_LABEL[d.mode]} · confirmed by the device</div>`;
+  let extra = "";
+  if (d.mode === "ambient" && d.id === "xm4") extra = `<div class="slider-row"><span class="lbl">Ambient level</span><input type="range" min="1" max="20" value="${d.ambient}" ${can ? "" : "disabled"}><span class="val">${d.ambient}</span></div>
+    <div class="row noicon"><span class="row-main"><span class="row-title">Focus on voice</span><span class="row-sub">Lets voices through, keeps other noise down</span></span>${sw(d.voice, "voice", !can)}</div>`;
+  return `<div class="modes" style="--n:${d.modes.length}">${buttons}</div>${status}${extra}`;
+}
+
+function hero(d) {
+  return `<div class="hero ${isLiveish(d) ? "" : "off"}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}"><div class="hero-art">${ART[d.cls]}</div>
+    <div class="hero-name">${d.name}</div><div class="hero-model">${d.model}</div>${freshness(d)}${batteries(d)}</div>`;
+}
+function linkBanner(d) {
+  if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
+  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
+  if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then.</span><button class="btn small primary">Connect</button></div>`;
+  return "";
+}
+
+function pageHeadphones(d) {
+  const can = isLiveish(d);
+  return `${hero(d)}${linkBanner(d)}
+    <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}</div>
+    <div class="group-title">More</div>
+    <div class="group">
+      ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${d.eq.preset} · DSEE Extreme on`, link: true, go: "sub:sound" })}
+      ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch panel, Speak-to-Chat, quick attention", link: true, go: "sub:controls" })}
+      ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: `Auto power off: ${d.features.autoOff}`, link: true, go: "sub:battery" })}
+      ${row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: `${d.about.codec} · connected to 2 devices`, link: true, go: "sub:connection" })}
+      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
+    </div>
+    <div class="group-title"> </div>
+    <div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+    <p class="footnote">Every setting shows what the headphones last confirmed. ${can ? "" : "Changes are off while not connected."}</p>`;
+}
+
+function pageEarbuds(d) {
+  const can = isLiveish(d);
+  return `${hero(d)}${linkBanner(d)}
+    ${d.wear && can ? `<p class="footnote" style="text-align:center;margin-top:10px">${I.ear.replace('<svg', '<svg style="width:12px;height:12px;vertical-align:-2px"')} ${d.wear}</p>` : ""}
+    <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}</div>
+    <div class="group-title">More</div>
+    <div class="group">
+      ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: "Equalizer: Normal", link: true, go: "sub:sound" })}
+      ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch and hold: switch noise control", link: true, go: "sub:controls" })}
+      ${row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: "Pause when a bud comes out", link: true, go: "sub:ear" })}
+      ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: "Charging notifications on", link: true, go: "sub:battery" })}
+      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
+    </div>
+    <div class="group-title"> </div>
+    <div class="group">
+      ${row({ icon: I.find, color: "var(--orange)", title: "Find My Buds…", sub: can ? "Plays a loud sound from the buds" : "Connect first to play a sound", link: can, act: can ? "find" : "" })}
+      ${row({ title: "Forget This Device…", danger: true, act: "forget" })}
+    </div>`;
+}
+
+function pageWatch(d) {
+  const ns = S.mock.watch === "notsupported";
+  const spark = (pts, col) => `<svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><polyline fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" points="${pts}"/></svg>`;
+  return `${hero(d)}
+    <div class="group-title">Today · synced ${d.link === "syncing" ? "now" : "4 min ago"}</div>
+    <div class="group"><div class="metrics">
+      <div><div class="k" style="color:var(--green)">${I.steps}Steps</div><div class="metric"><b>${d.health.steps.toLocaleString()}</b><span>steps</span></div>${spark("0,30 15,28 30,22 45,24 60,14 75,10 100,6", "var(--green)")}</div>
+      <div><div class="k" style="color:var(--red)">${I.heart}Heart rate</div>${ns ? `<div class="metric"><b style="font-size:15px;color:var(--text-2)">Not on this model</b></div><span class="row-sub">Galaxy Watch 6 does not send heart rate over this connection yet.</span>` : `<div class="metric"><b>${d.health.hr}</b><span>BPM · 14:28</span></div>${spark("0,18 12,20 24,14 36,22 48,16 60,19 72,12 84,17 100,15", "var(--red)")}`}</div>
+      <div><div class="k" style="color:#8a5cf5">${I.moon}Sleep</div><div class="metric"><b style="font-size:20px">${d.health.sleep}</b></div><span class="row-sub">Last night</span></div>
+    </div></div>
+    <p class="footnote">${I.lock.replace('<svg', '<svg style="width:11px;height:11px;vertical-align:-1px"')} Health data stays on this computer. It is never sent anywhere unless you export it.</p>
+    <div class="group-title">More</div>
+    <div class="group">
+      ${row({ icon: I.bell, color: "var(--red)", title: "Notifications", sub: "Off · choose what this computer may send to the watch", link: true, go: "sub:notify" })}
+      ${row({ icon: I.heart, color: "#e5487a", title: "Health & Activity", sub: "History, export, delete", link: true, go: "sub:health" })}
+      ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: "Power saving off", link: true, go: "sub:battery" })}
+      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: "Firmware R930XXU1BWK5", link: true, go: "sub:about" })}
+    </div>
+    <div class="group-title"> </div>
+    <div class="group">
+      ${row({ icon: I.find, color: "var(--orange)", title: "Find My Watch…", sub: "Rings and vibrates the watch", link: true, act: "findwatch" })}
+      ${row({ title: "Forget This Device…", danger: true, act: "forget" })}
+    </div>`;
+}
+
+function pageMic(d) {
+  return `${hero(d)}
+    <div class="banner info">${I.info}<span class="grow"><b>No controls for this model yet.</b> It works as a normal Bluetooth audio device. Battery comes from the operating system, so it may lag behind the device.</span></div>
+    <div class="group-title">About</div><div class="group">
+      ${row({ title: "Model", value: d.model })}${row({ title: "Battery source", value: "Operating system" })}
+    </div>
+    <p class="footnote">Want controls for this device? Open a device report so we can add it.</p>`;
+}
+
+function pageSound(d) {
+  const can = isLiveish(d);
+  const freqs = ["400", "1k", "2.5k", "6.3k", "16k"];
+  return `<div class="group-title">Equalizer</div><div class="group">
+      <div class="row noicon"><span class="row-main"><span class="row-title">Preset</span></span>
+        <span class="seg">${["Off", "Bright", "Excited", "Mellow", "Custom"].map(p => `<button class="${p === d.eq.preset ? "on" : ""}">${p}</button>`).join("")}</span></div>
+      <div class="eq">${freqs.map((f, i) => `<div class="eq-band"><b>${d.eq.bands[i] > 0 ? "+" : ""}${d.eq.bands[i]}</b><input type="range" min="-10" max="10" value="${d.eq.bands[i]}" ${can ? "" : "disabled"}><span>${f}</span></div>`).join("")}</div>
+      <div class="slider-row"><span class="lbl">Clear Bass</span><input type="range" min="-10" max="10" value="${d.eq.clearBass}" ${can ? "" : "disabled"}><span class="val">+${d.eq.clearBass}</span></div>
+    </div>
+    <p class="footnote">Values shown are the ones the headphones confirmed. A change shows as pending until they confirm it.</p>
+    <div class="group-title">Enhancements</div><div class="group">
+      <div class="row noicon"><span class="row-main"><span class="row-title">DSEE Extreme</span><span class="row-sub">Upscales compressed music</span></span>${sw(d.features.dsee, "dsee", !can)}</div>
+    </div>`;
+}
+function pageGeneric(title, rows, note) {
+  return `<div class="group-title">${title}</div><div class="group">${rows.join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}`;
+}
+function pageSub(d) {
+  const can = isLiveish(d);
+  switch (S.sub) {
+    case "sound": return pageSound(d);
+    case "controls": return pageGeneric("Touch panel", [
+        `<div class="row noicon"><span class="row-main"><span class="row-title">Speak-to-Chat</span><span class="row-sub">Pauses music and lets sound in when you talk</span></span>${sw(d.features ? d.features.speakToChat : false, "stc", !can)}</div>`,
+        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]);
+    case "battery": return pageGeneric("Battery", [
+        `<div class="row noicon"><span class="row-main"><span class="row-title">Charging notifications</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "chg")}</div>`,
+        row({ title: "Auto power off", value: d.features ? d.features.autoOff : "Off", link: true })], "Battery levels are read from the device itself, not estimated.");
+    case "connection": return pageGeneric("Connection", [row({ title: "Codec", value: d.about.codec }), row({ title: "Connect to two devices", value: "On", link: true }), row({ title: "Bluetooth address", value: "Hidden", sub: "Shown only on request" })]);
+    case "about": return pageGeneric("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: d.about ? d.about.firmware : "R930XXU1BWK5" }), row({ title: "Serial number", value: "Hidden" }), row({ title: "Support status", value: "Verified on Linux", link: true })], "Firmware updates are done in the maker's app for now.");
+    case "ear": return pageGeneric("Ear detection", [`<div class="row noicon"><span class="row-main"><span class="row-title">Automatic ear detection</span></span>${sw(true, "ear", !can)}</div>`]);
+    case "notify": return pageGeneric("Send to watch", ["Calls", "Messages", "Calendar"].map(t => `<div class="row noicon"><span class="row-main"><span class="row-title">${t}</span></span>${sw(false, "n-" + t)}</div>`), "Nothing is sent until you turn a category on. You can turn it off at any time.");
+    case "health": return pageGeneric("Health & Activity", [row({ title: "History", sub: "Stored on this computer since 2 Nov", link: true }), row({ title: "Export…", link: true }), row({ title: "Delete History on This Computer…", danger: true })], "Deleting here does not touch data stored on the watch.");
+  }
+  return "";
+}
+const SUB_TITLE = { sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
+
+function pageAdd() {
+  return `<div class="home-head"><h1>Add a device</h1><p>Put the device in pairing mode. Only devices you choose are connected.</p></div>
+    <div class="group-title">Nearby · scanning</div><div class="group">
+      ${row({ title: "Running Band", sub: "Fitness band · supported", right: '<button class="btn small primary">Pair</button>' })}
+      ${row({ title: "Unknown device", sub: "No controls for this model yet", right: '<button class="btn small">Pair as audio</button>' })}
+    </div>
+    <p class="footnote">Pairing uses your operating system's Bluetooth. Device Center then talks to devices it supports.</p>`;
+}
+function pageSettings() {
+  return `<div class="home-head"><h1>Settings</h1></div>
+    <div class="group-title">General</div><div class="group">
+      <div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
+      <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
+      <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>
+    </div>
+    <div class="group-title">Privacy</div><div class="group">
+      ${row({ title: "Network", value: "None · works fully offline" })}
+      ${row({ title: "Check for updates", value: "Off", link: true })}
+      ${row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true })}
+    </div>`;
+}
+
+/* =================================================================================
+   Render
+   ================================================================================= */
+function navRing(d) {
+  // Battery ring around the device chip: lowest known part; dashed when nothing is reported; grey when not live.
+  const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
+  const live = isLiveish(d) || d.link === "unsupported";
+  const r = 18.5, c = 2 * Math.PI * r;
+  const track = `<circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--fill-2)" stroke-width="2.5" ${known.length ? "" : 'stroke-dasharray="2.5 3.5"'}/>`;
+  if (!known.length) return `<svg class="ringsvg" viewBox="0 0 40 40">${track}</svg>`;
+  const p = Math.min(...known);
+  const col = !live ? "var(--text-3)" : p <= 15 ? "var(--red)" : p <= 30 ? "var(--orange)" : "var(--green)";
+  return `<svg class="ringsvg" viewBox="0 0 40 40">${track}<circle cx="20" cy="20" r="${r}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p / 100)}"/></svg>`;
+}
+function navHtml() {
+  const item = (d) => {
+    const live = isLiveish(d) || d.link === "unsupported";
+    const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
+    const pct = known.length ? `<b>${Math.min(...known)}%</b>` : `<b>—</b>`;
+    const active = S.view === "device" && S.dev === d.id;
+    const what = d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only";
+    const lost = d.link === "stale" || d.link === "reconnecting";
+    const sub = d.link === "off" ? `Last seen ${d.seen}` : lost ? (d.link === "stale" ? "Link lost at 14:29" : "Reconnecting…") : `${pct} · ${what}`;
+    const charging = d.parts.some(x => x.charging) && live;
+    return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" style="--tone:${live ? d.tone : "#7d8293"}">
+      <span class="nav-avatar">${navRing(d)}<span class="nav-chip">${ART[d.cls].replace('stroke-width="3"', 'stroke-width="8"').replace(/fill="var\(--card\)"/g, 'fill="none"')}</span>${charging ? `<span class="bolt">${I.bolt}</span>` : ""}</span>
+      <span class="nav-text"><span class="nav-name">${d.name}</span><span class="nav-sub ${lost ? "warn" : ""}">${sub}</span></span></button>`;
+  };
+  const all = ORDER.map(view);
+  const on = all.filter(d => d.link !== "off"), off = all.filter(d => d.link === "off");
+  const attention = homeAlertCount();
+  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
+    <div class="nav-label">Connected<small>${on.length}</small></div>${on.map(item).join("")}
+    <div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}`;
+}
+function homeAlertCount() {
+  const xm = view("xm4");
+  let n = 1; // Commute Buds case not reported
+  if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
+  if (xm.link === "stale" || xm.link === "reconnecting") n++;
+  if (S.pending && S.pending.state === "failed") n++;
+  return n;
+}
+function trayHtml() {
+  const all = ORDER.map(view);
+  const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${freshness(d, true)}</div>
+    ${mini(d)}${d.modes && isLiveish(d) ? modesBlock(d, true) : ""}</div>`;
+  return all.filter(d => d.link !== "off").map(dev).join("") +
+    all.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · not connected<button class="btn small" style="margin-left:auto">Connect</button></div>`).join("") +
+    `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button></div>`;
+}
+function dialogHtml() {
+  if (!S.dialog) return "";
+  const d = view(S.dialog.dev);
+  if (S.dialog.kind === "find") return `<div class="scrim"><div class="dialog">
+      <div class="dialog-icon">${I.speaker}</div><h2>Play a sound on ${d.name}?</h2>
+      <p>The buds will play a loud, rising sound. <b>Take them out of your ears first.</b></p>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Plays on</span><b>Left and right bud</b></div><div><span>Stops</span><b>When you press Stop</b></div></div>
+      <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1">Play Sound</button></div></div></div>`;
+  if (S.dialog.kind === "findwatch") return `<div class="scrim"><div class="dialog">
+      <div class="dialog-icon">${I.speaker}</div><h2>Ring ${d.name}?</h2><p>The watch will ring and vibrate until you stop it.</p>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div></div>
+      <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1">Ring</button></div></div></div>`;
+  return `<div class="scrim"><div class="dialog">
+      <div class="dialog-icon" style="color:var(--red)">${I.warn}</div><h2>Forget ${d.name}?</h2>
+      <p>This unpairs it from this computer. To use it again you will have to pair it again.</p>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Effect</span><b>Unpaired from this computer only</b></div></div>
+      <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1">Forget Device</button></div></div></div>`;
+}
+
+function render() {
+  document.body.dataset.theme = S.mock.theme;
+  document.getElementById("nav").innerHTML = navHtml();
+  document.getElementById("addBtn").classList.toggle("active", S.view === "add");
+  document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
+  document.getElementById("page").style.removeProperty("--tone");
+  const bar = document.getElementById("mainbar"), page = document.getElementById("page");
+  if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
+  else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
+  else if (S.view === "settings") { bar.innerHTML = ""; page.innerHTML = pageSettings(); }
+  else {
+    const d = view(S.dev);
+    page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
+    if (S.sub) {
+      bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
+      page.innerHTML = linkBanner(d) + pageSub(d);
+    } else {
+      bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
+      page.innerHTML = d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
+    }
+  }
+  bar.classList.toggle("scrolled", S.scrolled);
+  document.getElementById("tray").innerHTML = trayHtml();
+  document.getElementById("trayWrap").classList.toggle("hidden", S.mock.tray === "no");
+  document.getElementById("dialog").innerHTML = dialogHtml();
+}
+
+/* ---------- Writes: pending until the device confirms (rule A5) ---------- */
+function write(dev, field, value) {
+  const prev = D[dev][field];
+  S.pending = { dev, field, value, prev, prevLabel: MODE_LABEL[prev] || String(prev), state: "pending" };
+  render();
+  const w = S.mock.write;
+  if (w === "none") { setTimeout(() => { if (S.pending) { S.pending.state = "failed"; render(); } }, 2500); return; }
+  setTimeout(() => { D[dev][field] = value; S.pending = null; render(); }, w === "slow" ? 2200 : 450);
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle]");
+  if (!t) return;
+  if (t.dataset.dev) { S.view = "device"; S.dev = t.dataset.dev; S.sub = null; S.scrolled = false; }
+  else if (t.dataset.go) {
+    const g = t.dataset.go;
+    if (g.startsWith("dev:")) { S.view = "device"; S.dev = g.slice(4); S.sub = null; }
+    else if (g.startsWith("sub:")) { S.sub = g.slice(4); }
+    else { S.view = g; S.sub = null; }
+    S.scrolled = false; document.getElementById("content").scrollTop = 0;
+  }
+  else if (t.dataset.mode) {
+    const [dev, m] = t.dataset.mode.split(":");
+    if (D[dev].mode !== m && !(S.pending && S.pending.state === "pending")) return write(dev, "mode", m);
+    return;
+  }
+  else if (t.dataset.retry) { const p = S.pending; S.pending = null; return write(p.dev, p.field, p.value); }
+  else if (t.dataset.toggle) {
+    const k = t.dataset.toggle;
+    if (k === "voice") return write("xm4", "voice", !D.xm4.voice);
+    t.classList.toggle("on"); return;
+  }
+  else if (t.dataset.act) { S.dialog = { kind: t.dataset.act, dev: S.dev }; }
+  else if (t.dataset.close) { S.dialog = null; }
+  render();
+});
+document.getElementById("content").addEventListener("scroll", e => {
+  const s = e.target.scrollTop > 150;
+  if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
+});
+for (const k of ["theme", "link", "batt", "write", "watch", "tray"]) {
+  document.getElementById("m-" + k).addEventListener("change", e => { S.mock[k] = e.target.value; S.pending = null; render(); });
+}
+document.getElementById("collapse").addEventListener("click", () => document.getElementById("mockpanel").classList.toggle("min"));
+document.getElementById("trayBtn").addEventListener("click", () => document.getElementById("tray").classList.toggle("hidden"));
+render();
+</script>
+</body>
+</html>
