@@ -750,8 +750,8 @@ pub struct PairedHostRaw {
     pub name: String,
     /// Whether the host is connected (`conn != 0`).
     pub connected: bool,
-    /// Whether this is the host upstream treats as playing: the last one whose `conn` byte
-    /// equals the list's trailing byte.
+    /// Whether this is the playing host: the last one whose `conn` byte equals the list's
+    /// trailing byte, and only when that byte is not 0.
     pub playing: bool,
 }
 
@@ -924,7 +924,8 @@ fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, M
 
 // sonySocketV1.js `_parseDeviceList`: `01 nn { addr[17] conn nameLen name }*nn pb`; the payload
 // must end exactly one byte after the last host. Upstream's `playbackMac` is the last host whose
-// `conn` equals `pb` (even when `pb` is 0), and so is `playing` here.
+// `conn` equals `pb`, also when `pb` is 0. Deliberate deviation: `playing` needs `pb != 0`, so a
+// disconnected host (conn 0) is never shown as playing.
 fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     if payload.len() < 4 {
         return Err(too_short(payload));
@@ -972,7 +973,11 @@ fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageE
     if payload.len() != offset.saturating_add(1) {
         return Err(too_short(payload));
     }
-    let playing = conns.iter().rposition(|conn| *conn == play_byte);
+    let playing = if play_byte == 0 {
+        None
+    } else {
+        conns.iter().rposition(|conn| *conn == play_byte)
+    };
     if let Some(host) = playing.and_then(|index| hosts.get_mut(index)) {
         host.playing = true;
     }
@@ -2467,7 +2472,7 @@ mod tests {
 
     // derived-upstream: sonySocketV1.js:_parseDeviceList (`connectedStatus === payload[last]`), c7d169b
     #[test]
-    fn paired_hosts_play_byte_matches_conn_like_upstream() {
+    fn paired_hosts_play_byte_matches_conn_not_zero() {
         let a = "02:00:00:00:00:0A";
         let b = "02:00:00:00:00:0B";
         let payload = host_list(
@@ -2484,14 +2489,16 @@ mod tests {
             hosts.iter().map(|h| h.playing).collect::<Vec<_>>(),
             vec![false, true]
         );
-        // upstream also matches conn 0 against a trailing 0
+        // deliberate deviation from sonySocketV1.js:_parseDeviceList (the `connectedStatus ===
+        // payload[payload.length - 1]` test, ~line 757): upstream matches conn 0 against a
+        // trailing 0; we do not, because a disconnected host must never be shown as playing
         let payload = host_list(0x37, &[host(a, 0x00, "Test Phone")], 0x00);
         let Message::PairedHosts { hosts, .. } = decode(MessageType::Command2, &payload).unwrap()
         else {
             panic!("not hosts");
         };
         assert!(!hosts[0].connected);
-        assert!(hosts[0].playing);
+        assert!(!hosts[0].playing);
     }
 
     // derived-upstream: sonySocketV1.js:_parseDeviceList (zero hosts), c7d169b
