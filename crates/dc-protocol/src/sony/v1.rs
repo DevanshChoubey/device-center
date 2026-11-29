@@ -900,6 +900,26 @@ mod tests {
         );
     }
 
+    // derived-upstream for the layout: sonySocketV1.js:_parseAmbientSoundControl (voice is payload[6]), c7d169b;
+    // upstream reads voice as `payload[6] === 0x01` (any other byte is off); a byte other than 00 or 01 being an
+    // error is our deviation (rule A1: not guessed as off)
+    #[test]
+    fn focus_on_voice_other_than_0_or_1_is_an_error() {
+        assert!(matches!(
+            decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x02, 0x0C]),
+            Err(MessageError::OutOfRange {
+                what: "focus on voice",
+                raw: 0x02
+            })
+        ));
+        let voice = |b: u8| match decode(&[0x67, 0x02, 0x01, 0x02, 0x00, 0x01, b, 0x0C]) {
+            Ok(Message::NcAsm { setting, .. }) => setting.focus_on_voice,
+            other => panic!("{other:?}"),
+        };
+        assert!(!voice(0x00));
+        assert!(voice(0x01));
+    }
+
     // derived-upstream: sonySocketV1.js:_parseBatteryStatus/_parseAmbientSoundControl/_parseEqualizer, c7d169b; out-of-range is an error, not clamped or replaced with 10: our deviation (rule A8), not upstream
     #[test]
     fn out_of_range_values_are_errors() {
