@@ -7,6 +7,7 @@
 pub mod args;
 pub mod boot;
 pub mod core;
+pub mod paint;
 pub mod route;
 pub mod theme;
 pub mod view;
