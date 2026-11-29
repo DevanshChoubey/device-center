@@ -24,7 +24,9 @@
 //!
 //! Bytes outside a frame, frames that do not decode, and a partial frame left at the end are
 //! passed through unchanged, but checked for the same patterns, across chunk boundaries; what
-//! they hold is counted as [`Scrubbed::unmasked`], so the recording can say it was not masked.
+//! they hold is counted as [`Scrubbed::unmasked`]. That count therefore covers both what was
+//! passed through and the blanked host lists above: everything that could not be confirmed fully
+//! masked, so the recording can say so.
 //! A frame is held back until its end byte arrives, so chunks that split a frame come out joined.
 
 use super::frame::{Frame, HEADER, MAX_FRAME_BYTES, TRAILER, decode_frame, encode};

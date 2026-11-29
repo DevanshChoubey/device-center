@@ -9,8 +9,10 @@
 //! [`recording_header`] and [`recording_line`] write the fixture text format that
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
-//! masked inside Sony frames (`dc_protocol::sony::scrub`); what could not be masked is counted
-//! in [`FrameRecord::unmasked`], and [`with_unmasked_warning`] says so in the file.
+//! masked inside Sony frames (`dc_protocol::sony::scrub`); what could not be confirmed fully
+//! masked (an address or name passed through, or a paired-host list blanked because it could not
+//! be walked to its end) is counted in [`FrameRecord::unmasked`], and [`with_unmasked_warning`]
+//! says so in the file.
 
 use std::collections::BTreeMap;
 use std::fmt;

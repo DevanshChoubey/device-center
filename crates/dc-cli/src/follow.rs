@@ -32,7 +32,8 @@ struct Recording {
     later_links: bool,
     /// Addresses and names masked inside frames.
     masked: u32,
-    /// Addresses and names found where they could not be masked.
+    /// Addresses and names that could not be confirmed fully masked: found where they could not
+    /// be masked, or in a paired-host list that could not be walked to its end (blanked).
     unmasked: u32,
 }
 

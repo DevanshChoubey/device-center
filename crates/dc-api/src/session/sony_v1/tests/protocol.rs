@@ -15,7 +15,8 @@ const C2: MessageType = MessageType::Command2;
 
 type Rows = Vec<(MessageType, Vec<u8>, Option<Failed>)>;
 
-/// Adds the row for `op` and for `other` (the notification opcode), both followed by `tail`.
+/// Adds one row for each opcode of `ops` (normally the reply and the notification opcode), each
+/// followed by `tail`.
 fn both(rows: &mut Rows, kind: MessageType, ops: [u8; 2], tail: &[u8], want: Option<Failed>) {
     for op in ops {
         let mut payload = vec![op];
@@ -24,28 +25,27 @@ fn both(rows: &mut Rows, kind: MessageType, ops: [u8; 2], tail: &[u8], want: Opt
     }
 }
 
-/// Asserts every row against `table`.
-fn check(
-    table: fn(&Protocol, MessageType, &[u8]) -> Option<Failed>,
-    protocol: &Protocol,
-    rows: &Rows,
-) {
+/// Adds one row: `opcode` followed by `tail`.
+fn one(rows: &mut Rows, kind: MessageType, opcode: u8, tail: &[u8], want: Option<Failed>) {
+    let mut payload = vec![opcode];
+    payload.extend_from_slice(tail);
+    rows.push((kind, payload, want));
+}
+
+/// Asserts every row against [`Protocol::failed_reading`].
+fn check(protocol: &Protocol, rows: &Rows) {
     for (kind, payload, want) in rows {
         assert_eq!(
-            table(protocol, *kind, payload),
+            protocol.failed_reading(*kind, payload),
             *want,
             "{kind:?} {payload:02x?}"
         );
     }
 }
 
-fn reading(protocol: &Protocol, kind: MessageType, payload: &[u8]) -> Option<Failed> {
-    protocol.failed_reading(kind, payload)
-}
-
 // The rows of `v1_failed_reading_table_is_unchanged` (provenance on that test).
 fn v1_rows_1(rows: &mut Rows) {
-    both(rows, C1, [0x05, 0x05], &[0x02], Some(Failed::Firmware));
+    one(rows, C1, 0x05, &[0x02], Some(Failed::Firmware));
     both(
         rows,
         C1,
@@ -144,8 +144,8 @@ fn v1_rows_3(rows: &mut Rows) {
     both(rows, C1, [0x7e, 0x7e], &[], None);
     both(rows, C1, [0x37, 0x39], &[0x01], None);
     both(rows, C2, [0x05, 0x11], &[0x02], None);
-    both(rows, MessageType::Ack, [0x05, 0x05], &[], None);
-    both(rows, MessageType::Unknown(7), [0x05, 0x05], &[], None);
+    one(rows, MessageType::Ack, 0x05, &[], None);
+    one(rows, MessageType::Unknown(7), 0x05, &[], None);
 }
 
 // derived-upstream: sonyConfig.js:PayloadTypeV1T1 (:221-262), PayloadTypeV1T2 (:264-), c7d169b
@@ -161,14 +161,14 @@ fn v1_failed_reading_table_is_unchanged() {
     v1_rows_1(&mut rows);
     v1_rows_2(&mut rows);
     v1_rows_3(&mut rows);
-    check(reading, &Protocol::V1, &rows);
+    check(&Protocol::V1, &rows);
     // No payload at all.
     assert_eq!(Protocol::V1.failed_reading(C1, &[]), None);
 }
 
 // The rows of `v2_failed_reading_table` (provenance on that test).
 fn v2_rows_1(rows: &mut Rows) {
-    both(rows, C1, [0x05, 0x05], &[0x02], Some(Failed::Firmware));
+    one(rows, C1, 0x05, &[0x02], Some(Failed::Firmware));
     both(
         rows,
         C1,
@@ -303,7 +303,7 @@ fn v2_failed_reading_table() {
     v2_rows_1(&mut rows);
     v2_rows_2(&mut rows);
     v2_rows_3(&mut rows);
-    check(reading, &Protocol::V2 { context: None }, &rows);
+    check(&Protocol::V2 { context: None }, &rows);
     assert_eq!(Protocol::V2 { context: None }.failed_reading(C1, &[]), None);
 }
 
