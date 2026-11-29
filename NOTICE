@@ -34,6 +34,16 @@ crate's `vendored` feature:
 
 -------------------------------------------------------------------------------------------------
 
+device-center embeds the Inter typeface (variable font) for its interface, and the design mock loads
+the same file:
+
+  Inter
+  https://github.com/rsms/inter
+  Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  SIL Open Font License 1.1, see `assets/fonts/LICENSE.txt`.
+
+-------------------------------------------------------------------------------------------------
+
 device-center is not affiliated with, endorsed by, or sponsored by BudsLink or by Apple, Sony, Samsung,
 Google, Nothing, Bose, Xiaomi, Sennheiser, Edifier, Cambridge Audio, Anker (Soundcore), Realme,
 Oppo or OnePlus. All product and company names are trademarks of their respective holders and are

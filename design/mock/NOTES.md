@@ -12,7 +12,8 @@ indigo, Commute Buds violet, Run Watch amber, Gym Buds teal, Field Mic steel) us
 card, sidebar chip and the selected listening mode; a device that is not live drops to grey. The
 sidebar, back button, title, tray and dialogs float as translucent panels over a coloured desktop.
 Battery is large light numerals with a thin bar per part. Dark is the default; light is a full
-theme. Fonts: system stack (SF Pro, Inter, Segoe UI Variable, Ubuntu Sans), no web fonts.
+theme. Fonts: Inter (variable, `fonts/`), embedded the same way in the app. Digits use Inter's default
+proportional figures, matching the app.
 
 Layout: follows Apple's AirPods settings pattern (device as a top-level entry, a header with
 name and battery per part, the one most-used control on the first screen, everything else in a few

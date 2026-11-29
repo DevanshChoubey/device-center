@@ -9,9 +9,10 @@
 <style>
 /* Direction: Liquid Glass era desktop app. Content is colour (each device has its own tone),
    chrome is glass that floats over it. Dark is the default; light is a full theme. */
+@font-face { font-family: "Inter"; src: url("fonts/InterVariable.ttf"); font-weight: 100 900; }
 :root {
-  --font: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI Variable Text", "Ubuntu Sans", system-ui, sans-serif;
-  --display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter Display", "Inter", "Segoe UI Variable Display", "Ubuntu Sans", system-ui, sans-serif;
+  --font: "Inter", sans-serif;
+  --display: "Inter", sans-serif;
   --wall: radial-gradient(60% 70% at 15% 20%, #3b4bd8 0%, transparent 60%),
           radial-gradient(50% 60% at 85% 30%, #b04fd6 0%, transparent 60%),
           radial-gradient(70% 60% at 60% 100%, #0f9a8f 0%, transparent 60%), #1b1f3a;
@@ -94,7 +95,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .search svg { width: 14px; height: 14px; }
 .nav { overflow-y: auto; padding: 0 8px 12px; flex: 1; }
 .nav-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-2); padding: 18px 10px 6px; }
-.nav-label small { font-weight: 500; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.nav-label small { font-weight: 500; color: var(--text-3); font-size: 11.5px; }
 .nav-item {
   display: flex; align-items: center; gap: 11px; min-height: 52px; padding: 6px 10px 6px 7px; border-radius: 16px;
   cursor: pointer; border: 0; background: none; width: 100%; text-align: left; transition: background .15s;
@@ -116,7 +117,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .nav-text { flex: 1; min-width: 0; line-height: 1.25; }
 .nav-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 600; font-size: 13.5px; }
 .nav-sub { font-size: 11.5px; color: var(--text-2); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav-sub b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.nav-sub b { font-weight: 600; color: var(--text); }
 .nav-sub.warn { color: var(--orange); }
 .nav-item.dim { --tone: #8b90a0; }
 .nav-item.dim .nav-name { color: var(--text-2); font-weight: 500; }
@@ -124,7 +125,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .nav-home { min-height: 40px; padding-left: 12px; }
 .nav-home .nav-chip { width: 28px; height: 28px; background: var(--fill); color: var(--text); }
 .nav-home.active { --tone: var(--accent); }
-.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 .sidebar-foot { padding: 10px; display: flex; gap: 8px; }
 .add-btn {
   flex: 1; height: 38px; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; font-weight: 600;
@@ -171,7 +172,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .row-main { flex: 1; min-width: 0; }
 .row-title { display: block; font-size: 13.5px; font-weight: 500; }
 .row-sub { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
-.row-value { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.row-value { color: var(--text-2); }
 .chev { width: 12px; height: 12px; color: var(--text-3); flex-shrink: 0; }
 .danger { color: var(--red); }
 .footnote { font-size: 12px; color: var(--text-2); margin: 9px 16px 0; line-height: 1.45; }
@@ -226,7 +227,7 @@ input[type=range]:disabled { opacity: .4; }
 .hero .fresh.stale { color: var(--orange); }
 .batteries { display: flex; gap: 14px; margin-top: 10px; }
 .batt { flex: 1; max-width: 150px; min-width: 0; }
-.batt-num { font-family: var(--display); font-size: 40px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 4px; }
+.batt-num { font-family: var(--display); font-size: 40px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; display: flex; align-items: baseline; gap: 4px; }
 .batt-num small { font-size: 17px; font-weight: 500; color: var(--text-2); letter-spacing: 0; }
 .batt-num .bolt { width: 16px; height: 16px; color: var(--green); align-self: center; }
 .batt-num.unknown { color: var(--text-3); }
@@ -271,7 +272,7 @@ input[type=range]:disabled { opacity: .4; }
 .mode-status.err { color: var(--red); }
 .slider-row { display: flex; align-items: center; gap: 14px; padding: 6px 16px 16px; }
 .slider-row .lbl { font-size: 12.5px; color: var(--text-2); width: 100px; }
-.slider-row .val { width: 28px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.slider-row .val { width: 28px; text-align: right; color: var(--text-2); }
 
 /* ---------- Home ---------- */
 .home-head { padding: 26px 4px 0; }
@@ -295,7 +296,7 @@ input[type=range]:disabled { opacity: .4; }
 .card-mode { color: var(--text-2); font-size: 12.5px; display: block; margin-top: 2px; }
 .card .fresh { margin-top: 8px; font-size: 11.5px; }
 .minibatt { display: flex; gap: 12px; margin-top: 9px; }
-.mb { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mb { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
 .mb-bar { width: 24px; height: 11px; border-radius: 4px; border: 1.5px solid var(--text-3); padding: 1px; position: relative; }
 .mb-bar::after { content: ""; position: absolute; right: -4px; top: 2.5px; width: 2px; height: 3px; border-radius: 0 1px 1px 0; background: var(--text-3); }
 .mb-bar b { display: block; height: 100%; border-radius: 2px; background: var(--green); }
@@ -309,13 +310,13 @@ input[type=range]:disabled { opacity: .4; }
 .eq { display: flex; justify-content: space-between; gap: 6px; padding: 22px 20px 10px; height: 230px; }
 .eq-band { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; }
 .eq-band input { writing-mode: vertical-lr; direction: rtl; width: 6px; height: 150px; }
-.eq-band span { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.eq-band b { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.eq-band span { font-size: 11px; color: var(--text-2); }
+.eq-band b { font-size: 12px; font-weight: 600; }
 .seg { display: inline-flex; background: var(--fill); border-radius: 999px; padding: 3px; }
 .seg button { border: 0; background: none; padding: 5px 14px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 500; }
 .seg button.on { background: var(--card); box-shadow: 0 2px 8px rgba(0,0,0,.15); font-weight: 600; }
 .metric { display: flex; align-items: baseline; gap: 5px; }
-.metric b { font-family: var(--display); font-size: 30px; font-weight: 300; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.metric b { font-family: var(--display); font-size: 30px; font-weight: 300; letter-spacing: -0.03em; }
 .metric span { color: var(--text-2); }
 .metrics { display: grid; grid-template-columns: repeat(3, 1fr); }
 .metrics > div { padding: 16px; }
