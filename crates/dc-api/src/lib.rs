@@ -24,7 +24,8 @@ pub use error::ApiError;
 pub use events::DeviceEvent;
 pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
 pub use snapshot::{
-    AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PowerOffTime,
-    Setting, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, WriteOutcome,
+    AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
+    PowerOffTime, Setting, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

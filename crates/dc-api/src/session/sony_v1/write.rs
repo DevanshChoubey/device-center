@@ -64,6 +64,13 @@ impl Session {
                 | Want::Firmware
                 | Want::Battery(_)
                 | Want::Listening => self.nc_asm_read(),
+                Want::SpeakToChat => Request::SpeakToChat,
+                Want::SpeakToChatConfig => Request::SpeakToChatConfig,
+                Want::Dsee => Request::Dsee,
+                Want::PauseWhenTakenOff => Request::PauseWhenTakenOff,
+                Want::AutoPowerOff => Request::AutoPowerOff,
+                Want::VoiceNotifications => Request::VoiceNotifications,
+                Want::PairedHosts => Request::PairedHosts,
             };
             deadline = self.send_request(&read_back).await?;
         }

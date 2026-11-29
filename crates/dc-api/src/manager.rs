@@ -170,6 +170,13 @@ impl Kind {
                 s.listening = Reading::Error(ReadError::ModelNotRecognised);
                 s.equalizer = Reading::Error(ReadError::ModelNotRecognised);
                 s.firmware = Reading::Error(ReadError::ModelNotRecognised);
+                s.speak_to_chat = Reading::Error(ReadError::ModelNotRecognised);
+                s.speak_to_chat_config = Reading::Error(ReadError::ModelNotRecognised);
+                s.dsee = Reading::Error(ReadError::ModelNotRecognised);
+                s.pause_when_taken_off = Reading::Error(ReadError::ModelNotRecognised);
+                s.auto_power_off = Reading::Error(ReadError::ModelNotRecognised);
+                s.voice_notifications = Reading::Error(ReadError::ModelNotRecognised);
+                s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
                 s
             }
             Self::SonyV2(model) => {
@@ -188,6 +195,13 @@ impl Kind {
                 s.listening = v2_unsupported();
                 s.equalizer = v2_unsupported();
                 s.firmware = v2_unsupported();
+                s.speak_to_chat = v2_unsupported();
+                s.speak_to_chat_config = v2_unsupported();
+                s.dsee = v2_unsupported();
+                s.pause_when_taken_off = v2_unsupported();
+                s.auto_power_off = v2_unsupported();
+                s.voice_notifications = v2_unsupported();
+                s.paired_hosts = v2_unsupported();
                 s
             }
             // The supervisor takes the link from here once the device is connected.

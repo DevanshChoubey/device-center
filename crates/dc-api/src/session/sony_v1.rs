@@ -14,8 +14,13 @@
 //! - Init (`sendInit`, `_requestDeviceInfoSupportFunctions`, `_getCurrentState`): protocol info
 //!   (wait 5 s for the reply, ask up to 3 times), firmware, support functions (5 s, 3 times),
 //!   then battery per part kind, equalizer and noise control as the model table lists them.
+//!   Upstream reads no other setting at init; see the deviations below.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
+//! - After the state above, init also reads voice notifications, DSEE, pause when taken off,
+//!   auto power off, speak-to-chat, its configuration and the paired hosts, in that order and
+//!   only those the model has (a recorded plan call: upstream reads auto power off and the
+//!   host list on demand or not at all). A refresh reads them again, with the state.
 //! - Reads other than protocol info and support functions are asked once; a reading still
 //!   unanswered 5 s after the last request becomes `Error(NoReply)` (upstream re-queues them).
 //! - A write is sent once and never re-sent. It is confirmed by a read-back: after the SET's ACK
@@ -33,10 +38,13 @@ use std::time::Duration;
 
 use dc_core::{
     Battery, Clock, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+    WriteState,
 };
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
-use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for, decode};
+use dc_protocol::sony::v1::{
+    Message, MessageError, NcAsmSetting, Request, asm_type_for, auto_power_off_from, decode,
+};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -46,12 +54,12 @@ mod values;
 mod write;
 
 use self::values::{
-    Replies, Want, battery_kind, battery_kinds, freshness, observe, parts_of, read_error, time_out,
-    unsupported, update,
+    Replies, Want, battery_kind, battery_kinds, freshness, gate, observe, parts_of, read_error,
+    text_read_error, time_out, unsupported, update,
 };
 use self::write::PendingWrite;
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::{ApiError, DeviceSnapshot, Equalizer, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, WriteOutcome};
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
 const ACK_WAIT: Duration = Duration::from_millis(300);
@@ -63,6 +71,24 @@ const INIT_ATTEMPTS: u32 = 3;
 const FEATURE_LISTENING: &str = "Noise control";
 const FEATURE_EQUALIZER: &str = "Equalizer";
 const FEATURE_NOISE_CANCELLING: &str = "Noise cancelling";
+const FEATURE_SPEAK_TO_CHAT: &str = "Speak-to-chat";
+const FEATURE_SPEAK_TO_CHAT_CONFIG: &str = "The speak-to-chat configuration";
+const FEATURE_DSEE: &str = "DSEE";
+const FEATURE_PAUSE: &str = "Pause when taken off";
+const FEATURE_AUTO_POWER_OFF: &str = "Auto power off";
+const FEATURE_VOICE_NOTIFICATIONS: &str = "Voice notifications";
+const FEATURE_PAIRED_HOSTS: &str = "The paired-device list";
+
+/// The settings read at init after the state, in read order.
+const SETTING_READS: [Want; 7] = [
+    Want::VoiceNotifications,
+    Want::Dsee,
+    Want::PauseWhenTakenOff,
+    Want::AutoPowerOff,
+    Want::SpeakToChat,
+    Want::SpeakToChatConfig,
+    Want::PairedHosts,
+];
 
 // Reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T1`), used only to tell which
 // reading a message that failed to decode belonged to.
@@ -73,6 +99,21 @@ const OP_RET_EQ: u8 = 0x57;
 const OP_NTFY_EQ: u8 = 0x59;
 const OP_RET_NC_ASM: u8 = 0x67;
 const OP_NTFY_NC_ASM: u8 = 0x69;
+const OP_RET_SYSTEM_PARAM: u8 = 0xF7;
+const OP_NTFY_SYSTEM_PARAM: u8 = 0xF9;
+const OP_RET_SYSTEM_EXT: u8 = 0xFB;
+const OP_NTFY_SYSTEM_EXT: u8 = 0xFD;
+const OP_RET_AUDIO_PARAM: u8 = 0xE7;
+const OP_NTFY_AUDIO_PARAM: u8 = 0xE9;
+// Parameter ids inside the system families (`sonyConfig.js`).
+const PARAM_PAUSE: u8 = 0x03;
+const PARAM_AUTO_POWER_OFF: u8 = 0x04;
+const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
+// Command-2 reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T2`).
+const OP2_RET_PAIRED_HOSTS: u8 = 0x37;
+const OP2_NTFY_PAIRED_HOSTS: u8 = 0x39;
+const OP2_RET_VOICE_NOTIFICATIONS: u8 = 0x47;
+const OP2_NTFY_VOICE_NOTIFICATIONS: u8 = 0x49;
 
 /// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -125,6 +166,135 @@ pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &Rea
         unsupported(FEATURE_EQUALIZER, model)
     };
     s.firmware = Reading::Error(error.clone());
+    let caps = &model.caps;
+    let error = Some(error);
+    gate(
+        &mut s.speak_to_chat,
+        caps.speak_to_chat,
+        FEATURE_SPEAK_TO_CHAT,
+        model,
+        error,
+    );
+    gate(
+        &mut s.speak_to_chat_config,
+        caps.speak_to_chat_config,
+        FEATURE_SPEAK_TO_CHAT_CONFIG,
+        model,
+        error,
+    );
+    gate(
+        &mut s.dsee,
+        caps.audio_upsampling,
+        FEATURE_DSEE,
+        model,
+        error,
+    );
+    gate(
+        &mut s.pause_when_taken_off,
+        caps.pause_when_taken_off,
+        FEATURE_PAUSE,
+        model,
+        error,
+    );
+    gate(
+        &mut s.auto_power_off,
+        auto_power_off_on(model),
+        FEATURE_AUTO_POWER_OFF,
+        model,
+        error,
+    );
+    gate(
+        &mut s.voice_notifications,
+        caps.voice_notifications,
+        FEATURE_VOICE_NOTIFICATIONS,
+        model,
+        error,
+    );
+    gate(
+        &mut s.paired_hosts,
+        caps.dual_connection.is_some(),
+        FEATURE_PAIRED_HOSTS,
+        model,
+        error,
+    );
+}
+
+/// Whether the model has automatic power off (when taken off, or by time).
+fn auto_power_off_on(model: &ModelEntry) -> bool {
+    model.caps.auto_power_off_by_time || model.caps.auto_power_off_when_taken_off
+}
+
+/// Whether the model has the feature behind `want`: the settings read after the state.
+fn has_setting(model: &ModelEntry, want: Want) -> bool {
+    let caps = &model.caps;
+    match want {
+        Want::SpeakToChat => caps.speak_to_chat,
+        Want::SpeakToChatConfig => caps.speak_to_chat_config,
+        Want::Dsee => caps.audio_upsampling,
+        Want::PauseWhenTakenOff => caps.pause_when_taken_off,
+        Want::AutoPowerOff => auto_power_off_on(model),
+        Want::VoiceNotifications => caps.voice_notifications,
+        Want::PairedHosts => caps.dual_connection.is_some(),
+        Want::Protocol
+        | Want::Support
+        | Want::Firmware
+        | Want::Battery(_)
+        | Want::Listening
+        | Want::Equalizer => false,
+    }
+}
+
+/// The GET for a setting read at init; `None` for any other reading.
+fn setting_request(want: Want) -> Option<Request> {
+    match want {
+        Want::SpeakToChat => Some(Request::SpeakToChat),
+        Want::SpeakToChatConfig => Some(Request::SpeakToChatConfig),
+        Want::Dsee => Some(Request::Dsee),
+        Want::PauseWhenTakenOff => Some(Request::PauseWhenTakenOff),
+        Want::AutoPowerOff => Some(Request::AutoPowerOff),
+        Want::VoiceNotifications => Some(Request::VoiceNotifications),
+        Want::PairedHosts => Some(Request::PairedHosts),
+        Want::Protocol
+        | Want::Support
+        | Want::Firmware
+        | Want::Battery(_)
+        | Want::Listening
+        | Want::Equalizer => None,
+    }
+}
+
+/// The setting a command payload that did not decode belongs to, from its opcode and (for the
+/// system families) its parameter id.
+fn failed_setting(kind: MessageType, payload: &[u8]) -> Option<Want> {
+    let opcode = payload.first().copied()?;
+    let param = payload.get(1).copied();
+    match kind {
+        MessageType::Command1 => match (opcode, param) {
+            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_PAUSE)) => {
+                Some(Want::PauseWhenTakenOff)
+            }
+            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_AUTO_POWER_OFF)) => {
+                Some(Want::AutoPowerOff)
+            }
+            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_SPEAK_TO_CHAT)) => {
+                Some(Want::SpeakToChat)
+            }
+            (OP_RET_SYSTEM_EXT | OP_NTFY_SYSTEM_EXT, Some(PARAM_SPEAK_TO_CHAT)) => {
+                Some(Want::SpeakToChatConfig)
+            }
+            // Upstream accepts parameter type 01 and 02 for DSEE; the codec does too.
+            (OP_RET_AUDIO_PARAM | OP_NTFY_AUDIO_PARAM, _) => Some(Want::Dsee),
+            _ => None,
+        },
+        MessageType::Command2 => match opcode {
+            OP2_RET_VOICE_NOTIFICATIONS | OP2_NTFY_VOICE_NOTIFICATIONS => {
+                Some(Want::VoiceNotifications)
+            }
+            OP2_RET_PAIRED_HOSTS | OP2_NTFY_PAIRED_HOSTS => Some(Want::PairedHosts),
+            _ => None,
+        },
+        MessageType::Ack | MessageType::Unknown(_) => None,
+    }
 }
 
 /// Every value in the snapshot turns stale as of `now` (values already stale keep their time).
@@ -135,6 +305,13 @@ fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
     update(&mut s.firmware, |r| r.make_stale(now));
     update(&mut s.listening, |r| r.make_stale(now));
     update(&mut s.equalizer, |r| r.make_stale(now));
+    update(&mut s.speak_to_chat, |r| r.make_stale(now));
+    update(&mut s.speak_to_chat_config, |r| r.make_stale(now));
+    update(&mut s.dsee, |r| r.make_stale(now));
+    update(&mut s.pause_when_taken_off, |r| r.make_stale(now));
+    update(&mut s.auto_power_off, |r| r.make_stale(now));
+    update(&mut s.voice_notifications, |r| r.make_stale(now));
+    update(&mut s.paired_hosts, |r| r.make_stale(now));
 }
 
 /// This session holds the control channel, so a reading that says another app holds it is
@@ -146,6 +323,13 @@ fn clear_busy(s: &mut DeviceSnapshot) {
     unbusy(&mut s.firmware);
     unbusy(&mut s.listening);
     unbusy(&mut s.equalizer);
+    unbusy(&mut s.speak_to_chat);
+    unbusy(&mut s.speak_to_chat_config);
+    unbusy(&mut s.dsee);
+    unbusy(&mut s.pause_when_taken_off);
+    unbusy(&mut s.auto_power_off);
+    unbusy(&mut s.voice_notifications);
+    unbusy(&mut s.paired_hosts);
 }
 
 fn is_busy<T>(reading: &Reading<T>) -> bool {
@@ -260,6 +444,56 @@ impl Session {
             if !equalizer_on {
                 s.equalizer = unsupported(FEATURE_EQUALIZER, model);
             }
+            let caps = &model.caps;
+            gate(
+                &mut s.speak_to_chat,
+                caps.speak_to_chat,
+                FEATURE_SPEAK_TO_CHAT,
+                model,
+                None,
+            );
+            gate(
+                &mut s.speak_to_chat_config,
+                caps.speak_to_chat_config,
+                FEATURE_SPEAK_TO_CHAT_CONFIG,
+                model,
+                None,
+            );
+            gate(
+                &mut s.dsee,
+                caps.audio_upsampling,
+                FEATURE_DSEE,
+                model,
+                None,
+            );
+            gate(
+                &mut s.pause_when_taken_off,
+                caps.pause_when_taken_off,
+                FEATURE_PAUSE,
+                model,
+                None,
+            );
+            gate(
+                &mut s.auto_power_off,
+                auto_power_off_on(model),
+                FEATURE_AUTO_POWER_OFF,
+                model,
+                None,
+            );
+            gate(
+                &mut s.voice_notifications,
+                caps.voice_notifications,
+                FEATURE_VOICE_NOTIFICATIONS,
+                model,
+                None,
+            );
+            gate(
+                &mut s.paired_hosts,
+                caps.dual_connection.is_some(),
+                FEATURE_PAIRED_HOSTS,
+                model,
+                None,
+            );
         });
     }
 
@@ -277,6 +511,7 @@ impl Session {
             return Ok(());
         }
         self.read_state(vec![firmware]).await?;
+        self.read_settings().await?;
         self.initialised = true;
         Ok(())
     }
@@ -299,7 +534,7 @@ impl Session {
 
     /// Reads battery, equalizer and noise control (as the model lists them) and waits for the
     /// replies, together with the replies already awaited in `wanted`.
-    async fn read_state(&mut self, mut wanted: Vec<(Want, u32)>) -> Result<(), Stop> {
+    async fn read_state(&mut self, wanted: Vec<(Want, u32)>) -> Result<(), Stop> {
         let mut requests = Vec::new();
         for kind in battery_kinds(self.model.parts) {
             requests.push((Request::Battery(kind), Want::Battery(kind)));
@@ -310,6 +545,29 @@ impl Session {
         if self.listening_on() {
             requests.push((self.nc_asm_read(), Want::Listening));
         }
+        self.read_all(requests, wanted).await
+    }
+
+    /// Reads the settings the model has (voice notifications, DSEE, pause when taken off, auto
+    /// power off, speak-to-chat, its configuration, paired hosts) and waits for the replies.
+    async fn read_settings(&mut self) -> Result<(), Stop> {
+        let mut requests = Vec::new();
+        for want in SETTING_READS {
+            if let Some(request) = setting_request(want).filter(|_| has_setting(self.model, want)) {
+                requests.push((request, want));
+            }
+        }
+        self.read_all(requests, Vec::new()).await
+    }
+
+    /// Sends `requests` one after the other and waits for their replies (and the replies already
+    /// awaited in `wanted`) until 5 s after the last request. A reading still unanswered then
+    /// becomes `Error(NoReply)`.
+    async fn read_all(
+        &mut self,
+        requests: Vec<(Request, Want)>,
+        mut wanted: Vec<(Want, u32)>,
+    ) -> Result<(), Stop> {
         let mut deadline = Instant::now();
         for (request, want) in requests {
             wanted.push((want, self.replies.get(want)));
@@ -360,7 +618,10 @@ impl Session {
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
-            SessionCommand::Refresh if self.asm_type.is_some() => self.read_state(Vec::new()).await,
+            SessionCommand::Refresh if self.asm_type.is_some() => {
+                self.read_state(Vec::new()).await?;
+                self.read_settings().await
+            }
             SessionCommand::Refresh => self.init().await,
             SessionCommand::Close => Err(Stop::Closed),
         }
@@ -494,11 +755,7 @@ impl Session {
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
         match decode(kind, payload) {
             Ok(message) => self.apply(message),
-            // No reading belongs to a command-2 message yet.
-            Err(error) if kind == MessageType::Command2 => {
-                debug!(%error, "command-2 message did not decode");
-            }
-            Err(error) => self.apply_error(payload, &error),
+            Err(error) => self.apply_error(kind, payload, &error),
         }
     }
 
@@ -545,16 +802,70 @@ impl Session {
                 bands,
                 pushed,
             } => self.apply_equalizer(Equalizer { preset, bands }, pushed, now),
-            // Not shown yet: the session handles these when their settings are wired in.
-            Message::SpeakToChat { .. }
-            | Message::SpeakToChatConfig { .. }
-            | Message::PauseWhenTakenOff { .. }
-            | Message::AutoPowerOff { .. }
-            | Message::Dsee { .. }
-            | Message::VoiceNotifications { .. } => debug!("settings message not handled yet"),
-            // The hosts hold addresses and names: only their count is logged.
-            Message::PairedHosts { hosts, .. } => {
-                debug!(count = hosts.len(), "paired hosts not handled yet");
+            Message::SpeakToChat { enabled, pushed } => {
+                self.apply_setting(Want::SpeakToChat, enabled, pushed, now, |s| {
+                    &mut s.speak_to_chat
+                });
+            }
+            Message::SpeakToChatConfig { config, pushed } => {
+                self.apply_setting(Want::SpeakToChatConfig, config, pushed, now, |s| {
+                    &mut s.speak_to_chat_config
+                });
+            }
+            Message::PauseWhenTakenOff { enabled, pushed } => {
+                self.apply_setting(Want::PauseWhenTakenOff, enabled, pushed, now, |s| {
+                    &mut s.pause_when_taken_off
+                });
+            }
+            Message::Dsee { enabled, pushed } => {
+                self.apply_setting(Want::Dsee, enabled, pushed, now, |s| &mut s.dsee);
+            }
+            Message::VoiceNotifications { enabled, pushed } => {
+                self.apply_setting(Want::VoiceNotifications, enabled, pushed, now, |s| {
+                    &mut s.voice_notifications
+                });
+            }
+            Message::AutoPowerOff {
+                state,
+                time,
+                pushed,
+            } => match auto_power_off_from(state, time, self.model.caps.auto_power_off_by_time) {
+                Ok(setting) => {
+                    self.apply_setting(Want::AutoPowerOff, setting, pushed, now, |s| {
+                        &mut s.auto_power_off
+                    });
+                }
+                Err(error) => {
+                    debug!(%error, "auto power off did not decode");
+                    self.fail_setting(Want::AutoPowerOff, read_error(&error), |s| {
+                        &mut s.auto_power_off
+                    });
+                }
+            },
+            // The hosts hold addresses and names: the address is dropped here, and nothing but
+            // the count is logged.
+            Message::PairedHosts { hosts, pushed } => {
+                debug!(count = hosts.len(), pushed, "paired hosts");
+                if has_setting(self.model, Want::PairedHosts) {
+                    let hosts: Vec<PairedHost> = hosts
+                        .into_iter()
+                        .map(|host| PairedHost {
+                            name: host.name,
+                            connected: host.connected,
+                            playing: host.playing,
+                        })
+                        .collect();
+                    let freshness = freshness(pushed, now);
+                    self.state.send_modify(|s| {
+                        s.paired_hosts = Reading::Value {
+                            value: hosts,
+                            freshness,
+                        };
+                    });
+                } else {
+                    debug!("paired-host report from a model without them ignored");
+                }
+                self.replies.bump(Want::PairedHosts);
             }
             Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
         }
@@ -570,6 +881,92 @@ impl Session {
         self.replies.bump(Want::Listening);
     }
 
+    /// The device reported `value` for a setting: it is the confirmed value now. A report for a
+    /// feature the model lacks is ignored.
+    fn apply_setting<T: PartialEq>(
+        &mut self,
+        want: Want,
+        value: T,
+        pushed: bool,
+        now: Timestamp,
+        pick: fn(&mut DeviceSnapshot) -> &mut Reading<WriteState<T>>,
+    ) {
+        if has_setting(self.model, want) {
+            let freshness = freshness(pushed, now);
+            self.state
+                .send_modify(|s| observe(pick(s), value, freshness));
+        } else {
+            debug!("setting report from a model without it ignored");
+        }
+        self.replies.bump(want);
+    }
+
+    /// A report for a setting did not decode: that reading becomes `error` (not on a model
+    /// without the feature) and counts as an answer.
+    fn fail_setting<T>(
+        &mut self,
+        want: Want,
+        error: ReadError,
+        pick: fn(&mut DeviceSnapshot) -> &mut Reading<T>,
+    ) {
+        if has_setting(self.model, want) {
+            self.state.send_modify(|s| *pick(s) = Reading::Error(error));
+        }
+        self.replies.bump(want);
+    }
+
+    /// The setting `want` is unanswered: its reading becomes `Error(NoReply)`.
+    fn setting_no_reply(&mut self, want: Want) {
+        self.state.send_modify(|s| match want {
+            Want::SpeakToChat => s.speak_to_chat = Reading::Error(ReadError::NoReply),
+            Want::SpeakToChatConfig => s.speak_to_chat_config = Reading::Error(ReadError::NoReply),
+            Want::Dsee => s.dsee = Reading::Error(ReadError::NoReply),
+            Want::PauseWhenTakenOff => s.pause_when_taken_off = Reading::Error(ReadError::NoReply),
+            Want::AutoPowerOff => s.auto_power_off = Reading::Error(ReadError::NoReply),
+            Want::VoiceNotifications => s.voice_notifications = Reading::Error(ReadError::NoReply),
+            Want::PairedHosts => s.paired_hosts = Reading::Error(ReadError::NoReply),
+            Want::Protocol
+            | Want::Support
+            | Want::Firmware
+            | Want::Battery(_)
+            | Want::Listening
+            | Want::Equalizer => {}
+        });
+    }
+
+    /// A setting message that did not decode: the reading it belongs to becomes an error.
+    fn setting_failed(&mut self, want: Want, error: &MessageError) {
+        let reading_error = read_error(error);
+        match want {
+            Want::SpeakToChat => {
+                self.fail_setting(want, reading_error, |s| &mut s.speak_to_chat);
+            }
+            Want::SpeakToChatConfig => {
+                self.fail_setting(want, reading_error, |s| &mut s.speak_to_chat_config);
+            }
+            Want::Dsee => self.fail_setting(want, reading_error, |s| &mut s.dsee),
+            Want::PauseWhenTakenOff => {
+                self.fail_setting(want, reading_error, |s| &mut s.pause_when_taken_off);
+            }
+            Want::AutoPowerOff => {
+                self.fail_setting(want, reading_error, |s| &mut s.auto_power_off);
+            }
+            Want::VoiceNotifications => {
+                self.fail_setting(want, reading_error, |s| &mut s.voice_notifications);
+            }
+            Want::PairedHosts => {
+                let reading_error = text_read_error(error, "host name text");
+                self.fail_setting(want, reading_error, |s| &mut s.paired_hosts);
+            }
+            Want::Protocol
+            | Want::Support
+            | Want::Firmware
+            | Want::Battery(_)
+            | Want::Listening
+            | Want::Equalizer => {}
+        }
+    }
+
     fn apply_equalizer(&mut self, equalizer: Equalizer, pushed: bool, now: Timestamp) {
         if self.equalizer_on() {
             self.state
@@ -582,8 +979,16 @@ impl Session {
 
     /// A message that did not decode: the reading it belongs to becomes an error (rule A9: the
     /// session goes on).
-    fn apply_error(&mut self, payload: &[u8], error: &MessageError) {
+    fn apply_error(&mut self, kind: MessageType, payload: &[u8], error: &MessageError) {
         debug!(%error, "message did not decode");
+        if let Some(want) = failed_setting(kind, payload) {
+            self.setting_failed(want, error);
+            return;
+        }
+        if kind != MessageType::Command1 {
+            // Only the settings above have command-2 readings.
+            return;
+        }
         let reading_error = read_error(error);
         match payload.first().copied() {
             // An undecodable protocol info is not an answer: the ask goes on (re-asked after
@@ -661,6 +1066,13 @@ impl Session {
             Want::Equalizer => self
                 .state
                 .send_modify(|s| s.equalizer = Reading::Error(ReadError::NoReply)),
+            Want::SpeakToChat
+            | Want::SpeakToChatConfig
+            | Want::Dsee
+            | Want::PauseWhenTakenOff
+            | Want::AutoPowerOff
+            | Want::VoiceNotifications
+            | Want::PairedHosts => self.setting_no_reply(want),
         }
     }
 
@@ -679,6 +1091,11 @@ impl Session {
         if self.equalizer_on() {
             self.no_reply(Want::Equalizer);
         }
+        for want in SETTING_READS {
+            if has_setting(self.model, want) {
+                self.no_reply(want);
+            }
+        }
     }
 
     /// The session ends: every value turns stale, a pending write is not confirmed, queued
@@ -695,6 +1112,12 @@ impl Session {
             s.link = link;
             update(&mut s.listening, time_out);
             update(&mut s.equalizer, time_out);
+            update(&mut s.speak_to_chat, time_out);
+            update(&mut s.speak_to_chat_config, time_out);
+            update(&mut s.dsee, time_out);
+            update(&mut s.pause_when_taken_off, time_out);
+            update(&mut s.auto_power_off, time_out);
+            update(&mut s.voice_notifications, time_out);
             make_all_stale(s, now);
         });
         if let Some(write) = self.write.take() {
