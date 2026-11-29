@@ -9,6 +9,7 @@
 )]
 
 pub mod color;
+pub mod effect;
 pub mod fonts;
 pub mod size;
 pub mod text;

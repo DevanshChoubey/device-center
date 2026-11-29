@@ -83,3 +83,76 @@ pub const DIALOG_ICON_SIZE: f32 = 58.0;
 pub const TRAY_WIDTH: f32 = 330.0;
 /// `.tray border-radius` (design/mock/index.html:347).
 pub const TRAY_BORDER_RADIUS: f32 = 26.0;
+
+// ---- Widget kit (Task 12) ----
+/// `.group-title margin`, top (design/mock/index.html:160).
+pub const GROUP_TITLE_MARGIN_TOP: f32 = 30.0;
+/// `.group-title margin`, left and right (design/mock/index.html:160).
+pub const GROUP_TITLE_MARGIN_SIDE: f32 = 6.0;
+/// `.group-title margin`, bottom (design/mock/index.html:160).
+pub const GROUP_TITLE_MARGIN_BOTTOM: f32 = 10.0;
+/// `.group border` width (design/mock/index.html:161).
+pub const GROUP_BORDER_WIDTH: f32 = 1.0;
+/// `.row gap` (design/mock/index.html:162).
+pub const ROW_GAP: f32 = 14.0;
+/// `.row padding`, left and right (design/mock/index.html:162).
+pub const ROW_PAD_X: f32 = 16.0;
+/// `.row padding`, top and bottom (design/mock/index.html:162).
+pub const ROW_PAD_Y: f32 = 10.0;
+/// `.row + .row::before left`, a separator under a row with an icon (design/mock/index.html:163).
+pub const ROW_SEP_INSET_ICON: f32 = 60.0;
+/// `.row.noicon + .row::before left`, a separator beside a row without an icon
+/// (design/mock/index.html:164); also `.row + .row::before right` (:163).
+pub const ROW_SEP_INSET: f32 = 16.0;
+/// `.row-icon svg width and height` (design/mock/index.html:171).
+pub const ROW_ICON_GLYPH: f32 = 16.0;
+/// `.row-sub margin-top` (design/mock/index.html:174).
+pub const ROW_SUB_MARGIN_TOP: f32 = 2.0;
+/// `.chev width and height` (design/mock/index.html:176).
+pub const CHEV_SIZE: f32 = 12.0;
+/// `.switch::after top and left` (design/mock/index.html:181).
+pub const SWITCH_KNOB_INSET: f32 = 3.0;
+/// `.switch.on::after left` (design/mock/index.html:183).
+pub const SWITCH_KNOB_LEFT_ON: f32 = 21.0;
+/// `.btn padding`, left and right (design/mock/index.html:187).
+pub const BTN_PAD_X: f32 = 16.0;
+/// `.btn.small padding`, left and right (design/mock/index.html:191).
+pub const BTN_SMALL_PAD_X: f32 = 12.0;
+/// `input[type=range] height` (design/mock/index.html:193).
+pub const RANGE_TRACK_HEIGHT: f32 = 6.0;
+/// `input[type=range] border-radius` (design/mock/index.html:193).
+pub const RANGE_TRACK_RADIUS: f32 = 3.0;
+/// `input[type=range]::-webkit-slider-thumb width and height` (design/mock/index.html:194).
+pub const RANGE_THUMB: f32 = 24.0;
+/// `.fresh gap` (design/mock/index.html:199).
+pub const FRESH_GAP: f32 = 7.0;
+/// `.fresh i width and height` (design/mock/index.html:200).
+pub const FRESH_DOT: f32 = 7.0;
+/// `.fresh.live i box-shadow` spread (design/mock/index.html:201).
+pub const FRESH_DOT_RING: f32 = 3.0;
+/// `.fresh.off i border` width (design/mock/index.html:204).
+pub const FRESH_DOT_OFF_BORDER: f32 = 1.5;
+/// `.hero .fresh height` (design/mock/index.html:224).
+pub const FRESH_CAPSULE_HEIGHT: f32 = 28.0;
+/// `.hero .fresh padding`, left and right (design/mock/index.html:224).
+pub const FRESH_CAPSULE_PAD_X: f32 = 12.0;
+/// `.banner gap` (design/mock/index.html:243).
+pub const BANNER_GAP: f32 = 12.0;
+/// `.banner padding`, top and bottom (design/mock/index.html:243).
+pub const BANNER_PAD_Y: f32 = 14.0;
+/// `.banner padding`, left and right (design/mock/index.html:243).
+pub const BANNER_PAD_X: f32 = 16.0;
+/// `.banner margin-top` (design/mock/index.html:243).
+pub const BANNER_MARGIN_TOP: f32 = 14.0;
+/// `.banner svg width and height` (design/mock/index.html:246).
+pub const BANNER_ICON: f32 = 18.0;
+/// `.banner svg margin-top` (design/mock/index.html:246).
+pub const BANNER_ICON_TOP: f32 = 1.0;
+/// `.banner line-height`, a multiple of the font size (design/mock/index.html:244).
+pub const BANNER_LINE_HEIGHT: f32 = 1.45;
+/// `.seg padding` (design/mock/index.html:315).
+pub const SEG_PAD: f32 = 3.0;
+/// `.seg button padding`, top and bottom (design/mock/index.html:316).
+pub const SEG_BTN_PAD_Y: f32 = 5.0;
+/// `.seg button padding`, left and right (design/mock/index.html:316).
+pub const SEG_BTN_PAD_X: f32 = 14.0;

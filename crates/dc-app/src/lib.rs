@@ -13,6 +13,7 @@ pub mod route;
 pub mod testing;
 pub mod theme;
 pub mod view;
+pub mod widgets;
 
 use std::sync::Arc;
 
