@@ -20,7 +20,7 @@ use dc_core::{
 use dc_protocol::model::{ModelEntry, SONY_V1_UUID, SonyCaps};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
-    BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
+    BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -40,62 +40,85 @@ mod stale;
 const INIT: &str = include_str!("../../../tests/fixtures/xm4_init_derived.txt");
 const NO_EQ_INIT: &str = include_str!("../../../tests/fixtures/no_eq_init_derived.txt");
 
-// The reads added after the first release of the init exchange. Each model's tail holds only the
-// new GET/reply exchanges its caps need and is spliced in after the init's last line by
-// `with_tail`, so the init fixtures above stay as they were.
-const XM4_TAIL: &str = include_str!("../../../tests/fixtures/xm4_settings_init_derived.txt");
-const NO_EQ_TAIL: &str = include_str!("../../../tests/fixtures/no_eq_settings_init_derived.txt");
-const BUDS_TAIL: &str = include_str!("../../../tests/fixtures/buds_settings_init_derived.txt");
-
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 const ID: [u8; 16] = [0xab; 16];
 
 // derived-upstream: sonySocketV1.js:handleMessageType1 (COMMON_NTFY_BATTERY_LEVEL 0x13) +
 // sonySocketBase.js:_encodeAck, c7d169b, computed by hand from the algorithm.
-// NTFY battery single 55% (0x37) not charging, device seq 0, acknowledged with seq 1.
-const NTFY_55: &str = "2000 in 3e 0c 00 00 00 00 04 13 00 37 00 5a 3c\n\
-2000 out 3e 01 01 00 00 00 00 02 3c\n";
+// NTFY battery single 55% (0x37) not charging, device seq 1 (13 replies came before), acknowledged with seq 0.
+const NTFY_55: &str = "2000 in 3e 0c 01 00 00 00 04 13 00 37 00 5b 3c\n\
+2000 out 3e 01 00 00 00 00 00 01 3c\n";
 // derived-upstream: as NTFY_55; then NTFY 60% (0x3c, escaped as 3d 2c) charging (0x01), device
-// seq 1, acknowledged with seq 0. It is delivered only after our ACK of the first one was written.
-const NTFY_60: &str = "2100 in 3e 0c 01 00 00 00 04 13 00 3d 2c 01 61 3c\n\
-2100 out 3e 01 00 00 00 00 00 01 3c\n";
+// seq 0, acknowledged with seq 1. It is delivered only after our ACK of the first one was written.
+const NTFY_60: &str = "2100 in 3e 0c 00 00 00 00 04 13 00 3d 2c 01 60 3c\n\
+2100 out 3e 01 01 00 00 00 00 02 3c\n";
 
 // derived-upstream: sonySocketV1.js:setAmbientSoundControl (WH-1000XM4 has wind noise
 // reduction: 68 02 11 02 00 01 00 0c for Ambient, voice off, level 12) then our read-back GET
 // (_getAmbientSoundControl, asm type 02); c7d169b, computed by hand from the algorithm.
-// Our seq after init is 0. The read-back step is our deviation (rule A5), not upstream.
-const SET_AMBIENT_12: &str = "1000 out 3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n";
+// Our seq after init is 1 (13 commands were sent). The read-back step is our deviation (rule A5), not upstream.
+const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
 // derived-upstream: sonySocketV1.js:_parseAmbientSoundControl (m0 01, m1 02, m2 00 = Ambient,
-// voice 00, level 0c), device seq 0, acknowledged with seq 1; c7d169b, computed by hand.
-const RET_AMBIENT_12: &str = "1030 in 3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+// voice 00, level 0c), device seq 1, acknowledged with seq 0; c7d169b, computed by hand.
+const RET_AMBIENT_12: &str = "1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: sonySocketV1.js:setEqualizer (58 01 <preset a1> 06 <band+10>), read-back
 // _getEqualizer, reply _parseEqualizer; c7d169b, computed by hand from the algorithm.
-const SET_BANDS_ALL_1: &str = "1000 out 3e 0c 00 00 00 00 0a 58 01 a1 06 0b 0b 0b 0b 0b 0b 58 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 56 01 66 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 0a 57 01 a1 06 0b 0b 0b 0b 0b 0b 57 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const SET_BANDS_ALL_1: &str = "1000 out 3e 0c 01 00 00 00 0a 58 01 a1 06 0b 0b 0b 0b 0b 0b 59 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 56 01 65 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 0a 57 01 a1 06 0b 0b 0b 0b 0b 0b 58 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: sonySocketV1.js:_getCurrentState read order (battery, equalizer, noise
 // control), each command released by the previous ACK; c7d169b, computed by hand. Battery 70%.
-const REFRESH: &str = "3000 out 3e 0c 00 00 00 00 02 10 00 1e 3c\n\
-3010 in 3e 01 01 00 00 00 00 02 3c\n\
-3010 out 3e 0c 01 00 00 00 02 56 01 66 3c\n\
-3020 in 3e 0c 00 00 00 00 04 11 00 46 00 67 3c\n\
-3020 out 3e 01 01 00 00 00 00 02 3c\n\
-3030 in 3e 01 00 00 00 00 00 01 3c\n\
-3030 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
-3040 in 3e 0c 01 00 00 00 0a 57 01 a1 06 0a 0c 0d 0a 09 0b 57 3c\n\
-3040 out 3e 01 00 00 00 00 00 01 3c\n\
-3050 in 3e 01 01 00 00 00 00 02 3c\n\
-3060 in 3e 0c 00 00 00 00 08 67 02 01 02 02 01 00 00 83 3c\n\
-3060 out 3e 01 01 00 00 00 00 02 3c\n";
+// Then the settings reads of xm4_init_derived.txt again, as a refresh asks them (our seq and the
+// device's are 1 here: the init exchange has 13 commands from each side).
+const REFRESH: &str = "3000 out 3e 0c 01 00 00 00 02 10 00 1f 3c\n\
+3010 in 3e 01 00 00 00 00 00 01 3c\n\
+3010 out 3e 0c 00 00 00 00 02 56 01 65 3c\n\
+3020 in 3e 0c 01 00 00 00 04 11 00 46 00 68 3c\n\
+3020 out 3e 01 00 00 00 00 00 01 3c\n\
+3030 in 3e 01 01 00 00 00 00 02 3c\n\
+3030 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
+3040 in 3e 0c 00 00 00 00 0a 57 01 a1 06 0a 0c 0d 0a 09 0b 56 3c\n\
+3040 out 3e 01 01 00 00 00 00 02 3c\n\
+3050 in 3e 01 00 00 00 00 00 01 3c\n\
+3060 in 3e 0c 01 00 00 00 08 67 02 01 02 02 01 00 00 84 3c\n\
+3060 out 3e 01 00 00 00 00 00 01 3c\n\
+3060 out 3e 0e 00 00 00 00 03 46 01 01 59 3c\n\
+3070 in 3e 01 01 00 00 00 00 02 3c\n\
+3070 out 3e 0c 01 00 00 00 02 e6 02 f7 3c\n\
+3080 in 3e 0e 00 00 00 00 04 47 01 01 01 5c 3c\n\
+3080 out 3e 01 01 00 00 00 00 02 3c\n\
+3090 in 3e 01 00 00 00 00 00 01 3c\n\
+3090 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+3100 in 3e 0c 01 00 00 00 04 e7 01 00 00 f9 3c\n\
+3100 out 3e 01 00 00 00 00 00 01 3c\n\
+3110 in 3e 01 01 00 00 00 00 02 3c\n\
+3110 out 3e 0c 01 00 00 00 02 f6 04 09 3c\n\
+3120 in 3e 0c 00 00 00 00 04 f7 03 00 01 0b 3c\n\
+3120 out 3e 01 01 00 00 00 00 02 3c\n\
+3130 in 3e 01 00 00 00 00 00 01 3c\n\
+3130 out 3e 0c 00 00 00 00 02 f6 05 09 3c\n\
+3140 in 3e 0c 01 00 00 00 05 f7 04 01 10 00 1e 3c\n\
+3140 out 3e 01 00 00 00 00 00 01 3c\n\
+3150 in 3e 01 01 00 00 00 00 02 3c\n\
+3150 out 3e 0c 01 00 00 00 02 fa 05 0e 3c\n\
+3160 in 3e 0c 00 00 00 00 04 f7 05 01 00 0d 3c\n\
+3160 out 3e 01 01 00 00 00 00 02 3c\n\
+3170 in 3e 01 00 00 00 00 00 01 3c\n\
+3170 out 3e 0e 00 00 00 00 02 36 01 47 3c\n\
+3180 in 3e 0c 01 00 00 00 06 fb 05 00 01 00 02 16 3c\n\
+3180 out 3e 01 00 00 00 00 00 01 3c\n\
+3190 in 3e 01 01 00 00 00 00 02 3c\n\
+3200 in 3e 0e 00 00 00 00 3f 37 01 02 30 32 3a 30 30 3a 30 30 3a 61 61 3a 30 30 3a 30 31 01 0b 54 65 73 74 20 4c 61 70 74 6f 70 30 32 3a 30 30 3a 30 30 3a 61 61 3a 30 30 3a 30 32 00 0a 54 65 73 74 20 50 68 6f 6e 65 01 17 3c\n\
+3200 out 3e 01 01 00 00 00 00 02 3c\n";
 
 // derived-upstream: sonySocketBase.js:waitForResponse(protocolInfo, 5 s, 3 attempts) with
 // _encodeSonyMessage toggling our seq on every command (0, 1, 0); c7d169b, computed by hand.
@@ -183,59 +206,6 @@ async fn start(text: &str, model: &'static ModelEntry, disconnect_ms: Option<u64
 
 /// As [`start`], with the seed snapshot changed by `seed` before the session starts.
 async fn start_seeded(
-    text: &str,
-    model: &'static ModelEntry,
-    disconnect_ms: Option<u64>,
-    seed: impl FnOnce(DeviceSnapshot) -> DeviceSnapshot,
-) -> Harness {
-    let text = match default_tail(model) {
-        Some(tail) => with_tail(text, tail),
-        None => text.to_owned(),
-    };
-    start_raw(&text, model, disconnect_ms, seed).await
-}
-
-/// The tail of the init exchange for the models the session tests use.
-fn default_tail(model: &ModelEntry) -> Option<&'static str> {
-    match model.name {
-        "WH-1000XM4" => Some(XM4_TAIL),
-        "Test Cans" => Some(NO_EQ_TAIL),
-        "WF-SP800N" => Some(BUDS_TAIL),
-        _ => None,
-    }
-}
-
-/// `text` with the lines of `tail` inserted after the init's noise-control reply and our ACK of
-/// it. A fixture that never gets that far (init fails) is returned as it is. Headers of `tail`
-/// are dropped.
-fn with_tail(text: &str, tail: &str) -> String {
-    let mut fixture = parse(text).unwrap();
-    let tail = parse(tail).unwrap();
-    let reply = fixture
-        .lines
-        .iter()
-        .position(|l| l.dir == Dir::In && l.bytes.get(7) == Some(&0x67));
-    let Some(reply) = reply else {
-        return text.to_owned();
-    };
-    // The reply and our ACK of it are two lines.
-    let at = (reply + 2).min(fixture.lines.len());
-    fixture.lines.splice(at..at, tail.lines);
-    render(&fixture)
-}
-
-/// As [`start`], with an explicit `tail` instead of the model's default one.
-async fn start_tail(
-    text: &str,
-    model: &'static ModelEntry,
-    tail: &str,
-    disconnect_ms: Option<u64>,
-) -> Harness {
-    start_raw(&with_tail(text, tail), model, disconnect_ms, |s| s).await
-}
-
-/// Replays exactly `text`.
-async fn start_raw(
     text: &str,
     model: &'static ModelEntry,
     disconnect_ms: Option<u64>,
@@ -390,7 +360,7 @@ async fn init_reads_battery_mode_eq_firmware() {
 
 #[tokio::test(start_paused = true)]
 async fn acks_every_incoming_command() {
-    // The second NTFY is delivered only after the ACK (seq 1) of the first was written.
+    // The second NTFY is delivered only after the ACK (seq 0) of the first was written.
     let mut h = start(&format!("{INIT}{NTFY_55}{NTFY_60}"), xm4(), None).await;
     let s = h
         .until("second notification", |s| {

@@ -1,7 +1,35 @@
 # provenance: derived-upstream
-# upstream: BudsLink sonySocketV1.js (_getCurrentState read order is ours here: voice notifications, DSEE, pause, auto power off, speak-to-chat, speak-to-chat config, paired hosts; _parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# upstream: BudsLink sonySocketV1.js (sendInit, _requestDeviceInfoSupportFunctions, _getCurrentState, handleMessageType1) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData, waitForResponse), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
 # model: WH-1000XM4
-# note: TAIL of xm4_init_derived.txt: appended after its last line (the ACK of the noise-control reply); as xm4_settings_init_derived.txt but the DSEE reply never arrives; frames computed by hand from the upstream framing algorithm with a scratch script written from it, not with our encoder; values are fictional; hosts use made-up addresses 02:00:00:aa:00:xx and made-up names; device ACKs carry 1 - our seq by symmetry with _encodeAck (not observed)
+# address: 02:00:00:00:00:01
+# name: Studio Cans
+# note: hand-written init exchange; frames computed by hand from the upstream framing algorithm; values (72 percent, Noise Cancelling, Custom1 0 2 3 0 -1 1, firmware 2.5.0) are fictional; device ACKs carry 1 - our seq by symmetry with _encodeAck (not observed)
+# settings-reads: after the noise-control reply the session reads, in this order (ours, not upstream's), the settings the model has; replies are laid out as sonySocketV1.js reads them (_parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, frames computed by hand from the framing algorithm; values are fictional; paired hosts use made-up addresses 02:00:00:aa:00:01 and :02 and made-up names; the readings answered are as xm4_init_derived.txt except that the DSEE reply never arrives
+# stream: the XM4 init exchange followed by this model's settings reads, for the settings tests that need a stream the canonical init cannot give
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
+10 in 3e 01 01 00 00 00 00 02 3c
+20 in 3e 0c 00 00 00 00 03 01 00 40 50 3c
+20 out 3e 01 01 00 00 00 00 02 3c
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c
+30 in 3e 01 00 00 00 00 00 01 3c
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c
+40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 35 2e 30 14 3c
+40 out 3e 01 00 00 00 00 00 01 3c
+50 in 3e 01 01 00 00 00 00 02 3c
+60 in 3e 0c 00 00 00 00 06 07 00 03 11 51 62 e0 3c
+60 out 3e 01 01 00 00 00 00 02 3c
+60 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+70 in 3e 01 00 00 00 00 00 01 3c
+70 out 3e 0c 00 00 00 00 02 56 01 65 3c
+80 in 3e 0c 01 00 00 00 04 11 00 48 00 6a 3c
+80 out 3e 01 00 00 00 00 00 01 3c
+90 in 3e 01 01 00 00 00 00 02 3c
+90 out 3e 0c 01 00 00 00 02 66 02 77 3c
+100 in 3e 0c 00 00 00 00 0a 57 01 a1 06 0a 0c 0d 0a 09 0b 56 3c
+100 out 3e 01 01 00 00 00 00 02 3c
+110 in 3e 01 00 00 00 00 00 01 3c
+120 in 3e 0c 01 00 00 00 08 67 02 01 02 02 01 00 00 84 3c
+120 out 3e 01 00 00 00 00 00 01 3c
 120 out 3e 0e 00 00 00 00 03 46 01 01 59 3c
 130 in 3e 01 01 00 00 00 00 02 3c
 130 out 3e 0c 01 00 00 00 02 e6 02 f7 3c

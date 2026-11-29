@@ -35,14 +35,14 @@ const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.tx
 // hand from the framing algorithm (the frames of the dc-api session test
 // `write_confirmed_by_read_back`). Our seq after init is 0. The read-back is our deviation (rule
 // A5), not upstream.
-const SET_AMBIENT_12: &str = "1000 out 3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
 // derived-upstream: sonySocketV1.js:_parseAmbientSoundControl (m0 01, m1 02, m2 00 = Ambient,
 // voice 00, level 0c), device seq 0, acknowledged with seq 1; c7d169b, computed by hand.
-const RET_AMBIENT_12: &str = "1030 in 3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const RET_AMBIENT_12: &str = "1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 /// The message for a busy control channel (plan Task 10, "Copy").
 const BUSY: &str = "Another app is using the control channel of Studio Cans (WH-1000XM4). Close it \

@@ -43,12 +43,12 @@ const XM4_MODALIAS: &str = "bluetooth:v054Cp0D58d0C00";
 // derived-upstream: sonySocketV1.js:setAmbientSoundControl + our read-back GET, and
 // _parseAmbientSoundControl for the reply; c7d169b, computed by hand (the same frames as the
 // session test `write_confirmed_by_read_back`).
-const SET_AMBIENT_12: &str = "1000 out 3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 fn xm4_device() -> PairedDevice {
     PairedDevice {

@@ -1,8 +1,8 @@
 //! The settings read at init after the first release: voice notifications, DSEE, pause when taken
 //! off, auto power off, speak-to-chat, its configuration and the paired hosts.
 //!
-//! The replies come from the tail fixtures (`tests/fixtures/*_settings_init_derived.txt`), which
-//! `with_tail` splices behind the existing init exchange. Every reply value below is
+//! The replies come from the init fixture (`xm4_init_derived.txt` ends with the settings reads) and
+//! from two complete streams for the cases it cannot give. Every reply value below is
 //! derived-upstream: it is decoded from bytes laid out as the upstream parse function reads them
 //! (BudsLink c7d169b), with the parse function named at each assertion.
 
@@ -16,9 +16,9 @@ use crate::{
     SpeakToChatConfig,
 };
 
-const NO_DSEE_TAIL: &str =
+const NO_DSEE_INIT: &str =
     include_str!("../../../../tests/fixtures/xm4_settings_no_dsee_derived.txt");
-const XM3_TAIL: &str = include_str!("../../../../tests/fixtures/xm3_settings_init_derived.txt");
+const XM3_INIT: &str = include_str!("../../../../tests/fixtures/xm3_settings_init_derived.txt");
 
 /// Addresses and names the paired-host reply in the XM4 tail carries (made up).
 const HOST_ADDRESSES: [&str; 2] = ["02:00:00:aa:00:01", "02:00:00:aa:00:02"];
@@ -49,8 +49,8 @@ async fn settings_done(h: &mut Harness) -> DeviceSnapshot {
 }
 
 #[test]
-fn tails_parse_and_render_canonically() {
-    for text in [XM4_TAIL, NO_EQ_TAIL, BUDS_TAIL, NO_DSEE_TAIL, XM3_TAIL] {
+fn settings_streams_parse_and_render_canonically() {
+    for text in [NO_DSEE_INIT, XM3_INIT] {
         let fixture = parse(text).unwrap();
         assert_eq!(render(&fixture), text);
         assert_eq!(fixture.header_value("provenance"), Some("derived-upstream"));
@@ -61,7 +61,7 @@ fn tails_parse_and_render_canonically() {
 fn the_hosts_in_the_tail_use_made_up_addresses() {
     // The scrubber (dc record) takes the host list as it does a real one: it masks both
     // addresses and both names and leaves nothing unmasked.
-    let fixture = parse(XM4_TAIL).unwrap();
+    let fixture = parse(INIT).unwrap();
     let reply = fixture
         .lines
         .iter()
@@ -175,7 +175,7 @@ async fn pushed_setting_is_live() {
 
 #[tokio::test(start_paused = true)]
 async fn unanswered_new_read_is_no_reply_only() {
-    let mut h = start_tail(INIT, xm4(), NO_DSEE_TAIL, None).await;
+    let mut h = start(NO_DSEE_INIT, xm4(), None).await;
     let s = h
         .until("dsee no reply", |s| {
             s.dsee == Reading::Error(ReadError::NoReply)
@@ -230,7 +230,7 @@ async fn paired_hosts_expose_no_address() {
 async fn features_missing_on_model_are_unsupported() {
     // The real WH-1000XM3 caps (derived-upstream: deviceConfigs/WH-1000XM3.js, c7d169b): voice
     // notifications, DSEE and timed auto power off; no speak-to-chat, pause or multipoint.
-    let mut h = start_tail(INIT, xm4_xm3(), XM3_TAIL, None).await;
+    let mut h = start(XM3_INIT, xm4_xm3(), None).await;
     let s = h
         .until("auto power off", |s| {
             matches!(s.auto_power_off, Reading::Value { .. })
@@ -250,13 +250,13 @@ async fn features_missing_on_model_are_unsupported() {
     assert_eq!(
         s.speak_to_chat_config,
         Reading::Unsupported {
-            reason: "Speak-to-chat settings are not on WH-1000XM3".to_owned(),
+            reason: "The speak-to-chat configuration is not on WH-1000XM3".to_owned(),
         }
     );
     assert_eq!(
         s.paired_hosts,
         Reading::Unsupported {
-            reason: "Paired devices are not on WH-1000XM3".to_owned(),
+            reason: "The paired-device list is not on WH-1000XM3".to_owned(),
         }
     );
     // derived-upstream: the supported ones read as in the tail: voice at 140, DSEE (e7 01 00 00)
@@ -313,9 +313,9 @@ async fn undecodable_command_2_reply_is_that_readings_error() {
     // on that reading (derived-upstream: _parseVoiceNotifications' booleanFromByte rejects it,
     // c7d169b); the checksum of `47 01 01 02` is 0e+00+00+00+00+04+47+01+01+02 = 0x5d. The session
     // goes on and every other reading is read.
-    let tail = XM4_TAIL.replace("47 01 01 01 5c", "47 01 01 02 5d");
-    assert_ne!(tail, XM4_TAIL);
-    let mut h = start_tail(INIT, xm4(), &tail, None).await;
+    let text = INIT.replace("47 01 01 01 5c", "47 01 01 02 5d");
+    assert_ne!(text, INIT);
+    let mut h = start(&text, xm4(), None).await;
     let s = settings_done(&mut h).await;
     assert_eq!(
         s.voice_notifications,
@@ -325,5 +325,30 @@ async fn undecodable_command_2_reply_is_that_readings_error() {
         })
     );
     assert_eq!(s.dsee, value(false, 160));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_reads_the_settings_again() {
+    let mut h = start(&format!("{INIT}{REFRESH}"), xm4(), None).await;
+    settings_done(&mut h).await;
+    h.at(3000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    let s = h
+        .until("refreshed hosts", |s| {
+            matches!(s.paired_hosts, Reading::Value { freshness, .. } if freshness == snapshot_at(3200))
+        })
+        .await;
+    // derived-upstream: the replies of the refresh exchange in `REFRESH` (the settings reads of
+    // xm4_init_derived.txt, same values), read at 3080, 3100, 3120, 3140, 3160 and 3180
+    assert_eq!(s.voice_notifications, value(true, 3080));
+    assert_eq!(s.dsee, value(false, 3100));
+    assert_eq!(s.pause_when_taken_off, value(true, 3120));
+    assert_eq!(s.auto_power_off, value(AutoPowerOff::WhenTakenOff, 3140));
+    assert_eq!(s.speak_to_chat, value(false, 3160));
+    assert!(matches!(
+        s.speak_to_chat_config,
+        Reading::Value { freshness, .. } if freshness == snapshot_at(3180)
+    ));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

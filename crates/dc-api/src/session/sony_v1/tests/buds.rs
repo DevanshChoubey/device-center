@@ -54,7 +54,19 @@ fn buds_init(dual: &str, case: &str) -> String {
 120 out 3e 01 00 00 00 00 00 01 3c\n\
 130 in 3e 01 01 00 00 00 00 02 3c\n\
 140 in 3e 0c 00 00 00 00 08 67 02 01 00 01 01 00 00 80 3c\n\
-140 out 3e 01 01 00 00 00 00 02 3c\n"
+140 out 3e 01 01 00 00 00 00 02 3c\n\
+140 out 3e 0e 01 00 00 00 03 46 01 01 5a 3c\n\
+150 in 3e 01 00 00 00 00 00 01 3c\n\
+150 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+160 in 3e 0e 01 00 00 00 04 47 01 01 01 5d 3c\n\
+160 out 3e 01 00 00 00 00 00 01 3c\n\
+170 in 3e 01 01 00 00 00 00 02 3c\n\
+170 out 3e 0c 01 00 00 00 02 f6 04 09 3c\n\
+180 in 3e 0c 00 00 00 00 04 f7 03 00 01 0b 3c\n\
+180 out 3e 01 01 00 00 00 00 02 3c\n\
+190 in 3e 01 00 00 00 00 00 01 3c\n\
+200 in 3e 0c 01 00 00 00 05 f7 04 01 11 00 1f 3c\n\
+200 out 3e 01 00 00 00 00 00 01 3c\n"
     )
 }
 
@@ -72,9 +84,9 @@ const CASE_0: &str = "3e 0c 00 00 00 00 04 11 02 00 00 23 3c";
 /// Case reply: 50% (0x32), not charging.
 const CASE_50: &str = "3e 0c 00 00 00 00 04 11 02 32 00 55 3c";
 // derived-upstream: handleMessageType1 COMMON_NTFY_BATTERY_LEVEL 0x13, dual, left 0, right 65%
-// (0x41) charging (01), device seq 1, acknowledged with seq 0; c7d169b, checksum by hand.
-const NTFY_LEFT_0_RIGHT_65: &str = "2000 in 3e 0c 01 00 00 00 06 13 01 00 00 41 01 69 3c\n\
-2000 out 3e 01 00 00 00 00 00 01 3c\n";
+// (0x41) charging (01), device seq 0 (10 replies came before), acknowledged with seq 1; c7d169b, checksum by hand.
+const NTFY_LEFT_0_RIGHT_65: &str = "2000 in 3e 0c 00 00 00 00 06 13 01 00 00 41 01 68 3c\n\
+2000 out 3e 01 01 00 00 00 00 02 3c\n";
 
 fn parts(
     left: Reading<Battery>,
