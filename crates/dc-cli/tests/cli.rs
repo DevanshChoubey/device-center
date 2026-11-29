@@ -601,7 +601,7 @@ fn record_flags_the_file_when_an_address_cannot_be_masked() {
     let (code, _, err, recorded) = record_with(&env, &extra);
     assert_eq!(code, Some(0));
     assert!(recorded.contains("# warning:"), "{recorded}");
-    assert!(err.contains("could not be masked"), "{err}");
+    assert!(err.contains("could not be confirmed fully masked"), "{err}");
     // The warning is a header line: the file still parses and replays.
     let out_path = env.dir.path().join("recorded.txt");
     let out = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);

@@ -502,9 +502,10 @@ fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, M
 
 // `_parseDeviceList` :1019-1064: `37 (00|02) n {addr17 conn b b b nameLen name}*n pb`, ending
 // exactly one byte after the last host (:1060). Sub-type 01 is the source switch
-// (`_parseSourceSwitchFixed`, :1253-1255), not ported: `Unknown`. Upstream's `playbackMac` (:1054) is the last host whose `conn` equals
-// `pb`, also a disconnected host when `pb` is 0. Deliberate deviation: `playing` needs
-// `conn != 0`, so a disconnected host is never shown as playing (rule A1).
+// (`_parseSourceSwitchFixed`, :1253-1255), not ported: `Unknown`. Upstream's `playbackMac`
+// (:1054) is the last host whose `conn` equals `pb`, also a disconnected host when `pb` is 0.
+// Deliberate deviation: `playing` needs `conn != 0`, so a disconnected host is never shown as
+// playing (rule A1).
 fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     match payload.get(1) {
         Some(0x00 | 0x02) => {}

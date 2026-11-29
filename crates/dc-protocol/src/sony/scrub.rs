@@ -66,7 +66,9 @@ pub struct Scrubbed {
     pub bytes: Vec<u8>,
     /// Addresses and names masked.
     pub masked: u32,
-    /// Addresses and names found where they could not be masked (passed through unchanged).
+    /// Items the scrubber could not confirm it masked fully: an address or name found where it
+    /// cannot be masked (passed through), or a paired-host list it could not walk to its end
+    /// (blanked from the first entry it could not walk, counted once).
     pub unmasked: u32,
 }
 
@@ -585,6 +587,15 @@ mod tests {
                 "{:?} left in {got:02x?}",
                 String::from_utf8_lossy(name)
             );
+            // Nor any readable piece of a name (3 bytes or more): a name length shorter than
+            // the name, or bytes after the list, leave the rest of the name behind.
+            for piece in name.windows(3) {
+                assert!(
+                    !got.windows(3).any(|w| w == piece),
+                    "fragment {:?} left in {got:02x?}",
+                    String::from_utf8_lossy(piece)
+                );
+            }
         }
         assert!(out.unmasked > 0, "layout not walked, but nothing reported");
     }
@@ -651,6 +662,15 @@ mod tests {
                 "{:?} left in {got:02x?}",
                 String::from_utf8_lossy(name)
             );
+            // Nor any readable piece of a name (3 bytes or more): a name length shorter than
+            // the name, or bytes after the list, leave the rest of the name behind.
+            for piece in name.windows(3) {
+                assert!(
+                    !got.windows(3).any(|w| w == piece),
+                    "fragment {:?} left in {got:02x?}",
+                    String::from_utf8_lossy(piece)
+                );
+            }
         }
         assert!(out.unmasked > 0, "layout not walked, but nothing reported");
     }

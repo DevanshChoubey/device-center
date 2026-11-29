@@ -91,9 +91,9 @@ impl Recording {
         }
         if self.unmasked > 0 {
             lines.push(format!(
-                "{} Bluetooth addresses or device names could not be masked (outside a \
-                 decodable frame); the file says so in a `# warning:` line. Find and replace \
-                 them before sharing.",
+                "{} Bluetooth addresses or device names could not be confirmed fully \
+                 masked; the file says so in a `# warning:` line. Check it by hand before \
+                 sharing.",
                 self.unmasked
             ));
         }

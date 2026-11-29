@@ -60,8 +60,9 @@ pub struct FrameRecord {
     pub bytes: Vec<u8>,
     /// Addresses and names masked in these bytes (always 0 for an unmasked sink).
     pub masked: u32,
-    /// Addresses and names found in these bytes where they could not be masked, left as they
-    /// are (always 0 for an unmasked sink).
+    /// Items in these bytes the scrubber could not confirm it masked fully: an address or name
+    /// outside a decodable frame, or a paired-host list it could not walk to its end (always 0
+    /// for an unmasked sink).
     pub unmasked: u32,
 }
 
@@ -182,16 +183,15 @@ pub fn recording_line(record: &FrameRecord) -> String {
 }
 
 /// `recording` (a fixture text) with a `# warning:` header line saying that `unmasked`
-/// addresses or names could not be masked, placed after the existing header lines (header lines
-/// must come before data). `unmasked` 0 returns the text unchanged.
+/// addresses or names could not be confirmed fully masked, placed after the existing header
+/// lines (header lines must come before data). `unmasked` 0 returns the text unchanged.
 pub fn with_unmasked_warning(recording: &str, unmasked: u32) -> String {
     if unmasked == 0 {
         return recording.to_owned();
     }
     let warning = format!(
-        "# warning: {unmasked} Bluetooth address(es) or device name(s) found outside a decodable \
-         frame could not be masked and are still in this file; find and replace them before \
-         sharing\n"
+        "# warning: {unmasked} Bluetooth address(es) or device name(s) could not be confirmed \
+         fully masked; check this file by hand before sharing\n"
     );
     let header_end = recording
         .split_inclusive('\n')
