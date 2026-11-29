@@ -1,0 +1,206 @@
+# Brands
+
+This file lists every brand device-center supports or plans to support, with its status and
+roadmap. It is as of 2026-11-30.
+
+How it relates to [devices.md](devices.md):
+
+- `brands.md` is brand-level status and roadmap.
+- `devices.md` holds per-model hardware verification (rule E2).
+
+**Rule:** every change that adds device support updates both files.
+
+Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below are under
+`src/lib/devices/`.
+
+## Status values
+
+- **Supported**: ported, at least Untested.
+- **In progress**: a branch is open.
+- **Planned**: an upstream source exists, not ported yet.
+- **Research needed**: no open protocol source is known to this project.
+
+## Brand table
+
+Milestone is from spec section 8 (M6 order: Galaxy Buds, AirPods/Beats, Nothing/CMF, Soundcore,
+Bose, then the rest). "Later" means no milestone is set yet.
+
+| Brand | Status | Protocol source | Transport | Milestone | Models |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
+| Sony (protocol v2) | In progress (branch `sony-v2`) | upstream `sony/` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`) | [devices.md](devices.md) |
+| Samsung Galaxy Buds | In progress (branch `galaxy-buds`) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models; the owner has a Buds Pro |
+| Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
+| Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
+| Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
+| Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
+| Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
+| Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
+| OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |
+| Realme | Planned | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models |
+| Xiaomi and Redmi | Planned | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models |
+| Sennheiser | Planned | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 8 models |
+| Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
+| Cambridge Audio | Planned | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | 1 model |
+| Jabra | Research needed | None known | Not known | Later | None |
+| JBL and Harman | Research needed | None known | Not known | Later | None |
+| Bang & Olufsen | Research needed | None known | Not known | Later | None |
+| Marshall | Research needed | None known | Not known | Later | None |
+| Skullcandy | Research needed | None known | Not known | Later | None |
+| Shokz | Research needed | None known | Not known | Later | None |
+| Huawei FreeBuds | Research needed | None known | Not known | Later | None |
+| Audio-Technica | Research needed | None known | Not known | Later | None |
+| Beyerdynamic | Research needed | None known | Not known | Later | None |
+| Bowers & Wilkins | Research needed | None known | Not known | Later | None |
+| Technics and Panasonic | Research needed | None known | Not known | Later | None |
+
+No protocol detail is claimed for the Research needed brands. Upstream has no directory for
+them.
+
+## Transport caveats
+
+- AirPods and Beats need L2CAP: `Unsupported` on Windows, reason "L2CAP not available on
+  Windows" (spec section 9.2). Upstream connects with L2CAP PSM
+  4097 as its fallback (`airpods/airpodsDevice.js`).
+- Spec section 9.2 also lists "some Bose" as needing L2CAP. Upstream `boseBuds/` uses the
+  serial profile only, so this is unconfirmed until the port is read.
+- Edifier uses GATT, so it needs the BLE half of each backend, not RFCOMM.
+- Windows and macOS have no Bluetooth transport yet (`devices.md`), so every brand is Linux-only
+  today.
+- Transport is read from how each upstream socket class connects (`socketByProfile.js`,
+  `socketByGatt.js`). A family marked RFCOMM opens a service UUID through the BlueZ profile
+  manager.
+
+## Models by family
+
+Names come from the upstream `deviceConfigs/` folders. Where a config has no `name` field
+(AirPods and Beats), the name is the comment on line 3 of the file.
+
+<details>
+<summary>Samsung Galaxy Buds (<code>galaxyBuds/</code>, 13)</summary>
+
+- Galaxy Buds
+- Galaxy Buds+
+- Galaxy Buds Live
+- Galaxy Buds Pro
+- Galaxy Buds Core
+- Galaxy Buds FE
+- Galaxy Buds2
+- Galaxy Buds2 Pro
+- Galaxy Buds3
+- Galaxy Buds3 Pro
+- Galaxy Buds3 FE
+- Galaxy Buds4
+- Galaxy Buds4 Pro
+
+</details>
+
+<details>
+<summary>Apple AirPods and Beats (<code>airpods/</code>, 30)</summary>
+
+- AirPods 1st Gen, 2nd Gen, 3rd Gen
+- AirPods 4th Gen, AirPods 4th Gen with ANC
+- AirPods 5th Gen, AirPods 5th Gen with Wireless Charging Case
+- AirPods Pro, AirPods Pro 2nd Gen, AirPods Pro 2nd Gen USB-C, AirPods Pro 3rd Gen
+- AirPods Max, AirPods Max USB-C, AirPods Max2
+- Beats Fit Pro, Beats Flex, Beats Solo 3, Beats Solo 4, Beats Solo Buds, Beats Solo Pro
+- Beats Studio 3, Beats Studio Buds, Beats Studio Buds Plus, Beats Studio Pro, Beats X
+- Powerbeats 3, Powerbeats 4, Powerbeats Fit, Powerbeats Pro, Powerbeats Pro 2
+
+</details>
+
+<details>
+<summary>Nothing and CMF (<code>nothingBuds/</code>, 19)</summary>
+
+Three pairs of files differ only in letter case (`NothingEara`/`NothingEarA`,
+`CMFBudspro2`/`CMFBudsPro2`, `NothingHeadphonea`/`NothingHeadphoneA`). Each pair is listed once.
+
+- Nothing Ear (1), Ear (2), Nothing Ear (3), Nothing Ear (3a), Nothing Ear (a), Nothing Ear
+- Nothing Ear (open), Ear (Stick), Buds Pro, Neckband Pro
+- Nothing Headphone (1), Nothing Headphone (a)
+- CMF Buds, CMF Buds 2, CMF Buds 2a, CMF Buds 2 Plus, CMF Buds Neo, CMF Buds Pro 2
+- CMF Headphone Pro
+
+</details>
+
+<details>
+<summary>Soundcore (<code>soundcore/</code>, 2)</summary>
+
+- Soundcore Liberty 4 NC
+- Soundcore Liberty 5 Pro
+
+</details>
+
+<details>
+<summary>Bose (<code>boseBuds/</code>, 7)</summary>
+
+- QuietComfort 35
+- QuietComfort 35 II
+- QuietComfort Earbuds II
+- QuietComfort Ultra Earbuds
+- QuietComfort Ultra Earbuds (2nd Gen)
+- QuietComfort Ultra Headphones
+- QuietComfort Ultra Headphones (2nd Gen)
+
+</details>
+
+<details>
+<summary>OPPO, OnePlus and Realme (<code>opoBuds/</code>, 6)</summary>
+
+- OnePlus Buds 4
+- Realme Buds Air 7, Realme Buds Air 7 Pro, Realme Buds Air 8
+- Realme Buds Wireless 3, Realme Buds Wireless 5 ANC
+
+Upstream has no OPPO-named model. The family name `opoBuds` and the README disclaimer name OPPO.
+
+</details>
+
+<details>
+<summary>Xiaomi and Redmi (<code>redmiBuds/</code>, 32)</summary>
+
+`RedmiTemplate.js` is a template, not a model, and is left out. `RedmiBuds8Pro.js` has the name
+"Redmi Buds 6 Pro" inside it, which looks like a copy slip; it is listed under its file name.
+
+- FlipBuds Pro
+- Redmi AirDots 3 Pro, Redmi Buds SE
+- Redmi Buds 3, 3 Pro
+- Redmi Buds 4, 4 Active, 4 Pro
+- Redmi Buds 5, 5 Pro
+- Redmi Buds 6, 6 Active, 6 Lite, 6 Play, 6 Pro, 6s
+- Redmi Buds 7s
+- Redmi Buds 8, 8 Active, 8 Lite, 8 Pro
+- Xiaomi Air SE
+- Xiaomi Buds 3, 3 Pro, 3T Pro
+- Xiaomi Buds 4, 4 Pro
+- Xiaomi Buds 5, 5 Pro
+- Xiaomi Buds 6
+- Xiaomi Open Wear, Xiaomi Open Wear Pro
+
+</details>
+
+<details>
+<summary>Sennheiser (<code>senhBuds/</code>, 8)</summary>
+
+- Accentum Wireless, Accentum Plus Wireless, Accentum True Wireless
+- HDB 630
+- Momentum True Wireless 3, Momentum True Wireless 4
+- Momentum Wireless 4, Momentum Wireless 5
+
+</details>
+
+<details>
+<summary>Edifier (<code>edifierBuds/</code>, 1)</summary>
+
+- X5 Pro
+
+</details>
+
+<details>
+<summary>Cambridge Audio (<code>cambridgeBuds/</code>, 1)</summary>
+
+- Melomania A100
+
+</details>
+
+Sony models are in [devices.md](devices.md). Google Fast Pair and Pixel Buds have no
+`deviceConfigs/` folder upstream, so there is no model list for them.

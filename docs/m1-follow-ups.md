@@ -21,8 +21,21 @@ settled.
   "not reported by the device".
 - ProfileBusy with nothing else holding the channel: capture the BlueZ error. NotAvailable is
   currently mapped to ProfileBusy, which is ambiguous.
-- Fuzz run (`fuzz/`, needs nightly and cargo-fuzz), the 85% coverage floor, and the Windows and
-  macOS cross-target builds.
+- Done 2026-11-30 (fuzz, coverage, cross-target; no code changes were needed):
+  - Fuzz: `cargo +nightly fuzz run sony_frame -- -max_total_time=300` on Linux x86_64 ran 4,737,227
+    executions in 301 s with no crash, hang or out-of-memory. `sony_frame` is the only target in
+    `fuzz/`. A target for the v1 message parser does not exist yet; the engineering rules
+    (untrusted input, parsers are fuzzed) ask for one, so add it with the next protocol work.
+  - Coverage: `cargo llvm-cov nextest --workspace`, 275 tests, 89.95% lines workspace-wide.
+    Floor crates (85% lines, `docs/engineering-rules.md`): `dc-api` 89.60%, `dc-core` 97.25%,
+    `dc-protocol` 98.26%, all above. Other crates: `dc-cli` 86.97%, `dc-transport` 72.98%
+    (`bluez.rs` is 51% because it needs a real BlueZ; the hardware check above covers it).
+  - Cross-target: `cargo check --workspace` passes for `x86_64-pc-windows-gnu`,
+    `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`; `--all-targets` also passes on
+    `aarch64-apple-darwin`. The BlueZ backend is already cfg-gated.
+  - Still only checkable on real Windows or macOS: linking, running the tests, and any behaviour
+    of the CLI there. Neither platform has a Bluetooth backend yet, so nothing Bluetooth-related
+    runs on them.
 
 ## Before M2 (app shell)
 
