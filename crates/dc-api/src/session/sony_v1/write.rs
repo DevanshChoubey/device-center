@@ -3,7 +3,7 @@
 
 //! Writes in the Sony v1 session: refuse, mark pending, send once, confirm by read-back.
 
-use dc_core::{Reading, Timestamp, WriteError, WriteState};
+use dc_core::{Freshness, Reading, Timestamp, WriteError, WriteState};
 use dc_protocol::sony::v1::{ListeningMode, MessageError, NcAsmSetting, Request};
 use tokio::sync::oneshot;
 use tracing::debug;
@@ -108,10 +108,19 @@ impl Session {
                     return Err(self.not_on_model(FEATURE_EQUALIZER));
                 }
                 // derived-upstream: sonyDevice.js:_setEqualizerCustomBands stores the bands
-                // under the current preset.
+                // under the current preset. A preset from the previous link is not current
+                // (rule A2), so it is not used.
                 let preset = match &self.state.borrow().equalizer {
-                    Reading::Value { value, .. } => value.shown().preset,
-                    Reading::Unsupported { .. } | Reading::Error(_) => {
+                    Reading::Value {
+                        value,
+                        freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                    } => value.shown().preset,
+                    Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    }
+                    | Reading::Unsupported { .. }
+                    | Reading::Error(_) => {
                         return Err(Self::current_unknown(STATE_EQUALIZER));
                     }
                 };
