@@ -23,8 +23,9 @@ pub enum Source {
     /// Recorded sessions, one fixture file per device.
     #[cfg(feature = "replay")]
     Replay(Vec<PathBuf>),
-    /// A manager built by the caller (tests).
-    #[cfg(test)]
+    /// A manager built by the caller, on a runtime the caller drives (the unit tests and the
+    /// kittest rig in `tests/rig`).
+    #[cfg(any(test, feature = "test-seams"))]
     Built(Box<dyn FnOnce() -> Result<DeviceManager, String> + Send>),
 }
 
@@ -122,7 +123,7 @@ fn build(
         }
         #[cfg(feature = "replay")]
         Source::Replay(paths) => replay(&paths, clock, repaint),
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-seams"))]
         Source::Built(make) => make(),
     }
 }

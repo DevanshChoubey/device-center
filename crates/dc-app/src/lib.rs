@@ -9,6 +9,8 @@ pub mod boot;
 pub mod core;
 pub mod paint;
 pub mod route;
+#[cfg(feature = "test-seams")]
+pub mod testing;
 pub mod theme;
 pub mod view;
 

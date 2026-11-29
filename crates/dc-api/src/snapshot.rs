@@ -3,7 +3,8 @@
 use std::fmt;
 
 use dc_core::{
-    Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, WriteState,
+    Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+    WriteState,
 };
 
 pub use dc_protocol::sony::v1::{
@@ -91,6 +92,30 @@ pub struct DeviceSnapshot {
 }
 
 impl DeviceSnapshot {
+    /// Every value in the snapshot turns stale as of `since`; a value that is already stale keeps
+    /// its own time, and unsupported and error readings are left as they are. The link is not
+    /// changed. Front ends call it when they must show a device whose manager has gone, and the
+    /// sessions call it when a link drops, so both mark the same readings.
+    pub fn make_stale(&mut self, since: Timestamp) {
+        fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
+            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+            *reading = old.make_stale(since);
+        }
+        for part in &mut self.battery {
+            stale(&mut part.reading, since);
+        }
+        stale(&mut self.firmware, since);
+        stale(&mut self.listening, since);
+        stale(&mut self.equalizer, since);
+        stale(&mut self.speak_to_chat, since);
+        stale(&mut self.speak_to_chat_config, since);
+        stale(&mut self.dsee, since);
+        stale(&mut self.pause_when_taken_off, since);
+        stale(&mut self.auto_power_off, since);
+        stale(&mut self.voice_notifications, since);
+        stale(&mut self.paired_hosts, since);
+    }
+
     /// A device that is not connected and has never been read: no model parts known
     /// ([`DeviceSnapshot::parts`] empty; the device manager fills them from the model), no
     /// battery parts read yet, every other reading [`ReadError::NotConnected`].
@@ -152,4 +177,52 @@ pub enum WriteOutcome {
     Confirmed,
     /// The device did not confirm in time, the link dropped, or it reported another value.
     NotConfirmed,
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_core::{Freshness, Percent};
+
+    use super::*;
+
+    fn t(ms: i64) -> Timestamp {
+        Timestamp::from_millis(ms)
+    }
+
+    #[test]
+    fn make_stale_marks_values_and_leaves_the_rest() {
+        let id = DeviceId::from_bytes([1; 16]);
+        let mut s = DeviceSnapshot::not_connected(id, None, None, None);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: Battery {
+                    percent: Percent::new(72).unwrap(),
+                    charging: None,
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            },
+        }];
+        s.firmware = Reading::Value {
+            value: "2.5.0".to_owned(),
+            freshness: Freshness::Stale { since: t(1) },
+        };
+        s.make_stale(t(9));
+        assert!(matches!(
+            s.battery[0].reading,
+            Reading::Value {
+                freshness: Freshness::Stale { since },
+                ..
+            } if since == t(9)
+        ));
+        // Already stale: keeps its own time. Errors are unchanged.
+        assert!(matches!(
+            s.firmware,
+            Reading::Value {
+                freshness: Freshness::Stale { since },
+                ..
+            } if since == t(1)
+        ));
+        assert_eq!(s.dsee, Reading::Error(ReadError::NotConnected));
+    }
 }

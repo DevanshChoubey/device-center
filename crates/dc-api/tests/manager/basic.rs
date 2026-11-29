@@ -473,6 +473,33 @@ async fn gone_at_keeps_link_lost() {
     assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
 }
 
+// The timer that takes the device away belongs to the replayed device, so it ends with the
+// manager that used it: a shut-down manager leaves no task behind, however long the timer.
+#[tokio::test(start_paused = true)]
+async fn gone_timer_ends_with_the_manager() {
+    let transport = testing::recorded(
+        INIT,
+        ReplayOptions {
+            gone_at_ms: Some(600_000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    h.first("init", init_done).await;
+    let metrics = tokio::runtime::Handle::current().metrics();
+    assert!(metrics.num_alive_tasks() > 0, "the manager runs tasks");
+    let ticket = h.manager.take().unwrap().shutdown();
+    assert_eq!(answer(&ticket).await, Ok(()));
+    // Ten seconds on, far short of the timer's 600 s.
+    h.at(10_000).await;
+    assert_eq!(
+        metrics.num_alive_tasks(),
+        0,
+        "the gone timer is still alive"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn gone_at_header_matches_the_option() {
     let text = INIT.replace("# address:", "# gone-at-ms: 3000\n# address:");
@@ -480,6 +507,20 @@ async fn gone_at_header_matches_the_option() {
     h.first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
         .await;
     h.at(13_000).await;
+    assert_eq!(h.devices().remove(0).link, LinkState::Lost { at: ms(3000) });
+}
+
+// The fixture's header wins over the option (documented on `ReplayOptions`).
+#[tokio::test(start_paused = true)]
+async fn gone_at_header_wins_over_the_option() {
+    let text = INIT.replace("# address:", "# gone-at-ms: 3000\n# address:");
+    let options = ReplayOptions {
+        gone_at_ms: Some(9000),
+        ..ReplayOptions::default()
+    };
+    let mut h = start(testing::recorded(&text, options).unwrap());
+    h.first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
     assert_eq!(h.devices().remove(0).link, LinkState::Lost { at: ms(3000) });
 }
 

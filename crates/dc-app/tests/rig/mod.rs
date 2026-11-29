@@ -1,0 +1,591 @@
+//! The kittest rig: the app on a recorded XM4 session, on a paused clock, at the mock's size.
+//!
+//! A [`Rig`] runs a current-thread tokio runtime on a paused clock (the manager's tasks only run
+//! while the rig drives it), a [`Clock`] fixed at the mock's 14:28:00Z that moves with the
+//! runtime, UTC, and an `egui_kittest::Harness<DcApp>` at 1140 x 780, one pixel per point.
+//! [`Rig::state`] builds any state id of `docs/m2-mock-checklist.md`.
+//!
+//! Time: the link opens at 14:28:00 on the rig clock and a fixture's millisecond times count from
+//! then, so t = 1000 ms is 14:28:01. The mock's "now" is 14:32:00.
+
+// The rig is shared by the screen tests of Task 12 on; a test file uses part of it.
+#![allow(
+    dead_code,
+    unreachable_pub,
+    reason = "each test crate that includes the rig uses a part of it; its API is `pub` as the plan names it"
+)]
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use dc_api::testing::{self, ReplayOptions};
+use dc_api::{DeviceSnapshot, ManagerConfig, Repaint};
+use dc_app::DcApp;
+use dc_app::boot::{Boot, REPLAY_ID_KEY, Source};
+use dc_app::core::AppCore;
+use dc_app::route::{Route, SubPage};
+pub use dc_app::theme::tokens::ThemeMode;
+use dc_core::{Clock, Timestamp};
+use egui_kittest::kittest::Queryable;
+use egui_kittest::{Harness, HarnessBuilder};
+use tokio::runtime::{Builder, Runtime};
+
+/// The window of the mock, in points.
+const SIZE: (f32, f32) = (1140.0, 780.0);
+/// The runtime and the clock move in steps of this many milliseconds, so a session's timers
+/// (a write confirming, a link dropping) fire in order with the clock they stamp readings with.
+const STEP_MS: i64 = 100;
+/// The rig clock when the link opens: the mock's 14:28:00Z on 2026-11-25.
+const START: &str = "2026-11-25T14:28:00Z";
+
+/// The egui system theme that makes the app pick `theme` (`ThemeMode::from_system`).
+fn system_theme(theme: ThemeMode) -> egui::Theme {
+    match theme {
+        ThemeMode::Dark => egui::Theme::Dark,
+        ThemeMode::Light => egui::Theme::Light,
+    }
+}
+
+/// A page of the XM4 or the app, without the XM4's id (the rig knows it once the session runs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// The device list.
+    Home,
+    /// The headphones page.
+    Device,
+    /// A sub-page of the headphones.
+    Sub(SubPage),
+    /// The app's settings.
+    Settings,
+}
+
+/// One thing a state id needs done, in order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Step {
+    /// Let the session run until this time of day on the rig clock (`hh:mm:ss`).
+    At(&'static str),
+    /// Open a page.
+    Show(Screen),
+    /// Click the widget with this label.
+    Click(&'static str),
+    /// Scroll the content by this many points.
+    Scroll(f32),
+}
+
+/// The variant of a state id: what differs from the default state (live, battery known).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    /// The default state: live, battery known.
+    Default,
+    /// The link is up, the readings are polled, not pushed.
+    Snapshot,
+    /// The link dropped and the device is gone.
+    Stale,
+    /// The link dropped and the app is reconnecting.
+    Reconnecting,
+    /// The battery has not been reported.
+    BattUnknown,
+    /// The battery is charging.
+    BattCharging,
+    /// The battery is low.
+    BattLow,
+    /// A mode write is waiting for the device.
+    Pending,
+    /// A mode write was not confirmed.
+    Failed,
+    /// Ambient Sound is confirmed.
+    Ambient,
+    /// Off is confirmed.
+    Off,
+    /// The "Focus on voice" write is waiting for the device.
+    VoicePending,
+}
+
+/// How a state id is built: the fixture, the replay options, and the steps.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    /// The variant of the id.
+    pub variant: Variant,
+    /// A file of `tests/fixtures`.
+    pub fixture: &'static str,
+    /// The replay options.
+    pub opts: ReplayOptions,
+    /// The reconnect backoff, in milliseconds, if the state sets one.
+    pub backoff_ms: Option<Vec<u64>>,
+    /// The theme.
+    pub theme: ThemeMode,
+    /// What to do, in order.
+    pub steps: Vec<Step>,
+}
+
+/// The id of a state of the checklist is not one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownState(pub String);
+
+const BASE: &str = "xm4_mock_base_derived.txt";
+/// The mock's "now".
+const NOW: &str = "14:32:00";
+/// The link drops, and the device goes away, one minute after the link opened: 14:29:00.
+const DROP_MS: u64 = 60_000;
+/// Long enough that the link does not come back during a test.
+const BACKOFF_MS: u64 = 600_000;
+
+impl Plan {
+    /// The plan of a state id (`<screen>.<theme>[.<variant>]`, as in `docs/m2-mock-checklist.md`).
+    ///
+    /// # Errors
+    /// [`UnknownState`] when the id is not a state of the checklist's grammar.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table of the checklist's state ids, as long as the checklist is"
+    )]
+    pub fn of(id: &str) -> Result<Plan, UnknownState> {
+        let unknown = || UnknownState(id.to_owned());
+        let mut parts = id.split('.');
+        let screen = parts.next().ok_or_else(unknown)?;
+        let theme = match parts.next() {
+            Some("dark") => ThemeMode::Dark,
+            Some("light") => ThemeMode::Light,
+            _ => return Err(unknown()),
+        };
+        let variant = parts.next();
+        if parts.next().is_some() {
+            return Err(unknown());
+        }
+        let page = match screen {
+            "home" => Screen::Home,
+            "headphones" | "headphones-scrolled" | "forget" => Screen::Device,
+            "sound" => Screen::Sub(SubPage::Sound),
+            "controls" => Screen::Sub(SubPage::Controls),
+            "battery" => Screen::Sub(SubPage::Battery),
+            "about" => Screen::Sub(SubPage::About),
+            "settings" => Screen::Settings,
+            _ => return Err(unknown()),
+        };
+        let variant = match variant {
+            None => Variant::Default,
+            Some("snapshot") => Variant::Snapshot,
+            Some("stale") => Variant::Stale,
+            Some("reconnecting") => Variant::Reconnecting,
+            Some("batt-unknown") => Variant::BattUnknown,
+            Some("batt-charging") => Variant::BattCharging,
+            Some("batt-low") => Variant::BattLow,
+            Some("pending") => Variant::Pending,
+            Some("failed") => Variant::Failed,
+            Some("ambient") => Variant::Ambient,
+            Some("off") => Variant::Off,
+            Some("voice-pending") => Variant::VoicePending,
+            Some(_) => return Err(unknown()),
+        };
+        let mut plan = Plan {
+            variant,
+            fixture: BASE,
+            opts: ReplayOptions::default(),
+            backoff_ms: None,
+            theme,
+            steps: vec![Step::At(NOW)],
+        };
+        // A write is clicked at 14:28:01 (the fixtures' writes are at t = 1000 ms), and the state
+        // is captured at `last`.
+        let click = |label, last| {
+            vec![
+                Step::At("14:28:01"),
+                Step::Show(Screen::Device),
+                Step::Click(label),
+                Step::At(last),
+            ]
+        };
+        match variant {
+            Variant::Default => {}
+            Variant::Snapshot => {
+                plan.fixture = "xm4_mock_snapshot_derived.txt";
+                plan.steps = vec![Step::At("14:30:00")];
+            }
+            Variant::Stale => {
+                plan.opts.disconnect_at_ms = Some(DROP_MS);
+                plan.opts.gone_at_ms = Some(DROP_MS);
+            }
+            Variant::Reconnecting => {
+                plan.opts.disconnect_at_ms = Some(DROP_MS);
+                plan.backoff_ms = Some(vec![BACKOFF_MS]);
+            }
+            Variant::BattUnknown => plan.fixture = "xm4_mock_batt_unknown_derived.txt",
+            Variant::BattCharging => plan.fixture = "xm4_mock_batt_charging_derived.txt",
+            Variant::BattLow => plan.fixture = "xm4_mock_batt_low_derived.txt",
+            Variant::Pending => {
+                plan.fixture = "xm4_mock_write_slow_derived.txt";
+                plan.steps = click("Ambient Sound", "14:28:02");
+            }
+            Variant::Failed => {
+                // The session gives a write up after its 5 s reply wait (dc-api `REPLY_WAIT`),
+                // not the mock's 2.5 s (mock :866): the state is captured once it has.
+                plan.fixture = "xm4_mock_write_never_derived.txt";
+                plan.steps = click("Ambient Sound", "14:28:07");
+            }
+            Variant::Ambient => {
+                plan.fixture = "xm4_mock_write_confirms_derived.txt";
+                plan.steps = click("Ambient Sound", "14:28:02");
+            }
+            Variant::Off => {
+                plan.fixture = "xm4_mock_off_derived.txt";
+                plan.steps = click("Off", "14:28:02");
+            }
+            Variant::VoicePending => {
+                plan.fixture = "xm4_mock_voice_pending_derived.txt";
+                plan.steps = click("Ambient Sound", "14:28:02");
+                plan.steps
+                    .extend([Step::Click("Focus on voice"), Step::At("14:28:03")]);
+            }
+        }
+        // The page: `home.*.failed` goes back to Home after the failed write.
+        match screen {
+            "headphones-scrolled" => plan.steps.extend([Step::Show(page), Step::Scroll(160.0)]),
+            "forget" => plan
+                .steps
+                .extend([Step::Show(page), Step::Click("Forget This Device\u{2026}")]),
+            _ => plan.steps.push(Step::Show(page)),
+        }
+        Ok(plan)
+    }
+}
+
+/// The text of a fixture of `tests/fixtures`.
+#[expect(
+    clippy::panic,
+    reason = "test support: a fixture that cannot be read must stop the test"
+)]
+pub fn fixture_text(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+}
+
+/// Milliseconds since the Unix epoch of an RFC 3339 time.
+#[expect(
+    clippy::unwrap_used,
+    reason = "test support: a literal timestamp that does not parse must stop the test"
+)]
+fn epoch_ms(rfc3339: &str) -> i64 {
+    let t: jiff::Timestamp = rfc3339.parse().unwrap();
+    t.as_millisecond()
+}
+
+/// The app on a recorded session. See the module documentation.
+pub struct Rig {
+    // The harness (and with it the app and the manager handle) drops before the runtime its
+    // manager tasks run on.
+    harness: Harness<'static, DcApp>,
+    rt: Runtime,
+    clock: Clock,
+    /// The Unix time of 00:00:00 UTC on the day of the session, to turn `hh:mm:ss` into a time.
+    midnight_ms: i64,
+}
+
+impl Rig {
+    /// A rig on the fixture `fixture` (a file of `tests/fixtures`), with these replay options and
+    /// the default reconnect backoff.
+    pub fn new(fixture: &str, opts: ReplayOptions, theme: ThemeMode) -> Rig {
+        Rig::with_backoff(fixture, opts, None, theme)
+    }
+
+    /// As [`Rig::new`], with a reconnect backoff schedule in milliseconds (`None`: the default).
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a rig that cannot start must stop the test; millisecond counters are bounded"
+    )]
+    pub fn with_backoff(
+        fixture: &str,
+        opts: ReplayOptions,
+        backoff_ms: Option<Vec<u64>>,
+        theme: ThemeMode,
+    ) -> Rig {
+        let text = fixture_text(fixture);
+        let rt = Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        let start = epoch_ms(START);
+        let clock = Clock::fixed(Timestamp::from_millis(start));
+        let midnight_ms = start - (14 * 3600 + 28 * 60) * 1000;
+        let handle = rt.handle().clone();
+        let app_clock = clock.clone();
+        let builder: HarnessBuilder<DcApp> = Harness::<DcApp>::builder()
+            .with_size(egui::vec2(SIZE.0, SIZE.1))
+            .with_pixels_per_point(1.0)
+            .with_theme(system_theme(theme));
+        #[cfg(feature = "snapshots")]
+        let builder = builder.wgpu();
+        let harness = builder.build_eframe(move |cc| {
+            let ctx = cc.egui_ctx.clone();
+            let repaint: Repaint = Arc::new(move || ctx.request_repaint());
+            let manager_clock = app_clock.clone();
+            let manager_repaint = Arc::clone(&repaint);
+            let source = Source::Built(Box::new(move || {
+                let transport = testing::recorded(&text, opts).map_err(|e| e.to_string())?;
+                let mut config = ManagerConfig::new(REPLAY_ID_KEY);
+                if let Some(backoff) = backoff_ms {
+                    config.reconnect_backoff_ms = backoff;
+                }
+                Ok(testing::start_on(
+                    &handle,
+                    transport,
+                    manager_clock,
+                    manager_repaint,
+                    config,
+                ))
+            }));
+            let boot = Boot::start(source, app_clock.clone(), repaint);
+            DcApp::from_core(AppCore::new(boot, app_clock, jiff::tz::TimeZone::UTC))
+        });
+        let mut rig = Rig {
+            harness,
+            rt,
+            clock,
+            midnight_ms,
+        };
+        rig.wait_for_boot();
+        rig
+    }
+
+    /// The rig for a state id of `docs/m2-mock-checklist.md`, with every step done.
+    ///
+    /// # Panics
+    /// On an id that is not a state, and when a click or scroll step finds no widget: the screen
+    /// it needs is not built yet.
+    pub fn state(id: &str) -> Rig {
+        Rig::build(id, true)
+    }
+
+    /// The rig for a state id with the steps done up to the first click or scroll: the session
+    /// is at the time the state needs and on its page, and no widget has been used. Until the
+    /// screens exist (Task 12 on) this is as far as a state with a click can be built.
+    pub fn state_before_ui(id: &str) -> Rig {
+        Rig::build(id, false)
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "test support: an unknown state id must stop the test"
+    )]
+    fn build(id: &str, with_ui_steps: bool) -> Rig {
+        let plan = Plan::of(id).unwrap_or_else(|e| panic!("`{}` is not a state id", e.0));
+        let mut rig = Rig::with_backoff(plan.fixture, plan.opts, plan.backoff_ms, plan.theme);
+        for step in plan.steps {
+            match step {
+                Step::At(time) => rig.at(time),
+                Step::Show(screen) => rig.show(screen),
+                Step::Click(label) if with_ui_steps => rig.click(label),
+                Step::Scroll(points) if with_ui_steps => rig.scroll(points),
+                Step::Click(_) | Step::Scroll(_) => break,
+            }
+        }
+        rig
+    }
+
+    /// Lets the session run until this time of day (`hh:mm:ss`, UTC), moving the runtime and the
+    /// clock together, then draws frames until the app is idle.
+    ///
+    /// # Panics
+    /// When the time is before the rig's time: time does not go back.
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a time that does not parse must stop the test; millisecond counters are bounded"
+    )]
+    pub fn at(&mut self, hh_mm_ss: &str) {
+        let target = self.midnight_ms + seconds_of_day(hh_mm_ss) * 1000;
+        assert!(
+            target >= self.clock.now().as_millis(),
+            "{hh_mm_ss} is in the past of the rig"
+        );
+        self.wait_for_boot();
+        while self.clock.now().as_millis() < target {
+            let step = (target - self.clock.now().as_millis()).min(STEP_MS);
+            self.clock.advance(step);
+            let wait = Duration::from_millis(u64::try_from(step).unwrap());
+            self.rt.block_on(async move {
+                tokio::time::sleep(wait).await;
+                // Let what became ready at this instant run before the clock moves on, so a
+                // reading is stamped with the time of the event that made it.
+                for _ in 0..32 {
+                    tokio::task::yield_now().await;
+                }
+            });
+            // Take events in as they come, so the bounded event channel never fills.
+            self.harness.state_mut().core_mut().tick();
+        }
+        self.settle();
+    }
+
+    /// Clicks the widget with this label, then draws frames until the app is idle. The write the
+    /// click starts runs when the rig next moves time ([`Rig::at`]).
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn click(&mut self, label: &str) {
+        self.harness.get_by_label(label).click();
+        self.settle();
+    }
+
+    /// Whether some widget's label contains this text.
+    pub fn has(&self, text: &str) -> bool {
+        self.harness
+            .query_all_by_label_contains(text)
+            .next()
+            .is_some()
+    }
+
+    /// Scrolls the content by `points`, with the pointer over it.
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "a scroll distance in points, as egui takes it"
+    )]
+    pub fn scroll(&mut self, points: f32) {
+        self.harness.hover_at(egui::pos2(700.0, 400.0));
+        self.harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -points),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        self.settle();
+    }
+
+    /// Goes to a page of the XM4 or the app.
+    ///
+    /// # Panics
+    /// When the XM4 is not listed yet.
+    pub fn show(&mut self, screen: Screen) {
+        let id = self.device().id;
+        let route = match screen {
+            Screen::Home => Route::Home,
+            Screen::Device => Route::Device(id),
+            Screen::Sub(page) => Route::Sub(id, page),
+            Screen::Settings => Route::Settings,
+        };
+        self.harness.state_mut().core_mut().go(route);
+        self.settle();
+    }
+
+    /// The XM4's snapshot as the app shows it.
+    ///
+    /// # Panics
+    /// When no device is listed.
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: the replayed session has one device"
+    )]
+    pub fn device(&self) -> &DeviceSnapshot {
+        self.harness
+            .state()
+            .core()
+            .devices()
+            .first()
+            .expect("the session lists the XM4")
+    }
+
+    /// The rig's time.
+    pub fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    /// Checks the frame against the stored snapshot of the state `id` (`tests/snapshots/<id>.png`).
+    ///
+    /// # Panics
+    /// When the frame differs from the snapshot.
+    #[cfg(feature = "snapshots")]
+    pub fn snapshot(&mut self, id: &str) {
+        self.harness.snapshot(id);
+    }
+
+    /// Draws frames until the app is idle.
+    fn settle(&mut self) {
+        self.harness.state_mut().core_mut().tick();
+        self.harness.run();
+    }
+
+    /// Waits (in real time, with the runtime not running) until the boot thread has started the
+    /// manager.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a boot that never finishes must stop the test"
+    )]
+    fn wait_for_boot(&mut self) {
+        let started = Instant::now();
+        loop {
+            let core = self.harness.state_mut().core_mut();
+            core.tick();
+            if let Some(error) = core.boot_error() {
+                panic!("the manager did not start: {error}");
+            }
+            if !core.booting() {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the boot thread did not answer"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// Seconds since midnight of `hh:mm:ss`.
+#[expect(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    reason = "test support: a time that does not parse must stop the test; seconds of one day"
+)]
+fn seconds_of_day(hh_mm_ss: &str) -> i64 {
+    let mut parts = hh_mm_ss.split(':').map(|p| p.parse::<i64>().unwrap());
+    let (h, m, s) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    h * 3600 + m * 60 + s
+}
+
+/// The state ids of `docs/m2-mock-checklist.md`'s covering set, built from its rules (the
+/// checklist's own rows are checked against this list by `every_state_id_builds`).
+pub fn all_state_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    for theme in ["dark", "light"] {
+        for screen in [
+            "home",
+            "headphones",
+            "headphones-scrolled",
+            "sound",
+            "controls",
+            "battery",
+            "about",
+            "forget",
+            "settings",
+        ] {
+            ids.push(format!("{screen}.{theme}"));
+        }
+        for variant in [
+            "snapshot",
+            "stale",
+            "reconnecting",
+            "batt-unknown",
+            "batt-charging",
+            "batt-low",
+            "pending",
+            "failed",
+            "ambient",
+            "off",
+            "voice-pending",
+        ] {
+            ids.push(format!("headphones.{theme}.{variant}"));
+        }
+        for variant in ["stale", "reconnecting", "batt-low", "failed"] {
+            ids.push(format!("home.{theme}.{variant}"));
+        }
+        ids.push(format!("sound.{theme}.stale"));
+    }
+    ids
+}
