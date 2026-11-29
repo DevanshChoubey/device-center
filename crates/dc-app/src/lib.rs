@@ -16,6 +16,7 @@ pub mod args;
 pub mod boot;
 pub mod core;
 pub mod route;
+pub mod view;
 
 use std::sync::Arc;
 
