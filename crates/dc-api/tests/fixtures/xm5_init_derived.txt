@@ -1,6 +1,7 @@
 # provenance: derived-upstream
 # upstream: BudsLink sonySocketV2.js (sendInit, _requestDeviceInfoSupportFunctions, _requestDeviceInfoSupportFunctionsV2, _getCurrentState, handleMessageType1, handleMessageType2) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _parseData, waitForResponse), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
 # model: WH-1000XM5
+# protocol: v2
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: hand-written init exchange; frames computed by hand from the upstream framing algorithm; values and support lists are synthetic inputs, not observed (protocol 2.0, firmware 1.2.3, T1 list 28 50 6b, T2 list 32, single 80 percent not charging, Bright 0 2 3 0 -1 1, Ambient voice on level 12); device ACKs carry 1 - seq by symmetry with _encodeAck (not observed)

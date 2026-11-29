@@ -146,10 +146,6 @@ pub(crate) async fn run_sony_v1(
 }
 
 /// Drives one Sony v2 device over `link`, as [`run_sony_v1`] does a v1 device.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "routed by the supervisor in Task 8")
-)]
 pub(crate) async fn run_sony_v2(
     link: Link,
     model: &'static ModelEntry,

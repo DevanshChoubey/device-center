@@ -8,6 +8,8 @@
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
 //!   prefix>` so that it matches that model. Without `model` it advertises no Sony UUID and is
 //!   listed as not recognised.
+//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
+//!   Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
@@ -18,7 +20,7 @@
 use std::sync::Arc;
 
 use dc_core::Clock;
-use dc_protocol::model::SONY_V1_UUID;
+use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
@@ -27,6 +29,7 @@ use dc_transport::{
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
+use crate::frames::{PROTOCOL_HEADER, PROTOCOL_V2};
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -111,6 +114,15 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
         .ok_or(ReplayError::MissingHeader("address"))?;
     let addr = BtAddr::parse(addr).ok_or(ReplayError::BadAddress)?;
     let name = fixture.header_value("name").map(str::to_owned);
+    let service = match fixture.header_value(PROTOCOL_HEADER) {
+        None => SONY_V1_UUID,
+        Some(PROTOCOL_V2) => SONY_V2_UUID,
+        Some(_) => {
+            return Err(ReplayError::Fixture(
+                "protocol must be v2 when present".to_owned(),
+            ));
+        }
+    };
     let (uuids, mut modalias) = match fixture.header_value("model") {
         Some(model) => {
             let prefix = SONY_MODELS
@@ -118,7 +130,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
                 .find(|m| m.name == model)
                 .and_then(|m| m.modalias_prefix)
                 .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
-            (vec![SONY_V1_UUID], Some(format!("bluetooth:{prefix}")))
+            (vec![service], Some(format!("bluetooth:{prefix}")))
         }
         None => (Vec::new(), None),
     };
@@ -219,5 +231,40 @@ impl Transport for Many {
             }
         }
         rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "tests unwrap results the fixtures guarantee"
+    )]
+
+    use dc_protocol::model::{SONY_V2_UUID, Uuid128};
+
+    use super::*;
+
+    fn advertised(text: &str) -> Vec<Uuid128> {
+        let device = replayed_device(text, ReplayOptions::default()).unwrap();
+        futures_ready(device.paired_devices())
+            .unwrap()
+            .remove(0)
+            .uuids
+    }
+
+    #[test]
+    fn replay_protocol_header_selects_v2() {
+        let v2 = "# protocol: v2\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(v2), vec![SONY_V2_UUID]);
+        let v1 = "# model: WH-1000XM4\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(v1), vec![SONY_V1_UUID]);
+        let bad = "# protocol: v1\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(
+            replayed_device(bad, ReplayOptions::default()).err(),
+            Some(ReplayError::Fixture(
+                "protocol must be v2 when present".to_owned()
+            ))
+        );
     }
 }

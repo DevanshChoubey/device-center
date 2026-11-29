@@ -30,6 +30,12 @@ use tokio::time::Instant;
 
 use crate::device_id::device_id;
 
+/// The fixture header that names the Sony protocol a replayed device speaks.
+pub const PROTOCOL_HEADER: &str = "protocol";
+/// The only value of [`PROTOCOL_HEADER`]: the device advertises the Sony v2 service. An absent
+/// header means v1.
+pub const PROTOCOL_V2: &str = "v2";
+
 /// The address a recording uses instead of the device's (rule E8: locally administered range).
 pub const RECORDING_ADDRESS: &str = "02:00:00:00:00:01";
 /// The name a recording uses instead of the device's.

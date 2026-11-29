@@ -224,37 +224,95 @@ async fn unknown_device_is_listed_not_recognised() {
     );
 }
 
+const XM5_INIT: &str = include_str!("fixtures/xm5_init_derived.txt");
+
+/// Wraps a recorded transport and logs the profile of every open.
+struct Profiled {
+    inner: RecordedTransport,
+    profiles: Mutex<Vec<LinkProfile>>,
+}
+
+impl Transport for Profiled {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        self.inner.paired_devices()
+    }
+
+    fn open(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.profiles.lock().unwrap().push(profile);
+        self.inner.open(addr, profile)
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
+}
+
 #[tokio::test(start_paused = true)]
-async fn sony_v2_is_unsupported_and_never_opened() {
+async fn sony_v2_device_runs_a_v2_session() {
     let device = PairedDevice {
+        addr: ADDR,
+        name: Some("Studio Cans".to_owned()),
+        // derived-upstream: deviceConfigs/WH-1000XM5.js modaliasPrefix 'v054Cp0DF0', c7d169b
+        modalias: Some("bluetooth:v054Cp0DF0d0C00".to_owned()),
         uuids: vec![SONY_V1_UUID, SONY_V2_UUID],
-        ..xm4_device()
+        connected: true,
     };
-    // An open would write nothing but still show as a Connected event; the empty fixture means
-    // any write would be a mismatch.
-    let transport = RecordedTransport::new(device, parse("").unwrap());
-    let mut opened = transport.events();
-    let mut h = start(Arc::new(transport));
-    let s = h.first("listing", |_| true).await;
-    let unsupported = |(): ()| Reading::<String>::Unsupported {
-        reason: "Sony protocol v2 is not ported yet".to_owned(),
-    };
+    let transport = Arc::new(Profiled {
+        inner: RecordedTransport::new(device, parse(XM5_INIT).unwrap()),
+        profiles: Mutex::new(Vec::new()),
+    });
+    let mut h = start(Arc::clone(&transport) as Arc<dyn Transport>);
+    let s = h
+        .first(
+            "v2 init",
+            |s| matches!(s.battery.first(), Some(p) if matches!(p.reading, Reading::Value { .. })),
+        )
+        .await;
     // derived-upstream: sonyDevice.js _initialize picks v2 when the v2 UUID is advertised
-    assert_eq!(s.firmware, unsupported(()));
-    // derived-upstream: cfg/WH-1000XM4.js batterySingle, c7d169b
-    assert_eq!(s.parts, &[Part::Single]);
-    assert!(
-        matches!(&s.listening, Reading::Unsupported { reason } if reason == "Sony protocol v2 is not ported yet")
-    );
-    assert!(matches!(
-        &s.battery[..],
-        [PartReading {
-            part: Part::Single,
-            reading: Reading::Unsupported { .. }
+    assert_eq!(
+        *transport.profiles.lock().unwrap(),
+        vec![LinkProfile::Rfcomm {
+            service: SONY_V2_UUID
         }]
-    ));
-    h.at(10_000).await;
-    assert!(opened.try_recv().is_err(), "a v2 device must not be opened");
+    );
+    // derived-upstream: sonySocketV2.js _parseDeviceInfoFirmware :128 (05 02 05 "1.2.3"); the
+    // fixture's synthetic firmware, read 40 ms after the open
+    assert_eq!(
+        s.firmware,
+        Reading::Value {
+            value: "1.2.3".to_owned(),
+            freshness: Freshness::Snapshot { read_at: ms(40) },
+        }
+    );
+    // derived-upstream: sonySocketV2.js _parseBatteryStatus (23 08 50 00: single, 80%, not
+    // charging), read at 100
+    assert_eq!(s.parts, &[Part::Single]);
+    assert_eq!(
+        s.battery,
+        vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: Battery {
+                    percent: Percent::new(80).unwrap(),
+                    charging: Some(false),
+                },
+                freshness: Freshness::Snapshot { read_at: ms(100) },
+            },
+        }]
+    );
+    let not_ported = "Sony protocol v2 is not ported yet";
+    assert!(!matches!(&s.listening, Reading::Unsupported { reason } if reason == not_ported));
+    assert!(!matches!(&s.equalizer, Reading::Unsupported { reason } if reason == not_ported));
+    assert!(!matches!(&s.firmware, Reading::Unsupported { reason } if reason == not_ported));
+    assert!(
+        !s.battery
+            .iter()
+            .any(|p| matches!(&p.reading, Reading::Unsupported { reason } if reason == not_ported))
+    );
 }
 
 #[tokio::test(start_paused = true)]
