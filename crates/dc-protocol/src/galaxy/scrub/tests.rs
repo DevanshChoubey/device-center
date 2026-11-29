@@ -38,12 +38,12 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
-// derived-doc: the brief for task 4 (cradle serial, fictional `R190ABCDEFG`), computed by hand
-// from the algorithm (independent script)
+// derived-upstream: galaxyBudsSocket.js _parseCradleSerial :241-247 (payload[9..20]) and
+// _encode, c7d169b, computed by hand from the algorithm (independent script); fictional serial
 const CRADLE: &str =
     "fd 17 00 cd 00 00 00 00 00 00 00 00 00 52 31 39 30 41 42 43 44 45 46 47 38 e5 dd";
-// derived-doc: the brief for task 4 (debug serial, fictional), computed by hand from the
-// algorithm (independent script)
+// derived-upstream: galaxyBudsSocket.js _parseDebugSerial :234-239 and _encode, c7d169b,
+// computed by hand from the algorithm (independent script); fictional serials
 const DEBUG: &str =
     "fd 19 00 29 52 31 39 30 4c 4c 4c 4c 4c 4c 4c 52 31 39 30 52 52 52 52 52 52 52 c9 6b dd";
 // An unknown id (0xEE) with payload 01 02 03, computed by hand (independent script).
@@ -196,7 +196,8 @@ fn a_good_frame_after_a_bad_one_is_still_masked() {
     assert!(out.unmasked >= 1);
 }
 
-// derived-doc: the brief for task 4, computed by hand from the algorithm (independent script):
+// derived-upstream: galaxyBudsSocket.js _decode header :94, c7d169b, computed by hand from the
+// algorithm (independent script):
 // the header's flag bits (0x10 in the second header byte) are kept.
 #[test]
 fn header_flag_bits_survive_scrubbing() {
@@ -229,11 +230,40 @@ fn legacy_framing_is_masked_too() {
 #[test]
 fn stray_bytes_are_counted_across_chunks_never_claimed_masked() {
     let mut s = scrubber();
+    // One contiguous run outside any frame counts once, even when it spans pushes; a pattern in
+    // it counts as well.
     let first = s.push(b"Pocket");
     let second = s.push(b" Buds");
-    assert_eq!((first.masked, first.unmasked), (0, 0));
+    assert_eq!((first.masked, first.unmasked), (0, 1));
     assert_eq!((second.masked, second.unmasked), (0, 1));
     assert_eq!(second.bytes, b" Buds".to_vec());
+    // A frame ends the run; bytes after it are a new run.
+    assert_eq!(s.push(&hex(UNKNOWN)).unmasked, 0);
+    assert_eq!(s.push(b"zz").unmasked, 1);
+}
+
+#[test]
+fn bytes_with_no_start_marker_are_counted() {
+    let mut s = scrubber();
+    let out = s.push(&[0x01, 0x02, 0x03]);
+    assert_eq!((out.bytes, out.masked, out.unmasked), (vec![1, 2, 3], 0, 1));
+}
+
+// A standard header with FE/EE markers (`fe 17 00 …`) is what upstream as run sends and reads
+// (docs/upstream-sync.md); the legacy `[type, size]` reading of it gives size 0, so no frame is
+// found. The cradle serial frame of the brief with its markers changed, computed by hand from
+// the algorithm (independent script): the CRC does not depend on the markers.
+#[test]
+fn a_mis_framed_stream_holding_a_serial_is_reported_unmasked() {
+    let mut s = GalaxyScrubber::new(rules(), Framing::Legacy);
+    let mut raw = hex(CRADLE);
+    raw[0] = 0xfe;
+    let last = raw.len() - 1;
+    raw[last] = 0xee;
+    let out = s.push(&raw);
+    assert_eq!(out.masked, 0);
+    assert!(out.unmasked >= 1, "{out:?}");
+    assert_eq!(out.bytes, raw);
 }
 
 #[test]

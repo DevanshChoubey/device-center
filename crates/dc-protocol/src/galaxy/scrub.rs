@@ -1,8 +1,9 @@
 // Uses the frame layout ported from BudsLink (https://github.com/maniacx/BudsLink),
 // galaxyBudsSocket.js (_encode/_decode, SOM/EOM, lines 30-135) and the message ids of
 // galaxyBudsConfig.js (GalaxyBudsMsgIds, lines 82-112), commit
-// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The serial-number ids 0x29 and 0xCD are not in
-// BudsLink at that commit; they come from the plan (see `docs/upstream-sync.md`).
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The serial-number ids are DEBUG_SERIAL 0x29 and
+// CRADLE_SERIAL 0xCD (galaxyBudsConfig.js:83,112), parsed at galaxyBudsSocket.js:234-249 and
+// requested at :700.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking serial numbers, Bluetooth addresses and unknown payloads inside a recorded Galaxy Buds
@@ -24,10 +25,12 @@
 //! Every payload changed counts once in [`Scrubbed::masked`] (a known payload counts each pattern
 //! masked).
 //!
-//! Bytes outside a frame, a frame that does not decode (it is counted as one thing not masked,
-//! whatever it holds) and a partial frame left at the end are passed through unchanged, but
-//! checked for the same patterns, across chunk boundaries; what they hold is counted as
-//! [`Scrubbed::unmasked`], so the recording can say it was not masked. A frame is held back until
+//! Bytes outside a decoded frame (stray bytes, a start marker that is not a frame, a frame that
+//! does not decode, a partial frame left at the end) are passed through unchanged. Each
+//! contiguous run of them counts as at least 1 in [`Scrubbed::unmasked`], across chunk
+//! boundaries, whatever it holds (a mis-framed stream must not be recorded with no warning);
+//! they are also checked for the same patterns, and each hit counts too. So the recording can
+//! say it was not masked. A frame is held back until
 //! its end arrives, so chunks that split a frame come out joined.
 
 use std::fmt;
@@ -99,6 +102,8 @@ pub struct GalaxyScrubber {
     pending: Vec<u8>,
     /// The last bytes passed through unmasked, to find a pattern that spans chunks.
     tail: Vec<u8>,
+    /// A run of bytes outside any decoded frame is open (and already counted).
+    in_run: bool,
 }
 
 /// No rules (they hold the device's address) and no bytes in the output.
@@ -122,6 +127,7 @@ impl GalaxyScrubber {
             longest,
             pending: Vec::new(),
             tail: Vec::new(),
+            in_run: false,
         }
     }
 
@@ -164,8 +170,7 @@ impl GalaxyScrubber {
                 at = at.saturating_add(total);
             } else {
                 // Not a frame after all (or damaged): nothing in it is known to be safe.
-                // Pass the marker and look for a real frame inside the rest.
-                out.unmasked = out.unmasked.saturating_add(1);
+                // Pass the marker (it opens a counted run) and look for a real frame inside.
                 self.pass(rest.get(..1).unwrap_or_default(), &mut out);
                 at = at.saturating_add(1);
             }
@@ -177,10 +182,6 @@ impl GalaxyScrubber {
     pub fn finish(&mut self) -> Scrubbed {
         let mut out = Scrubbed::default();
         let fragment = std::mem::take(&mut self.pending);
-        if fragment.len() > HEAD {
-            // It holds an id or more of a payload that was never checked.
-            out.unmasked = 1;
-        }
         self.pass(&fragment, &mut out);
         out
     }
@@ -192,8 +193,9 @@ impl GalaxyScrubber {
             Policy::Serial => fill(&mut payload, b'*'),
             Policy::Unknown => fill(&mut payload, 0),
         };
-        // A pattern cannot span a frame.
+        // A pattern cannot span a frame, and a frame ends a run of stray bytes.
         self.tail.clear();
+        self.in_run = false;
         let (Some(head), Some(foot)) = (raw.get(..HEAD), raw.last()) else {
             out.bytes.extend_from_slice(raw);
             return;
@@ -246,6 +248,13 @@ impl GalaxyScrubber {
             return;
         }
         out.bytes.extend_from_slice(bytes);
+        // A correctly framed stream has nothing outside its frames, so every run of such bytes
+        // is reported whether or not a pattern is found in it: it may hold a serial or any other
+        // payload that was never decoded.
+        if !self.in_run {
+            self.in_run = true;
+            out.unmasked = out.unmasked.saturating_add(1);
+        }
         let mut window = std::mem::take(&mut self.tail);
         let before = self.inner.hits(&window).len();
         window.extend_from_slice(bytes);

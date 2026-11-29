@@ -449,8 +449,8 @@ impl dc_transport::Transport for OneChunk {
     }
 }
 
-// derived-doc: the cradle serial frame of the task 4 brief (fictional serial `R190ABCDEFG`), and
-// the same frame with its payload masked to `*`, both computed by hand from the algorithm
+// derived-upstream: galaxyBudsSocket.js _parseCradleSerial :241-247 and _encode, c7d169b: a
+// cradle serial frame (fictional serial), and the same frame with its payload masked to `*`, both computed by hand from the algorithm
 // (independent script). The device advertises MEP + SPP + the colour-id UUID
 // `d908aab5-7a90-4cbe-8641-86a553db012a` (galaxyBudsConfig.js:80 prefix, id 0x012A, Buds Pro),
 // c7d169b.

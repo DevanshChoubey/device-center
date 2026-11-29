@@ -219,6 +219,7 @@ pub(crate) struct Tap {
     names: Arc<Mutex<Vec<Vec<u8>>>>,
     /// The framing of every paired device that matches a Galaxy model, by address. The family
     /// decides the scrubber, not the UUID: Galaxy Buds connect on the generic SPP UUID.
+    /// Devices no longer listed stay: a stale entry only picks the stricter scrubber.
     galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
 }
 
