@@ -32,8 +32,9 @@ impl DeviceManager {
 
     /// Starts the manager on the operating system's Bluetooth stack, as [`DeviceManager::start`]
     /// does with a transport: BlueZ over D-Bus on Linux. The connection to BlueZ is made on the
-    /// manager's runtime; this call waits for it (a local D-Bus call, at most
-    /// [`SYSTEM_START_TIMEOUT`]), so call it before the UI's first frame, not on every frame.
+    /// manager's runtime, and this call blocks until it is made or fails, for up to
+    /// [`SYSTEM_START_TIMEOUT`]. Call it off the UI thread (rule D1), for example from a
+    /// start-up thread whose result the UI polls; never on the UI thread, which must not block.
     ///
     /// # Errors
     /// - [`ApiError::Transport`] if BlueZ cannot be reached (no system bus, no answer in time).
