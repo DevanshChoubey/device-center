@@ -1,5 +1,9 @@
 # device-center (working name)
 
+[![ci](https://github.com/DevanshChoubey/device-center/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DevanshChoubey/device-center/actions/workflows/ci.yml)
+[![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSING.md)
+[![rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)](rust-toolchain.toml)
+
 One open-source desktop app for your personal Bluetooth devices, on Linux, Windows and macOS:
 headphones and earbuds first (battery levels, noise control, equalizer, settings), then watches,
 fitness bands, rings and other gadgets, without each vendor's phone app.
@@ -8,9 +12,19 @@ For audio devices, device-center ports [BudsLink](https://github.com/maniacx/Bud
 (GTK) app that already speaks the protocols of many brands. device-center ports those device protocols
 to Rust and adds a cross-platform app on top. Other device classes will come from other sources.
 
-**Status:** pre-alpha. The `dc` command line reads and changes Sony protocol v1 headphones on
-Linux, not yet tried on real hardware; see [docs/devices.md](docs/devices.md) for what has been
-ported and verified. Brands and roadmap: [docs/brands.md](docs/brands.md).
+## Status
+
+**Pre-alpha. Not ready for everyday use, and there are no releases yet.**
+
+| Area | State |
+| :--- | :--- |
+| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds |
+| Desktop app | In development (first window with the Home screen is next) |
+| Sony protocol v2, Samsung Galaxy Buds | Ported on branches, waiting for review and hardware checks |
+| Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
+| Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
+
+Brands and roadmap: [docs/brands.md](docs/brands.md).
 
 ## Principles
 
@@ -23,11 +37,29 @@ The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
 
 ## Building
 
-Requires Rust 1.100 (pinned in `rust-toolchain.toml`).
+Requires Rust 1.100 (pinned in `rust-toolchain.toml`; `rustup` installs it on first build). On
+Linux the Bluetooth backend uses BlueZ over D-Bus, so BlueZ must be running.
 
 ```bash
+git clone https://github.com/DevanshChoubey/device-center
+cd device-center
 cargo build --workspace
+cargo test --workspace        # or: cargo nextest run --workspace
 ```
+
+## How it is built
+
+| Crate | Role |
+| :--- | :--- |
+| `dc-core` | Domain types: devices, values with freshness, typed errors |
+| `dc-protocol` | Pure protocol code: bytes in, messages out, no I/O |
+| `dc-transport` | The one seam to the OS Bluetooth stack, plus recorded-fixture replay |
+| `dc-api` | The interface front ends use: sessions, supervision, events |
+| `dc-cli` | The `dc` command line |
+| `dc-app` | The desktop app (egui), on the `m2-app` branch until it lands |
+
+Front ends import only `dc-api` and `dc-core`. Tests run on recorded byte streams, so most of
+the code is tested without a device.
 
 ## Using `dc` (command line)
 
@@ -62,6 +94,15 @@ and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and ma
 addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
+
+## Contributing
+
+Bug reports, device reports and pull requests are welcome. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) first: it explains the rules every change follows and how to
+share a capture without personal data. Everyone taking part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
+
+To report a security problem, see [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## Licence
 

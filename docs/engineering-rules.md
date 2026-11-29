@@ -146,8 +146,8 @@ and any later upstream.
    Logs never contain raw frames by default; a `--trace-frames` debug option may, and says so.
 9. Power: no busy polling. Poll intervals are bounded and follow what the device pushes; the app
    never keeps a device awake that would otherwise sleep.
-10. CI runs tests on Linux and type-checks the Windows and macOS targets while the repo is private;
-    Windows and macOS join the test matrix before the first public release.
+10. CI runs the tests on Linux (x86_64 and aarch64), Windows and macOS, and type-checks the
+    Windows and macOS targets from Linux as well.
 
 ## E. Tests
 

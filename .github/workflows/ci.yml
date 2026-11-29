@@ -10,8 +10,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
-  # Test binaries link the whole UI and Kubernetes stack; debug info fills the hosted runner's
-  # disk. Tests and coverage do not need it.
+  # Test binaries link the whole UI stack; debug info fills the hosted runner's disk. Tests and
+  # coverage do not need it.
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
   CARGO_INCREMENTAL: 0
@@ -41,10 +41,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Rule D10: Linux only while the repo is private (macOS and Windows minutes are billed at a
-        # multiple). The cross-check job type-checks Windows and macOS meanwhile. Add
-        # windows-latest and macos-latest here before the first public release.
-        os: [ubuntu-latest]
+        # Rule D10: tests run on every platform the app ships for. ubuntu-24.04-arm covers
+        # aarch64 Linux; macos-latest is Apple silicon.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -70,7 +69,8 @@ jobs:
       - run: cargo llvm-cov nextest --workspace --no-tests=pass --summary-only
 
   cross-check:
-    # Rule D10: type-check the Windows and macOS targets from Linux while the repo is private.
+    # Rule D10: type-check targets the test matrix does not run natively (Intel macOS), and keep a
+    # fast Linux-hosted check of the Windows and macOS builds.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -81,6 +81,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
         with:
           targets: ${{ matrix.target }}
+      # rust-toolchain.toml selects the toolchain cargo uses; add the target to that one (the
+      # action above may install it under another name).
+      - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
