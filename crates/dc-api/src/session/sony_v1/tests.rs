@@ -163,10 +163,20 @@ struct Harness {
     state: watch::Receiver<DeviceSnapshot>,
     commands: mpsc::Sender<SessionCommand>,
     start: Instant,
-    task: JoinHandle<()>,
+    task: JoinHandle<super::SessionEnd>,
 }
 
 async fn start(text: &str, model: &'static ModelEntry, disconnect_ms: Option<u64>) -> Harness {
+    start_seeded(text, model, disconnect_ms, |s| s).await
+}
+
+/// As [`start`], with the seed snapshot changed by `seed` before the session starts.
+async fn start_seeded(
+    text: &str,
+    model: &'static ModelEntry,
+    disconnect_ms: Option<u64>,
+    seed: impl FnOnce(DeviceSnapshot) -> DeviceSnapshot,
+) -> Harness {
     let fixture = parse(text).unwrap();
     let device = PairedDevice {
         addr: ADDR,
@@ -192,12 +202,12 @@ async fn start(text: &str, model: &'static ModelEntry, disconnect_ms: Option<u64
         )
         .await
         .unwrap();
-    let (state_tx, state) = watch::channel(DeviceSnapshot::not_connected(
+    let (state_tx, state) = watch::channel(seed(DeviceSnapshot::not_connected(
         DeviceId::from_bytes(ID),
         Some("Studio Cans".to_owned()),
         Some(model.name),
         Some(model.class),
-    ));
+    )));
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let task = tokio::spawn(run_sony_v1(link, model, clock, state_tx, rx));
     Harness {
@@ -633,4 +643,130 @@ async fn close_marks_values_stale() {
         })
     );
     assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: sonySocketBase.js:waitForResponse(supportFunctions, 5 s, 3 attempts),
+// c7d169b, computed by hand: the init exchange of [`INIT`] up to the device's ACK of the
+// support-functions GET (sent at 30, seq 0), then no reply; the GET is re-asked at 5030 (seq 1)
+// and 10030 (seq 0). The firmware reply (2.5.0) arrived at 40.
+fn support_never_answered() -> String {
+    let head: String = INIT
+        .lines()
+        .take_while(|l| !l.starts_with("60 "))
+        .flat_map(|l| [l, "\n"])
+        .collect();
+    format!(
+        "{head}5030 out 3e 0c 01 00 00 00 02 06 00 15 3c\n\
+10030 out 3e 0c 00 00 00 00 02 06 00 14 3c\n"
+    )
+}
+
+// derived-upstream: sonySocketV1.js:_parseProtocolInfo needs the major and minor bytes; a reply
+// with only the opcode (`01`, length 1, checksum 0c+01+01 = 0e) is too short. It is acknowledged
+// (seq 1) and must not satisfy the ask, so the GET is re-asked at 5000 with seq 1
+// (sonySocketBase.js:waitForResponse); c7d169b, computed by hand.
+const BAD_PROTOCOL_INFO: &str = "# provenance: derived-upstream\n\
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+10 in 3e 01 01 00 00 00 00 02 3c\n\
+20 in 3e 0c 00 00 00 00 01 01 0e 3c\n\
+20 out 3e 01 01 00 00 00 00 02 3c\n\
+5000 out 3e 0c 01 00 00 00 02 00 00 0f 3c\n";
+
+#[tokio::test(start_paused = true)]
+async fn set_before_state_known_is_state_unknown_and_full_queue_is_too_many_requests() {
+    let mut h = start(NO_REPLY, xm4(), None).await;
+    h.at(100).await;
+    // Init is still waiting on the device: nine Sets arrive; the first COMMAND_CAPACITY are held
+    // back, the next one is refused.
+    let mut held = Vec::new();
+    for _ in 0..COMMAND_CAPACITY {
+        held.push(h.set(Setting::Listening(ambient_12())).await);
+    }
+    let refused = h.set(Setting::Listening(ambient_12())).await;
+    // our deviation (rule B3): the queue being full is said as such, not "a write is pending"
+    assert_eq!(refused.await.unwrap(), Err(ApiError::TooManyRequests));
+    // Init fails (no reply); the held Sets then find no current noise-control value.
+    for outcome in held {
+        assert_eq!(
+            outcome.await.unwrap(),
+            Err(ApiError::StateUnknown {
+                feature: "noise control"
+            })
+        );
+    }
+    h.until("init failure", |s| {
+        s.listening == Reading::Error(ReadError::NoReply)
+    })
+    .await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_init_keeps_firmware_already_received() {
+    let mut h = start(&support_never_answered(), xm4(), None).await;
+    let s = h
+        .until("init failure", |s| {
+            s.battery == single(Reading::Error(ReadError::NoReply))
+        })
+        .await;
+    // derived-upstream: sonySocketBase.js:waitForResponse gives up 5 s after the third ask (10030)
+    assert_eq!(h.now_ms(), 15_030);
+    // derived-upstream: sonySocketV1.js:_parseDeviceInfoFirmware ("2.5.0"), reply at 40
+    assert_eq!(
+        s.firmware,
+        Reading::Value {
+            value: "2.5.0".to_owned(),
+            freshness: snapshot_at(40),
+        }
+    );
+    assert_eq!(s.listening, Reading::Error(ReadError::NoReply));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn undecodable_protocol_info_does_not_answer_the_ask() {
+    let h = start(BAD_PROTOCOL_INFO, xm4(), None).await;
+    // Lockstep: going on to the firmware GET at 20 would be a mismatch; the re-ask at 5000 is the
+    // next out line.
+    h.at(5_100).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert!(!h.task.is_finished());
+}
+
+#[tokio::test(start_paused = true)]
+async fn seeded_values_are_stale_from_the_start() {
+    let seed = |mut s: DeviceSnapshot| {
+        s.battery = single(Reading::Value {
+            value: battery(40, false),
+            freshness: Freshness::Live {
+                received_at: ms(-500),
+            },
+        });
+        s.firmware = Reading::Value {
+            value: "2.4.0".to_owned(),
+            freshness: snapshot_at(-400),
+        };
+        s
+    };
+    let mut h = start_seeded(NO_REPLY, xm4(), None, seed).await;
+    // our rule A2: whatever the caller seeds is not current once the session runs
+    let s = h
+        .until("session start", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+        })
+        .await;
+    assert_eq!(
+        s.battery,
+        single(Reading::Value {
+            value: battery(40, false),
+            freshness: Freshness::Stale { since: ms(0) },
+        })
+    );
+    assert_eq!(
+        s.firmware,
+        Reading::Value {
+            value: "2.4.0".to_owned(),
+            freshness: Freshness::Stale { since: ms(0) },
+        }
+    );
 }

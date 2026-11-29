@@ -34,6 +34,29 @@ pub enum ApiError {
     /// The Bluetooth link or stack failed.
     #[error("Bluetooth error: {0}")]
     Transport(String),
+    /// The device has not reported the current value of this feature yet, so a change cannot be
+    /// built on it.
+    #[error("the device has not reported its current {feature} yet; refresh and try again")]
+    StateUnknown {
+        /// The feature, in lower case ("noise control", "equalizer").
+        feature: &'static str,
+    },
+    /// Too many requests are already waiting for the device.
+    #[error("too many requests are waiting for the device; wait for them to finish")]
+    TooManyRequests,
+    /// device-center does not handle this device (its model is not recognised, or its protocol
+    /// is not ported yet); `reason` says which.
+    #[error("{reason}")]
+    NotSupported {
+        /// Why, as a sentence fragment ("this device's model is not recognised").
+        reason: &'static str,
+    },
+    /// The device-id key file could not be read or created.
+    #[error("cannot use the device-id key file: {0}")]
+    IdKey(String),
+    /// The device API could not start its background worker.
+    #[error("device-center could not start its background worker: {0}")]
+    Startup(String),
     /// The device API is shutting down.
     #[error("device-center is shutting down")]
     Shutdown,

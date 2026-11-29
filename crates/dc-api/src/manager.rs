@@ -1,0 +1,727 @@
+//! The device manager: lists paired devices, matches them to models, runs one session per
+//! connected device, reconnects, and answers front ends without ever blocking them (rule D1).
+//!
+//! Threads and tasks:
+//! - [`DeviceManager::start`] builds a multi-thread tokio runtime (2 workers) and a `dc-api`
+//!   thread that drives the manager task on it. When the manager task ends (after
+//!   [`DeviceManager::shutdown`] or a drop) that thread drops the runtime, outside any async
+//!   context.
+//! - The manager task lists paired devices at start and again on every [`TransportEvent`]
+//!   (events only say "look again"; the listing is the truth). It owns one supervisor task per
+//!   connected Sony v1 device.
+//! - A supervisor opens the control channel, runs the session, and after a drop or a busy
+//!   channel reopens it on the backoff schedule, while the OS still reports the device connected.
+//! - Front-end calls only take a short `std` mutex, read `watch` values and `try_send` to a
+//!   session; they never wait on the device.
+//!
+//! Link states a Sony v1 device goes through: `NotConnected` → `Connecting` → `Connected`
+//! (session running) → on a drop `Lost { at }` (set by the session), immediately replaced by
+//! `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
+//! `Lost` if not. A busy control channel shows `Connected` (audio is connected) with every
+//! reading `Error(ControlChannelBusy)`.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use dc_core::{Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::model::{
+    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
+};
+use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinSet;
+use tracing::{debug, info, info_span, warn};
+
+use crate::device_id::device_id;
+use crate::events::{DeviceEvent, Hub};
+use crate::session::SessionCommand;
+use crate::ticket::{Completer, Repaint, Ticket};
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
+
+mod supervisor;
+
+/// The default reconnect backoff, in milliseconds; the last delay repeats.
+pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
+
+/// Readings of a Sony device whose protocol v2 is not ported.
+pub(crate) const SONY_V2_REASON: &str = "Sony protocol v2 is not ported yet";
+const NOT_RECOGNISED: &str = "this device's model is not recognised";
+
+/// How the manager runs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ManagerConfig {
+    /// The key device ids are derived with (see [`load_or_create_id_key`]).
+    ///
+    /// [`load_or_create_id_key`]: crate::load_or_create_id_key
+    pub id_key: [u8; 32],
+    /// Delays before each reopen attempt, in milliseconds; the last one repeats, and the
+    /// schedule starts over after a successful init. Empty means [`DEFAULT_BACKOFF_MS`].
+    pub reconnect_backoff_ms: Vec<u64>,
+}
+
+impl ManagerConfig {
+    /// A configuration with this key and the default backoff.
+    pub fn new(id_key: [u8; 32]) -> Self {
+        Self {
+            id_key,
+            reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
+        }
+    }
+
+    /// The delay before reopen attempt `attempt` (0-based).
+    pub(crate) fn backoff_ms(&self, attempt: usize) -> u64 {
+        let schedule = if self.reconnect_backoff_ms.is_empty() {
+            &DEFAULT_BACKOFF_MS[..]
+        } else {
+            &self.reconnect_backoff_ms[..]
+        };
+        schedule
+            .get(attempt)
+            .or(schedule.last())
+            .copied()
+            .unwrap_or(1000)
+    }
+}
+
+impl fmt::Debug for ManagerConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ManagerConfig")
+            .field("id_key", &"<hidden>")
+            .field("reconnect_backoff_ms", &self.reconnect_backoff_ms)
+            .finish()
+    }
+}
+
+/// What the model table says about a paired device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// No Sony UUID, or no table entry matches.
+    NotRecognised,
+    /// A Sony UUID, but the OS has not reported the modalias yet (re-checked on every event).
+    NeedsModalias,
+    /// A Sony protocol v2 model (not ported).
+    SonyV2(&'static ModelEntry),
+    /// A Sony protocol v1 model: a session can run.
+    SonyV1 {
+        model: &'static ModelEntry,
+        profile: Uuid128,
+    },
+}
+
+impl Kind {
+    fn of(device: &PairedDevice) -> Self {
+        let facts = DeviceFacts {
+            name: device.name.as_deref(),
+            modalias: device.modalias.as_deref(),
+            uuids: &device.uuids,
+        };
+        match match_device(&facts) {
+            MatchResult::NotSupported => Self::NotRecognised,
+            MatchResult::NeedsModalias => Self::NeedsModalias,
+            MatchResult::Matched(ModelMatch {
+                model,
+                family: Family::SonyV2,
+                ..
+            }) => Self::SonyV2(model),
+            MatchResult::Matched(ModelMatch {
+                model,
+                family: Family::SonyV1,
+                profile_uuid,
+            }) => Self::SonyV1 {
+                model,
+                profile: profile_uuid,
+            },
+        }
+    }
+
+    /// The snapshot of a device of this kind that has no session: model readings, and the link
+    /// as the OS reports it (`connected_since` is when it was first seen connected).
+    fn snapshot(
+        self,
+        id: DeviceId,
+        name: Option<String>,
+        connected_since: Option<Timestamp>,
+    ) -> DeviceSnapshot {
+        let link = connected_since.map_or(LinkState::NotConnected { last_seen: None }, |since| {
+            LinkState::Connected { since }
+        });
+        match self {
+            Self::NotRecognised | Self::NeedsModalias => {
+                let mut s = DeviceSnapshot::not_connected(id, name, None, None);
+                s.link = link;
+                s.listening = Reading::Error(ReadError::ModelNotRecognised);
+                s.equalizer = Reading::Error(ReadError::ModelNotRecognised);
+                s.firmware = Reading::Error(ReadError::ModelNotRecognised);
+                s
+            }
+            Self::SonyV2(model) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.link = link;
+                s.battery = model
+                    .parts
+                    .iter()
+                    .map(|part| dc_core::PartReading {
+                        part: *part,
+                        reading: v2_unsupported(),
+                    })
+                    .collect();
+                s.listening = v2_unsupported();
+                s.equalizer = v2_unsupported();
+                s.firmware = v2_unsupported();
+                s
+            }
+            // The supervisor takes the link from here once the device is connected.
+            Self::SonyV1 { model, .. } => {
+                DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class))
+            }
+        }
+    }
+}
+
+/// A transport error for logs: its kind only. `Os` text can carry OS device paths, which hold
+/// the address (rule D7), so it is never logged.
+pub(crate) fn error_kind(error: &TransportError) -> &'static str {
+    match error {
+        TransportError::AdapterMissing => "adapter missing",
+        TransportError::AdapterOff => "adapter off",
+        TransportError::NotPaired => "not paired",
+        TransportError::NotConnected => "not connected",
+        TransportError::ProfileBusy => "profile busy",
+        TransportError::Timeout => "timeout",
+        TransportError::Os(_) => "OS Bluetooth stack error",
+    }
+}
+
+fn v2_unsupported<T>() -> Reading<T> {
+    Reading::Unsupported {
+        reason: SONY_V2_REASON.to_owned(),
+    }
+}
+
+/// Resolves once the manager is shutting down (or its handle is gone).
+pub(crate) async fn cancelled(cancel: &mut watch::Receiver<bool>) {
+    let _ = cancel.wait_for(|c| *c).await;
+}
+
+/// Who holds a Sony v1 device's control channel right now.
+#[derive(Debug)]
+pub(crate) enum Control {
+    /// No session: not connected, connecting, or waiting to reconnect.
+    Idle,
+    /// Another program holds the channel.
+    Busy,
+    /// A session runs; requests go here.
+    Session(mpsc::Sender<SessionCommand>),
+}
+
+struct Entry {
+    addr: BtAddr,
+    kind: Kind,
+    state: watch::Sender<DeviceSnapshot>,
+    control: Control,
+    /// Whether the OS reported the device connected at the last listing.
+    os_connected: watch::Sender<bool>,
+    supervised: bool,
+}
+
+/// State shared by the manager task, the supervisors and the front-end handle.
+pub(crate) struct Shared {
+    devices: Mutex<BTreeMap<DeviceId, Entry>>,
+    hub: Arc<Hub>,
+    repaint: Repaint,
+    runtime: Handle,
+    clock: Clock,
+    transport: Arc<dyn Transport>,
+    config: ManagerConfig,
+    cancel: watch::Sender<bool>,
+    listed: watch::Sender<Option<Result<(), ApiError>>>,
+}
+
+impl Shared {
+    fn devices(&self) -> MutexGuard<'_, BTreeMap<DeviceId, Entry>> {
+        self.devices.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sets the control state of device `id`, if it is still listed.
+    pub(crate) fn set_control(&self, id: DeviceId, control: Control) {
+        if let Some(entry) = self.devices().get_mut(&id) {
+            entry.control = control;
+        }
+    }
+
+    /// Whether the OS reports `addr` connected right now (asked directly; a failed listing
+    /// counts as not connected).
+    pub(crate) async fn os_connected(&self, addr: BtAddr) -> bool {
+        match self.transport.paired_devices().await {
+            Ok(list) => list.iter().any(|d| d.addr == addr && d.connected),
+            Err(error) => {
+                debug!(error = error_kind(&error), "listing paired devices failed");
+                false
+            }
+        }
+    }
+
+    pub(crate) fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    pub(crate) fn transport(&self) -> &dyn Transport {
+        self.transport.as_ref()
+    }
+
+    pub(crate) fn config(&self) -> &ManagerConfig {
+        &self.config
+    }
+}
+
+/// The handle front ends use. All methods return at once; answers come as [`Ticket`]s, changes
+/// as [`DeviceEvent`]s and a [`Repaint`] call.
+pub struct DeviceManager {
+    shared: Arc<Shared>,
+    shutdown: Option<oneshot::Sender<Completer<()>>>,
+}
+
+impl fmt::Debug for DeviceManager {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceManager").finish_non_exhaustive()
+    }
+}
+
+impl DeviceManager {
+    /// Starts the manager on its own runtime (2 worker threads) and a `dc-api` thread.
+    ///
+    /// Returns at once; the first listing of paired devices runs in the background (see
+    /// [`DeviceManager::listed`]). `repaint` is called whenever a snapshot changes or a ticket is
+    /// answered.
+    ///
+    /// # Errors
+    /// [`ApiError::Startup`] if the runtime or its thread cannot be created.
+    pub fn start(
+        transport: Arc<dyn Transport>,
+        clock: Clock,
+        repaint: Repaint,
+        config: ManagerConfig,
+    ) -> Result<Self, ApiError> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("dc-api-worker")
+            .enable_all()
+            .build()
+            .map_err(|e| ApiError::Startup(e.to_string()))?;
+        let (manager, task) =
+            Self::build(runtime.handle().clone(), transport, clock, repaint, config);
+        std::thread::Builder::new()
+            .name("dc-api".to_owned())
+            .spawn(move || {
+                runtime.block_on(task);
+                // Dropped here, on a plain thread: pending tickets answer `Shutdown`.
+                drop(runtime);
+            })
+            .map_err(|e| ApiError::Startup(e.to_string()))?;
+        Ok(manager)
+    }
+
+    /// Starts the manager on a runtime the caller owns (tests drive it on a paused clock).
+    #[cfg(feature = "testing")]
+    pub(crate) fn start_on(
+        runtime: &Handle,
+        transport: Arc<dyn Transport>,
+        clock: Clock,
+        repaint: Repaint,
+        config: ManagerConfig,
+    ) -> Self {
+        let (manager, task) = Self::build(runtime.clone(), transport, clock, repaint, config);
+        runtime.spawn(task);
+        manager
+    }
+
+    fn build(
+        runtime: Handle,
+        transport: Arc<dyn Transport>,
+        clock: Clock,
+        repaint: Repaint,
+        config: ManagerConfig,
+    ) -> (Self, impl Future<Output = ()> + Send + 'static) {
+        let shared = Arc::new(Shared {
+            devices: Mutex::new(BTreeMap::new()),
+            hub: Arc::new(Hub::default()),
+            repaint,
+            runtime,
+            clock,
+            transport,
+            config,
+            cancel: watch::Sender::new(false),
+            listed: watch::Sender::new(None),
+        });
+        let (shutdown, shutdown_rx) = oneshot::channel();
+        let task = run(Arc::clone(&shared), shutdown_rx);
+        (
+            Self {
+                shared,
+                shutdown: Some(shutdown),
+            },
+            task,
+        )
+    }
+
+    /// Every paired device, sorted by name and then by id (rule A7: devices without a name come
+    /// after named ones; names compare by their bytes, not by locale). Never blocks.
+    pub fn devices(&self) -> Vec<DeviceSnapshot> {
+        let mut list: Vec<DeviceSnapshot> = self
+            .shared
+            .devices()
+            .values()
+            .map(|e| e.state.borrow().clone())
+            .collect();
+        list.sort_by(|a, b| {
+            (a.name.is_none(), &a.name, a.id).cmp(&(b.name.is_none(), &b.name, b.id))
+        });
+        list
+    }
+
+    /// Answered `Ok` once the paired devices have been listed for the first time, or with the
+    /// error the first listing failed with (the manager keeps running and lists again on the
+    /// next OS event). Lets a command-line tool wait before reading [`DeviceManager::devices`].
+    pub fn listed(&self) -> Ticket<()> {
+        let current = self.shared.listed.borrow().clone();
+        if let Some(result) = current {
+            return Ticket::ready(result);
+        }
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let mut rx = self.shared.listed.subscribe();
+        self.shared.runtime.spawn(async move {
+            let result = match rx.wait_for(Option::is_some).await {
+                Ok(value) => value.clone().unwrap_or(Err(ApiError::Shutdown)),
+                Err(_) => Err(ApiError::Shutdown),
+            };
+            completer.complete(result);
+        });
+        ticket
+    }
+
+    /// A bounded stream (256) of change events. When the reader falls behind, changes of one
+    /// device merge into one pending event; no session ever waits for a reader.
+    pub fn subscribe(&self) -> mpsc::Receiver<DeviceEvent> {
+        self.shared.hub.subscribe(&self.shared.runtime)
+    }
+
+    /// Asks the device to change a setting. The ticket answers once the device confirmed it or
+    /// did not ([`WriteOutcome`]); the snapshot shows the write pending meanwhile (rule A5).
+    ///
+    /// Refusals: [`ApiError::DeviceUnknown`], [`ApiError::NotSupported`] (model not recognised,
+    /// or protocol not ported), [`ApiError::ControlChannelBusy`], [`ApiError::NotConnected`]
+    /// (also while connecting or reconnecting), [`ApiError::TooManyRequests`], and the
+    /// session's own refusals (for example [`ApiError::FeatureNotOnModel`]).
+    pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
+        let devices = self.shared.devices();
+        let sender = match session_of(devices.get(id)) {
+            Ok(sender) => sender,
+            Err(error) => return Ticket::ready(Err(error)),
+        };
+        let (tx, rx) = oneshot::channel();
+        match sender.try_send(SessionCommand::Set(setting, tx)) {
+            Ok(()) => {
+                Ticket::from_reply(&self.shared.runtime, rx, Arc::clone(&self.shared.repaint))
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                Ticket::ready(Err(ApiError::TooManyRequests))
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => Ticket::ready(Err(ApiError::NotConnected)),
+        }
+    }
+
+    /// Asks the device to report its state again. `Ok` means the session accepted the request;
+    /// the new readings (or `NoReply`) then arrive as changes. Refusals as for
+    /// [`DeviceManager::set`].
+    pub fn refresh(&self, id: &DeviceId) -> Ticket<()> {
+        let devices = self.shared.devices();
+        let result = session_of(devices.get(id)).and_then(|sender| {
+            sender
+                .try_send(SessionCommand::Refresh)
+                .map_err(|error| match error {
+                    mpsc::error::TrySendError::Full(_) => ApiError::TooManyRequests,
+                    mpsc::error::TrySendError::Closed(_) => ApiError::NotConnected,
+                })
+        });
+        Ticket::ready(result)
+    }
+
+    /// Closes every link and stops the manager. The ticket answers once every session has
+    /// ended (each device then shows `NotConnected` with its values stale).
+    pub fn shutdown(mut self) -> Ticket<()> {
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        if let Some(shutdown) = self.shutdown.take() {
+            // If the manager task is gone the completer comes back and drops: `Shutdown`.
+            let _ = shutdown.send(completer);
+        }
+        self.shared.cancel.send_replace(true);
+        ticket
+    }
+}
+
+impl Drop for DeviceManager {
+    fn drop(&mut self) {
+        self.shared.cancel.send_replace(true);
+    }
+}
+
+/// The session a request for this device goes to, or why there is none.
+fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, ApiError> {
+    let entry = entry.ok_or(ApiError::DeviceUnknown)?;
+    match entry.kind {
+        Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
+            reason: NOT_RECOGNISED,
+        }),
+        Kind::SonyV2(_) => Err(ApiError::NotSupported {
+            reason: SONY_V2_REASON,
+        }),
+        Kind::SonyV1 { .. } => match &entry.control {
+            Control::Session(sender) => Ok(sender),
+            Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::Idle => Err(ApiError::NotConnected),
+        },
+    }
+}
+
+/// The manager task: list, react to events and supervisor exits, shut down.
+async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>) {
+    let mut cancel = shared.cancel.subscribe();
+    let mut events = shared.transport.events();
+    let mut events_open = true;
+    let mut supervisors: JoinSet<DeviceId> = JoinSet::new();
+    let first = relist(&shared, &mut supervisors).await;
+    shared.listed.send_replace(Some(first));
+    loop {
+        tokio::select! {
+            biased;
+            () = cancelled(&mut cancel) => break,
+            Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
+                if let Ok(id) = done
+                    && let Some(entry) = shared.devices().get_mut(&id)
+                {
+                    entry.supervised = false;
+                    entry.control = Control::Idle;
+                }
+                // The device may have come back while its supervisor was finishing.
+                let _ = relist(&shared, &mut supervisors).await;
+            }
+            event = events.recv(), if events_open => match event {
+                Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
+                    | TransportEvent::Changed(_)) => {
+                    let _ = relist(&shared, &mut supervisors).await;
+                }
+                None => {
+                    warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
+                    events_open = false;
+                }
+            },
+        }
+    }
+    info!("shutting down");
+    while supervisors.join_next().await.is_some() {}
+    for entry in shared.devices().values_mut() {
+        entry.control = Control::Idle;
+    }
+    if let Ok(completer) = shutdown.try_recv() {
+        completer.complete(Ok(()));
+    }
+}
+
+/// Lists paired devices and brings the device table in line: adds and removes devices, updates
+/// names and model matches, and starts a supervisor for every connected Sony v1 device without
+/// one.
+async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Result<(), ApiError> {
+    let list = match shared.transport.paired_devices().await {
+        Ok(list) => list,
+        Err(error) => {
+            debug!(error = error_kind(&error), "listing paired devices failed");
+            return Err(ApiError::Transport(error.to_string()));
+        }
+    };
+    let now = shared.clock.now();
+    let mut changed = Vec::new();
+    let mut start = Vec::new();
+    {
+        let mut devices = shared.devices();
+        let seen: Vec<DeviceId> = list
+            .iter()
+            .map(|d| device_id(&shared.config.id_key, d.addr))
+            .collect();
+        devices.retain(|id, entry| {
+            let keep = seen.contains(id);
+            if !keep {
+                entry.os_connected.send_replace(false);
+                changed.push(*id);
+            }
+            keep
+        });
+        for (device, id) in list.iter().zip(seen) {
+            if let Some(ready) = upsert(shared, &mut devices, device, id, now, &mut changed) {
+                start.push(ready);
+            }
+        }
+    }
+    // Added and removed devices; later snapshot changes come through `forward_changes`.
+    if !changed.is_empty() {
+        for id in changed {
+            shared.hub.changed(id);
+        }
+        (shared.repaint)();
+    }
+    for (id, addr, model, profile, state, os_connected) in start {
+        let span = info_span!("device", device = %id.short());
+        supervisors.spawn(supervisor::run(
+            Arc::clone(shared),
+            supervisor::Target {
+                id,
+                addr,
+                model,
+                profile,
+            },
+            state,
+            os_connected,
+            span,
+        ));
+    }
+    Ok(())
+}
+
+type Start = (
+    DeviceId,
+    BtAddr,
+    &'static ModelEntry,
+    Uuid128,
+    watch::Sender<DeviceSnapshot>,
+    watch::Receiver<bool>,
+);
+
+/// Adds or updates one listed device. Returns what a new supervisor needs, if one should start.
+fn upsert(
+    shared: &Arc<Shared>,
+    devices: &mut BTreeMap<DeviceId, Entry>,
+    device: &PairedDevice,
+    id: DeviceId,
+    now: Timestamp,
+    changed: &mut Vec<DeviceId>,
+) -> Option<Start> {
+    let kind = Kind::of(device);
+    let since = device.connected.then_some(now);
+    let entry = devices.entry(id).or_insert_with(|| {
+        debug!(device = %id.short(), ?kind, "device listed");
+        changed.push(id);
+        let state = watch::Sender::new(kind.snapshot(id, device.name.clone(), since));
+        forward_changes(shared, id, &state);
+        Entry {
+            addr: device.addr,
+            kind,
+            state,
+            control: Control::Idle,
+            os_connected: watch::Sender::new(device.connected),
+            supervised: false,
+        }
+    });
+    entry.os_connected.send_replace(device.connected);
+    if entry.kind != kind && !entry.supervised {
+        debug!(device = %id.short(), ?kind, "model match changed");
+        entry.kind = kind;
+        entry
+            .state
+            .send_replace(kind.snapshot(id, device.name.clone(), since));
+    }
+    let name = device.name.clone();
+    entry.state.send_if_modified(|s| {
+        let renamed = s.name != name;
+        if renamed {
+            s.name = name;
+        }
+        renamed
+    });
+    match entry.kind {
+        Kind::NotRecognised | Kind::NeedsModalias | Kind::SonyV2(_) => {
+            entry
+                .state
+                .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
+            None
+        }
+        Kind::SonyV1 { model, profile } => {
+            if device.connected && !entry.supervised {
+                entry.supervised = true;
+                Some((
+                    id,
+                    entry.addr,
+                    model,
+                    profile,
+                    entry.state.clone(),
+                    entry.os_connected.subscribe(),
+                ))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The link of a device without a session follows what the OS reports. Returns whether it
+/// changed.
+fn os_link(link: &mut LinkState, connected: bool, now: Timestamp) -> bool {
+    let next = match (*link, connected) {
+        (LinkState::Connected { .. }, true) | (LinkState::NotConnected { .. }, false) => {
+            return false;
+        }
+        (_, true) => LinkState::Connected { since: now },
+        (
+            LinkState::Connected { .. }
+            | LinkState::Connecting
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. },
+            false,
+        ) => LinkState::NotConnected {
+            last_seen: Some(now),
+        },
+    };
+    *link = next;
+    true
+}
+
+/// Reports every change of the device's snapshot to subscribers and the front end, until the
+/// device is removed.
+fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<DeviceSnapshot>) {
+    let mut rx = state.subscribe();
+    let hub = Arc::clone(&shared.hub);
+    let repaint = Arc::clone(&shared.repaint);
+    shared.runtime.spawn(async move {
+        while rx.changed().await.is_ok() {
+            hub.changed(id);
+            repaint();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_repeats_the_last_delay() {
+        let config = ManagerConfig::new([0; 32]);
+        let delays: Vec<u64> = (0..7).map(|i| config.backoff_ms(i)).collect();
+        assert_eq!(
+            delays,
+            vec![1000, 2000, 5000, 10_000, 30_000, 30_000, 30_000]
+        );
+        let empty = ManagerConfig {
+            reconnect_backoff_ms: Vec::new(),
+            ..config
+        };
+        assert_eq!(empty.backoff_ms(0), 1000);
+    }
+
+    #[test]
+    fn config_debug_hides_the_key() {
+        let text = format!("{:?}", ManagerConfig::new([0xab; 32]));
+        assert!(!text.contains("171") && !text.contains("ab"), "{text}");
+    }
+}

@@ -15,9 +15,22 @@ tracing.workspace = true
 dc-core.workspace = true
 dc-protocol.workspace = true
 dc-transport.workspace = true
+# Keyed device ids. `pure`: no C or assembly, so it builds the same on every target (rule B8);
+# speed does not matter for 6-byte inputs.
+blake3 = { version = "1", default-features = false, features = ["pure"] }
+# The device-id key.
+getrandom = "0.4"
+
+[features]
+# `dc_api::testing`: replayed transports and a manager on a caller's runtime, for front-end
+# tests and `dc --replay`. Off by default.
+testing = []
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+tempfile = "3"
+# Integration tests use `dc_api::testing`.
+dc-api = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true

@@ -62,7 +62,6 @@ const FEATURE_NOISE_CANCELLING: &str = "Noise cancelling";
 
 // Reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T1`), used only to tell which
 // reading a message that failed to decode belonged to.
-const OP_RET_PROTOCOL_INFO: u8 = 0x01;
 const OP_RET_DEVICE_INFO: u8 = 0x05;
 const OP_RET_BATTERY: u8 = 0x11;
 const OP_NTFY_BATTERY: u8 = 0x13;
@@ -84,12 +83,54 @@ pub(crate) async fn run_sony_v1(
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
-) {
+) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
     Session::new(link, model, clock, state, commands)
         .run()
         .instrument(span)
-        .await;
+        .await
+}
+
+/// How a session ended, for the device manager's reconnect policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SessionEnd {
+    /// The init exchange completed on this link (the reconnect backoff starts over).
+    pub(crate) initialised: bool,
+}
+
+/// Every reading of `model` becomes `error`, except features the model lacks, which are
+/// `Unsupported` exactly as a running session shows them. Used while no session can run (the
+/// control channel is busy, or the device went away).
+pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &ReadError) {
+    s.battery = model
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: Reading::Error(error.clone()),
+        })
+        .collect();
+    s.listening = if model.caps.ambient_sound_control {
+        Reading::Error(error.clone())
+    } else {
+        unsupported(FEATURE_LISTENING, model)
+    };
+    s.equalizer = if model.caps.equalizer_six_bands {
+        Reading::Error(error.clone())
+    } else {
+        unsupported(FEATURE_EQUALIZER, model)
+    };
+    s.firmware = Reading::Error(error.clone());
+}
+
+/// Every value in the snapshot turns stale as of `now` (values already stale keep their time).
+fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
+    for part in &mut s.battery {
+        update(&mut part.reading, |r| r.make_stale(now));
+    }
+    update(&mut s.firmware, |r| r.make_stale(now));
+    update(&mut s.listening, |r| r.make_stale(now));
+    update(&mut s.equalizer, |r| r.make_stale(now));
 }
 
 /// Why the session ends.
@@ -122,6 +163,8 @@ struct Session {
     asm_type: Option<u8>,
     replies: Replies,
     write: Option<PendingWrite>,
+    /// The init exchange completed on this link at least once.
+    initialised: bool,
 }
 
 impl Session {
@@ -147,6 +190,7 @@ impl Session {
             asm_type: None,
             replies: Replies::default(),
             write: None,
+            initialised: false,
         }
     }
 
@@ -158,12 +202,15 @@ impl Session {
         self.model.caps.equalizer_six_bands
     }
 
-    async fn run(mut self) {
+    async fn run(mut self) -> SessionEnd {
         info!(model = self.model.name, "session started");
         self.start();
         let Err(stop) = self.serve().await;
         self.finish(stop);
         info!(?stop, "session ended");
+        SessionEnd {
+            initialised: self.initialised,
+        }
     }
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
@@ -178,6 +225,9 @@ impl Session {
         let (listening_on, equalizer_on) = (self.listening_on(), self.equalizer_on());
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            // Rule A2 by construction: whatever the caller seeded is not current until the
+            // device reports it on this link.
+            make_all_stale(s, now);
             if !listening_on {
                 s.listening = unsupported(FEATURE_LISTENING, model);
             }
@@ -188,19 +238,21 @@ impl Session {
     }
 
     async fn init(&mut self) -> Result<(), Stop> {
+        let firmware = (Want::Firmware, self.replies.get(Want::Firmware));
         if !self.ask(&Request::ProtocolInfo, Want::Protocol).await? {
             debug!("protocol info not answered; init failed");
-            self.init_failed();
+            self.init_failed(firmware.1);
             return Ok(());
         }
-        let firmware = (Want::Firmware, self.replies.get(Want::Firmware));
         self.send_request(&Request::Firmware).await?;
         if !self.ask(&Request::SupportFunctions, Want::Support).await? {
             debug!("support functions not answered; init failed");
-            self.init_failed();
+            self.init_failed(firmware.1);
             return Ok(());
         }
-        self.read_state(vec![firmware]).await
+        self.read_state(vec![firmware]).await?;
+        self.initialised = true;
+        Ok(())
     }
 
     /// Sends `request` and waits 5 s for its reply, up to three times.
@@ -315,11 +367,15 @@ impl Session {
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
-            Some(SessionCommand::Set(_, reply))
-                if self.write.is_some() || self.deferred.len() >= COMMAND_CAPACITY =>
-            {
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
                 // One write at a time; writes are never queued behind another write.
                 let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
+            Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
+                // The held-back queue is full (bounded, rule D2); say so rather than claim a
+                // write is pending.
+                let _ = reply.send(Err(ApiError::TooManyRequests));
                 Ok(())
             }
             Some(SessionCommand::Refresh)
@@ -486,7 +542,8 @@ impl Session {
         debug!(%error, "message did not decode");
         let reading_error = read_error(error);
         match payload.first().copied() {
-            Some(OP_RET_PROTOCOL_INFO) => self.replies.bump(Want::Protocol),
+            // An undecodable protocol info is not an answer: the ask goes on (re-asked after
+            // 5 s, up to three times). Other opcodes belong to no reading.
             Some(OP_RET_DEVICE_INFO) => {
                 self.state
                     .send_modify(|s| s.firmware = Reading::Error(reading_error));
@@ -563,8 +620,12 @@ impl Session {
         }
     }
 
-    fn init_failed(&mut self) {
-        self.no_reply(Want::Firmware);
+    /// Init gave up: every reading the init would have read becomes `NoReply`, except the
+    /// firmware if its reply already arrived (`firmware_before` is the reply count at init start).
+    fn init_failed(&mut self, firmware_before: u32) {
+        if self.replies.get(Want::Firmware) == firmware_before {
+            self.no_reply(Want::Firmware);
+        }
         for kind in battery_kinds(self.model.parts) {
             self.no_reply(Want::Battery(kind));
         }
@@ -588,12 +649,9 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
-            for part in &mut s.battery {
-                update(&mut part.reading, |r| r.make_stale(now));
-            }
-            update(&mut s.firmware, |r| r.make_stale(now));
-            update(&mut s.listening, |r| time_out(r).make_stale(now));
-            update(&mut s.equalizer, |r| time_out(r).make_stale(now));
+            update(&mut s.listening, time_out);
+            update(&mut s.equalizer, time_out);
+            make_all_stale(s, now);
         });
         if let Some(write) = self.write.take() {
             let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));

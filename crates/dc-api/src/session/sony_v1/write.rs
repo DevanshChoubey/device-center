@@ -12,6 +12,10 @@ use super::values::{Want, time_out, update};
 use super::{FEATURE_EQUALIZER, FEATURE_LISTENING, FEATURE_NOISE_CANCELLING, Session, Stop};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
+/// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
+const STATE_LISTENING: &str = "noise control";
+const STATE_EQUALIZER: &str = "equalizer";
+
 /// What a write asked for, and so what a report must show to confirm it.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Target {
@@ -108,7 +112,7 @@ impl Session {
                 let preset = match &self.state.borrow().equalizer {
                     Reading::Value { value, .. } => value.shown().preset,
                     Reading::Unsupported { .. } | Reading::Error(_) => {
-                        return Err(self.current_unknown(FEATURE_EQUALIZER));
+                        return Err(Self::current_unknown(STATE_EQUALIZER));
                     }
                 };
                 let payload = Request::SetEqBands { preset, bands }
@@ -130,12 +134,8 @@ impl Session {
         }
     }
 
-    fn current_unknown(&self, feature: &str) -> ApiError {
-        ApiError::Transport(format!(
-            "{} has not reported its current {} yet; refresh and try again",
-            self.model.name,
-            feature.to_lowercase()
-        ))
+    fn current_unknown(feature: &'static str) -> ApiError {
+        ApiError::StateUnknown { feature }
     }
 
     /// Marks the target setting pending (`WriteState::request`).
@@ -143,9 +143,9 @@ impl Session {
         let now = self.clock.now();
         let mut result = Ok(());
         let (feature, unknown) = match target {
-            Target::Listening(_) => (FEATURE_LISTENING, self.current_unknown(FEATURE_LISTENING)),
+            Target::Listening(_) => (FEATURE_LISTENING, Self::current_unknown(STATE_LISTENING)),
             Target::EqPreset(_) | Target::EqBands(_) => {
-                (FEATURE_EQUALIZER, self.current_unknown(FEATURE_EQUALIZER))
+                (FEATURE_EQUALIZER, Self::current_unknown(STATE_EQUALIZER))
             }
         };
         self.state.send_if_modified(|s| {

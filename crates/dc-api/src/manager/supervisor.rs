@@ -1,0 +1,282 @@
+//! One Sony v1 device's control channel: open, run the session, reopen on the backoff schedule
+//! while the OS reports the device connected, stop on shutdown.
+//!
+//! Open errors (exhaustive, rule A3):
+//! - `ProfileBusy`: another program holds the channel. `link = Connected` (audio is up), every
+//!   reading `Error(ControlChannelBusy)`, writes refused with `ControlChannelBusy`; retried on
+//!   the backoff.
+//! - `NotConnected`, `NotPaired`, `AdapterMissing`, `AdapterOff`: the device cannot be reached;
+//!   the supervisor ends (the manager starts a new one when the OS reports it connected again).
+//! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use dc_core::{DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_transport::{BtAddr, LinkProfile, TransportError};
+use tokio::sync::{mpsc, watch};
+use tracing::{Instrument as _, Span, debug, info};
+
+use super::{Control, Shared, cancelled, error_kind};
+use crate::DeviceSnapshot;
+use crate::session::sony_v1::{SessionEnd, run_sony_v1, unreadable};
+use crate::session::{COMMAND_CAPACITY, SessionCommand};
+
+/// The device a supervisor looks after.
+pub(super) struct Target {
+    pub(super) id: DeviceId,
+    pub(super) addr: BtAddr,
+    pub(super) model: &'static ModelEntry,
+    pub(super) profile: Uuid128,
+}
+
+/// Why the supervisor stops.
+#[derive(Debug, Clone, Copy)]
+enum Exit {
+    /// The manager is shutting down.
+    Shutdown,
+    /// The OS no longer reports the device connected, or it cannot be reached.
+    Gone,
+}
+
+/// Runs until shutdown or until the device is gone; returns the device's id.
+pub(super) async fn run(
+    shared: Arc<Shared>,
+    target: Target,
+    state: watch::Sender<DeviceSnapshot>,
+    os_connected: watch::Receiver<bool>,
+    span: Span,
+) -> DeviceId {
+    let id = target.id;
+    let mut supervisor = Supervisor {
+        cancel: shared.cancel.subscribe(),
+        shared,
+        target,
+        state,
+        os_connected,
+        attempt: 0,
+        busy_since: None,
+        last_seen: None,
+    };
+    async move {
+        let exit = supervisor.serve().await;
+        supervisor.finish(exit);
+        info!(?exit, "supervisor ended");
+    }
+    .instrument(span)
+    .await;
+    id
+}
+
+struct Supervisor {
+    shared: Arc<Shared>,
+    target: Target,
+    state: watch::Sender<DeviceSnapshot>,
+    os_connected: watch::Receiver<bool>,
+    cancel: watch::Receiver<bool>,
+    /// Index into the backoff schedule of the next delay.
+    attempt: usize,
+    /// When the control channel was first found busy, while it stays busy.
+    busy_since: Option<Timestamp>,
+    /// When the device was last connected before this supervisor started, if known.
+    last_seen: Option<Timestamp>,
+}
+
+impl Supervisor {
+    fn now(&self) -> Timestamp {
+        self.shared.clock().now()
+    }
+
+    async fn serve(&mut self) -> Exit {
+        let mut last_seen = None;
+        self.state.send_if_modified(|s| match s.link {
+            LinkState::NotConnected { last_seen: seen } => {
+                last_seen = seen;
+                s.link = LinkState::Connecting;
+                true
+            }
+            LinkState::Lost { at } => {
+                last_seen = Some(at);
+                s.link = LinkState::Connecting;
+                true
+            }
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. } => false,
+        });
+        self.last_seen = last_seen;
+        loop {
+            if let Err(exit) = self.attempt_once().await {
+                return exit;
+            }
+            if let Err(exit) = self.back_off().await {
+                return exit;
+            }
+        }
+    }
+
+    /// One open, and the session if it opened. `Err` ends the supervisor.
+    async fn attempt_once(&mut self) -> Result<(), Exit> {
+        let profile = LinkProfile::Rfcomm {
+            service: self.target.profile,
+        };
+        let opened = tokio::select! {
+            biased;
+            () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
+            opened = self.shared.transport().open(self.target.addr, profile) => opened,
+        };
+        match opened {
+            Ok(link) => {
+                self.busy_since = None;
+                let end = self.session(link).await?;
+                if end.initialised {
+                    self.attempt = 0;
+                }
+                self.lost().await
+            }
+            Err(TransportError::ProfileBusy) => {
+                self.busy();
+                Ok(())
+            }
+            Err(
+                TransportError::NotConnected
+                | TransportError::NotPaired
+                | TransportError::AdapterMissing
+                | TransportError::AdapterOff,
+            ) => {
+                debug!("device cannot be reached");
+                Err(Exit::Gone)
+            }
+            Err(error @ (TransportError::Timeout | TransportError::Os(_))) => {
+                debug!(
+                    error = error_kind(&error),
+                    "open failed; retrying on the backoff"
+                );
+                Ok(())
+            }
+        }
+    }
+
+    /// Runs the session until the link drops (`Ok`) or the manager shuts down (`Err`).
+    async fn session(&mut self, link: dc_transport::Link) -> Result<SessionEnd, Exit> {
+        let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
+        self.shared
+            .set_control(self.target.id, Control::Session(commands.clone()));
+        let session = run_sony_v1(
+            link,
+            self.target.model,
+            self.shared.clock().clone(),
+            self.state.clone(),
+            rx,
+        );
+        tokio::pin!(session);
+        let result = tokio::select! {
+            biased;
+            () = cancelled(&mut self.cancel) => Err(()),
+            end = &mut session => Ok(end),
+        };
+        self.shared.set_control(self.target.id, Control::Idle);
+        if let Ok(end) = result {
+            return Ok(end);
+        }
+        // Shutdown. Close the link: the session marks every value stale and the link not
+        // connected, and drops the link so another app can connect (rule D4).
+        let _ = commands.send(SessionCommand::Close).await;
+        drop(commands);
+        session.await;
+        Err(Exit::Shutdown)
+    }
+
+    /// The link dropped (the session set `Lost { at }`): reconnect if the OS still reports the
+    /// device connected.
+    async fn lost(&mut self) -> Result<(), Exit> {
+        if !self.shared.os_connected(self.target.addr).await {
+            return Err(Exit::Gone);
+        }
+        let now = self.now();
+        self.state.send_modify(|s| {
+            let lost_at = match s.link {
+                LinkState::Lost { at } => at,
+                LinkState::NotConnected { .. }
+                | LinkState::Connecting
+                | LinkState::Connected { .. }
+                | LinkState::Reconnecting { .. } => now,
+            };
+            s.link = LinkState::Reconnecting { lost_at };
+        });
+        Ok(())
+    }
+
+    /// The channel is busy: the device is connected but cannot be read.
+    fn busy(&mut self) {
+        let now = self.now();
+        let since = *self.busy_since.get_or_insert(now);
+        debug!("control channel busy; retrying on the backoff");
+        self.shared.set_control(self.target.id, Control::Busy);
+        let model = self.target.model;
+        self.state.send_if_modified(|s| {
+            let before = s.clone();
+            s.link = LinkState::Connected { since };
+            unreadable(s, model, &ReadError::ControlChannelBusy);
+            *s != before
+        });
+    }
+
+    /// Waits for the next delay of the schedule; ends early on shutdown or when the OS reports
+    /// the device gone.
+    async fn back_off(&mut self) -> Result<(), Exit> {
+        let delay = self.shared.config().backoff_ms(self.attempt);
+        self.attempt = self.attempt.saturating_add(1);
+        tokio::select! {
+            biased;
+            () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
+            () = gone(&mut self.os_connected) => return Err(Exit::Gone),
+            () = tokio::time::sleep(Duration::from_millis(delay)) => {}
+        }
+        if self.shared.os_connected(self.target.addr).await {
+            Ok(())
+        } else {
+            Err(Exit::Gone)
+        }
+    }
+
+    /// The final snapshot once no session will run.
+    fn finish(&mut self, exit: Exit) {
+        self.shared.set_control(self.target.id, Control::Idle);
+        let now = self.now();
+        let model = self.target.model;
+        let busy = self.busy_since.is_some();
+        let last_seen = self.last_seen;
+        self.state.send_if_modified(|s| {
+            let before = s.clone();
+            s.link = match (s.link, exit) {
+                // The session already said how it ended.
+                (link @ (LinkState::Lost { .. } | LinkState::NotConnected { .. }), _) => link,
+                (LinkState::Reconnecting { lost_at }, Exit::Gone) => {
+                    LinkState::Lost { at: lost_at }
+                }
+                (LinkState::Reconnecting { lost_at }, Exit::Shutdown) => LinkState::NotConnected {
+                    last_seen: Some(lost_at),
+                },
+                (LinkState::Connected { .. }, Exit::Gone | Exit::Shutdown) => {
+                    LinkState::NotConnected {
+                        last_seen: Some(now),
+                    }
+                }
+                (LinkState::Connecting, Exit::Gone | Exit::Shutdown) => {
+                    LinkState::NotConnected { last_seen }
+                }
+            };
+            if busy {
+                unreadable(s, model, &ReadError::NotConnected);
+            }
+            *s != before
+        });
+    }
+}
+
+/// Resolves once the OS no longer reports the device connected (or the device was removed).
+async fn gone(os_connected: &mut watch::Receiver<bool>) {
+    let _ = os_connected.wait_for(|c| !*c).await;
+}

@@ -52,6 +52,10 @@ pub enum ReadError {
     /// The connection dropped before the device answered.
     #[error("the connection to the device dropped")]
     LinkDropped,
+    /// Another program holds the device's control channel, so it cannot be read (the device
+    /// itself may well be connected, for audio).
+    #[error("another app is using the device's control channel")]
+    ControlChannelBusy,
     /// The device sent a value outside the allowed range.
     #[error("the device reported an invalid {what} (raw value {raw})")]
     InvalidValue {

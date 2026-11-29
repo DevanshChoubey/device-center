@@ -15,13 +15,21 @@
 //!   reason (disconnect time, mismatch, `Link` dropped). A subscriber whose queue is full misses
 //!   events rather than blocking the transport.
 //! - The fixture ending does not close the link; it idles until dropped or disconnected.
+//! - Each link's loop is `biased`: when several things are due at once, the disconnect time wins,
+//!   then the device going away ([`RecordedTransport::set_connected`]), then a write from the
+//!   host, then the next `in` delivery. Ties are deterministic.
+//! - "Connected per the OS" is separate from the link: `disconnect_at` drops only the byte link
+//!   and the device stays connected (`paired_devices` says `connected: true`, `open` works
+//!   again), as when the control channel drops while audio stays up. `set_connected(false)` models
+//!   the device going away: open links close, `paired_devices` says `connected: false` and `open`
+//!   fails with [`TransportError::NotConnected`] until `set_connected(true)`.
 //! - State is shared behind a `std::sync::Mutex` that is never held across an `.await`; clones
 //!   share it.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::fixture::hex;
@@ -60,6 +68,8 @@ pub struct RecordedTransport {
     disconnect_ms: Option<u64>,
     busy: bool,
     shared: Arc<Mutex<Shared>>,
+    /// Whether the OS reports the device as connected; shared by clones.
+    connected: Arc<watch::Sender<bool>>,
 }
 
 impl RecordedTransport {
@@ -72,7 +82,15 @@ impl RecordedTransport {
             disconnect_ms: None,
             busy: false,
             shared: Arc::new(Mutex::new(Shared::default())),
+            connected: Arc::new(watch::Sender::new(true)),
         }
+    }
+
+    /// Sets whether the OS reports the device as connected (it starts connected). `false` closes
+    /// every open link, and `open` fails with [`TransportError::NotConnected`] until it is set
+    /// back to `true`. Affects every clone.
+    pub fn set_connected(&self, connected: bool) {
+        self.connected.send_replace(connected);
     }
 
     /// Drops each link `ms` milliseconds after that link was opened.
@@ -98,7 +116,11 @@ impl RecordedTransport {
 
 impl Transport for RecordedTransport {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
-        Box::pin(async move { Ok(vec![self.device.clone()]) })
+        Box::pin(async move {
+            let mut device = self.device.clone();
+            device.connected = *self.connected.borrow();
+            Ok(vec![device])
+        })
     }
 
     fn open(
@@ -114,6 +136,9 @@ impl Transport for RecordedTransport {
             if addr != self.device.addr {
                 return Err(TransportError::NotPaired);
             }
+            if !*self.connected.borrow() {
+                return Err(TransportError::NotConnected);
+            }
             let (to_host, rx) = mpsc::channel(CHANNEL_CAPACITY);
             let (tx, from_host) = mpsc::channel(CHANNEL_CAPACITY);
             let start = Instant::now();
@@ -122,6 +147,7 @@ impl Transport for RecordedTransport {
                 shared: Arc::clone(&self.shared),
                 addr,
                 start,
+                connected: self.connected.subscribe(),
                 deadline: self
                     .disconnect_ms
                     .and_then(|ms| start.checked_add(Duration::from_millis(ms))),
@@ -144,6 +170,7 @@ struct Replay {
     shared: Arc<Mutex<Shared>>,
     addr: BtAddr,
     start: Instant,
+    connected: watch::Receiver<bool>,
     deadline: Option<Instant>,
 }
 
@@ -163,6 +190,7 @@ impl Replay {
         let (mut next_in, mut next_out, mut write_no) = (0usize, 0usize, 0usize);
         // Never reached when `deadline` is None: the branch below is guarded.
         let deadline = self.deadline.unwrap_or(self.start);
+        let mut connected = self.connected.clone();
         loop {
             let out_idx = next_of(lines, next_out, Dir::Out);
             let ready = next_of(lines, next_in, Dir::In)
@@ -178,6 +206,9 @@ impl Replay {
                     .unwrap_or(self.start)
             });
             tokio::select! {
+                biased;
+                () = sleep_until(deadline), if self.deadline.is_some() => break,
+                _ = connected.wait_for(|c| !*c) => break,
                 chunk = writes.recv() => {
                     let Some(chunk) = chunk else { break };
                     write_no = write_no.saturating_add(1);
@@ -199,7 +230,6 @@ impl Replay {
                     if !sent { break }
                     next_in = ready_idx.saturating_add(1);
                 }
-                () = sleep_until(deadline), if self.deadline.is_some() => break,
             }
         }
         drop(deliver);
@@ -331,6 +361,46 @@ mod tests {
         assert_eq!(observer.mismatches().len(), 1);
         assert_eq!(a.recv().await, Some(TransportEvent::Connected(ADDR)));
         assert_eq!(b.recv().await, Some(TransportEvent::Connected(ADDR)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_deadline_wins_a_tie_with_a_delivery() {
+        // Biased order: the deadline is checked before writes and deliveries.
+        let t = transport("100 in 01\n").disconnect_at(100);
+        let mut link = t.open(ADDR, PROFILE).await.unwrap();
+        assert_eq!(link.rx.recv().await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn device_still_connected_after_link_drop_by_default() {
+        let t = transport("").disconnect_at(100);
+        let mut link = t.open(ADDR, PROFILE).await.unwrap();
+        assert_eq!(link.rx.recv().await, None);
+        assert!(t.paired_devices().await.unwrap()[0].connected);
+        assert!(t.open(ADDR, PROFILE).await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn set_connected_false_models_device_gone() {
+        let t = transport("");
+        let observer = t.clone();
+        let mut events = t.events();
+        let mut link = t.open(ADDR, PROFILE).await.unwrap();
+        assert_eq!(events.recv().await, Some(TransportEvent::Connected(ADDR)));
+        observer.set_connected(false);
+        assert_eq!(link.rx.recv().await, None);
+        assert_eq!(
+            events.recv().await,
+            Some(TransportEvent::Disconnected(ADDR))
+        );
+        assert!(!t.paired_devices().await.unwrap()[0].connected);
+        assert_eq!(
+            t.open(ADDR, PROFILE).await.unwrap_err(),
+            TransportError::NotConnected
+        );
+        observer.set_connected(true);
+        assert!(t.paired_devices().await.unwrap()[0].connected);
+        assert!(t.open(ADDR, PROFILE).await.is_ok());
     }
 
     #[tokio::test]
