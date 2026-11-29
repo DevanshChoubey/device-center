@@ -327,6 +327,75 @@ mod tests {
         );
     }
 
+    fn connected(mut s: DeviceSnapshot) -> DeviceSnapshot {
+        s.link = LinkState::Connected {
+            since: Timestamp::from_millis(0),
+        };
+        s
+    }
+
+    // our rule A1 (specified behaviour, not an upstream value): every part of the model has a
+    // line, a part not read yet says so, and a part the device did not report says that
+    #[test]
+    fn every_model_part_is_listed_even_before_it_is_read() {
+        let mut s = connected(snapshot());
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.battery = vec![
+            PartReading {
+                part: Part::Left,
+                reading: Reading::Error(ReadError::NotReported),
+            },
+            PartReading {
+                part: Part::Right,
+                reading: Reading::Value {
+                    value: Battery {
+                        percent: Percent::new(70).unwrap(),
+                        charging: Some(false),
+                    },
+                    freshness: Freshness::Snapshot {
+                        read_at: Timestamp::from_millis(0),
+                    },
+                },
+            },
+        ];
+        let lines = status_lines(&s);
+        let battery: Vec<(&str, &str)> = lines
+            .iter()
+            .take(3)
+            .map(|(l, t)| (l.as_str(), t.as_str()))
+            .collect();
+        assert_eq!(
+            battery[0],
+            ("Battery, left", "—  the device did not report this part")
+        );
+        assert_eq!(battery[1].0, "Battery, right");
+        assert!(battery[1].1.starts_with("70%  read "), "{}", battery[1].1);
+        assert_eq!(battery[2], ("Battery, case", "—  not read yet"));
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|(l, _)| l.starts_with("Battery"))
+                .count(),
+            3
+        );
+    }
+
+    // our rule A1 (specified behaviour): a connected device of an unknown model has no battery
+    // to read, and says why, not "not read yet"
+    #[test]
+    fn a_connected_unrecognised_device_says_its_model_is_not_recognised() {
+        let mut s = connected(snapshot());
+        s.model = None;
+        let lines = status_lines(&s);
+        assert_eq!(
+            lines.first(),
+            Some(&(
+                "Battery".to_owned(),
+                "—  this device's model is not recognised".to_owned()
+            ))
+        );
+    }
+
     #[test]
     fn a_device_without_name_or_model_is_named_by_id() {
         let mut s = snapshot();

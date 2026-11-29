@@ -199,6 +199,40 @@ mod tests {
         assert!(settled(&no_reply));
     }
 
+    // our rule A1 (specified behaviour): status waits until every part of the model has an
+    // answer, and "not reported" is an answer
+    #[test]
+    fn every_model_part_needs_an_answer() {
+        let mut s = all_read(connected(device(1, "a")));
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        let level = |p| {
+            read(Battery {
+                percent: Percent::new(p).unwrap(),
+                charging: None,
+            })
+        };
+        s.battery = vec![
+            PartReading {
+                part: Part::Left,
+                reading: level(40),
+            },
+            PartReading {
+                part: Part::Right,
+                reading: level(70),
+            },
+        ];
+        assert!(!settled(&s), "the case is not read yet");
+        s.battery.push(PartReading {
+            part: Part::Case,
+            reading: Reading::Error(ReadError::NotReported),
+        });
+        assert!(settled(&s));
+        for p in &mut s.battery {
+            p.reading = Reading::Error(ReadError::NotReported);
+        }
+        assert!(settled(&s), "the device answered for every part");
+    }
+
     #[test]
     fn busy_and_unrecognised_are_settled() {
         let mut s = connected(device(1, "a"));
