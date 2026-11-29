@@ -1,0 +1,43 @@
+[package]
+name = "dc-app"
+description = "device-center: the desktop app (egui)."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "device-center"
+path = "src/main.rs"
+
+[features]
+default = ["replay"]
+# `--replay <FIXTURE>...`: run on recorded device sessions instead of Bluetooth.
+replay = ["dc-api/testing"]
+# Screenshot tests (Task 12 on).
+snapshots = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
+
+[dependencies]
+# Front ends import only dc-api and dc-core (rule C1).
+dc-api = { path = "../dc-api" }
+dc-core.workspace = true
+# No default fonts (their licence is not allowed by deny.toml, and Inter replaces them), no
+# links (no URL opening, rule D6).
+eframe = { version = "0.36", default-features = false, features = ["accesskit", "wayland", "x11", "wgpu"] }
+egui = { version = "0.36", default-features = false }
+clap = { version = "4", features = ["derive"] }
+# Local wall-clock times from the system time zone database; no network.
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# Names the event channel type of `DeviceManager::subscribe`; the app starts no runtime.
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+egui_kittest = { version = "0.36", features = ["eframe"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,430 @@
+//! The app's state without egui: the manager handle, the event pump, the route and closing.
+//! Nothing here blocks, so the UI thread can call it every frame.
+
+use std::time::{Duration, Instant};
+
+use dc_api::{DeviceEvent, DeviceManager, DeviceSnapshot, Ticket};
+use dc_core::{Clock, LinkState, Timestamp};
+use jiff::tz::TimeZone;
+use tokio::sync::mpsc::{Receiver, error::TryRecvError};
+
+use crate::boot::Boot;
+use crate::route::Route;
+
+/// How long a close waits for the links to close before the window closes anyway.
+const CLOSE_LIMIT: Duration = Duration::from_secs(2);
+/// At most this many events are taken in one tick, so a flood cannot hold a frame.
+const EVENTS_PER_TICK: usize = 512;
+/// The shortest wait between idle frames.
+const MIN_IDLE: Duration = Duration::from_secs(1);
+const MINUTE_MS: i64 = 60_000;
+
+/// What one [`AppCore::tick`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TickOutcome {
+    /// The device list, the boot result or the close state changed: draw again.
+    pub changed: bool,
+    /// When to draw again if nothing else happens first.
+    pub repaint_after: Option<Duration>,
+}
+
+/// What to do about a close request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseStep {
+    /// Keep the window; the links are still being closed.
+    Wait,
+    /// Close the window now.
+    Close,
+}
+
+/// A shutdown that was asked for.
+struct Closing {
+    answer: Ticket<()>,
+    give_up_at: Instant,
+}
+
+/// The app's state.
+pub struct AppCore {
+    boot: Boot,
+    manager: Option<DeviceManager>,
+    events: Option<Receiver<DeviceEvent>>,
+    boot_error: Option<String>,
+    devices: Vec<DeviceSnapshot>,
+    /// The manager has shut down: its event stream ended.
+    stream_ended: bool,
+    closing: Option<Closing>,
+    close_limit: Duration,
+    route: Route,
+    clock: Clock,
+    tz: TimeZone,
+}
+
+impl AppCore {
+    /// A core waiting for `boot`.
+    pub fn new(boot: Boot, clock: Clock, tz: TimeZone) -> Self {
+        Self {
+            boot,
+            manager: None,
+            events: None,
+            boot_error: None,
+            devices: Vec::new(),
+            stream_ended: false,
+            closing: None,
+            close_limit: CLOSE_LIMIT,
+            route: Route::Home,
+            clock,
+            tz,
+        }
+    }
+
+    /// Takes in what happened since the last call: the boot result, device events (the device
+    /// list is read again on any), and the end of the event stream. Never blocks.
+    pub fn tick(&mut self) -> TickOutcome {
+        let mut changed = self.poll_boot();
+        changed |= self.drain_events();
+        if changed {
+            self.refresh();
+        }
+        TickOutcome {
+            changed,
+            repaint_after: Some(self.repaint_after()),
+        }
+    }
+
+    /// The reason the manager could not start, once it is known.
+    pub fn boot_error(&self) -> Option<&str> {
+        self.boot_error.as_deref()
+    }
+
+    /// Whether the manager is still being started.
+    pub fn booting(&self) -> bool {
+        self.manager.is_none() && self.boot_error.is_none() && self.closing.is_none()
+    }
+
+    /// Whether the manager has shut down: its event stream ended.
+    pub fn stream_ended(&self) -> bool {
+        self.stream_ended
+    }
+
+    /// The devices as of the last tick. Once the manager has shut down, or a close has begun,
+    /// every one is shown as not connected.
+    pub fn devices(&self) -> &[DeviceSnapshot] {
+        &self.devices
+    }
+
+    /// The current time and the time zone to show it in.
+    pub fn now(&self) -> (Timestamp, TimeZone) {
+        (self.clock.now(), self.tz.clone())
+    }
+
+    /// The page shown.
+    pub fn route(&self) -> &Route {
+        &self.route
+    }
+
+    /// Goes to a page.
+    pub fn go(&mut self, route: Route) {
+        self.route = route;
+    }
+
+    /// Asks the manager to close its links (rule D4), and says when the window may close.
+    ///
+    /// The first call sends the shutdown. It answers [`CloseStep::Close`] once the manager says
+    /// every link is closed, or after two seconds, so a stuck link cannot keep the window open.
+    /// With no manager (still starting, or failed) there is nothing to wait for.
+    pub fn begin_close(&mut self) -> CloseStep {
+        if let Some(closing) = &self.closing {
+            return if closing.answer.poll().is_some() || Instant::now() >= closing.give_up_at {
+                CloseStep::Close
+            } else {
+                CloseStep::Wait
+            };
+        }
+        // A manager that came up a moment ago must be shut down too, not dropped unseen.
+        if self.poll_boot() {
+            self.refresh();
+        }
+        let Some(manager) = self.manager.take() else {
+            return CloseStep::Close;
+        };
+        let give_up_at = Instant::now()
+            .checked_add(self.close_limit)
+            .unwrap_or_else(Instant::now);
+        self.closing = Some(Closing {
+            answer: manager.shutdown(),
+            give_up_at,
+        });
+        // The devices stop being live now, not when the shutdown has finished.
+        self.refresh();
+        CloseStep::Wait
+    }
+
+    fn poll_boot(&mut self) -> bool {
+        match self.boot.poll() {
+            None => false,
+            Some(Ok(manager)) => {
+                // Subscribe before reading, so no change falls between the two.
+                self.events = Some(manager.subscribe());
+                self.manager = Some(manager);
+                true
+            }
+            Some(Err(text)) => {
+                self.boot_error = Some(text);
+                true
+            }
+        }
+    }
+
+    fn drain_events(&mut self) -> bool {
+        let Some(events) = self.events.as_mut() else {
+            return false;
+        };
+        let mut changed = false;
+        for _ in 0..EVENTS_PER_TICK {
+            match events.try_recv() {
+                Ok(DeviceEvent::Changed(_)) => changed = true,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    // The manager has shut down, or its handle is gone.
+                    self.events = None;
+                    self.stream_ended = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        changed
+    }
+
+    /// Reads the device list again, as a front end must treat a shut-down manager's devices.
+    fn refresh(&mut self) {
+        if let Some(manager) = &self.manager {
+            self.devices = manager.devices();
+        }
+        // After a shutdown, or while one runs, no device is live (its manager is gone).
+        if self.stream_ended || self.closing.is_some() {
+            for device in &mut self.devices {
+                device.link = not_connected(device.link);
+            }
+        }
+    }
+
+    /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise
+    /// at the next minute boundary (so "N min ago" moves on), never sooner than a second.
+    fn repaint_after(&self) -> Duration {
+        if let Some(closing) = &self.closing {
+            return closing.give_up_at.saturating_duration_since(Instant::now());
+        }
+        until_next_minute(self.clock.now())
+    }
+}
+
+/// The link of a device whose manager has shut down. The time it was last connected is kept.
+fn not_connected(link: LinkState) -> LinkState {
+    let last_seen = match link {
+        LinkState::NotConnected { last_seen } => last_seen,
+        LinkState::Connected { since } => Some(since),
+        LinkState::Reconnecting { lost_at } => Some(lost_at),
+        LinkState::Lost { at } => Some(at),
+        LinkState::Connecting => None,
+    };
+    LinkState::NotConnected { last_seen }
+}
+
+/// The time to the next whole minute of `now`, or to the one after it when that is under a
+/// second away.
+fn until_next_minute(now: Timestamp) -> Duration {
+    let into_minute = now.as_millis().rem_euclid(MINUTE_MS);
+    let mut wait = MINUTE_MS.saturating_sub(into_minute);
+    if u64::try_from(wait).unwrap_or(0) < u64::try_from(MIN_IDLE.as_millis()).unwrap_or(1000) {
+        wait = wait.saturating_add(MINUTE_MS);
+    }
+    Duration::from_millis(u64::try_from(wait).unwrap_or(60_000))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use dc_api::testing::{self, ReplayOptions};
+    use dc_api::{DeviceManager, ManagerConfig, Repaint};
+    use dc_core::{LinkState, Reading};
+    use tokio::runtime::{Builder, Handle, Runtime};
+
+    use super::*;
+    use crate::boot::{REPLAY_ID_KEY, Source};
+
+    // derived-upstream: BudsLink sonySocketV1.js, commit c7d169b (header of the fixture).
+    const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
+
+    fn noop() -> Repaint {
+        Arc::new(|| {})
+    }
+
+    fn at(rfc3339: &str) -> Clock {
+        let t: jiff::Timestamp = rfc3339.parse().unwrap();
+        Clock::fixed(Timestamp::from_millis(t.as_millisecond()))
+    }
+
+    fn failing_core(clock: Clock) -> AppCore {
+        let source = Source::Built(Box::new(|| Err("no BlueZ".to_owned())));
+        AppCore::new(
+            Boot::start(source, clock.clone(), noop()),
+            clock,
+            TimeZone::UTC,
+        )
+    }
+
+    /// A paused current-thread runtime the manager runs on; it only advances while the test
+    /// drives it, so the manager never runs "in the background" of a `tick`.
+    fn paused_runtime() -> Runtime {
+        Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap()
+    }
+
+    fn drive(rt: &Runtime, ms: u64) {
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(ms)).await });
+    }
+
+    fn xm4_core(handle: Handle) -> AppCore {
+        let clock = at("2026-11-25T14:32:00Z");
+        let manager_clock = clock.clone();
+        let source = Source::Built(Box::new(move || {
+            let transport =
+                testing::recorded(INIT, ReplayOptions::default()).map_err(|e| e.to_string())?;
+            Ok::<DeviceManager, String>(testing::start_on(
+                &handle,
+                transport,
+                manager_clock,
+                noop(),
+                ManagerConfig::new(REPLAY_ID_KEY),
+            ))
+        }));
+        AppCore::new(
+            Boot::start(source, clock.clone(), noop()),
+            clock,
+            TimeZone::UTC,
+        )
+    }
+
+    fn battery_72(core: &AppCore) -> bool {
+        core.devices().iter().any(|d| {
+            d.battery.iter().any(|p| match &p.reading {
+                // derived-upstream: sonySocketV1.js:_parseBatteryStatus (11 00 48 00: 72%),
+                // c7d169b, as in dc-api's tests.
+                Reading::Value { value, .. } => value.percent.get() == 72,
+                Reading::Error(_) | Reading::Unsupported { .. } => false,
+            })
+        })
+    }
+
+    /// Drives the runtime and ticks until `done`, checking that no tick takes long.
+    fn until(core: &mut AppCore, rt: &Runtime, done: impl Fn(&AppCore) -> bool) {
+        for _ in 0..2000 {
+            drive(rt, 50);
+            let t = Instant::now();
+            core.tick();
+            assert!(t.elapsed() < Duration::from_millis(20), "tick blocked");
+            if done(core) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("the condition never held");
+    }
+
+    #[test]
+    fn events_drained_without_blocking() {
+        let rt = paused_runtime();
+        let mut core = xm4_core(rt.handle().clone());
+        until(&mut core, &rt, battery_72);
+        let xm4 = core.devices().first().unwrap();
+        assert_eq!(xm4.name.as_deref(), Some("Studio Cans"));
+        assert_eq!(xm4.model, Some("WH-1000XM4"));
+    }
+
+    #[test]
+    fn close_waits_for_shutdown_then_closes() {
+        let rt = paused_runtime();
+        let mut core = xm4_core(rt.handle().clone());
+        until(&mut core, &rt, battery_72);
+        // The runtime is not driven between these calls, so the shutdown cannot have run.
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        until(&mut core, &rt, AppCore::stream_ended);
+        assert_eq!(core.begin_close(), CloseStep::Close);
+        // Its links are closed, so the device shows as not connected, never as live.
+        let xm4 = core.devices().first().unwrap();
+        assert!(
+            matches!(xm4.link, LinkState::NotConnected { .. }),
+            "{:?}",
+            xm4.link
+        );
+    }
+
+    #[test]
+    fn close_gives_up_after_the_limit() {
+        let rt = paused_runtime();
+        let mut core = xm4_core(rt.handle().clone());
+        until(&mut core, &rt, battery_72);
+        core.close_limit = Duration::ZERO;
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        // The shutdown never ran (the runtime was not driven), and the window closes anyway.
+        assert_eq!(core.begin_close(), CloseStep::Close);
+    }
+
+    #[test]
+    fn close_with_nothing_started_closes_at_once() {
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        for _ in 0..1000 {
+            core.tick();
+            if core.boot_error().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(core.boot_error(), Some("no BlueZ"));
+        assert_eq!(core.begin_close(), CloseStep::Close);
+    }
+
+    #[test]
+    fn idle_frames_schedule_next_minute() {
+        // "now" is the mock's 14:32:00Z.
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        assert_eq!(core.tick().repaint_after, Some(Duration::from_secs(60)));
+        let mut core = failing_core(at("2026-11-25T14:32:30Z"));
+        assert_eq!(core.tick().repaint_after, Some(Duration::from_secs(30)));
+        // Less than a second to the boundary: wait for the one after, never under 1 s.
+        let mut core = failing_core(at("2026-11-25T14:32:59.500Z"));
+        assert_eq!(
+            core.tick().repaint_after,
+            Some(Duration::from_millis(60_500))
+        );
+        let mut core = failing_core(at("2026-11-25T14:32:58.500Z"));
+        assert_eq!(
+            core.tick().repaint_after,
+            Some(Duration::from_millis(1_500))
+        );
+    }
+
+    #[test]
+    fn go_changes_the_route() {
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        assert_eq!(*core.route(), Route::Home);
+        core.go(Route::Settings);
+        assert_eq!(*core.route(), Route::Settings);
+    }
+
+    #[test]
+    fn now_is_the_clock_in_the_zone() {
+        let core = failing_core(at("2026-11-25T14:32:00Z"));
+        let (ts, tz) = core.now();
+        let expected: jiff::Timestamp = "2026-11-25T14:32:00Z".parse().unwrap();
+        assert_eq!(ts.as_millis(), expected.as_millisecond());
+        assert_eq!(tz, TimeZone::UTC);
+    }
+}
