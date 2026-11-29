@@ -16,11 +16,16 @@
 //! - `gone-at-ms` (optional): the device goes away that many milliseconds after its link first
 //!   opened, so the link stays `Lost`; as [`ReplayOptions::gone_at_ms`].
 //!
+//! A header and the matching [`ReplayOptions`] field set the same thing; when both are present the
+//! fixture's header wins and the option is ignored, so a recorded session replays the same way
+//! whatever the caller passes (`replay`: a header of `busy` makes every open busy; with no header
+//! the option decides).
+//!
 //! The device is reported connected; every `open` replays the fixture from its start (see
 //! `dc_transport::RecordedTransport`).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dc_core::Clock;
@@ -32,6 +37,7 @@ use dc_transport::{
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
@@ -39,6 +45,11 @@ use crate::{DeviceManager, ManagerConfig, Repaint};
 pub type ReplayTransport = Arc<dyn Transport>;
 
 /// How a replayed device behaves beyond its fixture.
+///
+/// Each field has a fixture header of the same meaning (`replay: busy`, `disconnect-at-ms`,
+/// `gone-at-ms`; see the module documentation). A header in the fixture takes precedence over the
+/// field: when the fixture sets it, the field is ignored. The field applies only to a fixture
+/// that does not say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReplayOptions {
     /// Every `open` fails as if another app held the control channel.
@@ -168,6 +179,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         inner: transport,
         gone_at_ms,
         armed: AtomicBool::new(false),
+        timer: OnceLock::new(),
     })
 }
 
@@ -190,11 +202,22 @@ fn header_millis(
 }
 
 /// One replayed device. When `gone_at_ms` is set, the first `open` starts a timer after which the
-/// device goes away.
+/// device goes away. The timer belongs to the device: dropping it (which the manager does when it
+/// has shut down and nothing else holds the transport) ends the timer.
 struct Replayed {
     inner: RecordedTransport,
     gone_at_ms: Option<u64>,
     armed: AtomicBool,
+    /// Ends the timer; set once, when it starts.
+    timer: OnceLock<AbortHandle>,
+}
+
+impl Drop for Replayed {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.get() {
+            timer.abort();
+        }
+    }
 }
 
 impl Transport for Replayed {
@@ -215,10 +238,13 @@ impl Transport for Replayed {
             {
                 let device = self.inner.clone();
                 // `open` runs on the manager's runtime.
-                tokio::spawn(async move {
+                let timer = tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(ms)).await;
                     device.set_connected(false);
                 });
+                // Set once, behind `armed`; ended by `Drop`, so the timer does not outlive the
+                // manager.
+                let _ = self.timer.set(timer.abort_handle());
             }
             link
         })

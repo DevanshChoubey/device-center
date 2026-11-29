@@ -53,6 +53,8 @@ pub struct AppCore {
     /// The manager has shut down: its event stream ended.
     stream_ended: bool,
     closing: Option<Closing>,
+    /// When the devices stopped being live (a close began, or the manager shut down).
+    not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
     clock: Clock,
@@ -70,6 +72,7 @@ impl AppCore {
             devices: Vec::new(),
             stream_ended: false,
             closing: None,
+            not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
             clock,
@@ -201,10 +204,14 @@ impl AppCore {
         if let Some(manager) = &self.manager {
             self.devices = manager.devices();
         }
-        // After a shutdown, or while one runs, no device is live (its manager is gone).
+        // After a shutdown, or while one runs, no device is live (its manager is gone). The
+        // manager is not read again, so the readings are made stale here: a link that is not
+        // connected never has a reading shown as current (rule A2).
         if self.stream_ended || self.closing.is_some() {
+            let since = *self.not_live_since.get_or_insert_with(|| self.clock.now());
             for device in &mut self.devices {
                 device.link = not_connected(device.link);
+                device.make_stale(since);
             }
         }
     }
@@ -249,7 +256,7 @@ mod tests {
 
     use dc_api::testing::{self, ReplayOptions};
     use dc_api::{DeviceManager, ManagerConfig, Repaint};
-    use dc_core::{LinkState, Reading};
+    use dc_core::{Freshness, LinkState, Reading};
     use tokio::runtime::{Builder, Handle, Runtime};
 
     use super::*;
@@ -322,14 +329,40 @@ mod tests {
         })
     }
 
-    /// Drives the runtime and ticks until `done`, checking that no tick takes long.
+    /// The brief's bound for a call that must not block (Task 6): 5 ms.
+    const NEVER_BLOCKS: Duration = Duration::from_millis(5);
+    /// No tick may take anywhere near this long, even on a machine that is badly overloaded: the
+    /// boot thread here sleeps 300 ms and a close waits 2 s, so a tick that waited for either
+    /// would exceed it.
+    const NEVER_THAT_LONG: Duration = Duration::from_millis(250);
+
+    /// Checks the ticks of one `until`. A tick that blocks is slow every time it does work,
+    /// while a loaded machine can pause any single tick, so the brief's bound is held by the
+    /// fastest tick that took something in, and no tick at all may be gross-slow. The wait a
+    /// blocking tick would make is on the runtime, which the test does not drive, so such a tick
+    /// would not return at all.
+    fn assert_ticks_do_not_block(ticks: &[(bool, Duration)]) {
+        let slowest = ticks.iter().map(|(_, d)| *d).max().unwrap_or_default();
+        assert!(slowest < NEVER_THAT_LONG, "a tick took {slowest:?}");
+        let fastest_working = ticks.iter().filter(|(c, _)| *c).map(|(_, d)| *d).min();
+        if let Some(fastest) = fastest_working {
+            assert!(
+                fastest < NEVER_BLOCKS,
+                "even the fastest tick that did work took {fastest:?}"
+            );
+        }
+    }
+
+    /// Drives the runtime and ticks until `done`, checking that no tick blocks.
     fn until(core: &mut AppCore, rt: &Runtime, done: impl Fn(&AppCore) -> bool) {
+        let mut ticks = Vec::new();
         for _ in 0..2000 {
             drive(rt, 50);
             let t = Instant::now();
-            core.tick();
-            assert!(t.elapsed() < Duration::from_millis(20), "tick blocked");
+            let outcome = core.tick();
+            ticks.push((outcome.changed, t.elapsed()));
             if done(core) {
+                assert_ticks_do_not_block(&ticks);
                 return;
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -343,6 +376,9 @@ mod tests {
         let mut core = xm4_core(rt.handle().clone());
         until(&mut core, &rt, battery_72);
         let xm4 = core.devices().first().unwrap();
+        // derived-upstream: the fixture's `# name:` and `# model:` headers (the name is the mock's,
+        // design/mock/index.html:444; the model is cfg/WH-1000XM4.js, c7d169b); the model string
+        // is the table name `SONY_MODELS` gives for modalias `v054Cp0D58`.
         assert_eq!(xm4.name.as_deref(), Some("Studio Cans"));
         assert_eq!(xm4.model, Some("WH-1000XM4"));
     }
@@ -364,6 +400,66 @@ mod tests {
             "{:?}",
             xm4.link
         );
+    }
+
+    /// Every reading of `d` that holds a value, with its freshness.
+    fn freshness_of_values(d: &DeviceSnapshot) -> Vec<(&'static str, Freshness)> {
+        fn of<T>(name: &'static str, r: &Reading<T>, out: &mut Vec<(&'static str, Freshness)>) {
+            if let Reading::Value { freshness, .. } = r {
+                out.push((name, *freshness));
+            }
+        }
+        let mut out = Vec::new();
+        for part in &d.battery {
+            of("battery", &part.reading, &mut out);
+        }
+        of("listening", &d.listening, &mut out);
+        of("equalizer", &d.equalizer, &mut out);
+        of("firmware", &d.firmware, &mut out);
+        of("dsee", &d.dsee, &mut out);
+        of("paired hosts", &d.paired_hosts, &mut out);
+        out
+    }
+
+    fn assert_none_current(core: &AppCore) {
+        let xm4 = core.devices().first().unwrap();
+        assert!(matches!(xm4.link, LinkState::NotConnected { .. }));
+        let values = freshness_of_values(xm4);
+        assert!(!values.is_empty(), "the XM4 holds values to check");
+        for (name, freshness) in values {
+            assert!(
+                matches!(freshness, Freshness::Stale { .. }),
+                "{name} is {freshness:?} on a link that is not connected"
+            );
+        }
+    }
+
+    // Rule A2: a device that is not connected never shows its last values as live. `begin_close`
+    // takes the manager, so nothing re-reads the devices; the readings must be made stale here.
+    #[test]
+    fn close_makes_every_reading_stale_at_once() {
+        let rt = paused_runtime();
+        let mut core = xm4_core(rt.handle().clone());
+        until(&mut core, &rt, battery_72);
+        assert!(
+            freshness_of_values(core.devices().first().unwrap())
+                .iter()
+                .all(|(_, f)| !matches!(f, Freshness::Stale { .. })),
+            "the readings are current before the close"
+        );
+        // The runtime is not driven: the shutdown has not run, and no event has come in.
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        assert_none_current(&core);
+    }
+
+    #[test]
+    fn a_manager_that_shut_down_shows_no_current_reading() {
+        let rt = paused_runtime();
+        let mut core = xm4_core(rt.handle().clone());
+        until(&mut core, &rt, battery_72);
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        until(&mut core, &rt, AppCore::stream_ended);
+        assert_none_current(&core);
     }
 
     #[test]

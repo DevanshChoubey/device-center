@@ -309,19 +309,7 @@ fn failed_setting(kind: MessageType, payload: &[u8]) -> Option<Want> {
 
 /// Every value in the snapshot turns stale as of `now` (values already stale keep their time).
 fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
-    for part in &mut s.battery {
-        update(&mut part.reading, |r| r.make_stale(now));
-    }
-    update(&mut s.firmware, |r| r.make_stale(now));
-    update(&mut s.listening, |r| r.make_stale(now));
-    update(&mut s.equalizer, |r| r.make_stale(now));
-    update(&mut s.speak_to_chat, |r| r.make_stale(now));
-    update(&mut s.speak_to_chat_config, |r| r.make_stale(now));
-    update(&mut s.dsee, |r| r.make_stale(now));
-    update(&mut s.pause_when_taken_off, |r| r.make_stale(now));
-    update(&mut s.auto_power_off, |r| r.make_stale(now));
-    update(&mut s.voice_notifications, |r| r.make_stale(now));
-    update(&mut s.paired_hosts, |r| r.make_stale(now));
+    s.make_stale(now);
 }
 
 /// The link is up and this session has not been answered yet, so a reading that says the device
