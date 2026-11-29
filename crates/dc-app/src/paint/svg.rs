@@ -5,7 +5,10 @@
 //! `xmlns` added because a standalone SVG needs it. `currentColor` and `var(--card)` are
 //! substituted before rasterising, since an SVG file outside a page has no CSS to resolve them.
 
-use egui::Color32;
+use std::collections::HashMap;
+
+use egui::load::SizeHint;
+use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 
 /// The 26 icons of the mock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -166,11 +169,23 @@ pub enum ArtStyle {
         /// The shadow as `(dy, blur, alpha)`.
         drop_shadow: (f32, f32, f32),
     },
-    /// A device card's drawing: stroke 3, filled with the card colour (mock :290). Its shadow is
-    /// the caller's.
-    Card,
+    /// A device card's drawing: stroke 3, filled with the card colour, with the mock's
+    /// `drop-shadow(0 8px 14px rgba(0,0,0,.25))` (:290); build it with [`ArtStyle::card`].
+    Card {
+        /// The shadow as `(dy, blur, alpha)`.
+        drop_shadow: (f32, f32, f32),
+    },
     /// The sidebar chip: stroke 8, no fill (mock :786).
     Chip,
+}
+
+impl ArtStyle {
+    /// The card drawing as the mock has it (design/mock/index.html:290).
+    pub const fn card() -> Self {
+        Self::Card {
+            drop_shadow: (8.0, 14.0, 0.25),
+        }
+    }
 }
 
 /// The side of the drawing's viewBox, in its own units (all four are 120 by 120).
@@ -203,10 +218,13 @@ pub fn art_source(art: Art, style: ArtStyle, stroke: Color32, card: Color32, px:
             .replacen(r#"stroke-width="3""#, r#"stroke-width="8""#, 1)
             .replace(r#"fill="var(--card)""#, r#"fill="none""#)
             .replace("currentColor", &css_color(stroke)),
-        ArtStyle::Card => dress(src, stroke, card),
-        ArtStyle::Stage {
-            drop_shadow: (dy, blur, alpha),
+        ArtStyle::Card {
+            drop_shadow: shadow,
+        }
+        | ArtStyle::Stage {
+            drop_shadow: shadow,
         } => {
+            let (dy, blur, alpha) = shadow;
             let dressed = dress(src, stroke, card);
             // CSS pixels of the box to viewBox units.
             let k = if px > 0.0 { ART_VIEWBOX / px } else { 1.0 };
@@ -249,6 +267,77 @@ pub fn raster_size(px: f32, pixels_per_point: f32) -> Option<u32> {
     (1.0..=MAX_RASTER).contains(&side).then_some(side as u32)
 }
 
+fn default_of<T: Default>() -> T {
+    T::default()
+}
+
+/// Rasterises SVG `source` into a `side` by `side` image (the drawings and icons are square).
+///
+/// # Errors
+/// The renderer's message when the source is not a valid SVG or the size cannot be allocated.
+fn rasterise(source: &str, side: u32) -> Result<ColorImage, String> {
+    egui_extras::image::load_svg_bytes_with_size(
+        source.as_bytes(),
+        SizeHint::Size {
+            width: side,
+            height: side,
+            maintain_aspect_ratio: true,
+        },
+        // The renderer's default options; its type lives in resvg, which is not a direct dependency.
+        &default_of(),
+    )
+}
+
+/// Textures of the mock's icons and drawings, rasterised once per distinct request.
+///
+/// The key is the substituted SVG (which holds the variant, style, colours and, for a shadow, the
+/// size) plus the device pixel side (size times `pixels_per_point`), so a change of any argument
+/// or of the display scale makes a new texture.
+#[derive(Default)]
+pub struct Svgs {
+    cache: HashMap<(String, u32), TextureHandle>,
+}
+
+impl Svgs {
+    /// The icon in `color` for a box of `px` points.
+    pub fn icon(&mut self, ctx: &Context, icon: Icon, color: Color32, px: f32) -> TextureHandle {
+        self.get(ctx, icon_source(icon, color), px)
+    }
+
+    /// The drawing in `style` for a box of `px` points. `stroke` replaces `currentColor` and
+    /// `card` replaces `var(--card)`.
+    pub fn art(
+        &mut self,
+        ctx: &Context,
+        art: Art,
+        style: ArtStyle,
+        stroke: Color32,
+        card: Color32,
+        px: f32,
+    ) -> TextureHandle {
+        self.get(ctx, art_source(art, style, stroke, card, px), px)
+    }
+
+    fn get(&mut self, ctx: &Context, source: String, px: f32) -> TextureHandle {
+        let side = raster_size(px, ctx.pixels_per_point());
+        let key = (source, side.unwrap_or(0));
+        if let Some(tex) = self.cache.get(&key) {
+            return tex.clone();
+        }
+        let image = side
+            .ok_or_else(|| format!("no usable raster size for {px} points"))
+            .and_then(|side| rasterise(&key.0, side));
+        let image = image.unwrap_or_else(|err| {
+            // The sources are fixed assets, so this is a bug; draw nothing rather than panic.
+            tracing::error!(%err, "svg did not rasterise");
+            ColorImage::filled([1, 1], Color32::TRANSPARENT)
+        });
+        let tex = ctx.load_texture("svg", image, TextureOptions::LINEAR);
+        self.cache.insert(key, tex.clone());
+        tex
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,7 +370,7 @@ mod tests {
     fn card_style_fills_with_the_card_colour() {
         let s = art_source(
             Art::Headphones,
-            ArtStyle::Card,
+            ArtStyle::card(),
             Color32::WHITE,
             Color32::from_rgb(1, 2, 3),
             68.0,
@@ -289,7 +378,6 @@ mod tests {
         assert!(s.contains(r##"fill="#010203""##));
         assert!(s.contains(r##"stroke="#ffffff""##));
         assert!(!s.contains("currentColor") && !s.contains("var(--card)"));
-        assert!(!s.contains("<filter"));
     }
 
     // derived-doc: design/mock/index.html:217: the hero's `drop-shadow(0 18px 30px rgba(0,0,0,.28))`
@@ -338,5 +426,87 @@ mod tests {
         assert!(!s.contains("currentColor"));
         let t = icon_source(Icon::Bolt, Color32::from_rgba_unmultiplied(255, 0, 0, 128));
         assert!(t.contains("rgba(255,0,0,0.502)"), "{t}");
+    }
+
+    /// `set_pixels_per_point` applies from the next pass, so run one.
+    fn set_ppp(ctx: &egui::Context, ppp: f32) {
+        ctx.set_pixels_per_point(ppp);
+        drain(ctx);
+    }
+
+    /// Takes the pending texture uploads, which egui insists are handled before it is dropped.
+    fn drain(ctx: &egui::Context) {
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+    }
+
+    // derived-doc: https://www.w3.org/TR/SVG11/coords.html#ViewBoxAttribute (the viewBox scales to
+    // the target size): a 170 px drawing at 2 pixels per point is 340 by 340 device pixels.
+    #[test]
+    fn svg_rasterises_at_ppp() {
+        let ctx = egui::Context::default();
+        set_ppp(&ctx, 2.0);
+        assert_eq!(ctx.pixels_per_point(), 2.0);
+        let mut svgs = Svgs::default();
+        let tex = svgs.art(
+            &ctx,
+            Art::Headphones,
+            ArtStyle::card(),
+            Color32::WHITE,
+            Color32::BLUE,
+            170.0,
+        );
+        assert_eq!(tex.size(), [340, 340]);
+        drain(&ctx);
+    }
+
+    // derived-doc: design/mock/index.html:493 (commit 3c2d043): `nc` is a ring and a disc of
+    // `currentColor` filling the middle of its 26 unit box, so the centre pixel is the colour.
+    #[test]
+    fn icon_centre_pixel_has_the_colour() {
+        let src = icon_source(Icon::Nc, Color32::from_rgb(255, 0, 0));
+        let img = rasterise(&src, 26).unwrap();
+        assert_eq!(img.size, [26, 26]);
+        assert_eq!(img.pixels[13 * 26 + 13], Color32::from_rgb(255, 0, 0));
+        // The corner is outside the drawing.
+        assert_eq!(img.pixels[0], Color32::TRANSPARENT);
+    }
+
+    #[test]
+    fn same_arguments_share_one_texture_and_others_do_not() {
+        let ctx = egui::Context::default();
+        let mut svgs = Svgs::default();
+        let a = svgs.icon(&ctx, Icon::Bolt, Color32::WHITE, 16.0);
+        let b = svgs.icon(&ctx, Icon::Bolt, Color32::WHITE, 16.0);
+        assert_eq!(a.id(), b.id());
+        let other_colour = svgs.icon(&ctx, Icon::Bolt, Color32::BLACK, 16.0);
+        let other_size = svgs.icon(&ctx, Icon::Bolt, Color32::WHITE, 20.0);
+        assert_ne!(a.id(), other_colour.id());
+        assert_ne!(a.id(), other_size.id());
+        set_ppp(&ctx, 2.0);
+        let other_ppp = svgs.icon(&ctx, Icon::Bolt, Color32::WHITE, 16.0);
+        assert_ne!(a.id(), other_ppp.id());
+        assert_eq!(other_ppp.size(), [32, 32]);
+        drain(&ctx);
+    }
+
+    // derived-doc: design/mock/index.html:290 (`drop-shadow(0 8px 14px rgba(0,0,0,.25))`).
+    #[test]
+    fn card_style_carries_the_mocks_shadow() {
+        assert_eq!(
+            ArtStyle::card(),
+            ArtStyle::Card {
+                drop_shadow: (8.0, 14.0, 0.25)
+            }
+        );
+        let s = art_source(
+            Art::Watch,
+            ArtStyle::card(),
+            Color32::WHITE,
+            Color32::BLUE,
+            68.0,
+        );
+        assert!(s.contains("<filter"));
     }
 }
