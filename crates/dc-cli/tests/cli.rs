@@ -7,7 +7,8 @@
 //!
 //! `assert_cmd` is not available offline here; the tests run the built binary with
 //! `std::process::Command` (`CARGO_BIN_EXE_dc`).
-
+// Every test drives `--replay`; the file is empty in a build without the `replay` feature.
+#![cfg(feature = "replay")]
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
 #![allow(
     clippy::unwrap_used,

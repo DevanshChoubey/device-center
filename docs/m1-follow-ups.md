@@ -46,7 +46,7 @@ settled.
   the way busy readings are mapped.
 - `request()` / `mark_pending` take a stale value as `last_confirmed` for the EQ preset bands and
   noise control.
-- The `testing` feature is enabled on dc-cli's normal dependency, so it unifies into every front
+- Done 2026-11-30 (Task 4, `replay` feature): the `testing` feature is enabled on dc-cli's normal dependency, so it unifies into every front
   end. Add a dc-cli `replay` feature.
 - Removing a device does not end its running session or cancel an in-flight open. A re-listed
   device's new supervisor can then see a real `ProfileBusy` from our own old link and show

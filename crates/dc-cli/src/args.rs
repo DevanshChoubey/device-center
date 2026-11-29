@@ -14,6 +14,7 @@ use dc_api::{
 #[command(name = "dc", version)]
 pub(crate) struct Cli {
     /// Replay a recorded fixture instead of using Bluetooth (repeat for several devices).
+    #[cfg(feature = "replay")]
     #[arg(long, global = true, value_name = "FIXTURE")]
     pub(crate) replay: Vec<PathBuf>,
     /// Print every raw frame to stderr. Frames can contain personal data.

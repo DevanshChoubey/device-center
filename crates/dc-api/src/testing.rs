@@ -11,11 +11,17 @@
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
+//! - `disconnect-at-ms` (optional): each link drops that many milliseconds after it opened and the
+//!   device stays connected, so the link shows `Reconnecting`; as [`ReplayOptions::disconnect_at_ms`].
+//! - `gone-at-ms` (optional): the device goes away that many milliseconds after its link first
+//!   opened, so the link stays `Lost`; as [`ReplayOptions::gone_at_ms`].
 //!
 //! The device is reported connected; every `open` replays the fixture from its start (see
 //! `dc_transport::RecordedTransport`).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::model::SONY_V1_UUID;
@@ -39,6 +45,9 @@ pub struct ReplayOptions {
     pub busy: bool,
     /// Each link drops this many milliseconds after it opened (the device stays connected).
     pub disconnect_at_ms: Option<u64>,
+    /// The device goes away this many milliseconds after its link first opened (as
+    /// `RecordedTransport::set_connected(false)`), so the link stays `Lost`.
+    pub gone_at_ms: Option<u64>,
 }
 
 /// Why a fixture cannot be replayed.
@@ -62,6 +71,14 @@ pub enum ReplayError {
     /// The `replay` header is not `busy`.
     #[error("the fixture's replay header `{0}` is not `busy`")]
     BadReplayOption(String),
+    /// A timing header (`disconnect-at-ms`, `gone-at-ms`) is not a whole number of milliseconds.
+    #[error("the fixture's `{header}` header `{value}` is not a whole number of milliseconds")]
+    BadHeaderNumber {
+        /// The header's name.
+        header: &'static str,
+        /// What it said.
+        value: String,
+    },
 }
 
 /// A transport replaying one fixture as one paired device.
@@ -80,7 +97,7 @@ pub fn recorded(
 /// # Errors
 /// As [`recorded`], and [`ReplayError::DuplicateAddress`].
 pub fn recorded_many(devices: &[(&str, ReplayOptions)]) -> Result<ReplayTransport, ReplayError> {
-    let mut replayed: Vec<RecordedTransport> = Vec::new();
+    let mut replayed: Vec<Replayed> = Vec::new();
     for (text, options) in devices {
         let device = replayed_device(text, *options)?;
         let addr = first_addr(&device);
@@ -104,7 +121,7 @@ pub fn start_on(
     DeviceManager::start_on(runtime, transport, clock, repaint, config)
 }
 
-fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTransport, ReplayError> {
+fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, ReplayError> {
     let fixture = parse(text).map_err(|e| ReplayError::Fixture(e.to_string()))?;
     let addr = fixture
         .header_value("address")
@@ -137,17 +154,82 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
         Some("busy") => true,
         Some(other) => return Err(ReplayError::BadReplayOption(other.to_owned())),
     };
+    let disconnect_at_ms =
+        header_millis(&fixture, "disconnect-at-ms")?.or(options.disconnect_at_ms);
+    let gone_at_ms = header_millis(&fixture, "gone-at-ms")?.or(options.gone_at_ms);
     let mut transport = RecordedTransport::new(device, fixture);
     if busy {
         transport = transport.busy();
     }
-    if let Some(ms) = options.disconnect_at_ms {
+    if let Some(ms) = disconnect_at_ms {
         transport = transport.disconnect_at(ms);
     }
-    Ok(transport)
+    Ok(Replayed {
+        inner: transport,
+        gone_at_ms,
+        armed: AtomicBool::new(false),
+    })
 }
 
-fn first_addr(device: &RecordedTransport) -> Option<BtAddr> {
+fn header_millis(
+    fixture: &dc_transport::Fixture,
+    header: &'static str,
+) -> Result<Option<u64>, ReplayError> {
+    fixture
+        .header_value(header)
+        .map(|value| {
+            value
+                .trim()
+                .parse()
+                .map_err(|_| ReplayError::BadHeaderNumber {
+                    header,
+                    value: value.to_owned(),
+                })
+        })
+        .transpose()
+}
+
+/// One replayed device. When `gone_at_ms` is set, the first `open` starts a timer after which the
+/// device goes away.
+struct Replayed {
+    inner: RecordedTransport,
+    gone_at_ms: Option<u64>,
+    armed: AtomicBool,
+}
+
+impl Transport for Replayed {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        self.inner.paired_devices()
+    }
+
+    fn open(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        Box::pin(async move {
+            let link = self.inner.open(addr, profile).await;
+            if link.is_ok()
+                && let Some(ms) = self.gone_at_ms
+                && !self.armed.swap(true, Ordering::SeqCst)
+            {
+                let device = self.inner.clone();
+                // `open` runs on the manager's runtime.
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    device.set_connected(false);
+                });
+            }
+            link
+        })
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
+}
+
+fn first_addr(device: &Replayed) -> Option<BtAddr> {
     // `paired_devices` of a recorded transport is ready at once and lists exactly its device.
     let listed = futures_ready(device.paired_devices());
     listed.and_then(|l| l.into_iter().next()).map(|d| d.addr)
@@ -167,7 +249,7 @@ fn futures_ready(
 
 /// Several replayed devices behind one transport.
 struct Many {
-    devices: Vec<RecordedTransport>,
+    devices: Vec<Replayed>,
 }
 
 impl Transport for Many {

@@ -448,3 +448,74 @@ fn public_start_runs_and_shuts_down() {
     }
     assert_eq!(manager.shutdown().wait(), Ok(()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn gone_at_keeps_link_lost() {
+    // The device goes away 3 s after its link opened, as `set_connected(false)` does.
+    let transport = testing::recorded(
+        INIT,
+        ReplayOptions {
+            gone_at_ms: Some(3000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    h.first("init", init_done).await;
+    let s = h
+        .first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
+    assert_eq!(s.link, LinkState::Lost { at: ms(3000) });
+    // Ten seconds later the link is still lost: no reconnect runs while the device is gone.
+    h.at(13_000).await;
+    let s = h.devices().remove(0);
+    assert_eq!(s.link, LinkState::Lost { at: ms(3000) });
+    assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn gone_at_header_matches_the_option() {
+    let text = INIT.replace("# address:", "# gone-at-ms: 3000\n# address:");
+    let mut h = start(testing::recorded(&text, ReplayOptions::default()).unwrap());
+    h.first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
+    h.at(13_000).await;
+    assert_eq!(h.devices().remove(0).link, LinkState::Lost { at: ms(3000) });
+}
+
+#[tokio::test(start_paused = true)]
+async fn disconnect_header_reconnects() {
+    // Held in `Reconnecting` by a backoff far longer than the test looks.
+    let text = INIT.replace("# address:", "# disconnect-at-ms: 3000\n# address:");
+    let config = ManagerConfig {
+        reconnect_backoff_ms: vec![600_000],
+        ..ManagerConfig::new([7; 32])
+    };
+    let mut h = start_with(
+        testing::recorded(&text, ReplayOptions::default()).unwrap(),
+        config,
+    );
+    h.first("init", init_done).await;
+    let s = h
+        .first("reconnecting", |s| {
+            matches!(s.link, LinkState::Reconnecting { .. })
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(3000) });
+    h.at(60_000).await;
+    let s = h.devices().remove(0);
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(3000) });
+    assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn timing_headers_must_be_numbers() {
+    let bad = INIT.replace("# address:", "# gone-at-ms: soon\n# address:");
+    assert_eq!(
+        testing::recorded(&bad, ReplayOptions::default()).err(),
+        Some(ReplayError::BadHeaderNumber {
+            header: "gone-at-ms",
+            value: "soon".to_owned()
+        })
+    );
+}
