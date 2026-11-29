@@ -770,3 +770,58 @@ async fn seeded_values_are_stale_from_the_start() {
         }
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn busy_readings_stop_saying_busy_when_the_session_starts() {
+    // The supervisor showed every reading `Error(ControlChannelBusy)` while another app held the
+    // channel; now the open succeeded and this session holds it.
+    let seed = |mut s: DeviceSnapshot| {
+        s.battery = single(Reading::Error(ReadError::ControlChannelBusy));
+        s.listening = Reading::Error(ReadError::ControlChannelBusy);
+        s.equalizer = Reading::Error(ReadError::ControlChannelBusy);
+        s.firmware = Reading::Error(ReadError::ControlChannelBusy);
+        s
+    };
+    let mut h = start_seeded(NO_REPLY, xm4(), None, seed).await;
+    let s = h
+        .until("session start", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+        })
+        .await;
+    // Mid-init (nothing answered yet): our rule A1, not upstream. "Another app is using the
+    // control channel" is false while we hold it; the readings show what a session shows before
+    // its first reply on a fresh link (`DeviceSnapshot::not_connected`): no battery part read
+    // yet, every other reading not read on this link. No value is guessed.
+    assert_eq!(s.link, LinkState::Connected { since: ms(0) });
+    assert_eq!(s.battery, Vec::new());
+    assert_eq!(s.listening, Reading::Error(ReadError::NotConnected));
+    assert_eq!(s.equalizer, Reading::Error(ReadError::NotConnected));
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
+}
+
+#[tokio::test(start_paused = true)]
+async fn busy_reset_keeps_unsupported_and_other_errors() {
+    // Only the busy readings change; a feature the model lacks stays Unsupported, and another
+    // error is left for the session to replace.
+    let seed = |mut s: DeviceSnapshot| {
+        s.battery = single(Reading::Error(ReadError::NoReply));
+        s.listening = Reading::Error(ReadError::ControlChannelBusy);
+        s.firmware = Reading::Error(ReadError::ControlChannelBusy);
+        s
+    };
+    let mut h = start_seeded(NO_REPLY, test_cans(), None, seed).await;
+    let s = h
+        .until("session start", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+        })
+        .await;
+    assert_eq!(s.battery, single(Reading::Error(ReadError::NoReply)));
+    assert_eq!(s.listening, Reading::Error(ReadError::NotConnected));
+    assert_eq!(
+        s.equalizer,
+        Reading::Unsupported {
+            reason: "Equalizer is not on Test Cans".to_owned(),
+        }
+    );
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
+}

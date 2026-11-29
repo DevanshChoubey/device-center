@@ -375,6 +375,37 @@ async fn busy_channel_is_retried_on_the_backoff_schedule() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn busy_clears_when_the_open_succeeds() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 1));
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.first("busy", |s| {
+        s.firmware == Reading::Error(ReadError::ControlChannelBusy)
+    })
+    .await;
+    // The second open (at 1000, after the first backoff delay) succeeds. Before the device's
+    // first reply (fixture time 20 after the open) no reading may still say another app holds
+    // the channel: this session holds it (our rule A1).
+    let s = h
+        .first("session start", |s| {
+            s.link == LinkState::Connected { since: ms(1000) }
+        })
+        .await;
+    assert!(h.now_ms() < 1020, "observed at {} ms", h.now_ms());
+    let busy = Reading::<String>::Error(ReadError::ControlChannelBusy);
+    assert_ne!(s.firmware, busy);
+    assert!(
+        s.battery
+            .iter()
+            .all(|p| p.reading != Reading::Error(ReadError::ControlChannelBusy)),
+        "{:?}",
+        s.battery
+    );
+    assert_ne!(s.listening, Reading::Error(ReadError::ControlChannelBusy));
+    assert_ne!(s.equalizer, Reading::Error(ReadError::ControlChannelBusy));
+    h.first("init after busy", init_done).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn backoff_repeats_its_last_delay() {
     let scripted = Arc::new(Scripted::new(xm4(INIT), 4));
     let config = ManagerConfig {

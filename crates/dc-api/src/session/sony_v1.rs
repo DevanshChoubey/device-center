@@ -22,6 +22,8 @@
 //!   window we send the matching GET (unless a report already arrived) and wait 5 s for a reply or
 //!   notification. Upstream sets and forgets.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
+//! - When the session starts, readings that said another app holds the control channel go back
+//!   to "not read on this link yet" (rule A1): this session holds the channel now.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -133,6 +135,27 @@ fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
     update(&mut s.equalizer, |r| r.make_stale(now));
 }
 
+/// This session holds the control channel, so a reading that says another app holds it is
+/// false. It shows what a reading shows before the first reply on a fresh link
+/// ([`DeviceSnapshot::not_connected`]): a battery part not read yet is absent, any other reading
+/// is `Error(NotConnected)`. Nothing is guessed; the device's replies replace these.
+fn clear_busy(s: &mut DeviceSnapshot) {
+    s.battery.retain(|p| !is_busy(&p.reading));
+    unbusy(&mut s.firmware);
+    unbusy(&mut s.listening);
+    unbusy(&mut s.equalizer);
+}
+
+fn is_busy<T>(reading: &Reading<T>) -> bool {
+    matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
+}
+
+fn unbusy<T>(reading: &mut Reading<T>) {
+    if is_busy(reading) {
+        *reading = Reading::Error(ReadError::NotConnected);
+    }
+}
+
 /// Why the session ends.
 #[derive(Debug, Clone, Copy)]
 enum Stop {
@@ -228,6 +251,7 @@ impl Session {
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
             make_all_stale(s, now);
+            clear_busy(s);
             if !listening_on {
                 s.listening = unsupported(FEATURE_LISTENING, model);
             }
