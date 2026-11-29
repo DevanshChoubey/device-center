@@ -216,24 +216,33 @@ impl Supervisor {
             return Err(Exit::Gone);
         }
         match opened {
-            Ok(link) => {
-                self.busy_since = None;
-                let end = self.session(link).await?;
-                if end.initialised {
-                    self.attempt = 0;
-                }
-                self.lost().await
-            }
-            Err(TransportError::ProfileBusy) => {
+            Ok(link) => self.opened(link).await,
+            Err(error) => self.open_failed(error).await,
+        }
+    }
+
+    /// The control channel opened: run the session, then handle the drop.
+    async fn opened(&mut self, link: dc_transport::Link) -> Result<(), Exit> {
+        self.busy_since = None;
+        let end = self.session(link).await?;
+        if end.initialised {
+            self.attempt = 0;
+        }
+        self.lost().await
+    }
+
+    /// An open failed: busy shows as such, an unreachable device ends the supervisor, anything
+    /// else is retried on the backoff.
+    async fn open_failed(&mut self, error: TransportError) -> Result<(), Exit> {
+        match error {
+            TransportError::ProfileBusy => {
                 self.busy();
                 Ok(())
             }
-            Err(
-                error @ (TransportError::NotConnected
-                | TransportError::NotPaired
-                | TransportError::AdapterMissing
-                | TransportError::AdapterOff),
-            ) => {
+            TransportError::NotConnected
+            | TransportError::NotPaired
+            | TransportError::AdapterMissing
+            | TransportError::AdapterOff => {
                 if self.listed_connected().await? {
                     debug!(
                         error = error_kind(&error),
@@ -245,7 +254,7 @@ impl Supervisor {
                     Err(Exit::Gone)
                 }
             }
-            Err(error @ (TransportError::Timeout | TransportError::Os(_))) => {
+            TransportError::Timeout | TransportError::Os(_) => {
                 debug!(
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
