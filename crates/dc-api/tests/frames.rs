@@ -24,6 +24,7 @@ use tokio::runtime::Handle;
 use tokio::time::{Instant, timeout};
 
 const INIT: &str = include_str!("fixtures/xm4_init_derived.txt");
+const HOSTS_INIT: &str = include_str!("fixtures/xm4_settings_hosts_derived.txt");
 
 fn start(transport: ReplayTransport, config: ManagerConfig) -> DeviceManager {
     let start = Instant::now();
@@ -336,6 +337,55 @@ async fn a_masked_sink_gets_paired_hosts_masked_and_frames_still_valid() {
     assert_eq!(got, want);
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 2);
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_masked_sink_masks_the_0x37_host_list_of_the_init_stream() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let config = ManagerConfig {
+        frames: Some(sink),
+        ..ManagerConfig::new([7; 32])
+    };
+    let transport = testing::recorded(HOSTS_INIT, ReplayOptions::default()).unwrap();
+    let manager = start(transport, config);
+    first(&manager, init_done).await;
+    timeout(Duration::from_secs(60), async {
+        while records.lock().unwrap().len() < chunks(HOSTS_INIT).len() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let seen = records.lock().unwrap().clone();
+    // Derived by hand from the fixture: the only frame holding addresses or names is the one
+    // `37 01 02` reply (260 in), two hosts, each with one 17-byte address and one name
+    // ("Test Laptop", "Test Phone"): 2 + 2 = 4 masked. No other frame holds a 17-byte address,
+    // and the sink has no names to match; nothing is left unmasked.
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 4);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+    let all: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    let lower = all.to_ascii_lowercase();
+    for needle in [
+        "02:00:00:aa:00:01",
+        "02:00:00:aa:00:02",
+        "test laptop",
+        "test phone",
+    ] {
+        assert!(
+            !lower.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{needle} survived masking"
+        );
+    }
+    // Every masked chunk is still a valid frame (length, checksum, escaping).
+    let mut parser = dc_protocol::sony::frame::Decoder::new();
+    for r in &seen {
+        let frames_out = parser.push(&r.bytes);
+        assert!(frames_out.iter().all(Result::is_ok), "{frames_out:?}");
+        assert_eq!(frames_out.len(), 1, "one frame per chunk");
+    }
 }
 
 #[test]

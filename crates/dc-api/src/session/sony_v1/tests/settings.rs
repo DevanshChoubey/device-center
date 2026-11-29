@@ -83,7 +83,8 @@ fn the_hosts_in_the_tail_use_made_up_addresses() {
     });
     let outcome = scrubber.push(&reply.bytes);
     assert_eq!(outcome.unmasked, 0);
-    assert!(outcome.masked >= 4);
+    // The reply (37 01 02) holds two hosts, each one address and one name: 2 + 2 = 4.
+    assert_eq!(outcome.masked, 4);
 }
 
 #[tokio::test(start_paused = true)]
