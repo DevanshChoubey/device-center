@@ -408,7 +408,10 @@ fn the_recording_note_claims_only_what_is_masked() {
     let fixture = parse(&recording_header(None, RecordedFrom::Device)).unwrap();
     let note = fixture.header_value("note").unwrap();
     assert!(note.contains("header address and name replaced"), "{note}");
-    assert!(note.contains("inside decoded Sony frames"), "{note}");
+    assert!(
+        note.contains("inside decoded Sony and Galaxy frames"),
+        "{note}"
+    );
     assert!(note.contains("not masked"), "{note}");
 }
 

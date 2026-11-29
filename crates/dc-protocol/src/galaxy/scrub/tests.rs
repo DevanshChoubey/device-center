@@ -196,7 +196,7 @@ fn a_good_frame_after_a_bad_one_is_still_masked() {
     assert!(out.unmasked >= 1);
 }
 
-// derived-upstream: galaxyBudsSocket.js _decode header :94, c7d169b, computed by hand from the
+// derived-upstream: galaxyBudsSocket.js _decode header :92-94, c7d169b, computed by hand from the
 // algorithm (independent script):
 // the header's flag bits (0x10 in the second header byte) are kept.
 #[test]

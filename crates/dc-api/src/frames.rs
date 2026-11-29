@@ -86,10 +86,11 @@ impl FrameSink {
         }
     }
 
-    /// A sink that calls `f` with every chunk masked (for recordings): inside Sony frames, the
-    /// device's address, every ASCII Bluetooth address, the hosts of a paired-host list and the
-    /// names of paired devices are masked in place and the frame encoded again. A frame is held
-    /// back until it is complete, so chunks that split a frame arrive joined.
+    /// A sink that calls `f` with every chunk masked (for recordings): inside Sony frames and
+    /// Galaxy Buds frames, the device's address, every ASCII Bluetooth address, the hosts of a
+    /// paired-host list and the names of paired devices are masked in place and the frame
+    /// encoded again (Galaxy frames also blank serial numbers and unknown payloads). A frame is
+    /// held back until it is complete, so chunks that split a frame arrive joined.
     pub fn masked(f: impl Fn(&FrameRecord) + Send + Sync + 'static) -> Self {
         Self {
             f: Arc::new(f),
@@ -157,7 +158,7 @@ pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
         (
             "note".to_owned(),
             "recorded with dc record; header address and name replaced; Bluetooth addresses and \
-             paired-device names found inside decoded Sony frames masked in place \
+             paired-device names found inside decoded Sony and Galaxy frames masked in place \
              (02:00:00:00:00:NN, *); other personal data is not masked: check every line before \
              committing"
                 .to_owned(),
