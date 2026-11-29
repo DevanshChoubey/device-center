@@ -648,7 +648,22 @@ fn decode_eq(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
 mod tests {
     use super::*;
     use dc_core::{Battery, Part, Percent};
+    use crate::model::SonyCaps;
     use proptest::prelude::*;
+
+    fn caps(wind: bool) -> SonyCaps {
+        SonyCaps {
+            wind_noise_reduction: wind,
+            ..SonyCaps::NONE
+        }
+    }
+
+    fn timed() -> SonyCaps {
+        SonyCaps {
+            auto_power_off_by_time: true,
+            ..SonyCaps::NONE
+        }
+    }
 
     fn nc(mode: ListeningMode, voice: bool, level: u8) -> Request {
         Request::SetNcAsm(NcAsmSetting {
@@ -663,7 +678,7 @@ mod tests {
     fn set_nc_on_xm4() {
         let r = nc(ListeningMode::NoiseCancelling, false, 12);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x02, 0x01, 0x00, 0x00]
         );
     }
@@ -673,7 +688,7 @@ mod tests {
     fn set_ambient_12_voice_xm4() {
         let r = nc(ListeningMode::Ambient, true, 12);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x00, 0x01, 0x01, 0x0C]
         );
     }
@@ -683,7 +698,7 @@ mod tests {
     fn set_wind_xm4() {
         let r = nc(ListeningMode::Wind, false, 5);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x01, 0x01, 0x00, 0x00]
         );
     }
@@ -693,7 +708,7 @@ mod tests {
     fn set_off_keeps_level_at_least_1() {
         let r = nc(ListeningMode::Off, false, 0);
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x68, 0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x01]
         );
     }
@@ -703,7 +718,7 @@ mod tests {
     fn set_nc_without_wind() {
         let r = nc(ListeningMode::NoiseCancelling, false, 0);
         assert_eq!(
-            r.payload(false).unwrap(),
+            r.payload(&caps(false)).unwrap(),
             vec![0x68, 0x02, 0x11, 0x00, 0x01, 0x01, 0x00, 0x00]
         );
     }
@@ -712,29 +727,29 @@ mod tests {
     #[test]
     fn request_payloads() {
         assert_eq!(
-            Request::ProtocolInfo.payload(true).unwrap(),
+            Request::ProtocolInfo.payload(&caps(true)).unwrap(),
             vec![0x00, 0x00]
         );
-        assert_eq!(Request::Firmware.payload(true).unwrap(), vec![0x04, 0x02]);
+        assert_eq!(Request::Firmware.payload(&caps(true)).unwrap(), vec![0x04, 0x02]);
         assert_eq!(
-            Request::SupportFunctions.payload(true).unwrap(),
+            Request::SupportFunctions.payload(&caps(true)).unwrap(),
             vec![0x06, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Single).payload(true).unwrap(),
+            Request::Battery(BatteryKind::Single).payload(&caps(true)).unwrap(),
             vec![0x10, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Dual).payload(true).unwrap(),
+            Request::Battery(BatteryKind::Dual).payload(&caps(true)).unwrap(),
             vec![0x10, 0x01]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Case).payload(true).unwrap(),
+            Request::Battery(BatteryKind::Case).payload(&caps(true)).unwrap(),
             vec![0x10, 0x02]
         );
-        assert_eq!(Request::Equalizer.payload(true).unwrap(), vec![0x56, 0x01]);
+        assert_eq!(Request::Equalizer.payload(&caps(true)).unwrap(), vec![0x56, 0x01]);
         assert_eq!(
-            Request::NcAsm { asm_type: 0x02 }.payload(true).unwrap(),
+            Request::NcAsm { asm_type: 0x02 }.payload(&caps(true)).unwrap(),
             vec![0x66, 0x02]
         );
         assert_eq!(
@@ -748,7 +763,7 @@ mod tests {
     fn eq_set_payloads() {
         assert_eq!(
             Request::SetEqPreset(EqPreset::Bright)
-                .payload(true)
+                .payload(&caps(true))
                 .unwrap(),
             vec![0x58, 0x01, 0x10, 0x00]
         );
@@ -757,7 +772,7 @@ mod tests {
             bands: [0, 2, 3, 0, -1, 1],
         };
         assert_eq!(
-            r.payload(true).unwrap(),
+            r.payload(&caps(true)).unwrap(),
             vec![0x58, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
         );
     }
@@ -1167,7 +1182,7 @@ mod tests {
     fn wind_without_wind_support_is_refused() {
         let r = nc(ListeningMode::Wind, false, 0);
         assert_eq!(
-            r.payload(false),
+            r.payload(&caps(false)),
             Err(MessageError::NotOnModel {
                 what: "wind noise reduction"
             })
@@ -1178,7 +1193,7 @@ mod tests {
     #[test]
     fn payload_refuses_invalid_requests() {
         assert!(matches!(
-            nc(ListeningMode::Ambient, false, 21).payload(true),
+            nc(ListeningMode::Ambient, false, 21).payload(&caps(true)),
             Err(MessageError::OutOfRange {
                 what: "ambient level",
                 raw: 21
@@ -1189,7 +1204,7 @@ mod tests {
             bands: [0, 0, 0, 0, 0, -11],
         };
         assert!(matches!(
-            r.payload(true),
+            r.payload(&caps(true)),
             Err(MessageError::OutOfRange {
                 what: "eq band",
                 ..
@@ -1219,6 +1234,381 @@ mod tests {
                 raw: 0x01
             })
         );
-        assert!(r.payload(true).is_err());
+        assert!(r.payload(&caps(true)).is_err());
+    }
+
+    fn too_short_err(opcode: u8, len: usize) -> MessageError {
+        MessageError::TooShort { opcode, len }
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatEnable/setSpeakToChatEnabled, c7d169b
+    #[test]
+    fn speak_to_chat_roundtrip() {
+        assert_eq!(
+            Request::SpeakToChat.payload(&caps(false)).unwrap(),
+            vec![0xF6, 0x05]
+        );
+        assert_eq!(
+            decode(&[0xF7, 0x05, 0x01, 0x01]).unwrap(),
+            Message::SpeakToChat {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(&[0xF9, 0x05, 0x01, 0x00]).unwrap(),
+            Message::SpeakToChat {
+                enabled: false,
+                pushed: true
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatConfig/setSpeakToChatConfig, sonyConfig.js:Speak2ChatSensitivity/Speak2ChatTimeout, c7d169b
+    #[test]
+    fn speak_to_chat_config_roundtrip() {
+        assert_eq!(
+            Request::SpeakToChatConfig.payload(&caps(false)).unwrap(),
+            vec![0xFA, 0x05]
+        );
+        assert_eq!(
+            decode(&[0xFB, 0x05, 0x00, 0x01, 0x00, 0x02]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::High,
+                    timeout: Speak2ChatTimeout::Long
+                },
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(&[0xFD, 0x05, 0x00, 0x02, 0x00, 0x03]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Low,
+                    timeout: Speak2ChatTimeout::Off
+                },
+                pushed: true
+            }
+        );
+        assert_eq!(
+            decode(&[0xFB, 0x05, 0x00, 0x00, 0x00, 0x00]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Auto,
+                    timeout: Speak2ChatTimeout::Short
+                },
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(&[0xFB, 0x05, 0x00, 0x00, 0x00, 0x01]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Auto,
+                    timeout: Speak2ChatTimeout::Standard
+                },
+                pushed: false
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parsePauseWhenTakenOff/setPauseWhenTakenOff, c7d169b
+    #[test]
+    fn pause_roundtrip() {
+        assert_eq!(
+            Request::PauseWhenTakenOff.payload(&caps(false)).unwrap(),
+            vec![0xF6, 0x03]
+        );
+        assert_eq!(
+            decode(&[0xF7, 0x03, 0x00, 0x01]).unwrap(),
+            Message::PauseWhenTakenOff {
+                enabled: true,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(&[0xF9, 0x03, 0x00, 0x00]).unwrap(),
+            Message::PauseWhenTakenOff {
+                enabled: false,
+                pushed: true
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:setAutomaticPowerOff (not by time: state ENABLE 0x10 / DISABLE 0x11, time 0), sonyConfig.js:AutoPowerOffState, c7d169b
+    #[test]
+    fn auto_power_off_on_off_only() {
+        let c = caps(false);
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff)
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x10, 0x00]
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::Off)
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x11, 0x00]
+        );
+        assert_eq!(
+            Request::AutoPowerOff.payload(&c).unwrap(),
+            vec![0xF6, 0x04]
+        );
+        assert_eq!(
+            decode(&[0xF7, 0x04, 0x01, 0x10, 0x00]).unwrap(),
+            Message::AutoPowerOff {
+                state: 0x10,
+                time: 0x00,
+                pushed: false
+            }
+        );
+        assert_eq!(
+            auto_power_off_from(0x10, 0x00, false),
+            Ok(AutoPowerOff::WhenTakenOff)
+        );
+        assert_eq!(auto_power_off_from(0x11, 0x00, false), Ok(AutoPowerOff::Off));
+    }
+
+    // derived-upstream: sonySocketV1.js:setAutomaticPowerOff/_parseAutomaticPowerOff (by time: state = time code, DISABLE 0x11, time 0), sonyConfig.js:AutoPowerOffTime, c7d169b
+    #[test]
+    fn auto_power_off_by_time() {
+        let c = timed();
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min30))
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::Off)
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x11, 0x00]
+        );
+        assert_eq!(
+            auto_power_off_from(0x01, 0x01, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min30))
+        );
+        assert_eq!(
+            auto_power_off_from(0x03, 0x03, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Hour3))
+        );
+        assert_eq!(auto_power_off_from(0x11, 0x00, true), Ok(AutoPowerOff::Off));
+        assert_eq!(
+            auto_power_off_from(0x02, 0x02, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Hour1))
+        );
+        assert_eq!(
+            auto_power_off_from(0x00, 0x00, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min5))
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling, c7d169b; second byte 02 accepted: recorded ruling
+    #[test]
+    fn dsee_reply_accepts_type_01_and_02() {
+        assert_eq!(
+            Request::Dsee.payload(&caps(false)).unwrap(),
+            vec![0xE6, 0x02]
+        );
+        for (bytes, pushed) in [
+            ([0xE7, 0x01, 0x00, 0x01], false),
+            ([0xE7, 0x02, 0x00, 0x01], false),
+            ([0xE9, 0x01, 0x00, 0x01], true),
+            ([0xE9, 0x02, 0x00, 0x01], true),
+        ] {
+            assert_eq!(
+                decode(&bytes).unwrap(),
+                Message::Dsee {
+                    enabled: true,
+                    pushed
+                }
+            );
+        }
+        assert_eq!(
+            decode(&[0xE7, 0x01, 0x00, 0x00]).unwrap(),
+            Message::Dsee {
+                enabled: false,
+                pushed: false
+            }
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:setSpeakToChatEnabled/setSpeakToChatConfig/setPauseWhenTakenOff/setAutomaticPowerOff/setAudioUpsampling, c7d169b
+    #[test]
+    fn set_payloads_match_upstream() {
+        let c = timed();
+        assert_eq!(
+            Request::SetSpeakToChat(true).payload(&c).unwrap(),
+            vec![0xF8, 0x05, 0x01, 0x01]
+        );
+        assert_eq!(
+            Request::SetSpeakToChat(false).payload(&c).unwrap(),
+            vec![0xF8, 0x05, 0x01, 0x00]
+        );
+        assert_eq!(
+            Request::SetSpeakToChatConfig(SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::Low,
+                timeout: Speak2ChatTimeout::Standard
+            })
+            .payload(&c)
+            .unwrap(),
+            vec![0xFC, 0x05, 0x00, 0x02, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetPauseWhenTakenOff(true).payload(&c).unwrap(),
+            vec![0xF8, 0x03, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetPauseWhenTakenOff(false).payload(&c).unwrap(),
+            vec![0xF8, 0x03, 0x00, 0x00]
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Hour3))
+                .payload(&c)
+                .unwrap(),
+            vec![0xF8, 0x04, 0x01, 0x03, 0x03]
+        );
+        assert_eq!(
+            Request::SetDsee(true).payload(&c).unwrap(),
+            vec![0xE8, 0x02, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetDsee(false).payload(&c).unwrap(),
+            vec![0xE8, 0x02, 0x00, 0x00]
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:booleanFromByte users (_parsePauseWhenTakenOff etc.), isValidByte in _parseSpeakToChatConfig/_parseAutomaticPowerOff, c7d169b; our rule: out-of-set is an error
+    #[test]
+    fn out_of_set_values_are_errors() {
+        assert_eq!(
+            decode(&[0xF7, 0x03, 0x00, 0x02]),
+            Err(MessageError::OutOfRange {
+                what: "pause when taken off",
+                raw: 2
+            })
+        );
+        assert!(matches!(
+            decode(&[0xF7, 0x05, 0x01, 0x02]),
+            Err(MessageError::OutOfRange { raw: 2, .. })
+        ));
+        assert!(matches!(
+            decode(&[0xE7, 0x01, 0x00, 0x02]),
+            Err(MessageError::OutOfRange { raw: 2, .. })
+        ));
+        // open-ended enums keep the raw value
+        assert_eq!(
+            decode(&[0xFB, 0x05, 0x00, 0x07, 0x00, 0x09]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Unknown(7),
+                    timeout: Speak2ChatTimeout::Unknown(9)
+                },
+                pushed: false
+            }
+        );
+        let bad_sens = Request::SetSpeakToChatConfig(SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::Unknown(7),
+            timeout: Speak2ChatTimeout::Short,
+        });
+        assert_eq!(
+            bad_sens.payload(&caps(false)),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat sensitivity",
+                raw: 7
+            })
+        );
+        let bad_timeout = Request::SetSpeakToChatConfig(SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::Auto,
+            timeout: Speak2ChatTimeout::Unknown(9),
+        });
+        assert_eq!(
+            bad_timeout.payload(&caps(false)),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat timeout",
+                raw: 9
+            })
+        );
+        let bad_time = Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(5)));
+        assert_eq!(
+            bad_time.payload(&timed()),
+            Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: 5
+            })
+        );
+        assert!(matches!(
+            auto_power_off_from(0x12, 0x00, false),
+            Err(MessageError::OutOfRange { raw: 0x12, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x10, 0x01, false),
+            Err(MessageError::OutOfRange { raw: 0x01, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x12, 0x00, true),
+            Err(MessageError::OutOfRange { raw: 0x12, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x10, 0x00, true),
+            Err(MessageError::OutOfRange { raw: 0x10, .. })
+        ));
+        assert!(matches!(
+            auto_power_off_from(0x01, 0x07, true),
+            Err(MessageError::OutOfRange { raw: 0x07, .. })
+        ));
+    }
+
+    // derived-upstream: sonySocketV1.js:setAutomaticPowerOff (by-time branch only when _automaticPowerOffByTime); refusing instead of sending a different state: our deviation (rule A8), not upstream
+    #[test]
+    fn timed_power_off_not_on_model() {
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min5)).payload(&caps(false)),
+            Err(MessageError::NotOnModel {
+                what: "timed auto power off"
+            })
+        );
+        assert_eq!(
+            Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff).payload(&timed()),
+            Err(MessageError::NotOnModel {
+                what: "auto power off when taken off"
+            })
+        );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseSpeakToChatEnable (len 4), _parseSpeakToChatConfig (len 6), _parsePauseWhenTakenOff (len 4), _parseAutomaticPowerOff (len 5), _parseAudioUpsampling (len 4), c7d169b
+    #[test]
+    fn wrong_length_is_an_error() {
+        assert_eq!(decode(&[0xF7, 0x05, 0x01]), Err(too_short_err(0xF7, 3)));
+        assert_eq!(
+            decode(&[0xF7, 0x05, 0x01, 0x01, 0x00]),
+            Err(too_short_err(0xF7, 5))
+        );
+        assert_eq!(
+            decode(&[0xFB, 0x05, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xFB, 5))
+        );
+        assert_eq!(
+            decode(&[0xFB, 0x05, 0x00, 0x01, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xFB, 7))
+        );
+        assert_eq!(decode(&[0xF7, 0x03, 0x00]), Err(too_short_err(0xF7, 3)));
+        assert_eq!(
+            decode(&[0xF9, 0x03, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xF9, 5))
+        );
+        assert_eq!(decode(&[0xF7, 0x04, 0x01, 0x10]), Err(too_short_err(0xF7, 4)));
+        assert_eq!(
+            decode(&[0xF7, 0x04, 0x01, 0x10, 0x00, 0x00]),
+            Err(too_short_err(0xF7, 6))
+        );
+        assert_eq!(decode(&[0xE7, 0x01, 0x00]), Err(too_short_err(0xE7, 3)));
+        assert_eq!(
+            decode(&[0xE9, 0x01, 0x00, 0x01, 0x00]),
+            Err(too_short_err(0xE9, 5))
+        );
     }
 }
