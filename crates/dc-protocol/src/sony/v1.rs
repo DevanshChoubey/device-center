@@ -3,6 +3,8 @@
 
 //! Sony protocol v1 messages: request payloads and reply/notification decoding.
 
+use std::fmt;
+
 use dc_core::{Battery, Part, Percent};
 use thiserror::Error;
 
@@ -60,6 +62,18 @@ const OP_GET_NC_ASM: u8 = 0x66;
 const OP_RET_NC_ASM: u8 = 0x67;
 const OP_SET_NC_ASM: u8 = 0x68;
 const OP_NTFY_NC_ASM: u8 = 0x69;
+// Command-2 opcodes (`sonyConfig.js` `PayloadTypeV1T2` and `PayloadTypeV1T1`'s voice-prompt ids).
+const OP_GET_VOICE_NOTIFICATIONS: u8 = 0x46;
+const OP_RET_VOICE_NOTIFICATIONS: u8 = 0x47;
+const OP_SET_VOICE_NOTIFICATIONS: u8 = 0x48;
+const OP_NTFY_VOICE_NOTIFICATIONS: u8 = 0x49;
+const OP_GET_PAIRED_HOSTS: u8 = 0x36;
+const OP_RET_PAIRED_HOSTS: u8 = 0x37;
+const OP_NTFY_PAIRED_HOSTS: u8 = 0x39;
+/// Sub-type of the paired-host list (`payload[1] === 0x01`).
+const PAIRED_HOSTS_LIST: u8 = 0x01;
+/// Length of an ASCII Bluetooth address.
+const HOST_ADDRESS_LEN: usize = 17;
 
 /// Device-info sub-type carrying the firmware version (`ValueType.FW_VERSION`).
 const DEVICE_INFO_FIRMWARE: u8 = 0x02;
@@ -107,8 +121,8 @@ pub enum MessageError {
         /// The missing feature.
         what: &'static str,
     },
-    /// The firmware string is not valid UTF-8.
-    #[error("firmware version is not valid UTF-8")]
+    /// A text field (firmware version, host name) is not valid UTF-8.
+    #[error("text in the message is not valid UTF-8")]
     BadUtf8,
 }
 
@@ -420,6 +434,12 @@ pub enum Request {
     Dsee,
     /// Turn DSEE on or off.
     SetDsee(bool),
+    /// Ask whether voice notifications are on (command 2).
+    VoiceNotifications,
+    /// Turn voice notifications on or off (command 2).
+    SetVoiceNotifications(bool),
+    /// Ask for the list of paired hosts (command 2).
+    PairedHosts,
 }
 
 impl Request {
@@ -471,6 +491,9 @@ impl Request {
             | Request::AutoPowerOff
             | Request::Dsee
             | Request::SetDsee(_)
+            | Request::VoiceNotifications
+            | Request::SetVoiceNotifications(_)
+            | Request::PairedHosts
             | Request::SetAutoPowerOff(
                 AutoPowerOff::Off | AutoPowerOff::WhenTakenOff | AutoPowerOff::After(_),
             ) => Ok(()),
@@ -555,12 +578,41 @@ impl Request {
                     u8::from(*on),
                 ]
             }
+            Request::VoiceNotifications => vec![OP_GET_VOICE_NOTIFICATIONS, 0x01, 0x01],
+            Request::SetVoiceNotifications(on) => {
+                vec![OP_SET_VOICE_NOTIFICATIONS, 0x01, 0x01, u8::from(*on)]
+            }
+            Request::PairedHosts => vec![OP_GET_PAIRED_HOSTS, PAIRED_HOSTS_LIST],
         })
     }
 
-    /// The message type every request in this protocol version is sent as.
+    /// The message type this request is sent as: command 2 for voice notifications and paired
+    /// hosts, command 1 for everything else.
     pub fn message_type(&self) -> MessageType {
-        MessageType::Command1
+        match self {
+            Request::VoiceNotifications
+            | Request::SetVoiceNotifications(_)
+            | Request::PairedHosts => MessageType::Command2,
+            Request::ProtocolInfo
+            | Request::Firmware
+            | Request::SupportFunctions
+            | Request::Battery(_)
+            | Request::Equalizer
+            | Request::NcAsm { .. }
+            | Request::SetNcAsm(_)
+            | Request::SetEqPreset(_)
+            | Request::SetEqBands { .. }
+            | Request::SpeakToChat
+            | Request::SetSpeakToChat(_)
+            | Request::SpeakToChatConfig
+            | Request::SetSpeakToChatConfig(_)
+            | Request::PauseWhenTakenOff
+            | Request::SetPauseWhenTakenOff(_)
+            | Request::AutoPowerOff
+            | Request::SetAutoPowerOff(_)
+            | Request::Dsee
+            | Request::SetDsee(_) => MessageType::Command1,
+        }
     }
 }
 
@@ -688,6 +740,32 @@ fn set_nc_asm_payload(
     ])
 }
 
+/// One paired host as the device lists it. Holds a raw Bluetooth address and a name, so
+/// [`fmt::Debug`] prints neither.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PairedHostRaw {
+    /// The address as 17 ASCII bytes (`AA:BB:CC:DD:EE:FF`), exactly as sent.
+    pub address: [u8; 17],
+    /// The name the device shows for the host.
+    pub name: String,
+    /// Whether the host is connected (`conn != 0`).
+    pub connected: bool,
+    /// Whether this is the host upstream treats as playing: the last one whose `conn` byte
+    /// equals the list's trailing byte.
+    pub playing: bool,
+}
+
+impl fmt::Debug for PairedHostRaw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairedHostRaw")
+            .field("address", &"<redacted>")
+            .field("name", &"<redacted>")
+            .field("connected", &self.connected)
+            .field("playing", &self.playing)
+            .finish()
+    }
+}
+
 /// A decoded reply or notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
@@ -766,6 +844,20 @@ pub enum Message {
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },
+    /// Voice notifications on or off (command 2).
+    VoiceNotifications {
+        /// Whether they are on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// The paired hosts (command 2), with raw addresses and names.
+    PairedHosts {
+        /// The hosts, in the order the device lists them.
+        hosts: Vec<PairedHostRaw>,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
     /// A message this codec does not handle; only opcode and length are kept.
     Unknown {
         /// Opcode.
@@ -788,15 +880,106 @@ pub fn asm_type_for(support: &[u8]) -> u8 {
     }
 }
 
-/// Decodes one command payload (the payload of a [`super::frame::Frame`]).
+/// Decodes one command payload (the payload of a [`super::frame::Frame`]) of the given type.
+/// Command 1 and command 2 use separate opcode tables; any other type has no messages here and
+/// decodes to [`Message::Unknown`].
 ///
 /// # Errors
 /// [`MessageError`] when the payload is empty, has the wrong length, or holds a value outside
 /// its valid range. Nothing is clamped or replaced.
-pub fn decode(payload: &[u8]) -> Result<Message, MessageError> {
+pub fn decode(kind: MessageType, payload: &[u8]) -> Result<Message, MessageError> {
     let Some((&opcode, _)) = payload.split_first() else {
         return Err(MessageError::Empty);
     };
+    match kind {
+        MessageType::Command1 => decode_command1(opcode, payload),
+        MessageType::Command2 => decode_command2(opcode, payload),
+        MessageType::Ack | MessageType::Unknown(_) => Ok(unknown(payload)),
+    }
+}
+
+fn decode_command2(opcode: u8, payload: &[u8]) -> Result<Message, MessageError> {
+    match opcode {
+        OP_RET_VOICE_NOTIFICATIONS => decode_voice_notifications(payload, false),
+        OP_NTFY_VOICE_NOTIFICATIONS => decode_voice_notifications(payload, true),
+        OP_RET_PAIRED_HOSTS => decode_paired_hosts(payload, false),
+        OP_NTFY_PAIRED_HOSTS => decode_paired_hosts(payload, true),
+        other => Ok(Message::Unknown {
+            opcode: other,
+            len: payload.len(),
+        }),
+    }
+}
+
+// sonySocketV1.js `_parseVoiceNotifications`: length 4, then `booleanFromByte(payload[3])`.
+fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    let [_, _, _, value] = payload else {
+        return Err(too_short(payload));
+    };
+    Ok(Message::VoiceNotifications {
+        enabled: bool_byte(*value, "voice notifications")?,
+        pushed,
+    })
+}
+
+// sonySocketV1.js `_parseDeviceList`: `01 nn { addr[17] conn nameLen name }*nn pb`; the payload
+// must end exactly one byte after the last host. Upstream's `playbackMac` is the last host whose
+// `conn` equals `pb` (even when `pb` is 0), and so is `playing` here.
+fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    if payload.len() < 4 {
+        return Err(too_short(payload));
+    }
+    if payload.get(1).copied() != Some(PAIRED_HOSTS_LIST) {
+        return Ok(unknown(payload));
+    }
+    let count = payload.get(2).copied().map_or(0, usize::from);
+    let mut offset = 3usize;
+    let mut hosts = Vec::new();
+    let mut conns = Vec::new();
+    for _ in 0..count {
+        let address_end = offset.saturating_add(HOST_ADDRESS_LEN);
+        let mut address = [0u8; HOST_ADDRESS_LEN];
+        match payload.get(offset..address_end) {
+            Some(bytes) => address.copy_from_slice(bytes),
+            None => return Err(too_short(payload)),
+        }
+        let (Some(&conn), Some(&name_len)) = (
+            payload.get(address_end),
+            payload.get(address_end.saturating_add(1)),
+        ) else {
+            return Err(too_short(payload));
+        };
+        let name_start = address_end.saturating_add(2);
+        let name_end = name_start.saturating_add(usize::from(name_len));
+        let Some(name_bytes) = payload.get(name_start..name_end) else {
+            return Err(too_short(payload));
+        };
+        let name = std::str::from_utf8(name_bytes)
+            .map_err(|_| MessageError::BadUtf8)?
+            .to_owned();
+        hosts.push(PairedHostRaw {
+            address,
+            name,
+            connected: conn != 0,
+            playing: false,
+        });
+        conns.push(conn);
+        offset = name_end;
+    }
+    let Some(&play_byte) = payload.get(offset) else {
+        return Err(too_short(payload));
+    };
+    if payload.len() != offset.saturating_add(1) {
+        return Err(too_short(payload));
+    }
+    let playing = conns.iter().rposition(|conn| *conn == play_byte);
+    if let Some(host) = playing.and_then(|index| hosts.get_mut(index)) {
+        host.playing = true;
+    }
+    Ok(Message::PairedHosts { hosts, pushed })
+}
+
+fn decode_command1(opcode: u8, payload: &[u8]) -> Result<Message, MessageError> {
     let len = payload.len();
     match opcode {
         OP_RET_PROTOCOL_INFO => decode_protocol_info(payload),
@@ -2178,13 +2361,13 @@ mod tests {
     fn host(addr: &str, conn: u8, name: &str) -> Vec<u8> {
         let mut out = addr.as_bytes().to_vec();
         out.push(conn);
-        out.push(name.len() as u8);
+        out.push(u8::try_from(name.len()).unwrap());
         out.extend_from_slice(name.as_bytes());
         out
     }
 
     fn host_list(op: u8, hosts: &[Vec<u8>], pb: u8) -> Vec<u8> {
-        let mut out = vec![op, 0x01, hosts.len() as u8];
+        let mut out = vec![op, 0x01, u8::try_from(hosts.len()).unwrap()];
         for h in hosts {
             out.extend_from_slice(h);
         }
@@ -2280,6 +2463,35 @@ mod tests {
             decode(MessageType::Command2, &bad),
             Err(MessageError::BadUtf8)
         );
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseDeviceList (`connectedStatus === payload[last]`), c7d169b
+    #[test]
+    fn paired_hosts_play_byte_matches_conn_like_upstream() {
+        let a = "02:00:00:00:00:0A";
+        let b = "02:00:00:00:00:0B";
+        let payload = host_list(
+            0x37,
+            &[host(a, 0x01, "Test Phone"), host(b, 0x01, "Test Laptop")],
+            0x01,
+        );
+        let Message::PairedHosts { hosts, .. } = decode(MessageType::Command2, &payload).unwrap()
+        else {
+            panic!("not hosts");
+        };
+        // upstream keeps the last match
+        assert_eq!(
+            hosts.iter().map(|h| h.playing).collect::<Vec<_>>(),
+            vec![false, true]
+        );
+        // upstream also matches conn 0 against a trailing 0
+        let payload = host_list(0x37, &[host(a, 0x00, "Test Phone")], 0x00);
+        let Message::PairedHosts { hosts, .. } = decode(MessageType::Command2, &payload).unwrap()
+        else {
+            panic!("not hosts");
+        };
+        assert!(!hosts[0].connected);
+        assert!(hosts[0].playing);
     }
 
     // derived-upstream: sonySocketV1.js:_parseDeviceList (zero hosts), c7d169b

@@ -4,6 +4,7 @@
 //! Writes in the Sony v1 session: refuse, mark pending, send once, confirm by read-back.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteError, WriteState};
+use dc_protocol::sony::frame::MessageType;
 use dc_protocol::sony::v1::{ListeningMode, MessageError, NcAsmSetting, Request};
 use tokio::sync::oneshot;
 use tracing::debug;
@@ -54,7 +55,7 @@ impl Session {
         }
         self.write = Some(PendingWrite { target, reply });
         let before = self.replies.get(want);
-        let mut deadline = self.send_payload(payload).await?;
+        let mut deadline = self.send_payload(MessageType::Command1, payload).await?;
         if self.replies.get(want) == before {
             let read_back = match want {
                 Want::Equalizer => Request::Equalizer,

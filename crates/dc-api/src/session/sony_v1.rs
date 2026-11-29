@@ -439,7 +439,7 @@ impl Session {
     /// Sends a request; returns when its reply is due (5 s after sending).
     async fn send_request(&mut self, request: &Request) -> Result<Instant, Stop> {
         match request.payload(&self.model.caps) {
-            Ok(payload) => self.send_payload(payload).await,
+            Ok(payload) => self.send_payload(request.message_type(), payload).await,
             Err(error) => {
                 debug!(%error, "request not sent");
                 Ok(Instant::now())
@@ -449,9 +449,9 @@ impl Session {
 
     /// Sends one command frame and waits up to 300 ms for its ACK. Returns when a reply to it is
     /// due (5 s after sending).
-    async fn send_payload(&mut self, payload: Vec<u8>) -> Result<Instant, Stop> {
+    async fn send_payload(&mut self, kind: MessageType, payload: Vec<u8>) -> Result<Instant, Stop> {
         let frame = Frame {
-            kind: MessageType::Command1,
+            kind,
             seq: self.seq,
             payload,
         };
@@ -471,11 +471,11 @@ impl Session {
             MessageType::Ack => self.acked = true,
             MessageType::Command1 => {
                 self.write_ack(frame.seq).await?;
-                self.apply_payload(&frame.payload);
+                self.apply_payload(MessageType::Command1, &frame.payload);
             }
             MessageType::Command2 => {
                 self.write_ack(frame.seq).await?;
-                debug!(len = frame.payload.len(), "command-2 message not handled");
+                self.apply_payload(MessageType::Command2, &frame.payload);
             }
             MessageType::Unknown(kind) => debug!(kind, "frame of unknown kind ignored"),
         }
@@ -491,9 +491,13 @@ impl Session {
         self.write(encode(&ack)).await
     }
 
-    fn apply_payload(&mut self, payload: &[u8]) {
-        match decode(payload) {
+    fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
+        match decode(kind, payload) {
             Ok(message) => self.apply(message),
+            // No reading belongs to a command-2 message yet.
+            Err(error) if kind == MessageType::Command2 => {
+                debug!(%error, "command-2 message did not decode");
+            }
             Err(error) => self.apply_error(payload, &error),
         }
     }
@@ -546,7 +550,12 @@ impl Session {
             | Message::SpeakToChatConfig { .. }
             | Message::PauseWhenTakenOff { .. }
             | Message::AutoPowerOff { .. }
-            | Message::Dsee { .. } => debug!("settings message not handled yet"),
+            | Message::Dsee { .. }
+            | Message::VoiceNotifications { .. } => debug!("settings message not handled yet"),
+            // The hosts hold addresses and names: only their count is logged.
+            Message::PairedHosts { hosts, .. } => {
+                debug!(count = hosts.len(), "paired hosts not handled yet");
+            }
             Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
         }
     }
