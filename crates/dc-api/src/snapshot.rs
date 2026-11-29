@@ -4,7 +4,10 @@ use dc_core::{
     Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, WriteState,
 };
 
-pub use dc_protocol::sony::v1::{EqPreset, ListeningMode, NcAsmSetting};
+pub use dc_protocol::sony::v1::{
+    AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
+    Speak2ChatTimeout, SpeakToChatConfig,
+};
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

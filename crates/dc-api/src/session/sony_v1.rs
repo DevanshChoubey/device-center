@@ -438,7 +438,7 @@ impl Session {
 
     /// Sends a request; returns when its reply is due (5 s after sending).
     async fn send_request(&mut self, request: &Request) -> Result<Instant, Stop> {
-        match request.payload(self.model.caps.wind_noise_reduction) {
+        match request.payload(&self.model.caps) {
             Ok(payload) => self.send_payload(payload).await,
             Err(error) => {
                 debug!(%error, "request not sent");
@@ -541,6 +541,12 @@ impl Session {
                 bands,
                 pushed,
             } => self.apply_equalizer(Equalizer { preset, bands }, pushed, now),
+            // Not shown yet: the session handles these when their settings are wired in.
+            Message::SpeakToChat { .. }
+            | Message::SpeakToChatConfig { .. }
+            | Message::PauseWhenTakenOff { .. }
+            | Message::AutoPowerOff { .. }
+            | Message::Dsee { .. } => debug!("settings message not handled yet"),
             Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
         }
     }

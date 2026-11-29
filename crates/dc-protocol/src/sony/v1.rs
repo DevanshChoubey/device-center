@@ -7,6 +7,7 @@ use dc_core::{Battery, Part, Percent};
 use thiserror::Error;
 
 use super::frame::MessageType;
+use crate::model::SonyCaps;
 
 /// Highest ambient-sound level the device accepts.
 const MAX_AMBIENT_LEVEL: u8 = 20;
@@ -16,6 +17,18 @@ const MAX_BAND: i8 = 10;
 const BAND_OFFSET: i8 = 10;
 /// Number of EQ bands.
 const BAND_COUNT: usize = 6;
+
+/// Parameter ids inside the SYSTEM and AUDIO families.
+const PARAM_AUDIO_UPSAMPLING: u8 = 0x02;
+const PARAM_PAUSE: u8 = 0x03;
+const PARAM_AUTO_POWER_OFF: u8 = 0x04;
+const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
+/// Auto-power-off state byte without timed power off: on (when taken off).
+const APO_STATE_ENABLE: u8 = 0x10;
+/// Auto-power-off state byte: off.
+const APO_STATE_DISABLE: u8 = 0x11;
+/// Highest power-off time code.
+const APO_MAX_TIME: u8 = 0x03;
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV1T1`).
 const OP_GET_PROTOCOL_INFO: u8 = 0x00;
@@ -27,6 +40,18 @@ const OP_RET_SUPPORT: u8 = 0x07;
 const OP_GET_BATTERY: u8 = 0x10;
 const OP_RET_BATTERY: u8 = 0x11;
 const OP_NTFY_BATTERY: u8 = 0x13;
+const OP_GET_AUDIO_PARAM: u8 = 0xE6;
+const OP_RET_AUDIO_PARAM: u8 = 0xE7;
+const OP_SET_AUDIO_PARAM: u8 = 0xE8;
+const OP_NTFY_AUDIO_PARAM: u8 = 0xE9;
+const OP_GET_SYSTEM_PARAM: u8 = 0xF6;
+const OP_RET_SYSTEM_PARAM: u8 = 0xF7;
+const OP_SET_SYSTEM_PARAM: u8 = 0xF8;
+const OP_NTFY_SYSTEM_PARAM: u8 = 0xF9;
+const OP_GET_SYSTEM_EXT: u8 = 0xFA;
+const OP_RET_SYSTEM_EXT: u8 = 0xFB;
+const OP_SET_SYSTEM_EXT: u8 = 0xFC;
+const OP_NTFY_SYSTEM_EXT: u8 = 0xFD;
 const OP_GET_EQ: u8 = 0x56;
 const OP_RET_EQ: u8 = 0x57;
 const OP_SET_EQ: u8 = 0x58;
@@ -141,6 +166,140 @@ pub struct NcAsmSetting {
     pub ambient_level: u8,
 }
 
+/// Speak-to-chat microphone sensitivity. Open set: unknown codes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speak2ChatSensitivity {
+    /// Automatic.
+    Auto,
+    /// High.
+    High,
+    /// Low.
+    Low,
+    /// A code this version does not know.
+    Unknown(u8),
+}
+
+impl Speak2ChatSensitivity {
+    /// The wire code.
+    pub fn code(self) -> u8 {
+        match self {
+            Speak2ChatSensitivity::Auto => 0x00,
+            Speak2ChatSensitivity::High => 0x01,
+            Speak2ChatSensitivity::Low => 0x02,
+            Speak2ChatSensitivity::Unknown(raw) => raw,
+        }
+    }
+
+    /// Reads a wire code; unknown codes are kept.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => Speak2ChatSensitivity::Auto,
+            0x01 => Speak2ChatSensitivity::High,
+            0x02 => Speak2ChatSensitivity::Low,
+            other => Speak2ChatSensitivity::Unknown(other),
+        }
+    }
+}
+
+/// How long speak-to-chat waits before ending. Open set: unknown codes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speak2ChatTimeout {
+    /// Short.
+    Short,
+    /// Standard.
+    Standard,
+    /// Long.
+    Long,
+    /// Never ends on its own.
+    Off,
+    /// A code this version does not know.
+    Unknown(u8),
+}
+
+impl Speak2ChatTimeout {
+    /// The wire code.
+    pub fn code(self) -> u8 {
+        match self {
+            Speak2ChatTimeout::Short => 0x00,
+            Speak2ChatTimeout::Standard => 0x01,
+            Speak2ChatTimeout::Long => 0x02,
+            Speak2ChatTimeout::Off => 0x03,
+            Speak2ChatTimeout::Unknown(raw) => raw,
+        }
+    }
+
+    /// Reads a wire code; unknown codes are kept.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => Speak2ChatTimeout::Short,
+            0x01 => Speak2ChatTimeout::Standard,
+            0x02 => Speak2ChatTimeout::Long,
+            0x03 => Speak2ChatTimeout::Off,
+            other => Speak2ChatTimeout::Unknown(other),
+        }
+    }
+}
+
+/// Speak-to-chat configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpeakToChatConfig {
+    /// Microphone sensitivity.
+    pub sensitivity: Speak2ChatSensitivity,
+    /// How long it waits before ending.
+    pub timeout: Speak2ChatTimeout,
+}
+
+/// Idle time before the device powers off on its own. Open set: unknown codes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerOffTime {
+    /// After 5 minutes.
+    Min5,
+    /// After 30 minutes.
+    Min30,
+    /// After 1 hour.
+    Hour1,
+    /// After 3 hours.
+    Hour3,
+    /// A code this version does not know.
+    Unknown(u8),
+}
+
+impl PowerOffTime {
+    /// The wire code.
+    pub fn code(self) -> u8 {
+        match self {
+            PowerOffTime::Min5 => 0x00,
+            PowerOffTime::Min30 => 0x01,
+            PowerOffTime::Hour1 => 0x02,
+            PowerOffTime::Hour3 => 0x03,
+            PowerOffTime::Unknown(raw) => raw,
+        }
+    }
+
+    /// Reads a wire code; unknown codes are kept.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => PowerOffTime::Min5,
+            0x01 => PowerOffTime::Min30,
+            0x02 => PowerOffTime::Hour1,
+            0x03 => PowerOffTime::Hour3,
+            other => PowerOffTime::Unknown(other),
+        }
+    }
+}
+
+/// Automatic power off. Which variants exist depends on the model: `WhenTakenOff` on models
+/// without timed power off, `After` on models with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoPowerOff {
+    /// Never powers off on its own.
+    Off,
+    /// Powers off when taken off (models without timed power off).
+    WhenTakenOff,
+    /// Powers off after the given idle time (models with timed power off).
+    After(PowerOffTime),
+}
+
 /// Equalizer preset. Open set: firmware may add presets, so unknown codes are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqPreset {
@@ -241,6 +400,26 @@ pub enum Request {
         /// Band gains.
         bands: [i8; 6],
     },
+    /// Ask whether speak-to-chat is on.
+    SpeakToChat,
+    /// Turn speak-to-chat on or off.
+    SetSpeakToChat(bool),
+    /// Ask for the speak-to-chat configuration.
+    SpeakToChatConfig,
+    /// Set the speak-to-chat configuration.
+    SetSpeakToChatConfig(SpeakToChatConfig),
+    /// Ask whether playback pauses when the device is taken off.
+    PauseWhenTakenOff,
+    /// Turn pause-when-taken-off on or off.
+    SetPauseWhenTakenOff(bool),
+    /// Ask for the automatic power-off state.
+    AutoPowerOff,
+    /// Set the automatic power-off state.
+    SetAutoPowerOff(AutoPowerOff),
+    /// Ask whether DSEE (audio upsampling) is on.
+    Dsee,
+    /// Turn DSEE on or off.
+    SetDsee(bool),
 }
 
 impl Request {
@@ -272,23 +451,57 @@ impl Request {
                 }
                 Ok(())
             }
+            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(raw))) => {
+                Err(MessageError::OutOfRange {
+                    what: "power off time",
+                    raw: *raw,
+                })
+            }
             Request::ProtocolInfo
             | Request::Firmware
             | Request::SupportFunctions
             | Request::Battery(_)
             | Request::Equalizer
-            | Request::NcAsm { .. } => Ok(()),
+            | Request::NcAsm { .. }
+            | Request::SpeakToChat
+            | Request::SetSpeakToChat(_)
+            | Request::SpeakToChatConfig
+            | Request::PauseWhenTakenOff
+            | Request::SetPauseWhenTakenOff(_)
+            | Request::AutoPowerOff
+            | Request::Dsee
+            | Request::SetDsee(_)
+            | Request::SetAutoPowerOff(
+                AutoPowerOff::Off | AutoPowerOff::WhenTakenOff | AutoPowerOff::After(_),
+            ) => Ok(()),
             Request::SetEqPreset(preset) => check_preset(*preset),
+            Request::SetSpeakToChatConfig(config) => {
+                if let Speak2ChatSensitivity::Unknown(raw) = config.sensitivity {
+                    return Err(MessageError::OutOfRange {
+                        what: "speak-to-chat sensitivity",
+                        raw,
+                    });
+                }
+                if let Speak2ChatTimeout::Unknown(raw) = config.timeout {
+                    return Err(MessageError::OutOfRange {
+                        what: "speak-to-chat timeout",
+                        raw,
+                    });
+                }
+                Ok(())
+            }
         }
     }
 
-    /// The command payload for this request. `wind_supported` says whether the model has
-    /// wind-noise reduction. Validates first and never substitutes a value.
+    /// The command payload for this request on a model with the given capabilities. Validates
+    /// first and never substitutes a value.
     ///
     /// # Errors
     /// Any error of [`Request::validate`], or [`MessageError::NotOnModel`] for
-    /// [`ListeningMode::Wind`] on a model without wind-noise reduction.
-    pub fn payload(&self, wind_supported: bool) -> Result<Vec<u8>, MessageError> {
+    /// [`ListeningMode::Wind`] on a model without wind-noise reduction, for a timed
+    /// [`AutoPowerOff`] on a model without timed power off, or for
+    /// [`AutoPowerOff::WhenTakenOff`] on a model with it.
+    pub fn payload(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         self.validate()?;
         Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],
@@ -297,7 +510,7 @@ impl Request {
             Request::Battery(kind) => vec![OP_GET_BATTERY, kind.code()],
             Request::Equalizer => vec![OP_GET_EQ, 0x01],
             Request::NcAsm { asm_type } => vec![OP_GET_NC_ASM, *asm_type],
-            Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, wind_supported)?,
+            Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, caps.wind_noise_reduction)?,
             Request::SetEqPreset(preset) => vec![OP_SET_EQ, 0x01, preset.code(), 0x00],
             Request::SetEqBands { preset, bands } => {
                 let mut out = vec![OP_SET_EQ, 0x01, preset.code(), 0x06];
@@ -306,12 +519,106 @@ impl Request {
                 }
                 out
             }
+            Request::SpeakToChat => vec![OP_GET_SYSTEM_PARAM, PARAM_SPEAK_TO_CHAT],
+            Request::SetSpeakToChat(on) => {
+                vec![
+                    OP_SET_SYSTEM_PARAM,
+                    PARAM_SPEAK_TO_CHAT,
+                    0x01,
+                    u8::from(*on),
+                ]
+            }
+            Request::SpeakToChatConfig => vec![OP_GET_SYSTEM_EXT, PARAM_SPEAK_TO_CHAT],
+            Request::SetSpeakToChatConfig(config) => vec![
+                OP_SET_SYSTEM_EXT,
+                PARAM_SPEAK_TO_CHAT,
+                0x00,
+                config.sensitivity.code(),
+                0x00,
+                config.timeout.code(),
+            ],
+            Request::PauseWhenTakenOff => vec![OP_GET_SYSTEM_PARAM, PARAM_PAUSE],
+            Request::SetPauseWhenTakenOff(on) => {
+                vec![OP_SET_SYSTEM_PARAM, PARAM_PAUSE, 0x00, u8::from(*on)]
+            }
+            Request::AutoPowerOff => vec![OP_GET_SYSTEM_PARAM, PARAM_AUTO_POWER_OFF],
+            Request::SetAutoPowerOff(setting) => {
+                let (state, time) = auto_power_off_bytes(*setting, caps.auto_power_off_by_time)?;
+                vec![OP_SET_SYSTEM_PARAM, PARAM_AUTO_POWER_OFF, 0x01, state, time]
+            }
+            Request::Dsee => vec![OP_GET_AUDIO_PARAM, PARAM_AUDIO_UPSAMPLING],
+            Request::SetDsee(on) => {
+                vec![
+                    OP_SET_AUDIO_PARAM,
+                    PARAM_AUDIO_UPSAMPLING,
+                    0x00,
+                    u8::from(*on),
+                ]
+            }
         })
     }
 
     /// The message type every request in this protocol version is sent as.
     pub fn message_type(&self) -> MessageType {
         MessageType::Command1
+    }
+}
+
+/// The `(state, time)` bytes upstream sends for an auto-power-off setting.
+fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8), MessageError> {
+    match setting {
+        AutoPowerOff::Off => Ok((APO_STATE_DISABLE, 0x00)),
+        AutoPowerOff::WhenTakenOff if by_time => Err(MessageError::NotOnModel {
+            what: "auto power off when taken off",
+        }),
+        AutoPowerOff::WhenTakenOff => Ok((APO_STATE_ENABLE, 0x00)),
+        AutoPowerOff::After(_) if !by_time => Err(MessageError::NotOnModel {
+            what: "timed auto power off",
+        }),
+        AutoPowerOff::After(time) => Ok((time.code(), time.code())),
+    }
+}
+
+/// Interprets the raw bytes of an auto-power-off reply for a model, with or without timed
+/// power off.
+///
+/// # Errors
+/// [`MessageError::OutOfRange`] for a state or time byte the model cannot report.
+pub fn auto_power_off_from(
+    state: u8,
+    time: u8,
+    by_time: bool,
+) -> Result<AutoPowerOff, MessageError> {
+    if by_time {
+        if time > APO_MAX_TIME {
+            return Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: time,
+            });
+        }
+        match state {
+            APO_STATE_DISABLE => Ok(AutoPowerOff::Off),
+            0..=APO_MAX_TIME => Ok(AutoPowerOff::After(PowerOffTime::from_code(time))),
+            raw => Err(MessageError::OutOfRange {
+                what: "auto power off state",
+                raw,
+            }),
+        }
+    } else {
+        if time != 0x00 {
+            return Err(MessageError::OutOfRange {
+                what: "auto power off time",
+                raw: time,
+            });
+        }
+        match state {
+            APO_STATE_ENABLE => Ok(AutoPowerOff::WhenTakenOff),
+            APO_STATE_DISABLE => Ok(AutoPowerOff::Off),
+            raw => Err(MessageError::OutOfRange {
+                what: "auto power off state",
+                raw,
+            }),
+        }
     }
 }
 
@@ -421,6 +728,44 @@ pub enum Message {
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },
+    /// Speak-to-chat on or off.
+    SpeakToChat {
+        /// Whether it is on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Speak-to-chat configuration.
+    SpeakToChatConfig {
+        /// The configuration.
+        config: SpeakToChatConfig,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Pause when taken off, on or off.
+    PauseWhenTakenOff {
+        /// Whether it is on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Automatic power off, as raw bytes; interpret with [`auto_power_off_from`], which needs
+    /// the model.
+    AutoPowerOff {
+        /// The state byte.
+        state: u8,
+        /// The time byte.
+        time: u8,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// DSEE (audio upsampling) on or off.
+    Dsee {
+        /// Whether it is on.
+        enabled: bool,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
     /// A message this codec does not handle; only opcode and length are kept.
     Unknown {
         /// Opcode.
@@ -463,8 +808,96 @@ pub fn decode(payload: &[u8]) -> Result<Message, MessageError> {
         OP_NTFY_NC_ASM => decode_nc_asm(payload, true),
         OP_RET_EQ => decode_eq(payload, false),
         OP_NTFY_EQ => decode_eq(payload, true),
+        OP_RET_SYSTEM_PARAM => decode_system(payload, false),
+        OP_NTFY_SYSTEM_PARAM => decode_system(payload, true),
+        OP_RET_SYSTEM_EXT => decode_system_ext(payload, false),
+        OP_NTFY_SYSTEM_EXT => decode_system_ext(payload, true),
+        OP_RET_AUDIO_PARAM => decode_audio(payload, false),
+        OP_NTFY_AUDIO_PARAM => decode_audio(payload, true),
         other => Ok(Message::Unknown { opcode: other, len }),
     }
+}
+
+/// Reads a 00/01 byte; upstream's `booleanFromByte` rejects anything else, and so do we.
+fn bool_byte(raw: u8, what: &'static str) -> Result<bool, MessageError> {
+    match raw {
+        0x00 => Ok(false),
+        0x01 => Ok(true),
+        raw => Err(MessageError::OutOfRange { what, raw }),
+    }
+}
+
+fn unknown(payload: &[u8]) -> Message {
+    let opcode = payload.first().copied().unwrap_or(0);
+    Message::Unknown {
+        opcode,
+        len: payload.len(),
+    }
+}
+
+fn decode_system(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload.get(1).copied() {
+        Some(PARAM_PAUSE) => {
+            let [_, _, _, value] = payload else {
+                return Err(too_short(payload));
+            };
+            Ok(Message::PauseWhenTakenOff {
+                enabled: bool_byte(*value, "pause when taken off")?,
+                pushed,
+            })
+        }
+        Some(PARAM_AUTO_POWER_OFF) => {
+            let [_, _, _, state, time] = payload else {
+                return Err(too_short(payload));
+            };
+            Ok(Message::AutoPowerOff {
+                state: *state,
+                time: *time,
+                pushed,
+            })
+        }
+        Some(PARAM_SPEAK_TO_CHAT) => {
+            let [_, _, _, value] = payload else {
+                return Err(too_short(payload));
+            };
+            Ok(Message::SpeakToChat {
+                enabled: bool_byte(*value, "speak to chat")?,
+                pushed,
+            })
+        }
+        Some(_) | None => Ok(unknown(payload)),
+    }
+}
+
+fn decode_system_ext(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    if payload.get(1).copied() != Some(PARAM_SPEAK_TO_CHAT) {
+        return Ok(unknown(payload));
+    }
+    let [_, _, _, sensitivity, _, timeout] = payload else {
+        return Err(too_short(payload));
+    };
+    Ok(Message::SpeakToChatConfig {
+        config: SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::from_code(*sensitivity),
+            timeout: Speak2ChatTimeout::from_code(*timeout),
+        },
+        pushed,
+    })
+}
+
+fn decode_audio(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    // Upstream dispatches on `payload[1] === 0x01`; the device also answers with 02 (recorded
+    // ruling), so both are DSEE.
+    if !matches!(payload.get(1).copied(), Some(0x01 | 0x02)) {
+        return Ok(unknown(payload));
+    }
+    let [_, _, _, value] = payload else {
+        return Err(too_short(payload));
+    };
+    Ok(Message::Dsee {
+        enabled: bool_byte(*value, "dsee")?,
+        pushed,
+    })
 }
 
 fn too_short(payload: &[u8]) -> MessageError {
@@ -647,8 +1080,8 @@ fn decode_eq(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dc_core::{Battery, Part, Percent};
     use crate::model::SonyCaps;
+    use dc_core::{Battery, Part, Percent};
     use proptest::prelude::*;
 
     fn caps(wind: bool) -> SonyCaps {
@@ -730,26 +1163,40 @@ mod tests {
             Request::ProtocolInfo.payload(&caps(true)).unwrap(),
             vec![0x00, 0x00]
         );
-        assert_eq!(Request::Firmware.payload(&caps(true)).unwrap(), vec![0x04, 0x02]);
+        assert_eq!(
+            Request::Firmware.payload(&caps(true)).unwrap(),
+            vec![0x04, 0x02]
+        );
         assert_eq!(
             Request::SupportFunctions.payload(&caps(true)).unwrap(),
             vec![0x06, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Single).payload(&caps(true)).unwrap(),
+            Request::Battery(BatteryKind::Single)
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x10, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Dual).payload(&caps(true)).unwrap(),
+            Request::Battery(BatteryKind::Dual)
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x10, 0x01]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Case).payload(&caps(true)).unwrap(),
+            Request::Battery(BatteryKind::Case)
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x10, 0x02]
         );
-        assert_eq!(Request::Equalizer.payload(&caps(true)).unwrap(), vec![0x56, 0x01]);
         assert_eq!(
-            Request::NcAsm { asm_type: 0x02 }.payload(&caps(true)).unwrap(),
+            Request::Equalizer.payload(&caps(true)).unwrap(),
+            vec![0x56, 0x01]
+        );
+        assert_eq!(
+            Request::NcAsm { asm_type: 0x02 }
+                .payload(&caps(true))
+                .unwrap(),
             vec![0x66, 0x02]
         );
         assert_eq!(
@@ -1352,10 +1799,7 @@ mod tests {
                 .unwrap(),
             vec![0xF8, 0x04, 0x01, 0x11, 0x00]
         );
-        assert_eq!(
-            Request::AutoPowerOff.payload(&c).unwrap(),
-            vec![0xF6, 0x04]
-        );
+        assert_eq!(Request::AutoPowerOff.payload(&c).unwrap(), vec![0xF6, 0x04]);
         assert_eq!(
             decode(&[0xF7, 0x04, 0x01, 0x10, 0x00]).unwrap(),
             Message::AutoPowerOff {
@@ -1368,7 +1812,10 @@ mod tests {
             auto_power_off_from(0x10, 0x00, false),
             Ok(AutoPowerOff::WhenTakenOff)
         );
-        assert_eq!(auto_power_off_from(0x11, 0x00, false), Ok(AutoPowerOff::Off));
+        assert_eq!(
+            auto_power_off_from(0x11, 0x00, false),
+            Ok(AutoPowerOff::Off)
+        );
     }
 
     // derived-upstream: sonySocketV1.js:setAutomaticPowerOff/_parseAutomaticPowerOff (by time: state = time code, DISABLE 0x11, time 0), sonyConfig.js:AutoPowerOffTime, c7d169b
@@ -1600,7 +2047,10 @@ mod tests {
             decode(&[0xF9, 0x03, 0x00, 0x01, 0x00]),
             Err(too_short_err(0xF9, 5))
         );
-        assert_eq!(decode(&[0xF7, 0x04, 0x01, 0x10]), Err(too_short_err(0xF7, 4)));
+        assert_eq!(
+            decode(&[0xF7, 0x04, 0x01, 0x10]),
+            Err(too_short_err(0xF7, 4))
+        );
         assert_eq!(
             decode(&[0xF7, 0x04, 0x01, 0x10, 0x00, 0x00]),
             Err(too_short_err(0xF7, 6))

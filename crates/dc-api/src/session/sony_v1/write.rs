@@ -86,7 +86,7 @@ impl Session {
                     return Err(self.not_on_model(FEATURE_NOISE_CANCELLING));
                 }
                 let payload = Request::SetNcAsm(requested)
-                    .payload(caps.wind_noise_reduction)
+                    .payload(&caps)
                     .map_err(refuse)?;
                 Ok((
                     Target::Listening(as_sent(requested)),
@@ -99,7 +99,7 @@ impl Session {
                     return Err(self.not_on_model(FEATURE_EQUALIZER));
                 }
                 let payload = Request::SetEqPreset(preset)
-                    .payload(caps.wind_noise_reduction)
+                    .payload(&caps)
                     .map_err(refuse)?;
                 Ok((Target::EqPreset(preset), payload, Want::Equalizer))
             }
@@ -125,7 +125,7 @@ impl Session {
                     }
                 };
                 let payload = Request::SetEqBands { preset, bands }
-                    .payload(caps.wind_noise_reduction)
+                    .payload(&caps)
                     .map_err(refuse)?;
                 Ok((
                     Target::EqBands(Equalizer { preset, bands }),
