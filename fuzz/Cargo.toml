@@ -1,0 +1,23 @@
+[package]
+name = "dc-protocol-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+dc-protocol = { path = "../crates/dc-protocol" }
+
+[[bin]]
+name = "sony_frame"
+path = "fuzz_targets/sony_frame.rs"
+test = false
+doc = false
+bench = false
+
+# Not a member of the main workspace.
+[workspace]

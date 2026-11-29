@@ -20,6 +20,7 @@ allow = [
 # workspace crate must be added here on purpose.
 exceptions = [
   { allow = ["GPL-3.0-or-later"], crate = "dc-core" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-protocol" },
 ]
 
 [bans]

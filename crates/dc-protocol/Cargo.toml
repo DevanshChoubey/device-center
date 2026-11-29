@@ -1,0 +1,18 @@
+[package]
+name = "dc-protocol"
+description = "Pure device protocol codecs for device-center: bytes in, messages out, no I/O."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
