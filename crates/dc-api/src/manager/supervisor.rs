@@ -34,6 +34,32 @@ pub(super) struct Target {
     pub(super) addr: BtAddr,
     pub(super) model: &'static ModelEntry,
     pub(super) profile: Uuid128,
+    /// When the device was last connected before this supervisor started, if known (from
+    /// [`connecting`]).
+    pub(super) last_seen: Option<Timestamp>,
+}
+
+/// Marks the link `Connecting` as a supervisor is about to start, so a front end reading the
+/// devices right after a listing never sees a connected device as not connected. Returns when
+/// the device was last connected, if known.
+pub(super) fn connecting(state: &watch::Sender<DeviceSnapshot>) -> Option<Timestamp> {
+    let mut last_seen = None;
+    state.send_if_modified(|s| match s.link {
+        LinkState::NotConnected { last_seen: seen } => {
+            last_seen = seen;
+            s.link = LinkState::Connecting;
+            true
+        }
+        LinkState::Lost { at } => {
+            last_seen = Some(at);
+            s.link = LinkState::Connecting;
+            true
+        }
+        LinkState::Connecting | LinkState::Connected { .. } | LinkState::Reconnecting { .. } => {
+            false
+        }
+    });
+    last_seen
 }
 
 /// Why the supervisor stops.
@@ -57,12 +83,12 @@ pub(super) async fn run(
     let mut supervisor = Supervisor {
         cancel: shared.cancel.subscribe(),
         shared,
-        target,
         state,
         os_connected,
         attempt: 0,
         busy_since: None,
-        last_seen: None,
+        last_seen: target.last_seen,
+        target,
     };
     async move {
         let exit = supervisor.serve().await;
@@ -94,23 +120,6 @@ impl Supervisor {
     }
 
     async fn serve(&mut self) -> Exit {
-        let mut last_seen = None;
-        self.state.send_if_modified(|s| match s.link {
-            LinkState::NotConnected { last_seen: seen } => {
-                last_seen = seen;
-                s.link = LinkState::Connecting;
-                true
-            }
-            LinkState::Lost { at } => {
-                last_seen = Some(at);
-                s.link = LinkState::Connecting;
-                true
-            }
-            LinkState::Connecting
-            | LinkState::Connected { .. }
-            | LinkState::Reconnecting { .. } => false,
-        });
-        self.last_seen = last_seen;
         loop {
             if let Err(exit) = self.attempt_once().await {
                 return exit;

@@ -554,6 +554,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Re
     }
     for (id, addr, model, profile, state, os_connected) in start {
         let span = info_span!("device", device = %id.short());
+        let last_seen = supervisor::connecting(&state);
         supervisors.spawn(supervisor::run(
             Arc::clone(shared),
             supervisor::Target {
@@ -561,6 +562,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Re
                 addr,
                 model,
                 profile,
+                last_seen,
             },
             state,
             os_connected,
@@ -704,6 +706,39 @@ mod tests {
             ..config
         };
         assert_eq!(empty.backoff_ms(0), 1000);
+    }
+
+    #[tokio::test]
+    async fn a_connected_v1_device_is_connecting_once_listed() {
+        // `listed()` answers right after the first listing; a front end reading the devices then
+        // must not see a connected device as not connected because its supervisor has not run
+        // yet (rule A2). No await between the listing and the check: the supervisor cannot run.
+        let device = dc_transport::PairedDevice {
+            addr: BtAddr([2, 0, 0, 0, 0, 1]),
+            name: Some("Studio Cans".to_owned()),
+            // derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
+            modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
+            uuids: vec![dc_protocol::model::SONY_V1_UUID],
+            connected: true,
+        };
+        let transport = Arc::new(dc_transport::RecordedTransport::new(
+            device,
+            dc_transport::parse("").unwrap(),
+        ));
+        let (manager, _task) = DeviceManager::build(
+            Handle::current(),
+            transport,
+            Clock::system(),
+            Arc::new(|| {}),
+            ManagerConfig::new([0; 32]),
+        );
+        let mut supervisors = JoinSet::new();
+        relist(&manager.shared, &mut supervisors).await.unwrap();
+        let devices = manager.devices();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].model, Some("WH-1000XM4"));
+        assert_eq!(devices[0].link, LinkState::Connecting);
+        supervisors.abort_all();
     }
 
     #[test]
