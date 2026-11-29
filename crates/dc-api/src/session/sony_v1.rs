@@ -324,31 +324,43 @@ fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
     update(&mut s.paired_hosts, |r| r.make_stale(now));
 }
 
-/// This session holds the control channel, so a reading that says another app holds it is
-/// false. It shows what a reading shows before the first reply on a fresh link
-/// ([`DeviceSnapshot::not_connected`]): a battery part not read yet is absent, any other reading
-/// is `Error(NotConnected)`. Nothing is guessed; the device's replies replace these.
-fn clear_busy(s: &mut DeviceSnapshot) {
-    s.battery.retain(|p| !is_busy(&p.reading));
-    unbusy(&mut s.firmware);
-    unbusy(&mut s.listening);
-    unbusy(&mut s.equalizer);
-    unbusy(&mut s.speak_to_chat);
-    unbusy(&mut s.speak_to_chat_config);
-    unbusy(&mut s.dsee);
-    unbusy(&mut s.pause_when_taken_off);
-    unbusy(&mut s.auto_power_off);
-    unbusy(&mut s.voice_notifications);
-    unbusy(&mut s.paired_hosts);
+/// The link is up and this session has not been answered yet, so a reading that says the device
+/// is not connected, that another app holds the control channel, or that a part was not
+/// reported is about an earlier link or an earlier state, and none is true now. Each becomes
+/// `Error(NotReadYet)`: a battery part keeps its place, and a battery list that is empty stays
+/// empty (no part is invented). A value is left as `make_all_stale` made it, and `Unsupported`
+/// and any other error are left alone. The device's replies replace these.
+fn reset_for_new_link(s: &mut DeviceSnapshot) {
+    for part in &mut s.battery {
+        not_read_yet(&mut part.reading);
+    }
+    not_read_yet(&mut s.firmware);
+    not_read_yet(&mut s.listening);
+    not_read_yet(&mut s.equalizer);
+    not_read_yet(&mut s.speak_to_chat);
+    not_read_yet(&mut s.speak_to_chat_config);
+    not_read_yet(&mut s.dsee);
+    not_read_yet(&mut s.pause_when_taken_off);
+    not_read_yet(&mut s.auto_power_off);
+    not_read_yet(&mut s.voice_notifications);
+    not_read_yet(&mut s.paired_hosts);
 }
 
-fn is_busy<T>(reading: &Reading<T>) -> bool {
-    matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
-}
-
-fn unbusy<T>(reading: &mut Reading<T>) {
-    if is_busy(reading) {
-        *reading = Reading::Error(ReadError::NotConnected);
+fn not_read_yet<T>(reading: &mut Reading<T>) {
+    match reading {
+        Reading::Error(
+            ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NotReported,
+        ) => *reading = Reading::Error(ReadError::NotReadYet),
+        Reading::Error(
+            ReadError::NotReadYet
+            | ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::NoReply
+            | ReadError::LinkDropped
+            | ReadError::InvalidValue { .. },
+        )
+        | Reading::Value { .. }
+        | Reading::Unsupported { .. } => {}
     }
 }
 
@@ -447,7 +459,7 @@ impl Session {
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
             make_all_stale(s, now);
-            clear_busy(s);
+            reset_for_new_link(s);
             if !listening_on {
                 s.listening = unsupported(FEATURE_LISTENING, model);
             }

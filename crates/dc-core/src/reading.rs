@@ -40,6 +40,10 @@ pub enum ReadError {
     /// The device is not connected.
     #[error("the device is not connected")]
     NotConnected,
+    /// The link is up and the device has not answered this reading on it yet. Nothing from an
+    /// earlier link stands in for it.
+    #[error("not read from the device yet")]
+    NotReadYet,
     /// The device's model is not one we know.
     #[error("this device's model is not recognised")]
     ModelNotRecognised,

@@ -23,7 +23,7 @@ pub(crate) fn matching<'a>(devices: &'a [DeviceSnapshot], query: &str) -> Vec<&'
 }
 
 /// Whether a reading is still waiting for this link's first answer: nothing read on this link
-/// yet (`Error(NotConnected)` while connected, as a session shows before its first reply) or a
+/// yet (`Error(NotReadYet)`, as a session shows before its first reply) or a
 /// value carried over from an earlier link (stale).
 fn waiting<T>(r: &Reading<T>) -> bool {
     match r {
@@ -33,7 +33,7 @@ fn waiting<T>(r: &Reading<T>) -> bool {
         },
         Reading::Unsupported { .. } => false,
         Reading::Error(e) => match e {
-            ReadError::NotConnected => true,
+            ReadError::NotConnected | ReadError::NotReadYet => true,
             ReadError::ModelNotRecognised
             | ReadError::FeatureNotOnModel
             | ReadError::NoReply

@@ -839,3 +839,54 @@ fn paired_devices_line_has_no_address() {
         assert!(!shown.contains("02:00:00:aa"), "{shown}");
     }
 }
+
+/// [`INIT`] with every frame from the battery reply on (80 ms) delayed by `by_ms`, so the first
+/// answers arrive and the battery's does not for a while. Only the times change: the frames and
+/// the header (`derived-upstream`, commit c7d169b) are the fixture's own.
+fn init_with_delayed_battery(by_ms: u64) -> String {
+    INIT.lines()
+        .map(|line| {
+            let (at, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match at.parse::<u64>() {
+                Ok(t) if t >= 80 => format!("{} {rest}\n", t + by_ms),
+                Ok(_) | Err(_) => format!("{line}\n"),
+            }
+        })
+        .collect()
+}
+
+// our rule A1 (specified behaviour): while the link is up and the battery has not answered, the
+// readings say "not read yet", never "not connected". The fixture's replies are
+// derived-upstream (xm4_init_derived.txt header, commit c7d169b); only the battery's time moves.
+#[cfg(unix)]
+#[test]
+fn status_during_init_says_not_read_yet() {
+    let env = Env::new();
+    let fixture = env.fixture("slow.txt", &init_with_delayed_battery(200));
+    let mut child = spawn(&env, &["--replay", path(&fixture), "watch", "Studio Cans"]);
+    let mut stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        stdout.read_to_string(&mut text).unwrap();
+        text
+    });
+    // The link comes up at once; the battery answers 200 ms later (the session waits 300 ms for an ack, so a longer delay would end the replayed link). Stop after init.
+    std::thread::sleep(Duration::from_secs(2));
+    interrupt(&child);
+    let status = child.wait().unwrap();
+    let text = reader.join().unwrap();
+    eprintln!("{text}");
+    assert_eq!(status.code(), Some(0));
+    let before = text
+        .split("72%  read ")
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let line = before
+        .lines()
+        .rfind(|l| l.trim_start().starts_with("Listening mode"))
+        .unwrap_or_else(|| panic!("no Listening mode line before the battery answered: {text}"));
+    assert!(line.contains("—  not read yet"), "{line}");
+    assert!(!text.contains("the device is not connected"), "{text}");
+    assert!(text.contains("72%  read "), "{text}");
+}

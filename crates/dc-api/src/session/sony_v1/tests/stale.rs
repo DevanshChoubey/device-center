@@ -63,3 +63,93 @@ async fn eq_bands_refuse_a_stale_preset() {
     let session = session_with(current).await;
     assert!(session.prepare(Setting::EqBands([1; 6])).is_ok());
 }
+
+/// Whether `r` is what a reading shows on a link that has not answered it yet.
+fn not_read_yet<T>(r: &Reading<T>) -> bool {
+    matches!(r, Reading::Error(ReadError::NotReadYet))
+}
+
+// our rules A1, A2 (specified behaviour): on a fresh link every reading is either unsupported
+// or not read yet; none says "not connected" under a connected link. Fixture provenance:
+// NO_REPLY (derived-upstream, sonySocketBase.js:waitForResponse, c7d169b)
+#[tokio::test(start_paused = true)]
+async fn new_link_readings_start_not_read_yet() {
+    let mut h = start(NO_REPLY, xm4(), None).await;
+    let s = h
+        .until("session start", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+        })
+        .await;
+    assert!(not_read_yet(&s.listening), "{:?}", s.listening);
+    assert!(not_read_yet(&s.equalizer), "{:?}", s.equalizer);
+    assert!(not_read_yet(&s.firmware), "{:?}", s.firmware);
+    assert!(not_read_yet(&s.speak_to_chat), "{:?}", s.speak_to_chat);
+    assert!(not_read_yet(&s.dsee), "{:?}", s.dsee);
+    assert!(
+        not_read_yet(&s.pause_when_taken_off),
+        "{:?}",
+        s.pause_when_taken_off
+    );
+    assert!(not_read_yet(&s.auto_power_off), "{:?}", s.auto_power_off);
+    assert!(
+        not_read_yet(&s.voice_notifications),
+        "{:?}",
+        s.voice_notifications
+    );
+    assert!(not_read_yet(&s.paired_hosts), "{:?}", s.paired_hosts);
+    // Features the model lacks stay unsupported rather than not read yet.
+    assert!(
+        not_read_yet(&s.speak_to_chat_config)
+            || matches!(s.speak_to_chat_config, Reading::Unsupported { .. }),
+        "{:?}",
+        s.speak_to_chat_config
+    );
+    // No battery part is invented for a snapshot that had none.
+    assert_eq!(s.battery, Vec::new());
+}
+
+// derived-upstream: the WF-SP800N init of buds.rs (both buds report 0, the case 50%), whose
+// provenance header and frames are by hand from sonySocketV1.js:_parseBatteryStatus, c7d169b.
+// Link 1 ends; link 2 starts from link 1's snapshot and has not been answered yet.
+#[tokio::test(start_paused = true)]
+async fn not_reported_does_not_survive_reconnect() {
+    use super::buds::{CASE_50, DUAL_BOTH_0, buds_init, sp800n};
+    let mut first = start(&buds_init(DUAL_BOTH_0, CASE_50), sp800n(), None).await;
+    first.init_done().await;
+    first.at(500).await;
+    first.commands.send(SessionCommand::Close).await.unwrap();
+    let (link1, _) = first.ended().await;
+    // The case on link 1: left and right were answered "not reported".
+    assert_eq!(link1.battery.len(), 3);
+    assert!(
+        link1
+            .battery
+            .iter()
+            .any(|p| p.reading == Reading::Error(ReadError::NotReported))
+    );
+
+    let mut second = start_seeded(NO_REPLY, sp800n(), None, |_| link1).await;
+    let s = second
+        .until("session start", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+        })
+        .await;
+    for p in &s.battery {
+        match p.part {
+            Part::Left | Part::Right => assert!(not_read_yet(&p.reading), "{p:?}"),
+            // A value from link 1 stays, old, until link 2 answers.
+            Part::Case => assert!(
+                matches!(
+                    p.reading,
+                    Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    }
+                ),
+                "{p:?}"
+            ),
+            Part::Single => {}
+        }
+    }
+    assert_eq!(s.battery.len(), 3);
+}
