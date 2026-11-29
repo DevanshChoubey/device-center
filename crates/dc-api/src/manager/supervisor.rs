@@ -5,9 +5,14 @@
 //! - `ProfileBusy`: another program holds the channel. `link = Connected` (audio is up), every
 //!   reading `Error(ControlChannelBusy)`, writes refused with `ControlChannelBusy`; retried on
 //!   the backoff.
-//! - `NotConnected`, `NotPaired`, `AdapterMissing`, `AdapterOff`: the device cannot be reached;
-//!   the supervisor ends (the manager starts a new one when the OS reports it connected again).
+//! - `NotConnected`, `NotPaired`, `AdapterMissing`, `AdapterOff`: the device cannot be reached
+//!   right now. If the OS no longer lists it connected the supervisor ends (the manager starts a
+//!   new one when it is connected again); if the OS still lists it connected (the listing and
+//!   the open are separate reads and can disagree), it is a failed attempt like `Timeout`.
 //! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
+//!
+//! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
+//! (or the manager restarting it) reopen in a tight loop.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -140,13 +145,21 @@ impl Supervisor {
                 Ok(())
             }
             Err(
-                TransportError::NotConnected
+                error @ (TransportError::NotConnected
                 | TransportError::NotPaired
                 | TransportError::AdapterMissing
-                | TransportError::AdapterOff,
+                | TransportError::AdapterOff),
             ) => {
-                debug!("device cannot be reached");
-                Err(Exit::Gone)
+                if self.shared.os_connected(self.target.addr).await {
+                    debug!(
+                        error = error_kind(&error),
+                        "open failed though the device is listed connected; retrying on the backoff"
+                    );
+                    Ok(())
+                } else {
+                    debug!(error = error_kind(&error), "device cannot be reached");
+                    Err(Exit::Gone)
+                }
             }
             Err(error @ (TransportError::Timeout | TransportError::Os(_))) => {
                 debug!(
@@ -181,8 +194,14 @@ impl Supervisor {
             return Ok(end);
         }
         // Shutdown. Close the link: the session marks every value stale and the link not
-        // connected, and drops the link so another app can connect (rule D4).
-        let _ = commands.send(SessionCommand::Close).await;
+        // connected, and drops the link so another app can connect (rule D4). The session keeps
+        // running while the Close waits for room, so a full command queue drains instead of
+        // blocking the shutdown.
+        tokio::select! {
+            biased;
+            _ = &mut session => return Err(Exit::Shutdown),
+            _ = commands.send(SessionCommand::Close) => {}
+        }
         drop(commands);
         session.await;
         Err(Exit::Shutdown)
@@ -252,7 +271,10 @@ impl Supervisor {
             let before = s.clone();
             s.link = match (s.link, exit) {
                 // The session already said how it ended.
-                (link @ (LinkState::Lost { .. } | LinkState::NotConnected { .. }), _) => link,
+                (
+                    link @ (LinkState::Lost { .. } | LinkState::NotConnected { .. }),
+                    Exit::Gone | Exit::Shutdown,
+                ) => link,
                 (LinkState::Reconnecting { lost_at }, Exit::Gone) => {
                     LinkState::Lost { at: lost_at }
                 }

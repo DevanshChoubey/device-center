@@ -287,6 +287,8 @@ struct Scripted {
     busy_opens: AtomicUsize,
     opens: Mutex<Vec<u128>>,
     modalias: Mutex<Option<String>>,
+    /// When set, every open fails with this error (after the busy ones).
+    open_error: Mutex<Option<TransportError>>,
     injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
 }
 
@@ -298,6 +300,7 @@ impl Scripted {
             busy_opens: AtomicUsize::new(busy_opens),
             opens: Mutex::new(Vec::new()),
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
+            open_error: Mutex::new(None),
             injected: Mutex::new(Vec::new()),
         }
     }
@@ -341,6 +344,10 @@ impl Transport for Scripted {
                 .is_ok();
             if busy {
                 return Err(TransportError::ProfileBusy);
+            }
+            let failure = self.open_error.lock().unwrap().clone();
+            if let Some(error) = failure {
+                return Err(error);
             }
             self.inner.open(addr, profile).await
         })
@@ -657,4 +664,40 @@ fn public_start_runs_and_shuts_down() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(manager.shutdown().wait(), Ok(()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_not_connected_while_listed_connected_backs_off() {
+    // The listing and the open are separate OS reads and can disagree for a moment.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::NotConnected);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(3500))
+        .await
+        .expect("the manager spun without yielding");
+    assert_eq!(scripted.opens(), vec![0, 1000, 3000]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_with_a_full_command_queue_still_ends() {
+    let transport = xm4(INIT);
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h.first("init", init_done).await;
+    h.at(500).await;
+    // Fill the session's command channel without letting the session run.
+    let tickets: Vec<_> = (0..8)
+        .map(|_| h.manager().set(&s.id, Setting::EqBands([0; 6])))
+        .collect();
+    let ticket = h.manager.take().unwrap().shutdown();
+    let answer = timeout(
+        Duration::from_secs(60),
+        tokio::task::spawn_blocking(move || ticket.wait()),
+    )
+    .await
+    .expect("shutdown did not finish")
+    .unwrap();
+    assert_eq!(answer, Ok(()));
+    for ticket in &tickets {
+        assert!(ticket.poll().is_some(), "every write is answered");
+    }
 }

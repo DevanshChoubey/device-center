@@ -671,7 +671,13 @@ fn os_link(link: &mut LinkState, connected: bool, now: Timestamp) -> bool {
         (LinkState::Connected { .. }, true) | (LinkState::NotConnected { .. }, false) => {
             return false;
         }
-        (_, true) => LinkState::Connected { since: now },
+        (
+            LinkState::Connecting
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+            true,
+        ) => LinkState::Connected { since: now },
         (
             LinkState::Connected { .. }
             | LinkState::Connecting
