@@ -836,8 +836,8 @@ async fn busy_readings_stop_saying_busy_when_the_session_starts() {
 
 #[tokio::test(start_paused = true)]
 async fn busy_reset_keeps_unsupported_and_other_errors() {
-    // Only the busy readings change (to not read yet); a feature the model lacks stays Unsupported, and another
-    // error is left for the session to replace.
+    // Only the busy readings change (to not read yet); a feature the model lacks stays
+    // Unsupported, and another error is left for the session to replace.
     let seed = |mut s: DeviceSnapshot| {
         s.battery = single(Reading::Error(ReadError::NoReply));
         s.listening = Reading::Error(ReadError::ControlChannelBusy);

@@ -39,10 +39,10 @@ settled.
 
 ## Before M2 (app shell)
 
-- Add `ReadError::NotReadYet`. During init, readings are `Error(NotConnected)` under a Connected
+- Done 2026-11-30 (6f0d286): add `ReadError::NotReadYet`. During init, readings are `Error(NotConnected)` under a Connected
   link, so `dc watch` shows "not connected" for a moment. `select::settled` uses that state as its
   waiting marker.
-- An `Error(NotReported)` from an earlier link carries over a link loss without its age. Map it
+- Done 2026-11-30 (6f0d286, `NotReadYet`): an `Error(NotReported)` from an earlier link carries over a link loss without its age. Map it
   the way busy readings are mapped.
 - `request()` / `mark_pending` take a stale value as `last_confirmed` for the EQ preset bands and
   noise control.

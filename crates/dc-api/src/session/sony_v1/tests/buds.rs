@@ -80,7 +80,7 @@ pub(super) const DUAL_BOTH_0: &str = "3e 0c 01 00 00 00 06 11 01 00 00 00 00 25 
 const DUAL_40_70: &str = "3e 0c 01 00 00 00 06 11 01 28 00 46 00 93 3c";
 // derived-upstream: _parseBatteryStatus layout 11 02 <level> <status>, device seq 0; c7d169b.
 /// Case reply: level 0 (upstream stores 0; we say not reported).
-const CASE_0: &str = "3e 0c 00 00 00 00 04 11 02 00 00 23 3c";
+pub(super) const CASE_0: &str = "3e 0c 00 00 00 00 04 11 02 00 00 23 3c";
 /// Case reply: 50% (0x32), not charging.
 pub(super) const CASE_50: &str = "3e 0c 00 00 00 00 04 11 02 32 00 55 3c";
 // derived-upstream: handleMessageType1 COMMON_NTFY_BATTERY_LEVEL 0x13, dual, left 0, right 65%

@@ -99,8 +99,7 @@ async fn new_link_readings_start_not_read_yet() {
     assert!(not_read_yet(&s.paired_hosts), "{:?}", s.paired_hosts);
     // Features the model lacks stay unsupported rather than not read yet.
     assert!(
-        not_read_yet(&s.speak_to_chat_config)
-            || matches!(s.speak_to_chat_config, Reading::Unsupported { .. }),
+        not_read_yet(&s.speak_to_chat_config),
         "{:?}",
         s.speak_to_chat_config
     );
@@ -108,24 +107,27 @@ async fn new_link_readings_start_not_read_yet() {
     assert_eq!(s.battery, Vec::new());
 }
 
-// derived-upstream: the WF-SP800N init of buds.rs (both buds report 0, the case 50%), whose
-// provenance header and frames are by hand from sonySocketV1.js:_parseBatteryStatus, c7d169b.
-// Link 1 ends; link 2 starts from link 1's snapshot and has not been answered yet.
+// derived-upstream: the WF-SP800N init of buds.rs (both buds and the charging case report 0),
+// whose frames are by hand from sonySocketV1.js:_parseBatteryStatus, c7d169b. Link 1 ends; link 2
+// starts from link 1's snapshot and has not been answered yet, so no part says "not reported".
 #[tokio::test(start_paused = true)]
 async fn not_reported_does_not_survive_reconnect() {
-    use super::buds::{CASE_50, DUAL_BOTH_0, buds_init, sp800n};
-    let mut first = start(&buds_init(DUAL_BOTH_0, CASE_50), sp800n(), None).await;
+    use super::buds::{CASE_0, DUAL_BOTH_0, buds_init, sp800n};
+    let mut first = start(&buds_init(DUAL_BOTH_0, CASE_0), sp800n(), None).await;
     first.init_done().await;
     first.at(500).await;
     first.commands.send(SessionCommand::Close).await.unwrap();
     let (link1, _) = first.ended().await;
-    // The case on link 1: left and right were answered "not reported".
-    assert_eq!(link1.battery.len(), 3);
+    // Link 1: left, right and the charging case were each answered "not reported".
+    let parts: Vec<Part> = link1.battery.iter().map(|p| p.part).collect();
+    assert_eq!(parts, vec![Part::Left, Part::Right, Part::Case]);
     assert!(
         link1
             .battery
             .iter()
-            .any(|p| p.reading == Reading::Error(ReadError::NotReported))
+            .all(|p| p.reading == Reading::Error(ReadError::NotReported)),
+        "{:?}",
+        link1.battery
     );
 
     let mut second = start_seeded(NO_REPLY, sp800n(), None, |_| link1).await;
@@ -134,22 +136,21 @@ async fn not_reported_does_not_survive_reconnect() {
             matches!(s.link, LinkState::Connected { .. })
         })
         .await;
-    for p in &s.battery {
-        match p.part {
-            Part::Left | Part::Right => assert!(not_read_yet(&p.reading), "{p:?}"),
-            // A value from link 1 stays, old, until link 2 answers.
-            Part::Case => assert!(
-                matches!(
-                    p.reading,
-                    Reading::Value {
-                        freshness: Freshness::Stale { .. },
-                        ..
-                    }
-                ),
-                "{p:?}"
-            ),
-            Part::Single => {}
-        }
-    }
-    assert_eq!(s.battery.len(), 3);
+    assert_eq!(
+        s.battery,
+        vec![
+            PartReading {
+                part: Part::Left,
+                reading: Reading::Error(ReadError::NotReadYet),
+            },
+            PartReading {
+                part: Part::Right,
+                reading: Reading::Error(ReadError::NotReadYet),
+            },
+            PartReading {
+                part: Part::Case,
+                reading: Reading::Error(ReadError::NotReadYet),
+            },
+        ]
+    );
 }

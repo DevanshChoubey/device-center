@@ -865,28 +865,47 @@ fn status_during_init_says_not_read_yet() {
     let fixture = env.fixture("slow.txt", &init_with_delayed_battery(200));
     let mut child = spawn(&env, &["--replay", path(&fixture), "watch", "Studio Cans"]);
     let mut stdout = child.stdout.take().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = std::sync::Arc::clone(&seen);
     let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        stdout.read_to_string(&mut text).unwrap();
-        text
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stdout.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            sink.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
     });
-    // The link comes up at once; the battery answers 200 ms later (the session waits 300 ms for an ack, so a longer delay would end the replayed link). Stop after init.
-    std::thread::sleep(Duration::from_secs(2));
+    // The link comes up at once; the battery answers 200 ms later (the session waits 300 ms
+    // for an ack, so a longer delay would end the replayed link). Stop once it has answered.
+    wait_until("the battery answered", || {
+        seen.lock().unwrap().contains("72%  read ")
+    });
     interrupt(&child);
     let status = child.wait().unwrap();
-    let text = reader.join().unwrap();
+    reader.join().unwrap();
+    let text = seen.lock().unwrap().clone();
     eprintln!("{text}");
     assert_eq!(status.code(), Some(0));
-    let before = text
-        .split("72%  read ")
-        .next()
-        .unwrap_or_default()
-        .to_owned();
+    let before = text.split("72%  read ").next().unwrap_or_default();
     let line = before
         .lines()
         .rfind(|l| l.trim_start().starts_with("Listening mode"))
         .unwrap_or_else(|| panic!("no Listening mode line before the battery answered: {text}"));
     assert!(line.contains("—  not read yet"), "{line}");
-    assert!(!text.contains("the device is not connected"), "{text}");
+    // Once the session's link is up, nothing says the device is not connected. (The print
+    // before the session starts may truthfully say so, so only lines after the header count.)
+    let after_link_up = text
+        .lines()
+        .skip_while(|l| !l.contains("connected since"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(after_link_up.contains("connected since"), "{text}");
+    assert!(
+        !after_link_up.contains("the device is not connected"),
+        "{text}"
+    );
     assert!(text.contains("72%  read "), "{text}");
 }
