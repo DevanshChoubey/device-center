@@ -22,6 +22,7 @@ exceptions = [
   { allow = ["GPL-3.0-or-later"], crate = "dc-core" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-protocol" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-transport" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-api" },
 ]
 
 # Vendored C sources inside -sys crates are not checked here (cargo-deny reads only the crate's

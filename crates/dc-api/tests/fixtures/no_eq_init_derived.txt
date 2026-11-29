@@ -1,0 +1,26 @@
+# provenance: derived-upstream
+# upstream: BudsLink sonySocketV1.js (sendInit, _requestDeviceInfoSupportFunctions, _getCurrentState, handleMessageType1) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData, waitForResponse), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: Test Cans (fictional model without the six-band equalizer)
+# address: 02:00:00:00:00:02
+# name: Studio Cans
+# note: hand-written init exchange; as xm4_init_derived.txt without the equalizer read (_getCurrentState skips _getEqualizer when equalizerSixBands is off); frames computed by hand from the upstream framing algorithm
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
+10 in 3e 01 01 00 00 00 00 02 3c
+20 in 3e 0c 00 00 00 00 03 01 00 40 50 3c
+20 out 3e 01 01 00 00 00 00 02 3c
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c
+30 in 3e 01 00 00 00 00 00 01 3c
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c
+40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 35 2e 30 14 3c
+40 out 3e 01 00 00 00 00 00 01 3c
+50 in 3e 01 01 00 00 00 00 02 3c
+60 in 3e 0c 00 00 00 00 05 07 00 02 11 62 8d 3c
+60 out 3e 01 01 00 00 00 00 02 3c
+60 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+70 in 3e 01 00 00 00 00 00 01 3c
+70 out 3e 0c 00 00 00 00 02 66 02 76 3c
+80 in 3e 0c 01 00 00 00 04 11 00 48 00 6a 3c
+80 out 3e 01 00 00 00 00 00 01 3c
+90 in 3e 01 01 00 00 00 00 02 3c
+100 in 3e 0c 00 00 00 00 08 67 02 01 02 02 01 00 00 83 3c
+100 out 3e 01 01 00 00 00 00 02 3c

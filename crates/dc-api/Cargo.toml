@@ -1,0 +1,23 @@
+[package]
+name = "dc-api"
+description = "The device-center device API: per-device sessions that publish device snapshots to front ends."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+dc-core.workspace = true
+dc-protocol.workspace = true
+dc-transport.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

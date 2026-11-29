@@ -1,0 +1,170 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Reading bookkeeping for the Sony v1 session: what is awaited, and how readings change.
+
+use dc_core::{Freshness, Part, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::model::ModelEntry;
+use dc_protocol::sony::v1::{BatteryKind, MessageError};
+
+/// Something the session waits to hear from the device.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Want {
+    Protocol,
+    Support,
+    Firmware,
+    Battery(BatteryKind),
+    Listening,
+    Equalizer,
+}
+
+/// How many replies (or undecodable replies) of each kind arrived so far.
+#[derive(Debug, Default)]
+pub(super) struct Replies {
+    protocol: u32,
+    support: u32,
+    firmware: u32,
+    battery_single: u32,
+    battery_dual: u32,
+    battery_case: u32,
+    listening: u32,
+    equalizer: u32,
+}
+
+impl Replies {
+    fn slot(&mut self, want: Want) -> &mut u32 {
+        match want {
+            Want::Protocol => &mut self.protocol,
+            Want::Support => &mut self.support,
+            Want::Firmware => &mut self.firmware,
+            Want::Battery(BatteryKind::Single) => &mut self.battery_single,
+            Want::Battery(BatteryKind::Dual) => &mut self.battery_dual,
+            Want::Battery(BatteryKind::Case) => &mut self.battery_case,
+            Want::Listening => &mut self.listening,
+            Want::Equalizer => &mut self.equalizer,
+        }
+    }
+
+    pub(super) fn get(&self, want: Want) -> u32 {
+        match want {
+            Want::Protocol => self.protocol,
+            Want::Support => self.support,
+            Want::Firmware => self.firmware,
+            Want::Battery(BatteryKind::Single) => self.battery_single,
+            Want::Battery(BatteryKind::Dual) => self.battery_dual,
+            Want::Battery(BatteryKind::Case) => self.battery_case,
+            Want::Listening => self.listening,
+            Want::Equalizer => self.equalizer,
+        }
+    }
+
+    pub(super) fn bump(&mut self, want: Want) {
+        let slot = self.slot(want);
+        *slot = slot.wrapping_add(1);
+    }
+}
+
+/// Replaces a reading in place with `f` of it.
+pub(super) fn update<T>(reading: &mut Reading<T>, f: impl FnOnce(Reading<T>) -> Reading<T>) {
+    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+    *reading = f(old);
+}
+
+/// A pending write on this reading becomes not confirmed.
+pub(super) fn time_out<T>(reading: Reading<WriteState<T>>) -> Reading<WriteState<T>> {
+    match reading {
+        Reading::Value { value, freshness } => Reading::Value {
+            value: value.time_out(),
+            freshness,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => reading,
+    }
+}
+
+/// The device reported `value`: it is the confirmed value now (`WriteState::observe`).
+pub(super) fn observe<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+    update(reading, |old| match old {
+        Reading::Value { value: state, .. } => Reading::Value {
+            value: state.observe(value),
+            freshness,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => Reading::Value {
+            value: WriteState::Confirmed(value),
+            freshness,
+        },
+    });
+}
+
+pub(super) fn freshness(pushed: bool, now: Timestamp) -> Freshness {
+    if pushed {
+        Freshness::Live { received_at: now }
+    } else {
+        Freshness::Snapshot { read_at: now }
+    }
+}
+
+pub(super) fn unsupported<T>(feature: &str, model: &ModelEntry) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("{feature} is not on {}", model.name),
+    }
+}
+
+/// The battery requests a model needs (`_getCurrentState`: single, dual, case).
+pub(super) fn battery_kinds(parts: &[Part]) -> Vec<BatteryKind> {
+    let mut kinds = Vec::new();
+    for part in parts {
+        let kind = match part {
+            Part::Single => BatteryKind::Single,
+            Part::Left | Part::Right => BatteryKind::Dual,
+            Part::Case => BatteryKind::Case,
+        };
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    kinds
+}
+
+pub(super) fn parts_of(kind: BatteryKind) -> &'static [Part] {
+    match kind {
+        BatteryKind::Single => &[Part::Single],
+        BatteryKind::Dual => &[Part::Left, Part::Right],
+        BatteryKind::Case => &[Part::Case],
+    }
+}
+
+/// Battery kind codes (`sonyConfig.js` `BatteryType`).
+pub(super) fn battery_kind(code: u8) -> Option<BatteryKind> {
+    match code {
+        0x00 => Some(BatteryKind::Single),
+        0x01 => Some(BatteryKind::Dual),
+        0x02 => Some(BatteryKind::Case),
+        _ => None,
+    }
+}
+
+pub(super) fn read_error(error: &MessageError) -> ReadError {
+    match error {
+        MessageError::OutOfRange { what, raw } => ReadError::InvalidValue {
+            what,
+            raw: u32::from(*raw),
+        },
+        MessageError::TooShort { len, .. } => ReadError::InvalidValue {
+            what: "message length",
+            raw: u32::try_from(*len).unwrap_or(u32::MAX),
+        },
+        MessageError::UnknownMode { m0, m1, m2 } => ReadError::InvalidValue {
+            what: "listening mode",
+            raw: u32::from_be_bytes([0, *m0, *m1, *m2]),
+        },
+        MessageError::BadUtf8 => ReadError::InvalidValue {
+            what: "firmware version text",
+            raw: 0,
+        },
+        MessageError::Empty => ReadError::InvalidValue {
+            what: "message",
+            raw: 0,
+        },
+        MessageError::NotOnModel { what } => ReadError::InvalidValue { what, raw: 0 },
+    }
+}

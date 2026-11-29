@@ -1,0 +1,618 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Sony protocol v1 session: init exchange, ACKs, reads, confirmed writes, stale on drop.
+//!
+//! Behaviour ported from upstream:
+//! - Our commands carry seq 0, 1, 0, ... from 0 per link; the seq toggles on every command we
+//!   send, including a re-asked read, and never on our ACKs (`_encodeSonyMessage`).
+//! - Every incoming command-1 or command-2 frame is acknowledged with seq `1 - seq` and an empty payload
+//!   before it is handled (`_parseData`, `_encodeAck`). Any ACK frame from the device counts as
+//!   the ACK of the request in flight; its seq is not checked (`_parseData`).
+//! - One request in flight: after sending, wait up to 300 ms for an ACK, then send the next
+//!   (`_sendAndWaitAck`). A missing ACK is logged and is not a reason to resend.
+//! - Init (`sendInit`, `_requestDeviceInfoSupportFunctions`, `_getCurrentState`): protocol info
+//!   (wait 5 s for the reply, ask up to 3 times), firmware, support functions (5 s, 3 times),
+//!   then battery per part kind, equalizer and noise control as the model table lists them.
+//!
+//! Our deviations (rule A5 and friends), not upstream:
+//! - Reads other than protocol info and support functions are asked once; a reading still
+//!   unanswered 5 s after the last request becomes `Error(NoReply)` (upstream re-queues them).
+//! - A write is sent once and never re-sent. It is confirmed by a read-back: after the SET's ACK
+//!   window we send the matching GET (unless a report already arrived) and wait 5 s for a reply or
+//!   notification. Upstream sets and forgets.
+//! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::time::Duration;
+
+use dc_core::{
+    Battery, Clock, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+};
+use dc_protocol::model::ModelEntry;
+use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
+use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for, decode};
+use dc_transport::Link;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep_until};
+use tracing::{Instrument as _, debug, info, info_span};
+
+mod values;
+mod write;
+
+use self::values::{
+    Replies, Want, battery_kind, battery_kinds, freshness, observe, parts_of, read_error, time_out,
+    unsupported, update,
+};
+use self::write::PendingWrite;
+use super::{COMMAND_CAPACITY, SessionCommand};
+use crate::{ApiError, DeviceSnapshot, Equalizer, WriteOutcome};
+
+/// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
+const ACK_WAIT: Duration = Duration::from_millis(300);
+/// How long to wait for a reply (`sonySocketBase.js` `waitForResponse` default).
+const REPLY_WAIT: Duration = Duration::from_secs(5);
+/// Attempts for the init requests that are re-asked (`waitForResponse` default).
+const INIT_ATTEMPTS: u32 = 3;
+
+const FEATURE_LISTENING: &str = "Noise control";
+const FEATURE_EQUALIZER: &str = "Equalizer";
+const FEATURE_NOISE_CANCELLING: &str = "Noise cancelling";
+
+// Reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T1`), used only to tell which
+// reading a message that failed to decode belonged to.
+const OP_RET_PROTOCOL_INFO: u8 = 0x01;
+const OP_RET_DEVICE_INFO: u8 = 0x05;
+const OP_RET_BATTERY: u8 = 0x11;
+const OP_NTFY_BATTERY: u8 = 0x13;
+const OP_RET_EQ: u8 = 0x57;
+const OP_NTFY_EQ: u8 = 0x59;
+const OP_RET_NC_ASM: u8 = 0x67;
+const OP_NTFY_NC_ASM: u8 = 0x69;
+
+/// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
+/// arrives (or every command sender is dropped).
+///
+/// `state` must already hold the device's id, name, model and class; the session publishes every
+/// change to the readings and the link state through it. On return every value is stale, any
+/// pending write is answered [`WriteOutcome::NotConfirmed`], and queued writes are refused with
+/// [`ApiError::NotConnected`].
+pub(crate) async fn run_sony_v1(
+    link: Link,
+    model: &'static ModelEntry,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+) {
+    let span = info_span!("session", device = %state.borrow().id.short());
+    Session::new(link, model, clock, state, commands)
+        .run()
+        .instrument(span)
+        .await;
+}
+
+/// Why the session ends.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// The link closed.
+    LinkLost,
+    /// The owner asked to close, or dropped every command sender.
+    Closed,
+}
+
+struct Session {
+    rx: mpsc::Receiver<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    decoder: Decoder,
+    /// Frames decoded from received bytes and not handled yet, in arrival order.
+    inbox: VecDeque<Frame>,
+    /// Seq of our next command.
+    seq: u8,
+    /// An ACK arrived since the last command was sent.
+    acked: bool,
+    model: &'static ModelEntry,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    /// Commands that arrived while the session was waiting on the device (at most
+    /// [`COMMAND_CAPACITY`]).
+    deferred: VecDeque<SessionCommand>,
+    /// Noise-control flavour, known once the support functions arrived (init succeeded).
+    asm_type: Option<u8>,
+    replies: Replies,
+    write: Option<PendingWrite>,
+}
+
+impl Session {
+    fn new(
+        link: Link,
+        model: &'static ModelEntry,
+        clock: Clock,
+        state: watch::Sender<DeviceSnapshot>,
+        commands: mpsc::Receiver<SessionCommand>,
+    ) -> Self {
+        Self {
+            rx: link.rx,
+            tx: link.tx,
+            decoder: Decoder::new(),
+            inbox: VecDeque::new(),
+            seq: 0,
+            acked: false,
+            model,
+            clock,
+            state,
+            commands,
+            deferred: VecDeque::new(),
+            asm_type: None,
+            replies: Replies::default(),
+            write: None,
+        }
+    }
+
+    fn listening_on(&self) -> bool {
+        self.model.caps.ambient_sound_control
+    }
+
+    fn equalizer_on(&self) -> bool {
+        self.model.caps.equalizer_six_bands
+    }
+
+    async fn run(mut self) {
+        info!(model = self.model.name, "session started");
+        self.start();
+        let Err(stop) = self.serve().await;
+        self.finish(stop);
+        info!(?stop, "session ended");
+    }
+
+    async fn serve(&mut self) -> Result<Infallible, Stop> {
+        self.init().await?;
+        self.idle().await
+    }
+
+    /// Link up: mark the link connected and the features the model lacks unsupported.
+    fn start(&mut self) {
+        let now = self.clock.now();
+        let model = self.model;
+        let (listening_on, equalizer_on) = (self.listening_on(), self.equalizer_on());
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connected { since: now };
+            if !listening_on {
+                s.listening = unsupported(FEATURE_LISTENING, model);
+            }
+            if !equalizer_on {
+                s.equalizer = unsupported(FEATURE_EQUALIZER, model);
+            }
+        });
+    }
+
+    async fn init(&mut self) -> Result<(), Stop> {
+        if !self.ask(&Request::ProtocolInfo, Want::Protocol).await? {
+            debug!("protocol info not answered; init failed");
+            self.init_failed();
+            return Ok(());
+        }
+        let firmware = (Want::Firmware, self.replies.get(Want::Firmware));
+        self.send_request(&Request::Firmware).await?;
+        if !self.ask(&Request::SupportFunctions, Want::Support).await? {
+            debug!("support functions not answered; init failed");
+            self.init_failed();
+            return Ok(());
+        }
+        self.read_state(vec![firmware]).await
+    }
+
+    /// Sends `request` and waits 5 s for its reply, up to three times.
+    async fn ask(&mut self, request: &Request, want: Want) -> Result<bool, Stop> {
+        for attempt in 1..=INIT_ATTEMPTS {
+            let before = self.replies.get(want);
+            let deadline = self.send_request(request).await?;
+            if self
+                .pump_until(deadline, |s| s.replies.get(want) != before)
+                .await?
+            {
+                return Ok(true);
+            }
+            debug!(attempt, "no reply within 5 s");
+        }
+        Ok(false)
+    }
+
+    /// Reads battery, equalizer and noise control (as the model lists them) and waits for the
+    /// replies, together with the replies already awaited in `wanted`.
+    async fn read_state(&mut self, mut wanted: Vec<(Want, u32)>) -> Result<(), Stop> {
+        let mut requests = Vec::new();
+        for kind in battery_kinds(self.model.parts) {
+            requests.push((Request::Battery(kind), Want::Battery(kind)));
+        }
+        if self.equalizer_on() {
+            requests.push((Request::Equalizer, Want::Equalizer));
+        }
+        if self.listening_on() {
+            requests.push((self.nc_asm_read(), Want::Listening));
+        }
+        let mut deadline = Instant::now();
+        for (request, want) in requests {
+            wanted.push((want, self.replies.get(want)));
+            deadline = self.send_request(&request).await?;
+        }
+        self.pump_until(deadline, |s| {
+            wanted
+                .iter()
+                .all(|(want, before)| s.replies.get(*want) != *before)
+        })
+        .await?;
+        for (want, before) in wanted {
+            if self.replies.get(want) == before {
+                self.no_reply(want);
+            }
+        }
+        Ok(())
+    }
+
+    fn nc_asm_read(&self) -> Request {
+        // derived-upstream: sonySocketV1.js:_getCurrentState defaults the type to 0x02.
+        Request::NcAsm {
+            asm_type: self.asm_type.unwrap_or_else(|| asm_type_for(&[])),
+        }
+    }
+
+    /// Handles commands and incoming frames until the session ends.
+    async fn idle(&mut self) -> Result<Infallible, Stop> {
+        loop {
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(frame).await?;
+                continue;
+            }
+            if let Some(command) = self.deferred.pop_front() {
+                self.command(command).await?;
+                continue;
+            }
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => match command {
+                    Some(command) => self.command(command).await?,
+                    None => return Err(Stop::Closed),
+                },
+            }
+        }
+    }
+
+    async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
+        match command {
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
+            SessionCommand::Refresh if self.asm_type.is_some() => self.read_state(Vec::new()).await,
+            SessionCommand::Refresh => self.init().await,
+            SessionCommand::Close => Err(Stop::Closed),
+        }
+    }
+
+    /// Handles incoming frames (and holds back commands) until `done` or `deadline`. Returns
+    /// whether `done` became true.
+    async fn pump_until(
+        &mut self,
+        deadline: Instant,
+        done: impl Fn(&Self) -> bool,
+    ) -> Result<bool, Stop> {
+        loop {
+            if done(self) {
+                return Ok(true);
+            }
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(frame).await?;
+                continue;
+            }
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => self.hold(command)?,
+                () = sleep_until(deadline) => return Ok(false),
+            }
+        }
+    }
+
+    /// A command that arrived while waiting on the device.
+    fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        match command {
+            None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply))
+                if self.write.is_some() || self.deferred.len() >= COMMAND_CAPACITY =>
+            {
+                // One write at a time; writes are never queued behind another write.
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
+            Some(SessionCommand::Refresh)
+                if self
+                    .deferred
+                    .iter()
+                    .any(|c| matches!(c, SessionCommand::Refresh)) =>
+            {
+                Ok(())
+            }
+            Some(command) => {
+                self.deferred.push_back(command);
+                Ok(())
+            }
+        }
+    }
+
+    fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
+        let Some(bytes) = chunk else {
+            return Err(Stop::LinkLost);
+        };
+        for result in self.decoder.push(&bytes) {
+            match result {
+                Ok(frame) => self.inbox.push_back(frame),
+                Err(error) => debug!(%error, "frame dropped"),
+            }
+        }
+        Ok(())
+    }
+
+    async fn write(&mut self, bytes: Vec<u8>) -> Result<(), Stop> {
+        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
+    }
+
+    /// Sends a request; returns when its reply is due (5 s after sending).
+    async fn send_request(&mut self, request: &Request) -> Result<Instant, Stop> {
+        match request.payload(self.model.caps.wind_noise_reduction) {
+            Ok(payload) => self.send_payload(payload).await,
+            Err(error) => {
+                debug!(%error, "request not sent");
+                Ok(Instant::now())
+            }
+        }
+    }
+
+    /// Sends one command frame and waits up to 300 ms for its ACK. Returns when a reply to it is
+    /// due (5 s after sending).
+    async fn send_payload(&mut self, payload: Vec<u8>) -> Result<Instant, Stop> {
+        let frame = Frame {
+            kind: MessageType::Command1,
+            seq: self.seq,
+            payload,
+        };
+        self.seq = 1u8.wrapping_sub(self.seq);
+        self.acked = false;
+        let sent_at = Instant::now();
+        self.write(encode(&frame)).await?;
+        let ack_by = sent_at.checked_add(ACK_WAIT).unwrap_or(sent_at);
+        if !self.pump_until(ack_by, |s| s.acked).await? {
+            debug!("no ACK within 300 ms; continuing without resending");
+        }
+        Ok(sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at))
+    }
+
+    async fn handle_frame(&mut self, frame: Frame) -> Result<(), Stop> {
+        match frame.kind {
+            MessageType::Ack => self.acked = true,
+            MessageType::Command1 => {
+                self.write_ack(frame.seq).await?;
+                self.apply_payload(&frame.payload);
+            }
+            MessageType::Command2 => {
+                self.write_ack(frame.seq).await?;
+                debug!(len = frame.payload.len(), "command-2 message not handled");
+            }
+            MessageType::Unknown(kind) => debug!(kind, "frame of unknown kind ignored"),
+        }
+        Ok(())
+    }
+
+    async fn write_ack(&mut self, seq: u8) -> Result<(), Stop> {
+        let ack = Frame {
+            kind: MessageType::Ack,
+            seq: 1u8.wrapping_sub(seq),
+            payload: Vec::new(),
+        };
+        self.write(encode(&ack)).await
+    }
+
+    fn apply_payload(&mut self, payload: &[u8]) {
+        match decode(payload) {
+            Ok(message) => self.apply(message),
+            Err(error) => self.apply_error(payload, &error),
+        }
+    }
+
+    fn apply(&mut self, message: Message) {
+        let now = self.clock.now();
+        match message {
+            Message::ProtocolInfo { major, minor } => {
+                debug!(major, minor, "protocol info");
+                self.replies.bump(Want::Protocol);
+            }
+            Message::Firmware(version) => {
+                self.state.send_modify(|s| {
+                    s.firmware = Reading::Value {
+                        value: version,
+                        freshness: Freshness::Snapshot { read_at: now },
+                    };
+                });
+                self.replies.bump(Want::Firmware);
+            }
+            Message::SupportFunctions(ids) => {
+                self.asm_type = Some(asm_type_for(&ids));
+                self.replies.bump(Want::Support);
+            }
+            Message::Battery {
+                kind,
+                pushed,
+                parts,
+            } => {
+                let freshness = freshness(pushed, now);
+                for (part, battery) in parts {
+                    // A part the device did not report keeps its previous reading.
+                    if let Some(value) = battery {
+                        self.set_part(part, Reading::Value { value, freshness });
+                    }
+                }
+                self.replies.bump(Want::Battery(kind));
+            }
+            Message::NcAsm { setting, pushed } => self.apply_listening(setting, pushed, now),
+            Message::Equalizer {
+                preset,
+                bands,
+                pushed,
+            } => self.apply_equalizer(Equalizer { preset, bands }, pushed, now),
+            Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
+        }
+    }
+
+    fn apply_listening(&mut self, setting: NcAsmSetting, pushed: bool, now: Timestamp) {
+        if self.listening_on() {
+            self.state
+                .send_modify(|s| observe(&mut s.listening, setting, freshness(pushed, now)));
+        } else {
+            debug!("noise-control report from a model without it ignored");
+        }
+        self.replies.bump(Want::Listening);
+    }
+
+    fn apply_equalizer(&mut self, equalizer: Equalizer, pushed: bool, now: Timestamp) {
+        if self.equalizer_on() {
+            self.state
+                .send_modify(|s| observe(&mut s.equalizer, equalizer, freshness(pushed, now)));
+        } else {
+            debug!("equalizer report from a model without it ignored");
+        }
+        self.replies.bump(Want::Equalizer);
+    }
+
+    /// A message that did not decode: the reading it belongs to becomes an error (rule A9: the
+    /// session goes on).
+    fn apply_error(&mut self, payload: &[u8], error: &MessageError) {
+        debug!(%error, "message did not decode");
+        let reading_error = read_error(error);
+        match payload.first().copied() {
+            Some(OP_RET_PROTOCOL_INFO) => self.replies.bump(Want::Protocol),
+            Some(OP_RET_DEVICE_INFO) => {
+                self.state
+                    .send_modify(|s| s.firmware = Reading::Error(reading_error));
+                self.replies.bump(Want::Firmware);
+            }
+            Some(OP_RET_BATTERY | OP_NTFY_BATTERY) => {
+                let kinds = match payload.get(1).copied().and_then(battery_kind) {
+                    Some(kind) => vec![kind],
+                    None => battery_kinds(self.model.parts),
+                };
+                for kind in kinds {
+                    for part in parts_of(kind) {
+                        if self.model.parts.contains(part) {
+                            self.set_part(*part, Reading::Error(reading_error.clone()));
+                        }
+                    }
+                    self.replies.bump(Want::Battery(kind));
+                }
+            }
+            Some(OP_RET_NC_ASM | OP_NTFY_NC_ASM) => {
+                if self.listening_on() {
+                    self.state
+                        .send_modify(|s| s.listening = Reading::Error(reading_error));
+                }
+                self.replies.bump(Want::Listening);
+            }
+            Some(OP_RET_EQ | OP_NTFY_EQ) => {
+                if self.equalizer_on() {
+                    self.state
+                        .send_modify(|s| s.equalizer = Reading::Error(reading_error));
+                }
+                self.replies.bump(Want::Equalizer);
+            }
+            Some(_) | None => {}
+        }
+    }
+
+    /// Sets the reading of one battery part, keeping the model's part order.
+    fn set_part(&mut self, part: Part, reading: Reading<Battery>) {
+        let parts = self.model.parts;
+        if !parts.contains(&part) {
+            debug!(?part, "battery of a part the model does not list ignored");
+            return;
+        }
+        self.state.send_modify(|s| {
+            match s.battery.iter_mut().find(|p| p.part == part) {
+                Some(entry) => entry.reading = reading,
+                None => s.battery.push(PartReading { part, reading }),
+            }
+            s.battery
+                .sort_by_key(|p| parts.iter().position(|q| *q == p.part));
+        });
+    }
+
+    fn no_reply(&mut self, want: Want) {
+        match want {
+            Want::Protocol | Want::Support => {}
+            Want::Firmware => self
+                .state
+                .send_modify(|s| s.firmware = Reading::Error(ReadError::NoReply)),
+            Want::Battery(kind) => {
+                for part in parts_of(kind) {
+                    if self.model.parts.contains(part) {
+                        self.set_part(*part, Reading::Error(ReadError::NoReply));
+                    }
+                }
+            }
+            Want::Listening => self
+                .state
+                .send_modify(|s| s.listening = Reading::Error(ReadError::NoReply)),
+            Want::Equalizer => self
+                .state
+                .send_modify(|s| s.equalizer = Reading::Error(ReadError::NoReply)),
+        }
+    }
+
+    fn init_failed(&mut self) {
+        self.no_reply(Want::Firmware);
+        for kind in battery_kinds(self.model.parts) {
+            self.no_reply(Want::Battery(kind));
+        }
+        if self.listening_on() {
+            self.no_reply(Want::Listening);
+        }
+        if self.equalizer_on() {
+            self.no_reply(Want::Equalizer);
+        }
+    }
+
+    /// The session ends: every value turns stale, a pending write is not confirmed, queued
+    /// writes are refused.
+    fn finish(&mut self, stop: Stop) {
+        let now = self.clock.now();
+        let link = match stop {
+            Stop::LinkLost => LinkState::Lost { at: now },
+            Stop::Closed => LinkState::NotConnected {
+                last_seen: Some(now),
+            },
+        };
+        self.state.send_modify(|s| {
+            s.link = link;
+            for part in &mut s.battery {
+                update(&mut part.reading, |r| r.make_stale(now));
+            }
+            update(&mut s.firmware, |r| r.make_stale(now));
+            update(&mut s.listening, |r| time_out(r).make_stale(now));
+            update(&mut s.equalizer, |r| time_out(r).make_stale(now));
+        });
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
+        }
+        self.commands.close();
+        let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
+        while let Ok(command) = self.commands.try_recv() {
+            left.push(command);
+        }
+        for command in left {
+            match command {
+                SessionCommand::Set(_, reply) => {
+                    let _ = reply.send(Err(ApiError::NotConnected));
+                }
+                SessionCommand::Refresh | SessionCommand::Close => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
