@@ -76,6 +76,12 @@ pub enum MessageError {
         /// Third mode byte.
         m2: u8,
     },
+    /// The request needs a feature this model does not have.
+    #[error("not available on this model: {what}")]
+    NotOnModel {
+        /// The missing feature.
+        what: &'static str,
+    },
     /// The firmware string is not valid UTF-8.
     #[error("firmware version is not valid UTF-8")]
     BadUtf8,
@@ -254,7 +260,8 @@ impl Request {
                 }
                 Ok(())
             }
-            Request::SetEqBands { bands, .. } => {
+            Request::SetEqBands { preset, bands } => {
+                check_preset(*preset)?;
                 for band in bands {
                     if !(-MAX_BAND..=MAX_BAND).contains(band) {
                         return Err(MessageError::OutOfRange {
@@ -270,33 +277,36 @@ impl Request {
             | Request::SupportFunctions
             | Request::Battery(_)
             | Request::Equalizer
-            | Request::NcAsm { .. }
-            | Request::SetEqPreset(_) => Ok(()),
+            | Request::NcAsm { .. } => Ok(()),
+            Request::SetEqPreset(preset) => check_preset(*preset),
         }
     }
 
     /// The command payload for this request. `wind_supported` says whether the model has
-    /// wind-noise reduction. Callers validate first; out-of-range values are not sent as given.
-    pub fn payload(&self, wind_supported: bool) -> Vec<u8> {
-        match self {
+    /// wind-noise reduction. Validates first and never substitutes a value.
+    ///
+    /// # Errors
+    /// Any error of [`Request::validate`], or [`MessageError::NotOnModel`] for
+    /// [`ListeningMode::Wind`] on a model without wind-noise reduction.
+    pub fn payload(&self, wind_supported: bool) -> Result<Vec<u8>, MessageError> {
+        self.validate()?;
+        Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],
             Request::Firmware => vec![OP_GET_DEVICE_INFO, DEVICE_INFO_FIRMWARE],
             Request::SupportFunctions => vec![OP_GET_SUPPORT, 0x00],
             Request::Battery(kind) => vec![OP_GET_BATTERY, kind.code()],
             Request::Equalizer => vec![OP_GET_EQ, 0x01],
             Request::NcAsm { asm_type } => vec![OP_GET_NC_ASM, *asm_type],
-            Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, wind_supported),
+            Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, wind_supported)?,
             Request::SetEqPreset(preset) => vec![OP_SET_EQ, 0x01, preset.code(), 0x00],
             Request::SetEqBands { preset, bands } => {
                 let mut out = vec![OP_SET_EQ, 0x01, preset.code(), 0x06];
-                out.extend(
-                    bands
-                        .iter()
-                        .map(|b| u8::try_from(b.saturating_add(BAND_OFFSET)).unwrap_or(0)),
-                );
+                for band in bands {
+                    out.push(band_to_wire(*band)?);
+                }
                 out
             }
-        }
+        })
     }
 
     /// The message type every request in this protocol version is sent as.
@@ -305,7 +315,40 @@ impl Request {
     }
 }
 
-fn set_nc_asm_payload(setting: NcAsmSetting, wind_supported: bool) -> Vec<u8> {
+fn check_preset(preset: EqPreset) -> Result<(), MessageError> {
+    match preset {
+        EqPreset::Unknown(raw) => Err(MessageError::OutOfRange {
+            what: "eq preset",
+            raw,
+        }),
+        EqPreset::Off
+        | EqPreset::Bright
+        | EqPreset::Excited
+        | EqPreset::Mellow
+        | EqPreset::Relaxed
+        | EqPreset::Vocal
+        | EqPreset::TrebleBoost
+        | EqPreset::BassBoost
+        | EqPreset::Speech
+        | EqPreset::Manual
+        | EqPreset::Custom1
+        | EqPreset::Custom2 => Ok(()),
+    }
+}
+
+fn band_to_wire(band: i8) -> Result<u8, MessageError> {
+    band.checked_add(BAND_OFFSET)
+        .and_then(|v| u8::try_from(v).ok())
+        .ok_or(MessageError::OutOfRange {
+            what: "eq band",
+            raw: u8::from_ne_bytes(band.to_ne_bytes()),
+        })
+}
+
+fn set_nc_asm_payload(
+    setting: NcAsmSetting,
+    wind_supported: bool,
+) -> Result<Vec<u8>, MessageError> {
     let mode = setting.mode;
     let is_off = mode == ListeningMode::Off;
     let on = if is_off { 0x00 } else { 0x11 };
@@ -314,14 +357,19 @@ fn set_nc_asm_payload(setting: NcAsmSetting, wind_supported: bool) -> Vec<u8> {
         ListeningMode::NoiseCancelling if wind_supported => 0x02,
         ListeningMode::NoiseCancelling => 0x01,
         ListeningMode::Wind if wind_supported => 0x01,
-        ListeningMode::Wind | ListeningMode::Ambient | ListeningMode::Off => 0x00,
+        ListeningMode::Wind => {
+            return Err(MessageError::NotOnModel {
+                what: "wind noise reduction",
+            });
+        }
+        ListeningMode::Ambient | ListeningMode::Off => 0x00,
     };
     let level = if is_off || mode == ListeningMode::Ambient {
         setting.ambient_level.max(1)
     } else {
         0x00
     };
-    vec![
+    Ok(vec![
         OP_SET_NC_ASM,
         0x02,
         on,
@@ -330,7 +378,7 @@ fn set_nc_asm_payload(setting: NcAsmSetting, wind_supported: bool) -> Vec<u8> {
         0x01,
         u8::from(setting.focus_on_voice),
         level,
-    ]
+    ])
 }
 
 /// A decoded reply or notification.
@@ -487,16 +535,21 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
             len: payload.len(),
         });
     };
-    let parts = match (kind, payload) {
-        (BatteryKind::Single | BatteryKind::Case, [_, _, level, status, ..]) => {
-            let part = if kind == BatteryKind::Case {
-                Part::Case
-            } else {
-                Part::Single
+    let parts = match kind {
+        BatteryKind::Single | BatteryKind::Case => {
+            let [_, _, level, status, ..] = payload else {
+                return Err(too_short(payload));
+            };
+            let part = match kind {
+                BatteryKind::Case => Part::Case,
+                BatteryKind::Single | BatteryKind::Dual => Part::Single,
             };
             vec![(part, Some(battery_reading(*level, *status)?))]
         }
-        (BatteryKind::Dual, [_, _, left, left_status, right, right_status, ..]) => {
+        BatteryKind::Dual => {
+            let [_, _, left, left_status, right, right_status, ..] = payload else {
+                return Err(too_short(payload));
+            };
             // A level of 0 means the bud did not report (upstream skips it): not 0%.
             let side = |level: u8, status: u8| {
                 if level == 0 {
@@ -510,7 +563,6 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
                 (Part::Right, side(*right, *right_status)?),
             ]
         }
-        _ => return Err(too_short(payload)),
     };
     Ok(Message::Battery {
         kind,
@@ -526,7 +578,7 @@ fn decode_nc_asm(payload: &[u8], pushed: bool) -> Result<Message, MessageError> 
     let mode = match (*m0, *m1, *m2) {
         (0x00, _, _) => ListeningMode::Off,
         (0x01, 0x00 | 0x02, 0x00) => ListeningMode::Ambient,
-        (0x01, 0x00, _) | (0x01, 0x02, 0x02..) => ListeningMode::NoiseCancelling,
+        (0x01, 0x00, _) | (0x01, 0x02, 0x02) => ListeningMode::NoiseCancelling,
         (0x01, 0x02, 0x01) => ListeningMode::Wind,
         (m0, m1, m2) => return Err(MessageError::UnknownMode { m0, m1, m2 }),
     };
@@ -596,7 +648,7 @@ mod tests {
     fn set_nc_on_xm4() {
         let r = nc(ListeningMode::NoiseCancelling, false, 12);
         assert_eq!(
-            r.payload(true),
+            r.payload(true).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x02, 0x01, 0x00, 0x00]
         );
     }
@@ -606,7 +658,7 @@ mod tests {
     fn set_ambient_12_voice_xm4() {
         let r = nc(ListeningMode::Ambient, true, 12);
         assert_eq!(
-            r.payload(true),
+            r.payload(true).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x00, 0x01, 0x01, 0x0C]
         );
     }
@@ -616,7 +668,7 @@ mod tests {
     fn set_wind_xm4() {
         let r = nc(ListeningMode::Wind, false, 5);
         assert_eq!(
-            r.payload(true),
+            r.payload(true).unwrap(),
             vec![0x68, 0x02, 0x11, 0x02, 0x01, 0x01, 0x00, 0x00]
         );
     }
@@ -626,7 +678,7 @@ mod tests {
     fn set_off_keeps_level_at_least_1() {
         let r = nc(ListeningMode::Off, false, 0);
         assert_eq!(
-            r.payload(true),
+            r.payload(true).unwrap(),
             vec![0x68, 0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x01]
         );
     }
@@ -636,7 +688,7 @@ mod tests {
     fn set_nc_without_wind() {
         let r = nc(ListeningMode::NoiseCancelling, false, 0);
         assert_eq!(
-            r.payload(false),
+            r.payload(false).unwrap(),
             vec![0x68, 0x02, 0x11, 0x00, 0x01, 0x01, 0x00, 0x00]
         );
     }
@@ -644,24 +696,30 @@ mod tests {
     // derived-upstream: sonySocketV1.js:_getProtocolInfo/_getDeviceInfoFirmware/_getSupportInfo/_getSingleBatteryRequest/_getDualBatteryRequest/_getCaseBatteryRequest/_getEqualizer/_getAmbientSoundControl, c7d169b
     #[test]
     fn request_payloads() {
-        assert_eq!(Request::ProtocolInfo.payload(true), vec![0x00, 0x00]);
-        assert_eq!(Request::Firmware.payload(true), vec![0x04, 0x02]);
-        assert_eq!(Request::SupportFunctions.payload(true), vec![0x06, 0x00]);
         assert_eq!(
-            Request::Battery(BatteryKind::Single).payload(true),
+            Request::ProtocolInfo.payload(true).unwrap(),
+            vec![0x00, 0x00]
+        );
+        assert_eq!(Request::Firmware.payload(true).unwrap(), vec![0x04, 0x02]);
+        assert_eq!(
+            Request::SupportFunctions.payload(true).unwrap(),
+            vec![0x06, 0x00]
+        );
+        assert_eq!(
+            Request::Battery(BatteryKind::Single).payload(true).unwrap(),
             vec![0x10, 0x00]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Dual).payload(true),
+            Request::Battery(BatteryKind::Dual).payload(true).unwrap(),
             vec![0x10, 0x01]
         );
         assert_eq!(
-            Request::Battery(BatteryKind::Case).payload(true),
+            Request::Battery(BatteryKind::Case).payload(true).unwrap(),
             vec![0x10, 0x02]
         );
-        assert_eq!(Request::Equalizer.payload(true), vec![0x56, 0x01]);
+        assert_eq!(Request::Equalizer.payload(true).unwrap(), vec![0x56, 0x01]);
         assert_eq!(
-            Request::NcAsm { asm_type: 0x02 }.payload(true),
+            Request::NcAsm { asm_type: 0x02 }.payload(true).unwrap(),
             vec![0x66, 0x02]
         );
         assert_eq!(
@@ -674,7 +732,9 @@ mod tests {
     #[test]
     fn eq_set_payloads() {
         assert_eq!(
-            Request::SetEqPreset(EqPreset::Bright).payload(true),
+            Request::SetEqPreset(EqPreset::Bright)
+                .payload(true)
+                .unwrap(),
             vec![0x58, 0x01, 0x10, 0x00]
         );
         let r = Request::SetEqBands {
@@ -682,7 +742,7 @@ mod tests {
             bands: [0, 2, 3, 0, -1, 1],
         };
         assert_eq!(
-            r.payload(true),
+            r.payload(true).unwrap(),
             vec![0x58, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
         );
     }
@@ -703,6 +763,7 @@ mod tests {
             (EqPreset::Manual, 0xA0),
             (EqPreset::Custom1, 0xA1),
             (EqPreset::Custom2, 0xA2),
+            // our deviation (rule A3), not upstream: unknown codes are kept
             (EqPreset::Unknown(0x77), 0x77),
         ];
         for (preset, code) in table {
@@ -730,7 +791,8 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketV1.js:_parseBatteryStatus (Case), c7d169b, computed by hand from the algorithm
+    // derived-upstream: sonySocketV1.js:_parseBatteryStatus, sonyConfig.js:BatteryStatus (00 not charging, 01 charging, 03 charged), c7d169b, computed by hand from the algorithm;
+    // status 02 (UNKNOWN) -> None is our deviation (rule A1), not upstream (upstream treats everything but 01 as discharging)
     #[test]
     fn decodes_case_battery_and_statuses() {
         let case = |status: u8| decode(&[0x11, 0x02, 0x32, status]).unwrap();
@@ -865,6 +927,7 @@ mod tests {
                 pushed: false
             }
         );
+        // our deviation (rule A3), not upstream: upstream drops unknown presets; we keep Unknown(0x77)
         assert_eq!(
             decode(&[0x59, 0x01, 0x77, 0x06, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A]).unwrap(),
             Message::Equalizer {
@@ -873,7 +936,7 @@ mod tests {
                 pushed: true
             }
         );
-        // Upstream ignores an EQ frame whose band count is not 6; we report it.
+        // our deviation (rule A8), not upstream: upstream ignores an EQ frame whose band count is not 6; we report it.
         assert!(matches!(
             decode(&[0x57, 0x01, 0xA1, 0x05, 0, 0, 0, 0, 0, 0]),
             Err(MessageError::OutOfRange {
@@ -904,7 +967,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketV1.js:_parseProtocolInfo/_parseBatteryStatus/_parseDeviceInfoFirmware/_parseSupportFunctionInfo length guards (upstream ignores short frames; we return TooShort), c7d169b
+    // derived-upstream: sonySocketV1.js:_parseProtocolInfo/_parseBatteryStatus/_parseDeviceInfoFirmware/_parseSupportFunctionInfo length guards (upstream ignores short frames; we return TooShort: our deviation (rule A8), not upstream), c7d169b
     #[test]
     fn short_and_empty_payloads_are_errors() {
         assert_eq!(decode(&[]), Err(MessageError::Empty));
@@ -1035,5 +1098,78 @@ mod tests {
         fn decode_never_panics(p in proptest::collection::vec(any::<u8>(), 0..64)) {
             let _ = decode(&p);
         }
+    }
+
+    // derived-upstream: sonySocketV1.js:_parseAmbientSoundControl, c7d169b (m1 02 knows m2 00, 01, 02 only); our deviation (rule A1), not upstream: other values are an error
+    #[test]
+    fn unknown_m2_under_m1_02_is_unknown_mode() {
+        assert!(matches!(
+            decode(&[0x67, 0x02, 0x01, 0x02, 0x03, 0x01, 0x00, 0x00]),
+            Err(MessageError::UnknownMode {
+                m0: 1,
+                m1: 2,
+                m2: 3
+            })
+        ));
+    }
+
+    // derived-upstream: sonySocketV1.js:setAmbientSoundControl (wind code only when _windNoiseReductionSupported), c7d169b; refusing instead of sending a different mode: our deviation (rule A8), not upstream
+    #[test]
+    fn wind_without_wind_support_is_refused() {
+        let r = nc(ListeningMode::Wind, false, 0);
+        assert_eq!(
+            r.payload(false),
+            Err(MessageError::NotOnModel {
+                what: "wind noise reduction"
+            })
+        );
+    }
+
+    // our deviation (rule A8), not upstream: payload() validates and never substitutes a value
+    #[test]
+    fn payload_refuses_invalid_requests() {
+        assert!(matches!(
+            nc(ListeningMode::Ambient, false, 21).payload(true),
+            Err(MessageError::OutOfRange {
+                what: "ambient level",
+                raw: 21
+            })
+        ));
+        let r = Request::SetEqBands {
+            preset: EqPreset::Manual,
+            bands: [0, 0, 0, 0, 0, -11],
+        };
+        assert!(matches!(
+            r.payload(true),
+            Err(MessageError::OutOfRange {
+                what: "eq band",
+                ..
+            })
+        ));
+    }
+
+    // derived-upstream: sonySocketV1.js:setEqualizerPreset (refuses invalid presets), c7d169b
+    #[test]
+    fn validate_refuses_unknown_eq_preset() {
+        let r = Request::SetEqPreset(EqPreset::Unknown(0x77));
+        assert_eq!(
+            r.validate(),
+            Err(MessageError::OutOfRange {
+                what: "eq preset",
+                raw: 0x77
+            })
+        );
+        let r = Request::SetEqBands {
+            preset: EqPreset::Unknown(0x01),
+            bands: [0; 6],
+        };
+        assert_eq!(
+            r.validate(),
+            Err(MessageError::OutOfRange {
+                what: "eq preset",
+                raw: 0x01
+            })
+        );
+        assert!(r.payload(true).is_err());
     }
 }
