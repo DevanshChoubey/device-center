@@ -402,7 +402,7 @@ mod tests {
     use super::super::frame::{Decoder, MessageType};
     use super::*;
 
-    const OWN: [u8; 6] = [0xAC, 0x80, 0x0A, 0x11, 0x22, 0x33];
+    const OWN: [u8; 6] = [0x02, 0x00, 0x00, 0x0A, 0x11, 0x22];
 
     fn rules() -> ScrubRules {
         ScrubRules {
@@ -429,7 +429,7 @@ mod tests {
     // two fictional hosts.
     fn device_list() -> Vec<u8> {
         let mut p = vec![0x39, 0x01, 0x02];
-        p.extend_from_slice(b"5a:11:22:33:44:55");
+        p.extend_from_slice(b"02:00:00:ab:cd:ef");
         p.extend_from_slice(&[0x01, 0x05]);
         p.extend_from_slice(b"Phone");
         p.extend_from_slice(b"not an address!!!");
@@ -460,7 +460,7 @@ mod tests {
     fn the_same_address_gets_the_same_placeholder_and_the_own_one_is_01() {
         let mut s = Scrubber::new(rules());
         let out = s.push(&frame(
-            b"\x3d\x00AC:80:0A:11:22:33 5A:11:22:33:44:55 5a_11_22_33_44_55",
+            b"\x3d\x00\x30\x32:00:00:0A:11:22 02:00:00:AB:CD:EF 02_00_00_ab_cd_ef",
         ));
         assert_eq!(out.masked, 3);
         assert_eq!(
@@ -517,11 +517,11 @@ mod tests {
     #[test]
     fn stray_bytes_are_counted_across_chunks_never_claimed_masked() {
         let mut s = Scrubber::new(rules());
-        let first = s.push(b"5A:11:22");
-        let second = s.push(b":33:44:55");
+        let first = s.push(b"02:00:00");
+        let second = s.push(b":AB:CD:EF");
         assert_eq!((first.masked, first.unmasked), (0, 0));
         assert_eq!((second.masked, second.unmasked), (0, 1));
-        assert_eq!(second.bytes, b":33:44:55".to_vec());
+        assert_eq!(second.bytes, b":AB:CD:EF".to_vec());
     }
 
     #[test]

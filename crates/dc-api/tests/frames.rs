@@ -282,7 +282,7 @@ async fn a_masked_sink_gets_paired_hosts_masked_and_frames_still_valid() {
     let list = sony_frame(
         0x0e,
         0x00,
-        &device_list_payload(b"5A:11:22:33:44:55", b"Pixel Phone"),
+        &device_list_payload(b"02:00:00:AB:CD:EF", b"Pixel Phone"),
     );
     // Our ACK of the device's seq-0 command: seq 1, empty payload (as in INIT).
     let text = format!(

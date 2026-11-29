@@ -483,9 +483,9 @@ fn hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-/// The phone a multipoint headset reports in its paired-host list.
+/// The phone a multipoint headset reports in its paired-host list (fictional, rule E8 range).
 #[cfg(unix)]
-const PHONE_MAC: &str = "5A:11:22:33:44:55";
+const PHONE_MAC: &str = "02:00:00:AB:CD:EF";
 #[cfg(unix)]
 const PHONE_NAME: &str = "Pixel Phone";
 
@@ -544,8 +544,10 @@ fn record_masks_paired_host_addresses_and_names_inside_frames() {
     let (code, _, err, recorded) = record_with(&env, &extra);
     assert_eq!(code, Some(0));
     assert!(!recorded.contains(&hex(PHONE_MAC.as_bytes())), "{recorded}");
+    // No part of the host's own digits is left (its `02:00:00` prefix is the rule E8 range,
+    // which every placeholder shares).
     assert!(
-        !recorded.contains(&hex(&PHONE_MAC.as_bytes()[..8])),
+        !recorded.contains(&hex(&PHONE_MAC.as_bytes()[8..])),
         "{recorded}"
     );
     assert!(
