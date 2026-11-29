@@ -9,12 +9,16 @@
 
 use super::frame::MessageType;
 use super::v1::{
-    BatteryKind, Message, MessageError, Request, band_to_wire, battery_parts, decode_device_info,
-    decode_eq, too_short,
+    BatteryKind, ListeningMode, Message, MessageError, NcAsmSetting, Request, band_to_wire,
+    battery_parts, bool_byte, decode_device_info, decode_eq, too_short,
 };
 use crate::model::SonyCaps;
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV2T1` :318-357).
+const OP_GET_NC_ASM: u8 = 0x66;
+const OP_RET_NC_ASM: u8 = 0x67;
+const OP_SET_NC_ASM: u8 = 0x68;
+const OP_NTFY_NC_ASM: u8 = 0x69;
 const OP_GET_PROTOCOL_INFO: u8 = 0x00;
 const OP_RET_PROTOCOL_INFO: u8 = 0x01;
 const OP_GET_DEVICE_INFO: u8 = 0x04;
@@ -35,6 +39,17 @@ const VALUE_FIXED: u8 = 0x00;
 const VALUE_FW_VERSION: u8 = 0x02;
 /// Number of EQ bands carried on the wire.
 const EQ_BANDS: u8 = 0x06;
+
+// Ambient-sound-control types (`AsmType` sonyConfig.js :92-107).
+const ASM_WIND: u8 = 0x15;
+const ASM_NA: u8 = 0x19;
+const ASM_ON_OFF: u8 = 0x21;
+const ASM_SEAMLESS: u8 = 0x22;
+/// `payload[1]` of a `67`/`69` message that is the ambient-sound button, not the control
+/// (`handleMessageType1` :1170).
+const NC_BUTTON: u8 = 0x30;
+/// The highest ambient level a device reports or accepts.
+const MAX_LEVEL: u8 = 20;
 
 // Battery type codes (`BatteryType` :76-83).
 const BATTERY_SINGLE_THD: u8 = 0x08;
@@ -149,12 +164,22 @@ impl Context {
     }
 }
 
+/// The error for a noise-control request on a device that listed no ambient-sound type.
+const NO_NC: MessageError = MessageError::NotOnModel {
+    what: "noise control",
+};
+
 /// The command payload for a request on protocol v2. Validates first and never substitutes a
 /// value.
 ///
 /// # Errors
 /// Any error of [`Request::validate`]; [`MessageError::NotOnModel`] for a battery the device did
-/// not list; [`MessageError::NotPorted`] for requests a later task adds.
+/// not list, for noise control when the device listed no type, for noise cancelling on a type
+/// without it and for wind reduction off the wind type; [`MessageError::NotPorted`] for requests
+/// a later task adds and for noise control on the adaptive-ambient type.
+///
+/// The ASM type inside [`Request::NcAsm`] is ignored on v2: the GET uses the type the support
+/// list gave ([`Context::asm_type`]).
 pub fn payload(
     request: &Request,
     caps: &SonyCaps,
@@ -189,9 +214,13 @@ pub fn payload(
             }
             Ok(out)
         }
-        Request::NcAsm { .. } => not_ported("noise control is not ported on protocol v2 yet"),
-        Request::SetNcAsm(_) => {
-            not_ported("setting noise control is not ported on protocol v2 yet")
+        Request::NcAsm { .. } => {
+            let asm = context.asm_type.ok_or(NO_NC)?;
+            Ok(vec![OP_GET_NC_ASM, asm])
+        }
+        Request::SetNcAsm(setting) => {
+            let asm = context.asm_type.ok_or(NO_NC)?;
+            set_nc_asm(asm, *setting)
         }
         Request::SpeakToChat | Request::SpeakToChatConfig => {
             not_ported("speak-to-chat is not ported on protocol v2 yet")
@@ -211,6 +240,55 @@ pub fn payload(
         }
         Request::PairedHosts => not_ported("paired hosts are not ported on protocol v2 yet"),
     }
+}
+
+/// The noise-control setting as `setAmbientSoundControl` puts it on the wire: the level is
+/// raised to at least 1 in every mode (`Math.max(1, level)`, :443). Use it to compare a
+/// confirmed reply with what was asked for.
+pub fn as_sent(setting: NcAsmSetting) -> NcAsmSetting {
+    NcAsmSetting {
+        ambient_level: setting.ambient_level.max(1),
+        ..setting
+    }
+}
+
+// `setAmbientSoundControl` :413-450: `[68, type, 01, on, amb?, sub?, voice, max(1, level)]`.
+// `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440).
+fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
+    if asm == ASM_NA {
+        return not_ported("noise control on models with adaptive ambient sound is not ported yet");
+    }
+    let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
+    let mode = setting.mode;
+    if no_nc && mode == ListeningMode::NoiseCancelling {
+        return Err(MessageError::NotOnModel {
+            what: "noise cancelling",
+        });
+    }
+    if asm != ASM_WIND && mode == ListeningMode::Wind {
+        return Err(MessageError::NotOnModel {
+            what: "wind noise reduction",
+        });
+    }
+    let mut out = vec![
+        OP_SET_NC_ASM,
+        asm,
+        0x01,
+        u8::from(mode != ListeningMode::Off),
+    ];
+    if !no_nc {
+        out.push(u8::from(mode == ListeningMode::Ambient));
+    }
+    if asm == ASM_WIND {
+        out.push(if mode == ListeningMode::Wind {
+            0x03
+        } else {
+            0x02
+        });
+    }
+    out.push(u8::from(setting.focus_on_voice));
+    out.push(as_sent(setting).ambient_level);
+    Ok(out)
 }
 
 fn not_ported(what: &'static str) -> Result<Vec<u8>, MessageError> {
@@ -256,7 +334,7 @@ pub fn message_type(request: &Request) -> MessageType {
 pub fn decode(
     kind: MessageType,
     payload: &[u8],
-    _context: &Context,
+    context: &Context,
 ) -> Result<Message, MessageError> {
     let Some((&opcode, _)) = payload.split_first() else {
         return Err(MessageError::Empty);
@@ -268,6 +346,8 @@ pub fn decode(
             OP_RET_SUPPORT => decode_support(payload).map(Message::SupportFunctions),
             OP_RET_BATTERY => decode_battery(payload, false),
             OP_NTFY_BATTERY => decode_battery(payload, true),
+            OP_RET_NC_ASM => decode_nc_asm(payload, context, false),
+            OP_NTFY_NC_ASM => decode_nc_asm(payload, context, true),
             OP_RET_EQ => decode_eq(payload, false),
             OP_NTFY_EQ => decode_eq(payload, true),
             other => Ok(unknown(other, payload)),
@@ -344,13 +424,97 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
     })
 }
 
+// `_parseAmbientSoundControl` :343-411. Reply lengths by type: 6 (no NC), 7, 8 (wind), 9 (NA).
+// Upstream drops a reply whose type differs from the device's (:349-353), leaves the mode unset
+// for an unknown wind sub byte, and replaces a level above 20 with 10; we return errors instead.
+// A reply while the device listed no type cannot be read, so it stays visible as `Unknown`.
+fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Message, MessageError> {
+    let Some(&kind) = payload.get(1) else {
+        return Err(too_short(payload));
+    };
+    if kind == NC_BUTTON {
+        return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
+    }
+    let Some(asm) = context.asm_type else {
+        return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
+    };
+    if kind != asm {
+        return Err(MessageError::OutOfRange {
+            what: "noise-control type",
+            raw: kind,
+        });
+    }
+    let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
+    let expected = match asm {
+        ASM_ON_OFF | ASM_SEAMLESS => 6,
+        ASM_WIND => 8,
+        ASM_NA => 9,
+        _ => 7,
+    };
+    if payload.len() != expected {
+        return Err(too_short(payload));
+    }
+    // Voice is the byte before the level; the level is last, except on the NA type, which ends
+    // with the auto and sensitivity bytes. `sub` exists only on the wind type.
+    let (on, amb, sub, voice, level) = match payload {
+        [_, _, _, on, voice, level] => (*on, 0x00, None, *voice, *level),
+        [_, _, _, on, amb, voice, level] | [_, _, _, on, amb, voice, level, _, _] => {
+            (*on, *amb, None, *voice, *level)
+        }
+        [_, _, _, on, amb, sub, voice, level] => (*on, *amb, Some(*sub), *voice, *level),
+        _ => return Err(too_short(payload)),
+    };
+    let ambient_or_nc = if amb == 0x00 {
+        ListeningMode::NoiseCancelling
+    } else {
+        ListeningMode::Ambient
+    };
+    let mode = if on == 0x00 {
+        ListeningMode::Off
+    } else if no_nc {
+        ListeningMode::Ambient
+    } else if asm == ASM_WIND {
+        match sub {
+            Some(0x03 | 0x05) => ListeningMode::Wind,
+            Some(0x02) => ambient_or_nc,
+            Some(sub) => {
+                return Err(MessageError::UnknownMode {
+                    m0: on,
+                    m1: amb,
+                    m2: sub,
+                });
+            }
+            None => return Err(too_short(payload)),
+        }
+    } else {
+        ambient_or_nc
+    };
+    let focus_on_voice = bool_byte(voice, "focus on voice")?;
+    if level > MAX_LEVEL {
+        return Err(MessageError::OutOfRange {
+            what: "ambient level",
+            raw: level,
+        });
+    }
+    Ok(Message::NcAsm {
+        setting: NcAsmSetting {
+            mode,
+            focus_on_voice,
+            ambient_level: level,
+        },
+        pushed,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use dc_core::{Battery, Part, Percent};
 
     use super::super::frame::MessageType;
-    use super::super::v1::{BatteryKind, EqPreset, Message, MessageError, Request};
-    use super::{Context, decode, message_type, payload};
+    use super::super::v1::{
+        BatteryKind, EqPreset, ListeningMode, Message, MessageError, NcAsmSetting, Request,
+    };
+    use super::{Context, as_sent, decode, message_type, payload};
     use crate::model::SonyCaps;
 
     // `sonySocketV2.js` is at commit c7d169b throughout; line numbers are in that file.
@@ -721,5 +885,310 @@ mod tests {
             payload(&Request::Dsee, &SonyCaps::NONE, &c),
             Err(MessageError::NotPorted { .. })
         ));
+    }
+
+    fn ctx_asm(asm: u8) -> Context {
+        Context {
+            asm_type: Some(asm),
+            ..Context::default()
+        }
+    }
+
+    fn nc(mode: ListeningMode, voice: bool, level: u8) -> NcAsmSetting {
+        NcAsmSetting {
+            mode,
+            focus_on_voice: voice,
+            ambient_level: level,
+        }
+    }
+
+    fn decode_nc(asm: u8, bytes: &[u8]) -> Result<Message, MessageError> {
+        decode(MessageType::Command1, bytes, &ctx_asm(asm))
+    }
+
+    // derived-upstream: `_getAmbientSoundControl` :334 sends `[NCASM_GET_PARAM (66), asmType]`
+    // with the type from the support list (:1421-1430); without a type nothing is sent.
+    // [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_get_uses_context_asm() {
+        let caps = SonyCaps::NONE;
+        // The type inside the request is ignored on v2.
+        let req = Request::NcAsm { asm_type: 0x02 };
+        assert_eq!(
+            payload(&req, &caps, &ctx_asm(0x17)).unwrap(),
+            vec![0x66, 0x17]
+        );
+        assert_eq!(
+            payload(&req, &caps, &Context::default()),
+            Err(MessageError::NotOnModel {
+                what: "noise control"
+            })
+        );
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411 for the dual type (0x17): payload
+    // `67 t 01 on amb voice level`; `on` 00 is off (:365), else `amb` 00 is ANC_ON (:380), voice is
+    // payload[len-2] and the level payload[len-1] (:388-392). `NCASM_RET_PARAM` 67 / `NTFY` 69
+    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b]
+    #[test]
+    fn nc_decode_dual_type() {
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x17, 0x01, 0x01, 0x00, 0x00, 0x00]).unwrap(),
+            Message::NcAsm {
+                setting: nc(ListeningMode::NoiseCancelling, false, 0),
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x17, 0x01, 0x01, 0x01, 0x01, 0x0c]).unwrap(),
+            Message::NcAsm {
+                setting: nc(ListeningMode::Ambient, true, 12),
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x17, 0x01, 0x00, 0x00, 0x00, 0x05]).unwrap(),
+            Message::NcAsm {
+                setting: nc(ListeningMode::Off, false, 5),
+                pushed: false
+            }
+        );
+        assert!(matches!(
+            decode_nc(0x17, &[0x69, 0x17, 0x01, 0x01, 0x01, 0x01, 0x0c]),
+            Ok(Message::NcAsm { pushed: true, .. })
+        ));
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411 for the wind type (0x15): sub byte
+    // payload[5] 03 or 05 is WIND, 02 is ANC_ON/AMBIENT by payload[4] (:368-376). Upstream leaves
+    // the mode unset for any other sub; we return `UnknownMode` (project rule A1).
+    // [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_decode_wind_type() {
+        let wind = Message::NcAsm {
+            setting: nc(ListeningMode::Wind, false, 0),
+            pushed: false,
+        };
+        assert_eq!(
+            decode_nc(0x15, &[0x67, 0x15, 0x01, 0x01, 0x00, 0x03, 0x00, 0x00]).unwrap(),
+            wind
+        );
+        assert_eq!(
+            decode_nc(0x15, &[0x67, 0x15, 0x01, 0x01, 0x00, 0x05, 0x00, 0x00]).unwrap(),
+            wind
+        );
+        assert_eq!(
+            decode_nc(0x15, &[0x67, 0x15, 0x01, 0x01, 0x00, 0x02, 0x00, 0x00]).unwrap(),
+            Message::NcAsm {
+                setting: nc(ListeningMode::NoiseCancelling, false, 0),
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode_nc(0x15, &[0x67, 0x15, 0x01, 0x01, 0x01, 0x02, 0x01, 0x0a]).unwrap(),
+            Message::NcAsm {
+                setting: nc(ListeningMode::Ambient, true, 10),
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode_nc(0x15, &[0x67, 0x15, 0x01, 0x01, 0x01, 0x04, 0x00, 0x00]),
+            Err(MessageError::UnknownMode {
+                m0: 0x01,
+                m1: 0x01,
+                m2: 0x04
+            })
+        );
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411: the no-NC types (ASM_ON_OFF 0x21,
+    // ASM_SEAMLESS 0x22, sonyConfig.js :103-104) read as AMBIENT whenever `on` is set (:377-378).
+    // [sonySocketV2.js + sonyConfig.js, c7d169b]
+    #[test]
+    fn nc_decode_no_nc_type() {
+        for asm in [0x21, 0x22] {
+            assert_eq!(
+                decode_nc(asm, &[0x67, asm, 0x01, 0x01, 0x00, 0x08]).unwrap(),
+                Message::NcAsm {
+                    setting: nc(ListeningMode::Ambient, false, 8),
+                    pushed: false
+                }
+            );
+        }
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411 for the NA type (0x19): two extra
+    // trailing bytes (auto, sensitivity), voice at payload[len-4] and level at payload[len-3]
+    // (:388-392). The auto/sensitivity bytes are not carried by `NcAsmSetting`.
+    // [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_decode_na_type() {
+        assert_eq!(
+            decode_nc(
+                0x19,
+                &[0x67, 0x19, 0x01, 0x01, 0x01, 0x00, 0x0a, 0x01, 0x00]
+            )
+            .unwrap(),
+            Message::NcAsm {
+                setting: nc(ListeningMode::Ambient, false, 10),
+                pushed: false
+            }
+        );
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411 drops a reply whose `payload[1]` is
+    // not the device's ASM type (:349-353) and `handleMessageType1` :1170 sends `payload[1] ==
+    // 0x30` to `_parseAmbientSoundButton` instead (:1168-1176). We return an error for the
+    // mismatch (project rule A8) and `Unknown` for 0x30. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn asm_type_mismatch_is_an_error() {
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x15, 0x01, 0x01, 0x00, 0x03, 0x00, 0x00]),
+            Err(MessageError::OutOfRange {
+                what: "noise-control type",
+                raw: 0x15
+            })
+        );
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x30, 0x01, 0x01, 0x00, 0x00]).unwrap(),
+            Message::Unknown {
+                opcode: 0x67,
+                len: 6
+            }
+        );
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411 reads voice and level from the end
+    // of the payload, so each type has one valid length (6, 7, 8 or 9 bytes, :344). We return
+    // `TooShort` for any other length (project rule A8). [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_wrong_length_for_type_is_an_error() {
+        assert!(matches!(
+            decode_nc(0x15, &[0x67, 0x15, 0x01, 0x01, 0x00, 0x00, 0x00]),
+            Err(MessageError::TooShort { len: 7, .. })
+        ));
+        assert!(matches!(
+            decode_nc(0x17, &[0x67, 0x17, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00]),
+            Err(MessageError::TooShort { len: 8, .. })
+        ));
+    }
+
+    // derived-upstream: `_parseAmbientSoundControl` :343-411 replaces a level outside 0..=20 with
+    // 10 (:393); we reject it instead of inventing a value (project rule A1).
+    // [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_level_above_20_is_an_error() {
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x17, 0x01, 0x01, 0x01, 0x00, 0x15]),
+            Err(MessageError::OutOfRange {
+                what: "ambient level",
+                raw: 0x15
+            })
+        );
+        assert_eq!(
+            decode_nc(0x17, &[0x67, 0x17, 0x01, 0x01, 0x01, 0x02, 0x05]),
+            Err(MessageError::OutOfRange {
+                what: "focus on voice",
+                raw: 0x02
+            })
+        );
+    }
+
+    // derived-upstream: `setAmbientSoundControl` :413-450 builds `[68, type, 01, on, amb?, sub?,
+    // voice, max(1, level)]`: `amb` only when not a no-NC type (:436), `sub` (03 wind, else 02)
+    // only on 0x15 (:439-440). [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_set_payloads_match_upstream() {
+        let caps = SonyCaps::NONE;
+        let set = |asm: u8, setting: NcAsmSetting| {
+            payload(&Request::SetNcAsm(setting), &caps, &ctx_asm(asm)).unwrap()
+        };
+        assert_eq!(
+            set(0x17, nc(ListeningMode::NoiseCancelling, false, 0)),
+            vec![0x68, 0x17, 0x01, 0x01, 0x00, 0x00, 0x01]
+        );
+        assert_eq!(
+            set(0x17, nc(ListeningMode::Ambient, true, 12)),
+            vec![0x68, 0x17, 0x01, 0x01, 0x01, 0x01, 0x0c]
+        );
+        assert_eq!(
+            set(0x15, nc(ListeningMode::Wind, false, 0)),
+            vec![0x68, 0x15, 0x01, 0x01, 0x00, 0x03, 0x00, 0x01]
+        );
+        assert_eq!(
+            set(0x15, nc(ListeningMode::Off, false, 3)),
+            vec![0x68, 0x15, 0x01, 0x00, 0x00, 0x02, 0x00, 0x03]
+        );
+        assert_eq!(
+            set(0x21, nc(ListeningMode::Ambient, false, 8)),
+            vec![0x68, 0x21, 0x01, 0x01, 0x00, 0x08]
+        );
+    }
+
+    // derived-upstream: `setAmbientSoundControl` :413-450 has no way to send NoiseCancelling on a
+    // no-NC type (no `amb` byte, :436) or Wind off 0x15 (:439), and the NA type needs the
+    // auto/sensitivity bytes (:445-448) that `NcAsmSetting` does not carry. We refuse each
+    // (project rule A1); the level check is `Request::validate`. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn nc_set_refusals() {
+        let caps = SonyCaps::NONE;
+        let try_set = |asm: u8, setting: NcAsmSetting| {
+            payload(&Request::SetNcAsm(setting), &caps, &ctx_asm(asm))
+        };
+        assert_eq!(
+            try_set(0x21, nc(ListeningMode::NoiseCancelling, false, 1)),
+            Err(MessageError::NotOnModel {
+                what: "noise cancelling"
+            })
+        );
+        assert_eq!(
+            try_set(0x17, nc(ListeningMode::Wind, false, 1)),
+            Err(MessageError::NotOnModel {
+                what: "wind noise reduction"
+            })
+        );
+        for mode in [
+            ListeningMode::NoiseCancelling,
+            ListeningMode::Ambient,
+            ListeningMode::Wind,
+            ListeningMode::Off,
+        ] {
+            assert!(matches!(
+                try_set(0x19, nc(mode, false, 5)),
+                Err(MessageError::NotPorted { .. })
+            ));
+        }
+        assert_eq!(
+            try_set(0x17, nc(ListeningMode::Ambient, false, 21)),
+            Err(MessageError::OutOfRange {
+                what: "ambient level",
+                raw: 21
+            })
+        );
+        assert_eq!(
+            payload(
+                &Request::SetNcAsm(nc(ListeningMode::Off, false, 1)),
+                &caps,
+                &Context::default()
+            ),
+            Err(MessageError::NotOnModel {
+                what: "noise control"
+            })
+        );
+    }
+
+    // derived-upstream: `setAmbientSoundControl` :413-450 pushes `Math.max(1, level)` for every
+    // mode (:443); `as_sent` is the setting as it goes on the wire. [sonySocketV2.js, c7d169b]
+    #[test]
+    fn as_sent_raises_level_to_one_in_every_mode() {
+        for mode in [
+            ListeningMode::NoiseCancelling,
+            ListeningMode::Ambient,
+            ListeningMode::Wind,
+            ListeningMode::Off,
+        ] {
+            assert_eq!(as_sent(nc(mode, true, 0)), nc(mode, true, 1));
+            assert_eq!(as_sent(nc(mode, false, 7)), nc(mode, false, 7));
+        }
     }
 }
