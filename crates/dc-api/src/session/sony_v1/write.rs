@@ -74,7 +74,7 @@ impl Session {
     }
 
     /// Checks a write against the model and the protocol and builds its SET payload.
-    fn prepare(&self, setting: Setting) -> Result<(Target, Vec<u8>, Want), ApiError> {
+    pub(super) fn prepare(&self, setting: Setting) -> Result<(Target, Vec<u8>, Want), ApiError> {
         let caps = self.model.caps;
         let refuse = |error: MessageError| refusal(&error, self.model.name);
         match setting {
