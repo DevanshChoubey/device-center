@@ -451,14 +451,23 @@ impl Rig {
     }
 
     /// After a wait that crossed a timeout, gives the runtime's worker threads real time to
-    /// deliver the failure: on a loaded machine they can lag the paused clock by seconds.
+    /// deliver the failure: on a loaded machine they can lag the paused clock by seconds. The clocks
+    /// are not advanced.
     pub fn add_until_failed(&mut self) {
         for _ in 0..200 {
             if matches!(add_view(&self.core().add), AddView::Failed { .. }) {
                 return;
             }
+            // Real time only: neither the app clock nor the runtime's clock moves here, so the
+            // caller's wait still decides whether the 60 s timeout fired in time.
             std::thread::sleep(Duration::from_millis(25));
-            self.add_run_ms(100);
+            self.rt.block_on(async {
+                for _ in 0..32 {
+                    tokio::task::yield_now().await;
+                }
+            });
+            self.harness.state_mut().core_mut().tick();
+            self.add_settle();
         }
     }
 
