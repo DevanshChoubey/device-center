@@ -43,6 +43,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Google | Pixel Buds | 🟡 | — | — | | | not tested on hardware; settings in dc only |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -164,6 +165,36 @@ Galaxy Buds plan, and the owner does it.
      `provenance: observed`, model, firmware, OS and date.
    - Add one replay test against it.
    - Mark the Buds Pro Verified on Linux in the table above.
+
+## Hardware checklist: Google Pixel Buds (Linux)
+
+Manual checks on a Pixel Buds model paired to this machine (the phone may stay paired). Record each
+result (model, firmware, OS, BlueZ version, date) in the table above. This is Task 13 of the Pixel
+Buds plan, and the owner does it; it is not done.
+
+1. Channel (plan call 2). Run `dc --trace-frames record <id> --out <scratch>/pixel.txt`.
+   - Do the buds send the software info unprompted, and on which channel?
+   - Which model is it, and does it advertise Maestro?
+   - If nothing arrives, stop and file it.
+2. Init (call 3).
+   - Does runtime info arrive?
+   - Which reads answer, and with what status? Note whether last saved EQ and the gesture loop
+     are refused.
+   - Is the case reported with the lid closed (call 8)?
+3. Writes (call 4). Run `dc set <id> pixel noise-control transparency`, then `eq-preset balanced`,
+   then `volume-eq off`.
+   - Does each write reply come with status OK, and does each read-back confirm?
+   - Do the buds behave to match?
+4. Floats. Is any EQ band a non-whole value after the phone app changes it (call 5)?
+5. Privacy check on the recording:
+   - Grep for the address (text and both byte orders), the device name and any serial-looking
+     string.
+   - Nothing is found, and `dc record` reports `unmasked 0`.
+6. Observed fixture.
+   - Commit the scrubbed recording as `crates/dc-api/tests/fixtures/pixel_<model>_observed.txt`,
+     with `provenance: observed`, model, firmware, OS and date.
+   - Add one replay test against it.
+   - Mark the row Verified on Linux in the table above, with the real model name.
 
 ## Hardware checklist: Linux transport (BlueZ)
 
