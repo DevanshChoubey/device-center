@@ -580,6 +580,10 @@ async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed()
         line(2_010, "in", 0x1b04, &[]),
         line(2_020, "out", GET_ANC, &[]),
         line(2_030, "in", 0x1b05, &[0]),
+        line(20_000, "out", SET_ANC, &[1]),
+        line(20_010, "in", 0x1b04, &[]),
+        line(20_020, "out", GET_ANC, &[]),
+        line(20_030, "in", 0x1b05, &[1]),
         line(40_000, "out", SET_ANC, &[1]),
         line(40_010, "in", 0x1b04, &[]),
         line(40_020, "out", GET_ANC, &[]),
@@ -601,6 +605,16 @@ async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed()
         .manager()
         .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(false)));
     assert_eq!(answer(&first).await, Ok(dc_api::WriteOutcome::NotConfirmed));
+    // a write 18 s later is still inside the debt of the dropped read: the debt does not move
+    // forward to the read-back of the write before it (amendment 3), but it is not yet forgotten
+    h.at(20_000).await;
+    let middle = h
+        .manager()
+        .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(true)));
+    assert_eq!(
+        answer(&middle).await,
+        Ok(dc_api::WriteOutcome::NotConfirmed)
+    );
     h.at(40_000).await;
     let second = h
         .manager()
@@ -643,4 +657,117 @@ async fn a_late_reply_with_the_old_value_is_not_the_effect_of_the_write() {
     let (outcome, mismatches) = anc_off_after(extra, &[1_000], 8_000).await;
     assert_eq!(outcome, Ok(dc_api::WriteOutcome::Confirmed));
     assert_eq!(mismatches, Vec::<String>::new());
+}
+
+/// One thing the app does in a scripted run.
+#[derive(Clone, Copy)]
+enum Do {
+    /// A refresh at this time (ms); its noise-cancelling read is answered "on".
+    Refresh(u32),
+    /// A write of noise cancelling at this time (ms), answered at once and read back as asked.
+    Write(u32, bool),
+}
+
+/// The lines the device sees for a write at `at` ms that it acknowledges and reads back as `on`.
+fn write_lines(at: u32, on: bool) -> Vec<String> {
+    vec![
+        line(at, "out", SET_ANC, &[u8::from(on)]),
+        line(at + 10, "in", 0x1b04, &[]),
+        line(at + 20, "out", GET_ANC, &[]),
+        line(at + 30, "in", 0x1b05, &[u8::from(on)]),
+    ]
+}
+
+/// Drops the noise-cancelling read of a refresh at 1 s, then does `events` in order (a refresh
+/// is answered, a write is acknowledged and read back). Returns each write's answer and the
+/// replay's mismatches.
+async fn after_a_drop(events: &[Do]) -> (Vec<Result<dc_api::WriteOutcome, ApiError>>, Vec<String>) {
+    let mut extra = refresh_lines(1_000, None);
+    let on = frame(0x1b05, &[1]);
+    for event in events {
+        match *event {
+            Do::Refresh(at) => extra.extend(refresh_lines(at, Some(&on))),
+            Do::Write(at, value) => extra.extend(write_lines(at, value)),
+        }
+    }
+    extra.sort_by_key(|l| l.split(' ').next().unwrap().parse::<u32>().unwrap());
+    let transport = replay(&script(MOMENTUM4, &extra));
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h
+        .first("the codec", |s| {
+            s.sennheiser
+                .as_ref()
+                .is_some_and(|r| r.codec.value().is_some())
+        })
+        .await;
+    h.at(1_000).await;
+    let _ = h.manager().refresh(&s.id);
+    let mut outcomes = Vec::new();
+    let mut last = 1_000;
+    for event in events {
+        match *event {
+            Do::Refresh(at) => {
+                h.at(u64::from(at)).await;
+                let _ = h.manager().refresh(&s.id);
+                last = at;
+            }
+            Do::Write(at, value) => {
+                h.at(u64::from(at)).await;
+                let ticket = h
+                    .manager()
+                    .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(value)));
+                outcomes.push(answer(&ticket).await);
+                last = at;
+            }
+        }
+    }
+    h.at(u64::from(last) + 30_000).await;
+    (outcomes, transport.mismatches())
+}
+
+const CONFIRMED: Result<dc_api::WriteOutcome, ApiError> = Ok(dc_api::WriteOutcome::Confirmed);
+const NOT_CONFIRMED: Result<dc_api::WriteOutcome, ApiError> =
+    Ok(dc_api::WriteOutcome::NotConfirmed);
+
+// derived-upstream for the three tests below: senhBudsSocket.js:86-111 (no request id on
+// replies), c7d169b; the forgetting and the clock are our rule (cross-brand amendments 2 and 3,
+// exec-brief 2026-12-01). The anc read of the refresh at 1 s is sent at 1.1 s, its 5 s wait ends
+// at 6.1 s, so it is forgotten at 36.1 s.
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_the_write_at_40_s_is_confirmed_though_one_at_10_s_read_the_setting() {
+    let (outcomes, mismatches) =
+        after_a_drop(&[Do::Write(10_000, false), Do::Write(40_000, true)]).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_refreshing_every_20_s_does_not_keep_the_debt_alive() {
+    let (outcomes, mismatches) = after_a_drop(&[
+        Do::Refresh(21_000),
+        Do::Refresh(41_000),
+        Do::Write(42_000, false),
+    ])
+    .await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(outcomes, [CONFIRMED]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_every_25_s_heal_once_the_debt_is_forgotten() {
+    // writes at 10 s and 35 s are inside the debt (forgotten at 36.1 s) and end NotConfirmed;
+    // the one at 60 s starts clean, and so does the one at 85 s
+    let (outcomes, mismatches) = after_a_drop(&[
+        Do::Write(10_000, false),
+        Do::Write(35_000, true),
+        Do::Write(60_000, false),
+        Do::Write(85_000, true),
+    ])
+    .await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(
+        outcomes,
+        [NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED, CONFIRMED]
+    );
 }

@@ -16,7 +16,9 @@
 //! 2. The reading becomes `Pending` and the SET goes out at once, whatever replies are owed.
 //!    Replies carry no request id, so each reply pays off the oldest read it can answer; a reply
 //!    that pays off a read sent before the SET is an old answer and never decides the write. A
-//!    reply owed for more than 35 s is forgotten (taken as dropped).
+//!    reply owed for more than 35 s is forgotten (taken as dropped). When a reply pays off an
+//!    entry, the next entry that asks the same request takes the earlier forget time of the two,
+//!    so one dropped reply is forgotten 35 s after its request however often the setting is read.
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
 //! 4. The first report of the setting (a reply to the GET, or a notification) ends the write:
@@ -48,7 +50,9 @@ const MAX_OWED: usize = 64;
 /// to reads in the order they were sent.
 pub(super) struct Owed {
     pub(super) request: Request,
-    pub(super) sent_at: Instant,
+    /// When this entry is forgotten: 35 s after it was sent, or earlier when an entry paid off
+    /// before it was due sooner (amendment 3: the debt's clock never rolls forward).
+    pub(super) forget_at: Instant,
     /// This is the read-back of the write in progress: its reply is the write's report.
     pub(super) for_write: bool,
 }
@@ -444,11 +448,7 @@ impl Session {
     /// Forgets the replies owed for more than 35 s: they are taken as dropped.
     pub(super) fn forget_old_replies(&mut self) {
         let now = Instant::now();
-        self.owed.retain(|o| {
-            o.sent_at
-                .checked_add(FORGET_AFTER)
-                .is_some_and(|due| now < due)
-        });
+        self.owed.retain(|o| now < o.forget_at);
     }
 
     /// `request` was just sent: the SET starts the 5 s a report may take.
@@ -464,7 +464,7 @@ impl Session {
             }
             self.owed.push(Owed {
                 request,
-                sent_at: at,
+                forget_at: at.checked_add(FORGET_AFTER).unwrap_or(at),
                 for_write,
             });
         }

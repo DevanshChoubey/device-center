@@ -345,13 +345,18 @@ impl Session {
     /// not the read-back of the write in progress.
     fn release(&mut self, command: u16) -> bool {
         self.forget_old_replies();
-        let paid = self
-            .owed
-            .iter()
-            .position(|o| {
-                o.request.reply_command() == command || (o.request.command() | 0x0180) == command
-            })
-            .map(|at| self.owed.remove(at));
+        let answers = |o: &Owed| {
+            o.request.reply_command() == command || (o.request.command() | 0x0180) == command
+        };
+        let paid = self.owed.iter().position(answers).map(|at| {
+            let paid = self.owed.remove(at);
+            // The clock of a debt does not roll forward: the entry now first in line for this
+            // answer is forgotten no later than the one just paid off.
+            if let Some(next) = self.owed.iter_mut().skip(at).find(|o| answers(o)) {
+                next.forget_at = next.forget_at.min(paid.forget_at);
+            }
+            paid
+        });
         if let Some(flight) = self.flight {
             let answered = command == flight.request.reply_command()
                 || command == (flight.request.command() | 0x0180);
