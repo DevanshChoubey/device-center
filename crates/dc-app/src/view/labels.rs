@@ -4,14 +4,17 @@ use dc_api::{ApiError, DeviceSnapshot, ListeningMode, NcAsmSetting};
 use dc_core::{Reading, WriteState};
 
 use super::device::can_write;
+use crate::route::SubPage;
 
-/// The buttons, in the mock's order (`modes: ["nc", "ambient", "off"]`). G2: the mock has three
-/// modes; Wind Noise Reduction has no button until the snapshot lists the modes a model has.
-const BUTTON_MODES: [ListeningMode; 3] = [
-    ListeningMode::NoiseCancelling,
-    ListeningMode::Ambient,
-    ListeningMode::Off,
-];
+/// The title of a sub page, as the mock writes it (`SUB_TITLE`, design/mock/index.html:740).
+pub fn sub_title(page: SubPage) -> &'static str {
+    match page {
+        SubPage::Sound => "Sound",
+        SubPage::Controls => "Controls & Gestures",
+        SubPage::Battery => "Battery",
+        SubPage::About => "About",
+    }
+}
 
 /// A mode's name as the mock writes it (`MODE_LABEL`), with G2's Wind Noise Reduction.
 pub fn mode_label(mode: ListeningMode) -> &'static str {
@@ -59,8 +62,33 @@ pub struct AmbientView {
     pub voice: bool,
     /// Whether the controls can be used.
     pub enabled: bool,
-    /// A change to the level or the switch is waiting for the device.
-    pub pending: bool,
+    /// Which change, if any, is waiting for the device.
+    pub pending: AmbientPending,
+}
+
+/// Which part of the ambient extra has a write waiting for the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AmbientPending {
+    /// Nothing is waiting.
+    Idle,
+    /// The level.
+    Level,
+    /// The Focus on voice switch.
+    Voice,
+    /// Both the level and the switch.
+    Both,
+}
+
+impl AmbientPending {
+    /// Whether any write is waiting.
+    pub fn any(self) -> bool {
+        self != Self::Idle
+    }
+
+    /// Whether the Focus on voice write is waiting.
+    pub fn voice(self) -> bool {
+        matches!(self, Self::Voice | Self::Both)
+    }
 }
 
 /// One mode button.
@@ -81,7 +109,8 @@ pub struct ModeButton {
 /// The listening-mode control as the mock draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModeBlock {
-    /// The buttons, in the mock's order.
+    /// One button per mode the model has, in the model's order (the snapshot's
+    /// `listening_modes`).
     pub buttons: Vec<ModeButton>,
     /// The line under them.
     pub status: ModeStatus,
@@ -151,21 +180,26 @@ pub fn mode_block(snapshot: &DeviceSnapshot, refusal: Option<&ApiError>) -> Mode
     match &snapshot.listening {
         Reading::Value { value, .. } => {
             let can = can_write(snapshot, &snapshot.listening);
-            ModeView::Block(build(value, can, refusal))
+            ModeView::Block(build(value, snapshot.listening_modes, can, refusal))
         }
         Reading::Unsupported { .. } => ModeView::Unsupported,
         Reading::Error(error) => ModeView::Unavailable(error.to_string()),
     }
 }
 
-fn build(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeBlock {
+fn build(
+    write: &WriteState<NcAsmSetting>,
+    modes: &[ListeningMode],
+    can: bool,
+    refusal: Option<&ApiError>,
+) -> ModeBlock {
     // The mode shown is always the last one the device confirmed (rule A5).
     let shown = *write.shown();
     let requested = match write {
         WriteState::Pending { requested, .. } => Some(*requested),
         WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => None,
     };
-    let buttons = BUTTON_MODES
+    let buttons = modes
         .iter()
         .map(|&mode| ModeButton {
             mode,
@@ -182,7 +216,7 @@ fn build(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>
     }
 }
 
-/// design/mock/index.html:611-614, in the mock's order: not live, waiting, failed; the refusal
+/// design/mock/index.html:612-616, in the mock's order: not live, waiting, failed; the refusal
 /// (G8) comes after failed and before confirmed.
 fn status(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeStatus {
     if !can {
@@ -215,10 +249,19 @@ fn ambient(shown: NcAsmSetting, requested: Option<NcAsmSetting>, can: bool) -> O
             level: shown.ambient_level,
             voice: shown.focus_on_voice,
             enabled: can,
-            pending: requested.is_some_and(|r| {
-                r.mode == ListeningMode::Ambient
-                    && (r.ambient_level != shown.ambient_level
-                        || r.focus_on_voice != shown.focus_on_voice)
+            pending: requested.map_or(AmbientPending::Idle, |r| {
+                if r.mode != ListeningMode::Ambient {
+                    return AmbientPending::Idle;
+                }
+                match (
+                    r.ambient_level != shown.ambient_level,
+                    r.focus_on_voice != shown.focus_on_voice,
+                ) {
+                    (false, false) => AmbientPending::Idle,
+                    (true, false) => AmbientPending::Level,
+                    (false, true) => AmbientPending::Voice,
+                    (true, true) => AmbientPending::Both,
+                }
             }),
         }),
         ListeningMode::NoiseCancelling | ListeningMode::Wind | ListeningMode::Off => None,
@@ -354,7 +397,16 @@ mod tests {
         assert!(!b.status_is_error());
         assert!(b.buttons.iter().all(|x| x.enabled));
         let labels: Vec<_> = b.buttons.iter().map(|x| x.label).collect();
-        assert_eq!(labels, ["Noise Cancelling", "Ambient Sound", "Off"]);
+        // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (the XM4 has Wind too, G2).
+        assert_eq!(
+            labels,
+            [
+                "Noise Cancelling",
+                "Wind Noise Reduction",
+                "Ambient Sound",
+                "Off"
+            ]
+        );
     }
 
     // derived-doc: design/mock/index.html:611-613, commit 3c2d043: `!can` is tested first, so a
@@ -436,18 +488,54 @@ mod tests {
         ));
     }
 
-    // docs/m2-mock-gaps.md G2: the mock has three modes; a reported Wind has no segment on.
+    // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (windNoiseReduction): the XM4 lists
+    // Wind, so a reported Wind has its own segment on.
     #[test]
-    fn wind_reported_has_no_segment_on() {
+    fn wind_reported_turns_the_wind_segment_on() {
         let s = with(WriteState::Confirmed(setting(ListeningMode::Wind)));
         let b = block(&s);
-        assert_eq!(b.buttons.len(), 3);
-        assert!(b.buttons.iter().all(|x| !x.on));
+        let on: Vec<_> = b.buttons.iter().filter(|x| x.on).map(|x| x.mode).collect();
+        assert_eq!(on, [ListeningMode::Wind]);
         assert_eq!(
             b.status_text("Studio Cans"),
             "Wind Noise Reduction · confirmed by the device"
         );
         assert_eq!(b.ambient, None);
+    }
+
+    // The buttons are the snapshot's modes, in its order, not a fixed list.
+    #[test]
+    fn buttons_follow_the_snapshots_modes() {
+        let modes: Vec<_> = block(&studio_cans(72))
+            .buttons
+            .iter()
+            .map(|x| x.mode)
+            .collect();
+        assert_eq!(
+            modes,
+            [
+                ListeningMode::NoiseCancelling,
+                ListeningMode::Wind,
+                ListeningMode::Ambient,
+                ListeningMode::Off
+            ]
+        );
+        // derived-upstream: deviceConfigs/WF-C510.js, c7d169b (no noise cancelling, no wind).
+        let mut s = studio_cans(72);
+        s.listening_modes = &[ListeningMode::Ambient, ListeningMode::Off];
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(setting(ListeningMode::Wind)),
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        let b = block(&s);
+        let labels: Vec<_> = b.buttons.iter().map(|x| x.label).collect();
+        assert_eq!(labels, ["Ambient Sound", "Off"]);
+        // A mode the model does not list, reported anyway: no segment on, the status says so.
+        assert!(b.buttons.iter().all(|x| !x.on));
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Wind Noise Reduction · confirmed by the device"
+        );
     }
 
     // derived-doc: design/mock/index.html:616-617 (the extra is drawn only when the mode is
@@ -467,7 +555,7 @@ mod tests {
                 level: 7,
                 voice: true,
                 enabled: true,
-                pending: false
+                pending: AmbientPending::Idle
             })
         );
         // Not live: shown, disabled.
@@ -498,9 +586,35 @@ mod tests {
         });
         let b = block(&s);
         let v = b.ambient.unwrap();
-        assert!(v.pending);
+        assert_eq!(v.pending, AmbientPending::Level);
         assert_eq!(v.level, 7, "the confirmed level, not the requested one");
         assert!(b.buttons.iter().all(|x| !x.pending));
+    }
+
+    // The same for the switch alone and for both parts (mock :575-577 keys `pending` on the field).
+    #[test]
+    fn ambient_voice_and_both_changes_are_pending_on_their_parts() {
+        for (level, voice, want) in [
+            (7, true, AmbientPending::Voice),
+            (12, true, AmbientPending::Both),
+            (7, false, AmbientPending::Idle),
+        ] {
+            let mut was = setting(ListeningMode::Ambient);
+            was.ambient_level = 7;
+            was.focus_on_voice = false;
+            let mut asked = was;
+            asked.ambient_level = level;
+            asked.focus_on_voice = voice;
+            let s = with(WriteState::Pending {
+                requested: asked,
+                last_confirmed: was,
+                since: at("2026-11-25T14:32:00Z"),
+            });
+            let v = block(&s).ambient.unwrap();
+            assert_eq!(v.pending, want);
+            assert_eq!(v.pending.voice(), voice);
+            assert_eq!(v.pending.any(), want != AmbientPending::Idle);
+        }
     }
 
     // derived-doc: docs/m2-mock-gaps.md G8 ("a reading in error: '—' with the ReadError message").

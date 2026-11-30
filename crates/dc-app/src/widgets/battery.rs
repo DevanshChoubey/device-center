@@ -1,0 +1,304 @@
+//! Batteries: the hero's numerals with a bar and label (mock `.batteries`, design/mock/index.html:
+//! 228-240, :551-560) and the card's small battery (`.minibatt`, :298-307, :561-569).
+//!
+//! A part with no charge draws "—", an empty bar and its note; it never draws 0 (rule A1). The
+//! note, the level and the charging flag come from the [`BatteryView`]; nothing is worded here.
+
+use std::sync::Arc;
+
+use egui::epaint::RectShape;
+use egui::{
+    Color32, CornerRadius, Galley, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType,
+    pos2, vec2,
+};
+
+use super::{baseline, count, galley, paint_icon, radius, square};
+use crate::paint::svg::{Icon, Svgs};
+use crate::theme::size::{
+    BATT_BAR_HEIGHT, BATT_BAR_MARGIN_BOTTOM, BATT_BAR_MARGIN_TOP, BATT_BAR_RADIUS, BATT_BOLT,
+    BATT_GAP, BATT_MARGIN_TOP, BATT_MAX_WIDTH, BATT_NUM_GAP, MB_BAR_BORDER, MB_BAR_HEIGHT,
+    MB_BAR_PAD, MB_BAR_RADIUS, MB_BAR_WIDTH, MB_CAP_HEIGHT, MB_CAP_OVERHANG, MB_CAP_RADIUS,
+    MB_CAP_TOP, MB_CAP_WIDTH, MB_FILL_RADIUS, MB_GAP, MB_ITEM_GAP, MB_MARGIN_TOP,
+};
+use crate::theme::text::{
+    BATT_LABEL, BATT_NUM, BATT_NUM_UNIT, MINIBATT, MINIBATT_BOLD, MINIBATT_BOLD_STALE,
+};
+use crate::theme::tokens::Palette;
+use crate::view::device::{BatteryView, Level};
+
+/// The bar's fill colour for a level (`.batt-bar b`, `.mb-bar b`).
+fn level_color(level: Level, pal: &Palette) -> Color32 {
+    match level {
+        Level::Ok => pal.green,
+        Level::Mid => pal.orange,
+        Level::Low => pal.red,
+        Level::Old => pal.text_3,
+    }
+}
+
+/// The accessible text of a part: its label, the charge or a dash, and the note.
+fn spoken(part: &BatteryView) -> String {
+    let value = part
+        .percent
+        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"));
+    match &part.note {
+        Some(note) => format!("{} {value} · {note}", part.label),
+        None => format!("{} {value}", part.label),
+    }
+}
+
+/// One part's text, measured.
+struct Column {
+    number: Arc<Galley>,
+    unit: Option<Arc<Galley>>,
+    label: Arc<Galley>,
+}
+
+/// Measures one part's text: the numeral (`--text-2` when the value is old, `--text-3` when
+/// there is none; `.batt.stale .batt-num` follows `.batt-num.unknown` in the mock's CSS), the
+/// unit, and the label with its note.
+fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
+    let ink = if part.level == Level::Old {
+        pal.text_2
+    } else if part.percent.is_none() {
+        pal.text_3
+    } else {
+        pal.text
+    };
+    let number = part
+        .percent
+        .map_or_else(|| "—".to_owned(), |p| p.to_string());
+    let label = match &part.note {
+        Some(note) => format!("{} · {note}", part.label),
+        None => part.label.clone(),
+    };
+    Column {
+        number: galley(ui, &number, BATT_NUM, ink, f32::INFINITY),
+        unit: part
+            .percent
+            .map(|_| galley(ui, "%", BATT_NUM_UNIT, pal.text_2, f32::INFINITY)),
+        label: galley(ui, &label, BATT_LABEL, pal.text_2, width),
+    }
+}
+
+/// Draws the hero's batteries: one column per part, each at most 150 px wide and sharing the
+/// width equally when there is less (`flex: 1; max-width: 150px`), 14 px apart, under a 10 px
+/// margin.
+pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Palette) {
+    ui.add_space(BATT_MARGIN_TOP);
+    if parts.is_empty() {
+        return;
+    }
+    let n = count(parts.len());
+    let width = ((ui.available_width() - BATT_GAP * (n - 1.0)) / n).clamp(0.0, BATT_MAX_WIDTH);
+    let columns: Vec<Column> = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+    let number_height = columns
+        .iter()
+        .map(|c| c.number.size().y)
+        .fold(0.0, f32::max);
+    let label_height = columns.iter().map(|c| c.label.size().y).fold(0.0, f32::max);
+    let height = number_height
+        + BATT_BAR_MARGIN_TOP
+        + BATT_BAR_HEIGHT
+        + BATT_BAR_MARGIN_BOTTOM
+        + label_height;
+    let (area, _) = ui.allocate_exact_size(
+        vec2(width * n + BATT_GAP * (n - 1.0), height),
+        Sense::hover(),
+    );
+    let mut left = area.left();
+    for (index, (part, column)) in parts.iter().zip(columns).enumerate() {
+        let rect = Rect::from_min_size(pos2(left, area.top()), vec2(width, height));
+        left += width + BATT_GAP;
+        let response = ui.interact(rect, ui.id().with(("dc-battery", index)), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
+        paint_column(ui, svgs, rect, number_height, (part, column), pal);
+    }
+}
+
+/// One column: the numeral, the unit on its baseline (`align-items: baseline`), the bolt centred
+/// on the line (`align-self: center`), each 4 px from the one before; then the bar and the label.
+fn paint_column(
+    ui: &Ui,
+    svgs: &mut Svgs,
+    rect: Rect,
+    number_height: f32,
+    (part, column): (&BatteryView, Column),
+    pal: &Palette,
+) {
+    let base = baseline(&column.number);
+    let mut x = rect.left() + column.number.size().x;
+    ui.painter().galley(rect.min, column.number, pal.text);
+    if let Some(unit) = column.unit {
+        x += BATT_NUM_GAP;
+        let origin = pos2(x, rect.top() + base - baseline(&unit));
+        x += unit.size().x;
+        ui.painter().galley(origin, unit, pal.text_2);
+    }
+    if part.charging {
+        x += BATT_NUM_GAP;
+        let center = pos2(x + BATT_BOLT / 2.0, rect.top() + number_height / 2.0);
+        paint_icon(
+            ui,
+            svgs,
+            Icon::Bolt,
+            pal.green,
+            Rect::from_center_size(center, square(BATT_BOLT)),
+        );
+    }
+    let bar = Rect::from_min_size(
+        pos2(
+            rect.left(),
+            rect.top() + number_height + BATT_BAR_MARGIN_TOP,
+        ),
+        vec2(rect.width(), BATT_BAR_HEIGHT),
+    );
+    ui.painter()
+        .rect_filled(bar, radius(BATT_BAR_RADIUS), pal.fill_2);
+    if let Some(percent) = part.percent {
+        let fill = Rect::from_min_size(
+            bar.min,
+            vec2(
+                rect.width() * f32::from(percent.min(100)) / 100.0,
+                BATT_BAR_HEIGHT,
+            ),
+        );
+        ui.painter()
+            .rect_filled(fill, radius(BATT_BAR_RADIUS), level_color(part.level, pal));
+    }
+    ui.painter().galley(
+        pos2(rect.left(), bar.bottom() + BATT_BAR_MARGIN_BOTTOM),
+        column.label,
+        pal.text_2,
+    );
+}
+
+/// Draws the card's small batteries in a row, 12 px apart, under a 9 px margin: a 24 x 11 bar
+/// with a cap, the first letter of the part when there are several, and the charge or "—".
+///
+/// `stale` is the device's (`.minibatt.stale`): fills are `--text-3` and the charge `--text-2`.
+/// A part whose own level is old is drawn the same, whatever `stale` says, so an old value is
+/// never drawn as current.
+pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Palette) {
+    ui.add_space(MB_MARGIN_TOP);
+    let several = parts.len() > 1;
+    // The pieces of each part, measured: the letter, the value, and the whole as one text for a
+    // part with no charge.
+    let items: Vec<(Option<Arc<Galley>>, Arc<Galley>)> = parts
+        .iter()
+        .map(|part| mini_text(ui, part, several, stale, pal))
+        .collect();
+    let row_height = items
+        .iter()
+        .map(|(_, value)| value.size().y)
+        .fold(MB_BAR_HEIGHT, f32::max);
+    let mut widths = Vec::new();
+    for (letter, value) in &items {
+        let mut w = MB_BAR_WIDTH + MB_ITEM_GAP + value.size().x;
+        if let Some(letter) = letter {
+            w += letter.size().x + MB_ITEM_GAP;
+        }
+        widths.push(w);
+    }
+    let total = widths.iter().sum::<f32>() + MB_GAP * (count(parts.len()) - 1.0).max(0.0);
+    let (area, _) = ui.allocate_exact_size(vec2(total, row_height), Sense::hover());
+    let mut x = area.left();
+    for (index, ((part, (letter, value)), width)) in parts.iter().zip(items).zip(widths).enumerate()
+    {
+        let rect = Rect::from_min_size(pos2(x, area.top()), vec2(width, row_height));
+        x += width + MB_GAP;
+        let response = ui.interact(
+            rect,
+            ui.id().with(("dc-mini-battery", index)),
+            Sense::hover(),
+        );
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
+        let old = stale || part.level == Level::Old;
+        let bar = Rect::from_min_size(
+            pos2(rect.left(), rect.center().y - MB_BAR_HEIGHT / 2.0),
+            vec2(MB_BAR_WIDTH, MB_BAR_HEIGHT),
+        );
+        paint_mini_bar(ui, bar, part, old, pal);
+        let mut text_x = bar.right() + MB_ITEM_GAP;
+        if let Some(letter) = letter {
+            let origin = pos2(text_x, rect.center().y - letter.size().y / 2.0);
+            text_x += letter.size().x + MB_ITEM_GAP;
+            ui.painter().galley(origin, letter, pal.text_2);
+        }
+        let origin = pos2(text_x, rect.center().y - value.size().y / 2.0);
+        ui.painter().galley(origin, value, pal.text_2);
+    }
+}
+
+/// The 24 x 11 bar: a 1.5 px `--text-3` border (inside the box), 1 px of padding, the fill, and
+/// the cap 4 px past the padding box.
+fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palette) {
+    let painter = ui.painter();
+    painter.add(RectShape::new(
+        bar,
+        radius(MB_BAR_RADIUS),
+        Color32::TRANSPARENT,
+        Stroke::new(MB_BAR_BORDER, pal.text_3),
+        StrokeKind::Inside,
+    ));
+    if let Some(percent) = part.percent {
+        let inner = bar.shrink(MB_BAR_BORDER + MB_BAR_PAD);
+        let fill = Rect::from_min_size(
+            inner.min,
+            vec2(
+                inner.width() * f32::from(percent.min(100)) / 100.0,
+                inner.height(),
+            ),
+        );
+        let color = if old {
+            pal.text_3
+        } else {
+            level_color(part.level, pal)
+        };
+        painter.rect_filled(fill, radius(MB_FILL_RADIUS), color);
+    }
+    // `right: -4px` of the padding box, which is the border's width in from the bar's edge.
+    let right = bar.right() - MB_BAR_BORDER + MB_CAP_OVERHANG;
+    let top = bar.top() + MB_BAR_BORDER + MB_CAP_TOP;
+    let cap = Rect::from_min_size(
+        pos2(right - MB_CAP_WIDTH, top),
+        vec2(MB_CAP_WIDTH, MB_CAP_HEIGHT),
+    );
+    let corners = CornerRadius {
+        nw: 0,
+        sw: 0,
+        ne: radius(MB_CAP_RADIUS).ne,
+        se: radius(MB_CAP_RADIUS).se,
+    };
+    painter.rect_filled(cap, corners, pal.text_3);
+}
+
+/// The text of one small battery: the part's first letter when there are several, and the value.
+fn mini_text(
+    ui: &Ui,
+    part: &BatteryView,
+    several: bool,
+    stale: bool,
+    pal: &Palette,
+) -> (Option<Arc<Galley>>, Arc<Galley>) {
+    let letter: String = part.label.chars().take(1).collect();
+    let Some(percent) = part.percent else {
+        // `${label[0]} —` is one text node.
+        let text = if several {
+            format!("{letter} —")
+        } else {
+            "—".to_owned()
+        };
+        return (None, galley(ui, &text, MINIBATT, pal.text_2, f32::INFINITY));
+    };
+    let (spec, ink) = if stale || part.level == Level::Old {
+        (MINIBATT_BOLD_STALE, pal.text_2)
+    } else {
+        (MINIBATT_BOLD, pal.text)
+    };
+    // `${label[0]} ` then `<strong>`: two flex items (the space is dropped).
+    (
+        several.then(|| galley(ui, &letter, MINIBATT, pal.text_2, f32::INFINITY)),
+        galley(ui, &format!("{percent}%"), spec, ink, f32::INFINITY),
+    )
+}

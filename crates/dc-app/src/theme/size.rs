@@ -156,3 +156,257 @@ pub const SEG_PAD: f32 = 3.0;
 pub const SEG_BTN_PAD_Y: f32 = 5.0;
 /// `.seg button padding`, left and right (design/mock/index.html:316).
 pub const SEG_BTN_PAD_X: f32 = 14.0;
+
+// ---- Widget kit II (Task 13) ----
+/// `.batteries gap` (design/mock/index.html:228).
+pub const BATT_GAP: f32 = 14.0;
+/// `.batteries margin-top` (design/mock/index.html:228).
+pub const BATT_MARGIN_TOP: f32 = 10.0;
+/// `.batt-num gap` (design/mock/index.html:230).
+pub const BATT_NUM_GAP: f32 = 4.0;
+/// `.batt-num .bolt width and height` (design/mock/index.html:232).
+pub const BATT_BOLT: f32 = 16.0;
+/// `.batt-bar margin`, top (design/mock/index.html:234).
+pub const BATT_BAR_MARGIN_TOP: f32 = 10.0;
+/// `.batt-bar margin`, bottom (design/mock/index.html:234).
+pub const BATT_BAR_MARGIN_BOTTOM: f32 = 7.0;
+/// `.batt-bar border-radius` (design/mock/index.html:234).
+pub const BATT_BAR_RADIUS: f32 = 3.0;
+/// `.minibatt gap` (design/mock/index.html:298).
+pub const MB_GAP: f32 = 12.0;
+/// `.minibatt margin-top` (design/mock/index.html:298).
+pub const MB_MARGIN_TOP: f32 = 9.0;
+/// `.mb gap` (design/mock/index.html:299).
+pub const MB_ITEM_GAP: f32 = 5.0;
+/// `.mb-bar border-radius` (design/mock/index.html:300).
+pub const MB_BAR_RADIUS: f32 = 4.0;
+/// `.mb-bar border` width (design/mock/index.html:300).
+pub const MB_BAR_BORDER: f32 = 1.5;
+/// `.mb-bar padding` (design/mock/index.html:300).
+pub const MB_BAR_PAD: f32 = 1.0;
+/// `.mb-bar b border-radius` (design/mock/index.html:302).
+pub const MB_FILL_RADIUS: f32 = 2.0;
+/// `.mb-bar::after right`, the cap's overhang past the padding box (design/mock/index.html:301).
+pub const MB_CAP_OVERHANG: f32 = 4.0;
+/// `.mb-bar::after top` (design/mock/index.html:301).
+pub const MB_CAP_TOP: f32 = 2.5;
+/// `.mb-bar::after width` (design/mock/index.html:301).
+pub const MB_CAP_WIDTH: f32 = 2.0;
+/// `.mb-bar::after height` (design/mock/index.html:301).
+pub const MB_CAP_HEIGHT: f32 = 3.0;
+/// `.mb-bar::after border-radius`, the right corners (design/mock/index.html:301).
+pub const MB_CAP_RADIUS: f32 = 1.0;
+/// `.modes gap` (design/mock/index.html:256).
+pub const MODES_GAP: f32 = 4.0;
+/// `.modes padding` (design/mock/index.html:256).
+pub const MODES_PAD: f32 = 5.0;
+/// `.modes margin` (design/mock/index.html:256).
+pub const MODES_MARGIN: f32 = 14.0;
+/// `.mode gap` (design/mock/index.html:261).
+pub const MODE_GAP: f32 = 8.0;
+/// `.mode svg width and height` (design/mock/index.html:264).
+pub const MODE_ICON: f32 = 20.0;
+/// `.mode.pending outline` width (design/mock/index.html:267).
+pub const MODE_OUTLINE: f32 = 2.0;
+/// `.mode.pending outline-offset`, inwards (design/mock/index.html:267).
+pub const MODE_OUTLINE_INSET: f32 = 3.0;
+/// How long one dash of the pending outline is, in px: Chromium draws a dashed border or outline
+/// with dashes 3 stroke widths long (observed, Chromium 2026; gap G26 in docs/m2-mock-gaps.md).
+pub const MODE_OUTLINE_DASH: f32 = 3.0 * MODE_OUTLINE;
+/// How long the gap between two dashes is: 2 stroke widths (same note as [`MODE_OUTLINE_DASH`]).
+pub const MODE_OUTLINE_DASH_GAP: f32 = 2.0 * MODE_OUTLINE;
+/// `.mode .spin width and height` (design/mock/index.html:268).
+pub const MODE_SPIN: f32 = 14.0;
+/// `.tray .modes margin`, top (design/mock/index.html:356).
+pub const TRAY_MODES_MARGIN_TOP: f32 = 8.0;
+/// `.tray .modes margin`, bottom (design/mock/index.html:356).
+pub const TRAY_MODES_MARGIN_BOTTOM: f32 = 6.0;
+/// `.tray .modes margin`, left (design/mock/index.html:356).
+pub const TRAY_MODES_MARGIN_LEFT: f32 = 44.0;
+/// `.tray .modes padding` (design/mock/index.html:356).
+pub const TRAY_MODES_PAD: f32 = 3.0;
+/// `.tray .modes gap` (design/mock/index.html:356).
+pub const TRAY_MODES_GAP: f32 = 2.0;
+/// `.tray .mode height` (design/mock/index.html:357).
+pub const TRAY_MODE_HEIGHT: f32 = 30.0;
+/// `.tray .mode gap` (design/mock/index.html:357).
+pub const TRAY_MODE_GAP: f32 = 3.0;
+/// `.tray .mode padding`, left and right (design/mock/index.html:357).
+pub const TRAY_MODE_PAD_X: f32 = 4.0;
+/// `.tray .mode svg width and height` (design/mock/index.html:358).
+pub const TRAY_MODE_ICON: f32 = 15.0;
+/// `.mode-status padding`, left and right (design/mock/index.html:271).
+pub const MODE_STATUS_PAD_X: f32 = 20.0;
+/// `.mode-status padding`, bottom (design/mock/index.html:271).
+pub const MODE_STATUS_PAD_BOTTOM: f32 = 14.0;
+/// `.mode-status gap` (design/mock/index.html:271).
+pub const MODE_STATUS_GAP: f32 = 8.0;
+/// `.mode-status min-height` (design/mock/index.html:271).
+pub const MODE_STATUS_MIN_HEIGHT: f32 = 18.0;
+/// `.slider-row gap` (design/mock/index.html:273).
+pub const SLIDER_ROW_GAP: f32 = 14.0;
+/// `.slider-row padding`, top (design/mock/index.html:273).
+pub const SLIDER_ROW_PAD_TOP: f32 = 6.0;
+/// `.slider-row padding`, left and right (design/mock/index.html:273).
+pub const SLIDER_ROW_PAD_X: f32 = 16.0;
+/// `.slider-row padding`, bottom (design/mock/index.html:273).
+pub const SLIDER_ROW_PAD_BOTTOM: f32 = 16.0;
+/// `.slider-row .lbl width` (design/mock/index.html:274).
+pub const SLIDER_LABEL_WIDTH: f32 = 100.0;
+/// `.slider-row .val width` (design/mock/index.html:275).
+pub const SLIDER_VALUE_WIDTH: f32 = 28.0;
+/// `.nav-item gap` (design/mock/index.html:100).
+pub const NAV_ITEM_GAP: f32 = 11.0;
+/// `.nav-item padding`, top and bottom (design/mock/index.html:100).
+pub const NAV_ITEM_PAD_Y: f32 = 6.0;
+/// `.nav-item padding`, right (design/mock/index.html:100).
+pub const NAV_ITEM_PAD_RIGHT: f32 = 10.0;
+/// `.nav-item padding`, left (design/mock/index.html:100).
+pub const NAV_ITEM_PAD_LEFT: f32 = 7.0;
+/// `.nav-text line-height`, a multiple of the font size (design/mock/index.html:117).
+pub const NAV_TEXT_LINE_HEIGHT: f32 = 1.25;
+/// `.nav-item.active` inset ring width (design/mock/index.html:106).
+pub const NAV_ACTIVE_RING: f32 = 1.0;
+/// `.nav-avatar .bolt width and height` (design/mock/index.html:115).
+pub const NAV_BOLT: f32 = 15.0;
+/// `.nav-avatar .bolt right and bottom` (design/mock/index.html:115).
+pub const NAV_BOLT_OFFSET: f32 = -1.0;
+/// `.nav-avatar .bolt svg width and height` (design/mock/index.html:116).
+pub const NAV_BOLT_GLYPH: f32 = 10.0;
+/// `.nav-chip svg width and height` (design/mock/index.html:114).
+pub const NAV_CHIP_GLYPH: f32 = 17.0;
+/// The ring's radius: `r` of the `navRing` circle in a 40 px box (design/mock/index.html:771, commit 2428585).
+pub const RING_RADIUS: f32 = 18.5;
+/// The ring's `stroke-width` (design/mock/index.html:772, commit 2428585).
+pub const RING_STROKE: f32 = 2.5;
+/// The dashed track's dash, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:772, commit 2428585).
+pub const RING_DASH: f32 = 2.5;
+/// The dashed track's gap, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:772, commit 2428585).
+pub const RING_GAP: f32 = 3.5;
+/// `.nav-badge min-width` (design/mock/index.html:128).
+pub const NAV_BADGE_MIN_WIDTH: f32 = 20.0;
+/// `.nav-badge padding`, left and right (design/mock/index.html:128).
+pub const NAV_BADGE_PAD_X: f32 = 6.0;
+/// `.dialog padding`, top (design/mock/index.html:330).
+pub const DIALOG_PAD_TOP: f32 = 26.0;
+/// `.dialog padding`, left and right (design/mock/index.html:330).
+pub const DIALOG_PAD_X: f32 = 24.0;
+/// `.dialog padding`, bottom (design/mock/index.html:330).
+pub const DIALOG_PAD_BOTTOM: f32 = 20.0;
+/// `.dialog-icon margin`, bottom (design/mock/index.html:331).
+pub const DIALOG_ICON_MARGIN_BOTTOM: f32 = 12.0;
+/// `.dialog h2 margin`, bottom (design/mock/index.html:333).
+pub const DIALOG_TITLE_MARGIN_BOTTOM: f32 = 6.0;
+/// `.dialog p margin`, bottom (design/mock/index.html:334).
+pub const DIALOG_BODY_MARGIN_BOTTOM: f32 = 10.0;
+/// `.facts border-radius` (design/mock/index.html:335).
+pub const FACTS_BORDER_RADIUS: f32 = 16.0;
+/// `.facts margin`, top (design/mock/index.html:335).
+pub const FACTS_MARGIN_TOP: f32 = 14.0;
+/// `.facts margin`, bottom (design/mock/index.html:335).
+pub const FACTS_MARGIN_BOTTOM: f32 = 16.0;
+/// `.facts div gap` (design/mock/index.html:336).
+pub const FACTS_GAP: f32 = 10.0;
+/// `.facts div padding`, top and bottom (design/mock/index.html:336).
+pub const FACTS_PAD_Y: f32 = 9.0;
+/// `.facts div padding`, left and right (design/mock/index.html:336).
+pub const FACTS_PAD_X: f32 = 14.0;
+/// `.dialog-actions gap` (design/mock/index.html:339).
+pub const DIALOG_ACTIONS_GAP: f32 = 8.0;
+/// `.dialog-actions .btn height` (design/mock/index.html:340).
+pub const DIALOG_BTN_HEIGHT: f32 = 38.0;
+/// `.sidebar margin`, top (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_TOP: f32 = 10.0;
+/// `.sidebar margin`, right (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_RIGHT: f32 = 0.0;
+/// `.sidebar margin`, bottom (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_BOTTOM: f32 = 10.0;
+/// `.sidebar margin`, left (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_LEFT: f32 = 10.0;
+/// `.sidebar border` width (design/mock/index.html:83).
+pub const SIDEBAR_BORDER_WIDTH: f32 = 1.0;
+/// `.titlebar padding`, left and right (design/mock/index.html:87).
+pub const TITLEBAR_PAD_X: f32 = 16.0;
+/// `.dots gap` (design/mock/index.html:88).
+pub const DOTS_GAP: f32 = 8.0;
+/// `.dots i width and height` (design/mock/index.html:89).
+pub const DOT_SIZE: f32 = 12.0;
+/// `.search margin`, top (design/mock/index.html:92).
+pub const SEARCH_MARGIN_TOP: f32 = 2.0;
+/// `.search margin`, left and right (design/mock/index.html:92).
+pub const SEARCH_MARGIN_X: f32 = 12.0;
+/// `.search margin`, bottom (design/mock/index.html:92).
+pub const SEARCH_MARGIN_BOTTOM: f32 = 8.0;
+/// `.search gap` (design/mock/index.html:93).
+pub const SEARCH_GAP: f32 = 7.0;
+/// `.search padding`, left and right (design/mock/index.html:93).
+pub const SEARCH_PAD_X: f32 = 12.0;
+/// `.search svg width and height` (design/mock/index.html:95).
+pub const SEARCH_ICON: f32 = 14.0;
+/// `.nav padding`, left and right (design/mock/index.html:96).
+pub const NAV_PAD_X: f32 = 8.0;
+/// `.nav padding`, bottom (design/mock/index.html:96).
+pub const NAV_PAD_BOTTOM: f32 = 12.0;
+/// `.nav-label padding`, top (design/mock/index.html:97).
+pub const NAV_LABEL_PAD_TOP: f32 = 18.0;
+/// `.nav-label padding`, left and right (design/mock/index.html:97).
+pub const NAV_LABEL_PAD_X: f32 = 10.0;
+/// `.nav-label padding`, bottom (design/mock/index.html:97).
+pub const NAV_LABEL_PAD_BOTTOM: f32 = 6.0;
+/// `.nav-home padding-left` (design/mock/index.html:125).
+pub const NAV_HOME_PAD_LEFT: f32 = 12.0;
+/// `.nav-home .nav-chip width and height` (design/mock/index.html:126).
+pub const NAV_HOME_CHIP_SIZE: f32 = 28.0;
+/// `.sidebar-foot padding` (design/mock/index.html:129).
+pub const FOOT_PAD: f32 = 10.0;
+/// `.sidebar-foot gap` (design/mock/index.html:129).
+pub const FOOT_GAP: f32 = 8.0;
+/// `.add-btn gap` (design/mock/index.html:132).
+pub const ADD_BTN_GAP: f32 = 7.0;
+/// `.add-btn svg width and height` (design/mock/index.html:135).
+pub const ADD_BTN_ICON: f32 = 16.0;
+/// `.gear-btn svg width and height` (design/mock/index.html:137).
+pub const GEAR_ICON: f32 = 18.0;
+/// `.add-btn` and `.gear-btn` border width (design/mock/index.html:131, :136).
+pub const FOOT_BTN_BORDER: f32 = 1.0;
+/// `.main-bar top` (design/mock/index.html:142).
+pub const MAIN_BAR_TOP: f32 = 12.0;
+/// `.main-bar left and right` (design/mock/index.html:142).
+pub const MAIN_BAR_SIDE: f32 = 20.0;
+/// `.main-bar height` (design/mock/index.html:142).
+pub const MAIN_BAR_HEIGHT: f32 = 40.0;
+/// `.main-bar gap` (design/mock/index.html:143).
+pub const MAIN_BAR_GAP: f32 = 10.0;
+/// `.back, .main-title border` width (design/mock/index.html:148).
+pub const CAPSULE_BORDER_WIDTH: f32 = 1.0;
+/// `.back, .main-title padding`, left and right (design/mock/index.html:147).
+pub const CAPSULE_PAD_X: f32 = 14.0;
+/// `.back padding-left` (design/mock/index.html:152).
+pub const BACK_PAD_LEFT: f32 = 10.0;
+/// `.back gap` (design/mock/index.html:152).
+pub const BACK_GAP: f32 = 4.0;
+/// `.back svg width and height` (design/mock/index.html:153).
+pub const BACK_ICON: f32 = 16.0;
+/// `.content padding`, top (design/mock/index.html:155).
+pub const CONTENT_PAD_TOP: f32 = 22.0;
+/// `.content padding`, left and right (design/mock/index.html:155).
+pub const CONTENT_PAD_X: f32 = 28.0;
+/// `.content padding`, bottom (design/mock/index.html:155).
+pub const CONTENT_PAD_BOTTOM: f32 = 48.0;
+/// `.main-bar:not(:empty) + .content padding-top` (design/mock/index.html:157).
+pub const CONTENT_PAD_TOP_WITH_BAR: f32 = 64.0;
+/// The content has scrolled when `scrollTop` is above this many px (design/mock/index.html:900,
+/// `e.target.scrollTop > 150`), and a device page then shows its name in the main bar.
+pub const SCROLLED_AFTER: f32 = 150.0;
+
+/// How far the content's scroll bar is kept in from the window's right edge
+/// (`scroll.bar_outer_margin`). Not in the mock (gap G31): the mock's scroll bar is the browser's.
+pub const SCROLLBAR_INSET_X: f32 = 4.0;
+/// `.back, .main-title backdrop-filter: blur(24px)` (design/mock/index.html:149).
+pub const GLASS_BLUR_MAIN_BAR: f32 = 24.0;
+/// `.back, .main-title backdrop-filter: saturate(1.8)` (design/mock/index.html:149).
+pub const GLASS_SATURATE_MAIN_BAR: f32 = 1.8;
+/// `.hero .fresh backdrop-filter: blur(20px)` (design/mock/index.html:225).
+pub const GLASS_BLUR_HERO: f32 = 20.0;
+/// The glass border, `1px solid var(--line)` (design/mock/index.html:148, :225).
+pub const GLASS_BORDER_WIDTH: f32 = 1.0;

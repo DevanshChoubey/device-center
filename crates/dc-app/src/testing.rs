@@ -4,6 +4,7 @@
 
 use crate::DcApp;
 use crate::core::AppCore;
+use crate::paint::svg::Svgs;
 
 impl DcApp {
     /// The app around a core the caller built, for tests that drive the manager's runtime and
@@ -13,6 +14,7 @@ impl DcApp {
         Self {
             core,
             closing: false,
+            svgs: Svgs::default(),
         }
     }
 
@@ -25,4 +27,86 @@ impl DcApp {
     pub fn core_mut(&mut self) -> &mut AppCore {
         &mut self.core
     }
+}
+
+impl AppCore {
+    /// Adds `height` points below the page, so a page that draws little can be scrolled.
+    pub fn set_extra_content(&mut self, height: f32) {
+        self.extra_content = height;
+    }
+
+    /// Makes the app ask for another frame after every frame, as an animation that never ends
+    /// would (the rig must refuse to call such a page settled).
+    pub fn set_repaint_forever(&mut self, on: bool) {
+        self.frames = if on {
+            crate::core::FrameRequests::Forever
+        } else {
+            crate::core::FrameRequests::OnDemand
+        };
+    }
+
+    /// Stores a refusal of `setting` for the device, as the manager answers a request it cannot
+    /// pass on (a device that is connected has few ways to be refused, and none a replay makes).
+    pub fn refuse_write(
+        &mut self,
+        id: dc_core::DeviceId,
+        setting: dc_api::Setting,
+        error: dc_api::ApiError,
+    ) {
+        self.writes.refuse(id, setting, error);
+    }
+}
+
+/// Where the shell leaves what it gave the screen, for [`screen_probe`].
+const SCREEN_PROBE: &str = "dc-screen-probe";
+
+/// What the screen was given in the last frame: the rectangle of its column when it started, and
+/// the rectangle its content took when it ended (the shell's padding lies outside it).
+pub fn screen_probe(ctx: &egui::Context) -> Option<(egui::Rect, egui::Rect)> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SCREEN_PROBE)))
+}
+
+/// Records the probe: the shell calls this with the column and its content.
+pub(crate) fn record_screen(ctx: &egui::Context, start: egui::Rect, end: egui::Rect) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_PROBE), (start, end)));
+}
+
+/// Where the headphones page leaves the mode line it drew.
+const MODE_STATUS: &str = "dc-mode-status";
+
+/// The status line the headphones page drew under the mode buttons in the last frame (the line is
+/// painted, so it has no label to read).
+pub fn mode_status(ctx: &egui::Context) -> Option<crate::view::labels::ModeStatus> {
+    ctx.data(|d| d.get_temp(egui::Id::new(MODE_STATUS)))
+}
+
+pub(crate) fn record_mode_status(ctx: &egui::Context, status: &crate::view::labels::ModeStatus) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(MODE_STATUS), status.clone()));
+}
+
+/// Where the shell leaves the id the screen's widgets hang from.
+const SCREEN_ID: &str = "dc-screen-id";
+/// Where a test leaves the intent the next screen will return.
+const INTENT: &str = "dc-screen-intent";
+
+/// The id the screen's widgets hang from, in the last frame (differs from page to page).
+pub fn screen_id(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SCREEN_ID)))
+}
+
+pub(crate) fn record_screen_id(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_ID), id));
+}
+
+/// Makes the screen of the next frame return `intent`, as a stub screen that asks for a page
+/// would (no screen does yet).
+pub fn inject_intent(ctx: &egui::Context, intent: crate::screens::Intent) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(INTENT), Some(intent)));
+}
+
+pub(crate) fn take_intent(ctx: &egui::Context) -> Option<crate::screens::Intent> {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Option<crate::screens::Intent>>(egui::Id::new(INTENT))
+            .take()
+    })
 }

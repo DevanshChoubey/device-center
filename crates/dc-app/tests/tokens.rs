@@ -15,9 +15,9 @@
 use std::collections::BTreeMap;
 
 use dc_app::theme::color::{Mix, mix};
-use dc_app::theme::size;
 use dc_app::theme::text::{self, TextSpec};
 use dc_app::theme::tokens::{Material, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for};
+use dc_app::theme::{effect, size, tokens};
 use egui::Color32;
 
 // derived-doc: the approved mock, design/mock/index.html (NOTES.md: approved 2026-11-29).
@@ -171,7 +171,7 @@ fn tokens_match_mock_css() {
 
 #[test]
 fn solid_window_colours() {
-    // derived-doc: design/mock/index.html:366-367 (Adwaita window_bg).
+    // derived-doc: design/mock/index.html:366-367, commit 2428585 (Adwaita window_bg).
     assert_eq!(
         palette(ThemeMode::Dark, Material::Solid).window,
         hex("#242424")
@@ -184,7 +184,7 @@ fn solid_window_colours() {
 
 #[test]
 fn translucent_window_colours() {
-    // derived-doc: design/mock/index.html:19 and :42 (rgba(247,248,252,.84), rgba(20,22,30,.82)).
+    // derived-doc: design/mock/index.html:19, commit 2428585 and :42 (rgba(247,248,252,.84), rgba(20,22,30,.82)).
     assert_eq!(
         palette(ThemeMode::Light, Material::Translucent).window,
         Color32::from_rgba_unmultiplied(247, 248, 252, 214)
@@ -237,7 +237,7 @@ fn mix_premultiplies_alpha() {
 
 #[test]
 fn tone_order() {
-    // derived-doc: the device tones in mock order, design/mock/index.html:444, :453, :460, :466, :473.
+    // derived-doc: the device tones in mock order, design/mock/index.html:445, :454, :461, :467, :474, commit 2428585.
     let want = ["#6c7bff", "#b67cff", "#ff9a3d", "#2fc9b4", "#93a0b8"];
     let in_mock: Vec<&str> = MOCK
         .lines()
@@ -635,7 +635,7 @@ fn widget_sizes_of_fresh_banner_and_seg_match_mock_css() {
 
 #[test]
 fn widget_text_specs_match_mock_css() {
-    // derived-doc: design/mock/index.html:66 (body 13px), :187, :191, :175, :316-317, :244, :252.
+    // derived-doc: design/mock/index.html:66, commit 2428585 (body 13px), :187, :191, :175, :316-317, :244, :252.
     let body = px("body", "font-size");
     assert_eq!(text::ROW_VALUE.size, body);
     assert!(css_opt(".row-value", "font-size").is_none());
@@ -676,7 +676,7 @@ fn black_shadow(value: &str) -> (f32, f32, f32, f32) {
 #[test]
 fn widget_effects_match_mock_css() {
     use dc_app::theme::effect::{self, BlackShadow};
-    // derived-doc: design/mock/index.html:181, :184, :185, :194, :196, :317.
+    // derived-doc: design/mock/index.html:181, commit 2428585, :184, :185, :194, :196, :317.
     let shadow = |s: BlackShadow| (s.x, s.y, s.blur, s.alpha);
     assert_eq!(
         shadow(effect::SWITCH_KNOB_SHADOW),
@@ -700,4 +700,472 @@ fn widget_effects_match_mock_css() {
         effect::RANGE_DISABLED_OPACITY,
         opacity("input[type=range]:disabled")
     );
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "one table of mock-CSS-vs-constant pairs; splitting it would only scatter the table"
+)]
+fn widget_kit_ii_sizes_match_mock_css() {
+    // derived-doc: design/mock/index.html:99-128, commit 2428585, :228-240, :254-275, :298-307, :327-340,
+    // :355-358 (each constant's line cite is on it in size.rs).
+    assert_eq!(size::BATT_GAP, px(".batteries", "gap"));
+    assert_eq!(size::BATT_MARGIN_TOP, px(".batteries", "margin-top"));
+    assert_eq!(size::BATT_MAX_WIDTH, px(".batt", "max-width"));
+    assert_eq!(size::BATT_NUM_GAP, px(".batt-num", "gap"));
+    assert_eq!(size::BATT_BOLT, px(".batt-num .bolt", "width"));
+    assert_eq!(size::BATT_BAR_HEIGHT, px(".batt-bar", "height"));
+    assert_eq!(size::BATT_BAR_RADIUS, px(".batt-bar", "border-radius"));
+    assert_eq!(
+        nums(".batt-bar", "margin"),
+        [size::BATT_BAR_MARGIN_TOP, 0.0, size::BATT_BAR_MARGIN_BOTTOM]
+    );
+    assert_eq!(size::MB_GAP, px(".minibatt", "gap"));
+    assert_eq!(size::MB_MARGIN_TOP, px(".minibatt", "margin-top"));
+    assert_eq!(size::MB_ITEM_GAP, px(".mb", "gap"));
+    assert_eq!(size::MB_BAR_WIDTH, px(".mb-bar", "width"));
+    assert_eq!(size::MB_BAR_HEIGHT, px(".mb-bar", "height"));
+    assert_eq!(size::MB_BAR_RADIUS, px(".mb-bar", "border-radius"));
+    assert_eq!(css(".mb-bar", "border"), "1.5px solid var(--text-3)");
+    assert_eq!(size::MB_BAR_BORDER, 1.5);
+    assert_eq!(size::MB_BAR_PAD, px(".mb-bar", "padding"));
+    assert_eq!(size::MB_FILL_RADIUS, px(".mb-bar b", "border-radius"));
+    assert_eq!(size::MB_CAP_OVERHANG, -px(".mb-bar::after", "right"));
+    assert_eq!(size::MB_CAP_TOP, px(".mb-bar::after", "top"));
+    assert_eq!(size::MB_CAP_WIDTH, px(".mb-bar::after", "width"));
+    assert_eq!(size::MB_CAP_HEIGHT, px(".mb-bar::after", "height"));
+    assert_eq!(
+        nums(".mb-bar::after", "border-radius"),
+        [0.0, size::MB_CAP_RADIUS, size::MB_CAP_RADIUS, 0.0]
+    );
+
+    assert_eq!(size::MODES_GAP, px(".modes", "gap"));
+    assert_eq!(size::MODES_PAD, px(".modes", "padding"));
+    assert_eq!(size::MODES_MARGIN, px(".modes", "margin"));
+    assert_eq!(size::MODE_HEIGHT, px(".mode", "height"));
+    assert_eq!(size::MODE_GAP, px(".mode", "gap"));
+    assert_eq!(size::MODE_ICON, px(".mode svg", "width"));
+    assert_eq!(size::MODE_SPIN, px(".mode .spin", "width"));
+    assert_eq!(
+        css(".mode.pending", "outline"),
+        format!("{}px dashed var(--tone)", size::MODE_OUTLINE)
+    );
+    assert_eq!(
+        -size::MODE_OUTLINE_INSET,
+        px(".mode.pending", "outline-offset")
+    );
+    assert_eq!(
+        nums(".mode-status", "padding"),
+        [0.0, size::MODE_STATUS_PAD_X, size::MODE_STATUS_PAD_BOTTOM]
+    );
+    assert_eq!(size::MODE_STATUS_GAP, px(".mode-status", "gap"));
+    assert_eq!(
+        size::MODE_STATUS_MIN_HEIGHT,
+        px(".mode-status", "min-height")
+    );
+    assert_eq!(size::SLIDER_ROW_GAP, px(".slider-row", "gap"));
+    assert_eq!(
+        nums(".slider-row", "padding"),
+        [
+            size::SLIDER_ROW_PAD_TOP,
+            size::SLIDER_ROW_PAD_X,
+            size::SLIDER_ROW_PAD_BOTTOM
+        ]
+    );
+    assert_eq!(size::SLIDER_LABEL_WIDTH, px(".slider-row .lbl", "width"));
+    assert_eq!(size::SLIDER_VALUE_WIDTH, px(".slider-row .val", "width"));
+    assert_eq!(
+        nums(".tray .modes", "margin"),
+        [
+            size::TRAY_MODES_MARGIN_TOP,
+            0.0,
+            size::TRAY_MODES_MARGIN_BOTTOM,
+            size::TRAY_MODES_MARGIN_LEFT
+        ]
+    );
+    assert_eq!(size::TRAY_MODES_PAD, px(".tray .modes", "padding"));
+    assert_eq!(size::TRAY_MODES_GAP, px(".tray .modes", "gap"));
+    assert_eq!(size::TRAY_MODE_HEIGHT, px(".tray .mode", "height"));
+    assert_eq!(size::TRAY_MODE_GAP, px(".tray .mode", "gap"));
+    assert_eq!(size::TRAY_MODE_ICON, px(".tray .mode svg", "width"));
+    assert_eq!(
+        nums(".tray .mode", "padding"),
+        [0.0, size::TRAY_MODE_PAD_X],
+        "`padding: 0 4px`"
+    );
+
+    assert_eq!(size::NAV_ITEM_GAP, px(".nav-item", "gap"));
+    assert_eq!(size::NAV_ITEM_MIN_HEIGHT, px(".nav-item", "min-height"));
+    assert_eq!(
+        size::NAV_ITEM_BORDER_RADIUS,
+        px(".nav-item", "border-radius")
+    );
+    assert_eq!(
+        nums(".nav-item", "padding"),
+        [
+            size::NAV_ITEM_PAD_Y,
+            size::NAV_ITEM_PAD_RIGHT,
+            size::NAV_ITEM_PAD_Y,
+            size::NAV_ITEM_PAD_LEFT
+        ]
+    );
+    assert_eq!(size::NAV_AVATAR_SIZE, px(".nav-avatar", "width"));
+    assert_eq!(size::NAV_CHIP_SIZE, px(".nav-chip", "width"));
+    assert_eq!(size::NAV_CHIP_GLYPH, px(".nav-chip svg", "width"));
+    assert_eq!(size::NAV_BOLT, px(".nav-avatar .bolt", "width"));
+    assert_eq!(size::NAV_BOLT_OFFSET, px(".nav-avatar .bolt", "right"));
+    assert_eq!(size::NAV_BOLT_GLYPH, px(".nav-avatar .bolt svg", "width"));
+    assert_eq!(
+        size::NAV_TEXT_LINE_HEIGHT,
+        css(".nav-text", "line-height").parse::<f32>().unwrap()
+    );
+    assert_eq!(size::NAV_BADGE_HEIGHT, px(".nav-badge", "height"));
+    assert_eq!(size::NAV_BADGE_MIN_WIDTH, px(".nav-badge", "min-width"));
+    assert_eq!(nums(".nav-badge", "padding"), [0.0, size::NAV_BADGE_PAD_X]);
+
+    assert_eq!(size::DIALOG_WIDTH, px(".dialog", "width"));
+    assert_eq!(size::DIALOG_BORDER_RADIUS, px(".dialog", "border-radius"));
+    assert_eq!(
+        nums(".dialog", "padding"),
+        [
+            size::DIALOG_PAD_TOP,
+            size::DIALOG_PAD_X,
+            size::DIALOG_PAD_BOTTOM
+        ]
+    );
+    assert_eq!(size::DIALOG_ICON_SIZE, px(".dialog-icon", "width"));
+    assert_eq!(
+        css(".dialog-icon", "margin"),
+        format!("0 auto {}px", size::DIALOG_ICON_MARGIN_BOTTOM)
+    );
+    assert_eq!(
+        css(".dialog h2", "margin"),
+        format!("0 0 {}px", size::DIALOG_TITLE_MARGIN_BOTTOM)
+    );
+    assert_eq!(
+        css(".dialog p", "margin"),
+        format!("0 0 {}px", size::DIALOG_BODY_MARGIN_BOTTOM)
+    );
+    assert_eq!(size::FACTS_BORDER_RADIUS, px(".facts", "border-radius"));
+    assert_eq!(
+        nums(".facts", "margin"),
+        [size::FACTS_MARGIN_TOP, 0.0, size::FACTS_MARGIN_BOTTOM]
+    );
+    assert_eq!(size::FACTS_GAP, px(".facts div", "gap"));
+    assert_eq!(
+        nums(".facts div", "padding"),
+        [size::FACTS_PAD_Y, size::FACTS_PAD_X]
+    );
+    assert_eq!(size::DIALOG_ACTIONS_GAP, px(".dialog-actions", "gap"));
+    assert_eq!(
+        size::DIALOG_BTN_HEIGHT,
+        px(".dialog-actions .btn", "height")
+    );
+}
+
+#[test]
+fn widget_kit_ii_text_specs_match_mock_css() {
+    // derived-doc: design/mock/index.html:99-128, commit 2428585, :230-239, :299-307, :333-337, :355-358.
+    spec_matches(text::BATT_NUM, ".batt-num", 400);
+    spec_matches(text::BATT_NUM_UNIT, ".batt-num small", 400);
+    spec_matches(text::BATT_LABEL, ".batt-label", 400);
+    spec_matches(text::NAV_NAME, ".nav-name", 400);
+    spec_matches(text::NAV_SUB, ".nav-sub", 400);
+    // The bold run and the dimmed name take their size from the line they are in; only the
+    // weight is theirs.
+    let weight = |sel: &str| css(sel, "font-weight").parse::<u16>().unwrap();
+    assert_eq!(text::NAV_SUB_BOLD.size, px(".nav-sub", "font-size"));
+    assert_eq!(text::NAV_SUB_BOLD.weight, weight(".nav-sub b"));
+    assert_eq!(text::NAV_NAME_DIM.size, px(".nav-name", "font-size"));
+    assert_eq!(text::NAV_NAME_DIM.weight, weight(".nav-item.dim .nav-name"));
+    assert_eq!(text::NAV_SUB_BOLD_DIM.size, px(".nav-sub", "font-size"));
+    assert_eq!(
+        text::NAV_SUB_BOLD_DIM.weight,
+        weight(".nav-item.dim .nav-sub b")
+    );
+    spec_matches(text::NAV_BADGE, ".nav-badge", 400);
+    spec_matches(text::MODE_LABEL, ".mode span", 400);
+    // The tray's label only changes the size; the weight is `.mode span`'s.
+    assert_eq!(
+        text::TRAY_MODE_LABEL.size,
+        px(".tray .mode span", "font-size")
+    );
+    assert_eq!(text::TRAY_MODE_LABEL.weight, text::MODE_LABEL.weight);
+    assert_eq!(text::MINIBATT_BOLD.size, px(".mb", "font-size"));
+    assert_eq!(text::MINIBATT_BOLD.weight, weight(".mb strong"));
+    spec_matches(text::SLIDER_LABEL, ".slider-row .lbl", 400);
+    assert_eq!(
+        text::MINIBATT_BOLD_STALE.weight,
+        css(".minibatt.stale .mb strong", "font-weight")
+            .parse::<u16>()
+            .unwrap()
+    );
+    assert_eq!(text::MINIBATT_BOLD_STALE.size, text::MINIBATT.size);
+    // `.dialog p` is the body's 13 px with line-height 1.5; its `<b>` is bold.
+    assert_eq!(text::DIALOG_BODY.size, px("body", "font-size"));
+    assert_eq!(text::DIALOG_BODY.line_height, Some(1.5));
+    assert_eq!(css(".dialog p", "line-height"), "1.5");
+    assert_eq!(
+        text::DIALOG_BODY_BOLD.line_height,
+        text::DIALOG_BODY.line_height
+    );
+    assert_eq!(text::FACTS_ROW.size, px(".facts div", "font-size"));
+    assert_eq!(text::FACTS_VALUE.size, text::FACTS_ROW.size);
+    assert_eq!(text::MODE_STATUS.size, px(".mode-status", "font-size"));
+}
+
+#[test]
+fn widget_kit_ii_effects_match_mock_css() {
+    use dc_app::theme::effect;
+    // derived-doc: design/mock/index.html:266, commit 2428585, :269, :329, :105-106, :330, :37, :60.
+    assert_eq!(
+        effect::MODE_DISABLED_OPACITY,
+        css(".mode:disabled", "opacity").parse::<f32>().unwrap()
+    );
+    let on = css(".mode.on", "box-shadow");
+    assert!(
+        on.starts_with(&format!(
+            "0 {}px {}px color-mix(in srgb, var(--tone) {}%, transparent)",
+            effect::MODE_ON_SHADOW.y,
+            effect::MODE_ON_SHADOW.blur,
+            effect::MODE_ON_SHADOW.percent
+        )),
+        "{on}"
+    );
+    assert!(
+        on.ends_with(&format!(
+            "inset 0 1px 0 rgba(255,255,255,.{})",
+            (effect::MODE_ON_HIGHLIGHT_ALPHA * 10.0).round()
+        )),
+        "{on}"
+    );
+    let [r, g, b] = effect::SCRIM_RGB;
+    assert_eq!(
+        css(".scrim", "background").split(';').next().unwrap(),
+        format!("rgba({r},{g},{b},.35)")
+    );
+    assert_eq!(effect::SCRIM_ALPHA, 0.35);
+    assert_eq!(
+        css(".nav-item.active", "background"),
+        format!(
+            "linear-gradient({}deg, color-mix(in srgb, var(--tone) {}%, transparent), color-mix(in srgb, var(--tone) {}%, transparent))",
+            effect::NAV_ACTIVE_ANGLE_DEG,
+            effect::NAV_ACTIVE_FROM_PERCENT,
+            effect::NAV_ACTIVE_TO_PERCENT
+        )
+    );
+    assert!(css(".nav-item.active", "box-shadow").starts_with(&format!(
+        "inset 0 0 0 {}px color-mix(in srgb, var(--tone) {}%, transparent)",
+        size::NAV_ACTIVE_RING,
+        effect::NAV_ACTIVE_RING_PERCENT
+    )));
+    // The dialog's shadow is `--shadow`, which differs by theme.
+    let shadow = |layers: &[effect::RgbaShadow; 2]| {
+        layers
+            .iter()
+            .map(|l| {
+                let [r, g, b] = l.rgb;
+                let spread = if l.spread > 0.0 {
+                    format!(" {}", l.spread)
+                } else {
+                    String::new()
+                };
+                format!(
+                    "{} {} {}{spread} rgba({r}, {g}, {b}, {})",
+                    l.x, l.y, l.blur, l.alpha
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let unit = |v: &str| v.replace("px", "");
+    assert_eq!(
+        shadow(&effect::DIALOG_SHADOW_LIGHT),
+        unit(&vars(":root")["shadow"])
+    );
+    assert_eq!(
+        shadow(&effect::DIALOG_SHADOW_DARK),
+        unit(&vars("[data-theme=\"dark\"]")["shadow"])
+    );
+    assert_eq!(css(".dialog", "box-shadow"), "var(--shadow)");
+}
+
+// derived-doc: design/mock/index.html:112, commit 2428585 (`.nav-chip`: tone 26% over transparent, ink tone 65%
+// over --text); :267 (`.mode.pending` is a 2 px dashed outline; Chromium's dash is 3 widths on, 2 off, G26).
+#[test]
+fn nav_chip_percents_and_outline_dash_match_the_mock() {
+    use dc_app::theme::{effect, size};
+    let chip = format!(
+        "{} {}",
+        css(".nav-chip", "background"),
+        css(".nav-chip", "color")
+    );
+    assert!(
+        chip.contains(&format!(
+            "var(--tone) {}%, transparent",
+            effect::NAV_CHIP_BG_PERCENT
+        )),
+        "{chip}"
+    );
+    assert!(
+        chip.contains(&format!(
+            "var(--tone) {}%, var(--text)",
+            effect::NAV_CHIP_INK_PERCENT
+        )),
+        "{chip}"
+    );
+    assert_eq!(
+        css(".mode.pending", "outline").split_whitespace().next(),
+        Some("2px")
+    );
+    assert_eq!(size::MODE_OUTLINE_DASH, 3.0 * size::MODE_OUTLINE);
+    assert_eq!(size::MODE_OUTLINE_DASH_GAP, 2.0 * size::MODE_OUTLINE);
+}
+
+#[test]
+fn is_dark_tells_the_themes_apart_in_both_materials() {
+    for material in [Material::Solid, Material::Translucent] {
+        assert!(palette(ThemeMode::Dark, material).is_dark());
+        assert!(!palette(ThemeMode::Light, material).is_dark());
+    }
+}
+
+#[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one table of mock-CSS-vs-constant pairs; splitting it would only scatter the table"
+)]
+fn shell_sizes_match_mock_css() {
+    // derived-doc: design/mock/index.html:76-157, commit 2428585 (the line cite is on each
+    // constant in size.rs).
+    assert_eq!(
+        nums(".sidebar", "margin"),
+        [
+            size::SIDEBAR_MARGIN_TOP,
+            size::SIDEBAR_MARGIN_RIGHT,
+            size::SIDEBAR_MARGIN_BOTTOM,
+            size::SIDEBAR_MARGIN_LEFT
+        ]
+    );
+    assert_eq!(css(".sidebar", "border"), "1px solid var(--line)");
+    assert_eq!(size::SIDEBAR_BORDER_WIDTH, 1.0);
+    assert_eq!(nums(".titlebar", "padding"), [0.0, size::TITLEBAR_PAD_X]);
+    assert_eq!(size::DOTS_GAP, px(".dots", "gap"));
+    assert_eq!(size::DOT_SIZE, px(".dots i", "width"));
+    assert_eq!(size::DOT_SIZE, px(".dots i", "height"));
+    assert_eq!(
+        nums(".search", "margin"),
+        [
+            size::SEARCH_MARGIN_TOP,
+            size::SEARCH_MARGIN_X,
+            size::SEARCH_MARGIN_BOTTOM
+        ]
+    );
+    assert_eq!(nums(".search", "padding"), [0.0, size::SEARCH_PAD_X]);
+    assert_eq!(size::SEARCH_GAP, px(".search", "gap"));
+    assert_eq!(size::SEARCH_ICON, px(".search svg", "width"));
+    assert_eq!(
+        nums(".nav", "padding"),
+        [0.0, size::NAV_PAD_X, size::NAV_PAD_BOTTOM]
+    );
+    assert_eq!(
+        nums(".nav-label", "padding"),
+        [
+            size::NAV_LABEL_PAD_TOP,
+            size::NAV_LABEL_PAD_X,
+            size::NAV_LABEL_PAD_BOTTOM
+        ]
+    );
+    assert_eq!(size::NAV_HOME_PAD_LEFT, px(".nav-home", "padding-left"));
+    assert_eq!(size::NAV_HOME_CHIP_SIZE, px(".nav-home .nav-chip", "width"));
+    assert_eq!(nums(".sidebar-foot", "padding"), [size::FOOT_PAD]);
+    assert_eq!(size::FOOT_GAP, px(".sidebar-foot", "gap"));
+    assert_eq!(size::ADD_BTN_GAP, px(".add-btn", "gap"));
+    assert_eq!(size::ADD_BTN_ICON, px(".add-btn svg", "width"));
+    assert_eq!(size::GEAR_ICON, px(".gear-btn svg", "width"));
+    assert_eq!(css(".add-btn", "border"), "1px solid var(--line)");
+    assert_eq!(css(".gear-btn", "border"), "1px solid var(--line)");
+    assert_eq!(size::FOOT_BTN_BORDER, 1.0);
+    assert_eq!(size::MAIN_BAR_TOP, px(".main-bar", "top"));
+    assert_eq!(size::MAIN_BAR_SIDE, px(".main-bar", "left"));
+    assert_eq!(size::MAIN_BAR_SIDE, px(".main-bar", "right"));
+    assert_eq!(size::MAIN_BAR_HEIGHT, px(".main-bar", "height"));
+    assert_eq!(size::MAIN_BAR_GAP, px(".main-bar", "gap"));
+    assert_eq!(
+        nums(".back, .main-title", "padding"),
+        [0.0, size::CAPSULE_PAD_X]
+    );
+    assert_eq!(css(".back, .main-title", "border"), "1px solid var(--line)");
+    assert_eq!(size::CAPSULE_BORDER_WIDTH, 1.0);
+    assert_eq!(size::BACK_PAD_LEFT, px(".back", "padding-left"));
+    assert_eq!(size::BACK_GAP, px(".back", "gap"));
+    assert_eq!(size::BACK_ICON, px(".back svg", "width"));
+    assert_eq!(
+        nums(".content", "padding"),
+        [
+            size::CONTENT_PAD_TOP,
+            size::CONTENT_PAD_X,
+            size::CONTENT_PAD_BOTTOM
+        ]
+    );
+    assert_eq!(
+        size::CONTENT_PAD_TOP_WITH_BAR,
+        px(".main-bar:not(:empty) + .content", "padding-top")
+    );
+    assert!(
+        MOCK.contains(&format!("scrollTop > {}", size::SCROLLED_AFTER)),
+        "the scroll threshold"
+    );
+}
+
+#[test]
+fn shell_colours_and_effects_match_mock_css() {
+    // derived-doc: design/mock/index.html:38, :61, :90, :138, commit 2428585.
+    for (colour, hex_value) in [
+        (tokens::DOT_CLOSE, "#ff5f57"),
+        (tokens::DOT_MINIMIZE, "#febc2e"),
+        (tokens::DOT_MAXIMIZE, "#28c840"),
+    ] {
+        assert_eq!(colour, hex(hex_value));
+    }
+    for (spec, selector) in [
+        (effect::FLOAT_SHADOW_LIGHT, ":root"),
+        (effect::FLOAT_SHADOW_DARK, "[data-theme=\"dark\"]"),
+    ] {
+        let float = vars(selector).get("float").cloned().unwrap();
+        let [r, g, b] = spec.rgb;
+        let expected = format!(
+            "0 {}px {}px rgba({r}, {g}, {b}, {})",
+            spec.y, spec.blur, spec.alpha
+        );
+        assert_eq!(spec.x, 0.0);
+        assert!(float.starts_with(&expected), "{float} vs {expected}");
+        assert_eq!(spec.spread, 0.0);
+    }
+    let active = css(".add-btn.active, .gear-btn.active", "background");
+    assert!(
+        active.contains(&format!(
+            "var(--accent) {}%, transparent",
+            effect::FOOT_ACTIVE_BG_PERCENT
+        )),
+        "{active}"
+    );
+    let border = css(".add-btn.active, .gear-btn.active", "border-color");
+    assert!(
+        border.contains(&format!(
+            "var(--accent) {}%, transparent",
+            effect::FOOT_ACTIVE_BORDER_PERCENT
+        )),
+        "{border}"
+    );
+}
+
+#[test]
+fn shell_text_specs_match_mock_css() {
+    // derived-doc: design/mock/index.html:98, :152, commit 2428585.
+    spec_matches(text::NAV_LABEL_COUNT, ".nav-label small", 400);
+    assert_eq!(text::BACK.size, px("body", "font-size"));
+    assert_eq!(text::BACK.weight.to_string(), css(".back", "font-weight"));
 }

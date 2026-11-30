@@ -1,0 +1,92 @@
+//! The app's screens. [`shell()`] draws the window, the sidebar and the main bar, and calls the
+//! screen of the current route inside the scrolling content.
+//!
+//! Every screen is one file with an entry point of this shape, so a screen can be built without
+//! touching the shell or the other screens:
+//!
+//! ```text
+//! pub fn show(ui: &mut egui::Ui, core: &AppCore, <what the route holds>, svgs: &mut Svgs,
+//!             pal: &Palette) -> Option<Intent>
+//! ```
+//!
+//! The shell has already read the route and passes what the screen needs of it: [`home::show`] and
+//! [`settings::show`] nothing, [`headphones::show`] the device's `DeviceSnapshot`, [`sub::show`]
+//! the `DeviceSnapshot` and the `SubPage`. No screen matches on the route, and none handles a
+//! missing device: a page of a device that is not listed is never drawn (the window goes Home).
+//! The screen's widgets hang from an id of their own per page (device and sub page), so nothing
+//! animates from another page's state.
+//!
+//! `ui` is the page's column: at most 700 points wide (`.content-inner`), centred, with the
+//! content padding already applied and `item_spacing` zero (the widget kit's block flow). `core`
+//! is read only: a screen reads `core.devices()` and draws only what the latest snapshot says. To
+//! change the page it returns an [`Intent`]; the shell applies it after drawing, as it does its
+//! own clicks.
+//!
+//! # Writes
+//!
+//! A screen changes a device by returning [`Intent::Write`] with the new [`Setting`] built from
+//! the confirmed value in the snapshot it was given (only while `view::device::can_write` holds
+//! for that reading). The shell applies it after drawing, through `AppCore::request_write`:
+//!
+//! - One request per click. While the device has a request outstanding, a second is refused
+//!   there and nothing is sent; the controls are also drawn as pending from the snapshot, so a
+//!   second click is not expected. Nothing is retried except by the user's own click ("Try
+//!   again" builds a new write from the `NotConfirmed` request).
+//! - What a setting shows comes only from its `WriteState` in the snapshot: the confirmed value,
+//!   with a write pending or not confirmed beside it. A screen keeps no write state of its own
+//!   and never shows the requested value as applied.
+//! - A request the manager refuses before it reaches the device (not connected, busy, not on the
+//!   model) is read back with [`AppCore::write_refusal`](crate::core::AppCore::write_refusal),
+//!   which names the `Setting` it was for: show it only on the control of that setting
+//!   (`Setting::Listening` on the mode line). [`AppCore::write_pending`](crate::core::AppCore::write_pending) says a request is
+//!   outstanding. Both are read through `&AppCore`.
+//! - A refusal belongs to the link it was made on. The app drops a device's refusal when that
+//!   device's link changes (it connects, drops or reconnects, or the manager shuts down), and
+//!   the device's next request replaces it. A screen never has to expire one itself, and a
+//!   refusal never shows on a later link.
+//! - A slider sends once, on release (`RangeOutcome::Released`), never while dragging.
+//!
+//! Task 18 (the sub pages) writes through this variant the same way. `headphones::footnote` and
+//! `view::headphones::eq_preset_label` are shared with it.
+//!
+//! # A page entered
+//!
+//! The frame a page is first drawn after a page change, the shell tells the widget kit
+//! ([`widgets::set_page_entered`](crate::widgets::set_page_entered)): switches draw their
+//! confirmed value at once instead of sliding from the value they had when the page was left,
+//! which would show a stale value moving to the current one.
+
+// Layout maths in points and floats, as in the widget kit (rule A8).
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::float_arithmetic,
+    clippy::cast_possible_truncation,
+    reason = "layout maths in points; rule A8 allows it in dc-app"
+)]
+
+pub mod headphones;
+pub mod home;
+pub mod settings;
+pub mod shell;
+pub mod sub;
+
+pub use shell::shell;
+
+use dc_api::Setting;
+use dc_core::DeviceId;
+
+use crate::route::Route;
+
+/// What a screen asks the shell to do after it has drawn.
+///
+/// The dialog variants arrive with Task 20.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intent {
+    /// Go to a page (a click on a device card, a row that opens a sub page).
+    Go(Route),
+    /// Go one page back: a sub page to its device, any other page Home.
+    Back,
+    /// Change a setting of a device. The setting is built from the confirmed value in the
+    /// snapshot; the device's answer comes back through the snapshot (see the module docs).
+    Write(DeviceId, Setting),
+}

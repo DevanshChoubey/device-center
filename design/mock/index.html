@@ -253,7 +253,7 @@ input[type=range]:disabled { opacity: .4; }
 
 /* ---------- Listening mode: glass segmented control ---------- */
 .modes {
-  display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 4px; padding: 5px; margin: 14px;
+  display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 4px; padding: 5px; margin: 14px;
   border-radius: 999px; background: var(--fill); border: 1px solid var(--line);
 }
 .mode {
@@ -262,7 +262,7 @@ input[type=range]:disabled { opacity: .4; }
 }
 .mode:hover { color: var(--text); }
 .mode svg { width: 20px; height: 20px; }
-.mode span { font-size: 13px; font-weight: 600; }
+.mode span { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.15; text-align: center; }
 .mode.on { background: var(--tone); color: #fff; box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
 .mode.pending { outline: 2px dashed var(--tone); outline-offset: -3px; color: var(--text); }
 .mode .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tone); border-right-color: transparent; animation: spin .8s linear infinite; }
@@ -354,9 +354,10 @@ input[type=range]:disabled { opacity: .4; }
 .tray .fresh { font-size: 11px; }
 .tray .minibatt { margin: 6px 0 0 44px; }
 .tray .modes { margin: 8px 0 6px 44px; padding: 3px; gap: 2px; }
-.tray .mode { height: 30px; gap: 4px; }
+.tray .mode { height: 30px; gap: 3px; padding: 0 4px; }
 .tray .mode svg { width: 15px; height: 15px; }
 .tray .mode span { font-size: 11px; }
+.tray .modes.many .mode svg { display: none; }
 .tray-foot { border-top: 1px solid var(--sep); margin-top: 6px; padding: 10px 10px 4px; display: flex; justify-content: space-between; }
 .tray-foot button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; padding: 0; }
 .tray-off { color: var(--text-2); font-size: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
@@ -444,7 +445,7 @@ const D = {
     id: "xm4", tone: "#6c7bff", cls: "headphones", name: "Studio Cans", model: "Sony WH-1000XM4", brand: "Sony",
     link: "live", seen: "now",
     parts: [{ key: "main", label: "Headphones", pct: 72 }],
-    modes: ["nc", "ambient", "off"], mode: "nc", ambient: 12, voice: true,
+    modes: ["nc", "wind", "ambient", "off"], mode: "nc", ambient: 12, voice: true,
     eq: { preset: "Custom", bands: [2, 3, 0, -1, 1], clearBass: 2 },
     features: { dsee: true, speakToChat: false, autoOff: true, multipoint: true },
     about: { firmware: "2.5.0", codec: "LDAC", serial: "Hidden" }
@@ -476,7 +477,7 @@ const D = {
   }
 };
 const ORDER = ["xm4", "buds", "watch", "fe", "mic"];
-const MODE_LABEL = { nc: "Noise Cancelling", ambient: "Ambient Sound", off: "Off" };
+const MODE_LABEL = { nc: "Noise Cancelling", wind: "Wind Noise Reduction", ambient: "Ambient Sound", off: "Off" };
 
 const S = {
   view: "home", dev: null, sub: null, scrolled: false,
@@ -492,6 +493,7 @@ const I = {
   home: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 9 10 3.5 16.5 9v7a1 1 0 0 1-1 1h-3.5v-5h-4v5H4.5a1 1 0 0 1-1-1z"/></svg>',
   nc: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><circle cx="13" cy="13" r="4.5" fill="currentColor" stroke="none"/></svg>',
   ambient: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="3.2"/><path d="M7.5 7.5a7.8 7.8 0 0 0 0 11M18.5 7.5a7.8 7.8 0 0 1 0 11M4.3 4.3a12.3 12.3 0 0 0 0 17.4M21.7 4.3a12.3 12.3 0 0 1 0 17.4"/></svg>',
+  wind: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 9.5h12a3 3 0 1 0-3-3"/><path d="M3.5 14h17a3.2 3.2 0 1 1-3.2 3.2"/><path d="M3.5 18.5h8a2.4 2.4 0 1 1-2.4 2.4"/></svg>',
   off: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><path d="M7.5 18.5 18.5 7.5"/></svg>',
   bolt: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>',
   warn: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 3 2.5 16.5h15z"/><path d="M10 8v4M10 14.3v.2"/></svg>',
@@ -604,9 +606,9 @@ function modesBlock(d, compact) {
   const can = isLiveish(d);
   const buttons = d.modes.map(m => {
     const on = d.mode === m, pend = p && p.state === "pending" && p.value === m;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can ? "" : "disabled"}>${pend ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : MODE_LABEL[m]}</span></button>`;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
   }).join("");
-  if (compact) return `<div class="modes" style="--n:${d.modes.length}">${buttons}</div>`;
+  if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
   if (!can) status = `<div class="mode-status">Last known mode. Connect the device to change it.</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;

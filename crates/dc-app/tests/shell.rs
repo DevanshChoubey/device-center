@@ -1,0 +1,336 @@
+//! The shell: window, sidebar, main bar and routing, on the XM4 session of the rig.
+//!
+//! Expected positions, copy and behaviour come from the mock (`derived-doc:
+//! design/mock/index.html:<line>, commit 2428585`), never from the app's own output.
+
+#![expect(
+    clippy::float_arithmetic,
+    reason = "test code: layout maths in points against the mock's CSS"
+)]
+
+mod rig;
+
+use dc_app::route::{Route, SubPage};
+use dc_app::screens::Intent;
+use dc_app::view::device::display_name;
+use dc_core::DeviceId;
+use egui::{Rect, ViewportCommand, pos2};
+use rig::{Rig, Screen};
+
+/// The XM4's name as the sidebar lists it.
+fn name(rig: &Rig) -> String {
+    display_name(rig.device())
+}
+
+/// The XM4's sidebar row: its label starts with the name and goes on with the charge and mode.
+fn row_label(rig: &Rig) -> String {
+    format!("{}, ", name(rig))
+}
+
+/// The mock's window: the sidebar's rectangle, its border included (`.sidebar margin: 10px 0 10px
+/// 10px`, `border: 1px`, in a 272 px first column of a 1140 x 780 window).
+fn sidebar_inner() -> Rect {
+    Rect::from_min_max(
+        pos2(10.0 + 1.0, 10.0 + 1.0),
+        pos2(272.0 - 1.0, 780.0 - 10.0 - 1.0),
+    )
+}
+
+#[test]
+fn clicking_device_opens_its_page() {
+    // derived-doc: design/mock/index.html:783, :875, commit 2428585 (`active = S.view ===
+    // "device" && S.dev === d.id`; a click on a row sets the view to the device).
+    let mut rig = Rig::state("home.dark");
+    assert_eq!(rig.route(), Route::Home);
+    assert_eq!(rig.selected("Home"), Some(true));
+    rig.click_containing(&row_label(&rig));
+    assert_eq!(rig.route(), Route::Device(rig.device().id));
+    // derived-doc: design/mock/index.html:795 (`nav-home` is active only on the home view).
+    assert_eq!(rig.selected("Home"), Some(false));
+}
+
+#[test]
+fn nav_groups_are_always_listed_with_their_counts() {
+    // derived-doc: design/mock/index.html:796-797, commit 2428585 (both `.nav-label`s with
+    // `<small>` counts, also when a group is empty).
+    let rig = Rig::state("home.dark");
+    assert!(rig.has("Connected 1"), "one device is connected");
+    assert!(rig.has("Not connected 0"));
+}
+
+#[test]
+fn gear_opens_settings_and_marks_it_active() {
+    // derived-doc: design/mock/index.html:398, :839, :880, commit 2428585 (the gear is
+    // `aria-label="Settings"`, goes to the settings view and is `active` there).
+    let mut rig = Rig::state("home.dark");
+    assert_eq!(rig.selected("Settings"), Some(false));
+    rig.click("Settings");
+    assert_eq!(rig.route(), Route::Settings);
+    assert_eq!(rig.selected("Settings"), Some(true));
+    assert_eq!(rig.selected("Home"), Some(false));
+}
+
+#[test]
+fn back_capsule_returns_to_device() {
+    // derived-doc: design/mock/index.html:849, commit 2428585 (on a sub page the bar holds
+    // `.back` with the device's name and `.main-title` with the page's title).
+    let mut rig = Rig::state("sound.dark");
+    assert_eq!(rig.route(), Route::Sub(rig.device().id, SubPage::Sound));
+    let back = rig.rect_of(&format!("Back to {}", name(&rig)));
+    let title = rig.rect_of("Page title: Sound");
+    // derived-doc: design/mock/index.html:142-143, :147, :152, commit 2428585 (`.main-bar`
+    // `top: 12px; left: 20px; gap: 10px; height: 40px`, capsules 36 px high, centred in it;
+    // `.main` starts after the 272 px column).
+    assert_eq!(back.left(), 272.0 + 20.0);
+    assert_eq!(back.top(), 12.0 + (40.0 - 36.0) / 2.0);
+    assert_eq!(back.height(), 36.0);
+    assert_eq!(title.height(), 36.0);
+    assert_eq!(title.top(), back.top());
+    assert_eq!(title.left(), back.right() + 10.0);
+    rig.click(&format!("Back to {}", name(&rig)));
+    assert_eq!(rig.route(), Route::Device(rig.device().id));
+    // The device page has no back capsule and no title until it is scrolled.
+    assert_eq!(rig.count("Page title: Sound"), 0);
+    assert!(!rig.has("Back to"));
+}
+
+#[test]
+fn title_capsule_after_150px() {
+    // derived-doc: design/mock/index.html:852, :899-900, commit 2428585 (`scrollTop > 150` on a
+    // device page puts the device's name in the bar).
+    let mut rig = Rig::state("headphones.dark");
+    rig.set_extra_content(1200.0);
+    let title = format!("Page title: {}", name(&rig));
+    assert_eq!(rig.count(&title), 0, "not scrolled");
+    rig.scroll(100.0);
+    assert_eq!(rig.count(&title), 0, "100 px is not past 150");
+    rig.scroll(51.0);
+    assert_eq!(rig.count(&title), 1, "151 px is past 150");
+    let capsule = rig.rect_of(&title);
+    // derived-doc: design/mock/index.html:142, :147 (12 px from the top of `.main`, 20 px from
+    // its left; the lone capsule is 36 px high in the 40 px bar).
+    assert_eq!(capsule.left(), 272.0 + 20.0);
+    assert_eq!(capsule.top(), 14.0);
+    assert_eq!(capsule.height(), 36.0);
+    rig.scroll(-100.0);
+    assert_eq!(rig.count(&title), 0, "back above 150 px");
+    // derived-doc: design/mock/index.html:880-881 (a page change resets the scroll and the bar).
+    rig.scroll(200.0);
+    assert_eq!(rig.count(&title), 1);
+    rig.show(Screen::Home);
+    rig.show(Screen::Device);
+    assert_eq!(rig.count(&title), 0, "a page starts at the top");
+}
+
+#[test]
+fn page_column_is_700_wide_centred_and_padded() {
+    // derived-doc: design/mock/index.html:155-156, commit 2428585 (`.content` padding 22px
+    // 28px 48px; `.content-inner` max-width 700px, margin 0 auto), in the 868 px `.main`
+    // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column.
+    let mut rig = Rig::state("headphones.dark");
+    rig.set_extra_content(1200.0);
+    let (start, _) = rig.screen_probe().expect("the screen was drawn");
+    assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
+    assert_eq!(start.width(), 700.0);
+    assert_eq!(start.top(), 22.0);
+    // Scrolled to the end, 48 px of padding are left under the content.
+    rig.scroll(5000.0);
+    let (_, end) = rig.screen_probe().expect("the screen was drawn");
+    assert_eq!(end.bottom(), 780.0 - 48.0);
+}
+
+#[test]
+fn page_column_starts_at_64_below_a_bar() {
+    // derived-doc: design/mock/index.html:157, commit 2428585 (`.main-bar:not(:empty) +
+    // .content { padding-top: 64px }`).
+    let rig = Rig::state("sound.dark");
+    let (start, _) = rig.screen_probe().expect("the screen was drawn");
+    assert_eq!(start.top(), 64.0);
+    assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
+    assert_eq!(start.width(), 700.0);
+}
+
+#[test]
+fn close_dot_starts_close_flow() {
+    // derived-doc: design/mock/index.html:393, commit 2428585 (the window's three dots); the
+    // close dot asks the window to close, which `DcApp` answers by closing the links first.
+    let mut rig = Rig::state("home.dark");
+    let sent = rig.click_and_collect("Close");
+    assert!(
+        sent.iter().any(|c| matches!(c, ViewportCommand::Close)),
+        "{sent:?}"
+    );
+    assert!(!sent.iter().any(|c| matches!(
+        c,
+        ViewportCommand::Minimized(_) | ViewportCommand::Maximized(_)
+    )));
+}
+
+#[test]
+fn minimize_and_maximize_dots_send_their_commands() {
+    // derived-doc: design/mock/index.html:393, :90, commit 2428585 (yellow and green dots).
+    let mut rig = Rig::state("home.dark");
+    let sent = rig.click_and_collect("Minimize");
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, ViewportCommand::Minimized(true)))
+    );
+    let sent = rig.click_and_collect("Maximize");
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, ViewportCommand::Maximized(true)))
+    );
+}
+
+#[test]
+fn titlebar_dots_sit_where_the_mock_puts_them() {
+    // derived-doc: design/mock/index.html:83, :87-89, commit 2428585 (46 px titlebar with 16 px
+    // padding, 12 px dots 8 px apart, inside the sidebar's 1 px border).
+    let rig = Rig::state("home.dark");
+    let inner = sidebar_inner();
+    for (label, step) in [("Close", 0.0), ("Minimize", 20.0), ("Maximize", 40.0)] {
+        let dot = rig.rect_of(label);
+        let x = inner.left() + 16.0 + step;
+        assert_eq!(dot.min, pos2(x, inner.top() + 23.0 - 6.0), "{label}");
+        assert_eq!(dot.size(), egui::vec2(12.0, 12.0), "{label}");
+    }
+}
+
+#[test]
+fn sidebar_rows_sit_where_the_mock_puts_them() {
+    // derived-doc: design/mock/index.html:87, :92, :96, :125, :129, :136, commit 2428585: the
+    // titlebar is 46 px, the search margin 2 + 32 + 8, `.nav` pads 8 px, Home is 40 px high;
+    // the foot pads 10 px around a 38 px gear, which is the last item on the right.
+    let rig = Rig::state("home.dark");
+    let inner = sidebar_inner();
+    let home = rig.rect_of("Home");
+    assert_eq!(
+        home,
+        Rect::from_min_max(
+            pos2(inner.left() + 8.0, inner.top() + 46.0 + 2.0 + 32.0 + 8.0),
+            pos2(inner.right() - 8.0, inner.top() + 46.0 + 42.0 + 40.0)
+        )
+    );
+    let search = rig.rect_of("Search");
+    assert_eq!(search.height(), 32.0);
+    assert_eq!(search.left(), inner.left() + 12.0);
+    assert_eq!(search.top(), inner.top() + 46.0 + 2.0);
+    let gear = rig.rect_of("Settings");
+    assert_eq!(gear.size(), egui::vec2(38.0, 38.0));
+    assert_eq!(gear.right(), inner.right() - 10.0);
+    assert_eq!(gear.bottom(), inner.bottom() - 10.0);
+    let add = rig.rect_of("Add device");
+    assert_eq!(add.height(), 38.0);
+    assert_eq!(add.left(), inner.left() + 10.0);
+    assert_eq!(add.right(), gear.left() - 8.0);
+}
+
+#[test]
+fn search_and_add_device_are_drawn_and_inactive() {
+    // Gap G12: the mock draws both; M2 has nothing behind them.
+    let mut rig = Rig::state("home.dark");
+    assert!(rig.disabled("Search"));
+    assert!(rig.disabled("Add device"));
+    let before = rig.route();
+    rig.click("Add device");
+    assert_eq!(rig.route(), before);
+}
+
+#[test]
+fn a_page_of_a_device_that_is_gone_goes_home() {
+    // Gap G30: no device by a guessed name.
+    let mut rig = Rig::state("home.dark");
+    let gone = DeviceId::from_bytes([0x77; 16]);
+    rig.go(Route::Device(gone));
+    assert_eq!(rig.route(), Route::Home);
+    rig.go(Route::Sub(gone, SubPage::About));
+    assert_eq!(rig.route(), Route::Home);
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    /// The state `id` of the rig, shown as it is, checked against `tests/snapshots/<name>_<theme>.png`.
+    fn shot(name: &str, prepare: impl Fn(&mut Rig)) {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for theme in ["dark", "light"] {
+            let mut rig = Rig::state(&format!("home.{theme}"));
+            prepare(&mut rig);
+            rig.snapshot(&format!("shell_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    #[test]
+    fn home() {
+        shot("home", |_| {});
+    }
+
+    #[test]
+    fn device() {
+        shot("device", |rig| rig.show(Screen::Device));
+    }
+
+    #[test]
+    fn sub_page() {
+        shot("sub", |rig| rig.show(Screen::Sub(SubPage::Sound)));
+    }
+
+    #[test]
+    fn scrolled_device() {
+        shot("scrolled", |rig| {
+            rig.show(Screen::Device);
+            rig.set_extra_content(1200.0);
+            rig.scroll(200.0);
+        });
+    }
+
+    #[test]
+    fn settings() {
+        shot("settings", |rig| rig.show(Screen::Settings));
+    }
+}
+
+#[test]
+fn each_page_draws_with_ids_of_its_own() {
+    // CLAUDE.md rule 1: a widget on this page must not animate from another page's state, and
+    // egui keys animations by id. A page of the same kind (Sound after Controls) must not share
+    // ids with the last one. (Two devices' pages differ by the `DeviceId` in the route's hash,
+    // tested in the shell's unit tests; the rig lists one device.)
+    let mut rig = Rig::state("headphones.dark");
+    let id = rig.device().id;
+    let mut seen = Vec::new();
+    for route in [
+        Route::Device(id),
+        Route::Sub(id, SubPage::Sound),
+        Route::Sub(id, SubPage::Controls),
+        Route::Sub(id, SubPage::Battery),
+        Route::Sub(id, SubPage::About),
+        Route::Home,
+        Route::Settings,
+    ] {
+        rig.go(route);
+        let page = rig.screen_id().expect("the screen was drawn");
+        assert!(
+            !seen.contains(&page),
+            "{route:?} shares ids with another page"
+        );
+        seen.push(page);
+    }
+}
+
+#[test]
+fn an_intent_from_a_screen_is_applied_after_drawing() {
+    // The shell, not the screen, changes the route (the contract in `screens/mod.rs`): Back from
+    // a sub page leads to its device, from the device page Home, and Go goes where it says.
+    let mut rig = Rig::state("sound.dark");
+    let id = rig.device().id;
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::Sound));
+    rig.inject_intent(Intent::Back);
+    assert_eq!(rig.route(), Route::Device(id));
+    rig.inject_intent(Intent::Back);
+    assert_eq!(rig.route(), Route::Home);
+    rig.inject_intent(Intent::Go(Route::Sub(id, SubPage::About)));
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::About));
+}

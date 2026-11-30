@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dc_core::{Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_core::{Brand, Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
@@ -39,6 +39,7 @@ use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, Tap};
 use crate::session::SessionCommand;
+use crate::snapshot::listening_modes_of;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
@@ -184,6 +185,7 @@ impl Kind {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.link = link;
+                s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
                 s.battery = model
                     .parts
@@ -209,7 +211,9 @@ impl Kind {
             Self::SonyV1 { model, .. } => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.listening_modes = listening_modes_of(&model.caps);
                 s
             }
         }

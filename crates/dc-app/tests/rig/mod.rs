@@ -5,6 +5,10 @@
 //! runtime, UTC, and an `egui_kittest::Harness<DcApp>` at 1140 x 780, one pixel per point.
 //! [`Rig::state`] builds any state id of `docs/m2-mock-checklist.md`.
 //!
+//! Frames: `egui_kittest` steps 250 ms a frame by default, longer than a 200 ms slide such as the
+//! switch's, so an animation ends in one frame here and a test cannot tell a slide from a jump.
+//! Pin an animation on a bare context at a real frame step instead (see `tests/headphones.rs`).
+//!
 //! Time: the link opens at 14:28:00 on the rig clock and a fixture's millisecond times count from
 //! then, so t = 1000 ms is 14:28:01. The mock's "now" is 14:32:00.
 
@@ -24,8 +28,8 @@ use dc_app::boot::{Boot, REPLAY_ID_KEY, Source};
 use dc_app::core::AppCore;
 use dc_app::route::{Route, SubPage};
 pub use dc_app::theme::tokens::ThemeMode;
-use dc_core::{Clock, Timestamp};
-use egui_kittest::kittest::Queryable;
+use dc_core::{Clock, Reading, Timestamp, WriteState};
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, HarnessBuilder};
 use tokio::runtime::{Builder, Runtime};
 
@@ -319,6 +323,7 @@ impl Rig {
         #[cfg(feature = "snapshots")]
         let builder = builder.wgpu();
         let harness = builder.build_eframe(move |cc| {
+            dc_app::theme::fonts::install(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let repaint: Repaint = Arc::new(move || ctx.request_repaint());
             let manager_clock = app_clock.clone();
@@ -391,9 +396,8 @@ impl Rig {
     /// # Panics
     /// When the time is before the rig's time: time does not go back.
     #[expect(
-        clippy::unwrap_used,
         clippy::arithmetic_side_effects,
-        reason = "test support: a time that does not parse must stop the test; millisecond counters are bounded"
+        reason = "test support: a time of day in milliseconds; millisecond counters are bounded"
     )]
     pub fn at(&mut self, hh_mm_ss: &str) {
         let target = self.midnight_ms + seconds_of_day(hh_mm_ss) * 1000;
@@ -401,6 +405,24 @@ impl Rig {
             target >= self.clock.now().as_millis(),
             "{hh_mm_ss} is in the past of the rig"
         );
+        self.run_until(target);
+    }
+
+    /// As [`Rig::at`], for `ms` milliseconds from now.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "test support: millisecond counters are bounded"
+    )]
+    pub fn advance_ms(&mut self, ms: i64) {
+        self.run_until(self.clock.now().as_millis() + ms);
+    }
+
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a step is a few milliseconds; millisecond counters are bounded"
+    )]
+    fn run_until(&mut self, target: i64) {
         self.wait_for_boot();
         while self.clock.now().as_millis() < target {
             let step = (target - self.clock.now().as_millis()).min(STEP_MS);
@@ -417,7 +439,7 @@ impl Rig {
             // Take events in as they come, so the bounded event channel never fills.
             self.harness.state_mut().core_mut().tick();
         }
-        self.settle();
+        self.settle_spinning();
     }
 
     /// Clicks the widget with this label, then draws frames until the app is idle. The write the
@@ -426,8 +448,249 @@ impl Rig {
     /// # Panics
     /// When no widget, or more than one, has this label.
     pub fn click(&mut self, label: &str) {
-        self.harness.get_by_label(label).click();
+        // A row's switch has the row's title for its name, so the title's own text is a second
+        // widget with this label: the click goes to the one that is not plain text.
+        let named = self
+            .harness
+            .query_all_by_label(label)
+            .filter(|n| n.accesskit_node().role() != egui::accesskit::Role::Label);
+        let mut named = named.collect::<Vec<_>>();
+        if named.len() == 1 {
+            if let Some(node) = named.pop() {
+                node.click();
+            }
+        } else {
+            self.harness.get_by_label(label).click();
+        }
+        self.settle_spinning();
+    }
+
+    /// The app's state, read only.
+    pub fn core(&self) -> &AppCore {
+        self.harness.state().core()
+    }
+
+    /// The status line the headphones page drew under the mode buttons in the last frame.
+    pub fn drawn_mode_status(&self) -> Option<dc_app::view::labels::ModeStatus> {
+        dc_app::testing::mode_status(&self.harness.ctx)
+    }
+
+    /// Whether the shell marked the last frame as the first of a page.
+    pub fn page_entered(&self) -> bool {
+        dc_app::widgets::page_entered(&self.harness.ctx)
+    }
+
+    /// Goes to a page and draws exactly one frame, returning whether another was asked for (an
+    /// animation under way asks for one; a page that is at rest does not).
+    pub fn go_one_frame(&mut self, route: Route) -> bool {
+        self.harness.state_mut().core_mut().go(route);
+        self.harness.step();
+        self.harness.ctx.has_requested_repaint()
+    }
+
+    /// Draws one frame.
+    pub fn step(&mut self) {
+        self.harness.step();
+    }
+
+    /// Presses the (only) slider at its thumb and drags it past its right end, keeping the
+    /// button down, then draws frames until idle. [`Rig::release_slider`] lets go.
+    ///
+    /// # Panics
+    /// When there is no slider, or more than one.
+    #[expect(
+        clippy::float_arithmetic,
+        clippy::arithmetic_side_effects,
+        reason = "test support: points past the slider's end"
+    )]
+    pub fn drag_slider_to_the_end(&mut self) {
+        let rect = self
+            .harness
+            .get_by_role(egui::accesskit::Role::Slider)
+            .rect();
+        let from = rect.center();
+        let to = egui::pos2(rect.right() + 40.0, from.y);
+        self.harness.hover_at(from);
+        self.settle_spinning();
+        self.harness.drag_at(from);
+        self.settle_spinning();
+        self.harness.hover_at(to);
+        self.settle_spinning();
+        self.harness.hover_at(to + egui::vec2(1.0, 0.0));
+        self.settle_spinning();
+    }
+
+    /// Lets go of the button where [`Rig::drag_slider_to_the_end`] left it.
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "test support: points past the slider's end"
+    )]
+    pub fn release_slider(&mut self) {
+        let at = self
+            .harness
+            .get_by_role(egui::accesskit::Role::Slider)
+            .rect();
+        self.harness
+            .drop_at(egui::pos2(at.right() + 41.0, at.center().y));
+        self.settle_spinning();
+    }
+
+    /// The page the window shows.
+    pub fn route(&self) -> Route {
+        *self.harness.state().core().route()
+    }
+
+    /// Goes to any page, including one the XM4 does not have.
+    pub fn go(&mut self, route: Route) {
+        self.harness.state_mut().core_mut().go(route);
+        self.settle_spinning();
+    }
+
+    /// Adds `height` points below the page's content, so that a page that draws little scrolls.
+    pub fn set_extra_content(&mut self, height: f32) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .set_extra_content(height);
         self.settle();
+    }
+
+    /// Makes the app ask for another frame after every frame (a page that never rests), then
+    /// draws frames until idle.
+    ///
+    /// # Panics
+    /// Always: such a page never settles (rule D9).
+    pub fn repaint_forever(&mut self) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .set_repaint_forever(true);
+        self.settle();
+    }
+
+    /// As [`Rig::repaint_forever`], settling as a step that can leave a write pending does.
+    ///
+    /// # Panics
+    /// Unless a write is pending, whose spinner repaints on purpose.
+    pub fn repaint_forever_spinning(&mut self) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .set_repaint_forever(true);
+        self.settle_spinning();
+    }
+
+    /// Stores a refusal of `setting` for the device, then draws frames until idle.
+    pub fn refuse_write(&mut self, setting: dc_api::Setting, error: dc_api::ApiError) {
+        let id = self.device().id;
+        self.harness
+            .state_mut()
+            .core_mut()
+            .refuse_write(id, setting, error);
+        self.settle();
+    }
+
+    /// Clicks the widget whose label contains this text, then draws frames until idle.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has such a label.
+    pub fn click_containing(&mut self, text: &str) {
+        self.harness.get_by_label_contains(text).click();
+        self.settle();
+    }
+
+    /// Clicks the widget with this label and draws frames one at a time until idle, returning
+    /// every viewport command the app sent on the way (a run of frames keeps only the last).
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn click_and_collect(&mut self, label: &str) -> Vec<egui::ViewportCommand> {
+        self.harness.get_by_label(label).click();
+        let mut sent = Vec::new();
+        for _ in 0..8 {
+            self.harness.step();
+            sent.extend(
+                self.harness
+                    .output()
+                    .viewport_output
+                    .get(&egui::ViewportId::ROOT)
+                    .map_or_else(Vec::new, |v| v.commands.clone()),
+            );
+        }
+        sent
+    }
+
+    /// The rectangle of the widget with this exact label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn rect_of(&self, label: &str) -> egui::Rect {
+        self.harness.get_by_label(label).rect()
+    }
+
+    /// How many widgets have exactly this label.
+    pub fn count(&self, label: &str) -> usize {
+        self.harness.query_all_by_label(label).count()
+    }
+
+    /// Whether the widget with this exact label is marked selected (a toggle state); `None` when
+    /// it has none.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn selected(&self, label: &str) -> Option<bool> {
+        self.harness
+            .get_by_label(label)
+            .accesskit_node()
+            .toggled()
+            .map(|t| t != egui::accesskit::Toggled::False)
+    }
+
+    /// Whether the switch with this label is on.
+    ///
+    /// # Panics
+    /// When there is no switch, or more than one, with this label.
+    pub fn switch_on(&self, label: &str) -> bool {
+        self.harness
+            .get_by_role_and_label(egui::accesskit::Role::CheckBox, label)
+            .accesskit_node()
+            .toggled()
+            .is_some_and(|t| t != egui::accesskit::Toggled::False)
+    }
+
+    /// The accessibility role of the widget with this exact label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn role_of(&self, label: &str) -> egui::accesskit::Role {
+        self.harness.get_by_label(label).accesskit_node().role()
+    }
+
+    /// Whether the widget with this exact label is disabled.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn disabled(&self, label: &str) -> bool {
+        self.harness
+            .get_by_label(label)
+            .accesskit_node()
+            .is_disabled()
+    }
+
+    /// The column the screen was given and the space its content took, in the last frame.
+    pub fn screen_probe(&self) -> Option<(egui::Rect, egui::Rect)> {
+        dc_app::testing::screen_probe(&self.harness.ctx)
+    }
+
+    /// The id the screen's widgets hang from, in the last frame.
+    pub fn screen_id(&self) -> Option<egui::Id> {
+        dc_app::testing::screen_id(&self.harness.ctx)
+    }
+
+    /// Makes the screen of the next frame return `intent`, and draws it.
+    pub fn inject_intent(&mut self, intent: dc_app::screens::Intent) {
+        dc_app::testing::inject_intent(&self.harness.ctx, intent);
+        self.settle_spinning();
     }
 
     /// Whether some widget's label contains this text.
@@ -451,6 +714,11 @@ impl Rig {
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         });
+        // A long scroll animates over many frames.
+        self.harness.state_mut().core_mut().tick();
+        self.harness.run_steps(60);
+        // The pointer is not part of the page (it would show in a snapshot).
+        self.harness.remove_cursor();
         self.settle();
     }
 
@@ -467,7 +735,7 @@ impl Rig {
             Screen::Settings => Route::Settings,
         };
         self.harness.state_mut().core_mut().go(route);
-        self.settle();
+        self.settle_spinning();
     }
 
     /// The XM4's snapshot as the app shows it.
@@ -498,13 +766,64 @@ impl Rig {
     /// When the frame differs from the snapshot.
     #[cfg(feature = "snapshots")]
     pub fn snapshot(&mut self, id: &str) {
+        // The pointer of the click that built the state is not part of the page.
+        self.harness.remove_cursor();
+        self.settle_spinning();
         self.harness.snapshot(id);
     }
 
+    /// The results of the snapshots checked so far, to be merged with those of the other rigs
+    /// of a test (`egui_kittest` wants every result of a test handled together).
+    #[cfg(feature = "snapshots")]
+    pub fn take_snapshot_results(&mut self) -> egui_kittest::SnapshotResults {
+        self.harness.take_snapshot_results()
+    }
+
     /// Draws frames until the app is idle.
+    ///
+    /// # Panics
+    /// When the frames never stop: a page that asks for another frame after every frame is a bug
+    /// (rule D9). A page with a spinner does that on purpose: see [`Rig::settle_spinning`].
+    #[expect(
+        clippy::panic,
+        reason = "test support: a page that never rests must stop the test"
+    )]
     fn settle(&mut self) {
         self.harness.state_mut().core_mut().tick();
-        self.harness.run();
+        if let Err(error) = self.harness.try_run() {
+            panic!("the page never settled (rule D9): {error}");
+        }
+    }
+
+    /// As [`Rig::settle`], for a step that can leave a write pending: a pending segment's spinner
+    /// asks for a frame after every frame, so frames that never stop are accepted while one is on
+    /// screen, and only then.
+    ///
+    /// # Panics
+    /// When the frames never stop and no write is pending.
+    fn settle_spinning(&mut self) {
+        self.harness.state_mut().core_mut().tick();
+        if let Err(error) = self.harness.try_run() {
+            assert!(
+                self.a_spinner_is_shown(),
+                "the page never settled and shows no spinner (rule D9): {error}"
+            );
+        }
+    }
+
+    /// Whether a write is pending: the segment that waits for the device draws a spinner.
+    fn a_spinner_is_shown(&self) -> bool {
+        let core = self.harness.state().core();
+        core.devices().iter().any(|d| {
+            core.write_pending(d.id)
+                || matches!(
+                    &d.listening,
+                    Reading::Value {
+                        value: WriteState::Pending { .. },
+                        ..
+                    }
+                )
+        })
     }
 
     /// Waits (in real time, with the runtime not running) until the boot thread has started the

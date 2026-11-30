@@ -1,11 +1,11 @@
 //! The pill button (mock `.btn`, design/mock/index.html:187-191).
 
-use egui::{Color32, CornerRadius, Response, Sense, Ui, WidgetInfo, WidgetType, vec2};
+use egui::{Color32, CornerRadius, Response, Sense, Ui, Vec2, WidgetInfo, WidgetType, vec2};
 
 use super::{faded, galley};
 use crate::theme::effect::DISABLED_OPACITY;
 use crate::theme::size::{BTN_HEIGHT, BTN_PAD_X, BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X};
-use crate::theme::text::{BTN, BTN_SMALL};
+use crate::theme::text::{BTN, BTN_SMALL, TextSpec};
 use crate::theme::tokens::Palette;
 
 /// Which fill a button has.
@@ -35,13 +35,40 @@ pub fn btn(
     } else {
         (BTN, BTN_HEIGHT, BTN_PAD_X)
     };
+    draw(ui, text, (kind, spec), enabled, pal, |text_width| {
+        vec2(text_width + 2.0 * pad, height)
+    })
+}
+
+/// As [`btn`] for a button of a given `size` (`.dialog-actions .btn`: `flex: 1; height: 38px`,
+/// design/mock/index.html:339-340), its text centred.
+pub fn btn_sized(
+    ui: &mut Ui,
+    text: &str,
+    kind: BtnKind,
+    size: Vec2,
+    enabled: bool,
+    pal: &Palette,
+) -> Response {
+    draw(ui, text, (kind, BTN), enabled, pal, |_| size)
+}
+
+/// Lays out, paints and senses one button; `size_of` gives its size from the width of its text.
+fn draw(
+    ui: &mut Ui,
+    text: &str,
+    (kind, spec): (BtnKind, TextSpec),
+    enabled: bool,
+    pal: &Palette,
+    size_of: impl FnOnce(f32) -> Vec2,
+) -> Response {
     let ink = match kind {
         BtnKind::Plain => pal.text,
         BtnKind::Primary | BtnKind::Red => Color32::WHITE,
     };
     let opacity = if enabled { 1.0 } else { DISABLED_OPACITY };
     let galley = galley(ui, text, spec, faded(ink, opacity), f32::INFINITY);
-    let size = vec2(galley.size().x + 2.0 * pad, height);
+    let size = size_of(galley.size().x);
     let sense = if enabled {
         Sense::click()
     } else {

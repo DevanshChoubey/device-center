@@ -1,9 +1,12 @@
 //! The device header: link and freshness line, batteries, names.
 
 use dc_api::DeviceSnapshot;
-use dc_core::{Battery, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp};
+use dc_core::{
+    Battery, Brand, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp,
+};
 
 use super::time::{Now, ago, at_phrase, day_time};
+use crate::paint::svg::Art;
 
 /// Where a device's link and values stand, as one state a screen can name. Worked out from the
 /// link and the newest value (plan, call 10).
@@ -390,11 +393,34 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
-/// The model name for the hero and About (G1: no brand until the snapshot has one).
+/// The drawing of a device class. The mock has four drawings (headphones, earbuds, watch, mic;
+/// design/mock/index.html `ART`). A band is drawn as the watch; a ring, another class and a
+/// device whose class is not known are drawn as the mic, the mock's drawing for a device without
+/// controls. docs/m2-mock-gaps.md, G21.
+pub fn art_for(class: Option<DeviceClass>) -> Art {
+    match class {
+        Some(DeviceClass::Headphones) => Art::Headphones,
+        Some(DeviceClass::Earbuds) => Art::Earbuds,
+        Some(DeviceClass::Watch | DeviceClass::Band) => Art::Watch,
+        Some(DeviceClass::Mic | DeviceClass::Ring | DeviceClass::Other) | None => Art::Mic,
+    }
+}
+
+/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:444).
+fn brand_label(brand: Brand) -> &'static str {
+    match brand {
+        Brand::Sony => "Sony",
+    }
+}
+
+/// The model label for the hero and About: "{brand} {model}" (G1), the model alone when the
+/// brand is not known.
 pub fn model_label(snapshot: &DeviceSnapshot) -> String {
-    snapshot
-        .model
-        .map_or_else(|| "Unrecognised device".to_owned(), str::to_owned)
+    match (snapshot.brand, snapshot.model) {
+        (Some(brand), Some(model)) => format!("{} {model}", brand_label(brand)),
+        (None, Some(model)) => model.to_owned(),
+        (Some(_) | None, None) => "Unrecognised device".to_owned(),
+    }
 }
 
 /// The name a device is listed by (G8): its name, or its model name when it has none.
@@ -415,6 +441,24 @@ mod tests {
 
     use super::*;
     use crate::view::fixtures::{at, live_at, now, percent, read_at, studio_cans};
+
+    // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
+    #[test]
+    fn art_for_draws_the_mocks_art_for_each_class() {
+        let cases = [
+            (Some(DeviceClass::Headphones), Art::Headphones),
+            (Some(DeviceClass::Earbuds), Art::Earbuds),
+            (Some(DeviceClass::Watch), Art::Watch),
+            (Some(DeviceClass::Band), Art::Watch),
+            (Some(DeviceClass::Mic), Art::Mic),
+            (Some(DeviceClass::Ring), Art::Mic),
+            (Some(DeviceClass::Other), Art::Mic),
+            (None, Art::Mic),
+        ];
+        for (class, art) in cases {
+            assert_eq!(art_for(class), art, "{class:?}");
+        }
+    }
 
     /// `ReadError::NotReadYet`'s message (dc-core reading.rs).
     const NOT_READ_YET: &str = "not read from the device yet";
@@ -600,15 +644,26 @@ mod tests {
     fn name_and_model_labels() {
         let mut s = studio_cans(72);
         assert_eq!(display_name(&s), "Studio Cans");
-        // G1: the model name alone, no brand.
-        assert_eq!(model_label(&s), "WH-1000XM4");
-        // G8: no name, or a blank one, shows the model name.
+        // G8: no name, or a blank one, shows the model label.
         s.name = None;
-        assert_eq!(display_name(&s), "WH-1000XM4");
+        assert_eq!(display_name(&s), "Sony WH-1000XM4");
         s.name = Some("  ".to_owned());
-        assert_eq!(display_name(&s), "WH-1000XM4");
+        assert_eq!(display_name(&s), "Sony WH-1000XM4");
         s.model = None;
         assert_eq!(display_name(&s), "Unrecognised device");
+    }
+
+    // derived-doc: design/mock/index.html:444 (the hero's model line), commit 3c2d043: brand then
+    // model, "Sony WH-1000XM4" (G1).
+    #[test]
+    fn hero_model_reads_sony_wh_1000xm4() {
+        let mut s = studio_cans(72);
+        assert_eq!(model_label(&s), "Sony WH-1000XM4");
+        // A model with no recognised brand shows the model name alone; no model, no guess.
+        s.brand = None;
+        assert_eq!(model_label(&s), "WH-1000XM4");
+        s.model = None;
+        assert_eq!(model_label(&s), "Unrecognised device");
     }
 
     fn only(s: &DeviceSnapshot) -> BatteryView {
