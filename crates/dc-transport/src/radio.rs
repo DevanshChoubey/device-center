@@ -298,6 +298,7 @@ pub struct PairSession {
 ///   after `Bonded`, stop watching. So never keep a clone of the cancel sender (there is none).
 /// - Check `cancel` before acting on each answer. An answer waiting in the queue never wins over
 ///   a Cancel that came after it.
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(crate) struct PairBackend {
     /// Where the backend reports; capacity [`PAIR_EVENTS`].
@@ -310,6 +311,7 @@ pub(crate) struct PairBackend {
 
 /// Builds both ends of a pairing with the pinned capacities. The only way to make a
 /// [`PairSession`].
+#[cfg(target_os = "linux")]
 pub(crate) fn pair_session() -> (PairSession, PairBackend) {
     let (events_tx, events) = mpsc::channel(PAIR_EVENTS);
     let (answers, answers_rx) = mpsc::channel(PAIR_ANSWERS);
@@ -379,51 +381,56 @@ impl fmt::Debug for Redacted<'_> {
     }
 }
 
-#[cfg(test)]
+// `pair_session` exists only on Linux (BlueZ pairing), so its tests run there.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
-    #[test]
-    fn cancel_is_never_lost_with_a_full_answer_queue() {
-        let (session, backend) = pair_session();
-        for _ in 0..PAIR_ANSWERS + 3 {
-            session.answer(Answer::Yes);
-        }
-        session.cancel();
-        assert!(*backend.cancel.borrow(), "the latch was not set");
-        // The queue kept exactly its capacity; the extra answers were dropped, not queued.
-        let mut backend = backend;
-        let mut queued = 0;
-        while backend.answers.try_recv().is_ok() {
-            queued += 1;
-        }
-        assert_eq!(queued, PAIR_ANSWERS);
-    }
+    mod pair_session_tests {
+        use super::*;
 
-    #[test]
-    fn dropping_the_handle_closes_cancel() {
-        let (session, mut backend) = pair_session();
-        drop(session);
-        assert!(!*backend.cancel.borrow());
-        assert!(
-            backend.cancel.has_changed().is_err(),
-            "the cancel watch stayed open"
-        );
-        assert!(backend.answers.try_recv().is_err());
-    }
+        #[test]
+        fn cancel_is_never_lost_with_a_full_answer_queue() {
+            let (session, backend) = pair_session();
+            for _ in 0..PAIR_ANSWERS + 3 {
+                session.answer(Answer::Yes);
+            }
+            session.cancel();
+            assert!(*backend.cancel.borrow(), "the latch was not set");
+            // The queue kept exactly its capacity; the extra answers were dropped, not queued.
+            let mut backend = backend;
+            let mut queued = 0;
+            while backend.answers.try_recv().is_ok() {
+                queued += 1;
+            }
+            assert_eq!(queued, PAIR_ANSWERS);
+        }
 
-    #[test]
-    fn an_answer_after_the_backend_ended_is_ignored() {
-        let (mut session, backend) = pair_session();
-        drop(backend);
-        // No panic, and no event appears out of an answer to nothing.
-        session.answer(Answer::No);
-        assert!(matches!(
-            session.events.try_recv(),
-            Err(mpsc::error::TryRecvError::Disconnected)
-        ));
-        // A cancel still latches, so a caller that cancels after the end is not surprised.
-        session.cancel();
-        assert!(*session.cancel.borrow());
+        #[test]
+        fn dropping_the_handle_closes_cancel() {
+            let (session, mut backend) = pair_session();
+            drop(session);
+            assert!(!*backend.cancel.borrow());
+            assert!(
+                backend.cancel.has_changed().is_err(),
+                "the cancel watch stayed open"
+            );
+            assert!(backend.answers.try_recv().is_err());
+        }
+
+        #[test]
+        fn an_answer_after_the_backend_ended_is_ignored() {
+            let (mut session, backend) = pair_session();
+            drop(backend);
+            // No panic, and no event appears out of an answer to nothing.
+            session.answer(Answer::No);
+            assert!(matches!(
+                session.events.try_recv(),
+                Err(mpsc::error::TryRecvError::Disconnected)
+            ));
+            // A cancel still latches, so a caller that cancels after the end is not surprised.
+            session.cancel();
+            assert!(*session.cancel.borrow());
+        }
     }
 }

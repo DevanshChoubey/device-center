@@ -9,9 +9,11 @@ use super::adapter::checked_adapter;
 use super::cancel::awaited;
 use super::win_error;
 use crate::addr::addr_from_u64;
-use crate::error::{WinError, from_bluetooth_error};
+use crate::error::WinError;
 use crate::guid::uuid_from_guid_u128;
-use crate::listing::{merge_uuids, needs_uncached_requery, pick_pnp};
+use crate::listing::{
+    device_removed, merge_uuids, needs_uncached_requery, pick_pnp, rfcomm_status,
+};
 use crate::raw::{PnpId, RawDevice};
 use crate::sdp::{device_id, parse_record, service_class_uuids};
 
@@ -34,15 +36,13 @@ pub(super) async fn paired_devices() -> Result<Vec<RawDevice>, WinError> {
     let infos: Vec<DeviceInformation> = infos.into_iter().collect();
     let mut devices = Vec::new();
     for info in &infos {
-        let Ok(id) = info.Id() else { continue };
+        let id = info.Id().map_err(|e| win_error(&e))?;
         let device = match awaited!(BluetoothDevice::FromIdAsync(&id)) {
             Ok(d) => d,
-            // Windows refusing is not "removed mid-listing"; the caller must see it.
-            Err(e) if win_error(&e) == WinError::PermissionDenied => {
-                return Err(WinError::PermissionDenied);
-            }
-            // A device removed mid-listing is skipped, as BlueZ does.
-            Err(_) => continue,
+            // Only a device removed mid-listing is skipped, as BlueZ does; any other failure
+            // (a refusal, a timeout) fails the listing so no paired device vanishes silently.
+            Err(e) if device_removed(e.code().0.cast_unsigned()) => continue,
+            Err(e) => return Err(win_error(&e)),
         };
         if let Some(raw) = describe(&device).await? {
             devices.push(raw);
@@ -51,18 +51,14 @@ pub(super) async fn paired_devices() -> Result<Vec<RawDevice>, WinError> {
     Ok(devices)
 }
 
+/// `Ok(None)` only for an address that is not a Bluetooth address (rule A1: nothing to show).
 async fn describe(device: &BluetoothDevice) -> Result<Option<RawDevice>, WinError> {
-    let Ok(raw_addr) = device.BluetoothAddress() else {
-        return Ok(None);
-    };
+    let raw_addr = device.BluetoothAddress().map_err(|e| win_error(&e))?;
     let Some(addr) = addr_from_u64(raw_addr) else {
         return Ok(None);
     };
-    let name = device
-        .Name()
-        .ok()
-        .map(|n| n.to_string())
-        .filter(|n| !n.is_empty());
+    let name =
+        Some(device.Name().map_err(|e| win_error(&e))?.to_string()).filter(|n| !n.is_empty());
     let connected = device.ConnectionStatus().map_err(|e| win_error(&e))?
         == BluetoothConnectionStatus::Connected;
 
@@ -84,66 +80,41 @@ async fn describe(device: &BluetoothDevice) -> Result<Option<RawDevice>, WinErro
     }))
 }
 
-/// The RFCOMM services for `mode`, then the SDP records. A failure that is not "Windows refuses"
-/// leaves that source empty: the listing then shows fewer UUIDs, never invented ones.
+/// The RFCOMM services for `mode`, then the SDP records. Every WinRT read is one `?`; a record
+/// whose bytes do not parse as SDP is device data, not a failed read, and is left out.
 async fn gather(device: &BluetoothDevice, mode: BluetoothCacheMode) -> Result<Gathered, WinError> {
     let mut out = Gathered::default();
-    match awaited!(device.GetRfcommServicesWithCacheModeAsync(mode)) {
-        Ok(result) => out.rfcomm = rfcomm_uuids(&result)?,
-        Err(e) if win_error(&e) == WinError::PermissionDenied => {
-            return Err(WinError::PermissionDenied);
-        }
-        Err(_) => {}
-    }
-    if let Ok(records) = device.SdpRecords() {
-        for buf in &records {
-            out.sdp_records = out.sdp_records.saturating_add(1);
-            let Ok(len) = buf.Length().map(usize::try_from) else {
-                continue;
-            };
-            let Ok(len) = len else { continue };
-            let mut bytes = vec![0u8; len];
-            let read = DataReader::FromBuffer(&buf).and_then(|r| r.ReadBytes(&mut bytes));
-            if read.is_err() {
-                continue;
-            }
-            let Ok(record) = parse_record(&bytes) else {
-                continue;
-            };
-            out.sdp.extend(service_class_uuids(&record));
-            out.pnp.extend(device_id(&record));
-        }
+    let result =
+        awaited!(device.GetRfcommServicesWithCacheModeAsync(mode)).map_err(|e| win_error(&e))?;
+    out.rfcomm = rfcomm_uuids(&result)?;
+    let records = device.SdpRecords().map_err(|e| win_error(&e))?;
+    for buf in &records {
+        out.sdp_records = out.sdp_records.saturating_add(1);
+        let len = buf.Length().map_err(|e| win_error(&e))?;
+        let mut bytes =
+            vec![0u8; usize::try_from(len).map_err(|_| WinError::Hresult(0x8007_000E))?];
+        DataReader::FromBuffer(&buf)
+            .and_then(|r| r.ReadBytes(&mut bytes))
+            .map_err(|e| win_error(&e))?;
+        let Ok(record) = parse_record(&bytes) else {
+            continue;
+        };
+        out.sdp.extend(service_class_uuids(&record));
+        out.pnp.extend(device_id(&record));
     }
     Ok(out)
 }
 
 fn rfcomm_uuids(result: &RfcommDeviceServicesResult) -> Result<Vec<[u8; 16]>, WinError> {
-    let status = result.Error().map_err(|e| win_error(&e))?;
-    if let Some(e) = from_bluetooth_error(status.0) {
-        return match e {
-            WinError::PermissionDenied => Err(e),
-            WinError::AdapterMissing
-            | WinError::AdapterOff
-            | WinError::NoClassic
-            | WinError::NotPaired
-            | WinError::NotConnected
-            | WinError::ServiceNotFound
-            | WinError::ProfileBusy
-            | WinError::Timeout
-            | WinError::RadioUnsupported
-            | WinError::UnpairInProgress
-            | WinError::BluetoothStatus(_)
-            | WinError::Hresult(_)
-            | WinError::UnpairStatus(_)
-            | WinError::RadioState(_) => Ok(Vec::new()),
-        };
-    }
+    rfcomm_status(result.Error().map_err(|e| win_error(&e))?.0)?;
     let services = result.Services().map_err(|e| win_error(&e))?;
     let mut uuids = Vec::new();
     for service in &services {
-        if let Ok(guid) = service.ServiceId().and_then(|s| s.Uuid()) {
-            uuids.push(uuid_from_guid_u128(guid.to_u128()));
-        }
+        let guid = service
+            .ServiceId()
+            .and_then(|s| s.Uuid())
+            .map_err(|e| win_error(&e))?;
+        uuids.push(uuid_from_guid_u128(guid.to_u128()));
     }
     Ok(uuids)
 }

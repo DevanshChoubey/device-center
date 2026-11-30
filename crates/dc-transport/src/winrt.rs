@@ -2,6 +2,8 @@
 //! and is wired in by the Windows track.
 
 use dc_protocol::model::Uuid128;
+#[cfg(test)]
+use dc_transport_windows::pick_pnp;
 use dc_transport_windows::{PnpId, RawDevice, RawEvent, WinError};
 
 use crate::modalias::modalias_from_pnp;
@@ -31,7 +33,8 @@ pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, Tra
 ///
 /// Listing and forgetting work. `open` answers [`TransportError::Unsupported`] until the RFCOMM
 /// link lands, and `events` is a closed stream; `scan` and `pair` keep the trait's
-/// `NotOnThisPlatform` defaults.
+/// `NotOnThisPlatform` defaults. Recovery when the user turns Bluetooth on arrives with W4b
+/// (events); until then a relist happens only on a supervisor exit or a forget.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 pub struct WinRtTransport {
@@ -228,20 +231,28 @@ mod tests {
     #[test]
     fn unknown_device_id_source_gives_no_model() {
         // Behaviour defined here (W2 review carry-over, rule A1): a Device ID whose VendorIDSource
-        // is neither 1 (Bluetooth SIG) nor 2 (USB-IF) is never matched as a vendor.
-        let d = to_paired(RawDevice {
-            addr: [2, 0, 0, 0, 0, 1],
-            name: None,
-            pnp: Some(PnpId {
-                source: 7,
-                vendor: 0x054C,
-                product: 0x0D58,
-                version: 0x0C00,
-            }),
-            uuids: vec![],
-            connected: false,
-        });
-        assert_eq!(d.modalias, None);
+        // is neither 1 (Bluetooth SIG) nor 2 (USB-IF) is never matched as a vendor, and a record
+        // set that lists it first still yields the known-source record (through `pick_pnp`).
+        let id = |source| PnpId {
+            source,
+            vendor: 0x054C,
+            product: 0x0D58,
+            version: 0x0C00,
+        };
+        let device = |pnp| {
+            to_paired(RawDevice {
+                addr: [2, 0, 0, 0, 0, 1],
+                name: None,
+                pnp,
+                uuids: vec![],
+                connected: false,
+            })
+        };
+        assert_eq!(device(pick_pnp(&[id(7)])).modalias, None);
+        assert_eq!(
+            device(pick_pnp(&[id(7), id(1)])).modalias.as_deref(),
+            Some("bluetooth:v054Cp0D58d0C00")
+        );
     }
 
     #[test]

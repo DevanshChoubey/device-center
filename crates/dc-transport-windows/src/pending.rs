@@ -30,6 +30,7 @@ impl Default for Pending {
         Self::new()
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,5 +42,26 @@ mod tests {
         assert!(p.should_cancel());
         p.complete();
         assert!(!p.should_cancel());
+    }
+
+    #[test]
+    fn dropping_a_pending_operation_cancels_it() {
+        // The guard's Drop asks `should_cancel` and cancels when true; model it with a flag.
+        struct Guard<'a>(Pending, &'a std::cell::Cell<bool>);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                if self.0.should_cancel() {
+                    self.1.set(true);
+                }
+            }
+        }
+        let cancelled = std::cell::Cell::new(false);
+        drop(Guard(Pending::new(), &cancelled));
+        assert!(cancelled.get());
+        let mut done = Pending::new();
+        done.complete();
+        let cancelled = std::cell::Cell::new(false);
+        drop(Guard(done, &cancelled));
+        assert!(!cancelled.get());
     }
 }
