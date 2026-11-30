@@ -93,7 +93,7 @@ fn headphones_light_draws_the_same_copy() {
     assert!(rig.has("Controls & Gestures"));
 }
 
-// derived-doc: design/mock/index.html:868-869 (a write confirms 450 ms after the click) and
+// derived-doc: design/mock/index.html:868-869, commit 2428585 (a write confirms 450 ms after the click) and
 // :613-616 (the status lines).
 #[test]
 fn mode_click_shows_pending_then_confirmed() {
@@ -145,7 +145,7 @@ fn mode_click_shows_pending_then_confirmed() {
     assert!(connected(&rig));
 }
 
-// derived-doc: design/mock/index.html:869 (slow: 2200 ms).
+// derived-doc: design/mock/index.html:869, commit 2428585 (slow: 2200 ms).
 #[test]
 fn slow_confirm_stays_pending() {
     let mut rig = at_the_click("xm4_mock_write_slow_derived.txt");
@@ -168,7 +168,7 @@ fn slow_confirm_stays_pending() {
     );
 }
 
-// derived-doc: design/mock/index.html:615 (the failed line) and :868-869 (never confirms).
+// derived-doc: design/mock/index.html:615, commit 2428585 (the failed line) and :868-869 (never confirms).
 #[test]
 fn never_confirms_fails_with_still_on_and_try_again() {
     let mut rig = at_the_click("xm4_mock_write_never_derived.txt");
@@ -270,7 +270,7 @@ fn link_drop_during_pending_mode() {
     );
 }
 
-// derived-doc: design/mock/index.html:613, :627-630 (stale: last known mode, controls off).
+// derived-doc: design/mock/index.html:613, commit 2428585, :627-630 (stale: last known mode, controls off).
 #[test]
 fn stale_disables_controls() {
     let rig = Rig::state("headphones.dark.stale");
@@ -371,7 +371,7 @@ fn a_refusal_does_not_outlive_the_link_it_was_made_on() {
     assert!(!matches!(refusal_status(&rig), ModeStatus::Refused(_)));
 }
 
-// derived-doc: design/mock/index.html:618 (`<input type="range" min="1" max="20">`); the write
+// derived-doc: design/mock/index.html:618, commit 2428585 (`<input type="range" min="1" max="20">`); the write
 // is sent when the thumb is let go (CLAUDE.md: a write is applied only when the device confirms).
 #[test]
 fn ambient_slider_sends_on_release_only() {

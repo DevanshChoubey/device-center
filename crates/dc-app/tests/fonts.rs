@@ -9,7 +9,7 @@
 
 use dc_app::theme::fonts;
 
-// derived-doc: design/mock/index.html:12 loads "fonts/InterVariable.ttf"; the app embeds
+// derived-doc: design/mock/index.html:12, commit 2428585 loads "fonts/InterVariable.ttf"; the app embeds
 // assets/fonts/InterVariable.ttf (rule F6: the same font, so text measures the same).
 const MOCK_FONT: &[u8] = include_bytes!("../../../design/mock/fonts/InterVariable.ttf");
 const APP_FONT: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.ttf");

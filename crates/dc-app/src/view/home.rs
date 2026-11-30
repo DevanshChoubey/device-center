@@ -489,7 +489,7 @@ mod tests {
 
     #[test]
     fn home_head_counts() {
-        // derived-doc: design/mock/index.html:598 `${live.length} connected · ${off.length} not
+        // derived-doc: design/mock/index.html:598, commit 2428585 `${live.length} connected · ${off.length} not
         // connected`; the mock's own default state has 4 connected and 1 not connected, the
         // lone XM4 here is 1 and 0.
         assert_eq!(
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn low_battery_alert() {
-        // derived-doc: design/mock/index.html:593 (title and the live sub line).
+        // derived-doc: design/mock/index.html:593, commit 2428585 (title and the live sub line).
         let h = home(&[studio_cans(12)], &now());
         let a = &h.alerts[0];
         assert_eq!(a.kind, AlertKind::BatteryLow);
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn low_battery_threshold_is_15_and_current_only() {
-        // derived-doc: design/mock/index.html:593 `<= 15`; plan call 9 (live or snapshot only).
+        // derived-doc: design/mock/index.html:593, commit 2428585 `<= 15`; plan call 9 (live or snapshot only).
         assert_eq!(home(&[studio_cans(15)], &now()).alerts.len(), 1);
         assert_eq!(home(&[studio_cans(16)], &now()).alerts.len(), 0);
         // A low value from before the link dropped is not a low battery now.
@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn link_lost_alert() {
-        // derived-doc: design/mock/index.html:594 for `reconnecting`: the full sub line.
+        // derived-doc: design/mock/index.html:594, commit 2428585 for `reconnecting`: the full sub line.
         let h = home(&[reconnecting(studio_cans(72))], &now());
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].kind, AlertKind::LinkLost);
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn lost_alert_does_not_claim_reconnecting() {
         // The title is the mock's (:594). The sub is only the mock's first sentence
-        // (derived-doc: design/mock/index.html:594): dc-core link.rs:20 says `Lost` means "no
+        // (derived-doc: design/mock/index.html:594, commit 2428585): dc-core link.rs:20 says `Lost` means "no
         // reconnect is running", so "Reconnecting automatically." is dropped (owner decision
         // 2026-11-30, gap G16).
         let h = home(&[lost(studio_cans(72))], &now());
@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn unconfirmed_alert() {
-        // derived-doc: design/mock/index.html:595 (`did not confirm a change`, `Still on` and
+        // derived-doc: design/mock/index.html:595, commit 2428585 (`did not confirm a change`, `Still on` and
         // the label of the mode the device last confirmed).
         let mut s = studio_cans(72);
         s.listening = Reading::Value {
@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn case_not_reported_alert() {
-        // derived-doc: design/mock/index.html:596; the row is not a link.
+        // derived-doc: design/mock/index.html:596, commit 2428585; the row is not a link.
         let h = home(&[commute_buds()], &now());
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].kind, AlertKind::PartNotReported);
@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn alert_order_follows_the_mock() {
-        // derived-doc: design/mock/index.html:593-596: battery, link, unconfirmed, case.
+        // derived-doc: design/mock/index.html:593-596, commit 2428585: battery, link, unconfirmed, case.
         let mut unconfirmed = studio_cans(72);
         unconfirmed.id = DeviceId::from_bytes([7; 16]);
         unconfirmed.listening = Reading::Value {
@@ -673,7 +673,7 @@ mod tests {
 
     #[test]
     fn cards_group_by_link_and_go_grey_when_not_live() {
-        // derived-doc: design/mock/index.html:583-590 (`off` = not live; stale and reconnecting
+        // derived-doc: design/mock/index.html:583-590, commit 2428585 (`off` = not live; stale and reconnecting
         // stay under Connected, only `off` is Not connected), NOTES.md ("a device that is not
         // live drops to grey"); tones by position (plan call 7).
         let devices = [
@@ -696,7 +696,7 @@ mod tests {
 
     #[test]
     fn card_lines() {
-        // derived-doc: design/mock/index.html:589 (mode name), :537/:540/:542 (short freshness).
+        // derived-doc: design/mock/index.html:589, commit 2428585 (mode name), :539/:542/:544 (short freshness).
         let h = home(&[studio_cans(72), lost(commute_buds()), gym_buds()], &now());
         assert_eq!(h.connected[0].mode_line, "Noise Cancelling");
         assert_eq!(h.connected[0].fresh.text, "Connected");
@@ -729,7 +729,7 @@ mod tests {
 
     #[test]
     fn v2_model_has_no_controls_and_says_why() {
-        // derived-doc: design/mock/index.html:589 shows "No controls for this model" for a
+        // derived-doc: design/mock/index.html:589, commit 2428585 shows "No controls for this model" for a
         // device without a listening mode; the card carries the reason the reading gives
         // and no mode name.
         const REASON: &str = "No controls for this model";
