@@ -1,0 +1,19 @@
+# provenance: derived-upstream
+# upstream: redmiBudsSocket.js (postConnectInitialization, _handleAuthentication, _getInfo, _sendInitializationRequests, _decode*), redmiBudsAuthenticator.js, c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: Buds 3
+# brand: xiaomi
+# address: 02:00:00:00:00:01
+# name: Studio Buds
+# note: hand-written init exchange; frames computed by hand from the upstream framing algorithm with a scratch encoder that is not committed (first proven against the Task 4 reference frames); values, firmware and both challenges (ours 00..0f, the earbuds' 0f 1f .. ff at their seq 20, confirm request seq 21) are synthetic inputs; the earbuds' replies echo our seq and carry status 00; a GET reply's byte 0 is len - 1 by symmetry with _setConfig (not observed); the earbuds send their challenge after our confirm; our init asks for the serial never, and adaptive NC with GET 25
+0 out fe dc ba c4 50 00 12 00 01 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f ef
+10 in fe dc ba 04 50 00 13 00 00 01 87 13 91 3c 41 43 4e 09 1c ad 79 4a 1b 5d 95 c4 ef
+10 out fe dc ba c4 51 00 03 01 01 00 ef
+20 in fe dc ba 04 51 00 03 00 01 01 ef
+30 in fe dc ba c0 50 00 12 20 01 0f 1f 2f 3f 4f 5f 6f 7f 8f 9f af bf cf df ef ff ef
+30 out fe dc ba 04 50 00 13 00 20 01 54 ef b0 ee 9f 54 13 ba c3 65 a8 de ff 39 4e f1 ef
+40 in fe dc ba c0 51 00 03 21 01 00 ef
+40 out fe dc ba 04 51 00 03 00 21 01 ef
+40 out fe dc ba c4 02 00 05 02 ff ff ff ff ef
+60 in fe dc ba 04 02 00 13 00 02 05 01 10 00 00 00 05 03 27 17 50 26 04 07 3c 3c 32 ef
+60 out fe dc ba c4 09 00 05 03 ff ff ff ff ef
+70 in fe dc ba 04 09 00 06 00 03 03 09 00 00 ef

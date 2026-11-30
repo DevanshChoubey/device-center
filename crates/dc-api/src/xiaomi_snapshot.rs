@@ -175,43 +175,76 @@ fn not_sony<T>() -> Reading<T> {
     }
 }
 
-fn error<T>(e: &ReadError) -> Reading<T> {
-    Reading::Error(e.clone())
+/// What a reading says when it has no value.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Fill<'a> {
+    /// A read failed or cannot be made right now.
+    Error(&'a ReadError),
+    /// Nothing can read it (rule A1): the reason.
+    Unsupported(&'a str),
+}
+
+impl Fill<'_> {
+    fn reading<T>(self) -> Reading<T> {
+        match self {
+            Fill::Error(e) => Reading::Error(e.clone()),
+            Fill::Unsupported(reason) => Reading::Unsupported {
+                reason: reason.to_owned(),
+            },
+        }
+    }
 }
 
 /// The reading for a feature the model has, else `Unsupported` naming the model.
-fn gated<T>(has: bool, model: Option<&XiaomiModel>, e: &ReadError) -> Reading<T> {
+fn gated<T>(has: bool, model: Option<&XiaomiModel>, fill: Fill<'_>) -> Reading<T> {
     match model {
         Some(m) if !has => Reading::Unsupported {
             reason: format!("not available on {}", m.name),
         },
-        Some(_) | None => error(e),
+        Some(_) | None => fill.reading(),
     }
 }
 
 impl XiaomiReadings {
-    /// Every reading is `e`, except those `model` lacks (all of them with no model).
-    fn for_model(model: Option<&XiaomiModel>, e: &ReadError) -> Self {
+    /// Every reading is `fill`, except those `model` lacks (all of them with no model).
+    fn for_model(model: Option<&XiaomiModel>, fill: Fill<'_>) -> Self {
         let caps = model.map(|m| m.caps);
         let has = |f: fn(&XiaomiCaps) -> bool| caps.as_ref().is_some_and(f);
         let scenes =
             |c: &XiaomiCaps| matches!(c.immersive, Immersive::HeadTracking { scenes: Some(_) });
         Self {
-            noise_control: gated(has(|c| !c.noise_modes.is_empty()), model, e),
-            adaptive_nc: gated(has(|c| c.adaptive_nc), model, e),
-            auto_answer: gated(has(|c| c.auto_answer), model, e),
-            dual_connection: gated(has(|c| c.dual_connection), model, e),
-            adaptive_sound: gated(has(|c| c.adaptive_sound), model, e),
-            low_latency: gated(has(|c| c.low_latency), model, e),
-            eq_preset: gated(has(|c| !c.eq.is_empty()), model, e),
-            custom_eq: gated(has(XiaomiCaps::custom_eq), model, e),
-            gestures: gated(has(|c| !c.gestures.is_empty()), model, e),
-            noise_cycle: gated(has(|c| c.noise_cycle), model, e),
-            immersive: gated(has(|c| !matches!(c.immersive, Immersive::None)), model, e),
-            spatial_scene: gated(has(scenes), model, e),
-            in_ear: gated(has(|c| c.in_ear), model, e),
+            noise_control: gated(has(|c| !c.noise_modes.is_empty()), model, fill),
+            adaptive_nc: gated(has(|c| c.adaptive_nc), model, fill),
+            auto_answer: gated(has(|c| c.auto_answer), model, fill),
+            dual_connection: gated(has(|c| c.dual_connection), model, fill),
+            adaptive_sound: gated(has(|c| c.adaptive_sound), model, fill),
+            low_latency: gated(has(|c| c.low_latency), model, fill),
+            eq_preset: gated(has(|c| !c.eq.is_empty()), model, fill),
+            custom_eq: gated(has(XiaomiCaps::custom_eq), model, fill),
+            gestures: gated(has(|c| !c.gestures.is_empty()), model, fill),
+            noise_cycle: gated(has(|c| c.noise_cycle), model, fill),
+            immersive: gated(
+                has(|c| !matches!(c.immersive, Immersive::None)),
+                model,
+                fill,
+            ),
+            spatial_scene: gated(has(scenes), model, fill),
+            in_ear: gated(has(|c| c.in_ear), model, fill),
         }
     }
+}
+
+/// Every Sony-only field of a Xiaomi device is `Unsupported` for good.
+fn sony_fields(s: &mut DeviceSnapshot) {
+    s.listening = not_sony();
+    s.equalizer = not_sony();
+    s.speak_to_chat = not_sony();
+    s.speak_to_chat_config = not_sony();
+    s.dsee = not_sony();
+    s.pause_when_taken_off = not_sony();
+    s.auto_power_off = not_sony();
+    s.voice_notifications = not_sony();
+    s.paired_hosts = not_sony();
 }
 
 /// Every reading of a Xiaomi device becomes `error`, except those the model lacks, which are
@@ -222,15 +255,7 @@ pub(crate) fn xiaomi_unreadable(
     model: Option<&XiaomiModel>,
     error: &ReadError,
 ) {
-    s.listening = not_sony();
-    s.equalizer = not_sony();
-    s.speak_to_chat = not_sony();
-    s.speak_to_chat_config = not_sony();
-    s.dsee = not_sony();
-    s.pause_when_taken_off = not_sony();
-    s.auto_power_off = not_sony();
-    s.voice_notifications = not_sony();
-    s.paired_hosts = not_sony();
+    sony_fields(s);
     if let Some(m) = model {
         s.parts = m.parts;
     }
@@ -243,7 +268,16 @@ pub(crate) fn xiaomi_unreadable(
         })
         .collect();
     s.firmware = Reading::Error(error.clone());
-    s.xiaomi = Some(XiaomiReadings::for_model(model, error));
+    s.xiaomi = Some(XiaomiReadings::for_model(model, Fill::Error(error)));
+}
+
+/// A device that answered but whose model is not in the table: no parts, and every reading
+/// except the firmware says why it has no value.
+pub(crate) fn xiaomi_unrecognised(s: &mut DeviceSnapshot, reason: &str) {
+    sony_fields(s);
+    s.parts = &[];
+    s.battery = Vec::new();
+    s.xiaomi = Some(XiaomiReadings::for_model(None, Fill::Unsupported(reason)));
 }
 
 /// Runs `v` over every Xiaomi-specific reading.
