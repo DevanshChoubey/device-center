@@ -105,6 +105,14 @@ struct PartialHosts {
 /// reply later than this is not a realistic event (accepted residual risk, brief amendment 2).
 const OWED_FORGOTTEN: Duration = Duration::from_secs(30);
 
+/// A state request no state has paid off yet.
+#[derive(Debug, Clone, Copy)]
+struct Owed {
+    /// When it stops being owed: [`OWED_FORGOTTEN`] after its reply wait, or earlier when a
+    /// reply paid off the request before it.
+    forgotten_at: Instant,
+}
+
 /// What a host list page makes of the list being assembled.
 enum Page {
     /// The list goes on.
@@ -128,10 +136,10 @@ struct Session {
     /// When the reply to our last state request stops counting as a reply; `None` once it came.
     state_due: Option<Instant>,
     /// State requests sent on this link that no state has paid off yet, oldest first, each with
-    /// the time its reply wait ends. An expired one stays owed (its reply may still come) until
+    /// the time it is forgotten. An expired one stays owed (its reply may still come) until
     /// [`OWED_FORGOTTEN`] after that: without request ids a dropped reply cannot be told from a
     /// late one, so counting alone would never recover.
-    owed_states: VecDeque<Instant>,
+    owed_states: VecDeque<Owed>,
     /// How many states arrived on this link.
     state_count: u32,
     /// The same for the LDAC reply.
@@ -392,15 +400,22 @@ impl Session {
     /// are dropped first, so a reply never pays off one that no longer counts.
     fn pay_off(&mut self) {
         self.owed();
-        self.owed_states.pop_front();
+        if let Some(paid) = self.owed_states.pop_front()
+            && let Some(next) = self.owed_states.front_mut()
+        {
+            // The device answers in order, so a reply that arrives while an older request is
+            // still owed may belong to either; whichever it is, the one behind cannot be
+            // owed longer than the one paid off (brief amendment 3), or a dropped reply
+            // would stay owed as long as requests keep coming.
+            next.forgotten_at = next.forgotten_at.min(paid.forgotten_at);
+        }
     }
 
     /// How many state replies are still owed: requests whose wait ended more than
     /// [`OWED_FORGOTTEN`] ago are forgotten.
     fn owed(&mut self) -> usize {
         let now = Instant::now();
-        self.owed_states
-            .retain(|due| due.checked_add(OWED_FORGOTTEN).is_none_or(|end| end > now));
+        self.owed_states.retain(|owed| owed.forgotten_at > now);
         self.owed_states.len()
     }
 
@@ -444,7 +459,9 @@ impl Session {
         match encode(Direction::HostToDevice, &frame) {
             Ok(bytes) => {
                 if matches!(request, Request::GetState) {
-                    self.owed_states.push_back(due);
+                    self.owed_states.push_back(Owed {
+                        forgotten_at: due.checked_add(OWED_FORGOTTEN).unwrap_or(due),
+                    });
                 }
                 self.tx
                     .send(bytes)

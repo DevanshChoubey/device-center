@@ -837,3 +837,37 @@ async fn after_a_dropped_reply_the_third_write_at_52_seconds_is_confirmed() {
     h.at(70_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+#[tokio::test(start_paused = true)]
+async fn refreshes_every_20_seconds_do_not_keep_a_dropped_reply_owed() {
+    // brief amendment 3: one dropped read-back (1250, wait ends 6250, forgotten 36250), then
+    // refreshes at 20 s and 40 s, each answered at once. A reply that pays off an owed entry
+    // hands its forget time to the entry behind it, so the refresh at 20 s does not stay owed
+    // past 36250 and the write at 41 s, answered at once, is confirmed.
+    let on = state_with(body_write(144, 0));
+    let refresh = |at: u32| {
+        format!(
+            "{at}000 out {OUT_STATE}\n{at}050 in {STATE}\n{at}300 out {OUT_LDAC}\n{at}350 in {LDAC_OFF}\n\
+             {at}550 out {OUT_HOSTS}\n{at}600 in {HOSTS}\n"
+        )
+    };
+    let text = dropped_read_back(&format!(
+        "{}{}41000 out {SET_TOUCH_TONE_OFF}\n41250 out {OUT_STATE}\n41300 in {on}\n",
+        refresh(20),
+        refresh(40)
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(40_000).await;
+    h.refresh().await;
+    h.at(41_000).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
