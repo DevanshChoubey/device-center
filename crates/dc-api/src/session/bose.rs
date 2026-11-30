@@ -292,16 +292,19 @@ impl Session {
             );
             return;
         };
-        match &message {
+        self.dispatch(
+            frame.function,
+            &message,
+            freshness,
+            flight.is_some_and(|f| f.is_get),
+        );
+    }
+
+    /// Acts on a decoded message: an error or a reading is applied, anything else is logged.
+    fn dispatch(&mut self, function: u16, message: &Message, freshness: Freshness, was_get: bool) {
+        match message {
             Message::DeviceError { function, code } => {
-                debug!(function, ?code, "the device reported an error");
-                self.write_error(*function);
-                if flight.is_some_and(|f| f.is_get)
-                    && let Some(field) = field_of(*function)
-                {
-                    self.state
-                        .send_modify(|s| visit_field(s, field, &mut Unavailable));
-                }
+                self.device_error(*function, *code, was_get);
             }
             Message::Notifications(blocks) => debug!(?blocks, "notification blocks"),
             Message::Ignored {
@@ -330,10 +333,21 @@ impl Session {
             | Message::AutoTransparency(_)
             | Message::VoicePrompts(_)
             | Message::AutoPowerOff(_) => {
-                trace!(function = frame.function, "reading applied");
+                trace!(function, "reading applied");
                 self.initialised = true;
-                self.apply_report(&message, freshness);
+                self.apply_report(message, freshness);
             }
+        }
+    }
+
+    /// The device answered a function with an error: a pending write for it is not confirmed,
+    /// and a GET it answered reads as unsupported.
+    fn device_error(&mut self, function: u16, code: Option<u8>, was_get: bool) {
+        debug!(function, ?code, "the device reported an error");
+        self.write_error(function);
+        if was_get && let Some(field) = field_of(function) {
+            self.state
+                .send_modify(|s| visit_field(s, field, &mut Unavailable));
         }
     }
 
