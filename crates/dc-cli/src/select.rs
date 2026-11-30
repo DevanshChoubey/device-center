@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && xiaomi_settled(s)
         }
     }
 }
@@ -134,22 +135,58 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications);
-    sony || s.galaxy.as_ref().is_some_and(|g| {
-        pending(&g.noise_control)
-            || pending(&g.ambient_level)
-            || pending(&g.anc_level)
-            || pending(&g.noise_cycle)
-            || pending(&g.detect_conversations)
-            || pending(&g.conversation_timeout)
-            || pending(&g.eq)
-            || pending(&g.stereo_balance)
-            || pending(&g.touch_lock)
-            || pending(&g.touch_and_hold)
-            || pending(&g.sidetone)
-            || pending(&g.one_earbud)
-            || pending(&g.outside_double_tap)
-            || pending(&g.ambient_custom)
-    })
+    let xiaomi = s.xiaomi.as_ref().is_some_and(|x| {
+        pending(&x.noise_control)
+            || pending(&x.adaptive_nc)
+            || pending(&x.auto_answer)
+            || pending(&x.dual_connection)
+            || pending(&x.adaptive_sound)
+            || pending(&x.low_latency)
+            || pending(&x.eq_preset)
+            || pending(&x.custom_eq)
+            || pending(&x.gestures)
+            || pending(&x.noise_cycle)
+            || pending(&x.immersive)
+            || pending(&x.spatial_scene)
+    });
+    sony || xiaomi
+        || s.galaxy.as_ref().is_some_and(|g| {
+            pending(&g.noise_control)
+                || pending(&g.ambient_level)
+                || pending(&g.anc_level)
+                || pending(&g.noise_cycle)
+                || pending(&g.detect_conversations)
+                || pending(&g.conversation_timeout)
+                || pending(&g.eq)
+                || pending(&g.stereo_balance)
+                || pending(&g.touch_lock)
+                || pending(&g.touch_and_hold)
+                || pending(&g.sidetone)
+                || pending(&g.one_earbud)
+                || pending(&g.outside_double_tap)
+                || pending(&g.ambient_custom)
+        })
+}
+
+/// Whether every Xiaomi or Redmi reading has this link's answer (a device without them has none
+/// to wait for).
+fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
+    let Some(x) = &s.xiaomi else {
+        return true;
+    };
+    !(waiting(&x.noise_control)
+        || waiting(&x.adaptive_nc)
+        || waiting(&x.auto_answer)
+        || waiting(&x.dual_connection)
+        || waiting(&x.adaptive_sound)
+        || waiting(&x.low_latency)
+        || waiting(&x.eq_preset)
+        || waiting(&x.custom_eq)
+        || waiting(&x.gestures)
+        || waiting(&x.noise_cycle)
+        || waiting(&x.immersive)
+        || waiting(&x.spatial_scene)
+        || waiting(&x.in_ear))
 }
 
 /// Whether another app holds the device's control channel.

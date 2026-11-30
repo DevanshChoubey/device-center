@@ -602,6 +602,22 @@ impl DeviceManager {
         }
     }
 
+    /// The fixture `brand` header value a recording of this device needs: `Some("xiaomi")` for a
+    /// Xiaomi or Redmi device, `None` for every other one.
+    pub fn brand_header(&self, id: &DeviceId) -> Option<&'static str> {
+        match self.shared.devices().get(id).map(|e| e.kind) {
+            Some(Kind::Xiaomi(_)) => Some("xiaomi"),
+            Some(
+                Kind::SonyV1 { .. }
+                | Kind::SonyV2 { .. }
+                | Kind::Galaxy(..)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
+            )
+            | None => None,
+        }
+    }
+
     /// Asks the device to report its state again. `Ok` means the session accepted the request;
     /// the new readings (or `NoReply`) then arrive as changes. Refusals as for
     /// [`DeviceManager::set`].

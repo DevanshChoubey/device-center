@@ -11,10 +11,12 @@
 mod app;
 mod args;
 mod args_galaxy;
+mod args_xiaomi;
 mod follow;
 mod pair;
 mod render;
 mod render_galaxy;
+mod render_xiaomi;
 mod select;
 
 use std::fmt::Write as _;
@@ -301,6 +303,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Xiaomi { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -367,8 +370,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
-        // Task 10 renders the Xiaomi readings.
-        Setting::Xiaomi(_) => Err("the CLI does not show Xiaomi readings yet".to_owned()),
+        Setting::Xiaomi(xiaomi) => match &s.xiaomi {
+            Some(readings) => render_xiaomi::confirmed_value(readings, xiaomi),
+            None => Err("the device has no Xiaomi or Redmi readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
@@ -392,6 +397,10 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
+        ApiError::StateUnknown { feature } if feature.ends_with("strength") => format!(
+            "{device} has not reported its current {feature}, so the one to keep is not known. \
+             Give --strength, or try again once `dc status` shows it."
+        ),
         ApiError::StateUnknown { feature } => {
             format!("{device} has not reported its current {feature} yet. Try again in a moment.")
         }

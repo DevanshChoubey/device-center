@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::args_galaxy::GalaxyChange;
+use crate::args_xiaomi::XiaomiChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -140,6 +141,12 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Xiaomi and Redmi earbud settings: `dc set <device> xiaomi <setting>`.
+    Xiaomi {
+        /// The setting.
+        #[command(subcommand)]
+        change: XiaomiChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.
