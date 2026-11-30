@@ -807,3 +807,6 @@ async fn shutdown_with_a_full_command_queue_still_ends() {
         assert!(ticket.poll().is_some(), "every write is answered");
     }
 }
+
+#[path = "manager/galaxy.rs"]
+mod galaxy;

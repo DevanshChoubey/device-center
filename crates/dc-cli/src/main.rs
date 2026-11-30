@@ -8,8 +8,10 @@
 
 mod app;
 mod args;
+mod args_galaxy;
 mod follow;
 mod render;
+mod render_galaxy;
 mod select;
 
 use std::fmt::Write as _;
@@ -179,8 +181,8 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
     if let Some(Err(e)) = ticket.poll() {
         return Err(Failure::new(1, api_error(&s, &e)));
     }
-    say(&format!("Waiting for {} to confirm…", render::name(&s)))?;
-    match ticket.wait() {
+    let answer = wait_for_write(app, &s, &ticket)?;
+    match answer {
         Ok(WriteOutcome::Confirmed) => {
             say("Confirmed")?;
             Ok(0)
@@ -191,6 +193,33 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
             Ok(NOT_CONFIRMED)
         }
         Err(e) => Err(Failure::new(1, api_error(&s, &e))),
+    }
+}
+
+/// Waits for the answer to a write. "Waiting for ... to confirm" is printed only once a write is
+/// in flight: the device shows it pending, or it answered `Confirmed` or `NotConfirmed` (which only
+/// happens after a SET went out). A refusal made before anything was sent prints nothing.
+fn wait_for_write(
+    app: &App,
+    s: &DeviceSnapshot,
+    ticket: &dc_api::Ticket<WriteOutcome>,
+) -> Result<Result<WriteOutcome, ApiError>, Failure> {
+    let mut said = false;
+    loop {
+        let answer = ticket.poll();
+        let in_flight = match &answer {
+            Some(Ok(_)) => true,
+            Some(Err(_)) => false,
+            None => app.device(s.id).is_some_and(|d| select::write_pending(&d)),
+        };
+        if in_flight && !said {
+            said = true;
+            say(&format!("Waiting for {} to confirm…", render::name(s)))?;
+        }
+        if let Some(answer) = answer {
+            return Ok(answer);
+        }
+        app.wake.wait(Duration::from_millis(50));
     }
 }
 
@@ -260,6 +289,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::PauseWhenTakenOff { state } => Ok(Setting::PauseWhenTakenOff(state.is_on())),
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
+        Change::Galaxy(change) => change.setting(s),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -322,6 +352,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::PauseWhenTakenOff(_) => confirmed(&s.pause_when_taken_off, |v| render::switch(*v)),
         Setting::AutoPowerOff(_) => confirmed(&s.auto_power_off, |v| render::auto_power_off(*v)),
         Setting::VoiceNotifications(_) => confirmed(&s.voice_notifications, |v| render::switch(*v)),
+        Setting::Galaxy(galaxy) => match &s.galaxy {
+            Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
+            None => Err("the device has no Galaxy Buds readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
@@ -411,6 +445,22 @@ mod tests {
         };
         assert_eq!(got.mode, ListeningMode::NoiseCancelling);
         assert_eq!((got.ambient_level, got.focus_on_voice), (7, true));
+    }
+
+    // A WritePending refusal cannot be reached from one `dc set` (the process holds one write),
+    // so its text is pinned here: it says why and what to do, and exits through the same path as
+    // every refusal.
+    #[test]
+    fn a_pending_write_refusal_says_what_to_do() {
+        let s = with_listening(Freshness::Snapshot {
+            read_at: Timestamp::from_millis(1),
+        });
+        let text = api_error(&s, &ApiError::WritePending);
+        assert!(
+            text.contains("still waiting for the device to confirm it"),
+            "{text}"
+        );
+        assert!(text.contains("Studio Cans (WH-1000XM4)"), "{text}");
     }
 
     #[test]

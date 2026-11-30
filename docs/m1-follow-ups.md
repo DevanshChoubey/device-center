@@ -147,3 +147,37 @@ Owner: run the v2 hardware checklist in `docs/devices.md`, then observed v2 fixt
 derived ones (record with `dc record`, fill in firmware, OS and date, and swap the synthetic
 support lists in the tests for the observed ones, marked `// observed: …`). Until then the v2
 models stay Untested.
+
+## Galaxy Buds (plan `2026-11-30-galaxy-buds`)
+
+- Owner check: Task 10, the Buds Pro hardware checklist in `docs/devices.md`. It also decides
+  whether the write confirmation of plan call 1 works at all (does the Pro answer a second 0x61).
+- Find my buds / ring (0xA0, 0xA1, 0xA6) behind a sensitive-action confirmation (rule A4: hearing
+  risk, the confirmation says to take the buds out first, naming device, model and part). No ring
+  encoder exists.
+- Each unported extended-status layout, each with its own derived-upstream fixture before it is
+  ported: the original Buds (legacy header and layout), Buds+, Buds Live, Buds Core, Buds FE,
+  Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro. Their rows in `docs/devices.md`
+  say "detection only" until then.
+- Advanced touch controls on the pinch models (Buds3 Pro, Buds4, Buds4 Pro): the touch lock of
+  every model with `advanced_touch_lock` reads and writes as "not ported".
+- The noise cycle on models with `noiseTouchAndHoldNewVersion` (FE, Buds3 Pro, Buds3 FE, Buds4
+  Pro) is refused as not ported; see the FE row in `docs/upstream-sync.md` for the read and write
+  encodings that disagree.
+- Charging state for models with `chargingState`: the 0x60 charging mask is not decoded, so their
+  batteries show charging as unknown.
+- Debug serial (0x29, cradle serial 0xCD): never asked (plan call 6). A later plan may show it
+  behind an opt-in, with the scrubber already masking it in recordings.
+- Windows and macOS transport (neither has a Bluetooth backend yet, so Galaxy is Linux only).
+- Owner-approved interim copy (2026-11-30); revisit after the Buds Pro hardware check:
+  - wear phrases "not connected", "out of the case, not worn", "in closed case";
+  - "Off (flat)" (equalizer), "none" (an empty cycle set), "other" (a touch action),
+    "N of 32" (stereo balance) and the noise-cycle sentence "Left ...; right ...".
+- Galaxy label overflow: "Noise control with one earbud" is 29 characters, past the 26-column
+  label width, so its value is pushed right of the others. Owner-approved interim (2026-11-30);
+  revisit with the copy above.
+- Busy channel: a Galaxy session now says "Another app is using the earbuds' control channel; close
+  it and try again" (owner-approved copy, 2026-11-30); Sony keeps the `sonyd` text. The choice is
+  by `DeviceSnapshot::galaxy`, not by a brand type (dc-core `Brand` has Sony only).
+- Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
+  not part of that: `firmware()` accepts only printable ASCII.

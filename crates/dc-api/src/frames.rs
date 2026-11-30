@@ -9,17 +9,21 @@
 //! [`recording_header`] and [`recording_line`] write the fixture text format that
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
-//! masked inside Sony frames (`dc_protocol::sony::scrub`); what could not be confirmed fully
-//! masked (an address or name passed through, or a paired-host list blanked because it could not
-//! be walked to its end) is counted in [`FrameRecord::unmasked`], and [`with_unmasked_warning`]
-//! says so in the file.
+//! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
+//! masked (an address or name passed through, or a Sony paired-host list blanked because it could
+//! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
+//! [`with_unmasked_warning`] says so in the file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
-use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::galaxy::frame::Framing;
+use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
+use dc_protocol::galaxy::scrub::GalaxyScrubber;
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -91,10 +95,11 @@ impl FrameSink {
         }
     }
 
-    /// A sink that calls `f` with every chunk masked (for recordings): inside Sony frames, the
-    /// device's address, every ASCII Bluetooth address, the hosts of a paired-host list and the
-    /// names of paired devices are masked in place and the frame encoded again. A frame is held
-    /// back until it is complete, so chunks that split a frame arrive joined.
+    /// A sink that calls `f` with every chunk masked (for recordings): inside Sony frames and
+    /// Galaxy Buds frames, the device's address, every ASCII Bluetooth address, the hosts of a
+    /// paired-host list and the names of paired devices are masked in place and the frame
+    /// encoded again (Galaxy frames also blank serial numbers and unknown payloads). A frame is
+    /// held back until it is complete, so chunks that split a frame arrive joined.
     pub fn masked(f: impl Fn(&FrameRecord) + Send + Sync + 'static) -> Self {
         Self {
             f: Arc::new(f),
@@ -175,7 +180,7 @@ pub fn recording_header_with(
         (
             "note".to_owned(),
             "recorded with dc record; header address and name replaced; Bluetooth addresses and \
-             paired-device names found inside decoded Sony frames masked in place \
+             paired-device names found inside decoded Sony and Galaxy frames masked in place \
              (02:00:00:00:00:NN, *); other personal data is not masked: check every line before \
              committing"
                 .to_owned(),
@@ -234,6 +239,10 @@ pub(crate) struct Tap {
     links: Mutex<BTreeMap<DeviceId, u32>>,
     /// Names of every paired device listed so far, for masking.
     names: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The framing of every paired device that matches a Galaxy model, by address. The family
+    /// decides the scrubber, not the UUID: Galaxy Buds connect on the generic SPP UUID.
+    /// Devices no longer listed stay: a stale entry only picks the stricter scrubber.
+    galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
 }
 
 impl Tap {
@@ -244,7 +253,23 @@ impl Tap {
             id_key,
             links: Mutex::new(BTreeMap::new()),
             names: Arc::new(Mutex::new(Vec::new())),
+            galaxy: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// The framing of the Galaxy model `addr` was matched to when it was last listed, if any.
+    fn galaxy_framing(&self, addr: BtAddr) -> Option<Framing> {
+        self.galaxy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&addr)
+            .copied()
+    }
+
+    /// Whether a link to `addr` would be recorded with the Galaxy scrubber.
+    #[cfg(test)]
+    pub(crate) fn chooses_galaxy(&self, addr: BtAddr) -> bool {
+        self.galaxy_framing(addr).is_some()
     }
 
     fn next_link(&self, device: DeviceId) -> u32 {
@@ -255,9 +280,22 @@ impl Tap {
     }
 }
 
+/// The Galaxy model a paired device matches, if any. The one place the facts of a device are
+/// turned into the "is this a Galaxy device" decision: the device manager (which opens the
+/// link) and the frame tap (which picks the recording scrubber) both call it, so a device is
+/// never opened as Galaxy and recorded as anything else, or the reverse.
+pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
+    match_galaxy(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 impl Transport for Tap {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         let names = Arc::clone(&self.names);
+        let galaxy = Arc::clone(&self.galaxy);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -268,6 +306,16 @@ impl Transport for Tap {
                 }
             }
             drop(known);
+            let mut matches = galaxy.lock().unwrap_or_else(PoisonError::into_inner);
+            for device in &devices {
+                // A matched address is never removed: the manager keeps a supervised device's
+                // kind across listings, so it may still open a Galaxy link after a listing
+                // stops matching; a stale entry only picks the stricter scrubber (I1).
+                if let Some(m) = galaxy_of(device) {
+                    matches.insert(device.addr, Framing::of(&m.model.caps));
+                }
+            }
+            drop(matches);
             Ok(devices)
         })
     }
@@ -290,13 +338,13 @@ impl Transport for Tap {
                         .unwrap_or_else(PoisonError::into_inner)
                         .clone(),
                 };
+                let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
-                if service == SONY_V2_UUID {
-                    Scrubber::v2(rules)
-                } else if service == SONY_V1_UUID {
-                    Scrubber::new(rules)
-                } else {
-                    Scrubber::unframed(rules)
+                match galaxy {
+                    Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
+                    None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
+                    None => TapScrubber::Sony(Scrubber::unframed(rules)),
                 }
             });
             let tap = LinkTap {
@@ -315,6 +363,31 @@ impl Transport for Tap {
     }
 }
 
+/// The scrubber of one direction of one link, by protocol family.
+#[derive(Clone)]
+enum TapScrubber {
+    /// Sony frames, or (unframed) a stream of unknown framing.
+    Sony(Scrubber),
+    /// Galaxy Buds frames.
+    Galaxy(GalaxyScrubber),
+}
+
+impl TapScrubber {
+    fn push(&mut self, bytes: &[u8]) -> Scrubbed {
+        match self {
+            TapScrubber::Sony(s) => s.push(bytes),
+            TapScrubber::Galaxy(s) => s.push(bytes),
+        }
+    }
+
+    fn finish(&mut self) -> Scrubbed {
+        match self {
+            TapScrubber::Sony(s) => s.finish(),
+            TapScrubber::Galaxy(s) => s.finish(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct LinkTap {
     sink: FrameSink,
@@ -322,7 +395,7 @@ struct LinkTap {
     link: u32,
     opened: Instant,
     /// One per direction (each forwarding task owns its clone), for a masked sink.
-    scrub: Option<Scrubber>,
+    scrub: Option<TapScrubber>,
 }
 
 impl LinkTap {

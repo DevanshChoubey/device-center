@@ -13,13 +13,17 @@ use tracing::debug;
 
 use super::protocol::Protocol;
 use super::reads::TEN_BANDS;
-use super::values::{Want, time_out, update};
+use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
     FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting,
 };
+use crate::session::reading::{time_out, update};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
+
+/// The feature named when a Sony session is asked for a Galaxy Buds setting.
+const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -42,6 +46,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::PauseWhenTakenOff(_) => STATE_PAUSE,
         Setting::AutoPowerOff(_) => STATE_AUTO_POWER_OFF,
         Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
+        Setting::Galaxy(_) => FEATURE_GALAXY,
     }
 }
 
@@ -201,6 +206,8 @@ impl Session {
                 &Request::SetVoiceNotifications(on),
                 Target::VoiceNotifications(on),
             ),
+            // Galaxy settings belong to a Galaxy Buds session; a Sony device has none.
+            Setting::Galaxy(_) => Err(self.not_on_model(FEATURE_GALAXY)),
         }
     }
 

@@ -48,9 +48,9 @@ const RAW_ADDRESS_LEN: usize = 6;
 /// The shortest name that is masked; shorter ones would match ordinary bytes.
 const MIN_NAME_LEN: usize = 3;
 /// The byte a masked name is made of.
-const NAME_MASK: u8 = b'*';
+pub(crate) const NAME_MASK: u8 = b'*';
 /// The binary address a masked device address becomes.
-const RAW_PLACEHOLDER: [u8; RAW_ADDRESS_LEN] = [0x02, 0, 0, 0, 0, 0x01];
+pub(crate) const RAW_PLACEHOLDER: [u8; RAW_ADDRESS_LEN] = [0x02, 0, 0, 0, 0, 0x01];
 
 /// What to mask.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +99,7 @@ enum HostLayout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hit {
+pub(crate) enum Hit {
     Address,
     RawAddress { reversed: bool },
     Name,
@@ -333,7 +333,7 @@ impl Scrubber {
 
     /// Every pattern in `bytes`, as (start, length, kind), not overlapping, in order. Our own
     /// placeholders are not patterns.
-    fn hits(&self, bytes: &[u8]) -> Vec<(usize, usize, Hit)> {
+    pub(crate) fn hits(&self, bytes: &[u8]) -> Vec<(usize, usize, Hit)> {
         let mut found = Vec::new();
         let mut i = 0usize;
         while i < bytes.len() {
@@ -388,7 +388,7 @@ impl Scrubber {
     }
 
     /// The placeholder for the address in `window` (ASCII), written with `sep`.
-    fn placeholder(&mut self, window: &[u8], sep: u8) -> Vec<u8> {
+    pub(crate) fn placeholder(&mut self, window: &[u8], sep: u8) -> Vec<u8> {
         let key = hex_key(window);
         let position = key.and_then(|k| self.seen.iter().position(|s| *s == k));
         let n = match (position, key) {

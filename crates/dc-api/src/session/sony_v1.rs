@@ -89,10 +89,11 @@ mod write;
 use self::protocol::{Failed, Protocol};
 use self::reads::forget_list_reasons;
 use self::values::{
-    Replies, Want, freshness, gate, observe, parts_of, read_error, support_read_error,
-    text_read_error, time_out, unsupported, update,
+    Replies, Want, freshness, gate, parts_of, read_error, support_read_error, text_read_error,
+    unsupported,
 };
 use self::write::PendingWrite;
+use super::reading::{observe, time_out, update};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, WriteOutcome};
 

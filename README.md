@@ -18,9 +18,9 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 | Area | State |
 | :--- | :--- |
-| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, and runs Sony protocol v2 devices (untested on hardware) |
+| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware) |
 | Desktop app | In development (first window with the Home screen is next) |
-| Samsung Galaxy Buds | Ported on a branch, waiting for review and hardware checks |
+| Samsung Galaxy Buds | On main for the Buds Pro, untested on hardware; the other 12 models are detection only |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
 

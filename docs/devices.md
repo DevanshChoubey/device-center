@@ -30,6 +30,19 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
+| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | |
+| Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds Core | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds FE | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds2 | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds3 | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | detection only; readings not ported yet |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -69,6 +82,60 @@ columns are empty):
 - Windows and macOS have no Bluetooth transport yet, so every model is — there.
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dc list`, `dc status`, `dc set`,
   `dc watch` on a WH-1000XM4).
+
+Notes on the Samsung rows (nothing in them has been checked on hardware yet):
+
+- All 13 models in BudsLink's `galaxyBuds/` are detected from the paired device's advertised
+  service UUIDs (the Samsung service UUID, then a colour-id UUID or the device name;
+  `galaxyBudsDetector.js`), and each has its capability table. Only the Galaxy Buds Pro layout is
+  read and written (battery of each bud and the case, wear, noise control and its levels and
+  cycle, voice detection, equalizer, stereo balance, touch lock, touch and hold, sidetone,
+  one-earbud noise control, double tap volume, custom ambient sound). For the other 12 `dc status`
+  shows the model and "<model> support is not ported yet" for every reading, and no link is opened.
+- 🟡 means the code exists and nothing has been run against a real device. For the 12 others only
+  detection exists; readings and writes come with their layout (`docs/m1-follow-ups.md`, Galaxy
+  Buds).
+- Windows and macOS have no Bluetooth transport yet, so every model is — there.
+- Writes are confirmed by the device or not at all (plan call 1): `dc set` sends the setting once,
+  asks for the extended status once, and prints `Confirmed` only when the device reports the
+  value. Whether the Buds Pro answers that second request is the first hardware check below.
+
+## Hardware checklist: Samsung Galaxy Buds Pro (Linux)
+
+Manual checks on a Galaxy Buds Pro paired to this machine (the phone may stay paired). Record each
+result (model, firmware, OS, BlueZ version, date) in the table above. This is Task 10 of the
+Galaxy Buds plan, and the owner does it.
+
+1. Confirmation path first (plan call 1). Run
+   `dc --trace-frames record <id> --out <scratch>/buds-pro.txt`, then `dc set <id> ambient-level 1`.
+   Note three things:
+   - Does the Pro answer the second 0x61?
+   - Does a 0x42 ACK arrive, and for which id?
+   - Which update push arrives?
+
+   If there is no second 0x61 reply, stop and file it: settings without a push will show
+   `Not confirmed` until a new plan chooses another confirmation.
+2. Transport. Does BlueZ connect the Profile1 client on the generic SPP UUID while the phone is
+   also connected? What does a busy channel look like?
+3. Reads.
+   - `dc status` shows battery left, right and case, wear and every Galaxy line, each marked
+     `read ...`.
+   - Take a bud out and watch the wear line change (`dc watch`, `live`).
+   - Does a firmware version ever arrive (plan call 7)? Until a 0x68 push does, the firmware line
+     says the device did not report it.
+4. Writes. Toggle each setting with `dc set` and see `Confirmed`, and check the buds do what was
+   asked: ambient sound audible, touch lock stops taps, and so on. A refusal prints its reason and
+   exits 1; a setting the device does not confirm prints `Not confirmed` and exits 3.
+5. Privacy check on the recording:
+   - Grep for the buds' address in text form (`:` and `_`) and in binary in both byte orders.
+   - Grep for the device name, both serial numbers (from the case label or the Galaxy Wearable
+     app) and the phone's name.
+   - Nothing is found, and `dc record` reports `unmasked 0`.
+6. Observed fixture.
+   - Commit the scrubbed recording as `crates/dc-api/tests/fixtures/buds_pro_observed.txt`, with
+     `provenance: observed`, model, firmware, OS and date.
+   - Add one replay test against it.
+   - Mark the Buds Pro Verified on Linux in the table above.
 
 ## Hardware checklist: Linux transport (BlueZ)
 

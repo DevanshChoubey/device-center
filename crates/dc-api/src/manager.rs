@@ -8,7 +8,7 @@
 //!   context.
 //! - The manager task lists paired devices at start and again on every [`TransportEvent`]
 //!   (events only say "look again"; the listing is the truth). It owns one supervisor task per
-//!   connected Sony v1 device.
+//!   connected Sony v1 or Galaxy Buds (Pro layout) device.
 //! - A supervisor opens the control channel, runs the session, and after a drop or a busy
 //!   channel reopens it on the backoff schedule, while the OS still reports the device connected.
 //! - Front-end calls only take a short `std` mutex, read `watch` values and `try_send` to a
@@ -24,7 +24,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dc_core::{Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_core::{Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
@@ -36,7 +37,8 @@ use tracing::{debug, info, info_span, warn};
 
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap};
+use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
@@ -54,6 +56,8 @@ pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 const MIN_BACKOFF_MS: u64 = 100;
 
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
+/// Refusal for a Galaxy Buds model whose protocol layout is not ported.
+const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
 /// How the manager runs.
 #[derive(Clone, PartialEq, Eq)]
@@ -125,10 +129,18 @@ enum Kind {
         model: &'static ModelEntry,
         profile: Uuid128,
     },
+    /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
+    /// for a layout that is ported.
+    Galaxy(&'static GalaxyModel, Uuid128),
 }
 
 impl Kind {
     fn of(device: &PairedDevice) -> Self {
+        // Galaxy first, with the same facts and the same call as the frame tap, so a device is
+        // never opened as Galaxy and recorded as anything else, or the reverse.
+        if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
+            return Self::Galaxy(model, profile);
+        }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
             modalias: device.modalias.as_deref(),
@@ -188,6 +200,20 @@ impl Kind {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.parts = model.parts;
+                s
+            }
+            Self::Galaxy(model, _) => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    Some(model.name),
+                    Some(DeviceClass::Earbuds),
+                );
+                galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+                // Without a session nothing else follows the link; with one, the supervisor does.
+                if !has_session(model) {
+                    s.link = link;
+                }
                 s
             }
         }
@@ -417,7 +443,10 @@ impl DeviceManager {
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
-            Some(Kind::SonyV1 { .. } | Kind::NotRecognised | Kind::NeedsModalias) | None => None,
+            Some(
+                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+            )
+            | None => None,
         }
     }
 
@@ -463,7 +492,10 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
             reason: NOT_RECOGNISED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } => match &entry.control {
+        Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
+            reason: GALAXY_NOT_PORTED,
+        }),
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::Idle => Err(ApiError::NotConnected),
@@ -631,6 +663,25 @@ fn upsert(
                 .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
             None
         }
+        Kind::Galaxy(model, profile) => {
+            if !has_session(model) {
+                entry
+                    .state
+                    .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
+                None
+            } else if device.connected && !entry.supervised {
+                entry.supervised = true;
+                Some((
+                    id,
+                    entry.addr,
+                    supervisor::SessionKind::Galaxy { model, profile },
+                    entry.state.clone(),
+                    entry.os_connected.subscribe(),
+                ))
+            } else {
+                None
+            }
+        }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -705,77 +756,7 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod galaxy_tests;
 
-    #[test]
-    fn backoff_repeats_the_last_delay() {
-        let config = ManagerConfig::new([0; 32]);
-        let delays: Vec<u64> = (0..7).map(|i| config.backoff_ms(i)).collect();
-        assert_eq!(
-            delays,
-            vec![1000, 2000, 5000, 10_000, 30_000, 30_000, 30_000]
-        );
-        let empty = ManagerConfig {
-            reconnect_backoff_ms: Vec::new(),
-            ..config
-        };
-        assert_eq!(empty.backoff_ms(0), 1000);
-    }
-
-    // our rule D9 (specified behaviour, no busy reconnect loop): every delay is at least
-    // MIN_BACKOFF_MS, 100 ms, whatever the configuration says
-    #[test]
-    fn backoff_is_never_below_100_ms() {
-        let config = ManagerConfig {
-            reconnect_backoff_ms: vec![0, 99, 100, 250],
-            ..ManagerConfig::new([0; 32])
-        };
-        let delays: Vec<u64> = (0..5).map(|i| config.backoff_ms(i)).collect();
-        assert_eq!(delays, vec![100, 100, 100, 250, 250]);
-        let zero = ManagerConfig {
-            reconnect_backoff_ms: vec![0],
-            ..config
-        };
-        assert_eq!(zero.backoff_ms(3), 100);
-    }
-
-    #[tokio::test]
-    async fn a_connected_v1_device_is_connecting_once_listed() {
-        // `listed()` answers right after the first listing; a front end reading the devices then
-        // must not see a connected device as not connected because its supervisor has not run
-        // yet (rule A2). No await between the listing and the check: the supervisor cannot run.
-        let device = dc_transport::PairedDevice {
-            addr: BtAddr([2, 0, 0, 0, 0, 1]),
-            name: Some("Studio Cans".to_owned()),
-            // derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
-            modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
-            uuids: vec![dc_protocol::model::SONY_V1_UUID],
-            connected: true,
-        };
-        let transport = Arc::new(dc_transport::RecordedTransport::new(
-            device,
-            dc_transport::parse("").unwrap(),
-        ));
-        let (manager, _task) = DeviceManager::build(
-            Handle::current(),
-            transport,
-            Clock::system(),
-            Arc::new(|| {}),
-            ManagerConfig::new([0; 32]),
-        );
-        let mut supervisors = JoinSet::new();
-        relist(&manager.shared, &mut supervisors).await.unwrap();
-        let devices = manager.devices();
-        assert_eq!(devices.len(), 1);
-        assert_eq!(devices[0].model, Some("WH-1000XM4"));
-        assert_eq!(devices[0].link, LinkState::Connecting);
-        supervisors.abort_all();
-    }
-
-    #[test]
-    fn config_debug_hides_the_key() {
-        let text = format!("{:?}", ManagerConfig::new([0xab; 32]));
-        assert!(!text.contains("171") && !text.contains("ab"), "{text}");
-    }
-}
+#[cfg(test)]
+mod tests;
