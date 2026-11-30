@@ -415,9 +415,16 @@ mod tests {
 
     #[test]
     fn an_answer_after_the_backend_ended_is_ignored() {
-        let (session, backend) = pair_session();
+        let (mut session, backend) = pair_session();
         drop(backend);
+        // No panic, and no event appears out of an answer to nothing.
         session.answer(Answer::No);
+        assert!(matches!(
+            session.events.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+        // A cancel still latches, so a caller that cancels after the end is not surprised.
         session.cancel();
+        assert!(*session.cancel.borrow());
     }
 }
