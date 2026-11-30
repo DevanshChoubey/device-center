@@ -202,7 +202,14 @@ pub(super) fn apply_extended(
     );
     // The device answers, but firmware only ever comes from a 0x68 push (plan call 7): until one
     // arrives it was not reported, which is not "no reply" and not "not connected".
-    if !matches!(s.firmware, Reading::Value { .. }) {
+    // A value left Stale by the previous link is not this link's: it counts as missing.
+    if !matches!(
+        s.firmware,
+        Reading::Value {
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            ..
+        }
+    ) {
         s.firmware = Reading::Error(ReadError::NotReported);
     }
     let Some(g) = s.galaxy.as_mut() else {

@@ -287,13 +287,11 @@ impl Transport for Tap {
             drop(known);
             let mut matches = galaxy.lock().unwrap_or_else(PoisonError::into_inner);
             for device in &devices {
-                match galaxy_of(device) {
-                    Some(m) => {
-                        matches.insert(device.addr, Framing::of(&m.model.caps));
-                    }
-                    None => {
-                        matches.remove(&device.addr);
-                    }
+                // A matched address is never removed: the manager keeps a supervised device's
+                // kind across listings, so it may still open a Galaxy link after a listing
+                // stops matching; a stale entry only picks the stricter scrubber (I1).
+                if let Some(m) = galaxy_of(device) {
+                    matches.insert(device.addr, Framing::of(&m.model.caps));
                 }
             }
             drop(matches);

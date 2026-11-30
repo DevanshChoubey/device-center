@@ -29,7 +29,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
 | Sony (protocol v2) | In progress (branch `sony-v2`) | upstream `sony/` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`) | [devices.md](devices.md) |
-| Samsung Galaxy Buds | In progress (branch `galaxy-buds`) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models; the owner has a Buds Pro. The CLI and reads and writes are done for the Buds Pro (untested on hardware); the other 12 models are detection only |
+| Samsung Galaxy Buds | Supported (untested on hardware) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models; the owner has a Buds Pro. Reads, writes and the CLI are on main for the Buds Pro, untested on hardware (nothing is Verified until the owner's hardware check); the other 12 models are detection only |
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
 | Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
 | Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |

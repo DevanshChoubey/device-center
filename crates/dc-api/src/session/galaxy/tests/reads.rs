@@ -1,6 +1,6 @@
 //! What the session reads at init, from pushes, on refresh and when the link drops.
 
-use dc_core::{DeviceClass, LinkState};
+use dc_core::{DeviceClass, DeviceId, LinkState};
 use dc_protocol::galaxy::messages::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, WearState,
 };
@@ -865,4 +865,43 @@ async fn close_ends_the_session_and_turns_values_stale() {
         );
     }
     assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule A1/A2 (plan call 7, final-review m1): firmware only ever comes from a 0x68 push on
+// this link. A firmware value left Stale by the previous link is not carried over a new
+// extended status; until a 0x68 arrives on this link it is "not reported", so the reading
+// can settle.
+#[test]
+fn a_stale_firmware_from_the_last_link_is_not_reported_after_a_status() {
+    use dc_protocol::galaxy::frame::Frame;
+    use dc_protocol::galaxy::messages::{Message, decode};
+
+    use super::super::values::{apply_extended, apply_firmware};
+
+    let model = pro();
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(model.name),
+        Some(DeviceClass::Earbuds),
+    );
+    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.firmware = Reading::Value {
+        value: "R190XXU0AUA1".to_owned(),
+        freshness: Freshness::Stale { since: ms(2000) },
+    };
+    let frame = Frame {
+        id: 0x61,
+        payload: status_payload(),
+    };
+    let Ok(Message::ExtendedStatus(status)) = decode(&frame, model) else {
+        panic!("the fixture status decodes");
+    };
+    apply_extended(&mut s, model, &status, snapshot_at(3040));
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReported));
+
+    // a firmware that is live (or a snapshot) on this link is kept
+    apply_firmware(&mut s, "R190XXU0AUA1".to_owned(), live_at(3050));
+    apply_extended(&mut s, model, &status, snapshot_at(3060));
+    assert_eq!(s.firmware.value().map(String::as_str), Some("R190XXU0AUA1"));
 }

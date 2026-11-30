@@ -504,3 +504,97 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
+
+/// A transport whose paired list can change between listings; its link delivers `incoming`.
+struct Relisted {
+    device: Mutex<dc_transport::PairedDevice>,
+    incoming: Vec<u8>,
+}
+
+impl dc_transport::Transport for Relisted {
+    fn paired_devices(
+        &self,
+    ) -> dc_transport::BoxFuture<
+        '_,
+        Result<Vec<dc_transport::PairedDevice>, dc_transport::TransportError>,
+    > {
+        Box::pin(async move { Ok(vec![self.device.lock().unwrap().clone()]) })
+    }
+
+    fn open(
+        &self,
+        _addr: dc_transport::BtAddr,
+        _profile: dc_transport::LinkProfile,
+    ) -> dc_transport::BoxFuture<'_, Result<dc_transport::Link, dc_transport::TransportError>> {
+        Box::pin(async move {
+            let (in_tx, in_rx) = tokio::sync::mpsc::channel(4);
+            let (out_tx, _out_rx) = tokio::sync::mpsc::channel(4);
+            in_tx.send(self.incoming.clone()).await.unwrap();
+            Ok(dc_transport::Link {
+                rx: in_rx,
+                tx: out_tx,
+            })
+        })
+    }
+
+    fn events(&self) -> tokio::sync::mpsc::Receiver<dc_transport::TransportEvent> {
+        tokio::sync::mpsc::channel(1).1
+    }
+}
+
+// derived-upstream: same cradle serial frame, masked form and Buds Pro colour-id UUID as
+// `galaxy_link_on_spp_uses_the_galaxy_scrubber` (galaxyBudsSocket.js _parseCradleSerial
+// :241-247, galaxyBudsConfig.js:80, c7d169b). Final-review I1: the device is listed as Galaxy,
+// then re-listed with the colour-id UUID gone and a new name (the manager keeps the Galaxy kind
+// while a supervisor runs, so it reopens the link as Galaxy); the tap must still scrub as Galaxy.
+#[tokio::test(start_paused = true)]
+async fn a_galaxy_device_relisted_without_a_match_is_still_recorded_masked() {
+    use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let cradle: Vec<u8> = vec![
+        0xfd, 0x17, 0x00, 0xcd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x52, 0x31, 0x39, 0x30, 0x41, 0x42,
+        0x43, 0x44, 0x45, 0x46, 0x47, 0x38, 0xe5, 0xdd,
+    ];
+    let mut masked = vec![0xfd, 0x17, 0x00, 0xcd];
+    masked.extend([0x2a; 20]);
+    masked.extend([0xd2, 0x68, 0xdd]);
+    let id_uuid = Uuid128([
+        0xd9, 0x08, 0xaa, 0xb5, 0x7a, 0x90, 0x4c, 0xbe, 0x86, 0x41, 0x86, 0xa5, 0x53, 0xdb, 0x01,
+        0x2a,
+    ]);
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
+    let listed = PairedDevice {
+        addr,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![GALAXY_MEP_UUID, SPP_UUID, id_uuid],
+        connected: true,
+    };
+    let inner = Arc::new(Relisted {
+        device: Mutex::new(listed.clone()),
+        incoming: cradle,
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner.clone(), sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    *inner.device.lock().unwrap() = PairedDevice {
+        name: Some("Renamed".to_owned()),
+        uuids: vec![SPP_UUID],
+        ..listed
+    };
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}

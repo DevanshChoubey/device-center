@@ -161,7 +161,9 @@ fn header_size(framing: Framing, buf: &[u8]) -> Option<usize> {
             Some((usize::from(*hi) << 8 | usize::from(*lo)) & SIZE_MASK)
         }
         (Framing::Legacy, [_, _, size, ..]) => Some(usize::from(*size)),
-        _ => None,
+        // Fewer than three bytes: the header is incomplete. Both framings are named so a third
+        // one cannot compile unhandled.
+        (Framing::Standard | Framing::Legacy, _) => None,
     }
 }
 
