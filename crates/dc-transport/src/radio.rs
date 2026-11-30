@@ -298,7 +298,7 @@ pub struct PairSession {
 ///   after `Bonded`, stop watching. So never keep a clone of the cancel sender (there is none).
 /// - Check `cancel` before acting on each answer. An answer waiting in the queue never wins over
 ///   a Cancel that came after it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "fake"))]
 #[derive(Debug)]
 pub(crate) struct PairBackend {
     /// Where the backend reports; capacity [`PAIR_EVENTS`].
@@ -311,7 +311,7 @@ pub(crate) struct PairBackend {
 
 /// Builds both ends of a pairing with the pinned capacities. The only way to make a
 /// [`PairSession`].
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "fake"))]
 pub(crate) fn pair_session() -> (PairSession, PairBackend) {
     let (events_tx, events) = mpsc::channel(PAIR_EVENTS);
     let (answers, answers_rx) = mpsc::channel(PAIR_ANSWERS);
@@ -381,8 +381,8 @@ impl fmt::Debug for Redacted<'_> {
     }
 }
 
-// `pair_session` exists only on Linux (BlueZ pairing), so its tests run there.
-#[cfg(all(test, target_os = "linux"))]
+// `pair_session` exists on Linux (BlueZ pairing) and with the `fake` feature, so its tests run there.
+#[cfg(all(test, any(target_os = "linux", feature = "fake")))]
 mod tests {
     use super::*;
 
