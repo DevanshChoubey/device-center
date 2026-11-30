@@ -279,6 +279,9 @@ fn epoch_ms(rfc3339: &str) -> i64 {
     t.as_millisecond()
 }
 
+/// Where the spinner is frozen in a snapshot (see [`Rig::snapshot`]).
+#[cfg(feature = "snapshots")]
+const SNAPSHOT_SPINNER_SECONDS: f64 = 7.016_666_667;
 
 /// The app on a recorded session. See the module documentation.
 pub struct Rig {
@@ -912,6 +915,10 @@ impl Rig {
     pub fn snapshot(&mut self, id: &str) {
         // The pointer of the click that built the state is not part of the page.
         self.harness.remove_cursor();
+        // A pending segment's spinner turns with the frame clock, 0.25 s a frame, so the picture
+        // would depend on how many frames ran, and a loaded machine runs more. The clock is frozen
+        // at the time the committed pictures were taken at (the frame clock read 7.0167 s).
+        dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
         self.settle_spinning();
         self.harness.snapshot(id);
     }

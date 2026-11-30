@@ -35,7 +35,11 @@ fn arc_points(center: Pos2, angle: f32) -> Vec<Pos2> {
 /// turns only while it is on screen.
 pub fn spinner(painter: &Painter, center: Pos2, tone: Color32) {
     let ctx = painter.ctx();
-    let angle = turn_angle(ctx.input(|i| i.time));
+    let time = ctx.input(|i| i.time);
+    // A test can freeze the clock (see `testing::freeze_spinner`); the app never does.
+    #[cfg(feature = "test-seams")]
+    let time = crate::testing::spinner_clock(ctx).unwrap_or(time);
+    let angle = turn_angle(time);
     painter.add(Shape::line(
         arc_points(center, angle),
         Stroke::new(STROKE, tone),
