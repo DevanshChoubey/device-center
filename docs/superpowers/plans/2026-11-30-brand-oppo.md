@@ -766,3 +766,13 @@ Depends on Task 7 (rows) and Task 9 (CLI text).
   `Confirmed`; work through the Task 11 checklist.
 - [ ] `dc record` a session, fill in firmware, OS and date, commit it as an observed fixture, and
   add one test marked `// observed: …` over it.
+
+## Owner rulings (2026-11-30)
+
+These override anything above that disagrees.
+
+1. **OPPO row:** accepted. "OPPO and OnePlus" ships as Supported (Untested) with OnePlus Buds 4 as its only model; an unknown model on this UUID reads "not in the model table".
+2. **Pre-connect label:** "OPPO, OnePlus or Realme earbuds" accepted.
+3. **Sensitive switches:** find my phone is a sensitive action (it makes the phone ring) — leave it out of this port with ring/find. Dual connection and volume enhancer are ordinary settings, no prompt.
+4. **Scope:** the left-out list is accepted.
+5. **Confirmation window:** 5 s, as Galaxy; the immediate reply shape stays on the hardware checklist. No owner device; Supported (Untested). **CLI:** `dc set <device> oppo …`. The brand wins over Fast Pair.
