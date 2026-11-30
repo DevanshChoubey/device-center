@@ -16,6 +16,8 @@ pub mod frames;
 mod galaxy_snapshot;
 mod manager;
 mod pairing;
+pub mod pixel;
+mod pixel_snapshot;
 mod scan;
 mod session;
 mod snapshot;

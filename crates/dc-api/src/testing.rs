@@ -8,7 +8,8 @@
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
 //!   prefix>` so that it matches that model. A Galaxy Buds model name such as `Galaxy Buds Pro`
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
-//!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   and no modalias. `Pixel Buds` presents it with the Maestro service UUID only, and no
+//!   modalias. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
 //!   Absent means v1; any other value is refused.
@@ -208,6 +209,8 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
+            } else if model == PIXEL_MODEL {
+                (vec![MAESTRO_UUID], None)
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -339,6 +342,9 @@ impl Transport for Replayed {
         self.inner.events()
     }
 }
+
+/// The header `model` value that presents the device as Pixel Buds.
+const PIXEL_MODEL: &str = dc_protocol::pixel::models::PIXEL_BUDS.name;
 
 /// The UUIDs a Galaxy Buds model advertises: MEP, SPP and the first colour id the detector
 /// resolves to that model (found by asking the detector itself, so there is no second table).
@@ -472,6 +478,13 @@ mod tests {
     }
 
     #[test]
+    fn pixel_fixture_header_presents_maestro() {
+        // The Maestro service is what makes a device a Pixel (dc_protocol::pixel, c7d169b).
+        let text = "# model: Pixel Buds\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(text), vec![MAESTRO_UUID]);
+    }
+
+    #[test]
     fn replay_protocol_header_selects_v2() {
         let v2 = "# protocol: v2\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
         assert_eq!(advertised(v2), vec![SONY_V2_UUID]);
@@ -487,7 +500,7 @@ mod tests {
     }
 }
 
-pub use dc_protocol::model::{GALAXY_MEP_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
+pub use dc_protocol::model::{GALAXY_MEP_UUID, MAESTRO_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
 /// A 128-bit service UUID (`PairStep::Uuids`), and the Galaxy and serial-port UUIDs a script lists.
 /// A Bluetooth address, as a script names a device, and a device listed as paired from the start
 /// (`RadioScript::paired`).

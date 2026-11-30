@@ -367,6 +367,8 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
+        // Task 10 words the Pixel readings; until then the current value is simply not shown.
+        Setting::Pixel(_) => Err("the CLI does not show Pixel Buds readings yet".to_owned()),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
