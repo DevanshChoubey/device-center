@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::args_galaxy::GalaxyChange;
+use crate::args_sennheiser::SennheiserChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -140,6 +141,12 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Sennheiser settings: `dc set <device> sennheiser <setting> <value>`.
+    Sennheiser {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: SennheiserChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.

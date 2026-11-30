@@ -343,3 +343,55 @@ pub(crate) fn sennheiser_unreadable(s: &mut DeviceSnapshot, error: &ReadError) {
         s.sennheiser = Some(SennheiserReadings::all(error));
     }
 }
+
+/// The name of the equaliser preset whose five gains (tenths of a dB) these are, on the model
+/// named `model`. `None` when the model has no equaliser or the gains match no preset.
+#[must_use]
+pub fn eq_preset_name(model: &str, bands: [i8; 5]) -> Option<&'static str> {
+    let eq = table_entry(Some(model))?.caps.eq?;
+    eq.presets
+        .iter()
+        .find(|(_, gains)| *gains == bands)
+        .map(|(name, _)| *name)
+}
+
+/// The centre of each of the five equaliser bands of the model named `model`, in hertz, as the
+/// model's own app shows them. `None` when the model has no equaliser.
+#[must_use]
+pub fn eq_band_centres(model: &str) -> Option<[u16; 5]> {
+    Some(table_entry(Some(model))?.caps.eq?.displayed_hz)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_are_found_by_their_five_gains() {
+        // derived-upstream: deviceConfigs/MomentumWireless4.js:25-32 (the presets), :21 (the
+        // displayed bands), c7d169b
+        assert_eq!(
+            eq_preset_name("Momentum Wireless 4", [0, 20, 25, 15, -20]),
+            Some("rock")
+        );
+        assert_eq!(eq_preset_name("HDB 630", [0, 0, 0, 0, 0]), Some("flat"));
+        assert_eq!(
+            eq_preset_name("Momentum Wireless 4", [0, 20, 25, 15, -25]),
+            None
+        );
+        assert_eq!(
+            eq_band_centres("Momentum Wireless 4"),
+            Some([63, 250, 1000, 4000, 8000])
+        );
+    }
+
+    #[test]
+    fn a_model_without_an_equaliser_has_no_presets() {
+        assert_eq!(
+            eq_preset_name("Momentum True Wireless 4", [0, 0, 0, 0, 0]),
+            None
+        );
+        assert_eq!(eq_band_centres("Momentum True Wireless 4"), None);
+        assert_eq!(eq_band_centres("not a model"), None);
+    }
+}

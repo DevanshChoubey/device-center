@@ -11,10 +11,12 @@
 mod app;
 mod args;
 mod args_galaxy;
+mod args_sennheiser;
 mod follow;
 mod pair;
 mod render;
 mod render_galaxy;
+mod render_sennheiser;
 mod select;
 
 use std::fmt::Write as _;
@@ -112,7 +114,10 @@ fn setting_up(l: LinkState) -> bool {
 }
 
 fn list(app: &App) -> Result<u8, Failure> {
-    let (devices, _) = app.wait_for(LIST_LIMIT, |d| d.iter().all(|s| !setting_up(s.link)));
+    let (devices, _) = app.wait_for(LIST_LIMIT, |d| {
+        d.iter()
+            .all(|s| !setting_up(s.link) && !select::model_pending(s))
+    });
     if devices.is_empty() {
         say("No paired Bluetooth devices.")?;
     }
@@ -301,6 +306,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Sennheiser { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -367,8 +373,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
-        // The Sennheiser renderer arrives with its subcommand.
-        Setting::Sennheiser(_) => Err("the Sennheiser readings are not shown here yet".to_owned()),
+        Setting::Sennheiser(sennheiser) => match &s.sennheiser {
+            Some(readings) => render_sennheiser::confirmed_value(s, readings, sennheiser),
+            None => Err("the device has no Sennheiser readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
