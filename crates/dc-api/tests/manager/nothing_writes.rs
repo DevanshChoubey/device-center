@@ -400,3 +400,80 @@ async fn waiting_frames_are_handled_before_the_set_is_built() {
     assert_eq!(answer(&ticket).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
+
+// Fix round 2, N1 (re-review probe P1). An echo of an EARLIER write's SET (seq 13) arriving during
+// a retry (SET 15, GET 16) must not decide it: the retry ends NotConfirmed because only its own
+// read-back could confirm it, and the echo is no proof about the device.
+// Frames: derived-upstream, nothingBudsSocket.js setters/parsers, c7d169b; CRCs from an
+// independent script.
+#[tokio::test(start_paused = true)]
+async fn an_earlier_sets_echo_never_decides_a_later_write() {
+    let text = with(&[
+        &format!("1000 out {BASS_SET_4}"),
+        &format!("1000 out {BASS_GET}"),
+        "6000 out 55 60 01 51 f0 02 00 0f 01 08 17 38",
+        "6000 out 55 60 01 4e c0 00 00 10 b1 1d",
+        &format!("6020 in {BASS_STATE_4}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, BASS_4).await, Ok(WriteOutcome::NotConfirmed));
+    rig.h.at(6_000).await;
+    assert_eq!(rig.set(&s.id, BASS_4).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// N1 (probe P2): the same late echo with no write in flight is not shown as the device's state.
+#[tokio::test(start_paused = true)]
+async fn a_late_set_echo_is_not_shown_as_live_state() {
+    let text = with(&[
+        &format!("1000 out {BASS_SET_4}"),
+        &format!("1000 out {BASS_GET}"),
+        &format!("6500 in {BASS_STATE_4}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, BASS_4).await, Ok(WriteOutcome::NotConfirmed));
+    let before = rig.now().nothing.unwrap().enhanced_bass;
+    rig.h.at(6_600).await;
+    assert_eq!(rig.now().nothing.unwrap().enhanced_bass, before);
+}
+
+// N2 (probe P5): I1 end to end. Link 1 gets multipoint from a push after its GET went unanswered;
+// the link drops at 3000 and the value goes stale; link 2 replays the same bytes, its GET is
+// unanswered again, so the stale value must become NoReply instead of staying stale.
+#[tokio::test(start_paused = true)]
+async fn reconnect_with_an_unanswered_re_read_ends_no_reply() {
+    let mut text = String::new();
+    for line in INIT.lines().filter(|l| !l.contains("01 27 40 01 00 0c")) {
+        text.push_str(line);
+        text.push('\n');
+    }
+    // a multipoint push (0xE006), seq 0x23
+    text.push_str("2500 in 55 60 01 06 e0 01 00 23 01 87 f7\n");
+    let transport = transport(&text).disconnect_at(3_000);
+    let mut h = start(Arc::new(transport.clone()));
+    h.first("link 1 multipoint push", |s| {
+        s.nothing.as_ref().is_some_and(|n| {
+            matches!(
+                n.multipoint,
+                Reading::Value {
+                    freshness: Freshness::Live { .. },
+                    ..
+                }
+            )
+        })
+    })
+    .await;
+    h.first(
+        "link 2 up",
+        |s| matches!(s.link, dc_core::LinkState::Connected { since } if since > ms(3_000)),
+    )
+    .await;
+    h.first("link 2 multipoint no reply", |s| {
+        s.nothing
+            .as_ref()
+            .is_some_and(|n| n.multipoint == Reading::Error(ReadError::NoReply))
+    })
+    .await;
+}

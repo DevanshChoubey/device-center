@@ -125,6 +125,10 @@ struct Session {
     /// Sequence numbers of the reads we sent that have not been answered, whether or not their
     /// wait is over (bounded by [`MAX_OWED`]). Per link: a new session starts empty.
     owed: VecDeque<u8>,
+    /// Sequence numbers of the bass and latency SETs sent on this link (bounded by
+    /// [`MAX_OWED`]). The device's state message that echoes one is the SET's own reply: it may
+    /// only repeat the request, so it never settles a write and is never shown as state.
+    set_echoes: VecDeque<u8>,
     /// The model reply, while the init waits for it.
     reported: Option<Reported>,
     /// The write in flight, if any.
@@ -156,6 +160,7 @@ impl Session {
             protocol_sent: false,
             initialised: false,
             owed: VecDeque::new(),
+            set_echoes: VecDeque::new(),
             reported: None,
             write: None,
             deferred: VecDeque::new(),
@@ -382,10 +387,19 @@ impl Session {
         };
         self.seq = next_seq(seq);
         if Self::reply_expected(*request).is_some() {
+            // A wrapped sequence number must not leave two entries for one request.
+            self.owed.retain(|owed| *owed != seq);
             if self.owed.len() >= MAX_OWED {
                 self.owed.pop_front();
             }
             self.owed.push_back(seq);
+        }
+        if matches!(request, Request::SetBass { .. } | Request::SetLatency(_)) {
+            self.set_echoes.retain(|echo| *echo != seq);
+            if self.set_echoes.len() >= MAX_OWED {
+                self.set_echoes.pop_front();
+            }
+            self.set_echoes.push_back(seq);
         }
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
         Ok(Some(seq))
@@ -429,6 +443,12 @@ impl Session {
                 kind = frame.kind,
                 "equalizer reply of the other kind ignored"
             );
+            return;
+        }
+        if self.is_set_echo(frame) {
+            // The SET's own state reply proves nothing about the device (it may repeat the
+            // request): never a confirmation, never shown as the device's state.
+            debug!(kind = frame.kind, "echo of our own SET ignored");
             return;
         }
         let now = self.clock.now();

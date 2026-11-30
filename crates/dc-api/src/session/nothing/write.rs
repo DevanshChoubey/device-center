@@ -60,9 +60,6 @@ pub(super) struct PendingWrite {
     /// What was asked for; a report must show it.
     setting: NothingSetting,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
-    /// The sequence number of the SET, once sent: a state message that echoes it is the SET's own
-    /// reply.
-    set_seq: Option<u8>,
     /// The sequence number of the read-back GET, once sent: only the reply that echoes it decides
     /// the write.
     read_back: Option<u8>,
@@ -379,15 +376,13 @@ impl Session {
         self.write = Some(PendingWrite {
             setting,
             reply,
-            set_seq: None,
             read_back: None,
         });
         // No frame is handled between these sends (the session awaits nothing else), so the
         // numbers are in place before anything can arrive.
-        let set_seq = self.send(&set).await?;
+        self.send(&set).await?;
         let read_back = self.send(&get).await?;
         if let Some(write) = self.write.as_mut() {
-            write.set_seq = set_seq;
             write.read_back = read_back;
         }
         let deadline = Instant::now()
@@ -469,7 +464,7 @@ impl Session {
     }
 
     /// Whether `frame` is a reading of the setting a write waits on that must not decide it: a
-    /// reply whose sequence number is not the read-back GET's, or the SET's own state reply.
+    /// reply whose sequence number is not the read-back GET's.
     pub(super) fn cannot_settle(&self, frame: &Frame) -> bool {
         let Some(write) = &self.write else {
             return false;
@@ -477,13 +472,13 @@ impl Session {
         if Feature::of_kind(frame.kind) != Some(feature_of(write.setting)) {
             return false;
         }
-        if frame.kind & 0xF000 == 0x4000 {
-            write.read_back != Some(frame.seq)
-        } else if matches!(frame.kind, kind::BASS_STATE | kind::LATENCY_STATE) {
-            write.set_seq == Some(frame.seq)
-        } else {
-            false
-        }
+        frame.kind & 0xF000 == 0x4000 && write.read_back != Some(frame.seq)
+    }
+
+    /// Whether `frame` is the state message that echoes one of this link's bass or latency SETs.
+    pub(super) fn is_set_echo(&self, frame: &Frame) -> bool {
+        matches!(frame.kind, kind::BASS_STATE | kind::LATENCY_STATE)
+            && self.set_echoes.contains(&frame.seq)
     }
 
     /// Whether an equalizer reply is of the kind the model does not use: upstream parses `0x401F`
