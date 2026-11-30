@@ -916,7 +916,7 @@ fn spinner_ring(frames: usize, frozen: Option<f64>) -> Vec<Pos2> {
             Shape::Path(path) => Some(path.points),
             _ => None,
         })
-        .expect("the spinner draws a ring")
+        .unwrap_or_default()
 }
 
 // The cause of the `*_pending_*` snapshot flake: the ring turns with the frame clock, which
@@ -926,6 +926,10 @@ fn spinner_ring(frames: usize, frozen: Option<f64>) -> Vec<Pos2> {
 fn a_frozen_spinner_does_not_depend_on_the_frame_count() {
     // The control: without the seam, three frames and seven frames draw different rings.
     assert_ne!(spinner_ring(3, None), spinner_ring(7, None));
+    assert!(
+        !spinner_ring(3, Some(0.0)).is_empty(),
+        "the spinner draws a ring"
+    );
     assert_eq!(spinner_ring(3, Some(0.0)), spinner_ring(7, Some(0.0)));
     // Frozen at another phase, the ring is elsewhere.
     assert_ne!(spinner_ring(3, Some(0.0)), spinner_ring(3, Some(0.2)));
