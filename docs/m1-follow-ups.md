@@ -196,3 +196,32 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Xiaomi and Redmi (plan `2026-11-30-brand-xiaomi`)
+
+**Not in this plan:**
+
+- Ring / find my buds (`ConfigType.RING_MY_BUDS` 0x09): sensitive (rule A4) and it has no
+  read-back, so a write could never be confirmed (rule A5). No encoder is written.
+- The serial number (0x27): never asked (privacy). A recording that contains one is masked.
+- The 26 commented-out feature blocks: upstream does not run them; enabling one needs its own
+  upstream sync or observed evidence.
+- Personalised ANC, adaptive chat, voice detection and adaptive volume: flags or constants with no
+  upstream GET or SET.
+- Media control on ear removal: app behaviour, not a device setting. The in-ear state is shown,
+  nothing acts on it.
+- Model identification before connecting (modalias, name hints): upstream identifies only by the
+  VID and PID the earbuds report after the handshake. A hardware-checklist item asks whether the
+  modalias carries the same pair.
+- Windows and macOS: the transport there is the existing `Unsupported`.
+- Upstream bug reports to file (rule G4): `_completePendingRequest`'s always-true condition,
+  `_getAdaptiveNC` asking `0x0B`, and the `RedmiBuds8Pro.js` name. The links go in
+  `docs/upstream-sync.md` once filed.
+
+**Also open:**
+
+- Observed fixtures replace the derived ones (`redmi_buds_6_pro_init_derived.txt`,
+  `redmi_buds_3_pro_init_derived.txt`, `xiaomi_buds_3_init_derived.txt`) once an owner records a
+  session; the hardware checklist is in `docs/devices.md`.
+- App screens for Xiaomi and Redmi settings, after a mock is approved (mock first).
+- The hardware check by the owner has not been done: every Xiaomi and Redmi row stays Untested.
