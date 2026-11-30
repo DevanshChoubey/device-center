@@ -265,6 +265,39 @@ pub struct DeviceInfo {
     pub battery: Option<[u8; 3]>,
 }
 
+impl ConfigReply {
+    /// The config type this reply is for.
+    #[must_use]
+    pub fn config(&self) -> ConfigType {
+        match self {
+            ConfigReply::NoiseControl { .. } => ConfigType::Anc,
+            ConfigReply::Bool(which, _) => which.config(),
+            ConfigReply::EqPreset(_) => ConfigType::EqPreset,
+            ConfigReply::CustomEq(_) => ConfigType::EqCurve,
+            ConfigReply::Gestures(_) => ConfigType::Gestures,
+            ConfigReply::NoiseCycle { .. } => ConfigType::LongGestures,
+            ConfigReply::SpatialState(_) => ConfigType::SpatialState,
+            ConfigReply::PlainImmersive(_) => ConfigType::SpatialAudio,
+            ConfigReply::SpatialScene(_) => ConfigType::SpatialScene,
+            ConfigReply::Serial { .. } => ConfigType::SerialNumber,
+            ConfigReply::Unknown { config, .. } => ConfigType::from_wire(*config),
+        }
+    }
+}
+
+/// The config type of a GET reply that did not decode, and the first byte of its data (`0` when
+/// there is none), when the frame is long enough to name one: so the reading it was for can say
+/// the device answered with something unreadable, not that it did not answer. Ours, not upstream's.
+#[must_use]
+pub fn undecodable_config(frame: &Frame) -> Option<(ConfigType, u8)> {
+    if frame.opcode != OP_GET_CONFIG || is_request(frame.kind) {
+        return None;
+    }
+    let config = *frame.payload.get(2)?;
+    let first = frame.payload.get(3).copied().unwrap_or(0);
+    Some((ConfigType::from_wire(config), first))
+}
+
 /// A decoded config reply (raw bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigReply {

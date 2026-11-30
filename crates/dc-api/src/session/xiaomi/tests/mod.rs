@@ -115,6 +115,15 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
+    start_seeded(text, disconnect_ms, |_| {}).await
+}
+
+/// [`start`] with the seed snapshot changed first, as a link after an earlier one finds it.
+pub(super) async fn start_seeded(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    seeded: impl FnOnce(&mut DeviceSnapshot),
+) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Studio Buds".to_owned()),
@@ -147,6 +156,7 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
         Some(DeviceClass::Earbuds),
     );
     xiaomi_unreadable(&mut seed, None, &ReadError::NotConnected);
+    seeded(&mut seed);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let task = tokio::spawn(run_xiaomi(link, clock, state_tx, rx, challenge()));

@@ -525,3 +525,110 @@ async fn link_drop_makes_values_stale() {
     let (_, _, end) = h.ended().await;
     assert!(end.initialised);
 }
+
+// our rule (review I1, plan call 3): a peer that never answered our challenge gets no device info
+// request, even when it sends the confirm request that follows an answer. The only line we write
+// is our challenge: anything more is a mismatch. Frames are the six-Pro fixture's own.
+#[tokio::test(start_paused = true)]
+async fn confirm_request_without_a_response_asks_nothing() {
+    let lines = body(SIX_PRO);
+    let confirm = lines.iter().find(|l| l.contains("c0 51 00 03 21")).unwrap();
+    let first = lines.first().unwrap().clone();
+    let mut h = start(&fixture_of(&[first, confirm.clone()]), None).await;
+    let s = h
+        .until("no reply", |s| {
+            x(s).noise_control == Reading::Error(NO_REPLY)
+        })
+        .await;
+    assert_eq!(s.model, None);
+    assert_eq!(s.firmware, Reading::Error(NO_REPLY));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule (review I1): a device info that arrives before the handshake is confirmed identifies
+// nothing and starts no init requests. Its frame is the six-Pro fixture's (the line at 60 ms).
+#[tokio::test(start_paused = true)]
+async fn unsolicited_device_info_is_ignored() {
+    let lines = body(SIX_PRO);
+    let info = lines
+        .iter()
+        .find(|l| l.contains("in fe dc ba 04 02 00 13"))
+        .unwrap();
+    let first = lines.first().unwrap().clone();
+    let mut h = start(&fixture_of(&[first, info.clone()]), None).await;
+    let s = h
+        .until("no reply", |s| {
+            x(s).noise_control == Reading::Error(NO_REPLY)
+        })
+        .await;
+    assert_eq!(s.model, None);
+    assert_eq!(s.firmware, Reading::Error(NO_REPLY));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule A1 (review I4): a gesture kind the reply lacks keeps no value that was read on an
+// earlier link: the table has one freshness, and the new reply's would make the old value look
+// freshly read. The seed holds all five kinds from an earlier link; the reply (the six-Pro one at
+// 80 ms cut to its first triple, `04 08 01`) has one.
+#[tokio::test(start_paused = true)]
+async fn gesture_kind_missing_from_a_reply_is_not_carried_over_from_an_earlier_link() {
+    let text = body(SIX_PRO)
+        .into_iter()
+        .map(|l| {
+            if l.starts_with("80 in") {
+                "80 in fe dc ba 04 f3 00 08 00 04 0f 00 02 04 08 01 ef".to_owned()
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut h = start_seeded(&fixture_of(&text), None, |s| {
+        s.model = Some("Redmi Buds 6 Pro");
+        if let Some(x) = s.xiaomi.as_mut() {
+            x.gestures = confirmed(
+                vec![
+                    (K::Single, pair(A::NoAction, A::PlayPause)),
+                    (K::Double, pair(A::PlayPause, A::PlayPause)),
+                    (K::Triple, pair(A::SkipForward, A::SkipForward)),
+                    (K::Hold, pair(A::NoiseControl, A::VoiceAssistant)),
+                    (K::Swipe, pair(A::ChangeVolume, A::NoAction)),
+                ],
+                snapshot_at(0),
+            );
+        }
+    })
+    .await;
+    let s = h.init_done().await;
+    let Reading::Value { value, freshness } = &x(&s).gestures else {
+        panic!("gestures: {:?}", x(&s).gestures);
+    };
+    assert_eq!(*freshness, snapshot_at(80));
+    assert_eq!(value.shown().len(), 1);
+}
+
+// plan call 7 and the cross-brand ruling: a GET reply that does not decode is an invalid value on
+// the reading it was for, not "not read yet" and not "no reply". The reply is the six-Pro auto
+// answer one (90 ms) cut to its config type with no data byte.
+#[tokio::test(start_paused = true)]
+async fn undecodable_get_reply_is_an_invalid_value() {
+    let text = body(SIX_PRO)
+        .into_iter()
+        .map(|l| {
+            if l.starts_with("90 in") {
+                "90 in fe dc ba 04 f3 00 05 00 05 03 00 03 ef".to_owned()
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut h = start(&fixture_of(&text), None).await;
+    let s = h.init_done().await;
+    assert_eq!(
+        x(&s).auto_answer,
+        Reading::Error(ReadError::InvalidValue {
+            what: "auto answer reply",
+            raw: 0
+        })
+    );
+    assert_eq!(x(&s).dual_connection, confirmed(false, snapshot_at(100)));
+}

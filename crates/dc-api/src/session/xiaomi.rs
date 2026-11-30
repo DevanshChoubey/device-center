@@ -34,7 +34,7 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceClass, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::xiaomi::frame::{Decoder, Frame};
 use dc_protocol::xiaomi::messages::{
-    ConfigType, DeviceInfo, Message, Request, decode, firmware_text,
+    ConfigType, DeviceInfo, Message, Request, decode, firmware_text, undecodable_config,
 };
 use dc_protocol::xiaomi::models::{Immersive, NoiseMode, XiaomiModel, model_for};
 use dc_transport::Link;
@@ -47,7 +47,9 @@ mod values;
 mod write;
 
 use self::handshake::{Handshake, Step};
-use self::values::{apply_battery, apply_config, apply_in_ear, apply_noise, visit};
+use self::values::{
+    apply_battery, apply_config, apply_in_ear, apply_noise, apply_undecodable, visit,
+};
 use self::write::{PendingWrite, Strengths};
 use super::SessionCommand;
 use super::galaxy::{NoReply, NotBusy, Stale};
@@ -336,13 +338,12 @@ impl Session {
             return Ok(());
         }
         let Ok(message) = decode(&frame) else {
-            // Only the opcode: nothing from the payload goes to a log, and nothing is applied.
-            debug!(
-                opcode = frame.opcode,
-                "message did not decode; nothing changed"
-            );
+            // Only the opcode: nothing from the payload goes to a log.
+            debug!(opcode = frame.opcode, "message did not decode");
+            self.undecodable(&frame);
             return Ok(());
         };
+        let readback = self.is_readback(&message);
         for step in self.handshake.on(&message) {
             match step {
                 Step::Send(request) => self.send(&request).await?,
@@ -357,10 +358,36 @@ impl Session {
                 }
             }
         }
+        if !self.handshake.confirmed() && !is_handshake(&message) {
+            // Our challenge was not answered (yet): nothing else is acted on (plan call 3).
+            debug!("message before the handshake was confirmed; ignored");
+            return Ok(());
+        }
         self.apply(message).await?;
         self.remember_strengths();
-        self.settle_write();
+        self.settle_write(readback);
         Ok(())
+    }
+
+    /// A GET reply that did not decode: the reading it was for says so (typed), and when it was
+    /// the read-back of the write in flight, that write is over.
+    fn undecodable(&mut self, frame: &Frame) {
+        if !self.handshake.confirmed() {
+            return;
+        }
+        let Some((config, raw)) = undecodable_config(frame) else {
+            return;
+        };
+        if self.model.is_none() {
+            return;
+        }
+        self.state.send_modify(|s| {
+            if let Some(x) = s.xiaomi.as_mut() {
+                apply_undecodable(x, config, raw);
+            }
+        });
+        let readback = self.write_is_read_back_by(config);
+        self.settle_write(readback);
     }
 
     /// Remembers the strength the earbuds confirmed for the mode they are in, so a later switch
@@ -368,9 +395,14 @@ impl Session {
     fn remember_strengths(&mut self) {
         let shown = match &self.state.borrow().xiaomi {
             Some(XiaomiReadings {
-                noise_control: Reading::Value { value, .. },
+                noise_control:
+                    Reading::Value {
+                        value,
+                        freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                    },
                 ..
             }) => Some(*value.shown()),
+            // A value kept from an earlier link is not one the device confirmed on this one.
             Some(_) | None => None,
         };
         let Some(noise) = shown else {
@@ -597,6 +629,23 @@ fn init_requests(model: &XiaomiModel) -> Vec<Request> {
     }
     get(caps.custom_eq(), ConfigType::EqCurve);
     out
+}
+
+/// Whether the message is part of the handshake.
+fn is_handshake(message: &Message) -> bool {
+    match message {
+        Message::AuthChallenge { .. }
+        | Message::AuthResponse(_)
+        | Message::AuthConfirmed
+        | Message::AuthConfirmRequest { .. } => true,
+        Message::DeviceInfo(_)
+        | Message::RunInfo { .. }
+        | Message::Report { .. }
+        | Message::Notify { .. }
+        | Message::Config(_)
+        | Message::SetAck { .. }
+        | Message::Unknown { .. } => false,
+    }
 }
 
 /// Whether the request takes our own sequence number (the answers echo the earbuds').

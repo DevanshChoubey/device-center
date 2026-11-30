@@ -8,7 +8,7 @@
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::xiaomi::messages::{
-    BoolConfig, ConfigReply, battery_byte, eq_gain_from_wire, noise_cycle_bits,
+    BoolConfig, ConfigReply, ConfigType, battery_byte, eq_gain_from_wire, noise_cycle_bits,
 };
 use dc_protocol::xiaomi::models::{
     GestureAction, GestureKind, Immersive, NcStrength, NoiseMode, XiaomiCaps, XiaomiModel,
@@ -201,7 +201,7 @@ fn spatial(model: &XiaomiModel, raw: u8) -> Option<Result<Spatial, ReadError>> {
 }
 
 /// The gestures of a reply, in the model's kind order. Kinds the model lacks are skipped
-/// (upstream logs them, :986); kinds it has that the reply lacks keep their previous value.
+/// (upstream logs them, :986); kinds it has that the reply lacks keep their previous value when it is current on this link.
 fn gestures(
     model: &XiaomiModel,
     reply: &[(u8, u8, u8)],
@@ -287,9 +287,20 @@ pub(super) fn apply_config(
             put(&mut x.custom_eq, custom_eq(raw), freshness);
         }
         ConfigReply::Gestures(triples) if !caps.gestures.is_empty() => {
+            // A kind the reply lacks keeps its value only while that value is current on this
+            // link: the table carries one freshness, so an older value must not borrow the new
+            // reply's (review I4).
             let previous = match &x.gestures {
-                Reading::Value { value, .. } => Some(value.shown().clone()),
-                Reading::Unsupported { .. } | Reading::Error(_) => None,
+                Reading::Value {
+                    value,
+                    freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                } => Some(value.shown().clone()),
+                Reading::Value {
+                    freshness: Freshness::Stale { .. },
+                    ..
+                }
+                | Reading::Unsupported { .. }
+                | Reading::Error(_) => None,
             };
             let value = gestures(model, triples, previous.as_deref());
             put(&mut x.gestures, Ok(value), freshness);
@@ -325,5 +336,44 @@ pub(super) fn apply_config(
         | ConfigReply::PlainImmersive(_)
         | ConfigReply::Serial { .. }
         | ConfigReply::Unknown { .. } => {}
+    }
+}
+
+/// Marks `reading` as one the device answered with something unreadable. A reading the model
+/// does not have stays as it is.
+fn unreadable_reply<T>(reading: &mut Reading<T>, what: &'static str, raw: u8) {
+    if !matches!(reading, Reading::Unsupported { .. }) {
+        *reading = invalid(what, raw);
+    }
+}
+
+/// A GET reply for `config` that did not decode: the reading it was for is an invalid value, not
+/// "not read yet" and not "no reply" (the cross-brand ruling; ours, not upstream's).
+pub(super) fn apply_undecodable(x: &mut XiaomiReadings, config: ConfigType, raw: u8) {
+    match config {
+        ConfigType::Anc => unreadable_reply(&mut x.noise_control, "noise control reply", raw),
+        ConfigType::AdaptiveAnc => {
+            unreadable_reply(&mut x.adaptive_nc, "adaptive noise cancelling reply", raw);
+        }
+        ConfigType::AutoAnswer => unreadable_reply(&mut x.auto_answer, "auto answer reply", raw),
+        ConfigType::DualConnection => {
+            unreadable_reply(&mut x.dual_connection, "dual connection reply", raw);
+        }
+        ConfigType::AdaptiveSound => {
+            unreadable_reply(&mut x.adaptive_sound, "adaptive sound reply", raw);
+        }
+        ConfigType::LowLatency => unreadable_reply(&mut x.low_latency, "low latency reply", raw),
+        ConfigType::EqPreset => unreadable_reply(&mut x.eq_preset, "equalizer reply", raw),
+        ConfigType::EqCurve => unreadable_reply(&mut x.custom_eq, "custom equalizer reply", raw),
+        ConfigType::Gestures => unreadable_reply(&mut x.gestures, "gestures reply", raw),
+        ConfigType::LongGestures => unreadable_reply(&mut x.noise_cycle, "noise cycle reply", raw),
+        ConfigType::SpatialState | ConfigType::SpatialAudio => {
+            unreadable_reply(&mut x.immersive, "immersive sound reply", raw);
+        }
+        ConfigType::SpatialScene => {
+            unreadable_reply(&mut x.spatial_scene, "immersive sound scene reply", raw);
+        }
+        // Configs we never ask for, or do not use: nothing to say.
+        ConfigType::SerialNumber | ConfigType::RingMyBuds | ConfigType::Unknown(_) => {}
     }
 }

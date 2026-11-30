@@ -10,9 +10,9 @@
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
 //!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
-//! - `brand` (optional): `xiaomi` presents the device with the Xiaomi service UUID and no modalias
-//!   (its `model` header is then only a label: the model comes from the replayed device info).
-//!   Any other value is refused.
+//! - `brand` (optional): names a brand whose service UUIDs the device is presented with, and no
+//!   modalias (its `model` header is then only a label). `xiaomi` is the one so far; any other
+//!   value is refused.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
 //!   Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
@@ -207,17 +207,9 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
             ));
         }
     };
-    let xiaomi = match fixture.header_value("brand") {
-        None => false,
-        Some("xiaomi") => true,
-        Some(_) => {
-            return Err(ReplayError::Fixture(
-                "brand must be xiaomi when present".to_owned(),
-            ));
-        }
-    };
+    let brand = fixture.header_value("brand").map(brand_uuids).transpose()?;
     let (uuids, mut modalias) = match fixture.header_value("model") {
-        _ if xiaomi => (vec![XIAOMI_UUID], None),
+        _ if brand.is_some() => (brand.unwrap_or_default(), None),
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
@@ -264,6 +256,14 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         timer: OnceLock::new(),
         probe: None,
     })
+}
+
+/// The service UUIDs a fixture's `brand` header presents the device with.
+fn brand_uuids(brand: &str) -> Result<Vec<Uuid128>, ReplayError> {
+    match brand {
+        "xiaomi" => Ok(vec![XIAOMI_UUID]),
+        other => Err(ReplayError::Fixture(format!("unknown brand {other}"))),
+    }
 }
 
 /// The 16-byte challenge a replayed Xiaomi or Redmi fixture was recorded with: the bytes after
@@ -513,9 +513,7 @@ mod tests {
         let bad = "# brand: sony\n# address: 02:00:00:00:00:01\n";
         assert_eq!(
             replayed_device(bad, ReplayOptions::default()).err(),
-            Some(ReplayError::Fixture(
-                "brand must be xiaomi when present".to_owned()
-            ))
+            Some(ReplayError::Fixture("unknown brand sony".to_owned()))
         );
     }
 

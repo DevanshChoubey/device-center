@@ -1,4 +1,4 @@
-// Shared by the Sony v1 and Galaxy sessions; derived from sonySocketV1.js (Sony) and galaxyBudsSocket.js (Galaxy: the extended status and update pushes that confirm a setting), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Shared by the Sony v1, Galaxy and Xiaomi sessions; derived from sonySocketV1.js (Sony) and galaxyBudsSocket.js (Galaxy: the extended status and update pushes that confirm a setting), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Reading bookkeeping every session shares: replace a reading in place, confirm a write from a

@@ -698,7 +698,7 @@ mod tests {
         assert_eq!(names.get(15), Some(&"Redmi Buds 7s"));
     }
 
-    // derived-upstream: each deviceConfigs/*.js `id: { vid, pid }`, c7d169b (as listed in the plan's "Models covered" table)
+    // derived-upstream: each deviceConfigs/*.js `id: { vid, pid }` (RedmiBuds*.js, XiaomiBuds*.js, XiaomiOpenWear*.js), c7d169b
     #[test]
     fn ids_match_upstream() {
         let want: [(&str, u16, &[u16]); 32] = [

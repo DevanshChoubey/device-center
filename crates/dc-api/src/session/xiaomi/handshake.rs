@@ -28,6 +28,9 @@ pub(super) enum Step {
 pub(super) struct Handshake {
     expected: [u8; 16],
     confirmed: bool,
+    /// A confirm request that came before the response to our challenge: held, and answered once
+    /// the response is verified (review I1).
+    early_confirm: Option<u8>,
 }
 
 impl Handshake {
@@ -36,7 +39,14 @@ impl Handshake {
         Self {
             expected: challenge_response(challenge),
             confirmed: false,
+            early_confirm: None,
         }
+    }
+
+    /// Whether the earbuds showed they can answer our challenge. Until then nothing but the
+    /// handshake messages is acted on.
+    pub(super) fn confirmed(&self) -> bool {
+        self.confirmed
     }
 
     /// What `message` calls for. Messages that are not part of the handshake call for nothing.
@@ -50,9 +60,19 @@ impl Handshake {
             Message::AuthResponse(_) if self.confirmed => Vec::new(),
             Message::AuthResponse(response) if *response == self.expected => {
                 self.confirmed = true;
-                vec![Step::Send(Request::AuthConfirm)]
+                let mut steps = vec![Step::Send(Request::AuthConfirm)];
+                if let Some(seq) = self.early_confirm.take() {
+                    steps.push(Step::Send(Request::AuthConfirmAck { seq }));
+                    steps.push(Step::AskInfo);
+                }
+                steps
             }
             Message::AuthResponse(_) => vec![Step::Failed],
+            // Held until our challenge was answered (plan call 3; review I1).
+            Message::AuthConfirmRequest { seq } if !self.confirmed => {
+                self.early_confirm = Some(*seq);
+                Vec::new()
+            }
             Message::AuthConfirmRequest { seq } => {
                 vec![
                     Step::Send(Request::AuthConfirmAck { seq: *seq }),
@@ -144,6 +164,7 @@ mod tests {
     #[test]
     fn confirm_request_is_acked_then_info_asked() {
         let mut h = Handshake::new(&ours());
+        h.on(&Message::AuthResponse(RESPONSE_OURS));
         assert_eq!(
             h.on(&Message::AuthConfirmRequest { seq: 0x21 }),
             vec![
@@ -153,6 +174,24 @@ mod tests {
         );
     }
 
+    // our rule (plan call 3, review I1): a confirm request before our challenge was answered
+    // asks for nothing; it is answered, and the info asked, once the response is verified.
+    #[test]
+    fn an_early_confirm_request_waits_for_the_response() {
+        let mut h = Handshake::new(&ours());
+        assert_eq!(h.on(&Message::AuthConfirmRequest { seq: 0x21 }), Vec::new());
+        assert!(!h.confirmed());
+        assert_eq!(
+            h.on(&Message::AuthResponse(RESPONSE_OURS)),
+            vec![
+                Step::Send(Request::AuthConfirm),
+                Step::Send(Request::AuthConfirmAck { seq: 0x21 }),
+                Step::AskInfo
+            ]
+        );
+    }
+
+    // our rule: a repeated good response is not confirmed twice.
     #[test]
     fn a_repeated_good_response_is_not_confirmed_twice() {
         let mut h = Handshake::new(&ours());

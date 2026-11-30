@@ -579,3 +579,92 @@ async fn named_strength_write() {
     assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// our rule (review I2, plan call 6): a mode switch sends the strength the device confirmed on THIS
+// link. The seed holds noise cancelling level 10 from an earlier link; this link's init finds the
+// earbuds in transparency (`0b 02 01`), so no NC strength was ever confirmed on it, and
+// "noise cancelling, no strength" is refused with nothing sent.
+#[tokio::test(start_paused = true)]
+async fn mode_switch_ignores_a_strength_from_an_earlier_link() {
+    let lines: Vec<String> = six_pro_init()
+        .into_iter()
+        .map(|l| {
+            l.replace("04 00 0b 01 0a", "04 00 0b 02 01")
+                .replace("03 03 09 01 0a", "03 03 09 02 01")
+        })
+        .collect();
+    let mut h = start_seeded(&fixture_of(&lines), None, |s| {
+        s.model = Some("Redmi Buds 6 Pro");
+        if let Some(x) = s.xiaomi.as_mut() {
+            x.noise_control = confirmed(nc(10), snapshot_at(0));
+        }
+    })
+    .await;
+    h.init_done().await;
+    let rx = ask(&h, noise_set(NoiseMode::NoiseCancelling, None));
+    assert_eq!(
+        rx.await.unwrap(),
+        Err(ApiError::StateUnknown {
+            feature: "noise-cancelling strength"
+        })
+    );
+    h.at(5_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule (review I3, plan call 1): a push that does not show the requested value does not end
+// the write: the read-back GET still goes out and its answer decides. The push is a notify with
+// the old level 10 at 300 ms, before the GET at 440 ms; the GET shows level 5, so it confirms.
+#[tokio::test(start_paused = true)]
+async fn non_matching_push_does_not_end_the_write() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "300 in fe dc ba c7 f4 00 06 30 04 00 0b 01 0a ef".to_owned(),
+        "300 out fe dc ba 04 f4 00 02 00 30 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 05 ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        x(&h.state.borrow()).noise_control,
+        confirmed(nc(5), snapshot_at(450))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// the same, when the read-back also shows the old value: the write is then not confirmed, and
+// only after the answer.
+#[tokio::test(start_paused = true)]
+async fn read_back_with_the_old_value_is_not_confirmed() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "300 in fe dc ba c7 f4 00 06 30 04 00 0b 01 0a ef".to_owned(),
+        "300 out fe dc ba 04 f4 00 02 00 30 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 0a ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert_eq!(
+        h.state
+            .borrow()
+            .xiaomi
+            .as_ref()
+            .map(|x| x.noise_control.clone()),
+        Some(confirmed(nc(10), snapshot_at(450)))
+    );
+}

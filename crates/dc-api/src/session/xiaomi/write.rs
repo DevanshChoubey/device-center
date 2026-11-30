@@ -21,7 +21,7 @@
 use std::time::Duration;
 
 use dc_core::{Reading, WriteState};
-use dc_protocol::xiaomi::messages::{BoolConfig, ConfigSet, ConfigType, Request};
+use dc_protocol::xiaomi::messages::{BoolConfig, ConfigSet, ConfigType, Message, Request};
 use dc_protocol::xiaomi::models::{
     GestureAction, GestureKind, Immersive, NcStrength, NoiseMode, SpatialScene, XiaomiEq,
     XiaomiModel,
@@ -562,25 +562,53 @@ impl Session {
         self.send(&Request::Get(config)).await
     }
 
-    /// Whether the write in flight no longer waits: the device reported on its reading.
-    fn is_settled(&self) -> bool {
+    /// Whether the device showed exactly the requested value on the reading of the write in
+    /// flight.
+    fn is_confirmed(&self) -> bool {
         let Some(write) = &self.write else {
-            return true;
+            return false;
         };
-        let mut settled = true;
+        let mut confirmed = false;
         // Read-only: nothing is changed, so nobody is woken.
         self.state.send_if_modified(|s| {
             if let Some(x) = s.xiaomi.as_mut() {
-                settled = !slot(x, &write.want).is_pending();
+                confirmed = slot(x, &write.want).is_confirmed();
             }
             false
         });
-        settled
+        confirmed
     }
 
-    /// Answers the write in flight when the device has reported on its reading.
-    pub(super) fn settle_write(&mut self) {
-        if self.write.is_some() && self.is_settled() {
+    /// Whether `config` is the one the write in flight reads back, and its GET has gone out: the
+    /// reply to it decides the write whatever it shows (review I3).
+    pub(super) fn write_is_read_back_by(&self, config: ConfigType) -> bool {
+        self.write
+            .as_ref()
+            .is_some_and(|w| w.get_due.is_none() && w.config == config)
+    }
+
+    /// Whether `message` is the reply to the read-back of the write in flight.
+    pub(super) fn is_readback(&self, message: &Message) -> bool {
+        match message {
+            Message::Config(reply) => self.write_is_read_back_by(reply.config()),
+            Message::DeviceInfo(_)
+            | Message::RunInfo { .. }
+            | Message::Report { .. }
+            | Message::Notify { .. }
+            | Message::SetAck { .. }
+            | Message::AuthChallenge { .. }
+            | Message::AuthResponse(_)
+            | Message::AuthConfirmed
+            | Message::AuthConfirmRequest { .. }
+            | Message::Unknown { .. } => false,
+        }
+    }
+
+    /// Answers the write in flight when the device showed the requested value, or when the
+    /// reply to its read-back came (`readback`), whatever it showed. A push that shows another
+    /// value settles nothing: the read-back is still to come (plan call 1).
+    pub(super) fn settle_write(&mut self, readback: bool) {
+        if self.write.is_some() && (readback || self.is_confirmed()) {
             self.conclude(true);
         }
     }

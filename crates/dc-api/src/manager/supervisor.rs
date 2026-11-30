@@ -463,6 +463,7 @@ mod tests {
         assert_ne!(first, second);
     }
 
+    // our rule (plan call 4): a fixed challenge is the same on every link.
     #[test]
     fn fixed_challenge_is_the_same_per_link() {
         let fixed = ChallengeSource::Fixed([9; 16]);
