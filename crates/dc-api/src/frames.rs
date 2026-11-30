@@ -25,6 +25,8 @@ use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
+use dc_protocol::soundcore::models::is_vendor_uuid;
+use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
     TransportError, TransportEvent, render,
@@ -345,7 +347,12 @@ impl Transport for Tap {
                 };
                 let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
+                // The service UUID identifies a Soundcore link (the vendor UUID is the model's
+                // own), so it decides before the Galaxy and Sony checks.
                 match galaxy {
+                    _ if is_vendor_uuid(&service) => {
+                        TapScrubber::Soundcore(SoundcoreScrubber::new(rules))
+                    }
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
@@ -392,6 +399,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Soundcore frames, both directions.
+    Soundcore(SoundcoreScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +408,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Soundcore(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +416,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Soundcore(s) => s.finish(),
         }
     }
 }

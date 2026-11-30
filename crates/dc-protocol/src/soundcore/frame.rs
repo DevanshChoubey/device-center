@@ -33,7 +33,7 @@ pub enum Direction {
 impl Direction {
     /// The five direction bytes (`DIRECTION_HOST_TO_DEVICE` and `DIRECTION_DEVICE_TO_HOST`,
     /// `soundcoreConfig.js:17-18`).
-    fn header(self) -> [u8; 5] {
+    pub(crate) fn header(self) -> [u8; 5] {
         match self {
             Direction::HostToDevice => [0x08, 0xEE, 0x00, 0x00, 0x00],
             Direction::DeviceToHost => [0x09, 0xFF, 0x00, 0x00, 0x01],

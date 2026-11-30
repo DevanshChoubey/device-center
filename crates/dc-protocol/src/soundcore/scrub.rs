@@ -1,0 +1,340 @@
+// Uses the frame layout ported from BudsLink (https://github.com/maniacx/BudsLink),
+// soundcoreConfig.js (buildPacket :77-86, decodeDualDevices :115-139, the serial config key of
+// deviceConfigs/Liberty-4-NC.js) and soundcoreSocket.js (_handleState :133-171, _emitSerial
+// :378-385), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Masking serial numbers, Bluetooth addresses, host names and unknown bodies inside a recorded
+//! Soundcore byte stream, for `dc record` fixtures (rule D7).
+//!
+//! A [`SoundcoreScrubber`] takes one direction of one link, chunk by chunk. Both frame headers
+//! are recognised (`08` for frames to the earbuds, `09` for frames from them). Complete frames are
+//! found with [`frame_len`] and checked with [`decode_frame`]; inside a frame only the body is
+//! rewritten, in place and at the same length, and then only the checksum is recomputed. By
+//! command:
+//!
+//! - the state (`01 01` from the earbuds): the 16 serial bytes become `0x2A`, then pattern masking
+//!   (the device's own address in binary in either byte order, ASCII addresses, known device
+//!   names) covers the rest. A state of a length no layout covers is treated as unknown;
+//! - the hosts page (`0b 01` from the earbuds): each entry's address becomes
+//!   `02 00 00 00 00 0N` (N is the entry's 1-based number in the page) and its name becomes
+//!   `Host N`, padded with zeros or cut to the entry. Entries it cannot walk to the end are
+//!   zeroed and counted in [`Scrubbed::unmasked`];
+//! - commands we know that carry no personal data (`01 7f`, `06 01`, and every command a
+//!   [`Request`](super::messages::Request) sends): pattern masking only;
+//! - any other command: the body becomes zeros, with command and length kept.
+//!
+//! Every frame changed counts once in [`Scrubbed::masked`].
+//!
+//! Bytes outside a decoded frame (stray bytes, a start byte that is not a frame, a frame that
+//! does not decode, a partial frame left at the end) pass unchanged. Each contiguous run of them
+//! counts as at least 1 in [`Scrubbed::unmasked`], across chunk boundaries; they are also checked
+//! for the same patterns, and each hit counts too. A frame is held back until its end arrives.
+
+use std::fmt;
+
+use super::frame::{Direction, Frame, decode_frame, encode, frame_len};
+use super::models::SOUNDCORE_MODELS;
+use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
+
+/// Commands the app sends to the earbuds (`Cmd`, `CmdDual.GET_DEVICES`, the flag commands of the
+/// models), whose bodies hold no personal data.
+const HOST_COMMANDS: [u16; 15] = [
+    0x0101, 0x017F, 0x0B01, 0x0681, 0x0186, 0x0481, 0x0682, 0x0387, 0x1086, 0x1085, 0x0183, 0x0286,
+    0x0181, 0x018C, 0x0486,
+];
+/// A further flag command (`low-battery-prompt`).
+const LOW_BATTERY_PROMPT: u16 = 0x1082;
+/// The state, the LDAC reply, the sound modes push and the hosts page, from the earbuds.
+const STATE: u16 = 0x0101;
+const LDAC: u16 = 0x017F;
+const SOUND_MODES: u16 = 0x0601;
+const HOSTS: u16 = 0x0B01;
+/// The byte the serial becomes.
+const SERIAL_MASK: u8 = b'*';
+/// Bytes of a pattern an address can take: the longest pattern the inner scrubber looks for.
+const ADDRESS_LEN: usize = 17;
+/// Bytes of an entry before the name, and the shortest entry (`decodeDualDevices`: `length < 8`).
+const ENTRY_HEAD: usize = 8;
+
+/// What happens to a body, by direction and command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Policy {
+    /// No personal data: pattern masking only.
+    Known,
+    /// The state: serial, then patterns.
+    State,
+    /// The hosts page: entries, then patterns.
+    Hosts,
+    /// Not known: all zeros.
+    Unknown,
+}
+
+fn policy(dir: Direction, command: u16, body_len: usize) -> Policy {
+    match dir {
+        Direction::HostToDevice => {
+            if HOST_COMMANDS.contains(&command) || command == LOW_BATTERY_PROMPT {
+                Policy::Known
+            } else {
+                Policy::Unknown
+            }
+        }
+        Direction::DeviceToHost => match command {
+            STATE
+                if SOUNDCORE_MODELS
+                    .iter()
+                    .any(|m| m.layout.body_len == body_len) =>
+            {
+                Policy::State
+            }
+            HOSTS => Policy::Hosts,
+            LDAC | SOUND_MODES => Policy::Known,
+            _ => Policy::Unknown,
+        },
+    }
+}
+
+/// Sets every byte of `body` to `with`; 1 if that changed anything, else 0.
+fn fill(body: &mut [u8], with: u8) -> u32 {
+    let changed = body.iter().any(|&b| b != with);
+    body.fill(with);
+    u32::from(changed)
+}
+
+/// Masks one direction of one Soundcore link. See the module documentation.
+#[derive(Clone)]
+pub struct SoundcoreScrubber {
+    /// For its rules and placeholder numbering only; it never sees the stream as frames.
+    inner: Scrubber,
+    /// The longest pattern, in bytes.
+    longest: usize,
+    /// An unfinished frame, from its start byte.
+    pending: Vec<u8>,
+    /// The last bytes passed through unmasked, to find a pattern that spans chunks.
+    tail: Vec<u8>,
+    /// A run of bytes outside any decoded frame is open (and already counted).
+    in_run: bool,
+}
+
+/// No rules (they hold the device's address) and no bytes in the output.
+impl fmt::Debug for SoundcoreScrubber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SoundcoreScrubber")
+    }
+}
+
+/// The direction a start byte opens, if it is one.
+fn direction_of(byte: u8) -> Option<Direction> {
+    [Direction::HostToDevice, Direction::DeviceToHost]
+        .into_iter()
+        .find(|dir| dir.header().first() == Some(&byte))
+}
+
+impl SoundcoreScrubber {
+    /// A scrubber for a stream of Soundcore frames.
+    #[must_use]
+    pub fn new(rules: ScrubRules) -> Self {
+        let longest = rules
+            .names
+            .iter()
+            .map(Vec::len)
+            .fold(ADDRESS_LEN, usize::max);
+        Self {
+            inner: Scrubber::unframed(rules),
+            longest,
+            pending: Vec::new(),
+            tail: Vec::new(),
+            in_run: false,
+        }
+    }
+
+    /// Takes the next chunk.
+    pub fn push(&mut self, bytes: &[u8]) -> Scrubbed {
+        let mut out = Scrubbed::default();
+        let mut buf = std::mem::take(&mut self.pending);
+        buf.extend_from_slice(bytes);
+        let mut at = 0usize;
+        while let Some(rest) = buf.get(at..).filter(|r| !r.is_empty()) {
+            let Some(start) = rest.iter().position(|&b| direction_of(b).is_some()) else {
+                self.pass(rest, &mut out);
+                break;
+            };
+            if start > 0 {
+                self.pass(rest.get(..start).unwrap_or_default(), &mut out);
+                at = at.saturating_add(start);
+                continue;
+            }
+            let Some(dir) = rest.first().copied().and_then(direction_of) else {
+                break;
+            };
+            let total = match frame_len(dir, rest) {
+                Ok(Some(total)) => total,
+                Ok(None) => {
+                    // The header is not complete yet.
+                    self.pending = rest.to_vec();
+                    break;
+                }
+                Err(_) => {
+                    // Not a frame header: the start byte is stray.
+                    self.pass(rest.get(..1).unwrap_or_default(), &mut out);
+                    at = at.saturating_add(1);
+                    continue;
+                }
+            };
+            let Some(raw) = rest.get(..total) else {
+                self.pending = rest.to_vec();
+                break;
+            };
+            if let Ok(frame) = decode_frame(dir, raw) {
+                self.frame(dir, raw, frame, &mut out);
+                at = at.saturating_add(total);
+            } else {
+                // Not a frame after all (or damaged): nothing in it is known to be safe. Pass
+                // the start byte (it opens a counted run) and look for a real frame inside.
+                self.pass(rest.get(..1).unwrap_or_default(), &mut out);
+                at = at.saturating_add(1);
+            }
+        }
+        out
+    }
+
+    /// Ends the stream: a frame still held back is passed through (and counted).
+    pub fn finish(&mut self) -> Scrubbed {
+        let mut out = Scrubbed::default();
+        let fragment = std::mem::take(&mut self.pending);
+        self.pass(&fragment, &mut out);
+        out
+    }
+
+    /// A complete frame that decodes: its body masked by its command, the checksum encoded again.
+    fn frame(&mut self, dir: Direction, raw: &[u8], mut frame: Frame, out: &mut Scrubbed) {
+        let before = frame.body.clone();
+        match policy(dir, frame.command, frame.body.len()) {
+            Policy::Known => {
+                self.mask_patterns(&mut frame.body);
+            }
+            Policy::State => {
+                Self::mask_serial(&mut frame.body);
+                self.mask_patterns(&mut frame.body);
+            }
+            Policy::Hosts => {
+                out.unmasked = out.unmasked.saturating_add(mask_hosts(&mut frame.body));
+                self.mask_patterns(&mut frame.body);
+            }
+            Policy::Unknown => {
+                fill(&mut frame.body, 0);
+            }
+        }
+        // A pattern cannot span a frame, and a frame ends a run of stray bytes.
+        self.tail.clear();
+        self.in_run = false;
+        let rebuilt = (frame.body != before)
+            .then(|| encode(dir, &frame).ok())
+            .flatten();
+        match rebuilt {
+            Some(bytes) => {
+                out.masked = out.masked.saturating_add(1);
+                out.bytes.extend_from_slice(&bytes);
+            }
+            None => out.bytes.extend_from_slice(raw),
+        }
+    }
+
+    /// The serial bytes of the state become `*` (the layout's `serial`).
+    fn mask_serial(body: &mut [u8]) {
+        for model in &SOUNDCORE_MODELS {
+            let (offset, len) = model.layout.serial;
+            if let Some(serial) = body.get_mut(offset..offset.saturating_add(len)) {
+                fill(serial, SERIAL_MASK);
+            }
+        }
+    }
+
+    /// Masks the patterns in a body in place; returns how many.
+    fn mask_patterns(&mut self, body: &mut [u8]) -> u32 {
+        let mut masked = 0u32;
+        for (start, len, hit) in self.inner.hits(body) {
+            let Some(window) = body.get_mut(start..start.saturating_add(len)) else {
+                continue;
+            };
+            match hit {
+                Hit::Address => {
+                    let sep = window.get(2).copied().unwrap_or(b':');
+                    let replacement = self.inner.placeholder(window, sep);
+                    window.copy_from_slice(&replacement);
+                }
+                Hit::RawAddress { reversed } => {
+                    let mut replacement = RAW_PLACEHOLDER;
+                    if reversed {
+                        replacement.reverse();
+                    }
+                    window.copy_from_slice(&replacement);
+                }
+                Hit::Name => window.fill(NAME_MASK),
+            }
+            masked = masked.saturating_add(1);
+        }
+        masked
+    }
+
+    /// Bytes passed through unmasked: counts what they hold, including a pattern that started in
+    /// the previous unmasked bytes.
+    fn pass(&mut self, bytes: &[u8], out: &mut Scrubbed) {
+        if bytes.is_empty() {
+            return;
+        }
+        out.bytes.extend_from_slice(bytes);
+        // A correctly framed stream has nothing outside its frames, so every run of such bytes is
+        // reported whether or not a pattern is found in it.
+        if !self.in_run {
+            self.in_run = true;
+            out.unmasked = out.unmasked.saturating_add(1);
+        }
+        let mut window = std::mem::take(&mut self.tail);
+        let before = self.inner.hits(&window).len();
+        window.extend_from_slice(bytes);
+        let found = self.inner.hits(&window).len().saturating_sub(before);
+        out.unmasked = out
+            .unmasked
+            .saturating_add(u32::try_from(found).unwrap_or(u32::MAX));
+        let keep = self.longest.saturating_sub(1);
+        let start = window.len().saturating_sub(keep);
+        self.tail = window.get(start..).unwrap_or_default().to_vec();
+    }
+}
+
+/// Rewrites each entry of a hosts page: address and name. What cannot be walked to the end is
+/// zeroed; returns 1 in that case, else 0.
+fn mask_hosts(body: &mut [u8]) -> u32 {
+    let mut pos = 2usize;
+    let mut number = 0u8;
+    while let Some(&length) = body.get(pos) {
+        let length = usize::from(length);
+        let end = pos.saturating_add(length);
+        if length < ENTRY_HEAD || end > body.len() {
+            break;
+        }
+        number = number.saturating_add(1);
+        if let Some(address) = body.get_mut(pos.saturating_add(2)..pos.saturating_add(ENTRY_HEAD)) {
+            address.copy_from_slice(&[0x02, 0, 0, 0, 0, number]);
+        }
+        if let Some(name) = body.get_mut(pos.saturating_add(ENTRY_HEAD)..end) {
+            let text = format!("Host {number}");
+            let text = text.as_bytes();
+            for (i, slot) in name.iter_mut().enumerate() {
+                *slot = text.get(i).copied().unwrap_or(0);
+            }
+        }
+        pos = end;
+    }
+    match body.get_mut(pos..) {
+        Some(rest) if !rest.is_empty() => {
+            rest.fill(0);
+            1
+        }
+        Some(_) | None => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests;
