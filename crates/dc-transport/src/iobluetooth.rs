@@ -135,6 +135,7 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
         modalias,
         uuids: uuids.into_iter().map(Uuid128).collect(),
         connected: d.connected,
+        identity_known: d.identity_read,
     }
 }
 
@@ -169,9 +170,25 @@ mod tests {
             }),
             uuids: vec![[2; 16], [1; 16], [2; 16]],
             connected: true,
+            identity_read: true,
         });
         assert_eq!(d.modalias.as_deref(), Some("bluetooth:v054Cp0D58d0C00"));
         assert_eq!(d.uuids, vec![Uuid128([1; 16]), Uuid128([2; 16])]);
+        assert!(d.identity_known);
+    }
+
+    #[test]
+    fn unread_service_records_are_not_identified() {
+        // M3 review I1: no cached SDP records is "unread", never "no services".
+        let d = to_paired(RawDevice {
+            addr: [2, 0, 0, 0, 0, 1],
+            name: None,
+            pnp: None,
+            uuids: vec![],
+            connected: true,
+            identity_read: false,
+        });
+        assert!(!d.identity_known);
     }
 
     #[test]

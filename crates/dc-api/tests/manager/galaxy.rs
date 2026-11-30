@@ -33,6 +33,7 @@ fn galaxy_device(color_id: u16, name: &str) -> PairedDevice {
             Uuid128::parse(&format!("d908aab5-7a90-4cbe-8641-86a553db{color_id:04x}")).unwrap(),
         ],
         connected: true,
+        identity_known: true,
     }
 }
 

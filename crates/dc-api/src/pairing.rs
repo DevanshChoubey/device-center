@@ -893,7 +893,7 @@ async fn wait_until(at: Option<Instant>) {
 /// check needs.
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::NeedsModalias => None,
+        Kind::NeedsModalias | Kind::NotIdentifiedYet => None,
         Kind::NotRecognised => Some(Recognition::NoMatch),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
             name: model.name,

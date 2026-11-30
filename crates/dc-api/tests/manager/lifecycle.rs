@@ -326,6 +326,7 @@ async fn a_refused_sony_v2_open_is_tried_once_and_shows_why() {
             dc_protocol::model::SONY_V2_UUID,
         ],
         connected: true,
+        identity_known: true,
     };
     let inner = dc_transport::RecordedTransport::new(device, dc_transport::parse("").unwrap());
     let scripted = Arc::new(Scripted::new(inner, 0));

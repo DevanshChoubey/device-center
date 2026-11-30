@@ -5,16 +5,26 @@
 //! run-loop thread: they are `!Send`. Nothing in this module runs an IOBluetooth call from
 //! `start`; each job begins with [`check_ready`], so "Bluetooth off" and "permission denied" come
 //! back from the call that needed Bluetooth and the manager keeps running meanwhile.
+//!
+//! Reading rules for every IOBluetooth getter here:
+//! - Objects are used only on the run-loop thread that created them.
+//! - An object-returning getter is read as `Option` unless Apple documents it as never nil
+//!   (review C1: `name` is nil until a remote name request completes).
+//! - The service records are the cache only: no SDP query runs here. A device with no cached
+//!   records lists with `identity_read: false`, so no front end calls it "not recognised" (A1).
+//!   M4b queries such a device once while it is connected (`.superpowers/sdd/m3/m4-carry.md`).
 
 use super::runloop::{Job, spawn};
 use crate::addr::parse_address_string;
 use crate::bridge::Bridge;
 use crate::error::{MacError, from_authorization, from_power_state};
 use crate::host::host_from_env;
-use crate::raw::{PnpId, RawDevice, pnp_from_numbers};
+use crate::raw::{PnpId, RawDevice, device_name, pnp_from_numbers};
 use crate::uuid::expand_uuid;
+use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_core_bluetooth::CBManager;
+use objc2_foundation::NSString;
 use objc2_io_bluetooth::{
     IOBluetoothDevice, IOBluetoothHostController, IOBluetoothSDPDataElement,
     IOBluetoothSDPServiceRecord, IOBluetoothSDPUUID,
@@ -150,25 +160,33 @@ fn forget_paired(addr: [u8; 6]) -> Result<(), MacError> {
 /// One device as plain data; `None` when its address cannot be read.
 fn raw_device(device: &IOBluetoothDevice) -> Option<RawDevice> {
     let addr = device_addr(device)?;
-    // SAFETY: a plain property read on a live device object.
-    let name = unsafe { device.name() }.to_string();
+    // SAFETY: a plain property read on a live device object, sent as a raw message because the
+    // generated binding declares the return non-null while Apple documents nil until a remote
+    // name request completes (derived-doc: objc2-io-bluetooth 0.3.2 IOBluetoothDevice.rs:580-590,
+    // read 2026-12-01). The `Option` return makes objc2 accept nil instead of panicking.
+    let name: Option<Retained<NSString>> = unsafe { msg_send![device, name] };
+    let name = device_name(name.map(|n| n.to_string()));
     // SAFETY: a plain property read on a live device object.
     let connected = unsafe { device.isConnected() };
+    let uuids = service_uuids(device);
+    let identity_read = uuids.is_some();
     Some(RawDevice {
         addr,
-        name: (!name.is_empty()).then_some(name),
+        name,
         pnp: pnp_id(device),
-        uuids: service_uuids(device),
+        uuids: uuids.unwrap_or_default(),
         connected,
+        identity_read,
     })
 }
 
 /// Every UUID in the `ServiceClassIDList` of each cached service record.
-fn service_uuids(device: &IOBluetoothDevice) -> Vec<[u8; 16]> {
+///
+/// `None` when macOS has no cached service records (no SDP query ever ran): the identity facts
+/// are unread, which is not the same as a device that offers no services.
+fn service_uuids(device: &IOBluetoothDevice) -> Option<Vec<[u8; 16]>> {
     // SAFETY: a plain property read on a live device object; `None` when no SDP query ran.
-    let Some(services) = (unsafe { device.services() }) else {
-        return Vec::new();
-    };
+    let services = unsafe { device.services() }?;
     let mut out = Vec::new();
     for object in &services {
         let Some(record) = object.downcast_ref::<IOBluetoothSDPServiceRecord>() else {
@@ -197,7 +215,7 @@ fn service_uuids(device: &IOBluetoothDevice) -> Vec<[u8; 16]> {
             }
         }
     }
-    out
+    Some(out)
 }
 
 /// A numeric attribute of a service record, if present and numeric.

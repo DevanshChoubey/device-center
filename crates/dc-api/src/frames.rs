@@ -569,6 +569,7 @@ mod tests {
             modalias: None,
             uuids: vec![service],
             connected: true,
+            identity_known: true,
         };
         let inner = RecordedTransport::new(device, parse(&text).unwrap());
         let records = Arc::new(Mutex::new(Vec::new()));

@@ -98,6 +98,7 @@ pub fn script(paired_gbp: bool, pairs: Vec<(&str, PairScript)>) -> RadioScript {
                 modalias: None,
                 uuids: galaxy_uuids(),
                 connected: false,
+                identity_known: true,
             }]
         } else {
             Vec::new()

@@ -11,6 +11,7 @@ async fn session_with(equalizer: Reading<WriteState<Equalizer>>) -> Session {
         modalias: None,
         uuids: vec![SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(INIT).unwrap());
     let link = transport

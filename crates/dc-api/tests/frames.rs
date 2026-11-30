@@ -488,6 +488,7 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
         modalias: None,
         uuids: vec![GALAXY_MEP_UUID, SPP_UUID, id_uuid],
         connected: true,
+        identity_known: true,
     };
     let inner: ReplayTransport = Arc::new(OneChunk {
         device,
@@ -585,6 +586,7 @@ async fn a_galaxy_device_relisted_without_a_match_is_still_recorded_masked() {
         modalias: None,
         uuids: vec![GALAXY_MEP_UUID, SPP_UUID, id_uuid],
         connected: true,
+        identity_known: true,
     };
     let inner = Arc::new(Relisted {
         device: Mutex::new(listed.clone()),

@@ -47,6 +47,7 @@ pub(crate) fn xm4_device() -> PairedDevice {
         modalias: Some(XM4_MODALIAS.to_owned()),
         uuids: vec![SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     }
 }
 

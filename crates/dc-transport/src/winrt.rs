@@ -81,6 +81,7 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
         modalias,
         uuids: uuids.into_iter().map(Uuid128).collect(),
         connected: d.connected,
+        identity_known: true,
     }
 }
 
