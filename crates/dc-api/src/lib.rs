@@ -15,6 +15,7 @@ mod events;
 pub mod frames;
 mod galaxy_snapshot;
 mod manager;
+pub mod oppo;
 mod pairing;
 mod scan;
 mod session;

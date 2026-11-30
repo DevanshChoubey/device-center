@@ -27,8 +27,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
+    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
 };
+use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -40,6 +41,7 @@ use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::oppo::oppo_unreadable;
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
@@ -136,6 +138,9 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// An OPPO-family device (`OnePlus`, Realme), recognised by its service UUID alone. The model
+    /// comes from the product id its session reads.
+    Oppo { profile: Uuid128 },
 }
 
 impl Kind {
@@ -152,6 +157,10 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
+        // The OPPO family wins over every later family (and so over a Fast Pair match).
+        if device.uuids.contains(&OPPO_UUID) {
+            return Self::Oppo { profile: OPPO_UUID };
+        }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::NotRecognised,
             MatchResult::NeedsModalias => Self::NeedsModalias,
@@ -183,6 +192,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -230,6 +240,19 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            // The model and brand are filled in by the session from the product id; until then the
+            // family label stands in, with no brand.
+            Self::Oppo { .. } => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    Some(FAMILY_LABEL),
+                    Some(DeviceClass::Earbuds),
+                );
+                oppo_unreadable(&mut s, &ReadError::NotConnected);
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
@@ -387,6 +410,11 @@ impl Shared {
     /// events may not report, such as a forget).
     pub(crate) fn request_relist(&self) {
         self.relist.notify_one();
+    }
+
+    /// A copy of the snapshot of device `id`, if the manager lists it.
+    pub(crate) fn snapshot_of(&self, id: DeviceId) -> Option<DeviceSnapshot> {
+        self.devices().get(&id).map(|e| e.state.borrow().clone())
     }
 
     /// Whether the manager lists device `id` now.
@@ -548,7 +576,11 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::Oppo { .. }
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -676,11 +708,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Oppo { .. } => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -928,6 +962,10 @@ fn upsert(
                 None
             }
         }
+        Kind::Oppo { profile } => {
+            let kind = supervisor::SessionKind::Oppo { profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -1003,6 +1041,9 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 
 #[cfg(test)]
 mod galaxy_tests;
+
+#[cfg(test)]
+mod oppo_tests;
 
 #[cfg(test)]
 mod tests;

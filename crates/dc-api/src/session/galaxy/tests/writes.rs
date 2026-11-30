@@ -319,6 +319,25 @@ async fn feature_not_on_model_is_refused() {
     .await;
 }
 
+// Our rule (a session writes its own family's settings only): an OPPO-family setting is refused
+// on a Galaxy session and nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn galaxy_refuses_oppo_settings() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Oppo(crate::oppo::OppoSetting::Switch(
+            crate::oppo::Feature::GameMode,
+            true,
+        )),
+        ApiError::FeatureNotOnModel {
+            feature: "OPPO-family settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
+}
+
 // plan call 10: upstream sends 0x09 for a side with no mode (setNcCycle :815-835); we refuse.
 #[tokio::test(start_paused = true)]
 async fn all_off_cycle_is_refused() {

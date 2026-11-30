@@ -16,16 +16,16 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dc_core::{Brand, DeviceId};
+use dc_core::{Brand, DeviceId, ReadError, Reading};
 use dc_transport::{BOND_WATCH, BtAddr, PairError, PairEvent, PairSession};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
-use crate::ApiError;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
+use crate::{ApiError, DeviceSnapshot};
 use dc_protocol::model::Family;
 
 pub use dc_transport::{Answer, CancelReason, CodeKind, Prompt};
@@ -815,7 +815,8 @@ impl Attempt {
             if let Ok(Ok(list)) =
                 timeout(CALL_BOUND, self.shared.transport().paired_devices()).await
                 && let Some(device) = list.iter().find(|d| d.addr == self.addr)
-                && let Some(decided) = recognise(Kind::of(device))
+                && let Some(decided) =
+                    recognise(Kind::of(device), self.shared.snapshot_of(self.id).as_ref())
             {
                 self.recognised = decided;
             }
@@ -891,8 +892,13 @@ async fn wait_until(at: Option<Instant>) {
 
 /// What a device's kind says about its model: `None` while the OS has not reported what the
 /// check needs.
-fn recognise(kind: Kind) -> Option<Recognition> {
+///
+/// An OPPO-family device is decided by its listed snapshot: its session sets model and brand from
+/// the product id (`Model`), or marks every reading `ModelNotRecognised` when the id is not in the
+/// table or never came (`NoMatch`); until then the check is still open.
+fn recognise(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recognition> {
     match kind {
+        Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::NeedsModalias => None,
         Kind::NotRecognised => Some(Recognition::NoMatch),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
@@ -910,5 +916,86 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+    }
+}
+
+/// The model check of an OPPO-family device, from what its session has reported so far.
+fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
+    if let Some(model) = crate::oppo::model_of(listed) {
+        return Some(Recognition::Model {
+            name: model.name,
+            brand: model.brand,
+            support: Support::CliOnly,
+        });
+    }
+    let unrecognised = listed.oppo.as_ref().is_some_and(|o| {
+        matches!(
+            o.noise_control,
+            Reading::Error(ReadError::ModelNotRecognised)
+        )
+    });
+    unrecognised.then_some(Recognition::NoMatch)
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_core::DeviceClass;
+
+    use super::*;
+    use crate::oppo::{FAMILY_LABEL, oppo_unreadable};
+
+    fn family() -> DeviceSnapshot {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            None,
+            Some(FAMILY_LABEL),
+            Some(DeviceClass::Earbuds),
+        );
+        oppo_unreadable(&mut s, &ReadError::NotReadYet);
+        s
+    }
+
+    const OPPO: Kind = Kind::Oppo {
+        profile: dc_protocol::model::OPPO_UUID,
+    };
+
+    #[test]
+    fn oppo_without_brand_is_checking() {
+        assert_eq!(recognise(OPPO, Some(&family())), None);
+        assert_eq!(recognise(OPPO, None), None);
+    }
+
+    // derived-upstream: opoBudsConfig.js model list :10-17 (Realme Buds Air 7 is product id
+    // 064812), c7d169b
+    #[test]
+    fn oppo_with_brand_is_cli_only_model() {
+        let mut s = family();
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Buds Air 7");
+        assert_eq!(
+            recognise(OPPO, Some(&s)),
+            Some(Recognition::Model {
+                name: "Buds Air 7",
+                brand: Brand::Realme,
+                support: Support::CliOnly,
+            })
+        );
+    }
+
+    #[test]
+    fn oppo_unknown_product_id_is_no_match() {
+        let mut s = family();
+        oppo_unreadable(&mut s, &ReadError::ModelNotRecognised);
+        assert_eq!(recognise(OPPO, Some(&s)), Some(Recognition::NoMatch));
+    }
+
+    #[test]
+    fn oppo_model_no_reply_is_no_match() {
+        // The session gives up on a product id that never answers the same way: the model
+        // is not recognised.
+        let mut s = family();
+        oppo_unreadable(&mut s, &ReadError::ModelNotRecognised);
+        s.link = dc_core::LinkState::Connecting;
+        assert_eq!(recognise(OPPO, Some(&s)), Some(Recognition::NoMatch));
     }
 }
