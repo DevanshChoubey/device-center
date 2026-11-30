@@ -18,9 +18,9 @@ use super::runloop::{wake_after, wake_self};
 use crate::fanout::Fanout;
 use crate::identity_rule::{
     IDENTITY_TIMEOUT, IdentityAction, IdentityFacts, IdentityOutcome, QueryState, identity_action,
-    identity_outcome, identity_timed_out,
+    identity_outcome, identity_timed_out, is_current_target,
 };
-use crate::notify_rule::notify_event;
+use crate::notify_rule::{notify_event, subscription_allowed};
 use crate::raw::RawEvent;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObject};
@@ -69,8 +69,9 @@ define_class!(
 
     impl DcSdpTarget {
         #[unsafe(method(sdpQueryComplete:status:))]
-        fn sdp_query_complete(&self, _device: Option<&IOBluetoothDevice>, status: i32) {
-            autoreleasepool(|_| on_sdp_complete(*self.ivars(), status));
+        fn sdp_query_complete(&self, device: Option<&IOBluetoothDevice>, status: i32) {
+            let me = std::ptr::from_ref(self) as usize;
+            autoreleasepool(|_| on_sdp_complete(*self.ivars(), me, device, status));
         }
     }
 );
@@ -127,7 +128,9 @@ fn emit(events: Vec<RawEvent>) {
 /// A subscriber that cannot be served (Bluetooth off, permission denied, no notification) is
 /// dropped, so its stream is closed rather than silently empty (rule A1).
 pub(super) fn subscribe(tx: mpsc::Sender<RawEvent>) {
-    if let Err(error) = super::list::check_ready() {
+    if let Err(error) = super::list::check_ready()
+        && !subscription_allowed(&error)
+    {
         tracing::debug!(kind = ?error, "event subscription refused");
         return;
     }
@@ -248,6 +251,12 @@ fn on_disconnected(device: &IOBluetoothDevice) {
     let paired = unsafe { device.isPaired() };
     let events = with_state(|s| {
         s.tried.remove(&addr);
+        // The query of the ended connection is abandoned (review m3): the next connection may
+        // start its own. IOBluetooth may still message the old target, so it is leaked, and its
+        // late callback is ignored by `is_current_target`.
+        if let Some(query) = s.queries.remove(&addr) {
+            std::mem::forget(query.target);
+        }
         if let Some(note) = s.disconnect.remove(&addr) {
             s.retired_notes.push(note);
         }
@@ -321,11 +330,29 @@ fn start_query(device: &IOBluetoothDevice, addr: [u8; 6]) {
     wake_after(IDENTITY_TIMEOUT);
 }
 
-fn on_sdp_complete(addr: [u8; 6], status: i32) {
-    let Some(query) = with_state(|s| s.queries.remove(&addr)).flatten() else {
+fn on_sdp_complete(addr: [u8; 6], me: usize, device: Option<&IOBluetoothDevice>, status: i32) {
+    // Only the stored query's own callback counts (review I3): a late callback of a timed-out or
+    // abandoned target must not touch the newer query for the same address.
+    let query = with_state(|s| {
+        let current = s
+            .queries
+            .get(&addr)
+            .is_some_and(|q| is_current_target(Retained::as_ptr(&q.target) as usize, me));
+        if current {
+            s.queries.remove(&addr)
+        } else {
+            None
+        }
+    })
+    .flatten();
+    let Some(query) = query else {
+        tracing::debug!("a stale identification callback was ignored");
         return;
     };
-    let cached = device_for(addr).is_some_and(|device| has_cached_services(&device));
+    let cached = match device {
+        Some(device) => has_cached_services(device),
+        None => device_for(addr).is_some_and(|device| has_cached_services(&device)),
+    };
     let outcome = identity_outcome(status, cached);
     with_state(|s| {
         s.tried.insert(addr);
@@ -415,19 +442,24 @@ fn teardown() {
 /// Runs once when the thread's loop ends: unregisters everything and leaks nothing but the
 /// targets of queries still running.
 pub(super) fn shutdown() {
-    teardown();
+    // Retired notifications first: the observer is released only after every notification that
+    // names it is unregistered (review m1).
     let rest = with_state(|s| {
-        let notes = std::mem::take(&mut s.retired_notes);
-        let queries = std::mem::take(&mut s.queries);
-        (notes, queries)
+        (
+            std::mem::take(&mut s.retired_notes),
+            std::mem::take(&mut s.retired_targets),
+            std::mem::take(&mut s.queries),
+        )
     });
-    if let Some((notes, queries)) = rest {
+    if let Some((notes, targets, queries)) = rest {
         for note in notes {
-            // SAFETY: the notification is live and unregistered once.
+            // SAFETY: the notification is live and unregistered once; it left the state.
             unsafe { note.unregister() };
         }
+        drop(targets);
         for (_, query) in queries {
             std::mem::forget(query.target);
         }
     }
+    teardown();
 }

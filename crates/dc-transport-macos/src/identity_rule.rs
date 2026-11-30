@@ -46,14 +46,26 @@ pub enum IdentityAction {
 /// found nothing must not repeat on every relist.
 #[must_use]
 pub fn identity_action(facts: IdentityFacts) -> IdentityAction {
-    match facts {
-        IdentityFacts {
-            connected: true,
-            cached: false,
-            query: QueryState::Idle,
-        } => IdentityAction::Query,
-        IdentityFacts { .. } => IdentityAction::Skip,
+    let IdentityFacts {
+        connected,
+        cached,
+        query,
+    } = facts;
+    match (connected, cached, query) {
+        (true, false, QueryState::Idle) => IdentityAction::Query,
+        (false, _, QueryState::Idle | QueryState::InFlight | QueryState::Tried)
+        | (_, true, QueryState::Idle | QueryState::InFlight | QueryState::Tried)
+        | (_, _, QueryState::InFlight | QueryState::Tried) => IdentityAction::Skip,
     }
+}
+
+/// Whether a completion callback belongs to the query now stored for its address (review I3).
+/// A timed-out target is leaked and may still call back later, after a newer query for the same
+/// address started; that late callback must not remove or retire the newer entry. The values are
+/// the targets' addresses.
+#[must_use]
+pub fn is_current_target(stored: usize, callback: usize) -> bool {
+    stored == callback
 }
 
 /// What a finished query means.
@@ -119,9 +131,19 @@ mod tests {
             IdentityOutcome::Failed(MacError::ServiceNotFound)
         );
         assert_eq!(
+            // derived-doc: IOReturn.h, kIOReturnTimeout = iokit_common_err(0x2d6) = 0xE00002D6
+            // (https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/iokit/IOKit/IOReturn.h,
+            // read 2026-11-30; same source as `error.rs` `ioreturn_codes_map`).
             identity_outcome(i32::from_ne_bytes(0xE000_02D6_u32.to_ne_bytes()), false),
             IdentityOutcome::Failed(MacError::Timeout)
         );
+    }
+
+    #[test]
+    fn a_late_completion_of_an_old_target_is_not_the_current_query() {
+        // Review I3 (behaviour defined here): only the stored target's own callback counts.
+        assert!(is_current_target(0x1000, 0x1000));
+        assert!(!is_current_target(0x2000, 0x1000));
     }
 
     #[test]

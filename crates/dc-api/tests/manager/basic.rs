@@ -316,6 +316,23 @@ async fn needs_modalias_is_rechecked_on_changed() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_changed_event_identifies_a_cold_cache_device() {
+    // M4b review m10: the macOS identification query ends with `Changed`; the relist then reads
+    // the identity facts and re-kinds the entry: model, `identified`, and a session.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    scripted.identity_known.store(false, Ordering::SeqCst);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let s = h.first("listing", |_| true).await;
+    assert!(!s.identified);
+    assert_eq!(s.model, None);
+    scripted.identity_known.store(true, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    let s = h.first("identified", init_done).await;
+    assert!(s.identified);
+    assert_eq!(s.model, Some("WH-1000XM4"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn reconnect_after_disconnect() {
     // `disconnect_at` drops only the control link; the device stays connected per the OS.
     let transport = xm4(INIT).disconnect_at(3000);

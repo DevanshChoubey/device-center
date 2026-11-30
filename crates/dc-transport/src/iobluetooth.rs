@@ -2,7 +2,8 @@
 //! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
 //! Listing, forgetting, `open` (an RFCOMM channel) and `events` (connect and disconnect
-//! notifications; macOS reports no pairing changes) work. `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
+//! notifications; macOS reports no pairing changes) work. `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on
+//! macOS.
 
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
@@ -70,18 +71,11 @@ impl Transport for MacTransport {
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         let (sender, receiver) = mpsc::channel(EVENT_CAPACITY);
-        let mut raw = self.bluetooth.events();
+        let raw = self.bluetooth.events();
         // Without a runtime nothing could forward: the sender drops and the stream is closed,
         // which dc-api handles.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                // Ends when the host drops its receiver or the IOBluetooth thread ends the stream.
-                while let Some(event) = raw.recv().await {
-                    if sender.send(to_event(event)).await.is_err() {
-                        break;
-                    }
-                }
-            });
+            runtime.spawn(forward(raw, sender));
         }
         receiver
     }
@@ -158,6 +152,30 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
     }
 }
 
+/// Forwards raw events to the host until the host drops its receiver (seen at once, even while
+/// idle, as BlueZ does: review m9) or the IOBluetooth thread ends the stream. Dropping `raw`
+/// lets the thread prune the subscriber.
+#[cfg_attr(
+    not(any(test, target_os = "macos")),
+    expect(dead_code, reason = "only the macOS transport calls it")
+)]
+pub(crate) async fn forward(
+    mut raw: tokio::sync::mpsc::Receiver<RawEvent>,
+    sender: tokio::sync::mpsc::Sender<TransportEvent>,
+) {
+    loop {
+        tokio::select! {
+            () = sender.closed() => break,
+            event = raw.recv() => {
+                let Some(event) = event else { break };
+                if sender.send(to_event(event)).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// Maps an IOBluetooth event to a [`TransportEvent`].
 #[cfg_attr(
     not(any(test, target_os = "macos")),
@@ -208,6 +226,24 @@ mod tests {
             identity_read: false,
         });
         assert!(!d.identity_known);
+    }
+
+    #[tokio::test]
+    async fn the_forwarder_ends_when_the_host_drops_its_receiver() {
+        // Review m9: no event is needed to notice the host is gone, and the raw receiver closes.
+        let (raw_tx, raw) = tokio::sync::mpsc::channel(4);
+        let (sender, receiver) = tokio::sync::mpsc::channel(4);
+        let task = tokio::spawn(forward(raw, sender));
+        let a = [2, 0, 0, 0, 0, 1];
+        raw_tx.send(RawEvent::Connected(a)).await.unwrap();
+        let mut receiver = receiver;
+        assert_eq!(
+            receiver.recv().await,
+            Some(TransportEvent::Connected(BtAddr(a)))
+        );
+        drop(receiver);
+        task.await.unwrap();
+        assert!(raw_tx.is_closed());
     }
 
     #[test]
