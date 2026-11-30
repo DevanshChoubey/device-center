@@ -71,7 +71,7 @@ pub(crate) fn is_get(request: Request) -> bool {
 pub(crate) struct Queue {
     waiting: VecDeque<Request>,
     flight: Option<Flight>,
-    /// Functions of GETs that timed out with no reply at all, until any frame for the function
+    /// Functions of GETs (and of writes whose 5 s ran out) that got no reply at all, until any frame for the function
     /// arrives.
     unanswered: Vec<u16>,
 }
@@ -130,7 +130,16 @@ impl Queue {
         expired
     }
 
-    /// A frame for `function` arrived, so a timed-out read of it is no longer unanswered.
+    /// A write to `function` ran out of time with no report: a late report of it could still
+    /// arrive and would be taken for the next write's, so the function stays unanswered until a
+    /// frame for it arrives.
+    pub(crate) fn mark_unanswered(&mut self, function: u16) {
+        if !self.unanswered.contains(&function) {
+            self.unanswered.push(function);
+        }
+    }
+
+    /// A frame for `function` arrived, so a timed-out request of it of it is no longer unanswered.
     pub(crate) fn heard(&mut self, function: u16) {
         self.unanswered.retain(|f| *f != function);
     }

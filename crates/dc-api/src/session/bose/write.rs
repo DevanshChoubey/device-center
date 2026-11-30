@@ -26,12 +26,13 @@ use dc_protocol::bose::messages::{
     VoicePrompts, encode_request, request_function,
 };
 use dc_protocol::bose::models::BoseModel;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::Session;
 use super::values::function_of;
+use super::{Session, Stop};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
@@ -117,6 +118,13 @@ impl PendingWrite {
             self.due = Some(now.checked_add(WRITE_WAIT).unwrap_or(now));
         }
     }
+}
+
+/// A write accepted while requests were queued, waiting to be built and sent.
+#[derive(Debug)]
+pub(super) struct QueuedWrite {
+    pub(super) setting: BoseSetting,
+    pub(super) reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
 /// How a report relates to the write in flight.
@@ -430,8 +438,9 @@ fn slot<'a>(b: &'a mut BoseReadings, target: &Target) -> Box<dyn Slot + 'a> {
 }
 
 impl Session {
-    /// One write: refuse it, or mark it pending and queue its first request. The answer comes
-    /// when the device reports on it or 5 s after the request went out.
+    /// One write: refuse it, or hold it until the queue is idle; only then is it built from the
+    /// readings, marked pending and sent (see `start_queued`). The answer comes when the device
+    /// reports on it or 5 s after the request went out.
     pub(super) fn set(
         &mut self,
         setting: Setting,
@@ -457,49 +466,103 @@ impl Session {
                 return;
             }
         };
-        if self.write.is_some() {
+        if self.write.is_some() || self.queued.is_some() {
             let _ = reply.send(Err(ApiError::WritePending));
             return;
         }
-        let now = self.clock.now();
-        let model = self.model;
-        let queue = &self.queue;
-        let mut result = Err(ApiError::StateUnknown {
-            feature: "settings",
+        // Refuse now what can already be refused; nothing is built to send and nothing is marked
+        // pending. The write is built again from the readings of the moment it goes out.
+        if let Err(error) = self.check_write(bose) {
+            let _ = reply.send(Err(error));
+            return;
+        }
+        self.queued = Some(QueuedWrite {
+            setting: bose,
+            reply,
         });
+    }
+
+    /// Checks `setting` against the readings now, and the replies still owed: nothing is changed.
+    fn check_write(&self, setting: BoseSetting) -> Result<Plan, ApiError> {
+        let snapshot = self.state.borrow();
+        let Some(b) = snapshot.bose.as_ref() else {
+            return Err(ApiError::StateUnknown {
+                feature: "settings",
+            });
+        };
+        let plan = plan_write(setting, b, self.model)?;
+        // A reply to an earlier read (or to an earlier write that ran out of time) of this
+        // function could still arrive and would be taken for the write's report (review M1,
+        // audit B2): wait for it.
+        if plan
+            .requests
+            .first()
+            .is_some_and(|r| self.queue.get_unanswered(request_function(r)))
+        {
+            return Err(ApiError::TooManyRequests);
+        }
+        Ok(plan)
+    }
+
+    /// Reads every chunk already received and handles its frames. Err when the link is gone.
+    fn drain_rx(&mut self) -> Result<(), Stop> {
+        let mut lost = false;
+        loop {
+            match self.rx.try_recv() {
+                Ok(bytes) => self.inbox.extend(self.decoder.push(&bytes)),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    lost = true;
+                    break;
+                }
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(&frame);
+        }
+        if lost { Err(Stop::LinkLost) } else { Ok(()) }
+    }
+
+    /// The queue is idle: take in everything the device already sent, then build the SET from the
+    /// readings as they are, mark it pending and put it on the wire, with nothing handled in
+    /// between (audit B1 and R).
+    pub(super) async fn start_queued(&mut self) -> Result<(), Stop> {
+        self.drain_rx()?;
+        let Some(QueuedWrite { setting, reply }) = self.queued.take() else {
+            return Ok(());
+        };
+        let plan = match self.check_write(setting) {
+            Ok(plan) => plan,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        let now = self.clock.now();
+        let mut result = Ok(());
         self.state.send_if_modified(|s| {
             let Some(b) = s.bose.as_mut() else {
                 return false;
             };
-            result = plan_write(bose, b, model).and_then(|plan| {
-                // A reply to an earlier read of this function could still arrive and would be
-                // taken for the write's report (review M1): wait for it.
-                if plan
-                    .requests
-                    .first()
-                    .is_some_and(|r| queue.get_unanswered(request_function(r)))
-                {
-                    return Err(ApiError::TooManyRequests);
-                }
-                slot(b, &plan.target).start(now)?;
-                Ok(plan)
-            });
+            result = slot(b, &plan.target).start(now);
             result.is_ok()
         });
-        debug!(ok = result.is_ok(), "write requested");
-        let plan = match result {
-            Ok(plan) => plan,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
+        debug!(ok = result.is_ok(), "write started");
+        if let Err(error) = result {
+            let _ = reply.send(Err(error));
+            return Ok(());
+        }
         let mut rest: VecDeque<Request> = plan.requests.into();
         let Some(current) = rest.pop_front() else {
-            // `plan_write` always builds a request; if it ever did not, nothing was marked
-            // pending that could be left behind.
+            // `plan_write` always builds a request; if it ever did not, the pending mark is
+            // undone by timing the write out.
+            self.state.send_modify(|s| {
+                if let Some(b) = s.bose.as_mut() {
+                    slot(b, &plan.target).time_out();
+                }
+            });
             let _ = reply.send(Err(ApiError::InvalidValue { what: "setting" }));
-            return;
+            return Ok(());
         };
         self.queue.push(current);
         self.write = Some(PendingWrite {
@@ -510,6 +573,7 @@ impl Session {
             due: None,
             reply,
         });
+        self.flush().await
     }
 
     fn not_on_model(&self, feature: &'static str) -> ApiError {
@@ -603,6 +667,11 @@ impl Session {
             .is_some_and(|due| due <= now)
         {
             debug!("write not confirmed within 5 s");
+            // Its report may still come: until a frame of the function arrives, a later write to
+            // it is refused, so that report cannot settle it (audit B2).
+            if let Some(write) = self.write.as_ref() {
+                self.queue.mark_unanswered(request_function(&write.current));
+            }
             self.conclude(false);
         }
     }

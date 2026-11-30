@@ -43,9 +43,10 @@ mod write;
 
 use self::queue::Queue;
 use self::values::{
-    Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, field_of, visit, visit_field,
+    Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, battery_unnamed, field_of,
+    visit, visit_field,
 };
-use self::write::PendingWrite;
+use self::write::{PendingWrite, QueuedWrite};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::bose_snapshot::{Has, bose_unreadable};
@@ -121,6 +122,9 @@ struct Session {
     charging: Option<bool>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// A write accepted while requests were still queued: it is built from the readings, marked
+    /// pending and sent together once the queue is idle.
+    queued: Option<QueuedWrite>,
     /// A reading arrived on this link.
     initialised: bool,
 }
@@ -145,6 +149,7 @@ impl Session {
             queue: Queue::default(),
             charging: None,
             write: None,
+            queued: None,
             initialised: false,
         }
     }
@@ -191,6 +196,9 @@ impl Session {
             // came before a write's request cannot be taken for its report (review M1).
             while let Some(frame) = self.inbox.pop_front() {
                 self.handle_frame(&frame);
+            }
+            if self.queued.is_some() && self.queue.is_idle() {
+                self.start_queued().await?;
             }
             self.flush().await?;
             if !self.inbox.is_empty() {
@@ -260,7 +268,8 @@ impl Session {
         match command {
             SessionCommand::Set(setting, reply) => self.set(setting, reply),
             // A read is already under way, or a write waits on the replies a read would race.
-            SessionCommand::Refresh if !self.queue.is_idle() || self.write.is_some() => {}
+            SessionCommand::Refresh
+                if !self.queue.is_idle() || self.write.is_some() || self.queued.is_some() => {}
             SessionCommand::Refresh => {
                 for request in reads(self.model) {
                     self.queue.push(request);
@@ -351,6 +360,14 @@ impl Session {
                 trace!(function, "reading applied");
                 self.initialised = true;
                 self.apply_report(message, freshness);
+                if was_get
+                    && matches!(freshness, Freshness::Snapshot { .. })
+                    && let Message::Battery(records) = message
+                {
+                    let model = self.model;
+                    self.state
+                        .send_modify(|s| battery_unnamed(s, model, records));
+                }
             }
         }
     }
@@ -404,6 +421,9 @@ impl Session {
             visit(s, &mut Stale(now));
         });
         self.abandon_write();
+        if let Some(queued) = self.queued.take() {
+            let _ = queued.reply.send(Err(ApiError::NotConnected));
+        }
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             match command {

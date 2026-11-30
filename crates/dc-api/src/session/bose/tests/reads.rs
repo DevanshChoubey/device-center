@@ -561,3 +561,42 @@ fn hex_line(bytes: &[u8]) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+// Audit B3 (battery_reply_without_the_case_reports_it_not_reported): earbuds answer the battery
+// GET with left and right rows only. The case is then "not reported", never "not read yet" for the
+// whole link. derived-upstream: _parseBattery (level, 0, 0, id) :510-571, c7d169b; the short reply
+// is a code path, not observed on a device.
+#[tokio::test(start_paused = true)]
+async fn battery_reply_without_the_case_reports_it_not_reported() {
+    let text = QCUE.replace(
+        "62 in 02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03",
+        "62 in 02 02 03 08 46 00 00 02 41 00 00 01",
+    );
+    let (h, s) = qcue_init(&text).await;
+    assert_eq!(
+        part_battery(&s, Part::Case),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+    assert!(part_battery(&s, Part::Left).is_some_and(|r| r.value().is_some()));
+    assert!(part_battery(&s, Part::Right).is_some_and(|r| r.value().is_some()));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Audit B3 (empty_battery_reply_leaves_no_part_not_read_yet): an empty payload is already typed
+// (the GET reads as unsupported, see empty_get_reply_is_unsupported); pinned so it stays so.
+#[tokio::test(start_paused = true)]
+async fn empty_battery_reply_leaves_no_part_not_read_yet() {
+    let text = QCUE.replace(
+        "62 in 02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03",
+        "62 in 02 02 03 00",
+    );
+    let (h, s) = qcue_init(&text).await;
+    for part in [Part::Left, Part::Right, Part::Case] {
+        assert!(
+            matches!(part_battery(&s, part), Some(Reading::Unsupported { .. })),
+            "{part:?}: {:?}",
+            part_battery(&s, part)
+        );
+    }
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

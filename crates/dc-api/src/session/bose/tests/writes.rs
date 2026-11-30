@@ -493,3 +493,77 @@ async fn an_unanswered_reading_cannot_be_written() {
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Audit B1 (cnc_push_while_the_write_waits_behind_init_gets): the user sets the CNC level while
+// init GETs are still queued, and presses the button on the headphones (CNC off) before the SET can
+// go out. The SET is built after that push, so it carries enabled = false and the on-device
+// change is not reverted. derived-upstream: setCnc :851-855 (SETGET `01 05`, [10 - level, on]) and
+// the STATUS layout of _parseCnc, c7d169b; the push byte layout is the same STATUS (observed: no).
+#[tokio::test(start_paused = true)]
+async fn cnc_push_while_the_write_waits_behind_init_gets() {
+    let text = QCUE.replace(
+        "168 out 05 0f 01 00\n",
+        "180 in 01 05 03 03 0a 00 00\n168 out 05 0f 01 00\n",
+    );
+    let text = with(
+        &text,
+        "400 out 01 05 02 02 03 00\n420 in 01 05 03 03 0a 03 00\n",
+    );
+    let mut h = start(&text, BoseModelId::QcUltraEarbuds, None).await;
+    h.until("the cnc", |s| {
+        s.bose
+            .as_ref()
+            .is_some_and(|b| b.noise_cancelling.value().is_some())
+    })
+    .await;
+    h.at(170).await;
+    let rx = h
+        .set(bose(BoseSetting::NoiseCancelling {
+            level: Some(7),
+            enabled: None,
+        }))
+        .await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().noise_cancelling,
+        confirmed(
+            Cnc {
+                level: 7,
+                enabled: false
+            },
+            snapshot_at(420)
+        )
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Audit B2 (late_status_of_a_timed_out_set_cannot_decide_the_next_write): W1 gets no STATUS
+// within 5 s. A retry while W1's reply is still outstanding is refused; once the late STATUS has
+// arrived (and applied as Live) the retry goes out and only its own STATUS confirms it.
+// derived-upstream: setSpatial (`05 0f`), c7d169b; the timing is ours.
+#[tokio::test(start_paused = true)]
+async fn late_status_of_a_timed_out_set_cannot_decide_the_next_write() {
+    let text = with(
+        QCUE,
+        "1000 out 05 0f 02 01 01\n6200 in 05 0f 03 01 01\n6300 out 05 0f 02 01 00\n6320 in 05 0f 03 01 00\n",
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let first = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(first).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(6100).await;
+    let early = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
+    assert_eq!(outcome(early).await, Err(ApiError::TooManyRequests));
+    h.at(6250).await;
+    let retry = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
+    assert_eq!(outcome(retry).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().spatial,
+        confirmed(SpatialMode::Off, snapshot_at(6320))
+    );
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

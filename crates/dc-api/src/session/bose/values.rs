@@ -346,6 +346,25 @@ fn apply_record(
     );
 }
 
+/// A battery reply that answered our GET did not name these parts of the model: they are "not
+/// reported" on this link, never "not read yet" (a missing row, or an empty reply).
+pub(crate) fn battery_unnamed(
+    s: &mut DeviceSnapshot,
+    model: &BoseModel,
+    records: &[BatteryRecord],
+) {
+    for part in model.parts {
+        if !records.iter().any(|r| part_of(model, r.bud) == Some(*part)) {
+            set_part(
+                &mut s.battery,
+                model.parts,
+                *part,
+                Reading::Error(ReadError::NotReported),
+            );
+        }
+    }
+}
+
 /// Attaches a charging report to the single battery or the case, if it has a level.
 fn attach_charging(
     s: &mut DeviceSnapshot,
