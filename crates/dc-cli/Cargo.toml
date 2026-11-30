@@ -26,9 +26,12 @@ clap = { version = "4", features = ["derive"] }
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Ctrl-C for `dc watch` and `dc record`, on every target.
 tokio = { workspace = true, features = ["signal"] }
+# `dc --log`: tracing events of our own crates on stderr.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
 
 [dev-dependencies]
 tempfile = "3"
+tracing.workspace = true
 
 [lints]
 workspace = true

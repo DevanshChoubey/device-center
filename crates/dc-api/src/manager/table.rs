@@ -123,6 +123,15 @@ fn upsert(
 ) -> Option<Start> {
     let now = listing.now;
     let kind = Kind::of(device);
+    // Never the name or the address (D7): only the short id identifies the device.
+    debug!(
+        device = %id.short(),
+        modalias = ?device.modalias,
+        uuids = ?device.uuids,
+        result = kind.label(),
+        model = ?kind.model_name(),
+        "listed"
+    );
     let since = device.connected.then_some(now);
     let entry = devices.entry(id).or_insert_with(|| {
         debug!(device = %id.short(), ?kind, "device listed");

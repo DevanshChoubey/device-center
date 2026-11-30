@@ -1,0 +1,110 @@
+# M3 hardware checklist (owner)
+
+Use the test build from the track's PR: the **Checks** tab › the workflow run › **Artifacts**.
+After 0.2.0 the release files work too. Pair the WH-1000XM4 in the OS settings first and
+connect it. In every command below, `<id>` is the short id `dc list` prints.
+
+**When a step fails, capture all of these and attach them to the report:**
+1. The OS version: Windows `winver`; macOS  › About This Mac.
+2. `dc --log debug list 2> list-log.txt` and `dc --log debug status <id> 2> status-log.txt`.
+3. `dc record <id> --out xm4-<os>.txt` for about 20 s while you press the headphones' NC/ambient
+   button. The fixture has the address and name replaced.
+4. For a frame-level problem only: `dc --trace-frames status <id> 2> frames.txt`. Frames can hold
+   personal data (firmware, settings). Read it before sharing.
+5. A screenshot of the app in the failing state.
+
+**Redaction check before sharing.** Find the headphones' real address:
+- Windows: Settings › Bluetooth & devices › Devices › the XM4 › More Bluetooth settings ›
+  Hardware › Properties › Details › "Bluetooth device address".
+- macOS: hold ⌥ and click the Bluetooth menu-bar icon.
+
+Then search every captured file for its last four hex digits, with and without the separator:
+- Windows: `findstr /i "0a:ff 0aff 0a-ff" *.txt`
+- macOS: `grep -iE "0a:ff|0aff|0a-ff" *.txt`
+
+Expect no match. A match is a D7 bug: report it and do not share the file.
+
+### Windows (x86_64, Windows 10 22H2 or 11)
+
+- **W-0 Install.** Unzip `device-center-<v>-x86_64-pc-windows-msvc.zip`. Open PowerShell in the
+  folder. If SmartScreen blocks `device-center.exe`: **More info › Run anyway**. The build is
+  unsigned.
+- **W-1 List.** `.\dc.exe list`. Expect one line with a short id, the name, `WH-1000XM4` and
+  `connected`.
+  - "model not recognised" is a failure: capture `--log debug list`. The `listed` line shows the
+    modalias and UUIDs Windows gave.
+- **W-2 Address order** (Calls made item 10). Run `.\dc.exe list` twice and expect the same short
+  id. Then connect the XM4 to Linux with the same id key copied from
+  `%APPDATA%\device-center\` to `~/.local/share/device-center/`. The same short id there
+  confirms the byte order. This is optional; if skipped, the address test stays `pending`.
+- **W-3 Battery.** `.\dc.exe status <id>`. Expect a battery percentage marked live or snapshot
+  with a time, plus firmware. Compare it with the headphones' own voice prompt (short press of
+  the power button). Never "0%" when unknown.
+- **W-4 Mode switch.** Run `.\dc.exe set <id> mode ambient --level 10`, then `.\dc.exe set <id>
+  mode nc`. Each prints confirmed, and you hear the change. `.\dc.exe status <id>` shows the new
+  mode.
+- **W-5 Live change.** `.\dc.exe watch <id>`; press the NC/ambient button on the headphones. Each
+  press prints a new mode within about 2 s. Ctrl-C ends it.
+- **W-6 Disconnect, nothing stale shown as current.** Keep `watch` running and switch the
+  headphones off.
+  - Expect a "link lost" line, and later values that are stale.
+  - `.\dc.exe status <id>` must not show the battery as live: it shows it as earlier (stale) or
+    not connected.
+- **W-7 Reconnect.** Switch the headphones on. `watch`, or a new `status`, shows them connected
+  again with live values within about 30 s and no manual step.
+- **W-8 App.** Run `device-center.exe`.
+  - Home shows the XM4 card. The headphones page shows the battery.
+  - Change the listening mode: it shows pending, then confirmed.
+  - Switch the headphones off: the page marks values as earlier or stale and shows the link
+    lost. Switch them on: it recovers.
+  - No console window opens.
+- **W-9 Bluetooth off.** Turn Bluetooth off in Settings, then `.\dc.exe list`. Expect exactly
+  `Cannot list paired Bluetooth devices: Bluetooth error: the Bluetooth adapter is switched off`
+  and exit code 1. With the app open, the same change shows the devices as not connected, and
+  turning Bluetooth on again recovers without restarting the app. Check with `$LASTEXITCODE`. Turn
+  Bluetooth back on.
+- **W-10 Forget** (optional, sensitive; you will have to pair again).
+  - In the app, open the headphones page › Forget. The dialog names the device and model;
+    confirm.
+  - The XM4 disappears from Windows Settings › Bluetooth.
+  - Pair again afterwards.
+
+### macOS (Apple silicon, macOS 11 or later)
+
+- **M-0 Install.** Open `device-center-<v>-aarch64-apple-darwin.dmg` and drag `device-center`
+  to Applications. The first launch: Finder › Applications › right-click `device-center` ›
+  **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
+- **M-1 Does `dc` prompt or die** (do this first). In Terminal, run
+  `/Applications/device-center.app/Contents/MacOS/dc list`.
+  - Expect a Bluetooth permission prompt, for Terminal or for `dc`. Allow it.
+  - If the process instead ends with "Abort trap", or the log mentions a missing usage
+    description, record it: the embedded plist did not take effect.
+  - Capture `log show --last 2m --predicate 'process == "tccd"' > tcc.txt`. That file names
+    apps, not devices, but read it before sharing.
+- **M-2 App permission.** Launch the app. Expect the prompt to quote "device-center connects to
+  the Bluetooth headphones you paired …". Allow it.
+- **M-3 List.** As W-1, with `…/MacOS/dc list`.
+- **M-4 Battery.** As W-3.
+- **M-5 Mode switch.** As W-4.
+- **M-6 Live change.** As W-5.
+- **M-7 Disconnect, nothing stale shown as current.** As W-6.
+- **M-8 Reconnect.** As W-7.
+- **M-9 App.** As W-8, without the console check.
+- **M-10 Permission denied.**
+  - Turn off device-center (and Terminal) in System Settings › Privacy & Security › Bluetooth.
+    Run `…/dc list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
+    device-center is not allowed to use Bluetooth; allow it in the system's privacy settings`
+    and exit 1.
+  - With the XM4 still connected, open the app: the XM4 card shows that same reason followed by
+    "If this stays after you fix it, switch the headphones off and on to try again."
+  - Turn it back on **without touching the headphones**. Within a few seconds the app's XM4
+    card shows battery and settings again (round-2 ruling R2-1: the first successful listing
+    after the failed one retries the open once). If it still shows the reason after 10 s,
+    switch the XM4 off and on. Record which of the two was needed in the report.
+  - Also check Bluetooth off (Control Center): expect `Cannot list paired Bluetooth devices:
+    Bluetooth error: the Bluetooth adapter is switched off`.
+- **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
+  unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
+
+Report per step: pass or fail, the OS version, the XM4 firmware from `dc status`, the date and
+the captured files.

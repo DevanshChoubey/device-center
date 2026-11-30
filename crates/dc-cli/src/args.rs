@@ -20,8 +20,25 @@ pub(crate) struct Cli {
     /// Print every raw frame to stderr. Frames can contain personal data.
     #[arg(long, global = true)]
     pub(crate) trace_frames: bool,
+    /// Write diagnostics of device-center's own code to stderr at this level (off by default).
+    /// Addresses and names are never logged; raw frames only with `--trace-frames`.
+    #[arg(long, global = true, value_enum, value_name = "LEVEL")]
+    pub(crate) log: Option<LogLevel>,
     #[command(subcommand)]
     pub(crate) command: Command,
+}
+
+/// How much `--log` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LogLevel {
+    /// Errors only.
+    Error,
+    /// Warnings and errors.
+    Warn,
+    /// Progress, warnings and errors.
+    Info,
+    /// Everything above plus per-device listing details.
+    Debug,
 }
 
 /// What to do.

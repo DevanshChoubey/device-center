@@ -53,6 +53,25 @@ impl Kind {
         }
     }
 
+    /// What the listing's debug line says about the match: `"matched"` (Sony v1), `"sony v2"`,
+    /// `"needs modalias"` or `"not recognised"`.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::NotRecognised => "not recognised",
+            Self::NeedsModalias => "needs modalias",
+            Self::SonyV2(_) => "sony v2",
+            Self::SonyV1 { .. } => "matched",
+        }
+    }
+
+    /// The matched model's name, if the table has one.
+    pub(super) fn model_name(self) -> Option<&'static str> {
+        match self {
+            Self::NotRecognised | Self::NeedsModalias => None,
+            Self::SonyV2(model) | Self::SonyV1 { model, .. } => Some(model.name),
+        }
+    }
+
     /// The snapshot of a device of this kind that has no session: model readings, and the link
     /// as the OS reports it (`connected_since` is when it was first seen connected).
     pub(super) fn snapshot(
