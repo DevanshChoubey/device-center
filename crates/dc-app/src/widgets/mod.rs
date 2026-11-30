@@ -17,10 +17,16 @@
     reason = "layout maths in points and float colour scaling; rule A8 allows it in dc-app"
 )]
 
+pub mod badge;
 pub mod banner;
+pub mod battery;
 pub mod button;
+pub mod dialog;
 pub mod fresh;
 pub mod group;
+pub mod modes;
+pub mod nav_item;
+pub mod ring;
 pub mod row;
 pub mod seg;
 pub mod slider;
@@ -33,7 +39,7 @@ use egui::text::LayoutJob;
 use egui::{Color32, Rect, Ui, vec2};
 
 use crate::paint::shadow::css_shadow;
-use crate::paint::svg::{Icon, Svgs};
+use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::theme::effect::BlackShadow;
 use crate::theme::text::{self, TextSpec};
 
@@ -90,4 +96,55 @@ pub(crate) fn row_title_key() -> egui::Id {
 #[expect(clippy::cast_sign_loss, reason = "clamped to 0..=255 before the cast")]
 pub(crate) fn radius(px: f32) -> egui::CornerRadius {
     egui::CornerRadius::same(px.round().clamp(0.0, 255.0) as u8)
+}
+
+/// A count as a float for layout (`n` columns share a width).
+#[expect(clippy::cast_precision_loss, reason = "a handful of columns")]
+pub(crate) fn count(n: usize) -> f32 {
+    n as f32
+}
+
+/// The y of the first line's baseline, from the galley's top.
+pub(crate) fn baseline(galley: &Galley) -> f32 {
+    galley
+        .rows
+        .first()
+        .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
+        .unwrap_or_else(|| galley.size().y)
+}
+
+/// Paints `art` in `style` filling `rect` (the drawing's box). The texture is the box plus
+/// [`shadow_margin`] on every side, so it is drawn into `rect` grown by that margin
+/// (the contract of [`Svgs::art`]).
+pub(crate) fn paint_art(
+    ui: &Ui,
+    svgs: &mut Svgs,
+    art: Art,
+    style: ArtStyle,
+    colors: (Color32, Color32),
+    rect: Rect,
+) {
+    let (stroke, card) = colors;
+    let tex = svgs.art(ui.ctx(), art, style, stroke, card, rect.width());
+    ui.painter().image(
+        tex.id(),
+        rect.expand(shadow_margin(style)),
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+}
+
+/// `v` rounded to a byte, clamped to 0..=255 (an alpha, a spread).
+#[expect(clippy::cast_sign_loss, reason = "clamped to 0..=255 before the cast")]
+pub(crate) fn to_u8(v: f32) -> u8 {
+    v.round().clamp(0.0, 255.0) as u8
+}
+
+/// `v` rounded up to a whole number of steps, clamped to 0..=65535.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "clamped to the u16 range before the cast"
+)]
+pub(crate) fn steps(v: f32) -> u16 {
+    v.ceil().clamp(0.0, 65535.0) as u16
 }

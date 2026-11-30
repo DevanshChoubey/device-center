@@ -85,6 +85,15 @@ pub struct Palette {
     pub red: Color32,
 }
 
+impl Palette {
+    /// Whether this is the dark theme's palette (either material: they differ only in the window
+    /// background). For the few things that differ by theme beyond colour, such as the dialog's
+    /// shadow (design/mock/index.html:37, :60).
+    pub fn is_dark(&self) -> bool {
+        self.text == DARK.text
+    }
+}
+
 const fn c(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied_const(r, g, b, a)
 }

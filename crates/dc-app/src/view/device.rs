@@ -4,6 +4,7 @@ use dc_api::DeviceSnapshot;
 use dc_core::{Battery, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp};
 
 use super::time::{Now, ago, at_phrase, day_time};
+use crate::paint::svg::Art;
 
 /// Where a device's link and values stand, as one state a screen can name. Worked out from the
 /// link and the newest value (plan, call 10).
@@ -388,6 +389,19 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
             Reading::Value { freshness, .. } => !is_stale(*freshness),
             Reading::Unsupported { .. } | Reading::Error(_) => false,
         }
+}
+
+/// The drawing of a device class. The mock has four drawings (headphones, earbuds, watch, mic;
+/// design/mock/index.html `ART`). A band is drawn as the watch; a ring, another class and a
+/// device whose class is not known are drawn as the mic, the mock's drawing for a device without
+/// controls. docs/m2-mock-gaps.md, G21.
+pub fn art_for(class: Option<DeviceClass>) -> Art {
+    match class {
+        Some(DeviceClass::Headphones) => Art::Headphones,
+        Some(DeviceClass::Earbuds) => Art::Earbuds,
+        Some(DeviceClass::Watch | DeviceClass::Band) => Art::Watch,
+        Some(DeviceClass::Mic | DeviceClass::Ring | DeviceClass::Other) | None => Art::Mic,
+    }
 }
 
 /// The model name for the hero and About (G1: no brand until the snapshot has one).

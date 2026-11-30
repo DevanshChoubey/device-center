@@ -4,8 +4,10 @@ use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
 use egui::Color32;
 
+use crate::paint::svg::Art;
+
 use super::device::LinkView;
-use super::device::{BatteryView, Level, batteries, display_name, fresh_line, link_view};
+use super::device::{BatteryView, Level, art_for, batteries, display_name, fresh_line, link_view};
 use super::home::{alerts, in_connected_group, is_live, mode_line, recognised, tone};
 use super::time::{Now, at_phrase};
 
@@ -55,17 +57,25 @@ const UNKNOWN_PERCENT: &str = "—";
 impl NavSub {
     /// The text of the line.
     pub fn text(&self) -> String {
+        let (lead, rest) = self.parts();
+        format!("{}{rest}", lead.unwrap_or_default())
+    }
+
+    /// The line as the mock sets it: the charge in `<b>` (`lead`, "72%" or "—") and the rest of
+    /// the line, with its " · " (design/mock/index.html:784). A warning or last-seen line has no
+    /// `lead`.
+    pub fn parts(&self) -> (Option<String>, String) {
         match self {
             NavSub::Status { percent, what } => {
                 let shown = percent.map_or_else(|| UNKNOWN_PERCENT.to_owned(), |p| format!("{p}%"));
                 if what.is_empty() {
-                    shown
+                    (Some(shown), String::new())
                 } else {
                     // design/mock/index.html:784
-                    format!("{shown} · {what}")
+                    (Some(shown), format!(" · {what}"))
                 }
             }
-            NavSub::Warn(text) | NavSub::Seen(text) => text.clone(),
+            NavSub::Warn(text) | NavSub::Seen(text) => (None, text.clone()),
         }
     }
 }
@@ -79,6 +89,8 @@ pub struct NavItem {
     pub name: String,
     /// The status line.
     pub sub: NavSub,
+    /// The device's drawing in the chip (G21).
+    pub art: Art,
     /// The battery ring.
     pub ring: RingView,
     /// The green bolt: a live device that says it is charging.
@@ -175,6 +187,7 @@ fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
         id: snapshot.id,
         name: display_name(snapshot),
         sub: sub(snapshot, &link, &parts, now),
+        art: art_for(snapshot.class),
         ring: ring(&parts, live),
         charging: live && parts.iter().any(|p| p.charging),
         dim: !live,

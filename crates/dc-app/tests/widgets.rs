@@ -9,7 +9,9 @@
     clippy::float_cmp,
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "test code: layout maths in points and fixed fixtures"
+    clippy::wildcard_enum_match_arm,
+    reason = "test code: layout maths in points and fixed fixtures; matches over egui's Shape \
+              pick one kind of shape and skip the rest"
 )]
 
 use dc_app::paint::svg::{Icon, Svgs};
@@ -1042,4 +1044,1283 @@ fn row_click_fires_once_when_the_row_changes_height() {
     h.state_mut().1 = true;
     h.run();
     assert_eq!(h.state().0, 1);
+}
+
+// ======== Widget kit II (Task 13): battery, ring, listening mode, nav item, badge, dialog ========
+
+use dc_api::ListeningMode;
+use dc_app::paint::svg::Art;
+use dc_app::theme::effect;
+use dc_app::view::device::{BatteryView, Level};
+use dc_app::view::labels::{AmbientView, ModeBlock, ModeButton, ModeStatus, mode_label};
+use dc_app::view::nav::{NavItem, NavSub, RingColor, RingView};
+use dc_app::widgets::badge::badge;
+use dc_app::widgets::battery::{batteries, mini_batteries};
+use dc_app::widgets::dialog::{DialogOutcome, DialogSpec, dialog};
+use dc_app::widgets::modes::{ModesOutcome, modes};
+use dc_app::widgets::nav_item::nav_item;
+use dc_app::widgets::ring::ring;
+use egui::Key;
+
+/// A harness whose frames are run a fixed number of times: a pending segment's spinner asks for
+/// a repaint every frame, so `run()` would never settle.
+fn steady<'a, S>(
+    size: Vec2,
+    state: S,
+    mut f: impl FnMut(&mut egui::Ui, &mut S) + 'a,
+) -> Harness<'a, S> {
+    let mut h = Harness::builder()
+        .with_size(size)
+        .with_pixels_per_point(1.0)
+        .build_ui_state(
+            move |ui: &mut egui::Ui, s: &mut S| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                f(ui, s);
+            },
+            state,
+        );
+    fonts::install(&h.ctx);
+    h.run_steps(4);
+    h
+}
+
+/// The text shapes of the last frame: the text, its colour, its weight and where it is.
+fn texts<S>(h: &Harness<'_, S>) -> Vec<(String, Color32, f32, egui::Pos2)> {
+    shapes(h)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Text(t) => {
+                let section = t.galley.job.sections.first()?;
+                let weight = section
+                    .format
+                    .coords
+                    .as_ref()
+                    .iter()
+                    .find(|(tag, _)| tag.to_be_bytes() == *b"wght")
+                    .map_or(0.0, |(_, v)| *v);
+                Some((
+                    t.galley.text().to_owned(),
+                    section.format.color,
+                    weight,
+                    t.pos,
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn text_named<S>(h: &Harness<'_, S>, text: &str) -> Option<(Color32, f32, egui::Pos2)> {
+    texts(h)
+        .into_iter()
+        .find(|(t, ..)| t == text)
+        .map(|(_, c, w, p)| (c, w, p))
+}
+
+/// The harness's own 8 point margin: where its `Ui` starts.
+const ORIGIN: f32 = 8.0;
+
+const TONE: Color32 = Color32::from_rgb(0x6c, 0x7b, 0xff);
+
+// ---- Listening mode ----
+
+fn mode_button(mode: ListeningMode, on: bool, pending: bool, enabled: bool) -> ModeButton {
+    ModeButton {
+        mode,
+        label: mode_label(mode),
+        on,
+        pending,
+        enabled,
+    }
+}
+
+/// The three buttons of the mock with `on` confirmed and `pending` waiting.
+fn mode_block(
+    on: ListeningMode,
+    pending: Option<ListeningMode>,
+    enabled: bool,
+    status: ModeStatus,
+    ambient: Option<AmbientView>,
+) -> ModeBlock {
+    let buttons = [
+        ListeningMode::NoiseCancelling,
+        ListeningMode::Ambient,
+        ListeningMode::Off,
+    ]
+    .map(|mode| mode_button(mode, mode == on, pending == Some(mode), enabled))
+    .to_vec();
+    ModeBlock {
+        buttons,
+        status,
+        ambient,
+    }
+}
+
+fn ambient_view(enabled: bool, pending: bool) -> AmbientView {
+    AmbientView {
+        level: 2,
+        voice: false,
+        enabled,
+        pending,
+    }
+}
+
+fn confirmed(mode: ListeningMode) -> ModeStatus {
+    ModeStatus::Confirmed { mode }
+}
+
+fn modes_harness<'a>(
+    block: ModeBlock,
+    compact: bool,
+    pal: Palette,
+) -> Harness<'a, Vec<ModesOutcome>> {
+    let mut svgs = Svgs::default();
+    steady(
+        vec2(700.0, 420.0),
+        Vec::new(),
+        move |ui, seen: &mut Vec<ModesOutcome>| {
+            let mut draw = |ui: &mut egui::Ui| {
+                let out = modes(ui, &block, "Studio Cans", TONE, compact, &mut svgs, &pal);
+                if out != ModesOutcome::None {
+                    seen.push(out);
+                }
+            };
+            if compact {
+                draw(ui);
+            } else {
+                group(ui, &pal, draw);
+            }
+        },
+    )
+}
+
+fn click_mode(h: &mut Harness<'_, Vec<ModesOutcome>>, label: &str) {
+    h.get_by_label(label).click();
+    h.run_steps(4);
+}
+
+// derived-doc: design/mock/index.html:881-884 (a mode button does nothing while a write is
+// pending, `!(S.pending && S.pending.state === "pending")`), rule A5 (no second write).
+#[test]
+fn modes_click_while_pending_returns_none() {
+    // A mode change is waiting: no button sends, and neither do the ambient controls.
+    let waiting = ModeStatus::Waiting {
+        mode: ListeningMode::Ambient,
+    };
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        Some(ListeningMode::Ambient),
+        true,
+        waiting,
+        None,
+    );
+    let mut h = modes_harness(block, false, dark());
+    click_mode(&mut h, "Off");
+    click_mode(&mut h, "Noise Cancelling");
+    assert_eq!(
+        h.state(),
+        &[],
+        "a click while a mode is pending sends nothing"
+    );
+
+    // The ambient level or voice is waiting: no button has `pending`, still nothing is sent.
+    let block = mode_block(
+        ListeningMode::Ambient,
+        None,
+        true,
+        confirmed(ListeningMode::Ambient),
+        Some(ambient_view(true, true)),
+    );
+    let mut h = modes_harness(block, false, dark());
+    click_mode(&mut h, "Off");
+    h.get_by_role(Role::CheckBox).click();
+    h.run_steps(4);
+    assert_eq!(h.state(), &[], "an ambient write is waiting");
+
+    // A change away from Ambient is waiting: the ambient controls are still drawn, and
+    // `ambient.pending` is false, but the slider and the switch must not send either.
+    let block = mode_block(
+        ListeningMode::Ambient,
+        Some(ListeningMode::Off),
+        true,
+        ModeStatus::Waiting {
+            mode: ListeningMode::Off,
+        },
+        Some(ambient_view(true, false)),
+    );
+    let mut h = modes_harness(block, false, dark());
+    h.get_by_role(Role::CheckBox).click();
+    h.run_steps(4);
+    h.get_by_role(Role::Slider).focus();
+    h.run_steps(2);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(4);
+    assert_eq!(h.state(), &[], "a mode write is waiting");
+}
+
+#[test]
+fn modes_click_sends_the_mode_once_it_is_allowed() {
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        None,
+        true,
+        confirmed(ListeningMode::NoiseCancelling),
+        None,
+    );
+    let mut h = modes_harness(block, false, dark());
+    click_mode(&mut h, "Ambient Sound");
+    assert_eq!(h.state(), &[ModesOutcome::Pick(ListeningMode::Ambient)]);
+}
+
+// derived-doc: design/mock/index.html:883 (`D[dev].mode !== m`): the mode already on is not sent.
+#[test]
+fn modes_click_on_the_confirmed_mode_sends_nothing() {
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        None,
+        true,
+        confirmed(ListeningMode::NoiseCancelling),
+        None,
+    );
+    let mut h = modes_harness(block, false, dark());
+    click_mode(&mut h, "Noise Cancelling");
+    assert_eq!(h.state(), &[]);
+}
+
+// derived-doc: design/mock/index.html:607 (`${can ? "" : "disabled"}`), :269 (`.mode:disabled`).
+#[test]
+fn modes_click_on_a_disabled_button_returns_none() {
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        None,
+        false,
+        ModeStatus::LastKnown,
+        None,
+    );
+    let mut h = modes_harness(block, false, dark());
+    click_mode(&mut h, "Off");
+    assert_eq!(h.state(), &[]);
+}
+
+// derived-doc: design/mock/index.html:613 (the "Try again" button is in the failed line only),
+// :882-885 (`data-retry` writes the pending value again).
+#[test]
+fn modes_try_again_only_when_failed() {
+    let failed = ModeStatus::Failed {
+        requested: ListeningMode::Ambient,
+        still: ListeningMode::NoiseCancelling,
+    };
+    let block = mode_block(ListeningMode::NoiseCancelling, None, true, failed, None);
+    let mut h = modes_harness(block, false, dark());
+    h.get_by_label("Try again").click();
+    h.run_steps(4);
+    assert_eq!(h.state(), &[ModesOutcome::TryAgain]);
+
+    for status in [
+        ModeStatus::LastKnown,
+        ModeStatus::Waiting {
+            mode: ListeningMode::Ambient,
+        },
+        confirmed(ListeningMode::NoiseCancelling),
+        ModeStatus::Refused("the device refused".to_owned()),
+    ] {
+        let block = mode_block(ListeningMode::NoiseCancelling, None, true, status, None);
+        let h = modes_harness(block, false, dark());
+        assert!(
+            h.query_by_label("Try again").is_none(),
+            "no Try again outside a failed write"
+        );
+    }
+}
+
+// derived-doc: design/mock/index.html:611-614 (the status line's copy), :272 (`.mode-status.err`
+// is --red).
+#[test]
+fn modes_status_line_says_what_the_view_says() {
+    let failed = ModeStatus::Failed {
+        requested: ListeningMode::Ambient,
+        still: ListeningMode::NoiseCancelling,
+    };
+    let block = mode_block(ListeningMode::NoiseCancelling, None, true, failed, None);
+    let text = block.status_text("Studio Cans");
+    for pal in [dark(), light()] {
+        let h = modes_harness(block.clone(), false, pal);
+        let (color, _, _) = text_named(&h, &text).expect("the status text is drawn");
+        assert_eq!(color, pal.red);
+    }
+    let block = mode_block(
+        ListeningMode::Ambient,
+        None,
+        true,
+        confirmed(ListeningMode::Ambient),
+        None,
+    );
+    let h = modes_harness(block, false, dark());
+    let (color, ..) = text_named(&h, "Ambient Sound · confirmed by the device").unwrap();
+    assert_eq!(color, dark().text_2);
+}
+
+// derived-doc: design/mock/index.html:255-258 (`.modes`: padding 5, margin 14, border 1 --line,
+// --fill), :260 (`.mode` 46 high), :266 (`.mode.on` is --tone with white text), :269 (disabled
+// .45), :256 (gap 4, three 1fr columns).
+#[test]
+fn modes_geometry_and_colours() {
+    let pal = dark();
+    let block = mode_block(
+        ListeningMode::Ambient,
+        None,
+        true,
+        confirmed(ListeningMode::Ambient),
+        None,
+    );
+    let h = modes_harness(block, false, pal);
+    let rects = rect_shapes(&h);
+    let pill = rects
+        .iter()
+        .find(|r| r.fill == pal.fill && r.rect.height() == 58.0)
+        .expect("the 58 px pill (46 + 2 x 5 + 2 x 1)");
+    // 700 wide, less the harness's margin, the group's 1 px border and the 14 px margin, each
+    // side.
+    let wide = 700.0 - 2.0 * ORIGIN - 2.0 - 28.0;
+    assert_eq!(pill.rect.width(), wide);
+    assert_eq!(pill.rect.left(), ORIGIN + 1.0 + 14.0);
+    assert_eq!(pill.stroke.width, 1.0);
+    assert_eq!(pill.stroke.color, pal.line);
+    let on: Vec<_> = rects.iter().filter(|r| r.fill == TONE).collect();
+    assert_eq!(on.len(), 1, "one segment is on");
+    assert_eq!(on[0].rect.height(), 46.0);
+    assert!((on[0].rect.width() - (wide - 2.0 - 10.0 - 8.0) / 3.0).abs() < 0.5);
+    // The second of three: after the first and a 4 px gap.
+    assert!(
+        (on[0].rect.left() - (pill.rect.left() + 1.0 + 5.0 + on[0].rect.width() + 4.0)).abs() < 0.5
+    );
+    let (ink, ..) = text_named(&h, "Ambient Sound").unwrap();
+    assert_eq!(ink, Color32::WHITE);
+    let (ink, ..) = text_named(&h, "Off").unwrap();
+    assert_eq!(ink, pal.text_2);
+}
+
+// derived-doc: design/mock/index.html:269 (`.mode:disabled { opacity: .45 }`): 255 x .45 = 114.75,
+// so alpha 115.
+#[test]
+fn modes_disabled_buttons_are_dimmed_to_45_percent() {
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        None,
+        false,
+        ModeStatus::LastKnown,
+        None,
+    );
+    let h = modes_harness(block, false, dark());
+    // The segment's fill is the tone at alpha 115 (the shadow under it is fainter).
+    let want = Color32::from_rgba_unmultiplied(TONE.r(), TONE.g(), TONE.b(), 115);
+    let on = rect_shapes(&h)
+        .into_iter()
+        .find(|r| r.rect.height() == 46.0 && r.fill.a() == 115)
+        .expect("the on segment");
+    assert_eq!(on.fill.a(), 115);
+    for (got, expect) in [
+        (on.fill.r(), want.r()),
+        (on.fill.g(), want.g()),
+        (on.fill.b(), want.b()),
+    ] {
+        assert!(got.abs_diff(expect) <= 1, "{:?} is not {want:?}", on.fill);
+    }
+}
+
+// derived-doc: design/mock/index.html:267-268 (`.mode.pending`: a 2 px dashed outline in --tone,
+// and a spinner in --tone), :607 (the pending button shows the spinner before the icon).
+#[test]
+fn modes_pending_segment_has_a_dashed_outline_and_a_spinner() {
+    let waiting = ModeStatus::Waiting {
+        mode: ListeningMode::Ambient,
+    };
+    let pending = mode_block(
+        ListeningMode::NoiseCancelling,
+        Some(ListeningMode::Ambient),
+        true,
+        waiting,
+        None,
+    );
+    let h = modes_harness(pending, false, dark());
+    let outline = |h: &Harness<'_, Vec<ModesOutcome>>| {
+        shapes(h)
+            .iter()
+            .filter(|s| match s {
+                Shape::LineSegment { stroke, .. } => stroke.width == 2.0 && stroke.color == TONE,
+                Shape::Path(p) => {
+                    matches!(&p.stroke, egui::epaint::PathStroke { width, .. } if *width == 2.0)
+                }
+                _ => false,
+            })
+            .count()
+    };
+    assert!(outline(&h) > 10, "a dashed outline and the spinner arc");
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        None,
+        true,
+        confirmed(ListeningMode::NoiseCancelling),
+        None,
+    );
+    let h = modes_harness(block, false, dark());
+    assert_eq!(outline(&h), 0, "nothing pending draws neither");
+}
+
+// derived-doc: design/mock/index.html:607 (compact labels "Cancel" and "Ambient"), :608 (compact
+// returns the buttons only), :356-358 (`.tray .modes`: margin 8 0 6 44, padding 3; `.mode` 30 high).
+#[test]
+fn compact_modes_are_the_tray_size_with_short_labels_and_no_status() {
+    let block = mode_block(
+        ListeningMode::NoiseCancelling,
+        None,
+        true,
+        confirmed(ListeningMode::NoiseCancelling),
+        Some(ambient_view(true, false)),
+    );
+    let pal = dark();
+    let mut h = modes_harness(block, true, pal);
+    let pill = rect_shapes(&h)
+        .into_iter()
+        .find(|r| r.fill == pal.fill)
+        .expect("the pill");
+    assert_eq!(pill.rect.height(), 30.0 + 2.0 * 3.0 + 2.0);
+    assert_eq!(pill.rect.left(), ORIGIN + 44.0);
+    assert_eq!(pill.rect.top(), ORIGIN + 8.0);
+    for label in ["Cancel", "Ambient", "Off"] {
+        assert!(text_named(&h, label).is_some(), "{label}");
+    }
+    assert!(text_named(&h, "Noise Cancelling").is_none());
+    assert!(
+        texts(&h).iter().all(|(t, ..)| !t.contains("confirmed")),
+        "no status line in the tray"
+    );
+    assert!(h.query_by_label("Focus on voice").is_none(), "no extra");
+    click_mode(&mut h, "Ambient Sound");
+    assert_eq!(h.state(), &[ModesOutcome::Pick(ListeningMode::Ambient)]);
+}
+
+// derived-doc: design/mock/index.html:616 (the extra: "Ambient level" with the value, and the
+// "Focus on voice" row with its sub line), :273-275 (`.slider-row`).
+#[test]
+fn ambient_extra_reports_the_level_and_the_voice_switch() {
+    let block = mode_block(
+        ListeningMode::Ambient,
+        None,
+        true,
+        confirmed(ListeningMode::Ambient),
+        Some(ambient_view(true, false)),
+    );
+    let pal = dark();
+    let mut h = modes_harness(block, false, pal);
+    let (ink, ..) = text_named(&h, "Ambient level").expect("the label");
+    assert_eq!(ink, pal.text_2);
+    assert!(text_named(&h, "2").is_some(), "the confirmed level");
+    assert!(text_named(&h, "Lets voices through, keeps other noise down").is_some());
+    h.get_by_role(Role::CheckBox).click();
+    h.run_steps(4);
+    assert_eq!(h.state(), &[ModesOutcome::Voice]);
+    h.get_by_role(Role::Slider).focus();
+    h.run_steps(2);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(4);
+    assert_eq!(
+        h.state().last(),
+        Some(&ModesOutcome::Ambient(RangeOutcome::Released(3))),
+        "the level is 1 to 20, and a key press moves it by one"
+    );
+}
+
+// derived-doc: design/mock/index.html:616 (the extra is drawn only for Ambient Sound).
+#[test]
+fn no_extra_without_the_ambient_view() {
+    let block = mode_block(
+        ListeningMode::Off,
+        None,
+        true,
+        confirmed(ListeningMode::Off),
+        None,
+    );
+    let h = modes_harness(block, false, dark());
+    assert!(h.query_by_label("Ambient level").is_none());
+    assert!(h.query_by_role(Role::Slider).is_none());
+}
+
+// ---- Battery ----
+
+fn part(label: &str, percent: Option<u8>, charging: bool, level: Level) -> BatteryView {
+    let note = match (percent, charging) {
+        (None, _) => Some("the device did not reply".to_owned()),
+        (Some(_), true) => Some("charging".to_owned()),
+        (Some(_), false) => None,
+    };
+    BatteryView {
+        label: label.to_owned(),
+        percent,
+        charging,
+        level,
+        note,
+    }
+}
+
+fn batteries_harness<'a>(parts: Vec<BatteryView>, width: f32, pal: Palette) -> Harness<'a> {
+    let mut svgs = Svgs::default();
+    harness(vec2(width, 200.0), (), move |ui, ()| {
+        batteries(ui, &parts, &mut svgs, &pal);
+    })
+    .into_unit()
+}
+
+/// The y of the baseline of the text `text`.
+fn baseline(h: &Harness<'_>, text: &str) -> f32 {
+    shapes(h)
+        .iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == text => {
+                let row = t.galley.rows.first()?;
+                let glyph = row.glyphs.first()?;
+                Some(t.pos.y + row.pos.y + glyph.pos.y)
+            }
+            _ => None,
+        })
+        .unwrap_or(f32::NAN)
+}
+
+/// The meshes drawn with vertex colours only (a gradient), not with a texture.
+fn gradients<S>(h: &Harness<'_, S>) -> usize {
+    shapes(h)
+        .iter()
+        .filter(|s| matches!(s, Shape::Mesh(m) if m.texture_id == egui::TextureId::default()))
+        .count()
+}
+
+fn meshes<S>(h: &Harness<'_, S>) -> usize {
+    shapes(h)
+        .iter()
+        .filter(|s| matches!(s, Shape::Mesh(_)))
+        .count()
+}
+
+// derived-doc: design/mock/index.html:229 (`.batt { flex: 1; max-width: 150px }`), :228
+// (`.batteries { gap: 14px }`, margin-top 10), :230-231 (the numeral 40 px, weight 300, then the
+// `%` 17 px, weight 500, --text-2, baseline aligned), :234-235 (`.batt-bar` 5 px, radius 3,
+// --fill-2, the fill is --green and as wide as the percent), :239 (`.batt-label` --text-2).
+#[test]
+fn batteries_numerals_bar_and_label() {
+    for pal in [dark(), light()] {
+        let parts = vec![
+            part("Left", Some(72), false, Level::Ok),
+            part("Right", Some(61), false, Level::Ok),
+        ];
+        let h = batteries_harness(parts, 700.0, pal);
+        let (ink, weight, pos) = text_named(&h, "72").expect("the numeral");
+        assert_eq!((ink, weight), (pal.text, 300.0));
+        let left = pos.x;
+        let (ink, weight, _) = text_named(&h, "%").expect("the unit");
+        assert_eq!((ink, weight), (pal.text_2, 500.0));
+        assert!((baseline(&h, "72") - baseline(&h, "%")).abs() < 0.5);
+        // Two parts: 150 wide each, 14 apart.
+        let (_, _, right) = text_named(&h, "61").unwrap();
+        assert_eq!(right.x - left, 150.0 + 14.0);
+        let rects = rect_shapes(&h);
+        let tracks: Vec<_> = rects.iter().filter(|r| r.fill == pal.fill_2).collect();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].rect.size(), vec2(150.0, 5.0));
+        let fills: Vec<_> = rects.iter().filter(|r| r.fill == pal.green).collect();
+        assert_eq!(fills.len(), 2);
+        assert!((fills[0].rect.width() - 0.72 * 150.0).abs() < 0.01);
+        assert_eq!(fills[0].rect.height(), 5.0);
+        assert_eq!(fills[0].rect.left(), tracks[0].rect.left());
+        let (ink, ..) = text_named(&h, "Left").expect("the label");
+        assert_eq!(ink, pal.text_2);
+        // The numeral, then the bar 10 px under its 40 px line, then the label 7 px under the bar.
+        assert_eq!(tracks[0].rect.top() - pos.y, 40.0 + 10.0);
+        let (_, _, label) = text_named(&h, "Left").unwrap();
+        assert_eq!(label.y - tracks[0].rect.bottom(), 7.0);
+    }
+}
+
+// derived-doc: design/mock/index.html:229 (`flex: 1`): the parts share the width when it is under
+// 2 x 150 + 14.
+#[test]
+fn batteries_share_a_narrow_width() {
+    let parts = vec![
+        part("Left", Some(72), false, Level::Ok),
+        part("Right", Some(61), false, Level::Ok),
+    ];
+    let h = batteries_harness(parts, 200.0, dark());
+    let tracks: Vec<_> = rect_shapes(&h)
+        .into_iter()
+        .filter(|r| r.fill == dark().fill_2)
+        .collect();
+    // The harness's panel has 8 points of margin on each side.
+    assert_eq!(tracks[0].rect.width(), (200.0 - 16.0 - 14.0) / 2.0);
+}
+
+// derived-doc: design/mock/index.html:236-238 (`mid` --orange, `low` --red, `old` --text-3), :551
+// (15 and 30 are the thresholds, which the view model applies).
+#[test]
+fn battery_bar_colours() {
+    let pal = dark();
+    for (level, color) in [
+        (Level::Ok, pal.green),
+        (Level::Mid, pal.orange),
+        (Level::Low, pal.red),
+        (Level::Old, pal.text_3),
+    ] {
+        let h = batteries_harness(vec![part("Left", Some(50), false, level)], 700.0, pal);
+        let fills: Vec<_> = rect_shapes(&h)
+            .into_iter()
+            .filter(|r| r.fill != pal.fill_2 && r.rect.height() == 5.0)
+            .collect();
+        assert_eq!(fills.len(), 1, "{level:?}");
+        assert_eq!(fills[0].fill, color, "{level:?}");
+        assert_eq!(fills[0].rect.width(), 75.0);
+    }
+}
+
+// derived-doc: design/mock/index.html:240 (`.batt.stale .batt-num { color: var(--text-2) }`).
+#[test]
+fn old_numerals_are_text_2() {
+    let pal = dark();
+    let h = batteries_harness(vec![part("Left", Some(50), false, Level::Old)], 700.0, pal);
+    let (ink, ..) = text_named(&h, "50").unwrap();
+    assert_eq!(ink, pal.text_2);
+}
+
+// derived-doc: design/mock/index.html:555-556 (unknown: "—", `.unknown` is --text-3, an empty bar,
+// the label with " · " and why), rule A1 (unknown is not 0%). The reason is the view's note:
+// dc-core reading.rs:54 (`NoReply`, "the device did not reply").
+#[test]
+fn battery_unknown_draws_dash() {
+    for pal in [dark(), light()] {
+        let h = batteries_harness(vec![part("Case", None, false, Level::Ok)], 700.0, pal);
+        let (ink, weight, _) = text_named(&h, "—").expect("a dash");
+        assert_eq!((ink, weight), (pal.text_3, 300.0));
+        assert!(
+            texts(&h)
+                .iter()
+                .all(|(t, ..)| !t.starts_with('0') && t != "%"),
+            "no 0 and no unit for an unknown charge"
+        );
+        let rects = rect_shapes(&h);
+        assert_eq!(
+            rects.iter().filter(|r| r.rect.height() == 5.0).count(),
+            1,
+            "the empty track only, no fill"
+        );
+        assert!(text_named(&h, "Case · the device did not reply").is_some());
+    }
+    // An unknown charge on an old reading is --text-2, as the mock's more specific rule says.
+    let pal = dark();
+    let h = batteries_harness(vec![part("Case", None, false, Level::Old)], 700.0, pal);
+    let (ink, ..) = text_named(&h, "—").unwrap();
+    assert_eq!(ink, pal.text_2);
+}
+
+// derived-doc: design/mock/index.html:232 (the bolt, 16 px, --green, beside the numeral), :556
+// (" · charging").
+#[test]
+fn charging_draws_the_bolt_and_says_so() {
+    let with = batteries_harness(vec![part("Left", Some(40), true, Level::Ok)], 700.0, dark());
+    assert_eq!(meshes(&with), 1);
+    assert!(text_named(&with, "Left · charging").is_some());
+    let without = batteries_harness(
+        vec![part("Left", Some(40), false, Level::Ok)],
+        700.0,
+        dark(),
+    );
+    assert_eq!(meshes(&without), 0);
+    assert!(text_named(&without, "Left").is_some());
+}
+
+fn mini_harness<'a>(parts: Vec<BatteryView>, stale: bool, pal: Palette) -> Harness<'a> {
+    harness(vec2(400.0, 100.0), (), move |ui, ()| {
+        mini_batteries(ui, &parts, stale, &pal);
+    })
+    .into_unit()
+}
+
+// derived-doc: design/mock/index.html:298 (`gap: 12px`, margin-top 9), :299 (`.mb` gap 5), :300
+// (`.mb-bar` 24 x 11, radius 4, border 1.5 --text-3, padding 1), :301 (the cap 2 x 3 at right
+// -4, top 2.5), :302 (the fill is 100% of the padding box, radius 2, --green), :305 (`strong`
+// is --text, 600), :571 (the first letter of the part before its value when there are several;
+// the trailing space of the template is dropped between flex items).
+#[test]
+fn mini_batteries_bar_cap_and_text() {
+    for pal in [dark(), light()] {
+        let parts = vec![
+            part("Left", Some(64), false, Level::Ok),
+            part("Right", Some(61), false, Level::Ok),
+        ];
+        let h = mini_harness(parts, false, pal);
+        let rects = rect_shapes(&h);
+        let bars: Vec<_> = rects
+            .iter()
+            .filter(|r| r.rect.size() == vec2(24.0, 11.0))
+            .collect();
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].stroke.width, 1.5);
+        assert_eq!(bars[0].stroke.color, pal.text_3);
+        assert_eq!(bars[0].corner_radius, egui::CornerRadius::same(4));
+        // The 9 px margin, then the bar centred on the text row (`align-items: center`).
+        let (_, _, value) = text_named(&h, "64%").expect("the value");
+        assert!(bars[0].rect.top() >= 8.0 + 9.0);
+        assert!((bars[0].rect.center().y - (value.y + 7.5)).abs() < 2.0);
+        let fills: Vec<_> = rects.iter().filter(|r| r.fill == pal.green).collect();
+        assert_eq!(fills.len(), 2);
+        // 24 less the 1.5 border and 1 padding of each side.
+        assert!((fills[0].rect.width() - 0.64 * 19.0).abs() < 0.01);
+        assert_eq!(fills[0].rect.height(), 6.0);
+        let caps: Vec<_> = rects
+            .iter()
+            .filter(|r| r.rect.size() == vec2(2.0, 3.0))
+            .collect();
+        assert_eq!(caps.len(), 2);
+        assert_eq!(caps[0].fill, pal.text_3);
+        // Its right edge is 4 px past the padding box, 2.5 past the bar.
+        assert_eq!(caps[0].rect.right(), bars[0].rect.right() + 2.5);
+        assert_eq!(caps[0].rect.top(), bars[0].rect.top() + 1.5 + 2.5);
+        let (ink, weight, _) = text_named(&h, "64%").unwrap();
+        assert_eq!((ink, weight), (pal.text, 600.0));
+        let (ink, weight, _) = text_named(&h, "L").unwrap();
+        assert_eq!((ink, weight), (pal.text_2, 400.0));
+        // The second part starts after the first, its text, and 12 px.
+        let (_, _, second) = text_named(&h, "R").unwrap();
+        let (_, _, first) = text_named(&h, "L").unwrap();
+        assert!(second.x > first.x + 24.0 + 12.0);
+    }
+}
+
+#[test]
+fn mini_battery_of_one_part_has_no_letter() {
+    let h = mini_harness(
+        vec![part("Headphones", Some(72), false, Level::Ok)],
+        false,
+        dark(),
+    );
+    assert!(texts(&h).iter().all(|(t, ..)| t != "H"));
+    assert!(text_named(&h, "72%").is_some());
+}
+
+// derived-doc: design/mock/index.html:558-559 (unknown: an empty bar and "—"), :306 (`b.old`
+// is --text-3), :307 (`.minibatt.stale .mb strong` is --text-2, 500).
+#[test]
+fn mini_battery_unknown_and_stale() {
+    let pal = dark();
+    let h = mini_harness(vec![part("Case", None, false, Level::Ok)], false, pal);
+    assert!(text_named(&h, "—").is_some());
+    assert_eq!(
+        rect_shapes(&h)
+            .iter()
+            .filter(|r| r.fill == pal.green)
+            .count(),
+        0
+    );
+    let h = mini_harness(vec![part("Left", Some(64), false, Level::Ok)], true, pal);
+    let (ink, weight, _) = text_named(&h, "64%").unwrap();
+    assert_eq!((ink, weight), (pal.text_2, 500.0));
+    let fills: Vec<_> = rect_shapes(&h)
+        .into_iter()
+        .filter(|r| r.fill == pal.text_3 && r.rect.height() == 6.0)
+        .collect();
+    assert_eq!(fills.len(), 1, "an old fill is --text-3");
+    // A part that is old on a live link is old too.
+    let h = mini_harness(vec![part("Left", Some(64), false, Level::Old)], false, pal);
+    let (ink, ..) = text_named(&h, "64%").unwrap();
+    assert_eq!(ink, pal.text_2);
+}
+
+// ---- Ring ----
+
+fn ring_harness<'a>(view: RingView, pal: Palette) -> Harness<'a> {
+    harness(vec2(60.0, 60.0), (), move |ui, ()| {
+        ring(ui.painter(), egui::pos2(30.0, 30.0), &view, &pal);
+    })
+    .into_unit()
+}
+
+fn ring_view(percent: Option<u8>, color: RingColor, dashed: bool) -> RingView {
+    RingView {
+        percent,
+        color,
+        dashed,
+    }
+}
+
+// derived-doc: design/mock/index.html:766-770 (r 18.5, stroke 2.5, the track --fill-2, the arc
+// from 12 o'clock clockwise, `stroke-dashoffset = c x (1 - p / 100)`, round caps; red at 15 or
+// less, orange at 30 or less, green, `--text-3` when not live).
+#[test]
+fn ring_arc_starts_at_twelve_and_runs_clockwise() {
+    let pal = dark();
+    let h = ring_harness(ring_view(Some(50), RingColor::Orange, false), pal);
+    let circles: Vec<_> = shapes(&h)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Circle(c) if c.radius == 18.5 => Some(c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(circles.len(), 1, "the track");
+    assert_eq!(circles[0].stroke.width, 2.5);
+    assert_eq!(circles[0].stroke.color, pal.fill_2);
+    assert_eq!(circles[0].center, egui::pos2(30.0, 30.0));
+    let arc = shapes(&h)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Path(p) if p.stroke.width == 2.5 => Some(p),
+            _ => None,
+        })
+        .expect("the arc");
+    let first = arc.points[0];
+    let last = arc.points[arc.points.len() - 1];
+    assert!(
+        (first - egui::pos2(30.0, 30.0 - 18.5)).length() < 0.01,
+        "12 o'clock: {first:?}"
+    );
+    assert!(
+        (last - egui::pos2(30.0, 30.0 + 18.5)).length() < 0.05,
+        "half way round: {last:?}"
+    );
+    assert!(arc.points[1].x > first.x, "clockwise on screen");
+    for p in &arc.points {
+        assert!(((*p - egui::pos2(30.0, 30.0)).length() - 18.5).abs() < 0.05);
+    }
+}
+
+#[test]
+fn ring_colours_follow_the_view() {
+    let pal = dark();
+    for (color, expect) in [
+        (RingColor::Green, pal.green),
+        (RingColor::Orange, pal.orange),
+        (RingColor::Red, pal.red),
+        (RingColor::Grey, pal.text_3),
+    ] {
+        let h = ring_harness(ring_view(Some(40), color, false), pal);
+        let found = shapes(&h).into_iter().any(|s| match s {
+            Shape::Path(p) => {
+                matches!(&p.stroke.color, egui::epaint::ColorMode::Solid(c) if *c == expect)
+            }
+            _ => false,
+        });
+        assert!(found, "{color:?}");
+    }
+}
+
+// derived-doc: design/mock/index.html:768 (`stroke-dasharray="2.5 3.5"` on the track when nothing
+// is known) and :769 (no arc then).
+#[test]
+fn ring_with_nothing_known_is_a_dashed_track_without_an_arc() {
+    let pal = dark();
+    let h = ring_harness(ring_view(None, RingColor::Grey, true), pal);
+    let all = shapes(&h);
+    assert!(
+        !all.iter().any(|s| matches!(s, Shape::Circle(_))),
+        "a dashed track is not a full circle"
+    );
+    let dashes: Vec<_> = all
+        .iter()
+        .filter(|s| matches!(s, Shape::Path(_) | Shape::LineSegment { .. }))
+        .collect();
+    // 2 pi x 18.5 = 116.2 long, one dash and gap per 6.
+    assert!((19..=20).contains(&dashes.len()), "{}", dashes.len());
+}
+
+// ---- Nav item ----
+
+fn nav(sub: NavSub, dim: bool, charging: bool, ring: RingView) -> NavItem {
+    NavItem {
+        id: dc_core::DeviceId::from_bytes([1; 16]),
+        name: "Studio Cans".to_owned(),
+        sub,
+        art: Art::Headphones,
+        ring,
+        charging,
+        dim,
+        tone: if dim {
+            dc_app::theme::tokens::OFF_TONE
+        } else {
+            TONE
+        },
+    }
+}
+
+fn status() -> NavSub {
+    NavSub::Status {
+        percent: Some(72),
+        what: "Noise Cancelling".to_owned(),
+    }
+}
+
+fn nav_harness<'a>(item: NavItem, active: bool, pal: Palette) -> Harness<'a, Vec<()>> {
+    let mut svgs = Svgs::default();
+    harness(
+        vec2(256.0, 120.0),
+        Vec::new(),
+        move |ui, clicks: &mut Vec<()>| {
+            ui.add_space(20.0);
+            if nav_item(ui, &mut svgs, &item, active, &pal).clicked() {
+                clicks.push(());
+            }
+        },
+    )
+}
+
+// derived-doc: design/mock/index.html:100 (min-height 52, padding 6 10 6 7, gap 11), :108 (avatar
+// 40), :111-112 (chip 30, tone 26%), :117-120 (name 13.5 / 600, sub 11.5, `b` 600 --text), :121
+// (`.warn` is --orange).
+#[test]
+fn nav_item_layout_and_text() {
+    for pal in [dark(), light()] {
+        let ring_view = ring_view(Some(72), RingColor::Green, false);
+        let mut h = nav_harness(nav(status(), false, false, ring_view), false, pal);
+        let (ink, weight, name) = text_named(&h, "Studio Cans").unwrap();
+        assert_eq!((ink, weight), (pal.text, 600.0));
+        // 7 + 40 + 11 from the left.
+        assert_eq!(name.x, ORIGIN + 7.0 + 40.0 + 11.0);
+        let (ink, weight, _) = text_named(&h, "72%").unwrap();
+        assert_eq!((ink, weight), (pal.text, 600.0));
+        let (ink, weight, _) = text_named(&h, " · Noise Cancelling").unwrap();
+        assert_eq!((ink, weight), (pal.text_2, 400.0));
+        let node = h.get_by_label("Studio Cans");
+        let rect = node.rect();
+        assert_eq!(rect.height(), 52.0);
+        assert_eq!(rect.width(), 256.0 - 2.0 * ORIGIN);
+        let chip = shapes(&h)
+            .into_iter()
+            .find_map(|s| match s {
+                Shape::Circle(c) if c.radius == 15.0 => Some(c),
+                _ => None,
+            })
+            .expect("the 30 px chip");
+        assert_eq!(chip.fill, mix(TONE, 26, Mix::Transparent));
+        assert_eq!(
+            chip.center,
+            egui::pos2(ORIGIN + 7.0 + 20.0, ORIGIN + 20.0 + 26.0)
+        );
+        node.click();
+        h.run();
+        assert_eq!(h.state().len(), 1);
+    }
+}
+
+// derived-doc: design/mock/index.html:121 (`.nav-sub.warn { color: var(--orange) }`), :784.
+#[test]
+fn nav_item_warning_line_is_orange() {
+    let pal = dark();
+    let h = nav_harness(
+        nav(
+            NavSub::Warn("Link lost at 14:29".to_owned()),
+            true,
+            false,
+            ring_view(Some(72), RingColor::Grey, false),
+        ),
+        false,
+        pal,
+    );
+    let (ink, weight, _) = text_named(&h, "Link lost at 14:29").unwrap();
+    assert_eq!((ink, weight), (pal.orange, 400.0));
+}
+
+// derived-doc: design/mock/index.html:123-124 (`.nav-item.dim`: the name and the `b` are --text-2,
+// weight 500), :786 (the chip takes the grey tone).
+#[test]
+fn dim_nav_item_is_grey_and_lighter() {
+    let pal = dark();
+    let h = nav_harness(
+        nav(
+            status(),
+            true,
+            false,
+            ring_view(Some(72), RingColor::Grey, false),
+        ),
+        false,
+        pal,
+    );
+    let (ink, weight, _) = text_named(&h, "Studio Cans").unwrap();
+    assert_eq!((ink, weight), (pal.text_2, 500.0));
+    let (ink, weight, _) = text_named(&h, "72%").unwrap();
+    assert_eq!((ink, weight), (pal.text_2, 500.0));
+}
+
+// derived-doc: design/mock/index.html:783 (the unknown percent is "—" in the `b`).
+#[test]
+fn nav_item_unknown_percent_is_a_dash() {
+    let h = nav_harness(
+        nav(
+            NavSub::Status {
+                percent: None,
+                what: "Noise Cancelling".to_owned(),
+            },
+            false,
+            false,
+            ring_view(None, RingColor::Grey, true),
+        ),
+        false,
+        dark(),
+    );
+    assert!(text_named(&h, "—").is_some());
+}
+
+// derived-doc: design/mock/index.html:115-116 (`.bolt`: 15 px --green circle at right -1 bottom
+// -1 of the avatar, a white 10 px bolt).
+#[test]
+fn charging_nav_item_has_the_bolt_badge() {
+    let pal = dark();
+    let ring_view = ring_view(Some(72), RingColor::Green, false);
+    let with = nav_harness(nav(status(), false, true, ring_view), false, pal);
+    let bolt = shapes(&with)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Circle(c) if c.radius == 7.5 => Some(c),
+            _ => None,
+        })
+        .expect("the bolt badge");
+    assert_eq!(bolt.fill, pal.green);
+    assert_eq!(
+        bolt.center,
+        egui::pos2(
+            ORIGIN + 7.0 + 40.0 + 1.0 - 7.5,
+            ORIGIN + 20.0 + 6.0 + 40.0 + 1.0 - 7.5
+        )
+    );
+    let without = nav_harness(nav(status(), false, false, ring_view), false, pal);
+    assert!(
+        !shapes(&without)
+            .iter()
+            .any(|s| matches!(s, Shape::Circle(c) if c.radius == 7.5))
+    );
+}
+
+// derived-doc: design/mock/index.html:104-107 (`.nav-item.active`: a 100deg gradient of the tone
+// 30% to 12% and an inset 1 px ring of the tone at 38%), :103 (hover is --fill).
+#[test]
+fn active_nav_item_has_the_tone_gradient_and_ring() {
+    let pal = dark();
+    let ring_view = ring_view(Some(72), RingColor::Green, false);
+    let active = nav_harness(nav(status(), false, false, ring_view), true, pal);
+    let ring_color = mix(TONE, effect::NAV_ACTIVE_RING_PERCENT, Mix::Transparent);
+    let has_ring = rect_shapes(&active)
+        .iter()
+        .any(|r| r.stroke.width == 1.0 && r.stroke.color == ring_color && r.rect.height() == 52.0);
+    assert!(has_ring, "the inset ring");
+    assert!(gradients(&active) >= 1, "the gradient");
+    let idle = nav_harness(nav(status(), false, false, ring_view), false, pal);
+    assert_eq!(gradients(&idle), 0);
+    assert!(!rect_shapes(&idle).iter().any(|r| r.rect.height() == 52.0));
+}
+
+// ---- Badge ----
+
+fn badge_harness<'a>(count: usize, pal: Palette) -> Harness<'a> {
+    harness(vec2(200.0, 60.0), (), move |ui, ()| {
+        badge(ui, count, &pal);
+    })
+    .into_unit()
+}
+
+// derived-doc: design/mock/index.html:128 (`.nav-badge`: min-width 20, height 20, padding 0 6,
+// radius 999, --orange, white 11 px / 700), :793 (the mock draws it only when the count is not 0).
+#[test]
+fn badge_is_an_orange_pill_with_the_count() {
+    for pal in [dark(), light()] {
+        let h = badge_harness(3, pal);
+        let pill = rect_shapes(&h).into_iter().next().expect("the pill");
+        assert_eq!(pill.fill, pal.orange);
+        assert_eq!(pill.rect.height(), 20.0);
+        assert_eq!(
+            pill.rect.width(),
+            20.0,
+            "one digit is narrower than the minimum"
+        );
+        let (ink, weight, _) = text_named(&h, "3").unwrap();
+        assert_eq!((ink, weight), (Color32::WHITE, 700.0));
+        let h = badge_harness(1234, pal);
+        let pill = rect_shapes(&h).into_iter().next().unwrap();
+        let wide = shapes(&h)
+            .into_iter()
+            .find_map(|s| match s {
+                Shape::Text(t) => Some(t.galley.size().x),
+                _ => None,
+            })
+            .unwrap();
+        assert!((pill.rect.width() - (wide + 12.0)).abs() < 0.01);
+    }
+}
+
+#[test]
+fn badge_of_zero_draws_nothing() {
+    let h = badge_harness(0, dark());
+    assert_eq!(rect_shapes(&h).len(), 0);
+    assert_eq!(texts(&h).len(), 0);
+}
+
+// ---- Dialog ----
+
+const FORGET_BODY: [(&str, bool); 1] = [(
+    "This unpairs it from this computer. To use it again you will have to pair it again.",
+    false,
+)];
+const FIND_BODY: [(&str, bool); 2] = [
+    ("The buds will play a loud, rising sound. ", false),
+    ("Take them out of your ears first.", true),
+];
+const FACTS: [(&str, &str); 2] = [("Device", "Studio Cans"), ("Model", "WH-1000XM4")];
+
+fn forget_spec<'a>(pal: &Palette) -> DialogSpec<'a> {
+    DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red,
+        title: "Forget Studio Cans?",
+        body: &FORGET_BODY,
+        facts: &FACTS,
+        cancel: "Cancel",
+        confirm: "Forget Device",
+        confirm_kind: BtnKind::Red,
+    }
+}
+
+type DialogState = (Vec<DialogOutcome>, u32);
+
+fn dialog_harness<'a>(body: &'a [(&'a str, bool)], pal: Palette) -> Harness<'a, DialogState> {
+    let mut svgs = Svgs::default();
+    steady(
+        vec2(700.0, 560.0),
+        (Vec::new(), 0),
+        move |ui, state: &mut DialogState| {
+            // Something under the scrim that a click must not reach.
+            let rect = egui::Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(120.0, 30.0));
+            if ui.put(rect, egui::Button::new("Under")).clicked() {
+                state.1 += 1;
+            }
+            let spec = DialogSpec {
+                body,
+                ..forget_spec(&pal)
+            };
+            let out = dialog(ui.ctx(), &spec, &mut svgs, &pal);
+            if out != DialogOutcome::Open {
+                state.0.push(out);
+            }
+        },
+    )
+}
+
+// derived-doc: design/mock/index.html:871 / :886 (a dialog is closed by its buttons), and the
+// platform habit that Escape cancels a dialog (the plan, Task 13: `dialog_escape_cancels`).
+#[test]
+fn dialog_escape_cancels() {
+    let mut h = dialog_harness(&FORGET_BODY, dark());
+    assert!(h.state().0.is_empty(), "open until told otherwise");
+    h.key_press(Key::Escape);
+    h.run_steps(4);
+    assert_eq!(h.state().0, [DialogOutcome::Cancel]);
+}
+
+// derived-doc: design/mock/index.html:829 (Cancel and the confirm button are the only ways out);
+// a stray Enter must not confirm a sensitive action (rule A4).
+#[test]
+fn dialog_buttons_report_and_other_input_does_not() {
+    let mut h = dialog_harness(&FORGET_BODY, dark());
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    // A click on the scrim, away from the card and over the widget under it.
+    h.hover_at(Pos2::new(20.0, 20.0));
+    h.run_steps(2);
+    h.drag_at(Pos2::new(20.0, 20.0));
+    h.run_steps(2);
+    h.drop_at(Pos2::new(20.0, 20.0));
+    h.run_steps(4);
+    assert_eq!(h.state().0, [], "Enter and the scrim do nothing");
+    assert_eq!(h.state().1, 0, "the widget under the scrim got no click");
+    h.get_by_label("Forget Device").click();
+    h.run_steps(4);
+    assert_eq!(h.state().0, [DialogOutcome::Confirm]);
+
+    let mut h = dialog_harness(&FORGET_BODY, dark());
+    h.get_by_label("Cancel").click();
+    h.run_steps(4);
+    assert_eq!(h.state().0, [DialogOutcome::Cancel]);
+}
+
+// derived-doc: design/mock/index.html:329 (`.scrim`: rgba(5,6,15,.35), the whole window), :330
+// (`.dialog`: 380 wide, --window, 1px --line, radius 28, centred), :331 (icon 58), :333 (h2 18),
+// :335-338 (`.facts`), :339-340 (two buttons, 38 high, gap 8, flex 1), :334 (`p b`).
+#[test]
+fn dialog_card_scrim_facts_and_buttons() {
+    for pal in [dark(), light()] {
+        let h = dialog_harness(&FIND_BODY, pal);
+        let rects = rect_shapes(&h);
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, vec2(700.0, 560.0));
+        let scrim = rects.iter().find(|r| r.rect == screen).expect("the scrim");
+        assert_eq!(
+            scrim.fill,
+            // .35 x 255 = 89.25
+            Color32::from_rgba_unmultiplied(5, 6, 15, 89)
+        );
+        let card = rects
+            .iter()
+            .find(|r| r.rect.width() == 380.0 && r.fill == pal.window)
+            .expect("the card");
+        assert_eq!(card.rect.center().x, 350.0);
+        assert!((card.rect.center().y - 280.0).abs() <= 1.0);
+        assert_eq!(card.stroke.width, 1.0);
+        assert_eq!(card.stroke.color, pal.line);
+        assert_eq!(card.corner_radius, egui::CornerRadius::same(28));
+        let (ink, weight, title) = text_named(&h, "Forget Studio Cans?").unwrap();
+        assert_eq!((ink, weight), (pal.text, 700.0));
+        // The title is centred in the card.
+        assert!(shapes(&h).iter().any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Forget Studio Cans?" && (t.pos.x + t.galley.size().x / 2.0 - 350.0).abs() < 1.0)), "{title:?}");
+        let facts = rects
+            .iter()
+            .find(|r| r.fill == pal.surface)
+            .expect("the facts box");
+        assert_eq!(facts.corner_radius, egui::CornerRadius::same(16));
+        // The card is 380 wide with its 1 px border inside; the content is 24 px in from that.
+        assert_eq!(facts.rect.width(), 380.0 - 2.0 - 48.0);
+        assert_eq!(facts.rect.left() - card.rect.left(), 1.0 + 24.0);
+        let (ink, weight, _) = text_named(&h, "Device").unwrap();
+        assert_eq!((ink, weight), (pal.text_2, 400.0));
+        let (ink, weight, _) = text_named(&h, "Studio Cans").unwrap();
+        assert_eq!((ink, weight), (pal.text, 700.0));
+        let buttons: Vec<_> = rects
+            .iter()
+            .filter(|r| r.rect.height() == 38.0 && r.rect.width() > 100.0)
+            .collect();
+        assert_eq!(buttons.len(), 2);
+        assert_eq!(buttons[0].rect.width(), (380.0 - 2.0 - 48.0 - 8.0) / 2.0);
+        assert_eq!(buttons[0].fill, pal.fill);
+        assert_eq!(buttons[1].fill, pal.red);
+        assert_eq!(buttons[1].rect.left() - buttons[0].rect.right(), 8.0);
+    }
+}
+
+// derived-doc: design/mock/index.html:334 (`.dialog p`: --text-2, line-height 1.5, centred),
+// :817-818 (`<b>` inside the paragraph is bold, 700).
+#[test]
+fn dialog_body_is_one_paragraph_of_runs() {
+    let pal = dark();
+    let h = dialog_harness(&FIND_BODY, pal);
+    let galley = shapes(&h)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.job.sections.len() == 2 => Some(t.galley),
+            _ => None,
+        })
+        .expect("one galley of two runs");
+    let weight = |i: usize| {
+        galley.job.sections[i]
+            .format
+            .coords
+            .as_ref()
+            .iter()
+            .find(|(tag, _)| tag.to_be_bytes() == *b"wght")
+            .map(|(_, v)| *v)
+    };
+    assert_eq!((weight(0), weight(1)), (Some(400.0), Some(700.0)));
+    assert_eq!(galley.job.sections[0].format.color, pal.text_2);
+    assert_eq!(galley.job.sections[1].format.color, pal.text_2);
+    assert_eq!(galley.job.sections[0].format.line_height, Some(13.0 * 1.5));
+    assert_eq!(galley.job.halign, egui::Align::Center);
 }

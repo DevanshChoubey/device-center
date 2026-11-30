@@ -91,6 +91,25 @@ pub const FACTS_ROW: TextSpec = spec(12.5, 400, 0.0, None);
 /// `.tray-foot button`: design/mock/index.html:361.
 pub const TRAY_FOOT_BUTTON: TextSpec = spec(12.0, 600, 0.0, None);
 
+/// `.nav-name` of a dimmed item: design/mock/index.html:123.
+pub const NAV_NAME_DIM: TextSpec = spec(13.5, 500, 0.0, None);
+/// `.nav-sub b`: design/mock/index.html:120.
+pub const NAV_SUB_BOLD: TextSpec = spec(11.5, 600, 0.0, None);
+/// `.nav-sub b` of a dimmed item: design/mock/index.html:124.
+pub const NAV_SUB_BOLD_DIM: TextSpec = spec(11.5, 500, 0.0, None);
+/// `.mb strong`: design/mock/index.html:305.
+pub const MINIBATT_BOLD: TextSpec = spec(12.0, 600, 0.0, None);
+/// `.minibatt.stale .mb strong`: design/mock/index.html:307.
+pub const MINIBATT_BOLD_STALE: TextSpec = spec(12.0, 500, 0.0, None);
+/// `.mode span` in the tray: design/mock/index.html:359.
+pub const TRAY_MODE_LABEL: TextSpec = spec(11.0, 600, 0.0, None);
+/// `.dialog p`: design/mock/index.html:334 (the body size, `line-height: 1.5`).
+pub const DIALOG_BODY: TextSpec = spec(13.0, 400, 0.0, Some(1.5));
+/// `.dialog p b`: design/mock/index.html:334 (a `b` is bold, 700).
+pub const DIALOG_BODY_BOLD: TextSpec = spec(13.0, 700, 0.0, Some(1.5));
+/// `.facts b`: design/mock/index.html:336 (a `b` is bold, 700; the size is the row's).
+pub const FACTS_VALUE: TextSpec = spec(12.5, 700, 0.0, None);
+
 /// `.row-value`: design/mock/index.html:175 (the body size; only its colour is set).
 pub const ROW_VALUE: TextSpec = spec(13.0, 400, 0.0, None);
 /// `.btn`: design/mock/index.html:187 (weight 600; the size is the body's).
