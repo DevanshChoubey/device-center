@@ -8,11 +8,11 @@ use crate::paint::svg::Art;
 
 use super::device::LinkView;
 use super::device::{
-    BatteryView, Level, Scope, art_for, batteries, display_name, fresh_line, link_view,
-    link_view_for,
+    BatteryView, Level, Scope, art_for, batteries, display_name, fresh_line, link_view_for,
 };
-use super::galaxy::tone_family;
-use super::home::{alerts, in_connected_group, is_live, mode_line, recognised, tone};
+use super::galaxy::home as galaxy_home;
+use super::galaxy::{GalaxyStatus, status, tone_family};
+use super::home::{alerts, is_listed_connected, is_live_for, mode_line, recognised, tone};
 use super::time::{Now, at_phrase};
 
 /// The colour of a battery ring.
@@ -54,6 +54,9 @@ pub enum NavSub {
     /// A line for a device that is not connected: "Last seen …".
     Seen(String),
 }
+
+/// The line of a Galaxy device that was never read on this run (design/mock/index.html:845).
+const UNREAD_SUB: &str = "Not connected \u{b7} not read yet";
 
 /// The unknown charge in a sidebar row (design/mock/index.html:782, commit 2428585).
 const UNKNOWN_PERCENT: &str = "—";
@@ -160,6 +163,18 @@ fn ring(parts: &[BatteryView], live: bool) -> RingView {
 }
 
 fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
+    // design/mock/index.html:846: a Galaxy state that replaces the settings is "<charge> · <note>"
+    // (:849), also while the link is coming up.
+    if galaxy_home::undimmed(snapshot) {
+        return NavSub::Status {
+            percent: lowest_current(parts).and_then(|p| p.percent),
+            what: mode_line(snapshot),
+        };
+    }
+    // design/mock/index.html:845: nothing read since the app started.
+    if status(snapshot) == Some(GalaxyStatus::Unread) {
+        return NavSub::Seen(UNREAD_SUB.to_owned());
+    }
     match *link {
         LinkView::Live { .. } | LinkView::Snapshot { .. } => NavSub::Status {
             // An old part is not a charge to show next to the mode.
@@ -189,7 +204,7 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
 
 fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
     let link = link_view_for(snapshot, Scope::Summary);
-    let live = is_live(&link);
+    let live = is_live_for(snapshot, &link);
     let parts = batteries(snapshot);
     NavItem {
         id: snapshot.id,
@@ -210,7 +225,7 @@ pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let row = item(snapshot, position, now);
-        if in_connected_group(&link_view(snapshot)) {
+        if is_listed_connected(snapshot) {
             connected.push(row);
         } else {
             not_connected.push(row);
