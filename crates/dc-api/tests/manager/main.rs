@@ -16,5 +16,6 @@ mod adapter_off;
 mod basic;
 mod forget;
 mod galaxy;
+mod gfps;
 mod helpers;
 mod lifecycle;

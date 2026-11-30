@@ -39,7 +39,7 @@ use tracing::{debug, info, info_span, warn};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::pairing::{self, Pairing};
@@ -64,9 +64,6 @@ const MIN_BACKOFF_MS: u64 = 100;
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
 /// Refusal for a Galaxy Buds model whose protocol layout is not ported.
 const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
-
-/// Refusal for a Fast Pair device while no session runs for it in this build.
-const GFPS_NO_SESSION: &str = "this Fast Pair device has no session yet";
 
 /// How the manager runs.
 #[derive(Clone, PartialEq, Eq)]
@@ -278,11 +275,8 @@ impl Kind {
                 }
                 s
             }
-            Self::Gfps(_) => {
-                let mut s = gfps_snapshot(id, name);
-                s.link = link;
-                s
-            }
+            // The supervisor takes the link from here once the device is connected.
+            Self::Gfps(_) => gfps_snapshot(id, name),
         }
     }
 }
@@ -577,12 +571,9 @@ impl DeviceManager {
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(Kind::Gfps(_)) => Some(PROTOCOL_GFPS),
             Some(
-                Kind::SonyV1 { .. }
-                | Kind::Galaxy(..)
-                | Kind::Gfps(_)
-                | Kind::NotRecognised
-                | Kind::NeedsModalias,
+                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -710,14 +701,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::Gfps(_) => Err(ApiError::NotSupported {
-            reason: GFPS_NO_SESSION,
-        }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Gfps(_) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -946,11 +936,9 @@ fn upsert(
                 .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
             None
         }
-        Kind::Gfps(_) => {
-            entry
-                .state
-                .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-            None
+        Kind::Gfps(profile) => {
+            let kind = supervisor::SessionKind::Gfps { profile };
+            start_when_connected(id, entry, device.connected, kind)
         }
         Kind::Galaxy(model, profile) => {
             if !has_session(model) {
