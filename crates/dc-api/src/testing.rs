@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
@@ -487,7 +487,7 @@ mod tests {
     }
 }
 
-pub use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+pub use dc_protocol::model::{GALAXY_MEP_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
 /// A 128-bit service UUID (`PairStep::Uuids`), and the Galaxy and serial-port UUIDs a script lists.
 /// A Bluetooth address, as a script names a device, and a device listed as paired from the start
 /// (`RadioScript::paired`).
@@ -500,3 +500,83 @@ pub use radio::{
     AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
     ScanEvent, radio,
 };
+
+/// What a [`relay`] does to the pairing's events and to the paired-device list.
+#[cfg(feature = "fake-radio")]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RelayOpts {
+    /// Close the events right after `Bonded`, with no `Done`: the backend's channel ends early.
+    pub close_after_bonded: bool,
+    /// The paired-device list never shows this address, as if the manager could not list it.
+    pub hidden: Option<BtAddr>,
+}
+
+/// A transport that is `radio` with its pairing events passed through [`RelayOpts`]. A front end's
+/// tests use it for a pairing the radio script cannot end by itself (rule C1: no `dc-transport`
+/// import). It swaps the session's event receiver, the one public seam a wrapper has.
+#[cfg(feature = "fake-radio")]
+#[must_use]
+pub fn relay(radio: &Arc<FakeRadio>, opts: RelayOpts) -> Arc<dyn Transport> {
+    Arc::new(relay_impl::Relay {
+        inner: Arc::clone(radio),
+        opts,
+    })
+}
+
+#[cfg(feature = "fake-radio")]
+mod relay_impl {
+    use std::sync::Arc;
+
+    use dc_transport::{
+        BoxFuture, BtAddr, FakeRadio, Link, LinkProfile, PairError, PairEvent, PairSession,
+        PairedDevice, ScanSession, Transport, TransportError, TransportEvent,
+    };
+    use tokio::sync::mpsc;
+
+    use super::RelayOpts;
+
+    /// The wrapper behind [`super::relay`].
+    pub(super) struct Relay {
+        pub(super) inner: Arc<FakeRadio>,
+        pub(super) opts: RelayOpts,
+    }
+
+    impl Transport for Relay {
+        fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+            Box::pin(async move {
+                let mut list = self.inner.paired_devices().await?;
+                list.retain(|d| Some(d.addr) != self.opts.hidden);
+                Ok(list)
+            })
+        }
+        fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
+            self.inner.open(a, p)
+        }
+        fn forget(&self, a: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+            self.inner.forget(a)
+        }
+        fn events(&self) -> mpsc::Receiver<TransportEvent> {
+            self.inner.events()
+        }
+        fn scan(&self) -> BoxFuture<'_, ScanSession> {
+            self.inner.scan()
+        }
+        fn pair(&self, a: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+            Box::pin(async move {
+                let mut session = self.inner.pair(a).await?;
+                let (tx, rx) = mpsc::channel(16);
+                let mut source = std::mem::replace(&mut session.events, rx);
+                let close = self.opts.close_after_bonded;
+                tokio::spawn(async move {
+                    while let Some(event) = source.recv().await {
+                        let bonded = matches!(event, PairEvent::Bonded);
+                        if tx.send(event).await.is_err() || (bonded && close) {
+                            return;
+                        }
+                    }
+                });
+                Ok(session)
+            })
+        }
+    }
+}
