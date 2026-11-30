@@ -283,6 +283,70 @@ pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
 280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
 280 out 3e 01 00 00 00 00 00 01 3c\n";
 
+// derived-upstream: the second init a `Refresh` runs after `T2_SILENT`'s failed one, as
+// `xm5_init_derived.txt` (same frames, c7d169b) moved to start at 20000. Our seq is 0 again
+// (six commands went out before: 0, 1, 0, 1, 0, 1), and the device's has moved on by three
+// frames (0, 1, 0), so every device frame and our ACK of it carry the other seq bit and a
+// checksum one more or less; computed by hand from sonySocketBase.js `_encodeSonyMessage` and
+// `_encodeAck`. Append it to `T2_SILENT`.
+pub(super) const XM5_REINIT: &str = "\
+20000 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+20010 in 3e 01 01 00 00 00 00 02 3c\n\
+20020 in 3e 0c 01 00 00 00 05 01 00 02 00 00 15 3c\n\
+20020 out 3e 01 00 00 00 00 00 01 3c\n\
+20020 out 3e 0c 01 00 00 00 02 04 02 15 3c\n\
+20030 in 3e 01 00 00 00 00 00 01 3c\n\
+20030 out 3e 0c 00 00 00 00 02 06 00 14 3c\n\
+20040 in 3e 0c 00 00 00 00 08 05 02 05 31 2e 32 2e 33 12 3c\n\
+20040 out 3e 01 01 00 00 00 00 02 3c\n\
+20050 in 3e 01 01 00 00 00 00 02 3c\n\
+20060 in 3e 0c 01 00 00 00 09 07 00 03 28 00 50 00 6b 00 03 3c\n\
+20060 out 3e 01 00 00 00 00 00 01 3c\n\
+20060 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
+20070 in 3e 01 00 00 00 00 00 01 3c\n\
+20080 in 3e 0e 00 00 00 00 05 07 00 01 32 00 4d 3c\n\
+20080 out 3e 01 01 00 00 00 00 02 3c\n\
+20080 out 3e 0c 00 00 00 00 02 22 08 38 3c\n\
+20090 in 3e 01 01 00 00 00 00 02 3c\n\
+20090 out 3e 0c 01 00 00 00 02 56 00 65 3c\n\
+20100 in 3e 0c 01 00 00 00 04 23 08 50 00 8c 3c\n\
+20100 out 3e 01 00 00 00 00 00 01 3c\n\
+20110 in 3e 01 00 00 00 00 00 01 3c\n\
+20110 out 3e 0c 00 00 00 00 02 66 17 8b 3c\n\
+20120 in 3e 0c 00 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c4 3c\n\
+20120 out 3e 01 01 00 00 00 00 02 3c\n\
+20130 in 3e 01 01 00 00 00 00 02 3c\n\
+20140 in 3e 0c 01 00 00 00 07 67 17 01 01 01 01 0c a2 3c\n\
+20140 out 3e 01 00 00 00 00 00 01 3c\n\
+20140 out 3e 0e 01 00 00 00 02 46 03 5a 3c\n\
+20150 in 3e 01 00 00 00 00 00 01 3c\n\
+20150 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
+20160 in 3e 0e 00 00 00 00 04 47 03 00 00 5c 3c\n\
+20160 out 3e 01 01 00 00 00 00 02 3c\n\
+20170 in 3e 01 01 00 00 00 00 02 3c\n\
+20170 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+20180 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c\n\
+20180 out 3e 01 00 00 00 00 00 01 3c\n\
+20190 in 3e 01 00 00 00 00 00 01 3c\n\
+20190 out 3e 0c 00 00 00 00 02 26 05 39 3c\n\
+20200 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c\n\
+20200 out 3e 01 01 00 00 00 00 02 3c\n\
+20210 in 3e 01 01 00 00 00 00 02 3c\n\
+20210 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
+20220 in 3e 0c 01 00 00 00 04 27 05 10 00 4d 3c\n\
+20220 out 3e 01 00 00 00 00 00 01 3c\n\
+20230 in 3e 01 00 00 00 00 00 01 3c\n\
+20230 out 3e 0c 00 00 00 00 02 fa 0c 14 3c\n\
+20240 in 3e 0c 00 00 00 00 04 f7 0c 01 01 15 3c\n\
+20240 out 3e 01 01 00 00 00 00 02 3c\n\
+20250 in 3e 01 01 00 00 00 00 02 3c\n\
+20250 out 3e 0e 01 00 00 00 02 36 02 49 3c\n\
+20260 in 3e 0c 01 00 00 00 04 fb 0c 01 02 1b 3c\n\
+20260 out 3e 01 00 00 00 00 00 01 3c\n\
+20270 in 3e 01 00 00 00 00 00 01 3c\n\
+20280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
+20280 out 3e 01 01 00 00 00 00 02 3c\n";
+
 // derived-upstream: sonySocketV2.js:_parseSupportFunctionInfo (:151-164) reads `07 xx n (id
 // priority)*n`; this T1 list `07 00 01 28 00 00` carries one byte more than 3 + 2n (checksum
 // 0c+06+07+01+28 = 42). Upstream accepts it; we refuse the exact length (rule A8), and init must

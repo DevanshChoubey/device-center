@@ -1224,8 +1224,8 @@ mod tests {
     // derived-upstream: `_parseAmbientSoundControl` :343-411 for the dual type (0x17): payload
     // `67 t 01 on amb voice level`; `on` 00 is off (:365), else `amb` 00 is ANC_ON (:380), voice is
     // payload[len-2] and the level payload[len-1] (:388-392). `NCASM_RET_PARAM` 67 / `NTFY` 69
-    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the
-    // algorithm]
+    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from
+    // the algorithm]
     #[test]
     fn nc_decode_dual_type() {
         assert_eq!(
