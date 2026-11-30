@@ -140,9 +140,35 @@ SET_AMBIENT_NOVOICE = [0x68, 0x02, 0x11, 0x02, 0x00, 0x01, 0x00, 0x0c]
 REPLY_AMBIENT_NOVOICE = [0x67, 0x02, 0x01, 0x02, 0x00, 0x01, 0x00, 0x0c]
 GET_NC = [0x66, 0x02]
 
-def write(t, set_payload, reply_payload, delay):
+# Sub-page writes (Task 18). The SET and GET payloads are the ones sonySocketV1.js builds in
+# setAudioUpsampling, setEqualizer and setAutomaticPowerOff (+ _getAudioUpsampling, _getEqualizer,
+# _getAutomaticPowerOff), c7d169b, computed by hand from those algorithms (the same bytes the
+# hand-derived vectors of crates/dc-protocol/src/sony/v1.rs pin): SET DSEE off e8 02 00 00, GET e6 02;
+# SET EQ 58 01 <preset a1 = Custom1> 06 <six bands + 10>, GET 56 01, reply 57 01 a1 06 <bands + 10>;
+# SET auto power off disabled f8 04 01 11 00, GET f6 04, reply f7 04 01 11 00.
+SET_DSEE_OFF = [0xE8, 0x02, 0x00, 0x00]
+GET_DSEE = [0xE6, 0x02]
+GET_EQ = [0x56, 0x01]
+def eq_set(bands): return [0x58, 0x01, 0xA1, 0x06] + [b + 10 for b in bands]
+def eq_reply(bands, preset=0xA1): return [0x57, 0x01, preset, 0x06] + [b + 10 for b in bands]
+# a preset SET (setEqualizerPreset): 58 01 <preset> 00; Bright is 0x10. The read-back reply reuses the base's Custom bands as a test choice, not as device behaviour: a real XM4 may report Bright's own curve
+SET_EQ_BRIGHT = [0x58, 0x01, 0x10, 0x00]
+# the mock's bands [Clear Bass, 400, 1k, 2.5k, 6.3k, 16k] = [2, 2, 3, 0, -1, 1] with one changed to 10
+BANDS_400HZ_10 = [2, 10, 3, 0, -1, 1]
+BANDS_BASS_10 = [10, 2, 3, 0, -1, 1]
+SET_APO_OFF = [0xF8, 0x04, 0x01, 0x11, 0x00]
+GET_APO = [0xF6, 0x04]
+REPLY_APO_OFF = [0xF7, 0x04, 0x01, 0x11, 0x00]
+SET_APO_ON = [0xF8, 0x04, 0x01, 0x10, 0x00]
+REPLY_APO_ON = [0xF7, 0x04, 0x01, 0x10, 0x00]
+# speak-to-chat: SET f8 05 01 <on>, GET f6 05, reply f7 05 01 <on> (setSpeakToChatEnabled, _parseSpeakToChatEnable)
+SET_STC_ON = [0xF8, 0x05, 0x01, 0x01]
+GET_STC = [0xF6, 0x05]
+REPLY_STC_ON = [0xF7, 0x05, 0x01, 0x01]
+
+def write(t, set_payload, reply_payload, delay, get_payload=GET_NC):
     """The click at t: SET, device ack, read-back GET, ack, and the reply `delay` ms after the SET."""
-    ls = [hout(t, set_payload), dack(t + 10), hout(t + 10, GET_NC), dack(t + 20)]
+    ls = [hout(t, set_payload), dack(t + 10), hout(t + 10, get_payload), dack(t + 20)]
     if delay is not None:
         ls += [din(t + delay, reply_payload), hack(t + delay)]
     return ls
@@ -177,6 +203,20 @@ fixtures['off'] = (base_lines() + write(1000, SET_OFF, REPLY_OFF, 450),
 fixtures['voice_pending'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450)
     + write(2000, SET_AMBIENT_NOVOICE, REPLY_AMBIENT_NOVOICE, 2200),
     "voice_pending: Ambient written at t = 1000 ms and confirmed 450 ms later; then focus on voice switched off at t = 2000 ms, with its read-back 2200 ms later")
+
+fixtures['write_dsee_never'] = (base_lines() + write(1000, SET_DSEE_OFF, None, None, GET_DSEE),
+    "write_dsee_never: the app turns DSEE off at t = 1000 ms; the device acknowledges the write and the read-back request but never reports the new value")
+fixtures['write_eq_400hz'] = (base_lines() + write(1000, eq_set(BANDS_400HZ_10), eq_reply(BANDS_400HZ_10), 450, GET_EQ),
+    "write_eq_400hz: the 400 Hz band (index 1) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later")
+fixtures['write_eq_bass'] = (base_lines() + write(1000, eq_set(BANDS_BASS_10), eq_reply(BANDS_BASS_10), 450, GET_EQ),
+    "write_eq_bass: Clear Bass (index 0) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later")
+fixtures['write_eq_preset'] = (base_lines() + write(1000, SET_EQ_BRIGHT, eq_reply([2, 2, 3, 0, -1, 1], 0x10), 450, GET_EQ),
+    "write_eq_preset: the preset Bright (10) is chosen at t = 1000 ms; the device confirms in the read-back 450 ms later (the reply shape, preset then six bands, follows _parseEqualizer; its bands are the base's, a test choice)")
+fixtures['write_auto_off'] = (base_lines() + write(1000, SET_APO_OFF, REPLY_APO_OFF, 450, GET_APO)
+    + write(3000, SET_APO_ON, REPLY_APO_ON, 450, GET_APO),
+    "write_auto_off: auto power off is turned off at t = 1000 ms and the device confirms in the read-back 450 ms later; turned on again (when taken off) at t = 3000 ms, confirmed 450 ms later")
+fixtures['write_speak_to_chat'] = (base_lines() + write(1000, SET_STC_ON, REPLY_STC_ON, 450, GET_STC),
+    "write_speak_to_chat: speak-to-chat is turned on at t = 1000 ms and the device confirms in the read-back 450 ms later")
 
 HEADER = """# provenance: derived-upstream
 # upstream: BudsLink sonySocketV1.js (sendInit, _requestDeviceInfoSupportFunctions, _getCurrentState, _parseBatteryStatus, _parseEqualizer, _parseAmbientSoundControl, setAmbientSoundControl, handleMessageType1) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData, waitForResponse), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5; equalizer band order from sonySocketV1.js:_parseEqualizer (customBands[i] = payload[4 + i] - 10) and the band labels at src/preferences/devices/sony/configureWindow.js:257 (Bass, 400, 1k, 2.5k, 6.3k, 16k), same commit

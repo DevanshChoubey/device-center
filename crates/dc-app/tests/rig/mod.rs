@@ -86,6 +86,8 @@ pub enum Variant {
     Stale,
     /// The link dropped and the app is reconnecting.
     Reconnecting,
+    /// The link is up again and no value has been read on it yet.
+    Earlier,
     /// The battery has not been reported.
     BattUnknown,
     /// The battery is charging.
@@ -170,6 +172,7 @@ impl Plan {
             Some("snapshot") => Variant::Snapshot,
             Some("stale") => Variant::Stale,
             Some("reconnecting") => Variant::Reconnecting,
+            Some("earlier") => Variant::Earlier,
             Some("batt-unknown") => Variant::BattUnknown,
             Some("batt-charging") => Variant::BattCharging,
             Some("batt-low") => Variant::BattLow,
@@ -211,6 +214,13 @@ impl Plan {
             Variant::Reconnecting => {
                 plan.opts.disconnect_at_ms = Some(DROP_MS);
                 plan.backoff_ms = Some(vec![BACKOFF_MS]);
+            }
+            Variant::Earlier => {
+                // Dropped at 14:29, connected again a second later: the values are from the
+                // earlier link until the device answers (G8).
+                plan.opts.disconnect_at_ms = Some(DROP_MS);
+                plan.backoff_ms = Some(vec![1_000]);
+                plan.steps = vec![Step::At("14:29:01")];
             }
             Variant::BattUnknown => plan.fixture = "xm4_mock_batt_unknown_derived.txt",
             Variant::BattCharging => plan.fixture = "xm4_mock_batt_charging_derived.txt",
@@ -657,6 +667,102 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// The switches the sub page drew in the last frame, as the screen gave them to the widget.
+    pub fn drawn_switches(&self) -> Vec<dc_app::testing::DrawnSwitch> {
+        dc_app::testing::drawn_switches(&self.harness.ctx)
+    }
+
+    /// Every text the last frame painted (a painted line has no label): the text, its colour and
+    /// where it starts.
+    pub fn painted_texts(&self) -> Vec<(String, egui::Color32, egui::Pos2)> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only text shapes matter, whatever other shapes egui adds"
+        )]
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32, egui::Pos2)>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Text(t) => {
+                    if let Some(section) = t.galley.job.sections.first() {
+                        out.push((t.galley.text().to_owned(), section.format.color, t.pos));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for clipped in &self.harness.output().shapes {
+            walk(&clipped.shape, &mut out);
+        }
+        out
+    }
+
+    /// Every slider on the page with whether it is disabled and its value, in the order of the
+    /// page: top to bottom, then left to right (the EQ bands, then Clear Bass).
+    #[expect(
+        clippy::float_arithmetic,
+        clippy::cast_possible_truncation,
+        reason = "test support: rows of the page are told apart by their top edge in points"
+    )]
+    pub fn sliders(&self) -> Vec<(egui::Rect, bool, f64)> {
+        let mut found: Vec<(egui::Rect, bool, f64)> = self
+            .harness
+            .query_all_by_role(egui::accesskit::Role::Slider)
+            .map(|n| {
+                (
+                    n.rect(),
+                    n.accesskit_node().is_disabled(),
+                    n.accesskit_node().numeric_value().unwrap_or(f64::NAN),
+                )
+            })
+            .collect();
+        found.sort_by(|a, b| {
+            let row = |r: &egui::Rect| (r.top() / 8.0).round() as i64;
+            row(&a.0)
+                .cmp(&row(&b.0))
+                .then(a.0.left().total_cmp(&b.0.left()))
+        });
+        found
+    }
+
+    /// Presses the `n`th slider (see [`Rig::sliders`]) at its middle and drags it past its
+    /// maximum end (above the top of a vertical slider, right of a horizontal one), keeping the
+    /// button down, then draws frames until idle. Returns where the button is held, for
+    /// [`Rig::release_at`].
+    ///
+    /// # Panics
+    /// When the page has no `n`th slider.
+    #[expect(
+        clippy::expect_used,
+        clippy::float_arithmetic,
+        clippy::arithmetic_side_effects,
+        reason = "test support: points past the slider's end"
+    )]
+    pub fn drag_nth_slider_to_max(&mut self, n: usize) -> egui::Pos2 {
+        let (rect, ..) = *self.sliders().get(n).expect("the page has this slider");
+        let from = rect.center();
+        let to = if rect.height() > rect.width() {
+            egui::pos2(from.x, rect.top() - 40.0)
+        } else {
+            egui::pos2(rect.right() + 40.0, from.y)
+        };
+        self.harness.hover_at(from);
+        self.settle_spinning();
+        self.harness.drag_at(from);
+        self.settle_spinning();
+        self.harness.hover_at(to);
+        self.settle_spinning();
+        self.harness.hover_at(to + egui::vec2(1.0, 0.0));
+        self.settle_spinning();
+        to + egui::vec2(1.0, 0.0)
+    }
+
+    /// Lets go of the button at `at` (where [`Rig::drag_nth_slider_to_max`] left it).
+    pub fn release_at(&mut self, at: egui::Pos2) {
+        self.harness.drop_at(at);
+        self.settle_spinning();
+    }
+
     /// The page the window shows.
     pub fn route(&self) -> Route {
         *self.harness.state().core().route()
@@ -1018,6 +1124,7 @@ pub fn all_state_ids() -> Vec<String> {
             ids.push(format!("home.{theme}.{variant}"));
         }
         ids.push(format!("sound.{theme}.stale"));
+        ids.push(format!("about.{theme}.earlier"));
     }
     ids
 }
