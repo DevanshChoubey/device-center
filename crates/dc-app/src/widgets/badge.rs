@@ -21,7 +21,11 @@ pub fn badge(ui: &mut Ui, count: usize, pal: &Palette) -> Response {
     let galley = galley(ui, &text, NAV_BADGE, Color32::WHITE, f32::INFINITY);
     let width = (galley.size().x + 2.0 * NAV_BADGE_PAD_X).max(NAV_BADGE_MIN_WIDTH);
     let (rect, response) = ui.allocate_exact_size(vec2(width, NAV_BADGE_HEIGHT), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, BADGE_NAME));
+    // The count is the node's value, so assistive tools read "Needs attention, 2".
+    response.widget_info(|| WidgetInfo {
+        value: Some(count as f64),
+        ..WidgetInfo::labeled(WidgetType::Label, true, BADGE_NAME)
+    });
     let painter = ui.painter();
     painter.rect_filled(rect, radius(NAV_BADGE_HEIGHT), pal.orange);
     painter.galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);

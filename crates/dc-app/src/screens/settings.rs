@@ -71,8 +71,13 @@ pub fn show(ui: &mut Ui, _core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opt
     let (outer, _) = ui.allocate_exact_size(vec2(available, head.size().y), Sense::hover());
     let rect = Rect::from_min_size(outer.min + vec2(HEAD_PAD_SIDE, 0.0), head.size());
     let response = ui.interact(rect, ui.id().with("dc-settings-head"), Sense::hover());
-    response
-        .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("Heading: {HEAD}")));
+    // A heading for assistive tools: egui has no heading widget type, so its node is set directly.
+    // Its name is the gear's too; the role tells them apart (G34).
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, HEAD));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::accesskit::Role::Heading);
+        node.set_label(HEAD);
+    });
     ui.painter().galley(rect.min, head, pal.text);
 
     group_title(ui, PRIVACY, pal);

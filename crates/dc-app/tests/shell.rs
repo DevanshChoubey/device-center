@@ -63,10 +63,13 @@ fn gear_opens_settings_and_marks_it_active() {
     // derived-doc: design/mock/index.html:398, :839, :880, commit 2428585 (the gear is
     // `aria-label="Settings"`, goes to the settings view and is `active` there).
     let mut rig = Rig::state("home.dark");
-    assert_eq!(rig.selected("Settings"), Some(false));
+    // On the Settings page the page head has the gear's name too (G34), so the gear is asked for
+    // by its role.
+    let gear = egui::accesskit::Role::Button;
+    assert_eq!(rig.selected_with_role(gear, "Settings"), Some(false));
     rig.click("Settings");
     assert_eq!(rig.route(), Route::Settings);
-    assert_eq!(rig.selected("Settings"), Some(true));
+    assert_eq!(rig.selected_with_role(gear, "Settings"), Some(true));
     assert_eq!(rig.selected("Home"), Some(false));
 }
 

@@ -34,9 +34,16 @@ fn settings_dark_copy() {
         ]
     );
     // The head, the group title and every row title are on screen.
-    // The head is named "Heading: Settings" so it does not share the gear's exact name (G34).
-    assert_eq!(rig.count("Heading: Settings"), 1);
-    assert_eq!(rig.count("Settings"), 1, "only the gear");
+    // The head is a heading named "Settings"; the gear, a button, has the same name (G34).
+    assert_eq!(
+        rig.count_with_role(egui::accesskit::Role::Heading, "Settings"),
+        1
+    );
+    assert_eq!(
+        rig.count_with_role(egui::accesskit::Role::Button, "Settings"),
+        1,
+        "the gear"
+    );
     assert_eq!(rig.count(PRIVACY), 1);
     for r in PRIVACY_ROWS {
         assert_eq!(rig.count(r.title), 1, "{}", r.title);
@@ -57,12 +64,6 @@ fn settings_rows_are_not_links() {
         assert_eq!(
             rig.role_of(r.title),
             egui::accesskit::Role::Label,
-            "{}",
-            r.title
-        );
-        assert_ne!(
-            rig.role_of(r.title),
-            egui::accesskit::Role::Button,
             "{}",
             r.title
         );

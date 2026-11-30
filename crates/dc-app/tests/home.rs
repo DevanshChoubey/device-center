@@ -130,6 +130,8 @@ fn a_low_battery_is_listed_and_counted() {
         "the group title and the badge"
     );
     assert_eq!(rig.count("Headphones 12%"), 1);
+    // The badge's number is its value (the group title has none): one row, so 1.
+    assert_eq!(rig.numbers_of("Needs attention"), vec![1.0]);
     let id = rig.device().id;
     rig.click("Studio Cans battery is low (12%)");
     assert_eq!(rig.route(), Route::Device(id));

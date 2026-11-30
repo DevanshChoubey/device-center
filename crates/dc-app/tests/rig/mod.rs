@@ -279,6 +279,7 @@ fn epoch_ms(rfc3339: &str) -> i64 {
     t.as_millisecond()
 }
 
+
 /// The app on a recorded session. See the module documentation.
 pub struct Rig {
     // The harness (and with it the app and the manager handle) drops before the runtime its
@@ -549,11 +550,14 @@ impl Rig {
     /// When no widget, or more than one, has this label.
     pub fn click(&mut self, label: &str) {
         // A row's switch has the row's title for its name, so the title's own text is a second
-        // widget with this label: the click goes to the one that is not plain text.
-        let named = self
-            .harness
-            .query_all_by_label(label)
-            .filter(|n| n.accesskit_node().role() != egui::accesskit::Role::Label);
+        // widget with this label (so is a page head with the gear's name): the click goes to the
+        // one that is not plain text or a heading.
+        let named = self.harness.query_all_by_label(label).filter(|n| {
+            !matches!(
+                n.accesskit_node().role(),
+                egui::accesskit::Role::Label | egui::accesskit::Role::Heading
+            )
+        });
         let mut named = named.collect::<Vec<_>>();
         if named.len() == 1 {
             if let Some(node) = named.pop() {
@@ -746,6 +750,21 @@ impl Rig {
         self.harness.query_all_by_label(label).count()
     }
 
+    /// The numeric values of the widgets with exactly this label that have one.
+    pub fn numbers_of(&self, label: &str) -> Vec<f64> {
+        self.harness
+            .query_all_by_label(label)
+            .filter_map(|n| n.accesskit_node().numeric_value())
+            .collect()
+    }
+
+    /// How many widgets have this role and exactly this label.
+    pub fn count_with_role(&self, role: egui::accesskit::Role, label: &str) -> usize {
+        self.harness
+            .query_all_by_role_and_label(role, label)
+            .count()
+    }
+
     /// Whether the widget with this exact label is marked selected (a toggle state); `None` when
     /// it has none.
     ///
@@ -754,6 +773,18 @@ impl Rig {
     pub fn selected(&self, label: &str) -> Option<bool> {
         self.harness
             .get_by_label(label)
+            .accesskit_node()
+            .toggled()
+            .map(|t| t != egui::accesskit::Toggled::False)
+    }
+
+    /// As [`Rig::selected`], for the widget with this role and label, when the label is shared.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this role and label.
+    pub fn selected_with_role(&self, role: egui::accesskit::Role, label: &str) -> Option<bool> {
+        self.harness
+            .get_by_role_and_label(role, label)
             .accesskit_node()
             .toggled()
             .map(|t| t != egui::accesskit::Toggled::False)
