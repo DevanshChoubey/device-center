@@ -43,11 +43,13 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 mod values;
+mod write;
 
 use self::values::{
     Target, apply, fail, identify, no_reply, read_error, restart, stale, target_of_push,
     target_of_request, unrecognised,
 };
+use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::oppo::model_of;
@@ -57,9 +59,6 @@ use crate::{ApiError, DeviceSnapshot};
 const REPLY_WAIT: Duration = Duration::from_millis(500);
 /// How long after the first product id request a second one is sent while the model is unknown.
 const PRODUCT_ID_REASK: Duration = Duration::from_secs(2);
-
-/// Why a write is refused until writes are built.
-const NO_WRITES: &str = "OPPO-family settings cannot be changed by this build yet";
 
 /// Drives one OPPO-family device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -128,6 +127,8 @@ struct Session {
     /// The sequence number of the last request.
     seq: u8,
     awaiting: Option<Awaiting>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
     /// The earbuds answered the product id at least once on this link.
     initialised: bool,
     /// Settings asked for while the session waited on the device, in order (bounded by
@@ -155,6 +156,7 @@ impl Session {
             identity: Identity::Unknown,
             seq: 0,
             awaiting: None,
+            write: None,
             initialised: false,
             deferred: VecDeque::new(),
         }
@@ -252,10 +254,7 @@ impl Session {
 
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            SessionCommand::Set(_, reply) => {
-                let _ = reply.send(Err(ApiError::NotSupported { reason: NO_WRITES }));
-                Ok(())
-            }
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh if !self.initialised => self.init().await,
             SessionCommand::Refresh => {
                 self.ask(Request::Version).await?;
@@ -288,11 +287,16 @@ impl Session {
         }
     }
 
-    /// A command that arrived while waiting on the device: a setting is held until the session
-    /// is idle (the held queue is bounded, rule D2); a refresh is moot, a read is under way.
+    /// A command that arrived while waiting on the device: a setting is refused at once while a
+    /// write waits, else held until the session is idle (the held queue is bounded, rule D2); a refresh is moot, a read is under way.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                // One write at a time, never queued behind another write.
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
             Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
                 let _ = reply.send(Err(ApiError::TooManyRequests));
                 Ok(())
@@ -339,6 +343,11 @@ impl Session {
     /// "not read yet" into `NoReply`.
     async fn ask(&mut self, request: Request) -> Result<bool, Stop> {
         self.drain()?;
+        self.exchange(request).await
+    }
+
+    /// [`Self::ask`] without the drain: the caller has drained and must not await before this.
+    async fn exchange(&mut self, request: Request) -> Result<bool, Stop> {
         self.awaiting = None;
         self.seq = next_seq(self.seq);
         let seq = self.seq;
@@ -461,6 +470,7 @@ impl Session {
             s.link = link;
             stale(s, now);
         });
+        self.abandon_write();
         self.commands.close();
         let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
         while let Ok(command) = self.commands.try_recv() {

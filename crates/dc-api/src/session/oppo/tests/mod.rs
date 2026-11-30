@@ -21,17 +21,18 @@ use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_transport::{
     BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::run_oppo;
-use crate::DeviceSnapshot;
 use crate::oppo::oppo_unreadable;
 use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod writes;
 
 pub(super) const AIR7: &str = include_str!("../../../../tests/fixtures/oppo_air7_init_derived.txt");
 pub(super) const BUDS4: &str =
@@ -370,6 +371,18 @@ impl Harness {
 
     pub(super) async fn at(&self, t: u64) {
         sleep_until(self.start.checked_add(Duration::from_millis(t)).unwrap()).await;
+    }
+
+    pub(super) async fn set(
+        &self,
+        setting: Setting,
+    ) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(SessionCommand::Set(setting, tx))
+            .await
+            .unwrap();
+        rx
     }
 
     pub(super) async fn refresh(&self) {
