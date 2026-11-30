@@ -23,6 +23,10 @@
 //!   again), as when the control channel drops while audio stays up. `set_connected(false)` models
 //!   the device going away: open links close, `paired_devices` says `connected: false` and `open`
 //!   fails with [`TransportError::NotConnected`] until `set_connected(true)`.
+//! - `forget` unpairs the device: the first call for its address succeeds, drops every open link
+//!   (as BlueZ disconnects a removed device), emits [`TransportEvent::Changed`], and from then on
+//!   `paired_devices` is empty and `open` and `forget` fail with [`TransportError::NotPaired`].
+//!   [`RecordedTransport::forgets`] counts the successful calls.
 //! - State is shared behind a `std::sync::Mutex` that is never held across an `.await`; clones
 //!   share it.
 
@@ -43,6 +47,10 @@ const CHANNEL_CAPACITY: usize = 16;
 #[derive(Debug, Default)]
 struct Shared {
     mismatches: Vec<String>,
+    /// Set once the device was forgotten (unpaired).
+    forgotten: bool,
+    /// How many forgets succeeded.
+    forgets: usize,
     subscribers: Vec<mpsc::Sender<TransportEvent>>,
 }
 
@@ -107,6 +115,12 @@ impl RecordedTransport {
         self
     }
 
+    /// How many `forget` calls succeeded, across every clone.
+    #[must_use]
+    pub fn forgets(&self) -> usize {
+        lock(&self.shared).forgets
+    }
+
     /// Messages for every write that did not match the fixture, across all links.
     #[must_use]
     pub fn mismatches(&self) -> Vec<String> {
@@ -117,6 +131,9 @@ impl RecordedTransport {
 impl Transport for RecordedTransport {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         Box::pin(async move {
+            if lock(&self.shared).forgotten {
+                return Ok(Vec::new());
+            }
             let mut device = self.device.clone();
             device.connected = *self.connected.borrow();
             Ok(vec![device])
@@ -133,7 +150,7 @@ impl Transport for RecordedTransport {
             if self.busy {
                 return Err(TransportError::ProfileBusy);
             }
-            if addr != self.device.addr {
+            if addr != self.device.addr || lock(&self.shared).forgotten {
                 return Err(TransportError::NotPaired);
             }
             if !*self.connected.borrow() {
@@ -155,6 +172,23 @@ impl Transport for RecordedTransport {
             emit(&self.shared, TransportEvent::Connected(addr));
             tokio::spawn(replay.run(from_host, to_host));
             Ok(Link { rx, tx })
+        })
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            {
+                let mut state = lock(&self.shared);
+                if addr != self.device.addr || state.forgotten {
+                    return Err(TransportError::NotPaired);
+                }
+                state.forgotten = true;
+                state.forgets = state.forgets.saturating_add(1);
+            }
+            // A removed device is disconnected too; open links end and say so.
+            self.set_connected(false);
+            emit(&self.shared, TransportEvent::Changed(addr));
+            Ok(())
         })
     }
 
@@ -281,6 +315,42 @@ mod tests {
 
     fn transport(text: &str) -> RecordedTransport {
         RecordedTransport::new(device(), parse(text).unwrap())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_removes_device() {
+        // our rule A5: forgetting unpairs the device, as BlueZ `Adapter1.RemoveDevice` does
+        // (bluer 0.17.4 src/adapter.rs `remove_device`: "will remove also the pairing information"
+        // and disconnect it); the model of that here is an unpaired, disconnected device.
+        let t = transport("");
+        let mut events = t.events();
+        let mut link = t.open(ADDR, PROFILE).await.unwrap();
+        assert_eq!(events.recv().await, Some(TransportEvent::Connected(ADDR)));
+        assert_eq!(
+            t.forget(BtAddr([9; 6])).await,
+            Err(TransportError::NotPaired)
+        );
+        assert_eq!(t.forgets(), 0);
+        assert_eq!(t.forget(ADDR).await, Ok(()));
+        assert_eq!(t.forgets(), 1);
+        assert_eq!(t.paired_devices().await.unwrap(), Vec::new());
+        assert_eq!(link.rx.recv().await, None);
+        // The link ending and the listing changing arrive in either order.
+        let mut seen = vec![events.recv().await, events.recv().await];
+        seen.sort_by_key(|e| matches!(e, Some(TransportEvent::Changed(_))));
+        assert_eq!(
+            seen,
+            vec![
+                Some(TransportEvent::Disconnected(ADDR)),
+                Some(TransportEvent::Changed(ADDR))
+            ]
+        );
+        assert!(matches!(
+            t.open(ADDR, PROFILE).await,
+            Err(TransportError::NotPaired)
+        ));
+        assert_eq!(t.forget(ADDR).await, Err(TransportError::NotPaired));
+        assert_eq!(t.forgets(), 1);
     }
 
     #[tokio::test(start_paused = true)]

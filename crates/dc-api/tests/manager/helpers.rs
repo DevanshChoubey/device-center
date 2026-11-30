@@ -261,6 +261,10 @@ impl Transport for Scripted {
         })
     }
 
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(addr)
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         let (tx, rx) = mpsc::channel(16);
         self.injected.lock().unwrap().push(tx);

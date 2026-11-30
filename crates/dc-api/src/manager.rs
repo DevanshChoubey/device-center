@@ -34,6 +34,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::confirm::Confirmation;
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, Tap};
@@ -482,6 +483,46 @@ impl DeviceManager {
                 })
         });
         Ticket::ready(result)
+    }
+
+    /// Forgets (unpairs) a device from this computer. A sensitive action (rule A4): it needs a
+    /// [`Confirmation`] made by [`Confirmation::shown`] once the user has seen a dialog naming
+    /// the device, model and effect. The token is used up by the call.
+    ///
+    /// The ticket answers `Ok` once the OS has removed the pairing. The device then leaves
+    /// [`DeviceManager::devices`] when the manager next lists the paired devices, which the OS's
+    /// own change event triggers; until then its snapshot is the device's, not a guess. Nothing is
+    /// retried: a failure answers with its error and the device stays paired.
+    ///
+    /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
+    /// another device, [`ApiError::DeviceUnknown`], and [`ApiError::Transport`] if the OS refused.
+    /// A confirmation for another device is refused before the transport is touched.
+    pub fn forget(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<()> {
+        if confirmation.consume() != *id {
+            return Ticket::ready(Err(ApiError::InvalidValue {
+                what: "confirmation",
+            }));
+        }
+        let Some(addr) = self.shared.devices().get(id).map(|e| e.addr) else {
+            return Ticket::ready(Err(ApiError::DeviceUnknown));
+        };
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let shared = Arc::clone(&self.shared);
+        let device = id.short();
+        self.shared.runtime.spawn(async move {
+            let mut cancel = shared.cancel.subscribe();
+            let result = match or_cancelled(&mut cancel, shared.transport.forget(addr)).await {
+                Some(Ok(())) => Ok(()),
+                Some(Err(TransportError::NotPaired)) => Err(ApiError::DeviceUnknown),
+                Some(Err(error)) => {
+                    debug!(device = %device, error = error_kind(&error), "forget failed");
+                    Err(ApiError::Transport(error.to_string()))
+                }
+                None => Err(ApiError::Shutdown),
+            };
+            completer.complete(result);
+        });
+        ticket
     }
 
     /// Closes every link and stops the manager, cancelling any listing of paired devices in

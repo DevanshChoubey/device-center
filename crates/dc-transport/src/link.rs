@@ -136,6 +136,12 @@ pub trait Transport: Send + Sync {
         addr: BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>>;
+    /// Forgets (unpairs) a device: the OS removes its pairing, and disconnects it first if it is
+    /// connected. The device must be paired again to be used.
+    ///
+    /// This is irreversible from here and is a sensitive action (rule A4): callers confirm it with
+    /// the user first. [`TransportError::NotPaired`] if the OS does not know the address.
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>>;
     /// A bounded stream of OS connection events.
     fn events(&self) -> mpsc::Receiver<TransportEvent>;
 }
