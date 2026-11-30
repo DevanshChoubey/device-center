@@ -6,4 +6,5 @@
 //! Nothing and CMF earbuds, headphones and neckband protocol (ported from BudsLink).
 
 pub mod frame;
+pub mod message;
 pub mod models;
