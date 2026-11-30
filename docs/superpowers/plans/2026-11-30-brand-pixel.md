@@ -157,6 +157,20 @@ the same time.
   - a `docs/m1-follow-ups.md` group
   - a CHANGELOG `Unreleased` entry
 
+## Interface requests
+
+- **Transport: none.** Pixel opens the existing `LinkProfile::Rfcomm { service: MAESTRO_UUID }`
+  through the BlueZ Profile1 path, as upstream does (`socketByProfile.js:37-46`). No L2CAP, GATT,
+  channel lookup or handshake is added, and Windows and macOS are unchanged.
+- **Interface changes** (each gets a `docs/interface-requests.md` row in its owning task, rule C8):
+  - `dc-core` `Brand::Google` (Task 5). It is shared with the gfps plan, and the second branch to
+    merge reuses it.
+  - `dc-protocol` `model::MAESTRO_UUID` and the module `dc_protocol::pixel` (Tasks 1 to 4).
+  - `dc-api` `DeviceSnapshot::pixel`, `Setting::Pixel`, `PixelReadings`, `PixelSetting`,
+    `PixelEqPreset`, and the re-exported `NoiseMode`, `AncState`, `EqBands` (Task 6).
+  - `dc-api` test helper: the `model: Pixel Buds` fixture header (Task 6).
+  - `dc-protocol` `PixelScrubber`, and `dc-api` `TapScrubber::Pixel` (Task 9).
+
 ## Calls made in this plan (owner to check)
 
 1. **One model entry, recognised by the Maestro UUID alone.**
@@ -197,7 +211,7 @@ the same time.
      push-only and is not re-asked.
 4. **Writes are confirmed by read-back, as upstream does, but only an equal value counts.**
    - Call ids follow upstream: the first write is 101 and its read-back 102, the next write 103,
-     and so on (`googleBudsSocket.js:25`, `:42`, `:357`, `:383`).
+     and so on (`googleBudsSocket.js:25`, `:34`, `:357`, `:383`).
    - The flow:
      1. Send WRITE_SETTING once, and the reading becomes `Pending`.
      2. Wait ≤ 3 s for a RESPONSE or SERVER_ERROR with our call id (`WRITE_RESPONSE_TIMEOUT_MS`,
@@ -249,7 +263,7 @@ the same time.
      "discharging" for anything but 2 (`googleBudsProtocol.js:364`). Any other state value is
      also `None`, and the raw value is kept in `ChargeState::Other(raw)`.
    - A level of 0 is `Error(NotReported)`, as for Sony and Galaxy. Upstream treats 0 as invalid
-     (`deviceUtils.js:66`, `googleBudsDevice.js:269-274`).
+     (`googleBudsDevice.js:269-274`).
    - A level above 100 is `Error(InvalidValue)`. Upstream clamps (`:363`).
    - A sub-message with no level is `Error(NotReported)` (`:359-361`).
    - Each runtime-info push replaces all three parts. A part the push does not carry becomes
@@ -446,7 +460,7 @@ the same time.
     low bit clear).
   - `escape_before_flag_is_bad_escape`: `… 7d 7e`.
   - `empty_frame_is_not_an_error`: `7e 7e` yields nothing.
-  - `bytes_before_first_flag_are_skipped`: `skipped()` counts them (`:147-153`).
+  - `bytes_before_first_flag_are_skipped`: `skipped()` counts them (`googleBudsProtocol.js:32-38`).
   - `oversized_frame_is_too_long_then_resyncs`.
   - proptest `encode_then_decode_round_trips` (any channel, data ≤ 512 bytes), and proptest
     `decoder_never_panics` (any bytes).
@@ -555,8 +569,8 @@ the same time.
   - `pub struct SettingsChange { pub anc: Option<AncState>, pub volume_eq: Option<bool>, pub eq: Option<EqBands> }`,
     and `pub fn decode_settings_change(payload) -> Result<SettingsChange, MessageError>`
     (`googleBudsSocket.js:484-496`).
-  - `pub fn decode_firmware(payload) -> Result<Vec<String>, MessageError>`: each field-2 string
-    inside each top-level field-2, through `version_in(&[u8]) -> Option<&str>`
+  - `pub fn decode_firmware(payload) -> Result<Vec<String>, MessageError>`: every length-delimited
+    sub-field of every length-delimited top-level field, whatever its number, through `version_in(&[u8]) -> Option<&str>`
     (`googleBudsProtocol.js:322-346`). And `pub fn pick_firmware(&[String]) -> Option<&str>`
     (call 9).
   - `pub enum MessageError { Proto(ProtoError), NotFinite, GainOutOfRange, BoolOutOfRange(u64) }`.
