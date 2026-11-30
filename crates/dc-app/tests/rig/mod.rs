@@ -507,6 +507,14 @@ impl Rig {
             .map(|t| t != egui::accesskit::Toggled::False)
     }
 
+    /// The accessibility role of the widget with this exact label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn role_of(&self, label: &str) -> egui::accesskit::Role {
+        self.harness.get_by_label(label).accesskit_node().role()
+    }
+
     /// Whether the widget with this exact label is disabled.
     ///
     /// # Panics

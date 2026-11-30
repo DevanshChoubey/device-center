@@ -32,7 +32,7 @@ pub struct PrivacyRow {
 }
 
 /// The Privacy rows, in the mock's order.
-// derived-doc: design/mock/index.html:754-758, commit 2428585
+// derived-doc: design/mock/index.html:757-760, commit 2428585
 pub const PRIVACY_ROWS: [PrivacyRow; 3] = [
     PrivacyRow {
         title: "Network",

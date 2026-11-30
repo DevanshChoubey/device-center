@@ -9,8 +9,10 @@ use rig::Rig;
 
 #[test]
 fn settings_dark_copy() {
-    // derived-doc: design/mock/index.html:751-758, commit 2428585 (h1 "Settings"; the Privacy
+    // derived-doc: design/mock/index.html:751, :757-760, commit 2428585 (h1 "Settings"; the Privacy
     // group; G13 omits General).
+    // Painted values and subs are not in the accessibility tree: the consts below and the
+    // snapshots cover them; row titles are checked by label.
     let rig = Rig::state("settings.dark");
     assert_eq!(rig.route(), Route::Settings);
     assert_eq!(HEAD, "Settings");
@@ -47,12 +49,23 @@ fn settings_dark_copy() {
 
 #[test]
 fn settings_rows_are_not_links() {
-    // derived-doc: design/mock/index.html:165 (only `.row.link` is clickable), :754-758 and
+    // derived-doc: design/mock/index.html:165 (only `.row.link` is clickable), :757-760 and
     // G13 (no chevrons: their sub screens are not in the mock).
-    let mut rig = Rig::state("settings.dark");
+    let rig = Rig::state("settings.dark");
     for r in PRIVACY_ROWS {
-        rig.click(r.title);
-        assert_eq!(rig.route(), Route::Settings, "{}", r.title);
+        // A link row is a button; these are plain labels.
+        assert_eq!(
+            rig.role_of(r.title),
+            egui::accesskit::Role::Label,
+            "{}",
+            r.title
+        );
+        assert_ne!(
+            rig.role_of(r.title),
+            egui::accesskit::Role::Button,
+            "{}",
+            r.title
+        );
     }
 }
 
