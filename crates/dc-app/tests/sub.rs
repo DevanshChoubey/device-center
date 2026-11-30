@@ -610,3 +610,19 @@ fn set_stale<T>(reading: &mut Reading<T>, stale: dc_core::Freshness) {
         *freshness = stale;
     }
 }
+
+// derived-doc: docs/m2-mock-gaps.md G40(h). Sound reads two readings; the equalizer alone being
+// old (DSEE current) must still mark the page.
+#[test]
+fn an_old_equalizer_alone_marks_the_sound_page() {
+    let rig = Rig::state("sound.dark");
+    let mut device = rig.device().clone();
+    set_stale(
+        &mut device.equalizer,
+        dc_core::Freshness::Stale {
+            since: rig.core().now().0,
+        },
+    );
+    let texts = painted_page(&rig, &device, SubPage::Sound);
+    assert!(texts.iter().any(|t| t.starts_with("Values from ")));
+}
