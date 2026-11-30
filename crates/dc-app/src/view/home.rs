@@ -6,26 +6,27 @@ use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    BatteryView, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
+    BatteryView, FreshKind, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
     link_is_connected, link_view, link_view_for, settings_in_app,
 };
-use super::galaxy::tone_family;
+use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
 use crate::route::Route;
 use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
 
 /// A battery at or below this percentage is low (design/mock/index.html:593, `<= 15`).
-const LOW_AT: u8 = 15;
+pub(super) const LOW_AT: u8 = 15;
 
 /// The line under a link-lost alert while a reconnect runs: the mock's full sub line
 /// (design/mock/index.html:594).
-const RECONNECTING_SUB: &str = "Values are from before then. Reconnecting automatically.";
+pub(super) const RECONNECTING_SUB: &str =
+    "Values are from before then. Reconnecting automatically.";
 
 /// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
 /// (design/mock/index.html:594). `LinkState::Lost` is "no reconnect is running" (dc-core
 /// link.rs:20), so the second sentence would be false (owner decision 2026-11-30, gap G16).
-const LOST_SUB: &str = "Values are from before then.";
+pub(super) const LOST_SUB: &str = "Values are from before then.";
 
 /// The line under a case that does not report its battery (design/mock/index.html:596).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
@@ -214,6 +215,18 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
     }
 }
 
+/// Whether the device is drawn live: its link says so ([`is_live`]), or it is a Galaxy device in
+/// a state that replaces its settings on a link that is up (mock :654, the link "unsupported").
+pub(super) fn is_live_for(snapshot: &DeviceSnapshot, link: &LinkView) -> bool {
+    is_live(link) || galaxy_home::undimmed(snapshot)
+}
+
+/// Whether the device is listed under Connected ([`in_connected_group`], and a Galaxy device
+/// whose link is coming up and says so, mock :650-651).
+pub(super) fn is_listed_connected(snapshot: &DeviceSnapshot) -> bool {
+    in_connected_group(&link_view(snapshot)) || galaxy_home::undimmed(snapshot)
+}
+
 /// The tone of the device at `position`: its own when live, the not-live grey otherwise
 /// (design/mock/index.html:586, inline `--tone`).
 pub(super) fn tone(family: ToneFamily, position: usize, live: bool) -> Color32 {
@@ -230,11 +243,17 @@ pub(super) fn tone(family: ToneFamily, position: usize, live: bool) -> Color32 {
 ///   known one on a card that is not live.
 /// - On a connected link, a mode left over from an earlier link is not shown: the device has not
 ///   said it again yet, so the line is the `ReadError::NotReadYet` message.
-/// - A device whose settings the app has no screens for yet (a Galaxy device): empty.
+/// - A Galaxy device: [`galaxy_home::mode_line`] (mock :656), before the next rule.
+/// - A device whose settings the app has no screens for yet (a Sony v2 device): empty.
 /// - A model without the feature: the reason it gives (a V2 model has no controls and says so).
 /// - A reading in error: the error's message (G8). A device that is not connected says that in
 ///   its freshness line, so its line is empty.
 pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
+    // A Galaxy device is answered before `settings_in_app`: its screens draw the settings, and a
+    // Sony v2 card keeps its empty line (no mock draws its mode).
+    if is_galaxy(snapshot) {
+        return galaxy_home::mode_line(snapshot);
+    }
     // The app has no mode control for this model, and `listening` holds a reason written for the
     // generic snapshot, not a fact the card should state.
     if !settings_in_app(snapshot) {
@@ -258,14 +277,22 @@ pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
 /// The card of one device at `position`.
 pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Card {
     let link = link_view_for(snapshot, Scope::Summary);
-    let live = is_live(&link);
+    let live = is_live_for(snapshot, &link);
+    // design/mock/index.html:590: the card uses the short freshness line, a Galaxy state that
+    // replaces the settings has its own (:980-983).
+    let fresh = match galaxy_home::card_fresh_text(snapshot) {
+        Some(text) => FreshLine {
+            kind: FreshKind::Plain,
+            text: text.to_owned(),
+        },
+        None => fresh_line(&link, now, true),
+    };
     Card {
         id: snapshot.id,
         name: display_name(snapshot),
         mode_line: mode_line(snapshot),
-        batteries: batteries(snapshot),
-        // design/mock/index.html:590: the card uses the short freshness line.
-        fresh: fresh_line(&link, now, true),
+        batteries: galaxy_home::card_batteries(snapshot, batteries(snapshot)),
+        fresh,
         off: !live,
         tone: tone(tone_family(snapshot), position, live),
     }
@@ -275,10 +302,20 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
 /// the unconfirmed changes, then the cases that do not report (design/mock/index.html:593-596).
 pub(super) fn alerts(devices: &[&DeviceSnapshot], now: &Now) -> Vec<Alert> {
     let mut out = Vec::new();
-    out.extend(devices.iter().filter_map(|d| battery_low(d, now)));
-    out.extend(devices.iter().filter_map(|d| link_lost(d, now)));
-    out.extend(devices.iter().flat_map(|d| not_confirmed(d)));
-    out.extend(devices.iter().filter_map(|d| part_not_reported(d)));
+    // A Galaxy device raises its rows in `galaxy_home`, after the unconfirmed changes (mock
+    // :993-997); its case that does not report is never a row (spec §3).
+    let sony = || devices.iter().filter(|d| !is_galaxy(d));
+    out.extend(sony().filter_map(|d| battery_low(d, now)));
+    out.extend(sony().filter_map(|d| link_lost(d, now)));
+    out.extend(devices.iter().flat_map(|d| {
+        if is_galaxy(d) {
+            galaxy_home::not_confirmed(d)
+        } else {
+            not_confirmed(d)
+        }
+    }));
+    out.extend(devices.iter().flat_map(|d| galaxy_home::alerts(d, now)));
+    out.extend(sony().filter_map(|d| part_not_reported(d)));
     out
 }
 
@@ -434,7 +471,7 @@ pub fn home(devices: &[DeviceSnapshot], now: &Now) -> HomeView {
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let card = card(snapshot, position, now);
-        if in_connected_group(&link_view(snapshot)) {
+        if is_listed_connected(snapshot) {
             connected.push(card);
         } else {
             not_connected.push(card);
