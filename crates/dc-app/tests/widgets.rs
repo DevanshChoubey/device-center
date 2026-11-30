@@ -1137,7 +1137,7 @@ mod snapshots {
 
     #[test]
     fn modes_states() {
-        shot_animated("modes", vec2(700.0, 900.0), |ui, svgs, pal| {
+        shot_animated("modes", vec2(700.0, 1180.0), |ui, svgs, pal| {
             let nc = ListeningMode::NoiseCancelling;
             let failed = ModeStatus::Failed {
                 requested: ListeningMode::Ambient,
@@ -1171,9 +1171,10 @@ mod snapshots {
                     Some(ambient_view(false, false)),
                 ),
             ];
-            for block in &blocks {
+            let blocks = blocks.into_iter().chain([four_segments(nc)]);
+            for block in blocks {
                 group(ui, pal, |ui| {
-                    modes(ui, block, "Studio Cans", TONE, false, svgs, pal);
+                    modes(ui, &block, "Studio Cans", TONE, false, svgs, pal);
                 });
                 ui.add_space(8.0);
             }
@@ -1213,7 +1214,7 @@ mod snapshots {
         });
     }
 
-    fn dialog_shot(name: &str, body: &[(&str, bool)]) {
+    fn dialog_shot(name: &str, make: fn(&Palette) -> DialogSpec<'static>) {
         let mut results = egui_kittest::SnapshotResults::new();
         for (theme, pal) in [("dark", dark()), ("light", light())] {
             let mut svgs = Svgs::default();
@@ -1224,11 +1225,7 @@ mod snapshots {
                 .build_ui(|ui| {
                     ui.painter()
                         .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, pal.window);
-                    let spec = DialogSpec {
-                        body,
-                        ..forget_spec(&pal)
-                    };
-                    dialog(ui.ctx(), &spec, &mut svgs, &pal);
+                    dialog(ui.ctx(), &make(&pal), &mut svgs, &pal);
                 });
             fonts::install(&h.ctx);
             h.run();
@@ -1239,12 +1236,12 @@ mod snapshots {
 
     #[test]
     fn dialog_forget() {
-        dialog_shot("dialog_forget", &FORGET_BODY);
+        dialog_shot("dialog_forget", forget_spec);
     }
 
     #[test]
     fn dialog_find() {
-        dialog_shot("dialog_find", &FIND_BODY);
+        dialog_shot("dialog_find", find_spec);
     }
 }
 
@@ -1395,6 +1392,23 @@ fn mode_block(
         buttons,
         status,
         ambient,
+    }
+}
+
+/// NC, Wind, Ambient, Off: the XM4 with the segments the view model gives it.
+fn four_segments(on: ListeningMode) -> ModeBlock {
+    let buttons = [
+        ListeningMode::NoiseCancelling,
+        ListeningMode::Wind,
+        ListeningMode::Ambient,
+        ListeningMode::Off,
+    ]
+    .map(|mode| mode_button(mode, mode == on, false, true))
+    .to_vec();
+    ModeBlock {
+        buttons,
+        status: confirmed(on),
+        ambient: None,
     }
 }
 
@@ -1646,38 +1660,80 @@ fn modes_geometry_and_colours() {
 // segments come from the view model, so four buttons (NC, Wind, Ambient, Off) get four equal
 // columns. Wind has no mock icon (docs/m2-mock-gaps.md G2), so none is drawn for it.
 #[test]
-fn modes_lays_out_four_segments_and_draws_no_icon_for_wind() {
+fn modes_lays_out_four_equal_segments_and_draws_no_icon_for_wind() {
     let pal = dark();
-    let buttons = [
-        ListeningMode::NoiseCancelling,
-        ListeningMode::Wind,
-        ListeningMode::Ambient,
-        ListeningMode::Off,
-    ]
-    .map(|mode| mode_button(mode, mode == ListeningMode::NoiseCancelling, false, true))
-    .to_vec();
-    let block = ModeBlock {
-        buttons,
-        status: confirmed(ListeningMode::NoiseCancelling),
-        ambient: None,
-    };
-    let h = modes_harness(block, false, pal);
+    let h = modes_harness(four_segments(ListeningMode::NoiseCancelling), false, pal);
     let rects = rect_shapes(&h);
     let pill = rects
         .iter()
         .find(|r| r.fill == pal.fill && r.rect.height() == 58.0)
         .expect("the pill");
+    let inner = pill.rect.shrink(1.0 + 5.0);
+    let each = (inner.width() - 3.0 * 4.0) / 4.0;
     let on: Vec<_> = rects.iter().filter(|r| r.fill == TONE).collect();
     assert_eq!(on.len(), 1, "one segment is on");
-    assert!((on[0].rect.width() - (pill.rect.width() - 2.0 - 10.0 - 12.0) / 4.0).abs() < 0.5);
-    for label in [
+    assert!((on[0].rect.width() - each).abs() < 0.5);
+    assert!((on[0].rect.left() - inner.left()).abs() < 0.5);
+    let segment = |i: usize| {
+        let left = inner.left() + (each + 4.0) * f32::from(u8::try_from(i).unwrap_or(0));
+        egui::Rect::from_min_size(Pos2::new(left, inner.top()), vec2(each, 46.0))
+    };
+    let icons_in = |rect: egui::Rect| {
+        shapes(&h)
+            .iter()
+            .filter(|s| {
+                matches!(s, Shape::Mesh(m) if m.texture_id != egui::TextureId::default()
+                    && rect.contains_rect(m.calc_bounds()))
+            })
+            .count()
+    };
+    assert_eq!(icons_in(segment(0)), 1, "Noise Cancelling has its icon");
+    assert_eq!(icons_in(segment(1)), 0, "Wind has none (G2)");
+    assert_eq!(icons_in(segment(2)), 1, "Ambient has its icon");
+    assert_eq!(icons_in(segment(3)), 1, "Off has its icon");
+    for (i, label) in [
         "Noise Cancelling",
         "Wind Noise Reduction",
         "Ambient Sound",
         "Off",
-    ] {
-        assert!(text_named(&h, label).is_some(), "{label} is drawn");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (.., pos) = text_named(&h, label).expect("the label is drawn");
+        assert!(segment(i).contains(pos), "{label} sits in its own segment");
     }
+}
+
+// Two blocks in one `Ui` must not share segment ids: a click in the second yields one pick.
+// Regression: the ids were derived from the parent `Ui` id alone, so both blocks answered.
+#[test]
+fn modes_two_blocks_in_one_ui_answer_only_their_own_clicks() {
+    let pal = dark();
+    let mut svgs = Svgs::default();
+    let nc = ListeningMode::NoiseCancelling;
+    let mut h = steady(
+        vec2(700.0, 300.0),
+        Vec::<ModesOutcome>::new(),
+        move |ui, seen: &mut Vec<ModesOutcome>| {
+            for _ in 0..2 {
+                let block = mode_block(nc, None, true, confirmed(nc), None);
+                let out = modes(ui, &block, "Studio Cans", TONE, false, &mut svgs, &pal);
+                if out != ModesOutcome::None {
+                    seen.push(out);
+                }
+            }
+        },
+    );
+    h.get_all_by_label("Ambient Sound")
+        .nth(1)
+        .expect("two blocks, two Ambient segments")
+        .click();
+    h.run_steps(4);
+    assert_eq!(
+        h.state().as_slice(),
+        &[ModesOutcome::Pick(ListeningMode::Ambient)]
+    );
 }
 
 // derived-doc: design/mock/index.html:269 (`.mode:disabled { opacity: .45 }`): 255 x .45 = 114.75,
@@ -2449,6 +2505,28 @@ const FIND_BODY: [(&str, bool); 2] = [
 ];
 const FACTS: [(&str, &str); 2] = [("Device", "Studio Cans"), ("Model", "WH-1000XM4")];
 
+// derived-doc: design/mock/index.html:816-820 (the find dialog: speaker icon in --orange, "Play a
+// sound on <name>?", four facts, Cancel and the primary "Play Sound").
+const FIND_FACTS: [(&str, &str); 4] = [
+    ("Device", "Studio Cans"),
+    ("Model", "WH-1000XM4"),
+    ("Plays on", "Left and right bud"),
+    ("Stops", "When you press Stop"),
+];
+
+fn find_spec<'a>(pal: &Palette) -> DialogSpec<'a> {
+    DialogSpec {
+        icon: Icon::Speaker,
+        icon_color: pal.orange,
+        title: "Play a sound on Studio Cans?",
+        body: &FIND_BODY,
+        facts: &FIND_FACTS,
+        cancel: "Cancel",
+        confirm: "Play Sound",
+        confirm_kind: BtnKind::Primary,
+    }
+}
+
 fn forget_spec<'a>(pal: &Palette) -> DialogSpec<'a> {
     DialogSpec {
         icon: Icon::Warn,
@@ -2573,6 +2651,40 @@ fn dialog_card_scrim_facts_and_buttons() {
         assert_eq!(buttons[0].fill, pal.fill);
         assert_eq!(buttons[1].fill, pal.red);
         assert_eq!(buttons[1].rect.left() - buttons[0].rect.right(), 8.0);
+    }
+}
+
+// derived-doc: design/mock/index.html:334 (`.dialog p` is centred), :330 (`.dialog` centres its
+// content). Regression: the body was painted half its width to the left of the card's centre.
+#[test]
+fn dialog_body_is_centred_on_the_card() {
+    for body in [&FIND_BODY[..], &FORGET_BODY[..]] {
+        let h = dialog_harness(body, dark());
+        let galley_centres: Vec<f32> = shapes(&h)
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Text(t) if t.galley.text().starts_with(body[0].0) => {
+                    Some(t.pos.x + t.galley.rect.center().x)
+                }
+                Shape::Text(_)
+                | Shape::Noop
+                | Shape::Vec(_)
+                | Shape::Circle(_)
+                | Shape::Ellipse(_)
+                | Shape::LineSegment { .. }
+                | Shape::Path(_)
+                | Shape::Rect(_)
+                | Shape::Mesh(_)
+                | Shape::QuadraticBezier(_)
+                | Shape::CubicBezier(_)
+                | Shape::Callback(_) => None,
+            })
+            .collect();
+        assert_eq!(galley_centres.len(), 1);
+        assert!(
+            (galley_centres[0] - 350.0).abs() < 1.0,
+            "{galley_centres:?}"
+        );
     }
 }
 
