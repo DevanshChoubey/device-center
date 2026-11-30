@@ -82,10 +82,6 @@ pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
 
 /// A titled group with its write line and footnote (mock `grp`, :1070). `rows` draws the rows.
 /// Returns whether "Try again" was clicked.
-#[expect(
-    dead_code,
-    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
-)]
 pub(crate) fn grp(
     ui: &mut Ui,
     title: &str,
