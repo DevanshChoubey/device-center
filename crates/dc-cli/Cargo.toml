@@ -28,6 +28,8 @@ jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-sy
 tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
+# Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
+dc-api = { path = "../dc-api", features = ["fake-radio"] }
 tempfile = "3"
 
 [lints]

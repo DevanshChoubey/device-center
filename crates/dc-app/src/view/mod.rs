@@ -4,7 +4,9 @@
 //! Nothing here keeps state. A screen asks again each frame, so a value is never drawn from an
 //! earlier snapshot than the one it was handed.
 
+pub mod add;
 pub mod device;
+pub mod galaxy;
 pub mod headphones;
 pub mod home;
 pub mod labels;

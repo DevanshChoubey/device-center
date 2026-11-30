@@ -229,14 +229,26 @@ fn sidebar_rows_sit_where_the_mock_puts_them() {
 }
 
 #[test]
-fn search_and_add_device_are_drawn_and_inactive() {
-    // Gap G12: the mock draws both; M2 has nothing behind them.
+fn search_is_drawn_and_inactive() {
+    // Gap G12: the mock draws Search; M2 has nothing behind it.
     let mut rig = Rig::state("home.dark");
     assert!(rig.disabled("Search"));
-    assert!(rig.disabled("Add device"));
     let before = rig.route();
-    rig.click("Add device");
+    rig.click("Search");
     assert_eq!(rig.route(), before);
+}
+
+#[test]
+fn add_device_is_active_and_opens_the_add_page() {
+    // derived-doc: design/mock/index.html:138, :438, commit ad7aa27 (`.add-btn.active`; the
+    // button goes to the add view).
+    let mut rig = Rig::state("home.dark");
+    let button = egui::accesskit::Role::Button;
+    assert!(!rig.disabled("Add device"), "drawn and takes a click");
+    assert_eq!(rig.selected_with_role(button, "Add device"), Some(false));
+    rig.click("Add device");
+    assert_eq!(rig.route(), Route::AddDevice);
+    assert_eq!(rig.selected_with_role(button, "Add device"), Some(true));
 }
 
 #[test]

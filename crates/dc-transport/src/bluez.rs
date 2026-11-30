@@ -43,8 +43,10 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
+use crate::radio::{PairError, PairSession, ScanSession};
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
+    bluez_pair, bluez_scan,
 };
 
 /// Overall limit for `open`: register, connect and accept.
@@ -282,6 +284,8 @@ impl Followed {
 pub struct BluezTransport {
     session: Session,
     runtime: Handle,
+    /// Serialises pairings (see `bluez_pair`); shared by clones, since a pairing is per adapter.
+    pair_slot: std::sync::Arc<bluez_pair::PairSlot>,
 }
 
 impl std::fmt::Debug for BluezTransport {
@@ -304,6 +308,7 @@ impl BluezTransport {
         Ok(Self {
             session,
             runtime: Handle::current(),
+            pair_slot: std::sync::Arc::default(),
         })
     }
 
@@ -590,6 +595,14 @@ impl Transport for BluezTransport {
             }
         });
         rx
+    }
+
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        bluez_scan::scan(&self.session, &self.runtime)
+    }
+
+    fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        bluez_pair::pair(&self.session, &self.runtime, &self.pair_slot, addr)
     }
 }
 

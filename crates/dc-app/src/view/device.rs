@@ -102,6 +102,14 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         Scope::Sub(SubPage::Controls) => vec![freshness_of(&snapshot.speak_to_chat)],
         Scope::Sub(SubPage::Battery) => vec![freshness_of(&snapshot.auto_power_off)],
         Scope::Sub(SubPage::About) => vec![freshness_of(&snapshot.firmware)],
+        // The Galaxy pages date their own readings (Task 16); none of the Sony readings above is
+        // drawn on them.
+        Scope::Sub(
+            SubPage::GalaxyNoise
+            | SubPage::GalaxySound
+            | SubPage::GalaxyAmbient
+            | SubPage::GalaxyControls,
+        ) => Vec::new(),
     };
     readings.into_iter().flatten().collect()
 }

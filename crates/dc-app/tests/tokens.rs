@@ -16,7 +16,10 @@ use std::collections::BTreeMap;
 
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::text::{self, TextSpec};
-use dc_app::theme::tokens::{Material, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for};
+use dc_app::theme::tokens::{
+    GALAXY_TONE, Material, OFF_TONE, Palette, TONES, ThemeMode, ToneFamily, device_tone, palette,
+    tone_for,
+};
 use dc_app::theme::{effect, size, tokens};
 use egui::Color32;
 
@@ -268,6 +271,29 @@ fn tone_order() {
     }
     assert_eq!(tone_for(5), hex("#6c7bff"));
     assert_eq!(tone_for(7), hex("#ff9a3d"));
+}
+
+#[test]
+fn galaxy_takes_its_family_tone_at_any_position() {
+    // derived-doc: design/mock/index.html:516 at commit ad7aa27 (`fam: "galaxy"`, `tone:
+    // "#ec6aa5"`) and owner ruling 14: the family tone does not depend on the list position.
+    assert_eq!(GALAXY_TONE, hex("#ec6aa5"));
+    for i in 0..200_usize {
+        assert_eq!(device_tone(ToneFamily::Galaxy, i), GALAXY_TONE, "index {i}");
+    }
+}
+
+#[test]
+fn positional_tones_are_unchanged() {
+    // derived-doc: the five positional tones are the mock's (see `tone_order`); a Positional
+    // device keeps `tone_for`.
+    for i in 0..200_usize {
+        assert_eq!(
+            device_tone(ToneFamily::Positional, i),
+            tone_for(i),
+            "index {i}"
+        );
+    }
 }
 
 #[test]

@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use egui::load::SizeHint;
 use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 
-/// The 26 icons of the mock.
+/// The 31 icons of the mock: the 27 of the first mock and the Add flow's four (`I2`, design/mock/
+/// index.html:1123-1128, commit ad7aa27).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Icon {
     /// `assets/icons/chev.svg`.
@@ -67,11 +68,19 @@ pub enum Icon {
     Plus,
     /// `assets/icons/gear.svg`.
     Gear,
+    /// `assets/icons/bt.svg` (the Add flow's Bluetooth mark, design/mock/index.html:1124 `I2.bt`).
+    Bt,
+    /// `assets/icons/check.svg` (`I2.check`, :1125).
+    Check,
+    /// `assets/icons/cross.svg` (`I2.cross`, :1126).
+    Cross,
+    /// `assets/icons/dot.svg` (`I2.dot`, :1127).
+    Dot,
 }
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 31] = [
         Self::Chev,
         Self::Back,
         Self::Home,
@@ -99,6 +108,10 @@ impl Icon {
         Self::Search,
         Self::Plus,
         Self::Gear,
+        Self::Bt,
+        Self::Check,
+        Self::Cross,
+        Self::Dot,
     ];
 
     /// The SVG source, with `currentColor` still in it.
@@ -131,6 +144,10 @@ impl Icon {
             Self::Search => include_str!("../../assets/icons/search.svg"),
             Self::Plus => include_str!("../../assets/icons/plus.svg"),
             Self::Gear => include_str!("../../assets/icons/gear.svg"),
+            Self::Bt => include_str!("../../assets/icons/bt.svg"),
+            Self::Check => include_str!("../../assets/icons/check.svg"),
+            Self::Cross => include_str!("../../assets/icons/cross.svg"),
+            Self::Dot => include_str!("../../assets/icons/dot.svg"),
         }
     }
 }
