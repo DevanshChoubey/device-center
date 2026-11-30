@@ -1183,7 +1183,7 @@ mod snapshots {
 
     #[test]
     fn modes_compact_states() {
-        shot_animated("modes_compact", vec2(340.0, 150.0), |ui, svgs, pal| {
+        shot_animated("modes_compact", vec2(340.0, 200.0), |ui, svgs, pal| {
             let nc = ListeningMode::NoiseCancelling;
             modes(
                 ui,
@@ -1211,6 +1211,7 @@ mod snapshots {
                 svgs,
                 pal,
             );
+            modes(ui, &four_segments(nc), "Studio Cans", TONE, true, svgs, pal);
         });
     }
 
@@ -1680,9 +1681,9 @@ fn modes_geometry_and_colours() {
 
 // derived-doc: design/mock/index.html:256 (`grid-template-columns: repeat(n, 1fr)`, gap 4): the
 // segments come from the view model, so four buttons (NC, Wind, Ambient, Off) get four equal
-// columns. Wind has no mock icon (docs/m2-mock-gaps.md G2), so none is drawn for it.
+// columns (`minmax(0, 1fr)`); Wind draws `I.wind` (G2, resolved by the owner, 2026-11-30).
 #[test]
-fn modes_lays_out_four_equal_segments_and_draws_no_icon_for_wind() {
+fn modes_lays_out_four_equal_segments_with_the_wind_icon() {
     let pal = dark();
     let h = modes_harness(four_segments(ListeningMode::NoiseCancelling), false, pal);
     let rects = rect_shapes(&h);
@@ -1710,7 +1711,7 @@ fn modes_lays_out_four_equal_segments_and_draws_no_icon_for_wind() {
             .count()
     };
     assert_eq!(icons_in(segment(0)), 1, "Noise Cancelling has its icon");
-    assert_eq!(icons_in(segment(1)), 0, "Wind has none (G2)");
+    assert_eq!(icons_in(segment(1)), 1, "Wind has its icon (I.wind)");
     assert_eq!(icons_in(segment(2)), 1, "Ambient has its icon");
     assert_eq!(icons_in(segment(3)), 1, "Off has its icon");
     for (i, label) in [
@@ -1725,6 +1726,57 @@ fn modes_lays_out_four_equal_segments_and_draws_no_icon_for_wind() {
         let (.., pos) = text_named(&h, label).expect("the label is drawn");
         assert!(segment(i).contains(pos), "{label} sits in its own segment");
     }
+}
+
+// derived-doc: design/mock/index.html:609 (compact Wind label is "Wind"), :611 (`many` when more
+// than three modes), CSS `.tray .modes.many .mode svg { display: none }`: the tray draws text only.
+#[test]
+fn modes_tray_with_four_modes_is_text_only_and_says_wind() {
+    let pal = dark();
+    let h = modes_harness(four_segments(ListeningMode::NoiseCancelling), true, pal);
+    let icons = shapes(&h)
+        .iter()
+        .filter(|s| matches!(s, Shape::Mesh(m) if m.texture_id != egui::TextureId::default()))
+        .count();
+    assert_eq!(icons, 0, "no icons with four modes");
+    for label in ["Cancel", "Wind", "Ambient", "Off"] {
+        assert!(text_named(&h, label).is_some(), "{label}");
+    }
+    // Three modes keep their icons.
+    let nc = ListeningMode::NoiseCancelling;
+    let h = modes_harness(mode_block(nc, None, true, confirmed(nc), None), true, pal);
+    let icons = shapes(&h)
+        .iter()
+        .filter(|s| matches!(s, Shape::Mesh(m) if m.texture_id != egui::TextureId::default()))
+        .count();
+    assert_eq!(icons, 3);
+}
+
+// derived-doc: design/mock/index.html CSS `.mode span { min-width: 0; line-height: 1.15;
+// text-align: center }`: a label that does not fit its segment wraps instead of overflowing.
+#[test]
+fn modes_label_wraps_inside_a_narrow_segment() {
+    let pal = dark();
+    let mut svgs = Svgs::default();
+    let h = steady(vec2(560.0, 120.0), (), move |ui, (): &mut ()| {
+        group(ui, &pal, |ui| {
+            modes(
+                ui,
+                &four_segments(ListeningMode::NoiseCancelling),
+                "Studio Cans",
+                TONE,
+                false,
+                &mut svgs,
+                &pal,
+            );
+        });
+    });
+    let wrapped = shapes(&h).into_iter().any(|s| {
+        matches!(&s, Shape::Text(t) if t.galley.text() == "Wind Noise Reduction"
+            && t.galley.rows.len() == 2
+            && (t.galley.rows[0].height() - 13.0 * 1.15).abs() < 0.5)
+    });
+    assert!(wrapped, "two lines of 1.15 x 13 px");
 }
 
 // Two blocks in one `Ui` must not share segment ids: a click in the second yields one pick.

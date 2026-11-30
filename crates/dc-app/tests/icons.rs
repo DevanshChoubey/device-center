@@ -3,7 +3,8 @@
 use dc_app::paint::svg::{Art, Icon};
 
 fn mock() -> std::io::Result<String> {
-    // derived-doc: design/mock/index.html, commit 3c2d043 (approved 2026-11-29).
+    // derived-doc: design/mock/index.html, commit 3c2d043 (approved 2026-11-29); `I.wind` from the
+    // Wind change, commit 2428585 (owner, 2026-11-30).
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/mock/index.html");
     std::fs::read_to_string(path)
 }
@@ -48,7 +49,7 @@ fn every_asset_file_is_used() -> std::io::Result<()> {
 }
 
 #[test]
-fn variants_are_the_mocks_26_icons_and_4_drawings() {
-    assert_eq!(Icon::ALL.len(), 26);
+fn variants_are_the_mocks_27_icons_and_4_drawings() {
+    assert_eq!(Icon::ALL.len(), 27);
     assert_eq!(Art::ALL.len(), 4);
 }

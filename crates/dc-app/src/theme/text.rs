@@ -66,8 +66,8 @@ pub const BATT_NUM: TextSpec = spec(40.0, 300, -0.04, Some(1.0));
 pub const BATT_NUM_UNIT: TextSpec = spec(17.0, 500, 0.0, None);
 /// `.batt-label`: design/mock/index.html:239.
 pub const BATT_LABEL: TextSpec = spec(12.0, 400, 0.0, None);
-/// `.mode span`: design/mock/index.html:265.
-pub const MODE_LABEL: TextSpec = spec(13.0, 600, 0.0, None);
+/// `.mode span`: design/mock/index.html:265 (`line-height: 1.15`).
+pub const MODE_LABEL: TextSpec = spec(13.0, 600, 0.0, Some(1.15));
 /// `.mode-status`: design/mock/index.html:271.
 pub const MODE_STATUS: TextSpec = spec(12.0, 400, 0.0, None);
 /// `.slider-row .lbl`: design/mock/index.html:274.
@@ -102,7 +102,7 @@ pub const MINIBATT_BOLD: TextSpec = spec(12.0, 600, 0.0, None);
 /// `.minibatt.stale .mb strong`: design/mock/index.html:307.
 pub const MINIBATT_BOLD_STALE: TextSpec = spec(12.0, 500, 0.0, None);
 /// `.mode span` in the tray: design/mock/index.html:359.
-pub const TRAY_MODE_LABEL: TextSpec = spec(11.0, 600, 0.0, None);
+pub const TRAY_MODE_LABEL: TextSpec = spec(11.0, 600, 0.0, Some(1.15));
 /// `.dialog p`: design/mock/index.html:334 (the body size, `line-height: 1.5`).
 pub const DIALOG_BODY: TextSpec = spec(13.0, 400, 0.0, Some(1.5));
 /// `.dialog p b`: design/mock/index.html:334 (a `b` is bold, 700).

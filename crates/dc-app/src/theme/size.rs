@@ -225,7 +225,9 @@ pub const TRAY_MODES_GAP: f32 = 2.0;
 /// `.tray .mode height` (design/mock/index.html:357).
 pub const TRAY_MODE_HEIGHT: f32 = 30.0;
 /// `.tray .mode gap` (design/mock/index.html:357).
-pub const TRAY_MODE_GAP: f32 = 4.0;
+pub const TRAY_MODE_GAP: f32 = 3.0;
+/// `.tray .mode padding`, left and right (design/mock/index.html:357).
+pub const TRAY_MODE_PAD_X: f32 = 4.0;
 /// `.tray .mode svg width and height` (design/mock/index.html:358).
 pub const TRAY_MODE_ICON: f32 = 15.0;
 /// `.mode-status padding`, left and right (design/mock/index.html:271).

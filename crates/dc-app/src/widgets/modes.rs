@@ -11,10 +11,12 @@
 
 use std::f32::consts::FRAC_PI_2;
 
+use std::sync::Arc;
+
 use dc_api::ListeningMode;
 use egui::{
-    Align, Color32, CursorIcon, Layout, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder,
-    WidgetInfo, WidgetType, pos2, vec2,
+    Align, Color32, CursorIcon, Galley, Layout, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder,
+    WidgetInfo, WidgetType, pos2, text::LayoutJob, vec2,
 };
 
 use super::button::{BtnKind, btn};
@@ -32,11 +34,12 @@ use crate::theme::size::{
     MODE_OUTLINE_INSET, MODE_SPIN, MODE_STATUS_GAP, MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM,
     MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN, MODES_PAD, RANGE_THUMB, SLIDER_LABEL_WIDTH,
     SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
-    SLIDER_VALUE_WIDTH, TRAY_MODE_GAP, TRAY_MODE_HEIGHT, TRAY_MODE_ICON, TRAY_MODES_GAP,
-    TRAY_MODES_MARGIN_BOTTOM, TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
+    SLIDER_VALUE_WIDTH, TRAY_MODE_GAP, TRAY_MODE_HEIGHT, TRAY_MODE_ICON, TRAY_MODE_PAD_X,
+    TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM, TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP,
+    TRAY_MODES_PAD,
 };
 use crate::theme::text::{
-    BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
+    self, BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
 };
 use crate::theme::tokens::Palette;
 use crate::view::labels::{ModeBlock, ModeButton, ModeStatus, mode_label};
@@ -68,13 +71,13 @@ const VOICE_SUB: &str = "Lets voices through, keeps other noise down";
 /// The slider row's label (design/mock/index.html:616).
 const LEVEL_LABEL: &str = "Ambient level";
 
-/// The mode's icon, if the mock has one (G2: Wind Noise Reduction has no drawing).
-fn icon_of(mode: ListeningMode) -> Option<Icon> {
+/// The mode's icon (design/mock/index.html `I.nc`, `I.wind`, `I.ambient`, `I.off`).
+fn icon_of(mode: ListeningMode) -> Icon {
     match mode {
-        ListeningMode::NoiseCancelling => Some(Icon::Nc),
-        ListeningMode::Ambient => Some(Icon::Ambient),
-        ListeningMode::Off => Some(Icon::Off),
-        ListeningMode::Wind => None,
+        ListeningMode::NoiseCancelling => Icon::Nc,
+        ListeningMode::Ambient => Icon::Ambient,
+        ListeningMode::Off => Icon::Off,
+        ListeningMode::Wind => Icon::Wind,
     }
 }
 
@@ -83,7 +86,8 @@ fn short_label(mode: ListeningMode) -> &'static str {
     match mode {
         ListeningMode::NoiseCancelling => "Cancel",
         ListeningMode::Ambient => "Ambient",
-        ListeningMode::Off | ListeningMode::Wind => mode_label(mode),
+        ListeningMode::Wind => "Wind",
+        ListeningMode::Off => mode_label(mode),
     }
 }
 
@@ -123,6 +127,10 @@ struct Form {
     icon: f32,
     gap: f32,
     label: TextSpec,
+    /// `.button` padding, left and right.
+    pad_x: f32,
+    /// Whether the mode icons are drawn (`.tray .modes.many .mode svg { display: none }`).
+    icons: bool,
 }
 
 /// Draws the control and reports what was clicked. `name` is the device's name (the status line
@@ -192,6 +200,8 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 icon: TRAY_MODE_ICON,
                 gap: TRAY_MODE_GAP,
                 label: TRAY_MODE_LABEL,
+                pad_x: TRAY_MODE_PAD_X,
+                icons: true,
             },
             TRAY_MODES_PAD,
             TRAY_MODES_GAP,
@@ -203,6 +213,8 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 icon: MODE_ICON,
                 gap: MODE_GAP,
                 label: MODE_LABEL,
+                pad_x: 0.0,
+                icons: true,
             },
             MODES_PAD,
             MODES_GAP,
@@ -249,7 +261,9 @@ fn segments(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<ListeningMode> {
-    let (form, pad, gap) = pill_form(compact);
+    let (mut form, pad, gap) = pill_form(compact);
+    // `.tray .modes.many .mode svg { display: none }`: four modes or more drop the icons.
+    form.icons = !(compact && block.buttons.len() > 3);
     // `.modes`: padding and a 1 px border around the segments.
     let pill = allocate_pill(ui, form.height + 2.0 * (pad + 1.0), compact, pal);
     let inner = pill.shrink(pad + 1.0);
@@ -349,17 +363,21 @@ fn paint_segment(
             4.0,
         ));
     }
-    let text = galley(ui, label, form.label, faded(ink, opacity), f32::INFINITY);
-    let icon = icon_of(button.mode);
-    let mut parts: Vec<f32> = Vec::new();
+    let icon = form.icons.then(|| icon_of(button.mode));
+    let mut fixed: Vec<f32> = Vec::new();
     if button.pending {
-        parts.push(MODE_SPIN);
+        fixed.push(MODE_SPIN);
     }
     if icon.is_some() {
-        parts.push(form.icon);
+        fixed.push(form.icon);
     }
-    parts.push(text.size().x);
-    let total = parts.iter().sum::<f32>() + form.gap * super::count(parts.len() - 1);
+    // The label is a flex item with `min-width: 0` and centred text: it takes what the spinner,
+    // the icon, the gaps and the button's padding leave, and wraps when it does not fit.
+    let taken = fixed.iter().sum::<f32>() + form.gap * super::count(fixed.len());
+    let room = (rect.width() - 2.0 * form.pad_x - taken).max(0.0);
+    let text = label_galley(ui, label, form.label, faded(ink, opacity), room);
+    let slot = text.rect.width();
+    let total = taken + slot;
     let mut x = rect.center().x - total / 2.0;
     let y = rect.center().y;
     if button.pending {
@@ -375,8 +393,25 @@ fn paint_segment(
         paint_icon(ui, svgs, icon, faded(ink, opacity), icon_rect);
         x += form.icon + form.gap;
     }
-    ui.painter()
-        .galley(pos2(x, y - text.size().y / 2.0), text, ink);
+    // A centred galley's rect straddles its anchor, which is the middle of the slot.
+    let top = y - text.size().y / 2.0;
+    ui.painter().galley(pos2(x + slot / 2.0, top), text, ink);
+}
+
+/// The label as one centred galley, wrapped to `room` when it does not fit on one line.
+fn label_galley(ui: &Ui, label: &str, spec: TextSpec, color: Color32, room: f32) -> Arc<Galley> {
+    let lay = |wrap: f32| {
+        let mut job = LayoutJob::single_section(label.to_owned(), text::format(spec, color));
+        job.wrap.max_width = wrap;
+        job.halign = Align::Center;
+        ui.ctx().fonts_mut(|f| f.layout_job(job))
+    };
+    let one_line = lay(f32::INFINITY);
+    if one_line.rect.width() <= room {
+        one_line
+    } else {
+        lay(room)
+    }
 }
 
 /// The status line under the pill. Returns whether "Try again" was clicked.

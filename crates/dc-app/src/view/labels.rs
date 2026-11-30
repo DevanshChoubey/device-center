@@ -74,7 +74,7 @@ pub struct ModeButton {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModeBlock {
     /// One button per mode the model has, in the model's order (the snapshot's
-    /// `listening_modes`). The Wind button has no mock icon yet (G2).
+    /// `listening_modes`).
     pub buttons: Vec<ModeButton>,
     /// The line under them.
     pub status: ModeStatus,
@@ -444,7 +444,7 @@ mod tests {
     }
 
     // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (windNoiseReduction): the XM4 lists
-    // Wind, so a reported Wind has its own segment on. The mock draws no Wind icon (G2).
+    // Wind, so a reported Wind has its own segment on.
     #[test]
     fn wind_reported_turns_the_wind_segment_on() {
         let s = with(WriteState::Confirmed(setting(ListeningMode::Wind)));
