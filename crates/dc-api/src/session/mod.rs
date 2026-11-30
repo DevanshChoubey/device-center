@@ -15,6 +15,7 @@ use crate::{ApiError, Setting, WriteOutcome};
 
 pub(crate) mod galaxy;
 pub(crate) mod reading;
+pub(crate) mod sennheiser;
 pub(crate) mod sony_v1;
 
 /// Capacity of a session's command channel (bounded, rule D2).

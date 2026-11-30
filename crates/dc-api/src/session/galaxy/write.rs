@@ -391,6 +391,12 @@ impl Session {
                     model: self.model.name,
                 });
             }
+            Setting::Sennheiser(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: crate::sennheiser::FEATURE,
+                    model: self.model.name,
+                });
+            }
         };
         let now = self.clock.now();
         let model = self.model;

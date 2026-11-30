@@ -121,6 +121,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only Sennheiser devices have; `None` on every other device. On a Sennheiser
+    /// device the battery, parts and firmware are in the generic fields above and every
+    /// Sony-only field is `Unsupported`.
+    pub sennheiser: Option<crate::sennheiser::SennheiserReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -157,6 +161,9 @@ impl DeviceSnapshot {
         if let Some(g) = self.galaxy.as_mut() {
             visit_galaxy(g, &mut Stale(since));
         }
+        if let Some(r) = self.sennheiser.as_mut() {
+            crate::sennheiser::make_stale(r, since);
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -190,6 +197,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            sennheiser: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -235,6 +243,8 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// A Sennheiser setting; only a Sennheiser session accepts it.
+    Sennheiser(crate::sennheiser::SennheiserSetting),
 }
 
 /// How a write ended.

@@ -17,6 +17,7 @@ mod galaxy_snapshot;
 mod manager;
 mod pairing;
 mod scan;
+pub mod sennheiser;
 mod session;
 mod snapshot;
 #[cfg(feature = "testing")]
