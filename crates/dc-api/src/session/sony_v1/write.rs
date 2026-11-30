@@ -9,6 +9,7 @@ use dc_protocol::sony::v1::{
     AutoPowerOff, ListeningMode, MessageError, NcAsmSetting, Request, SpeakToChatConfig,
 };
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 use tracing::debug;
 
 use super::protocol::Protocol;
@@ -17,7 +18,7 @@ use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting,
+    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting, reply_due,
 };
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
@@ -82,11 +83,40 @@ pub(super) struct PendingWrite {
 
 impl Session {
     /// One write: refuse it, or mark it pending, send the SET once, read it back and answer.
+    ///
+    /// Order (rule A5): drain what the device already sent, wait for a GET of this setting that
+    /// is still owed (a late reply to it could not be told from the read-back's), drain again,
+    /// and only then build the SET from the readings, mark it pending and send it. The read-back
+    /// GET always follows the ACK window; only a report that arrives after it decides the write.
     pub(super) async fn set(
         &mut self,
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        self.drain().await?;
+        let want = match self.prepare(setting) {
+            Ok((_, _, _, want)) => want,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        if let Some(due) = self
+            .replies
+            .owed_until(want)
+            .filter(|due| Instant::now() < *due)
+        {
+            self.pump_until(due, |s| s.replies.owed_until(want).is_none())
+                .await?;
+        }
+        self.drain().await?;
+        if self.replies.owed_until(want).is_some() {
+            // Its 5 s passed unanswered; the reply may still come, and would be taken for the
+            // answer to this write's read-back. Refused until the device answers it.
+            let _ = reply.send(Err(Self::current_unknown(state_name(setting))));
+            return Ok(());
+        }
+        // Built from the readings as they are now; nothing is awaited from here to the send.
         let (target, payload, kind, want) = match self.prepare(setting) {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -99,27 +129,28 @@ impl Session {
             return Ok(());
         }
         self.write = Some(PendingWrite { target, reply });
+        self.send_payload(kind, payload).await?;
+        let read_back = match want {
+            Want::Equalizer => Request::Equalizer,
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::Firmware
+            | Want::Battery(_)
+            | Want::Listening => self.nc_asm_read(),
+            Want::SpeakToChat => Request::SpeakToChat,
+            Want::SpeakToChatConfig => Request::SpeakToChatConfig,
+            Want::Dsee => Request::Dsee,
+            Want::PauseWhenTakenOff => Request::PauseWhenTakenOff,
+            Want::AutoPowerOff => Request::AutoPowerOff,
+            Want::VoiceNotifications => Request::VoiceNotifications,
+            Want::PairedHosts => Request::PairedHosts,
+        };
+        // A report in the ACK window was sent before the device acknowledged the SET: it does
+        // not decide the write. Only a report after the read-back GET went out does.
         let before = self.replies.get(want);
-        let mut deadline = self.send_payload(kind, payload).await?;
-        if self.replies.get(want) == before {
-            let read_back = match want {
-                Want::Equalizer => Request::Equalizer,
-                Want::Protocol
-                | Want::Support
-                | Want::Support2
-                | Want::Firmware
-                | Want::Battery(_)
-                | Want::Listening => self.nc_asm_read(),
-                Want::SpeakToChat => Request::SpeakToChat,
-                Want::SpeakToChatConfig => Request::SpeakToChatConfig,
-                Want::Dsee => Request::Dsee,
-                Want::PauseWhenTakenOff => Request::PauseWhenTakenOff,
-                Want::AutoPowerOff => Request::AutoPowerOff,
-                Want::VoiceNotifications => Request::VoiceNotifications,
-                Want::PairedHosts => Request::PairedHosts,
-            };
-            deadline = self.send_request(&read_back).await?;
-        }
+        self.replies.expect(want, reply_due());
+        let deadline = self.send_request(&read_back).await?;
         let reported = self
             .pump_until(deadline, |s| s.replies.get(want) != before)
             .await?;

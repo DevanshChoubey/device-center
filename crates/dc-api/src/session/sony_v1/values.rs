@@ -6,6 +6,7 @@
 use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
+use tokio::time::Instant;
 
 /// Something the session waits to hear from the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +47,10 @@ pub(super) struct Replies {
     auto_power_off: u32,
     voice_notifications: u32,
     paired_hosts: u32,
+    /// The GETs asked for whose reply has not come, each with when its 5 s end. A GET has no
+    /// identity on the wire, so a reply after its 5 s cannot be told from the answer to a later
+    /// GET or to a write's read-back: a write waits for it, or is refused (rule A5).
+    owed: Vec<(Want, Instant)>,
 }
 
 impl Replies {
@@ -91,9 +96,43 @@ impl Replies {
         }
     }
 
+    /// A reply (or an undecodable report, which may be one) arrived: counted, and the GET it
+    /// answers is no longer owed. Every owed GET of `want` is cleared, so that one the device
+    /// dropped cannot hold writes for the whole link.
     pub(super) fn bump(&mut self, want: Want) {
+        self.bump_push(want);
+        self.owed.retain(|(owed, _)| *owed != want);
+    }
+
+    /// A push arrived: counted, and no GET is answered by it.
+    pub(super) fn bump_push(&mut self, want: Want) {
         let slot = self.slot(want);
         *slot = slot.wrapping_add(1);
+    }
+
+    /// A report of `want`: a push (`pushed`) or a reply.
+    pub(super) fn report(&mut self, want: Want, pushed: bool) {
+        if pushed {
+            self.bump_push(want);
+        } else {
+            self.bump(want);
+        }
+    }
+
+    /// A GET of `want` is about to go out; its reply is owed until `due`. Call before sending,
+    /// as the reply can come before the send returns.
+    pub(super) fn expect(&mut self, want: Want, due: Instant) {
+        self.owed.retain(|(owed, _)| *owed != want);
+        self.owed.push((want, due));
+    }
+
+    /// When the reply of the GET of `want` still owed is due (it may have passed); `None` when
+    /// nothing is owed.
+    pub(super) fn owed_until(&self, want: Want) -> Option<Instant> {
+        self.owed
+            .iter()
+            .find(|(owed, _)| *owed == want)
+            .map(|(_, due)| *due)
     }
 }
 

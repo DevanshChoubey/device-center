@@ -340,12 +340,12 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
-        // A 0x61 asked for earlier (a refresh, or the one of the write before) may be answered
-        // with values that predate this SET, and two replies cannot be told apart: wait for it,
-        // up to its 5 s, before the SET goes out. Other settings asked for meanwhile are held.
-        if let Some(due) = self.status_due.filter(|_| self.status_in_flight())
-            && let Err(stop) = self.pump_until(due, |s| s.status_due.is_none()).await
-        {
+        // Wait first: a 0x61 asked for earlier (a refresh, or the one of the write before) may
+        // be answered with values that predate this SET, and two replies cannot be told apart.
+        // Wait for it, up to its 5 s; other settings asked for meanwhile are held. Then drain:
+        // every frame already received is handled before the SET is built, so none is read
+        // after the write is pending (rule A5).
+        if let Err(stop) = self.settle_before_write().await {
             // The write is not in flight yet, so `finish` cannot answer it: say why it will
             // never run (a lost link is not a shutdown).
             let _ = reply.send(Err(match stop {
@@ -372,6 +372,16 @@ impl Session {
         Ok(())
     }
 
+    /// The wait and the drain that come before a write is built.
+    async fn settle_before_write(&mut self) -> Result<(), Stop> {
+        if let Some(due) = self.status_due.filter(|_| self.status_in_flight())
+            && self.status_owed > 0
+        {
+            self.pump_until(due, |s| s.status_owed == 0).await?;
+        }
+        self.drain().await
+    }
+
     /// Checks the setting and, if it can be written, marks it pending, in one step.
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
         let galaxy = match setting {
@@ -394,6 +404,7 @@ impl Session {
         };
         let now = self.clock.now();
         let model = self.model;
+        let owed = self.status_owed > 0;
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
         });
@@ -402,6 +413,14 @@ impl Session {
                 return false;
             };
             result = request_for(&galaxy, g, model).and_then(|request| {
+                // A 0x61 whose 5 s passed without an answer may still be answered; that late
+                // reply could not be told from the answer to the 0x61 this write sends, so no
+                // write starts now (after the refusals above, which are more specific).
+                if owed {
+                    return Err(ApiError::StateUnknown {
+                        feature: "settings",
+                    });
+                }
                 let mut slot =
                     slot(g, model, &request).ok_or(ApiError::InvalidValue { what: "setting" })?;
                 slot.start(now)?;

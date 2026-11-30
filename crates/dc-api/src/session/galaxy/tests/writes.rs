@@ -975,17 +975,14 @@ async fn a_refusal_is_decided_after_the_wait() {
 }
 
 // derived-upstream: setAmbientVolume :715-719 and the ambient level at status byte 23 (:621),
-// c7d169b. The refresh is never answered: the wait ends at its 5 s (6000), then the SET and its
-// own 0x61 go out once, and the reply to that one confirms the write.
+// c7d169b. The refresh is never answered. Its 5 s end at 6000 with the 0x61 still owed (a late
+// reply may yet come and could not be told from the answer to a later one), so the write is
+// refused with nothing sent. This test used to expect the SET to go out at 6000; that encoded
+// the G2 ordering bug of the write-ordering audit (an expired request's late reply could settle
+// the write), so only the expectation changed.
 #[tokio::test(start_paused = true)]
-async fn the_wait_expires_and_the_set_goes_out() {
-    let mut new = status_payload();
-    new[23] = 3;
-    let tail = format!(
-        "1000 out {OUT_STATUS}\n6000 out {SET_AMBIENT_LEVEL_3}\n6000 out {OUT_STATUS}\n\
-         6100 in {}\n",
-        frame_hex(0x61, &new)
-    );
+async fn the_wait_expires_and_the_write_is_refused_while_the_status_is_owed() {
+    let tail = format!("1000 out {OUT_STATUS}\n");
     let h = session(&tail).await;
     h.refresh().await;
     h.at(1_100).await;
@@ -996,8 +993,102 @@ async fn the_wait_expires_and_the_set_goes_out() {
         g(&h.state.borrow()).ambient_level,
         confirmed(2, snapshot_at(40))
     );
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::StateUnknown {
+            feature: "settings"
+        })
+    );
+    nothing_else_sent(&h, 20_000).await;
+}
+
+// G2 of the write-ordering audit. derived-upstream: setAmbientVolume :715-719, ambient level at
+// status byte 23 (:621), c7d169b. A refresh 0x61 goes unanswered for 5 s and the write is
+// refused. The late reply (level 2) then arrives and clears what was owed; the retry sends the
+// SET and its own 0x61 and the reply to that one decides.
+#[tokio::test(start_paused = true)]
+async fn a_late_status_reply_does_not_decide_the_next_write() {
+    let mut new = status_payload();
+    new[23] = 3;
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n6500 in {}\n7000 out {SET_AMBIENT_LEVEL_3}\n7000 out {OUT_STATUS}\n\
+         7200 in {}\n",
+        frame_hex(0x61, &status_payload()),
+        frame_hex(0x61, &new)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(6_100).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::StateUnknown {
+            feature: "settings"
+        })
+    );
+    h.at(6_600).await;
+    // the late reply is read as the refresh reply it is
+    assert_eq!(
+        g(&h.state.borrow()).ambient_level,
+        confirmed(2, live_at(6500))
+    );
+    h.at(7_000).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
     let s = h.state.borrow().clone();
-    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(6100)));
+    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(7200)));
     nothing_else_sent(&h, 20_000).await;
+}
+
+// G1 of the write-ordering audit. derived-upstream: processData :142-218 (0x61 and 0x77 handled
+// in arrival order), c7d169b. A refresh 0x61 is in flight when the SET is asked for. One read
+// brings its reply and a 0x77 push (Off, the user touched the bud). The wait ends on the reply;
+// the push, received before the SET, must be handled before the write is marked pending, so it
+// neither ends the write nor stands in for the device's answer. The write is confirmed by the
+// 0x77 that follows the SET.
+#[tokio::test(start_paused = true)]
+async fn a_frame_left_behind_the_prewait_does_not_decide_the_write() {
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n1300 in {} {}\n1300 out {SET_NOISE_REDUCTION}\n1300 out {OUT_STATUS}\n\
+         1500 in {PUSH_NOISE_REDUCTION}\n",
+        frame_hex(0x61, &status_payload()),
+        frame_hex(0x77, &[0]),
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        g(&s).noise_control,
+        confirmed(NoiseControl::NoiseReduction, live_at(1500))
+    );
+    nothing_else_sent(&h, 20_000).await;
+}
+
+// R of the write-ordering audit. derived-upstream: setTouchAndHoldLRModes :788-792 ([left,
+// right]) and the 0x92 touch update, c7d169b. The write is held while the init waits; when the
+// status arrives, a 0x92 push (the right side is now volume, 3) sits unread in the channel. The
+// SET keeps the right side the device holds now (03 03), not the one it held at init (03 01). The
+// frame's CRC was computed by an independent script.
+#[tokio::test(start_paused = true)]
+async fn a_push_unread_in_the_channel_is_applied_before_the_set_is_built() {
+    const SET_TOUCH_BOTH_VOLUME: &str = "fd 05 00 92 03 03 69 73 dd";
+    let text = format!(
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n40 in {PRO_STATUS}\n40 in {}\n\
+         41 out {OUT_MANAGER_INFO}\n41 out {SET_TOUCH_BOTH_VOLUME}\n41 out {OUT_STATUS}\n\
+         200 in {}\n",
+        frame_hex(0x92, &[2, 3]),
+        frame_hex(0x92, &[3, 3])
+    );
+    let h = start(&text, None).await;
+    let answer = h
+        .set(Setting::Galaxy(GalaxySetting::TouchAndHold {
+            left: Some(TouchAction::Volume),
+            right: None,
+        }))
+        .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    nothing_else_sent(&h, 10_000).await;
 }

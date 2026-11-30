@@ -366,3 +366,34 @@ async fn v2_write_before_the_support_list_is_state_unknown() {
         }
     );
 }
+
+// S1 of the write-ordering audit, v2. W1 turns pause-when-taken-off off; no report comes in its
+// ACK window, so its read-back GET goes out (1010). A notification (1030, `F9 01 01`) confirms it
+// while the GET's reply (1500) is still on the way. W2 (back on) is asked for right after: that
+// reply must not be taken for W2's report, so W2 waits for it, then sends its SET and its own
+// read-back, and the reply to that one (1530) decides. Frames computed by hand from the framing
+// algorithm (`_encodeSonyMessage`) with a scratch script, checked against `PAUSE_OFF`'s.
+#[tokio::test(start_paused = true)]
+async fn v2_the_reply_to_the_previous_read_back_does_not_settle_the_next_write() {
+    let exchange = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 03 f9 01 01 0a 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n\
+1500 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
+1500 out 3e 01 00 00 00 00 00 01 3c\n\
+1500 out 3e 0c 00 00 00 00 03 f8 01 00 08 3c\n\
+1510 in 3e 01 01 00 00 00 00 02 3c\n\
+1510 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+1520 in 3e 01 00 00 00 00 00 01 3c\n\
+1530 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c\n\
+1530 out 3e 01 01 00 00 00 00 02 3c\n";
+    let h = ready(exchange).await;
+    let first = h.set(Setting::PauseWhenTakenOff(false)).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let second = h.set(Setting::PauseWhenTakenOff(true)).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().pause_when_taken_off, value(true, 1530));
+    settled(&h).await;
+}

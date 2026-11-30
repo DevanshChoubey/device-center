@@ -32,6 +32,12 @@
 //! - A write sends its SET once and then one 0x61, and counts only when the device reports the
 //!   value (plan call 1; see `write`). It is never re-sent, there is one at a time, and a setting
 //!   asked for while the init still waits for the first status is held until it arrives.
+//! - Write ordering (rule A5): a write waits for a 0x61 still in flight, then handles every frame
+//!   already received (the channel and the decoded frames), and only then builds the SET from the
+//!   readings, marks it pending and sends it. A 0x61 has no identity on the wire, so while one
+//!   is owed (sent, 5 s passed, no extended status since) a write is refused as `StateUnknown`;
+//!   any extended status clears it, so a request the device dropped does not block writes for
+//!   the link. Residual: two 0x61 both answered late, the second after a write started.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -45,6 +51,7 @@ use dc_protocol::galaxy::frame::{Decoder, Frame, Framing, encode};
 use dc_protocol::galaxy::messages::{ExtendedStatus, Message, Request, decode};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_transport::Link;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
@@ -109,6 +116,11 @@ struct Session {
     commands: mpsc::Receiver<SessionCommand>,
     /// When the reply to our last 0x61 stops counting as a reply; `None` once it arrived.
     status_due: Option<Instant>,
+    /// How many 0x61 we sent that no extended status has answered yet, however long ago. A 0x61
+    /// has no identity on the wire, so a reply that comes after its 5 s cannot be told from the
+    /// answer to a later one: a write is not started while this is not 0. Any extended status
+    /// clears it (a request the device dropped must not block writes for the whole link).
+    status_owed: u32,
     /// How many extended statuses arrived on this link.
     status_count: u32,
     /// The manager info went out on this link.
@@ -142,6 +154,7 @@ impl Session {
             state,
             commands,
             status_due: None,
+            status_owed: 0,
             status_count: 0,
             manager_info_sent: false,
             initialised: false,
@@ -203,6 +216,7 @@ impl Session {
         let sent_at = Instant::now();
         let due = sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at);
         self.status_due = Some(due);
+        self.status_owed = self.status_owed.saturating_add(1);
         self.send(&Request::ExtendedStatus).await?;
         Ok(due)
     }
@@ -242,6 +256,23 @@ impl Session {
             SessionCommand::Refresh => self.request_status().await.map(|_| ()),
             SessionCommand::Close => Err(Stop::Closed),
         }
+    }
+
+    /// Handles everything already received: every chunk waiting in the channel, then every
+    /// decoded frame, in arrival order. Nothing is waited for. A write calls this right before it
+    /// is built, so that no frame the device sent before our SET can be read after it.
+    async fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => self.receive(None)?,
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(frame).await?;
+        }
+        Ok(())
     }
 
     /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
@@ -342,6 +373,7 @@ impl Session {
             Freshness::Live { received_at: now }
         };
         self.status_due = None;
+        self.status_owed = 0;
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
         let model = self.model;

@@ -35,8 +35,17 @@
 //! - Reads other than protocol info and support functions are asked once; a reading still
 //!   unanswered 5 s after the last request becomes `Error(NoReply)` (upstream re-queues them).
 //! - A write is sent once and never re-sent. It is confirmed by a read-back: after the SET's ACK
-//!   window we send the matching GET (unless a report already arrived) and wait 5 s for a reply or
-//!   notification. Upstream sets and forgets.
+//!   window we always send the matching GET and wait 5 s for a reply or notification that arrives
+//!   after it; a report received before the device sent its ACK of the SET does not decide the write.
+//!   Upstream sets and forgets.
+//! - Write ordering (rule A5): before a write is built, every chunk already received is handled;
+//!   the SET is then built from the readings and sent with nothing handled in between. A write
+//!   waits for a GET of its setting that is still owed, and is refused as `StateUnknown` when
+//!   that GET's 5 s passed unanswered: its late reply could not be told from the read-back's
+//!   (the protocol has no request identity). Any reply of the setting clears that, so a GET the
+//!   device dropped does not block writes for the link. Residual: two GETs of one setting both
+//!   answered late, the second after a write started; and a notification that the device sent
+//!   after the read-back GET but before it handled our SET.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
@@ -77,6 +86,7 @@ use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
 use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for};
 use dc_transport::Link;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
@@ -125,6 +135,12 @@ const SETTING_READS: [Want; 7] = [
     Want::SpeakToChatConfig,
     Want::PairedHosts,
 ];
+
+/// When the reply to a request sent now stops counting as its reply.
+fn reply_due() -> Instant {
+    let now = Instant::now();
+    now.checked_add(REPLY_WAIT).unwrap_or(now)
+}
 
 /// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -582,6 +598,7 @@ impl Session {
     async fn ask(&mut self, request: &Request, want: Want) -> Result<bool, Stop> {
         for attempt in 1..=INIT_ATTEMPTS {
             let before = self.replies.get(want);
+            self.replies.expect(want, reply_due());
             let deadline = self.send_request(request).await?;
             if self
                 .pump_until(deadline, |s| s.replies.get(want) != before)
@@ -633,6 +650,7 @@ impl Session {
         let mut deadline = Instant::now();
         for (request, want) in requests {
             wanted.push((want, self.replies.get(want)));
+            self.replies.expect(want, reply_due());
             deadline = self.send_request(&request).await?;
         }
         self.pump_until(deadline, |s| {
@@ -684,6 +702,23 @@ impl Session {
             SessionCommand::Refresh => self.init().await,
             SessionCommand::Close => Err(Stop::Closed),
         }
+    }
+
+    /// Handles everything already received: every chunk waiting in the channel, then every
+    /// decoded frame, in arrival order. Nothing is waited for. A write calls this right before
+    /// it is built, so that no frame the device sent before our SET is read after it.
+    async fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => self.receive(None)?,
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(frame).await?;
+        }
+        Ok(())
     }
 
     /// Handles incoming frames (and holds back commands) until `done` or `deadline`. Returns
@@ -862,7 +897,7 @@ impl Session {
                     };
                     self.set_part(part, reading);
                 }
-                self.replies.bump(Want::Battery(kind));
+                self.replies.report(Want::Battery(kind), pushed);
             }
             Message::NcAsm { setting, pushed } => self.apply_listening(setting, pushed, now),
             Message::Equalizer {
@@ -951,7 +986,7 @@ impl Session {
                 } else {
                     debug!("paired-host report from a model without them ignored");
                 }
-                self.replies.bump(Want::PairedHosts);
+                self.replies.report(Want::PairedHosts, pushed);
             }
             Message::ProtocolInfo { .. }
             | Message::Firmware(_)
@@ -971,7 +1006,7 @@ impl Session {
         } else {
             debug!("noise-control report from a model without it ignored");
         }
-        self.replies.bump(Want::Listening);
+        self.replies.report(Want::Listening, pushed);
     }
 
     /// The device reported `value` for a setting: it is the confirmed value now. A report for a
@@ -991,7 +1026,7 @@ impl Session {
         } else {
             debug!("setting report from a model without it ignored");
         }
-        self.replies.bump(want);
+        self.replies.report(want, pushed);
     }
 
     /// A report for a setting did not decode: that reading becomes `error` (not on a model
@@ -1069,7 +1104,7 @@ impl Session {
         } else {
             debug!("equalizer report from a model without it ignored");
         }
-        self.replies.bump(Want::Equalizer);
+        self.replies.report(Want::Equalizer, pushed);
     }
 
     /// A message that did not decode: the reading it belongs to becomes an error (rule A9: the
