@@ -56,15 +56,20 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/device-center.icns"
 # downloaded app "damaged" and offers no way to open it; with an ad hoc one it says it cannot verify
 # the developer, and System Settings > Privacy & Security > Open Anyway lets it run. The inner
 # binary first, then the bundle, so the seal covers Info.plist and the icon.
-codesign --force --sign - "$app/Contents/MacOS/device-center"
-codesign --force --sign - "$app"
+codesign --force --sign - --timestamp=none "$app/Contents/MacOS/device-center"
+codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 
 dmg_src="$work/dmg"
 mkdir -p "$dmg_src/Licences and source"
 cp -R "$app" "$dmg_src/"
 cp "$stage/dcx" "$dmg_src/dcx"
-codesign --force --sign - "$dmg_src/dcx"
+# crates/dc-cli/build.rs embeds an Info.plist (Bluetooth usage string) in dcx; without that
+# section macOS aborts a bare command-line tool on its first Bluetooth access. Signing keeps it.
+plist_section=$(otool -s __TEXT __info_plist "$dmg_src/dcx")
+[[ "$plist_section" == *"__info_plist"* && $(printf '%s\n' "$plist_section" | wc -l) -gt 2 ]] \
+  || { echo "package: dcx has no __TEXT,__info_plist section" >&2; exit 1; }
+codesign --force --sign - --timestamp=none "$dmg_src/dcx"
 codesign --verify --strict --verbose=2 "$dmg_src/dcx"
 cp -R "$stage/licenses" "$dmg_src/Licences and source/licenses"
 for f in LICENSE LICENSING.md NOTICE README.md CHANGELOG.md SOURCE THIRD-PARTY-LICENSES.md; do
@@ -96,8 +101,12 @@ check() {
     [[ -e "$mnt/$want" ]] || { echo "package: the .dmg is missing $want" >&2; return 1; }
   done
   [[ -x "$mnt/dcx" ]] || { echo "package: dcx is not executable in the .dmg" >&2; return 1; }
-  /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' \
-    "$mnt/Device Center.app/Contents/Info.plist" > /dev/null
+  local plist="$mnt/Device Center.app/Contents/Info.plist"
+  plutil -lint "$plist" > /dev/null
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" == me.devanshchoubey.device-center ]] \
+    || { echo "package: wrong CFBundleIdentifier in the .dmg" >&2; return 1; }
+  /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' "$plist" > /dev/null
+  codesign --verify --strict "$mnt/dcx"
   codesign --verify --strict "$mnt/Device Center.app"
 }
 status=0

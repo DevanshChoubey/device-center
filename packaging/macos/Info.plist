@@ -4,7 +4,7 @@
 <dict>
   <key>CFBundleName</key><string>Device Center</string>
   <key>CFBundleDisplayName</key><string>Device Center</string>
-  <key>CFBundleIdentifier</key><string>io.github.devanshchoubey.device-center</string>
+  <key>CFBundleIdentifier</key><string>me.devanshchoubey.device-center</string>
   <key>CFBundleExecutable</key><string>device-center</string>
   <key>CFBundleIconFile</key><string>device-center</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -15,8 +15,6 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHumanReadableCopyright</key><string>GPL-3.0-or-later. device-center contributors.</string>
-  <!-- Shown if macOS asks for Bluetooth access. This version has no macOS Bluetooth backend and
-       does not use Bluetooth, so the text says what it will be for, not that it works. -->
-  <key>NSBluetoothAlwaysUsageDescription</key><string>Device Center will use Bluetooth to read and change the settings of your paired headphones. This version cannot reach Bluetooth devices on macOS yet.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices or use the network.</string>
 </dict>
 </plist>
