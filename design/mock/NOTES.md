@@ -75,3 +75,18 @@ and a round Settings button.
   and Home lists it under Needs attention (rule A5).
 - Unknown battery shows "—" with "not reported", never 0% (rule A1).
 - Link dropped: orange freshness line, banner, grey battery, controls disabled (rule A2).
+
+## Galaxy Buds Pro and in-app pairing (proposed, pending owner approval, 2026-11-30)
+
+Spec: `docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md`. Screenshots of every
+new state, both themes: `design/mock/review/<state>.<theme>.png`.
+
+- New device "Galaxy Buds Pro" (panel section "Galaxy Buds Pro (proposed)"): page, sub pages
+  Noise Control, Sound, Ambient Sound, Controls & Gestures, About; link, wear, readings, model
+  and paired switches.
+- Add device is now clickable (panel section "Add device (proposed)", 18 states): scan, nothing
+  found, Bluetooth off, no adapter, service unavailable, confirm (Galaxy, audio only), pairing,
+  three passkey prompts, success, timed out, rejected, not reached (Galaxy, Sony XM5, other),
+  cancelled.
+- Changes to existing screens are listed in section 3 of the spec.
+- URL hash presets for review, e.g. `#view=add&add=fail-timeout&theme=light`.

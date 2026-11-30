@@ -237,10 +237,27 @@ fn mix_premultiplies_alpha() {
 
 #[test]
 fn tone_order() {
-    // derived-doc: the device tones in mock order, design/mock/index.html:445, :454, :461, :467, :474, commit 2428585.
+    // derived-doc: the device tones in mock order, design/mock/index.html:500, :509, :525, :531, :538,
+    // commit ad7aa27 (the same five as :445-:474 at commit 2428585). Only the device records of the
+    // mock's `D` table count (lines opening with `id: "`); scan rows and copy strings do not. The
+    // Galaxy-family record (`fam: "galaxy"`, :516, tone #ec6aa5) is a family tone, not a palette
+    // slot: the Galaxy build pins it (Galaxy plan Task 3).
     let want = ["#6c7bff", "#b67cff", "#ff9a3d", "#2fc9b4", "#93a0b8"];
-    let in_mock: Vec<&str> = MOCK
+    let records: Vec<&str> = MOCK
         .lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("id: \""))
+        .collect();
+    let galaxy: Vec<&str> = records
+        .iter()
+        .filter(|l| l.contains("fam: \"galaxy\""))
+        .filter_map(|l| l.split("tone: \"").nth(1))
+        .filter_map(|r| r.split('"').next())
+        .collect();
+    assert_eq!(galaxy, ["#ec6aa5"]);
+    let in_mock: Vec<&str> = records
+        .iter()
+        .filter(|l| !l.contains("fam: \"galaxy\""))
         .filter_map(|l| l.split("tone: \"").nth(1))
         .filter_map(|r| r.split('"').next())
         .collect();
