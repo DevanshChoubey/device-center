@@ -31,6 +31,12 @@ tokio = { workspace = true, features = ["signal"] }
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
 dc-api = { path = "../dc-api", features = ["fake-radio"] }
 tempfile = "3"
+# Builds `RadioScript`s (addresses, nearby devices, UUIDs) for the pairing tests. Test code only;
+# `dc_api::testing` re-exports none of these (see docs/interface-requests.md).
+dc-protocol.workspace = true
+dc-transport.workspace = true
+# Paused clock for the scan and pairing tests.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

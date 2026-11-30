@@ -10,6 +10,7 @@ mod app;
 mod args;
 mod args_galaxy;
 mod follow;
+mod pair;
 mod render;
 mod render_galaxy;
 mod select;
@@ -72,12 +73,18 @@ fn main() -> ExitCode {
 
 fn run(cli: &Cli) -> Result<u8, Failure> {
     let record = matches!(cli.command, Command::Record { .. });
+    // Refuse before anything starts: no scan, no Bluetooth, nothing paired (rule A4).
+    if matches!(cli.command, Command::Pair { .. }) && !pair::Terminal::is_tty(&pair::StdTerminal) {
+        return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
+    }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
         Command::List => list(&app),
         Command::Status { device } => status(&app, device),
         Command::Set { device, change } => set(&app, device, change),
         Command::Watch { device } => follow::watch(&app, device),
+        Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
+        Command::Pair { device } => pair::pair(&app, device),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };

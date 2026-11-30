@@ -1090,6 +1090,8 @@ dependencies = [
  "clap",
  "dc-api",
  "dc-core",
+ "dc-protocol",
+ "dc-transport",
  "jiff",
  "tempfile",
  "tokio",
