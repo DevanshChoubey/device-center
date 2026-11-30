@@ -649,6 +649,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::Xiaomi => "Xiaomi",
     }
 }
 
@@ -984,6 +985,17 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-doc: the brand plan (Xiaomi, task 6): "Xiaomi" then the model with its own name, as
+    // the other brands ("Samsung Galaxy Buds Pro"), 2026-11-30.
+    #[test]
+    fn xiaomi_devices_say_xiaomi_in_the_model_label() {
+        assert_eq!(brand_label(Brand::Xiaomi), "Xiaomi");
+        let mut s = commute_buds();
+        s.brand = Some(Brand::Xiaomi);
+        s.model = Some("Redmi Buds 6 Pro");
+        assert_eq!(model_label(&s), "Xiaomi Redmi Buds 6 Pro");
     }
 
     #[test]

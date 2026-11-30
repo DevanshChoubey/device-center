@@ -529,6 +529,25 @@ async fn set_refused_when_not_on_model() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// our rule A3 and the brand plan (Xiaomi, task 6): a Sony session has no Xiaomi settings. The
+// stream holds no SET frame, so any written frame is a mismatch.
+#[tokio::test(start_paused = true)]
+async fn sony_session_refuses_xiaomi_setting() {
+    let mut h = start(INIT, xm4(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h
+        .set(Setting::Xiaomi(crate::XiaomiSetting::AdaptiveNc(true)))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Xiaomi and Redmi settings",
+            model: "WH-1000XM4",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 #[tokio::test(start_paused = true)]
 async fn timed_power_off_refused_on_xm4() {
     // sonySocketV1.js sends the timed shape only to models with timed power off; the XM4 has

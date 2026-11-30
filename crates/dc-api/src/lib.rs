@@ -22,6 +22,14 @@ mod snapshot;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the Xiaomi session (tasks 7 and 9) is the caller of `xiaomi_unreadable`"
+    )
+)]
+mod xiaomi_snapshot;
 
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
@@ -40,3 +48,8 @@ pub use snapshot::{
     Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
+pub use xiaomi_snapshot::{
+    GestureAction, GestureKind, GestureTable, ModeStrength, NcLevel, NoiseMode, Side, SidePair,
+    Spatial, SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoise, XiaomiNoiseCycle,
+    XiaomiReadings, XiaomiSetting,
+};

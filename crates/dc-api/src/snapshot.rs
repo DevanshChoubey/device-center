@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::session::galaxy::{Stale, visit_galaxy};
+use crate::xiaomi_snapshot::{XiaomiReadings, XiaomiSetting, visit_xiaomi};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
     Timestamp, WriteState,
@@ -121,6 +122,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only Xiaomi and Redmi earbuds have; `None` on every other device. On a Xiaomi
+    /// device the battery, parts and firmware are in the generic fields above and every Sony-only
+    /// field is `Unsupported`.
+    pub xiaomi: Option<XiaomiReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -157,6 +162,9 @@ impl DeviceSnapshot {
         if let Some(g) = self.galaxy.as_mut() {
             visit_galaxy(g, &mut Stale(since));
         }
+        if let Some(x) = self.xiaomi.as_mut() {
+            visit_xiaomi(x, &mut Stale(since));
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -190,6 +198,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            xiaomi: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -235,6 +244,8 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// A Xiaomi or Redmi setting; only a Xiaomi session accepts it.
+    Xiaomi(XiaomiSetting),
 }
 
 /// How a write ended.

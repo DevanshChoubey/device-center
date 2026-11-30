@@ -33,6 +33,8 @@ use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
+/// The feature named when a Galaxy session is asked for a Xiaomi or Redmi setting.
+const FEATURE_XIAOMI: &str = "Xiaomi and Redmi settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -388,6 +390,13 @@ impl Session {
             | Setting::VoiceNotifications(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_SONY,
+                    model: self.model.name,
+                });
+            }
+            // Nor has it Xiaomi or Redmi settings.
+            Setting::Xiaomi(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_XIAOMI,
                     model: self.model.name,
                 });
             }
