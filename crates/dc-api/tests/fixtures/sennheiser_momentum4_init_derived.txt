@@ -1,0 +1,63 @@
+# provenance: derived-upstream
+# upstream: senhBudsSocket.js:57-111 (request pacing), :520-598 (init order), c7d169b
+# protocol: sennheiser
+# address: 02:00:00:00:00:01
+# name: Quiet Cans
+# note: hand-written init exchange; values are fictional (battery 80 % charging, on head, firmware 1.2.3, rock EQ, auto power off 15 min, AAC); frames laid out per the Task 2/3 test frames; our init reads the EQ with one GET [00], never asks for the serial; a battery notification of 79 % follows
+0 out ff 03 00 00 04 95 12 06
+10 in ff 03 00 0c 04 95 13 06 4d 34 41 45 42 54 20 31 2e 32 2e 33
+10 out ff 03 00 01 04 95 00 07 00
+20 in ff 03 00 00 04 95 01 07
+20 out ff 03 00 01 04 95 00 07 02
+30 in ff 03 00 00 04 95 01 07
+30 out ff 03 00 01 04 95 00 07 03
+40 in ff 03 00 00 04 95 01 07
+40 out ff 03 00 01 04 95 00 07 04
+50 in ff 03 00 00 04 95 01 07
+50 out ff 03 00 01 04 95 00 07 08
+60 in ff 03 00 00 04 95 01 07
+60 out ff 03 00 01 04 95 00 07 09
+70 in ff 03 00 00 04 95 01 07
+70 out ff 03 00 01 04 95 00 07 0a
+80 in ff 03 00 00 04 95 01 07
+80 out ff 03 00 01 04 95 00 07 0b
+90 in ff 03 00 00 04 95 01 07
+90 out ff 03 00 01 04 95 00 07 0c
+100 in ff 03 00 00 04 95 01 07
+100 out ff 03 00 01 04 95 00 07 0d
+110 in ff 03 00 00 04 95 01 07
+110 out ff 03 00 00 04 95 12 02
+120 in ff 03 00 06 04 95 13 02 01 02 03 00 00 00
+120 out ff 03 00 00 04 95 06 03
+130 in ff 03 00 01 04 95 07 03 50
+130 out ff 03 00 00 04 95 06 02
+140 in ff 03 00 01 04 95 07 02 01
+140 out ff 03 00 00 04 95 04 02
+150 in ff 03 00 01 04 95 05 02 03
+150 out ff 03 00 00 04 95 1a 05
+160 in ff 03 00 01 04 95 1b 05 01
+160 out ff 03 00 00 04 95 1a 01
+170 in ff 03 00 06 04 95 1b 01 01 02 02 00 03 01
+170 out ff 03 00 00 04 95 1a 03
+180 in ff 03 00 01 04 95 1b 03 32
+180 out ff 03 00 00 04 95 08 04
+190 in ff 03 00 02 04 95 09 04 00 01
+190 out ff 03 00 01 04 95 10 02 00
+200 in ff 03 00 05 04 95 11 02 00 14 19 0f ec
+200 out ff 03 00 00 04 95 10 09
+210 in ff 03 00 01 04 95 11 09 00
+210 out ff 03 00 00 04 95 08 06
+220 in ff 03 00 01 04 95 09 06 02
+220 out ff 03 00 00 04 95 08 15
+230 in ff 03 00 01 04 95 09 15 01
+230 out ff 03 00 00 04 95 04 01
+240 in ff 03 00 01 04 95 05 01 01
+240 out ff 03 00 00 04 95 08 0d
+250 in ff 03 00 01 04 95 09 0d 00
+250 out ff 03 00 00 04 95 08 0b
+260 in ff 03 00 01 04 95 09 0b 01
+260 out ff 03 00 01 04 95 06 01 00
+270 in ff 03 00 03 04 95 07 01 00 03 84
+270 out ff 03 00 00 04 95 08 00
+280 in ff 03 00 01 04 95 09 00 01
+400 in ff 03 00 01 04 95 06 83 4f

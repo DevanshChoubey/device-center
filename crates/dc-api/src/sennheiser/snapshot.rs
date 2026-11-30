@@ -26,8 +26,9 @@ pub(crate) const FEATURE: &str = "Sennheiser settings";
 /// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SennheiserReadings {
-    /// Whether each part is worn: one for a headband, left and right for earbuds.
-    pub wear: Reading<Vec<PartReading<Wear>>>,
+    /// Whether each part is worn: one for a headband, left and right for earbuds. Empty until
+    /// the device has said which model it is.
+    pub wear: Vec<PartReading<Wear>>,
     /// Noise cancelling on or off.
     pub anc: Reading<WriteState<bool>>,
     /// The anti-wind mode.
@@ -111,6 +112,17 @@ pub(crate) fn parts(model: &SennheiserModel) -> &'static [Part] {
     match model.form {
         Form::Headband => &HEADBAND_PARTS,
         Form::Earbuds => &EARBUD_PARTS,
+    }
+}
+
+const HEADBAND_WEAR: [Part; 1] = [Part::Single];
+const EARBUD_WEAR: [Part; 2] = [Part::Left, Part::Right];
+
+/// The parts whose in-ear state a model reports: the headband, or left and right.
+pub(crate) fn wear_parts(model: &SennheiserModel) -> &'static [Part] {
+    match model.form {
+        Form::Headband => &HEADBAND_WEAR,
+        Form::Earbuds => &EARBUD_WEAR,
     }
 }
 
@@ -198,7 +210,13 @@ impl SennheiserReadings {
     pub(crate) fn for_model(model: &SennheiserModel, error: &ReadError) -> Self {
         let has = Has::of(&model.caps);
         Self {
-            wear: fill(error),
+            wear: wear_parts(model)
+                .iter()
+                .map(|part| PartReading {
+                    part: *part,
+                    reading: fill(error),
+                })
+                .collect(),
             anc: gated(has.anc, model, error),
             anti_wind: gated(has.anti_wind, model, error),
             adaptive: gated(has.adaptive, model, error),
@@ -222,7 +240,7 @@ impl SennheiserReadings {
     /// missing from it.
     pub(crate) fn all(error: &ReadError) -> Self {
         Self {
-            wear: fill(error),
+            wear: Vec::new(),
             anc: fill(error),
             anti_wind: fill(error),
             adaptive: fill(error),
@@ -253,7 +271,9 @@ pub(crate) fn make_stale(r: &mut SennheiserReadings, since: Timestamp) {
         let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
         *reading = time_out(old).make_stale(since);
     }
-    stale(&mut r.wear, since);
+    for part in &mut r.wear {
+        stale(&mut part.reading, since);
+    }
     stale_write(&mut r.anc, since);
     stale_write(&mut r.anti_wind, since);
     stale_write(&mut r.adaptive, since);

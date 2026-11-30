@@ -8,4 +8,6 @@ pub use dc_protocol::sennheiser::model::{AudioMode, Form};
 pub use dc_protocol::sennheiser::values::{AntiWind, AutoPowerOff, Codec, Crossfeed, Wear};
 pub use snapshot::{SennheiserReadings, SennheiserSetting};
 
-pub(crate) use snapshot::{FEATURE, class, make_stale, parts, sennheiser_unreadable};
+pub(crate) use snapshot::{
+    FEATURE, Has, class, make_stale, parts, sennheiser_unreadable, wear_parts,
+};

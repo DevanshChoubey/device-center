@@ -1,0 +1,23 @@
+# provenance: derived-upstream
+# upstream: senhBudsSocket.js:57-111 (request pacing), :520-598 (init order), c7d169b
+# protocol: sennheiser
+# address: 02:00:00:00:00:01
+# name: Pocket Buds
+# note: hand-written init exchange; values are fictional (left 70 %, right 65 %, case 40 %, right charging, left on head, right out of the case); a basic model reads nothing beyond battery and in-ear state; a notification with the case at 0 follows
+0 out ff 03 00 00 04 95 12 06
+10 in ff 03 00 0a 04 95 13 06 4d 54 57 34 20 31 2e 30 2e 30
+10 out ff 03 00 01 04 95 00 07 00
+20 in ff 03 00 00 04 95 01 07
+20 out ff 03 00 01 04 95 00 07 02
+30 in ff 03 00 00 04 95 01 07
+30 out ff 03 00 01 04 95 00 07 03
+40 in ff 03 00 00 04 95 01 07
+40 out ff 03 00 00 04 95 12 02
+50 in ff 03 00 06 04 95 13 02 01 02 03 00 00 00
+50 out ff 03 00 00 04 95 06 03
+60 in ff 03 00 03 04 95 07 03 46 41 28
+60 out ff 03 00 00 04 95 06 02
+70 in ff 03 00 03 04 95 07 02 00 01 00
+70 out ff 03 00 00 04 95 04 02
+80 in ff 03 00 02 04 95 05 02 03 02
+300 in ff 03 00 03 04 95 06 83 46 41 00
