@@ -460,7 +460,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <button class="collapse" id="collapse">–</button>
   <h3>Mock states</h3>
   <div class="note">Not part of the app. Switches the states every screen must draw.</div>
-  <label>Theme</label>
+  <label>System theme</label>
   <select id="m-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
@@ -549,6 +549,7 @@ const S = {
   dialog: null,
   mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
     glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan" },
+  appearance: "system",  // Settings › Appearance: "system" follows the desktop (the mock panel's System theme)
   addTarget: null, addTimer: null
 };
 
@@ -812,6 +813,8 @@ const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient":
 function pageSettings() {
   return `<div class="home-head"><h1>Settings</h1></div>
     <div class="group-title">General</div><div class="group">
+      <div class="row noicon"><span class="row-main"><span class="row-title">Appearance</span><span class="row-sub">${S.appearance === "system" ? "Follows your desktop's light or dark style" : "Stays " + S.appearance + " whatever the desktop uses"}</span></span>
+        <span class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${S.appearance === v ? "on" : ""}" data-appear="${v}">${l}</button>`).join("")}</span></div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>
@@ -895,7 +898,7 @@ function dialogHtml() {
 }
 
 function render() {
-  document.body.dataset.theme = S.mock.theme;
+  document.body.dataset.theme = S.appearance === "system" ? S.mock.theme : S.appearance;
   document.body.dataset.blur = S.mock.blur;
   document.getElementById("nav").innerHTML = navHtml();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
@@ -1251,9 +1254,10 @@ function write(dev, field, value) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc]");
+  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear]");
   if (!t) return;
   if (t.dataset.add) return addAction(t.dataset.add);
+  if (t.dataset.appear) { S.appearance = t.dataset.appear; return render(); }
   if (t.dataset.gset) {
     const i = t.dataset.gset.indexOf(":"), f = t.dataset.gset.slice(0, i), raw = t.dataset.gset.slice(i + 1), v = /^\d+$/.test(raw) ? Number(raw) : raw;
     const [root, sub] = f.split(".");
@@ -1309,10 +1313,11 @@ for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray", "gli
     render();
   });
 }
-/* Review aid: #theme=light&view=gbp&sub=g-sound&glink=stale&add=pairing&tray=no&panel=min&h=1500 sets a state from the address. */
+/* Review aid: #theme=light&appearance=dark&view=gbp&sub=g-sound&glink=stale&add=pairing&tray=no&panel=min&h=1500 sets a state from the address. */
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   if (k === "view") { if (v === "home" || v === "add" || v === "settings") S.view = v; else { S.view = "device"; S.dev = v; } }
   else if (k === "sub") S.sub = v;
+  else if (k === "appearance") S.appearance = v;
   else if (k === "dialog") S.dialog = { kind: v, dev: S.dev };
   else if (k === "panel" && v === "min") document.getElementById("mockpanel").classList.add("min");
   else if (k === "h") document.getElementById("window").style.height = v + "px";
