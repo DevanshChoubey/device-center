@@ -788,15 +788,13 @@ fn stale_galaxy_values_are_marked_on_a_live_link() {
 
 #[test]
 fn each_galaxy_mark_follows_its_own_reading() {
-    // Rule A2; review wb-app I2 (the mark comes from each reading, not from the link) and
-    // design/mock/index.html:1045 (the words: " · last known" while the device is off, else
-    // " · as of HH:MM"). The link is not connected, but only the left earbud's wear and the
-    // equalizer are old: the right earbud's wear and the other rows are not marked.
+    // Rule A2; review wb-app I2 (on a link that is up, the mark comes from each reading, not from
+    // the link) and design/mock/index.html:1045 (" · as of HH:MM"). The link is connected, and
+    // only the left earbud's wear and the equalizer are from before a drop at 14:31: the right
+    // earbud's wear and the other rows are not marked.
     let rig = state("");
     let mut device = rig.device().clone();
-    device.link = LinkState::NotConnected {
-        last_seen: Some(rig.now()),
-    };
+    assert!(matches!(device.link, LinkState::Connected { .. }));
     let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
     let g = device.galaxy.as_mut().expect("galaxy readings");
     if let Reading::Value { freshness, .. } = &mut g.wear[0].reading {
@@ -806,18 +804,14 @@ fn each_galaxy_mark_follows_its_own_reading() {
         *freshness = Freshness::Stale { since };
     }
     let p = page_of(&rig, &device);
-    let last_known = " \u{b7} last known";
-    assert!(
-        p.earbuds[0].value.ends_with(last_known),
-        "{}",
-        p.earbuds[0].value
-    );
+    let as_of = " \u{b7} as of 14:31";
+    assert_eq!(p.earbuds[0].value, format!("In ear{as_of}"));
     assert_eq!(
         p.earbuds[1].value, "In ear",
         "a current wear reading is not marked"
     );
     for row in &p.more {
-        let marked = row.sub.ends_with(last_known);
+        let marked = row.sub.ends_with(as_of);
         assert_eq!(marked, row.title == "Sound", "{}: {}", row.title, row.sub);
     }
 }

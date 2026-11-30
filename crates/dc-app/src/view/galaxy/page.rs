@@ -160,21 +160,22 @@ fn is_live(link: &LinkView) -> bool {
     }
 }
 
-/// What follows a value that went stale (mock :1045): " · last known" while the device is
-/// not connected, else " · as of HH:MM"; nothing for a current value. It comes from the reading's
-/// own freshness, never from the link alone, so a value kept from before a drop is marked even
-/// once the link is up again (rule A2).
+/// What follows a value that is not current (mock :1045): " · last known" for every value while
+/// the device is not connected (none is current then, rule A1), else " · as of HH:MM" for a value
+/// that went stale. On a link that is up, the mark comes from the reading's own freshness, never
+/// from the link alone, so a value kept from before a drop is marked even once the link is up
+/// again (rule A2).
 fn old_suffix(link: LinkState, stale: Option<Timestamp>, now: &Now) -> String {
-    // Only an old reading is marked; the link picks the words (mock :1045).
-    let Some(at) = stale else {
-        return String::new();
-    };
-    match link {
-        LinkState::NotConnected { .. } => " \u{b7} last known".to_owned(),
-        LinkState::Connecting
-        | LinkState::Connected { .. }
-        | LinkState::Reconnecting { .. }
-        | LinkState::Lost { .. } => format!(" \u{b7} as of {}", clock_time(at, &now.tz)),
+    match (link, stale) {
+        (LinkState::NotConnected { .. }, _) => " \u{b7} last known".to_owned(),
+        (_, Some(at)) => format!(" \u{b7} as of {}", clock_time(at, &now.tz)),
+        (
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. },
+            None,
+        ) => String::new(),
     }
 }
 
