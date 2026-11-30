@@ -3100,7 +3100,9 @@ fn dialog_escape_cancels() {
     assert!(h.state().0.is_empty(), "open until told otherwise");
     h.key_press(Key::Escape);
     h.run_steps(4);
-    assert_eq!(h.state().0, [DialogOutcome::Cancel]);
+    // Round 2, M8: Escape is its own outcome, so a dialog whose "Cancel" button says something (the
+    // compare dialog's "They don't match") can tell the key from the button.
+    assert_eq!(h.state().0, [DialogOutcome::Escape]);
 }
 
 // derived-doc: design/mock/index.html:831, commit 2428585 (Cancel and the confirm button are the only ways out);

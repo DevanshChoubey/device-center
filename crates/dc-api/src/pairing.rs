@@ -47,6 +47,11 @@ const CALL_BOUND: Duration = Duration::from_secs(5);
 pub enum Recognition {
     /// Not decided yet: the device has not finished resolving its services, or the OS has not
     /// reported what the model needs.
+    ///
+    /// This can be final: when the services never resolve (the connect failed after the bond,
+    /// the model watch ended, or the events channel closed) a shown `Done` keeps `Checking`
+    /// forever and no later view follows. A front end must bound the wait itself and then say the
+    /// device did not report its model; it must never show "checking" indefinitely.
     Checking,
     /// The device is a model in the table.
     Model {

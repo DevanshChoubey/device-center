@@ -175,6 +175,14 @@ async fn adapter_notices() {
             },
             "Bluetooth error: the Bluetooth service did not answer.",
         ),
+        // M2: dc-transport's STUCK text (bluez_scan.rs:257, observed by reading the source). The
+        // service runs; Device Center must be restarted.
+        (
+            AdapterState::ServiceUnavailable {
+                error: "Bluetooth discovery is stuck; restart Device Center".to_owned(),
+            },
+            "Bluetooth discovery is stuck. Restart Device Center, then try again.",
+        ),
         (
             AdapterState::NotOnThisPlatform,
             "Adding devices is not available on this system yet.",
@@ -189,6 +197,15 @@ async fn adapter_notices() {
         assert_eq!(scan_for(&m, 3, false, &mut t).await, 1, "{want}");
         assert!(t.err.contains(want), "{want:?} not in {:?}", t.err);
         assert!(!t.out.contains("No devices found"), "{}", t.out);
+        if want.contains("stuck") {
+            assert!(!t.err.contains("not running"), "{}", t.err);
+        } else if want.contains("service did not answer") {
+            assert!(
+                t.err.contains("The Bluetooth service is not running."),
+                "{}",
+                t.err
+            );
+        }
     }
 }
 

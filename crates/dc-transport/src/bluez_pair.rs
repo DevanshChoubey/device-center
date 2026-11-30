@@ -1146,7 +1146,13 @@ impl<D: Dev> Attempt<D> {
     }
 
     async fn watch_expired(&mut self) -> Flow {
-        let paired = self.device.is_paired().await.unwrap_or(false);
+        // A read that stalls or fails is "not confirmed", never "paired": dc-api settles after
+        // its own bound, and an unbounded read here would outlive it and make a retry look Busy.
+        let paired = timeout(CALL_TIMEOUT, self.device.is_paired())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(false);
         let events = self.shared.machine(|m| m.on_watch_expired(paired));
         self.send(events).await;
         Flow::End
@@ -1218,8 +1224,17 @@ mod tests {
         gate: Option<Arc<tokio::sync::Notify>>,
         /// Whether `connect` succeeds.
         connects: bool,
+        /// Whether `is_paired` answers.
+        paired_read: PairedRead,
         /// Set once `set_trusted` has run to its end.
         trusted: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    /// Whether the scripted `is_paired` answers.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum PairedRead {
+        Answers,
+        Stalls,
     }
 
     struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
@@ -1271,7 +1286,14 @@ mod tests {
         }
         fn is_paired(&self) -> BoxFuture<'_, bluer::Result<bool>> {
             let paired = self.paired;
-            Box::pin(async move { Ok(paired) })
+            let stalls = self.paired_read == PairedRead::Stalls;
+            Box::pin(async move {
+                if stalls {
+                    std::future::pending().await
+                } else {
+                    Ok(paired)
+                }
+            })
         }
         fn is_services_resolved(&self) -> BoxFuture<'_, bluer::Result<bool>> {
             let resolved = self.resolved;
@@ -1309,6 +1331,17 @@ mod tests {
         gate: Option<&Arc<tokio::sync::Notify>>,
         connects: bool,
     ) -> Rig {
+        rig_full(paired, resolved, gate, connects, PairedRead::Answers)
+    }
+
+    /// Like `rig_with`; `paired_read` says whether `is_paired` answers.
+    fn rig_full(
+        paired: bool,
+        resolved: bool,
+        gate: Option<&Arc<tokio::sync::Notify>>,
+        connects: bool,
+        paired_read: PairedRead,
+    ) -> Rig {
         let (handle, backend) = pair_session();
         let PairBackend {
             events,
@@ -1338,6 +1371,7 @@ mod tests {
             resolved,
             gate: gate.cloned(),
             connects,
+            paired_read,
             trusted: trusted.clone(),
         };
         // What `pair()` hands over: the slot guard and the agent registration.
@@ -1403,6 +1437,21 @@ mod tests {
             rig.handle.events.recv().await,
             Some(PairEvent::BondedAfterCancel)
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_final_paired_read_is_bounded_and_never_reports_a_bond() {
+        let mut rig = rig_full(true, false, None, true, PairedRead::Stalls);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        rig.handle.cancel();
+        let start = Instant::now();
+        // The watch runs out, then the read stalls: the attempt must still end, in bounds.
+        let next = tokio::time::timeout(Duration::from_secs(600), rig.handle.events.recv())
+            .await
+            .expect("the final paired read is unbounded");
+        assert_eq!(next, None, "a read that did not answer is not a bond");
+        assert!(start.elapsed() <= BOND_WATCH + CALL_TIMEOUT + Duration::from_millis(50));
+        assert!(rig.slot.acquire().is_ok(), "the slot is free");
     }
 
     #[tokio::test(start_paused = true)]
