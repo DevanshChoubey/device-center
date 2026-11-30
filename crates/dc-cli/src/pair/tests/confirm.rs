@@ -1,4 +1,4 @@
-//! `dc pair`: finding the device, and the confirmation.
+//! `dcx pair`: finding the device, and the confirmation.
 
 use std::time::Duration;
 
@@ -69,7 +69,7 @@ async fn xm5_facts_name_the_cli() {
     );
     assert!(
         t.out.contains(
-            "Controls  In the dc command-line tool for now, once it is confirmed as that model. Untested on hardware.\n"
+            "Controls  In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.\n"
         ),
         "{}",
         t.out

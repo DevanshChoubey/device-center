@@ -60,7 +60,7 @@ pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
     Full,
-    /// A model with a session whose settings the `dc` CLI reads, writes and confirms, but that
+    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, but that
     /// the app has no screens for yet (a Galaxy Buds Pro, and Sony protocol v2: the approved mock
     /// has no v2 screens or mode list). A front end draws the readings and no control.
     CliOnly,

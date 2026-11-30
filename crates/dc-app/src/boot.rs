@@ -33,7 +33,7 @@ pub enum Source {
 type DataDir = Box<dyn FnOnce() -> Result<PathBuf, String> + Send>;
 
 /// The directory the device-id key lives in: `XDG_DATA_HOME` (or `~/.local/share`) on Linux,
-/// as `dc` does.
+/// as `dcx` does.
 fn data_dir_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
     let var = |name: &str| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let base = if cfg!(windows) {

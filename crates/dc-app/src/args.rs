@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Default, clap::Parser)]
 #[command(name = "device-center", version, about)]
 pub struct Args {
-    /// Recorded device sessions to run on instead of Bluetooth (the files `dc record` writes).
+    /// Recorded device sessions to run on instead of Bluetooth (the files `dcx record` writes).
     #[cfg(feature = "replay")]
     #[arg(long, num_args = 1.., value_name = "FIXTURE")]
     pub replay: Vec<PathBuf>,

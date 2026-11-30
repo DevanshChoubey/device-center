@@ -18,8 +18,8 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 | Area | State |
 | :--- | :--- |
-| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware). `dc scan` and `dc pair` add a device (Linux only) |
-| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dc`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
+| `dcx` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware). `dcx scan` and `dcx pair` add a device (Linux only) |
+| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dcx`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
 | Samsung Galaxy Buds | Controls for the Buds Pro only, untested on hardware; the other 12 models are recognised and nothing more |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
@@ -46,10 +46,10 @@ On the command line:
 
 ```bash
 cargo run -p dc-cli -- scan                  # nearby devices: short id, name, model guess
-cargo run -p dc-cli -- pair a1b2c3d4         # short id from `dc scan`, or the exact name
+cargo run -p dc-cli -- pair a1b2c3d4         # short id from `dcx scan`, or the exact name
 ```
 
-`dc pair` prints the same facts as the app and asks `[y/N]` before it pairs anything; it needs a
+`dcx pair` prints the same facts as the app and asks `[y/N]` before it pairs anything; it needs a
 terminal. Controls for a newly paired device are the ones listed under [Status](#status).
 
 ## Principles
@@ -67,7 +67,7 @@ Prebuilt binaries are on the [releases page](https://github.com/DevanshChoubey/d
 **Only the Linux builds reach Bluetooth devices**, through a running BlueZ (`bluetoothd`), the
 usual Linux Bluetooth service. The Windows and macOS builds install and open, but cannot reach
 Bluetooth devices yet: the app shows "device-center could not start: device-center reaches
-Bluetooth devices only on Linux so far", and `dc` prints the same error. Windows and macOS support
+Bluetooth devices only on Linux so far", and `dcx` prints the same error. Windows and macOS support
 is in progress. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
 
 Check any download first: `sha256sum --check --ignore-missing SHA256SUMS` (macOS:
@@ -78,7 +78,7 @@ Check any download first: `sha256sum --check --ignore-missing SHA256SUMS` (macOS
 ```bash
 sudo apt install ./device-center_<version>_amd64.deb   # or _arm64.deb
 device-center            # the desktop app (also in the applications menu)
-dc list                  # the command line
+dcx list                  # the command line
 ```
 
 **Other Linux**: download `device-center-<version>-<target>.tar.gz` for your CPU
@@ -88,17 +88,17 @@ dc list                  # the command line
 tar -xzf device-center-<version>-<target>.tar.gz
 cd device-center-<version>-<target>
 ./device-center          # the desktop app
-./dc list                # the command line
+./dcx list                # the command line
 ```
 
 **macOS** (`aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel): open
-`device-center-<version>-<target>.dmg` and drag Device Center to Applications; `dc` is next to it in
+`device-center-<version>-<target>.dmg` and drag Device Center to Applications; `dcx` is next to it in
 the disk image. The app is signed ad hoc only, so the first launch is blocked: choose Open Anyway
 in System Settings > Privacy & Security. Remember that this build cannot reach Bluetooth devices
 yet.
 
 **Windows** (x86_64): run `device-center-<version>-x86_64-pc-windows-msvc-setup.exe`. It installs
-for the current user, without administrator rights; `dc.exe` is in the installation folder. A
+for the current user, without administrator rights; `dcx.exe` is in the installation folder. A
 `.zip` with the same programs is also attached. SmartScreen warns on the first run ("More info",
 then "Run anyway"). Remember that this build cannot reach Bluetooth devices yet.
 
@@ -140,15 +140,15 @@ cargo test --workspace        # or: cargo nextest run --workspace
 | `dc-protocol` | Pure protocol code: bytes in, messages out, no I/O |
 | `dc-transport` | The one seam to the OS Bluetooth stack, plus recorded-fixture replay |
 | `dc-api` | The interface front ends use: sessions, supervision, events |
-| `dc-cli` | The `dc` command line |
+| `dc-cli` | The `dcx` command line |
 | `dc-app` | The desktop app (egui), on the `m2-app` branch until it lands |
 
 Front ends import only `dc-api` and `dc-core`. Tests run on recorded byte streams, so most of
 the code is tested without a device.
 
-## Using `dc` (command line)
+## Using `dcx` (command line)
 
-`dc` is the command-line front end (Linux only for now). Stop any other app that holds the
+`dcx` is the command-line front end (Linux only for now). Stop any other app that holds the
 headphones' control channel first (for example `systemctl --user stop sonyd`).
 
 ```bash
@@ -167,7 +167,7 @@ cargo run -p dc-cli -- watch <id-or-name>            # a line per change, until 
 cargo run -p dc-cli -- record <id-or-name> --out capture.txt
 ```
 
-A device is named by at least 4 characters of the id `dc list` prints, or by its exact name.
+A device is named by at least 4 characters of the id `dcx list` prints, or by its exact name.
 `set` waits for the device to confirm the change and exits with 3 if it does not.
 `speak-to-chat-config` needs `--sensitivity` (auto, high, low), `--duration` (short, standard,
 long, off) or both; a part not given is kept from the value the device reported on this link, and

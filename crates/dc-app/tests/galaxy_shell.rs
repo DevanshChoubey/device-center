@@ -14,7 +14,7 @@ use dc_app::route::{Route, SubPage};
 use dc_app::view::device::display_name;
 use rig::{Rig, Screen, ThemeMode};
 
-const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// The Galaxy rig, as `tests/galaxy.rs:34` builds it.
 fn galaxy() -> Rig {
