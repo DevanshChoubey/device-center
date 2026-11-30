@@ -4,13 +4,18 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use dc_api::{ApiError, DeviceEvent, DeviceManager, DeviceSnapshot, Setting, Ticket};
+use dc_api::{
+    ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
+    Ticket,
+};
 use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 use crate::boot::Boot;
+use crate::forgets::Forgets;
 use crate::route::Route;
+use crate::view::device::can_forget;
 use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
@@ -61,6 +66,11 @@ pub struct AppCore {
     route: Route,
     /// The writes in flight and the last refused request of each device.
     pub(crate) writes: Writes,
+    /// The forgets in flight and the last one each device refused.
+    forgets: Forgets,
+    /// The Forget dialog that is open: the device it is for, and the confirmation made when it
+    /// was opened (used up by Confirm, dropped by Cancel).
+    forget_dialog: Option<(DeviceId, Confirmation)>,
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
@@ -68,9 +78,6 @@ pub struct AppCore {
     scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
     scrolled: bool,
-    /// Height a test adds below the page, so a page that draws little can be scrolled.
-    #[cfg(feature = "test-seams")]
-    pub(crate) extra_content: f32,
     /// A test makes the app ask for another frame after every frame, as an animation that never
     /// ends would.
     #[cfg(feature = "test-seams")]
@@ -104,11 +111,11 @@ impl AppCore {
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
             writes: Writes::new(),
+            forgets: Forgets::new(),
+            forget_dialog: None,
             links: BTreeMap::new(),
             scroll_reset: false,
             scrolled: false,
-            #[cfg(feature = "test-seams")]
-            extra_content: 0.0,
             #[cfg(feature = "test-seams")]
             frames: FrameRequests::OnDemand,
             clock,
@@ -123,6 +130,7 @@ impl AppCore {
         changed |= self.drain_events();
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         changed |= !self.writes.poll().is_empty();
+        changed |= !self.forgets.poll().is_empty();
         if changed {
             self.refresh();
         }
@@ -179,6 +187,76 @@ impl AppCore {
         self.writes.refusal_of(id)
     }
 
+    /// Opens the Forget dialog for the device, if the snapshot backs it: the device is listed,
+    /// its link is connected (`can_forget`), no forget of it is outstanding, no dialog is open and
+    /// there is a manager to send it to. The confirmation (rule A4) is made here, from the
+    /// device's current snapshot, and kept with the dialog. Returns whether the dialog opened.
+    pub(crate) fn open_forget(&mut self, id: DeviceId) -> bool {
+        if self.forget_dialog.is_some() || self.manager.is_none() || self.forgets.pending(id) {
+            return false;
+        }
+        let Some(device) = self.devices.iter().find(|d| d.id == id) else {
+            return false;
+        };
+        if !can_forget(device) {
+            return false;
+        }
+        self.forget_dialog = Some((id, Confirmation::shown(device, FORGET_EFFECT)));
+        true
+    }
+
+    /// The device the open Forget dialog is for, as the latest snapshot has it. `None` when no
+    /// dialog is open, and when the device is gone or no longer backs a forget: that dialog is
+    /// closed (`close_unbacked_dialog`), so it never names a stale device.
+    pub fn forget_dialog(&self) -> Option<&DeviceSnapshot> {
+        let (id, _) = self.forget_dialog.as_ref()?;
+        self.devices
+            .iter()
+            .find(|d| d.id == *id)
+            .filter(|d| can_forget(d))
+    }
+
+    /// Closes the dialog and sends nothing.
+    pub(crate) fn cancel_dialog(&mut self) {
+        self.forget_dialog = None;
+    }
+
+    /// Closes the Forget dialog if the device it is for is gone or does not back a forget any
+    /// more (its link dropped while the dialog was open). Nothing is sent.
+    pub(crate) fn close_unbacked_dialog(&mut self) {
+        if self.forget_dialog.is_some() && self.forget_dialog().is_none() {
+            self.forget_dialog = None;
+        }
+    }
+
+    /// Confirms the open Forget dialog: sends exactly one forget with the confirmation the dialog
+    /// was opened with, then closes it. Sends nothing, and says so with `false`, when no dialog
+    /// is open, when the device is gone or does not back a forget now, or when a forget is
+    /// outstanding. The device is shown as pending from [`AppCore::forget_pending`] and leaves
+    /// the list only when the manager stops reporting it.
+    pub(crate) fn confirm_forget(&mut self) -> bool {
+        self.close_unbacked_dialog();
+        let Some((id, confirmation)) = self.forget_dialog.take() else {
+            return false;
+        };
+        let Some(manager) = &self.manager else {
+            self.forgets.refuse(id, ApiError::NotConnected);
+            return false;
+        };
+        self.forgets.request(manager, id, confirmation)
+    }
+
+    /// Whether a forget of the device has been asked for and not yet answered.
+    pub fn forget_pending(&self, id: DeviceId) -> bool {
+        self.forgets.pending(id)
+    }
+
+    /// Why the device's last forget was refused (the OS refused, or the manager did), until its
+    /// link changes or it is asked again.
+    pub fn forget_refusal(&self, id: DeviceId) -> Option<&ApiError> {
+        self.forgets.refusal(id)
+    }
+
     /// The current time and the time zone to show it in.
     pub fn now(&self) -> (Timestamp, TimeZone) {
         (self.clock.now(), self.tz.clone())
@@ -212,12 +290,6 @@ impl AppCore {
     /// Records whether the device page is scrolled far enough to show its name.
     pub(crate) fn set_scrolled(&mut self, scrolled: bool) {
         self.scrolled = scrolled;
-    }
-
-    /// Height added below the page, so a page that draws little can be scrolled.
-    #[cfg(feature = "test-seams")]
-    pub(crate) fn extra_content(&self) -> f32 {
-        self.extra_content
     }
 
     /// Asks the manager to close its links (rule D4), and says when the window may close.
@@ -305,6 +377,7 @@ impl AppCore {
             }
         }
         self.expire_refusals();
+        self.close_unbacked_dialog();
     }
 
     /// Forgets the refusal of each device whose link is not the one it had at the last refresh
@@ -321,6 +394,7 @@ impl AppCore {
             };
             if self.links.insert(device.id, link) != Some(link) {
                 self.writes.forget_refusal(device.id);
+                self.forgets.forget_refusal(device.id);
             }
         }
     }

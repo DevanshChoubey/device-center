@@ -24,7 +24,7 @@
 //! The device is reported connected; every `open` replays the fixture from its start (see
 //! `dc_transport::RecordedTransport`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -101,6 +101,41 @@ pub fn recorded(
     options: ReplayOptions,
 ) -> Result<ReplayTransport, ReplayError> {
     Ok(Arc::new(replayed_device(fixture_text, options)?))
+}
+
+/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`].
+#[derive(Debug, Clone, Default)]
+pub struct ForgetProbe {
+    calls: Arc<AtomicUsize>,
+    refuse: Arc<AtomicBool>,
+}
+
+impl ForgetProbe {
+    /// How many times the manager asked the transport to forget a device (a call the OS then
+    /// refused counts too: it was sent).
+    #[must_use]
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Makes every later forget fail as if the OS refused it, unpairing nothing.
+    pub fn refuse(&self, on: bool) {
+        self.refuse.store(on, Ordering::SeqCst);
+    }
+}
+
+/// As [`recorded`], with `probe` (a clone of the caller's) on the transport's forgets.
+///
+/// # Errors
+/// As [`recorded`].
+pub fn recorded_probed(
+    fixture_text: &str,
+    options: ReplayOptions,
+    probe: &ForgetProbe,
+) -> Result<ReplayTransport, ReplayError> {
+    let mut device = replayed_device(fixture_text, options)?;
+    device.probe = Some(probe.clone());
+    Ok(Arc::new(device))
 }
 
 /// A transport with one paired device per fixture.
@@ -180,6 +215,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         gone_at_ms,
         armed: AtomicBool::new(false),
         timer: OnceLock::new(),
+        probe: None,
     })
 }
 
@@ -210,6 +246,8 @@ struct Replayed {
     armed: AtomicBool,
     /// Ends the timer; set once, when it starts.
     timer: OnceLock<AbortHandle>,
+    /// What a test watches of the forgets.
+    probe: Option<ForgetProbe>,
 }
 
 impl Drop for Replayed {
@@ -251,6 +289,12 @@ impl Transport for Replayed {
     }
 
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        if let Some(probe) = &self.probe {
+            probe.calls.fetch_add(1, Ordering::SeqCst);
+            if probe.refuse.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(TransportError::AdapterOff) });
+            }
+        }
         self.inner.forget(addr)
     }
 

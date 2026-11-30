@@ -6,9 +6,10 @@ use egui::{
 };
 
 use super::group::{GroupState, state_id};
-use super::{galley, paint_icon, radius, square};
+use super::{faded, galley, paint_icon, radius, square};
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::color::{Mix, mix};
+use crate::theme::effect::DISABLED_OPACITY;
 use crate::theme::size::{
     CHEV_SIZE, ROW_GAP, ROW_ICON_GLYPH, ROW_ICON_SIZE, ROW_MIN_HEIGHT, ROW_PAD_X, ROW_PAD_Y,
     ROW_SEP_INSET, ROW_SEP_INSET_ICON, ROW_SUB_MARGIN_TOP,
@@ -49,26 +50,58 @@ pub fn row_with(
     pal: &Palette,
     right: impl FnOnce(&mut Ui),
 ) -> Response {
+    row_inner(ui, svgs, spec, pal, None, right)
+}
+
+/// A row that acts when clicked but is not a link: the mock's `.row` with `data-act`
+/// (design/mock/index.html:571, :647), drawn without a chevron or a hover fill. It reports clicks
+/// only while `enabled`; otherwise it is drawn dimmed (`DISABLED_OPACITY`) and is a disabled
+/// button for assistive tools.
+pub fn row_act(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    spec: &RowSpec<'_>,
+    enabled: bool,
+    pal: &Palette,
+) -> Response {
+    row_inner(ui, svgs, spec, pal, Some(enabled), |_| {})
+}
+
+/// The row, with `act` set for an action row: `Some(enabled)`.
+fn row_inner(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    spec: &RowSpec<'_>,
+    pal: &Palette,
+    act: Option<bool>,
+    right: impl FnOnce(&mut Ui),
+) -> Response {
     let width = ui.available_width();
     let id = ui.next_auto_id();
     let height_key = id.with("dc-row-height");
     let height: f32 = ui
         .data(|d| d.get_temp(height_key))
         .unwrap_or(ROW_MIN_HEIGHT);
-    let sense = if spec.chevron {
+    let clickable = spec.chevron || act == Some(true);
+    let sense = if clickable {
         Sense::click()
     } else {
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-    let kind = if spec.chevron {
+    let kind = if spec.chevron || act.is_some() {
         WidgetType::Button
     } else {
         WidgetType::Label
     };
-    response.widget_info(|| WidgetInfo::labeled(kind, true, spec.title));
-    if spec.chevron {
+    response.widget_info(|| WidgetInfo::labeled(kind, act != Some(false), spec.title));
+    if clickable {
         response.clone().on_hover_cursor(CursorIcon::PointingHand);
+    }
+    if let Some(sub) = spec.sub {
+        // The second line is read aloud with the title.
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(sub));
     }
     group_decor(ui, rect, spec, response.hovered(), pal);
 
@@ -88,6 +121,11 @@ pub fn row_with(
     let text_left = inner.left() + icon_width;
     let text_width = (inner.right() - used_width - text_left).max(0.0);
     let title_ink = if spec.danger { pal.red } else { pal.text };
+    let title_ink = if act == Some(false) {
+        faded(title_ink, DISABLED_OPACITY)
+    } else {
+        title_ink
+    };
     let title = galley(ui, spec.title, ROW_TITLE, title_ink, text_width);
     let sub = spec
         .sub
@@ -106,20 +144,7 @@ pub fn row_with(
 
     let middle = rect.center().y;
     if let Some((icon, color)) = spec.icon {
-        let center = pos2(inner.left() + ROW_ICON_SIZE / 2.0, middle);
-        let painter = ui.painter();
-        painter.circle_filled(
-            center,
-            ROW_ICON_SIZE / 2.0,
-            mix(color, 20, Mix::Transparent),
-        );
-        paint_icon(
-            ui,
-            svgs,
-            icon,
-            color,
-            Rect::from_center_size(center, square(ROW_ICON_GLYPH)),
-        );
+        icon_chip(ui, svgs, icon, color, pos2(inner.left(), middle));
     }
     let top = middle - text_height / 2.0;
     let sub_top = top + title.size().y + ROW_SUB_MARGIN_TOP;
@@ -129,6 +154,23 @@ pub fn row_with(
         painter.galley(pos2(text_left, sub_top), sub, pal.text_2);
     }
     response
+}
+
+/// The row's round icon: its colour at 20% behind the glyph, the chip's left edge at `left_middle`.
+fn icon_chip(ui: &mut Ui, svgs: &mut Svgs, icon: Icon, color: Color32, left_middle: egui::Pos2) {
+    let center = pos2(left_middle.x + ROW_ICON_SIZE / 2.0, left_middle.y);
+    ui.painter().circle_filled(
+        center,
+        ROW_ICON_SIZE / 2.0,
+        mix(color, 20, Mix::Transparent),
+    );
+    paint_icon(
+        ui,
+        svgs,
+        icon,
+        color,
+        Rect::from_center_size(center, square(ROW_ICON_GLYPH)),
+    );
 }
 
 /// Draws the right side of a row (chevron, then `right`, then the value, from the right edge

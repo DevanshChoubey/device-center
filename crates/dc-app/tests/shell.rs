@@ -98,8 +98,9 @@ fn back_capsule_returns_to_device() {
 fn title_capsule_after_150px() {
     // derived-doc: design/mock/index.html:852, :899-900, commit 2428585 (`scrollTop > 150` on a
     // device page puts the device's name in the bar).
-    let mut rig = Rig::state("headphones.dark");
-    rig.set_extra_content(1200.0);
+    // Ambient Sound confirmed makes the real page tall enough to scroll 206 px (the default one
+    // scrolls 122, G39).
+    let mut rig = Rig::state("headphones.dark.ambient");
     let title = format!("Page title: {}", name(&rig));
     assert_eq!(rig.count(&title), 0, "not scrolled");
     rig.scroll(100.0);
@@ -128,7 +129,6 @@ fn page_column_is_700_wide_centred_and_padded() {
     // 28px 48px; `.content-inner` max-width 700px, margin 0 auto), in the 868 px `.main`
     // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column.
     let mut rig = Rig::state("headphones.dark");
-    rig.set_extra_content(1200.0);
     let (start, _) = rig.screen_probe().expect("the screen was drawn");
     assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
     assert_eq!(start.width(), 700.0);
@@ -253,9 +253,14 @@ mod snapshots {
 
     /// The state `id` of the rig, shown as it is, checked against `tests/snapshots/<name>_<theme>.png`.
     fn shot(name: &str, prepare: impl Fn(&mut Rig)) {
+        shot_of(name, |theme| format!("home.{theme}"), prepare);
+    }
+
+    /// As [`shot`], from the state `id_of(theme)`.
+    fn shot_of(name: &str, id_of: impl Fn(&str) -> String, prepare: impl Fn(&mut Rig)) {
         let mut results = egui_kittest::SnapshotResults::new();
         for theme in ["dark", "light"] {
-            let mut rig = Rig::state(&format!("home.{theme}"));
+            let mut rig = Rig::state(&id_of(theme));
             prepare(&mut rig);
             rig.snapshot(&format!("shell_{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
@@ -279,11 +284,13 @@ mod snapshots {
 
     #[test]
     fn scrolled_device() {
-        shot("scrolled", |rig| {
-            rig.show(Screen::Device);
-            rig.set_extra_content(1200.0);
-            rig.scroll(200.0);
-        });
+        // The real page with Ambient Sound confirmed (the default one scrolls 122 px, short of
+        // the capsule's 150, G39), scrolled 200 px.
+        shot_of(
+            "scrolled",
+            |theme| format!("headphones.{theme}.ambient"),
+            |rig| rig.scroll(200.0),
+        );
     }
 
     #[test]

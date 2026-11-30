@@ -30,11 +30,6 @@ impl DcApp {
 }
 
 impl AppCore {
-    /// Adds `height` points below the page, so a page that draws little can be scrolled.
-    pub fn set_extra_content(&mut self, height: f32) {
-        self.extra_content = height;
-    }
-
     /// Makes the app ask for another frame after every frame, as an animation that never ends
     /// would (the rig must refuse to call such a page settled).
     pub fn set_repaint_forever(&mut self, on: bool) {

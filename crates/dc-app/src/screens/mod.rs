@@ -49,6 +49,17 @@
 //! Task 18 (the sub pages) writes through this variant the same way. `headphones::footnote` and
 //! `view::headphones::eq_preset_label` are shared with it.
 //!
+//! # Dialogs
+//!
+//! A sensitive action (rule A4) is confirmed in a dialog the shell owns (`AppCore` keeps which one
+//! is open). A screen only returns [`Intent::OpenForget`]; the dialog's own screen
+//! ([`confirm::show`]) draws it over everything and returns [`Intent::ConfirmDialog`] or
+//! [`Intent::CancelDialog`]. The confirmation token is made when the dialog opens, from the
+//! device's snapshot at that moment, and a dialog whose device is gone or no longer backs the
+//! action is closed with nothing sent. The page shows a forget as pending from
+//! `AppCore::forget_pending` and a refusal from `AppCore::forget_refusal`, and the device leaves
+//! the list only when the manager stops reporting it.
+//!
 //! # A page entered
 //!
 //! The frame a page is first drawn after a page change, the shell tells the widget kit
@@ -64,6 +75,7 @@
     reason = "layout maths in points; rule A8 allows it in dc-app"
 )]
 
+pub mod confirm;
 pub mod headphones;
 pub mod home;
 pub mod settings;
@@ -78,8 +90,6 @@ use dc_core::DeviceId;
 use crate::route::Route;
 
 /// What a screen asks the shell to do after it has drawn.
-///
-/// The dialog variants arrive with Task 20.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     /// Go to a page (a click on a device card, a row that opens a sub page).
@@ -89,4 +99,13 @@ pub enum Intent {
     /// Change a setting of a device. The setting is built from the confirmed value in the
     /// snapshot; the device's answer comes back through the snapshot (see the module docs).
     Write(DeviceId, Setting),
+    /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
+    /// opens it only if the device's snapshot backs a forget, and makes the
+    /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
+    OpenForget(DeviceId),
+    /// Confirm the open dialog: the shell calls `forget` once, with the confirmation made when
+    /// the dialog opened.
+    ConfirmDialog,
+    /// Cancel the open dialog: nothing is sent.
+    CancelDialog,
 }
