@@ -1,6 +1,6 @@
 // Uses the frame layout ported from BudsLink (https://github.com/maniacx/BudsLink),
-// sonySocketBase.js, and the paired-host list layout of sonySocketV1.js `_parseDeviceList`,
-// commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// sonySocketBase.js, and the paired-host list layouts of sonySocketV1.js `_parseDeviceList` and
+// sonySocketV2.js `_parseDeviceList` (:1019-1064), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking Bluetooth addresses and device names inside a recorded Sony byte stream, for
@@ -9,8 +9,9 @@
 //! A [`Scrubber`] takes one direction of one link, chunk by chunk. Complete frames are decoded;
 //! inside their payload it masks, in place and at the same length:
 //!
-//! - the hosts of a paired-host list (`PERI_RET_PARAM`/`PERI_NTFY_PARAM` with `01`): each
-//!   17-byte ASCII address and each name, whatever they hold;
+//! - the hosts of a paired-host list (`PERI_RET_PARAM`/`PERI_NTFY_PARAM`; sub-type `01` for
+//!   [`Scrubber::new`], `00` or `02` for [`Scrubber::v2`]): each 17-byte ASCII address and each
+//!   name, whatever they hold;
 //!   a list that does not end exactly one byte after its last entry is blanked from the first
 //!   entry that could not be walked, and counted once as [`Scrubbed::unmasked`];
 //! - any ASCII address `XX:XX:XX:XX:XX:XX` (or with `_`), whatever bytes are next to it;
@@ -23,7 +24,9 @@
 //!
 //! Bytes outside a frame, frames that do not decode, and a partial frame left at the end are
 //! passed through unchanged, but checked for the same patterns, across chunk boundaries; what
-//! they hold is counted as [`Scrubbed::unmasked`], so the recording can say it was not masked.
+//! they hold is counted as [`Scrubbed::unmasked`]. That count therefore covers both what was
+//! passed through and the blanked host lists above: everything that could not be confirmed fully
+//! masked, so the recording can say so.
 //! A frame is held back until its end byte arrives, so chunks that split a frame come out joined.
 
 use super::frame::{Frame, HEADER, MAX_FRAME_BYTES, TRAILER, decode_frame, encode};
@@ -32,8 +35,12 @@ use super::frame::{Frame, HEADER, MAX_FRAME_BYTES, TRAILER, decode_frame, encode
 const PERI_RET_PARAM: u8 = 0x37;
 /// `PERI_NTFY_PARAM` (sonyConfig.js `PTV1T2`).
 const PERI_NTFY_PARAM: u8 = 0x39;
-/// The paired-host list sub-type (`payload[1] === 0x01` in `handleMessageType2`).
+/// The v1 paired-host list sub-type (`payload[1] === 0x01` in `handleMessageType2`).
 const DEVICE_LIST: u8 = 0x01;
+/// The v2 paired-host list sub-types (sonySocketV2.js `handleMessageType2` :1248-1257, c7d169b).
+const DEVICE_LIST_V2: [u8; 2] = [0x00, 0x02];
+/// Bytes between `conn` and the name length in a v2 host entry (`_parseDeviceList` :1042).
+const V2_SKIPPED: usize = 3;
 /// Length of an ASCII address.
 const ADDRESS_LEN: usize = 17;
 /// Length of a binary address.
@@ -41,9 +48,9 @@ const RAW_ADDRESS_LEN: usize = 6;
 /// The shortest name that is masked; shorter ones would match ordinary bytes.
 const MIN_NAME_LEN: usize = 3;
 /// The byte a masked name is made of.
-const NAME_MASK: u8 = b'*';
+pub(crate) const NAME_MASK: u8 = b'*';
 /// The binary address a masked device address becomes.
-const RAW_PLACEHOLDER: [u8; RAW_ADDRESS_LEN] = [0x02, 0, 0, 0, 0, 0x01];
+pub(crate) const RAW_PLACEHOLDER: [u8; RAW_ADDRESS_LEN] = [0x02, 0, 0, 0, 0, 0x01];
 
 /// What to mask.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +68,9 @@ pub struct Scrubbed {
     pub bytes: Vec<u8>,
     /// Addresses and names masked.
     pub masked: u32,
-    /// Addresses and names found where they could not be masked (passed through unchanged).
+    /// Items the scrubber could not confirm it masked fully: an address or name found where it
+    /// cannot be masked (passed through), or a paired-host list it could not walk to its end
+    /// (blanked from the first entry it could not walk, counted once).
     pub unmasked: u32,
 }
 
@@ -70,6 +79,8 @@ pub struct Scrubbed {
 pub struct Scrubber {
     rules: ScrubRules,
     framed: bool,
+    /// The paired-host list layout of the protocol this link speaks.
+    layout: HostLayout,
     /// An unfinished frame, from its start byte.
     pending: Vec<u8>,
     /// The last bytes passed through unmasked, to find a pattern that spans chunks.
@@ -78,30 +89,46 @@ pub struct Scrubber {
     seen: Vec<[u8; 12]>,
 }
 
+/// How a paired-host list is laid out on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hit {
+enum HostLayout {
+    /// Sony protocol v1: sub-type `01`, entries `addr17 conn nameLen name`.
+    V1,
+    /// Sony protocol v2: sub-type `00`/`02`, entries `addr17 conn b b b nameLen name`.
+    V2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hit {
     Address,
     RawAddress { reversed: bool },
     Name,
 }
 
 impl Scrubber {
-    /// A scrubber for a Sony-framed stream.
+    /// A scrubber for a Sony-framed stream of protocol v1 (host lists in the v1 layout).
     pub fn new(rules: ScrubRules) -> Self {
-        Self::with(rules, true)
+        Self::with(rules, true, HostLayout::V1)
+    }
+
+    /// A scrubber for a Sony-framed stream of protocol v2: like [`Scrubber::new`], but it masks
+    /// host lists in the v2 layout (sub-type `00` or `02`, three bytes after `conn`).
+    pub fn v2(rules: ScrubRules) -> Self {
+        Self::with(rules, true, HostLayout::V2)
     }
 
     /// A scrubber for a stream of unknown framing: it masks nothing and only counts what it
     /// finds as [`Scrubbed::unmasked`].
     pub fn unframed(rules: ScrubRules) -> Self {
-        Self::with(rules, false)
+        Self::with(rules, false, HostLayout::V1)
     }
 
-    fn with(rules: ScrubRules, framed: bool) -> Self {
+    fn with(rules: ScrubRules, framed: bool, layout: HostLayout) -> Self {
         let own = hex_key(&format_address(rules.address, b':'));
         Self {
             rules,
             framed,
+            layout,
             pending: Vec::new(),
             tail: Vec::new(),
             seen: own.into_iter().collect(),
@@ -234,7 +261,9 @@ impl Scrubber {
     }
 
     /// The paired-host list (sonySocketV1.js `_parseDeviceList`): `kind, 01, count`, then per
-    /// host 17 address bytes, a connected byte, a name length and the name, and one last byte.
+    /// host 17 address bytes, a connected byte, a name length and the name, and one last byte. In
+    /// the v2 layout (sonySocketV2.js `_parseDeviceList` :1019-1064) the sub-type is `00` or `02`
+    /// and three bytes sit between the connected byte and the name length.
     ///
     /// Upstream accepts the list only when the walk ends exactly one byte before the end of the
     /// payload. When it does not (the list is short, the count is wrong, the layout is not the
@@ -242,7 +271,7 @@ impl Scrubber {
     /// it is blanked and counted as one list not walked (the second number returned), never left
     /// readable.
     fn mask_device_list(&mut self, payload: &mut [u8]) -> (u32, u32) {
-        let (Some(&kind), Some(&DEVICE_LIST), Some(&count)) =
+        let (Some(&kind), Some(&sub), Some(&count)) =
             (payload.first(), payload.get(1), payload.get(2))
         else {
             return (0, 0);
@@ -250,6 +279,11 @@ impl Scrubber {
         if kind != PERI_RET_PARAM && kind != PERI_NTFY_PARAM {
             return (0, 0);
         }
+        let skipped = match self.layout {
+            HostLayout::V1 if sub == DEVICE_LIST => 0,
+            HostLayout::V2 if DEVICE_LIST_V2.contains(&sub) => V2_SKIPPED,
+            HostLayout::V1 | HostLayout::V2 => return (0, 0),
+        };
         let mut masked = 0u32;
         let mut offset = 3usize;
         let mut complete = true;
@@ -264,12 +298,13 @@ impl Scrubber {
                 address.copy_from_slice(&replacement);
                 masked = masked.saturating_add(1);
             }
-            // The connected byte, then the name length.
-            let Some(&name_len) = payload.get(end.saturating_add(1)) else {
+            // The connected byte, the bytes the layout skips, then the name length.
+            let len_at = end.saturating_add(1).saturating_add(skipped);
+            let Some(&name_len) = payload.get(len_at) else {
                 complete = false;
                 break;
             };
-            let start = end.saturating_add(2);
+            let start = len_at.saturating_add(1);
             let stop = start.saturating_add(usize::from(name_len));
             let Some(name) = payload.get_mut(start..stop) else {
                 complete = false;
@@ -298,7 +333,7 @@ impl Scrubber {
 
     /// Every pattern in `bytes`, as (start, length, kind), not overlapping, in order. Our own
     /// placeholders are not patterns.
-    fn hits(&self, bytes: &[u8]) -> Vec<(usize, usize, Hit)> {
+    pub(crate) fn hits(&self, bytes: &[u8]) -> Vec<(usize, usize, Hit)> {
         let mut found = Vec::new();
         let mut i = 0usize;
         while i < bytes.len() {
@@ -353,7 +388,7 @@ impl Scrubber {
     }
 
     /// The placeholder for the address in `window` (ASCII), written with `sep`.
-    fn placeholder(&mut self, window: &[u8], sep: u8) -> Vec<u8> {
+    pub(crate) fn placeholder(&mut self, window: &[u8], sep: u8) -> Vec<u8> {
         let key = hex_key(window);
         let position = key.and_then(|k| self.seen.iter().position(|s| *s == k));
         let n = match (position, key) {
@@ -422,6 +457,8 @@ fn is_address(window: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::super::frame::{Decoder, MessageType};
     use super::*;
 
@@ -462,6 +499,50 @@ mod tests {
         p
     }
 
+    proptest! {
+        // Rule E1: an invariant, not an expected value. Whatever frames arrive on a v2 link
+        // (host-list opcodes included), the scrubber returns the same number of frames, each of
+        // which still decodes: masking never changes a length, so it never breaks a frame.
+        #[test]
+        fn v2_scrubber_keeps_every_frame_decodable(
+            payloads in proptest::collection::vec(
+                (
+                    proptest::sample::select(vec![0x0cu8, 0x0e]),
+                    any::<u8>(),
+                    prop_oneof![
+                        proptest::collection::vec(any::<u8>(), 0..80),
+                        (
+                            proptest::sample::select(vec![0x37u8, 0x39]),
+                            proptest::sample::select(vec![0x00u8, 0x02]),
+                            proptest::collection::vec(any::<u8>(), 0..80),
+                        )
+                            .prop_map(|(op, sub, mut rest)| {
+                                rest.insert(0, sub);
+                                rest.insert(0, op);
+                                rest
+                            }),
+                    ],
+                ),
+                0..6,
+            ),
+        ) {
+            let mut stream = Vec::new();
+            for (kind, seq, payload) in &payloads {
+                stream.extend(encode(&Frame {
+                    kind: MessageType::from_byte(*kind),
+                    seq: *seq,
+                    payload: payload.clone(),
+                }));
+            }
+            let mut scrubber = Scrubber::v2(rules());
+            let mut out = scrubber.push(&stream).bytes;
+            out.extend(scrubber.finish().bytes);
+            let frames = Decoder::new().push(&out);
+            prop_assert_eq!(frames.len(), payloads.len());
+            prop_assert!(frames.iter().all(Result::is_ok));
+        }
+    }
+
     #[test]
     fn a_paired_host_list_is_masked_and_still_decodes() {
         let mut s = Scrubber::new(rules());
@@ -477,6 +558,59 @@ mod tests {
         want.extend_from_slice(b"******");
         want.push(0x01);
         assert_eq!(decoded(&out.bytes), want);
+    }
+
+    // derived-upstream: sonySocketV2.js `_parseDeviceList` :1019-1064 (entry = 17 address bytes,
+    // conn, 3 skipped bytes, name length, name; sub-type 00 or 02) in `handleMessageType2`
+    // :1248-1257, c7d169b; two fictional hosts.
+    fn v2_device_list() -> Vec<u8> {
+        let mut p = vec![0x37, 0x02, 0x02];
+        p.extend_from_slice(b"02:00:00:AA:00:01");
+        p.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x0b]);
+        p.extend_from_slice(b"Desk Laptop");
+        p.extend_from_slice(b"02:00:00:AA:00:02");
+        p.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x0c]);
+        p.extend_from_slice(b"Pocket Phone");
+        p.push(0x01);
+        p
+    }
+
+    #[test]
+    fn masks_v2_host_list() {
+        let mut s = Scrubber::v2(rules());
+        let out = s.push(&frame(&v2_device_list()));
+        assert_eq!(out.masked, 4);
+        assert_eq!(out.unmasked, 0);
+        let mut want = vec![0x37, 0x02, 0x02];
+        want.extend_from_slice(b"02:00:00:00:00:02");
+        want.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x0b]);
+        want.extend_from_slice(b"***********");
+        want.extend_from_slice(b"02:00:00:00:00:03");
+        want.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x0c]);
+        want.extend_from_slice(b"************");
+        want.push(0x01);
+        assert_eq!(decoded(&out.bytes), want);
+        // Masking again changes nothing: our own placeholders are not hosts to mask.
+        let again = s.push(&frame(&want));
+        assert_eq!(again.masked, 0);
+
+        // The v1 layout does not know this list: the names stay, the ASCII addresses are still
+        // caught as addresses.
+        let mut v1 = Scrubber::new(rules());
+        let out = v1.push(&frame(&v2_device_list()));
+        assert_eq!(out.masked, 2);
+        let got = decoded(&out.bytes);
+        assert!(got.windows(11).any(|w| w == b"Desk Laptop"));
+        assert!(!got.windows(17).any(|w| w == b"02:00:00:AA:00:01"));
+    }
+
+    #[test]
+    fn v2_scrubber_does_not_apply_the_v2_layout_to_a_v1_list() {
+        // A v1 list (sub-type 01) through the v2 scrubber: the layout does not apply, the ASCII
+        // addresses are still masked by pattern.
+        let out = Scrubber::v2(rules()).push(&frame(&device_list()));
+        assert_eq!(out.masked, 1);
+        assert_eq!(out.unmasked, 0);
     }
 
     /// A v1 host entry: address, connected byte, name length, name.
@@ -501,6 +635,15 @@ mod tests {
                 "{:?} left in {got:02x?}",
                 String::from_utf8_lossy(name)
             );
+            // Nor any readable piece of a name (3 bytes or more): a name length shorter than
+            // the name, or bytes after the list, leave the rest of the name behind.
+            for piece in name.windows(3) {
+                assert!(
+                    !got.windows(3).any(|w| w == piece),
+                    "fragment {:?} left in {got:02x?}",
+                    String::from_utf8_lossy(piece)
+                );
+            }
         }
         assert!(out.unmasked > 0, "layout not walked, but nothing reported");
     }
@@ -543,6 +686,87 @@ mod tests {
     #[test]
     fn a_clean_host_list_reports_nothing_unmasked() {
         let out = Scrubber::new(rules()).push(&frame(&device_list()));
+        assert_eq!(out.unmasked, 0);
+    }
+
+    /// A v2 host entry: address, connected byte, three skipped bytes, name length, name.
+    fn entry_v2(address: &[u8; 17], conn: u8, name: &[u8]) -> Vec<u8> {
+        let mut e = address.to_vec();
+        e.extend_from_slice(&[conn, 0x00, 0x00, 0x00]);
+        e.push(u8::try_from(name.len()).unwrap());
+        e.extend_from_slice(name);
+        e
+    }
+
+    /// Scrubs `payload` as a v2 frame; no host name may survive and the walk that could not
+    /// finish must be reported.
+    fn assert_v2_names_gone(payload: &[u8]) {
+        let out = Scrubber::v2(rules()).push(&frame(payload));
+        let got = decoded(&out.bytes);
+        assert_eq!(got.len(), payload.len());
+        for name in [&b"Desk Laptop"[..], b"Pocket Phone"] {
+            assert!(
+                !got.windows(name.len()).any(|w| w == name),
+                "{:?} left in {got:02x?}",
+                String::from_utf8_lossy(name)
+            );
+            // Nor any readable piece of a name (3 bytes or more): a name length shorter than
+            // the name, or bytes after the list, leave the rest of the name behind.
+            for piece in name.windows(3) {
+                assert!(
+                    !got.windows(3).any(|w| w == piece),
+                    "fragment {:?} left in {got:02x?}",
+                    String::from_utf8_lossy(piece)
+                );
+            }
+        }
+        assert!(out.unmasked > 0, "layout not walked, but nothing reported");
+    }
+
+    // Our rule D7 (specified behaviour): upstream `_parseDeviceList` :1060 accepts a v2 list only
+    // when the walk ends one byte before the end of the payload; a list that does not is
+    // blanked after its last walked entry and reported, never left readable.
+    #[test]
+    fn a_v2_host_list_that_does_not_walk_cleanly_is_blanked_and_reported() {
+        let a = entry_v2(b"02:00:00:AA:00:01", 0x01, b"Desk Laptop");
+        let b = entry_v2(b"02:00:00:AA:00:02", 0x00, b"Pocket Phone");
+        // count too low: 1 announced, 2 present
+        let mut p = vec![0x37, 0x02, 0x01];
+        p.extend(&a);
+        p.extend(&b);
+        p.push(0x01);
+        assert_v2_names_gone(&p);
+        // count too high: 3 announced, 2 present
+        p[2] = 0x03;
+        assert_v2_names_gone(&p);
+        // misaligned: the name length points past the payload, or short of the name
+        let mut p = vec![0x37, 0x02, 0x02];
+        p.extend(&a);
+        p.extend(&b);
+        p.push(0x01);
+        let at = 3 + a.len() + 17 + 4;
+        p[at] = 0x7f;
+        assert_v2_names_gone(&p);
+        p[at] = 0x02;
+        assert_v2_names_gone(&p);
+        // the v1 layout in a v2 list: one skipped byte too few
+        let mut p = vec![0x37, 0x02, 0x02];
+        for (address, conn, name) in [
+            (b"02:00:00:AA:00:01", 0x01, &b"Desk Laptop"[..]),
+            (b"02:00:00:AA:00:02", 0x00, b"Pocket Phone"),
+        ] {
+            p.extend_from_slice(address);
+            p.push(conn);
+            p.push(u8::try_from(name.len()).unwrap());
+            p.extend_from_slice(name);
+        }
+        p.push(0x01);
+        assert_v2_names_gone(&p);
+    }
+
+    #[test]
+    fn a_clean_v2_host_list_reports_nothing_unmasked() {
+        let out = Scrubber::v2(rules()).push(&frame(&v2_device_list()));
         assert_eq!(out.unmasked, 0);
     }
 

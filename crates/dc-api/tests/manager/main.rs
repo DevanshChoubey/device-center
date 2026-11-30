@@ -14,5 +14,6 @@
 
 mod basic;
 mod forget;
+mod galaxy;
 mod helpers;
 mod lifecycle;

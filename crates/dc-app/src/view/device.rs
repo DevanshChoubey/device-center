@@ -1,6 +1,6 @@
 //! The device header: link and freshness line, batteries, names.
 
-use dc_api::DeviceSnapshot;
+use dc_api::{DeviceSnapshot, SettingsSupport};
 use dc_core::{
     Battery, Brand, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp,
 };
@@ -495,6 +495,33 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
             Reading::Value { freshness, .. } => !is_stale(*freshness),
             Reading::Unsupported { .. } | Reading::Error(_) => false,
         }
+}
+
+/// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
+/// model): its settings have no approved mock yet, but the `dc` CLI reads, sets and confirms them.
+pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+
+/// What a device page says for a Galaxy model dc-api has no session for: neither the app nor the
+/// CLI can read or set it, so the page does not point at the CLI.
+pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported yet";
+
+/// Whether the app draws the device's settings: only for a model with an approved mock (Sony
+/// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
+/// [`settings_notice`] and no control.
+pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
+    match snapshot.settings {
+        SettingsSupport::Full => true,
+        SettingsSupport::CliOnly | SettingsSupport::NotSupported => false,
+    }
+}
+
+/// The notice a device page shows in place of the settings, if it has none to draw.
+pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
+    match snapshot.settings {
+        SettingsSupport::Full => None,
+        SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
+        SettingsSupport::NotSupported => Some(NOT_SUPPORTED_YET),
+    }
 }
 
 /// The drawing of a device class. The mock has four drawings (headphones, earbuds, watch, mic;

@@ -23,7 +23,7 @@ use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
     Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
-    model_label,
+    model_label, settings_notice,
 };
 use crate::view::headphones::{
     BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
@@ -96,6 +96,12 @@ pub fn show(
                 BannerTone::Err => BannerKind::Err,
             };
             banner(ui, kind, &note.bold, &note.rest, svgs, pal);
+        }
+        if let Some(notice) = settings_notice(device) {
+            banner(ui, BannerKind::Info, notice, "", svgs, pal);
+            let forget = forget(ui, core, device, svgs, pal);
+            footnote(ui, device, pal);
+            return forget;
         }
         let intent = listening(ui, core, device, svgs, pal);
         let go = more(ui, device, svgs, pal);
