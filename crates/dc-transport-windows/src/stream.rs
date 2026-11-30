@@ -27,6 +27,57 @@ pub fn read_outcome(result: Result<Vec<u8>, u32>) -> ReadOutcome {
     }
 }
 
+/// The step of the write path that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteStep {
+    /// Creating the data writer on the output stream.
+    Setup,
+    /// `DataWriter.WriteBytes`.
+    WriteBytes,
+    /// `DataWriter.StoreAsync`.
+    StoreAsync,
+    /// `DataWriter.FlushAsync`.
+    FlushAsync,
+}
+
+/// Why a link task ended. Shown in the debug log only: it never holds an address or a name, and an
+/// HRESULT is not personal data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndReason {
+    /// A zero-length read, taken as the device closing the stream (`pending` until W-6).
+    Eof,
+    /// A read failed with this HRESULT.
+    ReadFailed(u32),
+    /// A write step failed with this HRESULT.
+    WriteFailed(WriteStep, u32),
+    /// The host dropped the receiving half of the link.
+    HostDroppedRx,
+    /// The host dropped the sending half of the link.
+    HostDroppedTx,
+}
+
+impl std::fmt::Display for EndReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Eof => write!(f, "eof (zero-length read)"),
+            Self::ReadFailed(code) => write!(f, "read failed ({code:#010x})"),
+            Self::WriteFailed(step, code) => write!(f, "write failed at {step:?} ({code:#010x})"),
+            Self::HostDroppedRx => write!(f, "host dropped the receiver"),
+            Self::HostDroppedTx => write!(f, "host dropped the sender"),
+        }
+    }
+}
+
+/// The reason a read completion ends the link, or `None` when it carries data.
+#[must_use]
+pub fn read_end_reason(result: &Result<Vec<u8>, u32>) -> Option<EndReason> {
+    match result {
+        Ok(bytes) if bytes.is_empty() => Some(EndReason::Eof),
+        Ok(_) => None,
+        Err(code) => Some(EndReason::ReadFailed(*code)),
+    }
+}
+
 /// Which end of a link finished first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkEnd {
@@ -52,7 +103,8 @@ pub enum Half {
 pub struct Teardown {
     /// The tasks still alive, which must be aborted.
     pub abort: Vec<Half>,
-    /// Whether the socket is closed (always: closing it also cancels a pending read).
+    /// Whether the socket is closed (always). Closing releases the OS channel; whether it also
+    /// ends a pending read is `pending` until hardware step W-6, so the reader is aborted anyway.
     pub close_socket: bool,
 }
 
@@ -84,6 +136,29 @@ mod tests {
         assert_eq!(read_outcome(Ok(vec![1, 2])), ReadOutcome::Data(vec![1, 2]));
         assert_eq!(read_outcome(Ok(vec![])), ReadOutcome::Eof);
         assert_eq!(read_outcome(Err(0x8007_048F)), ReadOutcome::Failed);
+    }
+
+    #[test]
+    fn read_end_reason_names_eof_and_the_code() {
+        assert_eq!(read_end_reason(&Ok(vec![0])), None);
+        assert_eq!(read_end_reason(&Ok(vec![])), Some(EndReason::Eof));
+        assert_eq!(
+            read_end_reason(&Err(0x8007_274C)),
+            Some(EndReason::ReadFailed(0x8007_274C))
+        );
+    }
+
+    #[test]
+    fn end_reason_text_carries_the_code_and_step() {
+        assert_eq!(EndReason::Eof.to_string(), "eof (zero-length read)");
+        assert_eq!(
+            EndReason::ReadFailed(0x8007_274C).to_string(),
+            "read failed (0x8007274c)"
+        );
+        assert_eq!(
+            EndReason::WriteFailed(WriteStep::StoreAsync, 0x8007_10DF).to_string(),
+            "write failed at StoreAsync (0x800710df)"
+        );
     }
 
     #[test]

@@ -32,8 +32,9 @@ pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, Tra
 /// The Windows Bluetooth stack as a [`Transport`].
 ///
 /// Listing, forgetting and opening an RFCOMM link work. `events` is a closed stream; `scan` and
-/// `pair` keep the trait's `NotOnThisPlatform` defaults. Recovery when the user turns Bluetooth on arrives with W4b
-/// (events); until then a relist happens only on a supervisor exit or a forget.
+/// `pair` keep the trait's `NotOnThisPlatform` defaults. Recovery when the user turns Bluetooth
+/// on arrives with W4b (events); until then a relist happens only on a supervisor exit or a
+/// forget.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 pub struct WinRtTransport {

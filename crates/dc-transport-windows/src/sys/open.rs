@@ -15,16 +15,36 @@ use crate::addr::addr_to_u64;
 use crate::error::{WinError, from_bluetooth_error};
 use crate::guid::guid_u128;
 use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, READ_CHUNK, RawLink};
-use crate::stream::{Half, LinkEnd, ReadOutcome, read_outcome, teardown};
+use crate::stream::{EndReason, Half, LinkEnd, WriteStep, read_end_reason, teardown};
 
 /// Closes the socket when dropped, so a timeout or a dropped `open` leaves no channel behind.
-struct SocketGuard(StreamSocket);
+struct SocketGuard(Option<StreamSocket>);
+
+impl SocketGuard {
+    fn new(socket: StreamSocket) -> Self {
+        Self(Some(socket))
+    }
+
+    /// A clone of the socket, for a link task. `None` only after `close`.
+    fn handle(&self) -> Option<StreamSocket> {
+        self.0.clone()
+    }
+
+    /// Closes now and returns the HRESULT of a failed close.
+    fn close(&mut self) -> Result<(), u32> {
+        match self.0.take() {
+            Some(socket) => socket.Close().map_err(|e| e.code().0.cast_unsigned()),
+            None => Ok(()),
+        }
+    }
+}
 
 impl Drop for SocketGuard {
     fn drop(&mut self) {
-        // A drop cannot report a failed close. Whether Close also ends a pending read is `pending`
-        // until hardware step W-6; the reader is aborted (and its read cancelled) regardless.
-        let _ = self.0.Close();
+        // A drop cannot report a failed close; the supervisor closes explicitly and logs it.
+        // Whether Close also ends a pending read is `pending` until hardware step W-6; the reader
+        // is aborted (and its read cancelled) regardless.
+        let _ = self.close();
     }
 }
 
@@ -59,18 +79,24 @@ async fn connect(addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, WinError> 
     }
     let (host, name) = connection_target(&result)?;
 
-    let socket = SocketGuard(StreamSocket::new().map_err(|e| win_error(&e))?);
-    awaited!(socket.0.ConnectAsync(&host, &name)).map_err(|e| win_error(&e))?;
+    let socket = SocketGuard::new(StreamSocket::new().map_err(|e| win_error(&e))?);
+    let sock = socket.handle().ok_or(WinError::NotConnected)?;
+    // `pending` until hardware step W-6: the two-argument ConnectAsync is used, so the protection
+    // level is whatever Windows picks for the service. Microsoft's StreamSocket.ConnectAsync page
+    // (https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.connectasync,
+    // read 2026-12-01) does not say which level this overload uses. W-6 records the negotiated
+    // RfcommDeviceService.ProtectionLevel against MaxProtectionLevel on the XM4.
+    awaited!(sock.ConnectAsync(&host, &name)).map_err(|e| win_error(&e))?;
     // The stream interfaces are `!Send`: each task takes its stream from the (Send) socket itself.
     // Fetching them here too surfaces a failure as an open error, not a silent dead link.
-    socket.0.InputStream().map_err(|e| win_error(&e))?;
-    socket.0.OutputStream().map_err(|e| win_error(&e))?;
+    sock.InputStream().map_err(|e| win_error(&e))?;
+    sock.OutputStream().map_err(|e| win_error(&e))?;
 
     let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
     let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
     let watch = to_host.clone();
-    let reader = tokio::spawn(read_loop(socket.0.clone(), to_host));
-    let writer = tokio::spawn(write_loop(socket.0.clone(), from_host));
+    let reader = tokio::spawn(read_loop(sock.clone(), to_host));
+    let writer = tokio::spawn(write_loop(sock, from_host));
     tokio::spawn(supervise(socket, reader, writer, watch));
     tracing::debug!("rfcomm link open");
     Ok(RawLink { rx, tx })
@@ -91,15 +117,15 @@ fn connection_target(result: &RfcommDeviceServicesResult) -> Result<(HostName, H
 
 /// Waits for the first end of the link, then aborts what is still alive and closes the socket.
 async fn supervise(
-    socket: SocketGuard,
-    mut reader: JoinHandle<()>,
-    mut writer: JoinHandle<()>,
+    mut socket: SocketGuard,
+    mut reader: JoinHandle<EndReason>,
+    mut writer: JoinHandle<EndReason>,
     watch: mpsc::Sender<Vec<u8>>,
 ) {
-    let end = tokio::select! {
-        _ = &mut reader => LinkEnd::Reader,
-        _ = &mut writer => LinkEnd::Writer,
-        () = watch.closed() => LinkEnd::HostClosed,
+    let (end, reason) = tokio::select! {
+        r = &mut reader => (LinkEnd::Reader, r.ok()),
+        r = &mut writer => (LinkEnd::Writer, r.ok()),
+        () = watch.closed() => (LinkEnd::HostClosed, None),
     };
     let plan = teardown(end);
     for half in plan.abort {
@@ -108,27 +134,39 @@ async fn supervise(
             Half::Writer => writer.abort(),
         }
     }
-    // The socket closes when the guard drops; an aborted reader cancels its own read.
-    if plan.close_socket {
-        drop(socket);
-    }
+    // An aborted reader cancels its own read. Without a close the guard still closes on drop.
+    let close = if plan.close_socket {
+        socket.close()
+    } else {
+        Ok(())
+    };
     drop(watch);
-    tracing::debug!("rfcomm link closed");
+    let reason = reason.map_or_else(
+        || "host closed or task aborted".to_owned(),
+        |r| r.to_string(),
+    );
+    let close = close.map_or_else(
+        |code| format!("failed ({code:#010x})"),
+        |()| "ok".to_owned(),
+    );
+    tracing::debug!(%reason, %close, "rfcomm link closed");
 }
 
 /// Device to host, until EOF, a failed read or `rx` closing.
-async fn read_loop(socket: StreamSocket, to_host: mpsc::Sender<Vec<u8>>) {
+async fn read_loop(socket: StreamSocket, to_host: mpsc::Sender<Vec<u8>>) -> EndReason {
     loop {
         tokio::select! {
-            () = to_host.closed() => break,
-            read = read_chunk(&socket) => match read_outcome(read) {
-                ReadOutcome::Data(bytes) => {
-                    if to_host.send(bytes).await.is_err() {
-                        break;
-                    }
+            () = to_host.closed() => return EndReason::HostDroppedRx,
+            read = read_chunk(&socket) => {
+                if let Some(reason) = read_end_reason(&read) {
+                    return reason;
                 }
-                ReadOutcome::Eof | ReadOutcome::Failed => break,
-            },
+                if let Ok(bytes) = read
+                    && to_host.send(bytes).await.is_err()
+                {
+                    return EndReason::HostDroppedRx;
+                }
+            }
         }
     }
 }
@@ -152,22 +190,25 @@ async fn read_chunk(socket: &StreamSocket) -> Result<Vec<u8>, u32> {
 }
 
 /// Host to device, until `tx` is dropped or a write fails. A failed write is never retried.
-async fn write_loop(socket: StreamSocket, mut from_host: mpsc::Receiver<Vec<u8>>) {
-    let Ok(writer) = socket
+async fn write_loop(socket: StreamSocket, mut from_host: mpsc::Receiver<Vec<u8>>) -> EndReason {
+    let fail = |e: windows::core::Error| e.code().0.cast_unsigned();
+    let writer = match socket
         .OutputStream()
         .and_then(|output| DataWriter::CreateDataWriter(&output))
-    else {
-        return;
+    {
+        Ok(w) => w,
+        Err(e) => return EndReason::WriteFailed(WriteStep::Setup, fail(e)),
     };
     while let Some(chunk) = from_host.recv().await {
-        if writer.WriteBytes(&chunk).is_err() {
-            break;
+        if let Err(e) = writer.WriteBytes(&chunk) {
+            return EndReason::WriteFailed(WriteStep::WriteBytes, fail(e));
         }
-        if awaited!(writer.StoreAsync()).is_err() {
-            break;
+        if let Err(e) = awaited!(writer.StoreAsync()) {
+            return EndReason::WriteFailed(WriteStep::StoreAsync, fail(e));
         }
-        if awaited!(writer.FlushAsync()).is_err() {
-            break;
+        if let Err(e) = awaited!(writer.FlushAsync()) {
+            return EndReason::WriteFailed(WriteStep::FlushAsync, fail(e));
         }
     }
+    EndReason::HostDroppedTx
 }
