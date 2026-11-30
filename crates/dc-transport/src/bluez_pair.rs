@@ -1,23 +1,1504 @@
-//! BlueZ pairing (Galaxy Task 10 owns this module). Until then it answers as a platform with no
-//! pairing backend does.
+//! BlueZ pairing: the agent and the pair flow (Galaxy Task 10).
+//!
+//! The logic is a pure [`PairMachine`] (inputs: agent requests, answers, the `Device::pair()`
+//! result, cancel, property changes, elapsed time; outputs: [`PairEvent`]s and decisions), tested
+//! without an adapter. [`pair`] is the thin shell that feeds it from `bluer`.
+//!
+//! Pairing is a sensitive action (CLAUDE.md): an agent request is answered only when it names the
+//! device being paired, and nothing is accepted on the user's behalf. Passkeys, PINs, typed codes
+//! and full addresses never reach a log or a `Debug` output.
+//!
+//! derived-doc: BlueZ `doc/org.bluez.Device.rst` and `doc/org.bluez.Agent.rst`
+//! (<https://github.com/bluez/bluez/tree/master/doc>), read 2026-11-30.
 
-use bluer::Session;
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use bluer::agent::{Agent, ReqError, ReqResult};
+use bluer::{Address, DeviceEvent, DeviceProperty, ErrorKind, Session};
+use futures_util::{Stream, StreamExt};
 use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Instant, sleep_until};
 
-use crate::radio::{PairError, PairSession};
+use crate::radio::{
+    Answer, BOND_WATCH, CancelReason, CodeKind, PairBackend, PairError, PairEvent, PairSession,
+    Paired, Prompt, pair_session,
+};
 use crate::{BoxFuture, BtAddr};
 
 /// Serialises pairings: BlueZ's agent is one per client, so one pairing runs at a time.
 #[derive(Default)]
-#[allow(dead_code, reason = "Task 10 locks it")]
-pub(crate) struct PairSlot(tokio::sync::Mutex<()>);
+pub(crate) struct PairSlot(Arc<tokio::sync::Mutex<()>>);
+
+impl PairSlot {
+    /// Takes the slot, or [`PairError::Busy`] when a pairing already holds it.
+    fn acquire(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, PairError> {
+        self.0.clone().try_lock_owned().map_err(|_| PairError::Busy)
+    }
+}
+
+/// What BlueZ asked of the agent, as far as the user is concerned.
+pub(crate) enum AgentRequest {
+    /// `RequestConfirmation`: compare this number.
+    Confirmation { passkey: u32 },
+    /// `RequestPasskey`: type the passkey the device shows.
+    Passkey,
+    /// `RequestPinCode`: type the PIN the device shows.
+    PinCode,
+    /// `DisplayPasskey`: type this passkey on the device; `entered` digits arrived so far.
+    DisplayPasskey { passkey: u32, entered: u16 },
+    /// `DisplayPinCode`: type this PIN on the device.
+    DisplayPinCode { code: String },
+    /// `RequestAuthorization`: never shown, always rejected.
+    Authorization,
+    /// `AuthorizeService`: never shown, always rejected.
+    AuthorizeService,
+}
+
+/// What the machine decides about an agent request.
+pub(crate) enum RequestOutcome {
+    /// Answer `Rejected`; nothing is shown.
+    Reject,
+    /// Show the events and wait for the user's answer to prompt `id`.
+    Ask {
+        id: u64,
+        events: Vec<PairEvent>,
+        expects: Expects,
+    },
+    /// Show the events, answer the agent call at once, and end the display when its cancel
+    /// resolves (`generation` identifies this call).
+    Display {
+        generation: u64,
+        events: Vec<PairEvent>,
+    },
+}
+
+/// What kind of answer an open prompt takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Expects {
+    /// Yes or no.
+    Confirm,
+    /// Six digits.
+    Passkey,
+    /// One to sixteen characters.
+    Pin,
+}
+
+/// What an answer from the user resolves to.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Resolution {
+    /// Reply to a confirmation request: accept (`true`) or reject.
+    Confirm(bool),
+    /// Reply to a passkey request.
+    Passkey(u32),
+    /// Reply to a PIN request.
+    Pin(String),
+    /// The answer does not fit the open prompt (or there is none); nothing is sent.
+    Ignored,
+}
+
+impl fmt::Debug for Resolution {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Confirm(yes) => f.debug_tuple("Confirm").field(yes).finish(),
+            Self::Passkey(_) => f.write_str("Passkey(***)"),
+            Self::Pin(_) => f.write_str("Pin(***)"),
+            Self::Ignored => f.write_str("Ignored"),
+        }
+    }
+}
+
+/// What a cancel does.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CancelOutcome {
+    /// Drop the `pair()` future (this is what cancels it) and start the bond watch.
+    DropPair(Vec<PairEvent>),
+    /// The bond exists: only stop watching.
+    StopWatching,
+    /// Already cancelled or over.
+    Nothing,
+}
+
+/// The result of `Device::pair()` for the machine.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// What to emit, in order.
+    pub(crate) events: Vec<PairEvent>,
+    /// Whether the bond exists, so trust and connect follow.
+    pub(crate) bonded: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// `pair()` is running.
+    Pairing,
+    /// Cancelled; a late bond is still reported.
+    Cancelled,
+    /// Bonded; watching for `ServicesResolved`.
+    Bonded,
+    /// Nothing more to report.
+    Over,
+}
+
+/// The pure state of one pairing attempt.
+pub(crate) struct PairMachine {
+    target: BtAddr,
+    phase: Phase,
+    next_id: u64,
+    open: Option<(u64, Expects)>,
+    display: Option<u64>,
+    shown: Option<(String, Option<u16>)>,
+    we_cancelled: bool,
+    we_said_no: bool,
+    resolved_sent: bool,
+}
+
+/// The name of an error kind and nothing else: no message, address or other payload.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "bluer::ErrorKind is a foreign #[non_exhaustive] enum; the rest is named \"Other\""
+)]
+fn kind_name(kind: &ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::AlreadyConnected => "AlreadyConnected",
+        ErrorKind::AlreadyExists => "AlreadyExists",
+        ErrorKind::AuthenticationCanceled => "AuthenticationCanceled",
+        ErrorKind::AuthenticationFailed => "AuthenticationFailed",
+        ErrorKind::AuthenticationRejected => "AuthenticationRejected",
+        ErrorKind::AuthenticationTimeout => "AuthenticationTimeout",
+        ErrorKind::ConnectionAttemptFailed => "ConnectionAttemptFailed",
+        ErrorKind::DoesNotExist => "DoesNotExist",
+        ErrorKind::Failed => "Failed",
+        ErrorKind::InProgress => "InProgress",
+        ErrorKind::InvalidArguments => "InvalidArguments",
+        ErrorKind::NotAvailable => "NotAvailable",
+        ErrorKind::NotAuthorized => "NotAuthorized",
+        ErrorKind::NotReady => "NotReady",
+        ErrorKind::NotSupported => "NotSupported",
+        ErrorKind::NotPermitted => "NotPermitted",
+        ErrorKind::NotFound => "NotFound",
+        _ => "Other",
+    }
+}
+
+/// Maps the error of `Device::pair()` (spec 5.1). `we_cancelled`: we dropped the pair future;
+/// `we_said_no`: the user said the numbers did not match. Kinds not listed give
+/// [`PairError::Transport`] with the kind's name, never success.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "bluer::ErrorKind is a foreign #[non_exhaustive] enum"
+)]
+pub(crate) fn map_pair_error(kind: &ErrorKind, we_cancelled: bool, we_said_no: bool) -> PairError {
+    match kind {
+        ErrorKind::AuthenticationTimeout => PairError::TimedOut,
+        ErrorKind::AuthenticationRejected if we_said_no => PairError::Cancelled {
+            reason: CancelReason::CodesDidNotMatch,
+        },
+        ErrorKind::AuthenticationCanceled if we_cancelled => PairError::Cancelled {
+            reason: CancelReason::ByUser,
+        },
+        ErrorKind::AuthenticationRejected
+        | ErrorKind::AuthenticationFailed
+        | ErrorKind::AuthenticationCanceled => PairError::Rejected,
+        ErrorKind::ConnectionAttemptFailed => PairError::NotReached,
+        ErrorKind::AlreadyExists => PairError::AlreadyPaired,
+        ErrorKind::InProgress => PairError::Busy,
+        other => PairError::Transport(kind_name(other).to_owned()),
+    }
+}
+
+/// What the user sees for an agent request, if anything. Authorization requests are never shown.
+pub(crate) fn prompt_of(req: AgentRequest) -> Option<Prompt> {
+    match req {
+        AgentRequest::Confirmation { passkey } => Some(Prompt::ConfirmNumber { passkey }),
+        AgentRequest::Passkey => Some(Prompt::EnterCode {
+            kind: CodeKind::Passkey,
+        }),
+        AgentRequest::PinCode => Some(Prompt::EnterCode {
+            kind: CodeKind::Pin,
+        }),
+        AgentRequest::DisplayPasskey { passkey, entered } => Some(Prompt::ShowCode {
+            code: format!("{passkey:06}"),
+            entered: Some(entered),
+        }),
+        AgentRequest::DisplayPinCode { code } => Some(Prompt::ShowCode {
+            code,
+            entered: None,
+        }),
+        AgentRequest::Authorization | AgentRequest::AuthorizeService => None,
+    }
+}
+
+/// What the next answer from the queue does.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Routed {
+    /// The cancel latch was set: the answer is dropped unread.
+    Cancelled(CancelOutcome),
+    /// The answer, resolved against the open prompt.
+    Resolved(Resolution),
+}
+
+/// Acts on one queued answer, checking the cancel latch first: an answer waiting in the queue
+/// never wins over a Cancel that came after it.
+pub(crate) fn route_answer(m: &mut PairMachine, cancelled: bool, a: Answer) -> Routed {
+    if cancelled {
+        Routed::Cancelled(m.on_cancel())
+    } else {
+        Routed::Resolved(m.on_answer(a))
+    }
+}
+
+impl PairMachine {
+    /// A machine for pairing with `target`.
+    pub(crate) fn new(target: BtAddr) -> Self {
+        Self {
+            target,
+            phase: Phase::Pairing,
+            next_id: 0,
+            open: None,
+            display: None,
+            shown: None,
+            we_cancelled: false,
+            we_said_no: false,
+            resolved_sent: false,
+        }
+    }
+
+    /// Decides an agent request from `from`. Only the device being paired, while pairing runs,
+    /// is ever shown; everything else is rejected, never accepted.
+    pub(crate) fn on_request(&mut self, from: BtAddr, req: AgentRequest) -> RequestOutcome {
+        if from != self.target || self.phase != Phase::Pairing {
+            tracing::debug!("agent request rejected: not the device being paired");
+            return RequestOutcome::Reject;
+        }
+        let expects = match &req {
+            AgentRequest::Confirmation { .. } => Some(Expects::Confirm),
+            AgentRequest::Passkey => Some(Expects::Passkey),
+            AgentRequest::PinCode => Some(Expects::Pin),
+            AgentRequest::DisplayPasskey { .. } | AgentRequest::DisplayPinCode { .. } => None,
+            AgentRequest::Authorization | AgentRequest::AuthorizeService => {
+                tracing::debug!("authorization request rejected");
+                return RequestOutcome::Reject;
+            }
+        };
+        let Some(prompt) = prompt_of(req) else {
+            return RequestOutcome::Reject;
+        };
+        tracing::trace!(?prompt, "agent request");
+        if let Some(expects) = expects {
+            self.next_id = self.next_id.saturating_add(1);
+            let id = self.next_id;
+            self.open = Some((id, expects));
+            self.shown = None;
+            return RequestOutcome::Ask {
+                id,
+                events: vec![PairEvent::Prompt(prompt)],
+                expects,
+            };
+        }
+        let key = match &prompt {
+            Prompt::ShowCode { code, entered } => Some((code.clone(), *entered)),
+            Prompt::ConfirmNumber { .. } | Prompt::EnterCode { .. } => None,
+        };
+        self.next_id = self.next_id.saturating_add(1);
+        let generation = self.next_id;
+        self.display = Some(generation);
+        let events = if self.shown == key {
+            Vec::new()
+        } else {
+            self.shown = key;
+            vec![PairEvent::Prompt(prompt)]
+        };
+        RequestOutcome::Display { generation, events }
+    }
+
+    /// Resolves the user's answer against the open prompt. An answer that does not fit leaves
+    /// the prompt open and sends nothing.
+    pub(crate) fn on_answer(&mut self, a: Answer) -> Resolution {
+        tracing::trace!(answer = ?a, "answer");
+        let Some((_, expects)) = self.open else {
+            return Resolution::Ignored;
+        };
+        let resolution = match expects {
+            Expects::Confirm => match a {
+                Answer::Yes => Resolution::Confirm(true),
+                Answer::No => {
+                    self.we_said_no = true;
+                    Resolution::Confirm(false)
+                }
+                Answer::Code(_) => Resolution::Ignored,
+            },
+            Expects::Passkey => match a {
+                Answer::Code(text) => parse_passkey(&text),
+                Answer::Yes | Answer::No => Resolution::Ignored,
+            },
+            Expects::Pin => match a {
+                Answer::Code(text) if (1..=16).contains(&text.chars().count()) => {
+                    Resolution::Pin(text)
+                }
+                Answer::Code(_) | Answer::Yes | Answer::No => Resolution::Ignored,
+            },
+        };
+        if resolution != Resolution::Ignored {
+            self.open = None;
+        }
+        resolution
+    }
+
+    /// The agent call for prompt `id` was dropped (BlueZ `Cancel`). Ends the prompt if it was
+    /// still unanswered.
+    pub(crate) fn on_dropped(&mut self, id: u64) -> Vec<PairEvent> {
+        match self.open {
+            Some((open, _)) if open == id => {
+                self.open = None;
+                vec![PairEvent::PromptEnded]
+            }
+            Some(_) | None => Vec::new(),
+        }
+    }
+
+    /// The `cancel` of display call `generation` resolved. Ends the display if it is the latest.
+    pub(crate) fn on_display_ended(&mut self, generation: u64) -> Vec<PairEvent> {
+        if self.display == Some(generation) {
+            self.display = None;
+            self.shown = None;
+            vec![PairEvent::PromptEnded]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The user (or the dropped handle) cancelled.
+    pub(crate) fn on_cancel(&mut self) -> CancelOutcome {
+        match self.phase {
+            Phase::Pairing => {
+                self.phase = Phase::Cancelled;
+                self.we_cancelled = true;
+                CancelOutcome::DropPair(self.end_prompts())
+            }
+            Phase::Bonded => CancelOutcome::StopWatching,
+            Phase::Cancelled | Phase::Over => CancelOutcome::Nothing,
+        }
+    }
+
+    /// The result of `Device::pair()`.
+    pub(crate) fn on_pair_result(&mut self, r: Result<(), ErrorKind>) -> Step {
+        let mut events = self.end_prompts();
+        match r {
+            Ok(()) => {
+                self.phase = Phase::Bonded;
+                events.push(PairEvent::Bonded);
+                Step {
+                    events,
+                    bonded: true,
+                }
+            }
+            Err(kind) => {
+                self.phase = Phase::Over;
+                events.push(PairEvent::Done(Err(map_pair_error(
+                    &kind,
+                    self.we_cancelled,
+                    self.we_said_no,
+                ))));
+                Step {
+                    events,
+                    bonded: false,
+                }
+            }
+        }
+    }
+
+    /// Trust and connect finished after the bond. A failure of either is in [`Paired`], never a
+    /// pairing failure.
+    pub(crate) fn on_trust_connect(trusted: bool, connected: bool) -> Vec<PairEvent> {
+        vec![PairEvent::Done(Ok(Paired { trusted, connected }))]
+    }
+
+    /// `Paired(true)` arrived `since_cancel` after the cancel.
+    pub(crate) fn on_paired_property(&mut self, since_cancel: Duration) -> Vec<PairEvent> {
+        if self.phase == Phase::Cancelled && since_cancel <= BOND_WATCH {
+            self.phase = Phase::Over;
+            vec![PairEvent::BondedAfterCancel]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The bond watch ran out; `is_paired` is the one read made then.
+    pub(crate) fn on_watch_expired(&mut self, is_paired: bool) -> Vec<PairEvent> {
+        if self.phase != Phase::Cancelled {
+            return Vec::new();
+        }
+        self.phase = Phase::Over;
+        if is_paired {
+            vec![PairEvent::BondedAfterCancel]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// `ServicesResolved` is true: reported once, and only after the bond.
+    pub(crate) fn on_services_resolved(&mut self) -> Vec<PairEvent> {
+        if self.phase == Phase::Bonded && !self.resolved_sent {
+            self.resolved_sent = true;
+            vec![PairEvent::ServicesResolved]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether the bond exists.
+    #[cfg(test)]
+    pub(crate) fn is_bonded(&self) -> bool {
+        self.phase == Phase::Bonded
+    }
+
+    /// Closes whatever prompt or display is open.
+    fn end_prompts(&mut self) -> Vec<PairEvent> {
+        let open = self.open.take().is_some();
+        let displayed = self.display.take().is_some();
+        self.shown = None;
+        if open || displayed {
+            vec![PairEvent::PromptEnded]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// A typed passkey: digits only, at most six of them.
+fn parse_passkey(text: &str) -> Resolution {
+    if text.is_empty() || text.len() > 6 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Resolution::Ignored;
+    }
+    text.parse()
+        .map_or(Resolution::Ignored, Resolution::Passkey)
+}
+
+// ---- The thin bluer shell -------------------------------------------------------------------
+
+/// What the agent handlers and the attempt's task share.
+struct Shared {
+    machine: Mutex<PairMachine>,
+    /// Where the user's answer to the open prompt goes.
+    pending: Mutex<Option<oneshot::Sender<Resolution>>>,
+    events: mpsc::Sender<PairEvent>,
+    runtime: Handle,
+}
+
+/// Ends an unanswered prompt when the agent call that asked it is dropped (BlueZ `Cancel`).
+struct PromptGuard {
+    shared: Arc<Shared>,
+    id: u64,
+}
+
+impl Drop for PromptGuard {
+    fn drop(&mut self) {
+        let events = self.shared.machine(|m| m.on_dropped(self.id));
+        if !events.is_empty() {
+            let shared = self.shared.clone();
+            self.shared.runtime.spawn(async move {
+                shared.emit(events).await;
+            });
+        }
+    }
+}
+
+impl Shared {
+    fn machine<R>(&self, f: impl FnOnce(&mut PairMachine) -> R) -> R {
+        f(&mut self.machine.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Sends `events` in order. Returns `false` when nobody listens any more.
+    async fn emit(&self, events: Vec<PairEvent>) -> bool {
+        for event in events {
+            if self.events.send(event).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Hands the user's resolved answer to the agent call waiting for it.
+    fn deliver(&self, r: Resolution) {
+        let tx = self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(tx) = tx {
+            tx.send(r).ok();
+        }
+    }
+
+    /// A request that waits for the user.
+    async fn ask(self: Arc<Self>, from: Address, req: AgentRequest) -> ReqResult<Resolution> {
+        match self.machine(|m| m.on_request(BtAddr(from.0), req)) {
+            RequestOutcome::Ask {
+                id,
+                events,
+                expects,
+            } => {
+                tracing::trace!(?expects, "waiting for the user");
+                let (tx, rx) = oneshot::channel();
+                *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+                let _guard = PromptGuard {
+                    shared: self.clone(),
+                    id,
+                };
+                self.emit(events).await;
+                rx.await.map_err(|_| ReqError::Canceled)
+            }
+            RequestOutcome::Reject | RequestOutcome::Display { .. } => Err(ReqError::Rejected),
+        }
+    }
+
+    /// A request that only shows a code. Answered at once; the display ends with `cancel`.
+    async fn display(
+        self: Arc<Self>,
+        from: Address,
+        req: AgentRequest,
+        cancel: oneshot::Receiver<()>,
+    ) -> ReqResult<()> {
+        match self.machine(|m| m.on_request(BtAddr(from.0), req)) {
+            RequestOutcome::Display { generation, events } => {
+                self.emit(events).await;
+                let shared = self.clone();
+                self.runtime.spawn(async move {
+                    // Resolves on the cancel and when the call is dropped alike.
+                    cancel.await.ok();
+                    let ended = shared.machine(|m| m.on_display_ended(generation));
+                    shared.emit(ended).await;
+                });
+                Ok(())
+            }
+            RequestOutcome::Reject | RequestOutcome::Ask { .. } => Err(ReqError::Rejected),
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one closure per BlueZ agent method, each a few lines"
+)]
+/// The agent: every handler is filtered by device inside [`PairMachine::on_request`].
+fn build_agent(shared: &Arc<Shared>) -> Agent {
+    let s = shared.clone();
+    let request_confirmation: bluer::agent::RequestConfirmationFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            let req = AgentRequest::Confirmation { passkey: r.passkey };
+            match s.ask(r.device, req).await? {
+                Resolution::Confirm(true) => Ok(()),
+                Resolution::Confirm(false)
+                | Resolution::Passkey(_)
+                | Resolution::Pin(_)
+                | Resolution::Ignored => Err(ReqError::Rejected),
+            }
+        })
+    });
+    let s = shared.clone();
+    let request_passkey: bluer::agent::RequestPasskeyFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            match s.ask(r.device, AgentRequest::Passkey).await? {
+                Resolution::Passkey(n) => Ok(n),
+                Resolution::Confirm(_) | Resolution::Pin(_) | Resolution::Ignored => {
+                    Err(ReqError::Rejected)
+                }
+            }
+        })
+    });
+    let s = shared.clone();
+    let request_pin_code: bluer::agent::RequestPinCodeFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            match s.ask(r.device, AgentRequest::PinCode).await? {
+                Resolution::Pin(code) => Ok(code),
+                Resolution::Confirm(_) | Resolution::Passkey(_) | Resolution::Ignored => {
+                    Err(ReqError::Rejected)
+                }
+            }
+        })
+    });
+    let s = shared.clone();
+    let display_passkey: bluer::agent::DisplayPasskeyFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            let req = AgentRequest::DisplayPasskey {
+                passkey: r.passkey,
+                entered: r.entered,
+            };
+            s.display(r.device, req, r.cancel).await
+        })
+    });
+    let s = shared.clone();
+    let display_pin_code: bluer::agent::DisplayPinCodeFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            let req = AgentRequest::DisplayPinCode { code: r.pincode };
+            s.display(r.device, req, r.cancel).await
+        })
+    });
+    let s = shared.clone();
+    let request_authorization: bluer::agent::RequestAuthorizationFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            s.machine(|m| m.on_request(BtAddr(r.device.0), AgentRequest::Authorization));
+            Err(ReqError::Rejected)
+        })
+    });
+    let s = shared.clone();
+    let authorize_service: bluer::agent::AuthorizeServiceFn = Box::new(move |r| {
+        let s = s.clone();
+        Box::pin(async move {
+            s.machine(|m| m.on_request(BtAddr(r.device.0), AgentRequest::AuthorizeService));
+            Err(ReqError::Rejected)
+        })
+    });
+    Agent {
+        request_default: false,
+        request_confirmation: Some(request_confirmation),
+        request_passkey: Some(request_passkey),
+        request_pin_code: Some(request_pin_code),
+        display_passkey: Some(display_passkey),
+        display_pin_code: Some(display_pin_code),
+        request_authorization: Some(request_authorization),
+        authorize_service: Some(authorize_service),
+        ..Default::default()
+    }
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "bluer::ErrorKind is a foreign #[non_exhaustive] enum"
+)]
+/// The name of an error kind for a setup failure (nothing else of the error is kept).
+fn setup_error(e: &bluer::Error) -> PairError {
+    match &e.kind {
+        ErrorKind::AlreadyExists | ErrorKind::InProgress => PairError::Busy,
+        other => PairError::Transport(kind_name(other).to_owned()),
+    }
+}
+
+type DeviceEvents = std::pin::Pin<Box<dyn Stream<Item = DeviceEvent> + Send>>;
+type PairFuture = std::pin::Pin<Box<dyn std::future::Future<Output = bluer::Result<()>> + Send>>;
+
+/// How long to wait on `fut`, or forever when there is none.
+async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
 
 /// Pairs with `addr` on `session`, its tasks running on `runtime`, holding `slot` meanwhile.
+///
+/// One attempt at a time: a second call while one lives returns [`PairError::Busy`]. The agent
+/// registration and the slot live exactly as long as the attempt's task.
 pub(crate) fn pair<'a>(
-    _session: &'a Session,
-    _runtime: &'a Handle,
-    _slot: &'a PairSlot,
-    _addr: BtAddr,
+    session: &'a Session,
+    runtime: &'a Handle,
+    slot: &'a PairSlot,
+    addr: BtAddr,
 ) -> BoxFuture<'a, Result<PairSession, PairError>> {
-    Box::pin(async { Err(PairError::NotOnThisPlatform) })
+    Box::pin(async move {
+        let slot_guard = slot.acquire()?;
+        let adapter = session
+            .default_adapter()
+            .await
+            .map_err(|e| setup_error(&e))?;
+        let device = adapter
+            .device(Address(addr.0))
+            .map_err(|e| setup_error(&e))?;
+        let dev_events: DeviceEvents =
+            Box::pin(device.events().await.map_err(|e| setup_error(&e))?);
+        let (handle, backend) = pair_session();
+        let PairBackend {
+            events,
+            answers,
+            cancel,
+        } = backend;
+        let shared = Arc::new(Shared {
+            machine: Mutex::new(PairMachine::new(addr)),
+            pending: Mutex::new(None),
+            events,
+            runtime: runtime.clone(),
+        });
+        let agent = session
+            .register_agent(build_agent(&shared))
+            .await
+            .map_err(|e| setup_error(&e))?;
+        let attempt = Attempt {
+            device: device.clone(),
+            shared,
+            answers,
+            cancel,
+            dev_events,
+            pair_fut: Some(Box::pin(async move { device.pair().await })),
+            cancelled_at: None,
+        };
+        runtime.spawn(async move {
+            // Held for the attempt's whole life; dropped (unregistering, freeing the slot) at the end.
+            let _held = (slot_guard, agent);
+            attempt.run().await;
+        });
+        Ok(handle)
+    })
+}
+
+/// One pairing attempt's task state.
+struct Attempt {
+    device: bluer::Device,
+    shared: Arc<Shared>,
+    answers: mpsc::Receiver<Answer>,
+    cancel: tokio::sync::watch::Receiver<bool>,
+    dev_events: DeviceEvents,
+    pair_fut: Option<PairFuture>,
+    cancelled_at: Option<Instant>,
+}
+
+/// Whether the attempt goes on.
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Continue,
+    End,
+}
+
+impl Attempt {
+    async fn run(mut self) {
+        let mut cancel_open = true;
+        let mut answers_open = true;
+        loop {
+            let deadline = self.cancelled_at.and_then(|at| at.checked_add(BOND_WATCH));
+            let flow = tokio::select! {
+                biased;
+                changed = self.cancel.changed(), if cancel_open => {
+                    // Closed (the handle was dropped) is a cancel before Bonded and a stop after
+                    // it, which is what `on_cancel` answers either way.
+                    let closed = changed.is_err();
+                    cancel_open = false;
+                    let flow = self.cancel_now().await;
+                    if closed { Flow::End } else { flow }
+                }
+                answer = self.answers.recv(), if answers_open => {
+                    if let Some(a) = answer {
+                        self.answer(a).await
+                    } else {
+                        answers_open = false;
+                        Flow::Continue
+                    }
+                }
+                result = poll_pair(&mut self.pair_fut), if self.pair_fut.is_some() => {
+                    self.paired(result).await
+                }
+                event = self.dev_events.next() => match event {
+                    Some(e) => self.device_event(e).await,
+                    None => Flow::End,
+                },
+                () = until(deadline), if deadline.is_some() => self.watch_expired().await,
+            };
+            if flow == Flow::End {
+                return;
+            }
+        }
+    }
+
+    /// Sends `events`; holds no borrow of `self` across the await (the stream and the pair
+    /// future inside it are `Send` but not `Sync`).
+    fn send(
+        &self,
+        events: Vec<PairEvent>,
+    ) -> impl std::future::Future<Output = Flow> + Send + use<> {
+        let shared = self.shared.clone();
+        async move {
+            if shared.emit(events).await {
+                Flow::Continue
+            } else {
+                Flow::End
+            }
+        }
+    }
+
+    /// Checks the latch before acting on an answer.
+    async fn answer(&mut self, a: Answer) -> Flow {
+        let latched = *self.cancel.borrow();
+        let routed = self.shared.machine(|m| route_answer(m, latched, a));
+        match routed {
+            Routed::Cancelled(outcome) => self.apply_cancel(outcome).await,
+            Routed::Resolved(Resolution::Ignored) => Flow::Continue,
+            Routed::Resolved(r) => {
+                self.shared.deliver(r);
+                Flow::Continue
+            }
+        }
+    }
+
+    async fn cancel_now(&mut self) -> Flow {
+        let outcome = self.shared.machine(PairMachine::on_cancel);
+        self.apply_cancel(outcome).await
+    }
+
+    async fn apply_cancel(&mut self, outcome: CancelOutcome) -> Flow {
+        match outcome {
+            CancelOutcome::DropPair(events) => {
+                // Dropping the future is what makes bluer call `CancelPairing`.
+                self.pair_fut = None;
+                self.cancelled_at = Some(Instant::now());
+                self.send(events).await
+            }
+            CancelOutcome::StopWatching => Flow::End,
+            CancelOutcome::Nothing => Flow::Continue,
+        }
+    }
+
+    async fn paired(&mut self, result: bluer::Result<()>) -> Flow {
+        self.pair_fut = None;
+        let step = self
+            .shared
+            .machine(|m| m.on_pair_result(result.map_err(|e| e.kind)));
+        if self.send(step.events).await == Flow::End || !step.bonded {
+            return Flow::End;
+        }
+        // Trust and connect after the bond; a failure is reported in `Paired`, never as unpaired.
+        let device = &self.device;
+        let outcome = tokio::select! {
+            biased;
+            _ = self.cancel.changed() => None,
+            r = async {
+                let trusted = device.set_trusted(true).await;
+                let connected = device.connect().await;
+                (trusted, connected)
+            } => Some(r),
+        };
+        let Some((trusted, connected)) = outcome else {
+            return Flow::End;
+        };
+        for e in [&trusted, &connected]
+            .into_iter()
+            .filter_map(|r| r.as_ref().err())
+        {
+            tracing::debug!(kind = kind_name(&e.kind), "after bonding");
+        }
+        let done = PairMachine::on_trust_connect(trusted.is_ok(), connected.is_ok());
+        if self.send(done).await == Flow::End {
+            return Flow::End;
+        }
+        if self.device.is_services_resolved().await.unwrap_or(false) {
+            let resolved = self.shared.machine(PairMachine::on_services_resolved);
+            return self.send(resolved).await;
+        }
+        Flow::Continue
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "bluer::DeviceProperty is a foreign #[non_exhaustive] enum"
+    )]
+    async fn device_event(&mut self, event: DeviceEvent) -> Flow {
+        let DeviceEvent::PropertyChanged(property) = event;
+        let events = match property {
+            DeviceProperty::Paired(true) => {
+                let since = self.cancelled_at.map_or(Duration::ZERO, |at| at.elapsed());
+                self.shared.machine(|m| m.on_paired_property(since))
+            }
+            DeviceProperty::ServicesResolved(true) => {
+                self.shared.machine(PairMachine::on_services_resolved)
+            }
+            _ => return Flow::Continue,
+        };
+        let late_bond = events.contains(&PairEvent::BondedAfterCancel);
+        if self.send(events).await == Flow::End || late_bond {
+            Flow::End
+        } else {
+            Flow::Continue
+        }
+    }
+
+    async fn watch_expired(&mut self) -> Flow {
+        let paired = self.device.is_paired().await.unwrap_or(false);
+        let events = self.shared.machine(|m| m.on_watch_expired(paired));
+        self.send(events).await;
+        Flow::End
+    }
+}
+
+async fn poll_pair(fut: &mut Option<PairFuture>) -> bluer::Result<()> {
+    match fut {
+        Some(f) => f.await,
+        None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use tracing::field::{Field, Visit};
+    use tracing::{Event, Metadata, Subscriber, span};
+
+    use super::*;
+
+    const A: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
+    const B: BtAddr = BtAddr([2, 0, 0, 0, 0, 2]);
+
+    fn machine() -> PairMachine {
+        PairMachine::new(A)
+    }
+
+    fn ask(m: &mut PairMachine, req: AgentRequest) -> (u64, Vec<PairEvent>, Expects) {
+        match m.on_request(A, req) {
+            RequestOutcome::Ask {
+                id,
+                events,
+                expects,
+            } => (id, events, expects),
+            RequestOutcome::Reject | RequestOutcome::Display { .. } => {
+                panic!("expected an Ask")
+            }
+        }
+    }
+
+    fn display(m: &mut PairMachine, passkey: u32, entered: u16) -> (u64, Vec<PairEvent>) {
+        match m.on_request(A, AgentRequest::DisplayPasskey { passkey, entered }) {
+            RequestOutcome::Display { generation, events } => (generation, events),
+            RequestOutcome::Reject | RequestOutcome::Ask { .. } => panic!("expected a Display"),
+        }
+    }
+
+    fn code(code: &str, entered: Option<u16>) -> Prompt {
+        Prompt::ShowCode {
+            code: code.to_owned(),
+            entered,
+        }
+    }
+
+    fn show(c: &str, entered: Option<u16>) -> PairEvent {
+        PairEvent::Prompt(code(c, entered))
+    }
+
+    #[test]
+    fn pair_error_mapping() {
+        // derived-doc: BlueZ org.bluez.Device.rst `Pair()` error list
+        // (<https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst>, read 2026-11-30);
+        // the rows are spec section 5.1.
+        let map = |k: ErrorKind, cancelled, no| map_pair_error(&k, cancelled, no);
+        assert_eq!(
+            map(ErrorKind::AuthenticationTimeout, false, false),
+            PairError::TimedOut
+        );
+        assert_eq!(
+            map(ErrorKind::AuthenticationRejected, false, false),
+            PairError::Rejected
+        );
+        assert_eq!(
+            map(ErrorKind::AuthenticationFailed, false, false),
+            PairError::Rejected
+        );
+        assert_eq!(
+            map(ErrorKind::AuthenticationRejected, false, true),
+            PairError::Cancelled {
+                reason: CancelReason::CodesDidNotMatch
+            }
+        );
+        assert_eq!(
+            map(ErrorKind::AuthenticationCanceled, true, false),
+            PairError::Cancelled {
+                reason: CancelReason::ByUser
+            }
+        );
+        assert_eq!(
+            map(ErrorKind::AuthenticationCanceled, false, false),
+            PairError::Rejected
+        );
+        assert_eq!(
+            map(ErrorKind::ConnectionAttemptFailed, false, false),
+            PairError::NotReached
+        );
+        assert_eq!(
+            map(ErrorKind::AlreadyExists, false, false),
+            PairError::AlreadyPaired
+        );
+        assert_eq!(map(ErrorKind::InProgress, false, false), PairError::Busy);
+        assert_eq!(
+            map(ErrorKind::Failed, false, false),
+            PairError::Transport("Failed".to_owned())
+        );
+    }
+
+    #[test]
+    fn unlisted_error_kind_is_transport() {
+        for (kind, name) in [
+            (ErrorKind::NotReady, "NotReady"),
+            (ErrorKind::DoesNotExist, "DoesNotExist"),
+            (ErrorKind::NotSupported, "NotSupported"),
+        ] {
+            assert_eq!(
+                map_pair_error(&kind, false, false),
+                PairError::Transport(name.to_owned())
+            );
+        }
+        // The text of an address-carrying kind never leaks into the name.
+        let leaky = ErrorKind::InvalidAddress("02:00:00:00:00:01".to_owned());
+        let PairError::Transport(name) = map_pair_error(&leaky, false, false) else {
+            panic!("expected Transport");
+        };
+        assert!(!name.contains("02:00"), "{name}");
+    }
+
+    #[test]
+    fn agent_requests_map_to_prompts() {
+        // derived-doc: org.bluez.Agent.rst RequestConfirmation / RequestPasskey / RequestPinCode /
+        // DisplayPasskey / DisplayPinCode / RequestAuthorization / AuthorizeService, read 2026-11-30.
+        assert_eq!(
+            prompt_of(AgentRequest::Confirmation { passkey: 482_915 }),
+            Some(Prompt::ConfirmNumber { passkey: 482_915 })
+        );
+        assert_eq!(
+            prompt_of(AgentRequest::Passkey),
+            Some(Prompt::EnterCode {
+                kind: CodeKind::Passkey
+            })
+        );
+        assert_eq!(
+            prompt_of(AgentRequest::PinCode),
+            Some(Prompt::EnterCode {
+                kind: CodeKind::Pin
+            })
+        );
+        assert_eq!(
+            prompt_of(AgentRequest::DisplayPasskey {
+                passkey: 519_047,
+                entered: 2
+            }),
+            Some(code("519047", Some(2)))
+        );
+        assert_eq!(
+            prompt_of(AgentRequest::DisplayPasskey {
+                passkey: 47,
+                entered: 0
+            }),
+            Some(code("000047", Some(0)))
+        );
+        assert_eq!(
+            prompt_of(AgentRequest::DisplayPinCode {
+                code: "0000".to_owned()
+            }),
+            Some(code("0000", None))
+        );
+        assert_eq!(prompt_of(AgentRequest::Authorization), None);
+        assert_eq!(prompt_of(AgentRequest::AuthorizeService), None);
+    }
+
+    #[test]
+    fn authorization_requests_are_rejected_not_shown() {
+        let mut m = machine();
+        assert!(matches!(
+            m.on_request(A, AgentRequest::Authorization),
+            RequestOutcome::Reject
+        ));
+        assert!(matches!(
+            m.on_request(A, AgentRequest::AuthorizeService),
+            RequestOutcome::Reject
+        ));
+    }
+
+    #[test]
+    fn requests_for_another_device_are_rejected() {
+        let mut m = machine();
+        assert!(matches!(
+            m.on_request(B, AgentRequest::Confirmation { passkey: 111_111 }),
+            RequestOutcome::Reject
+        ));
+        // Nothing was opened, so a stray "Yes" accepts nothing.
+        assert_eq!(m.on_answer(Answer::Yes), Resolution::Ignored);
+        assert!(matches!(
+            m.on_request(
+                B,
+                AgentRequest::DisplayPasskey {
+                    passkey: 1,
+                    entered: 0
+                }
+            ),
+            RequestOutcome::Reject
+        ));
+    }
+
+    #[test]
+    fn requests_after_cancel_or_bond_are_rejected() {
+        let mut m = machine();
+        let _ = m.on_cancel();
+        assert!(matches!(
+            m.on_request(A, AgentRequest::Passkey),
+            RequestOutcome::Reject
+        ));
+        let mut m = machine();
+        let _ = m.on_pair_result(Ok(()));
+        assert!(matches!(
+            m.on_request(A, AgentRequest::Passkey),
+            RequestOutcome::Reject
+        ));
+    }
+
+    #[test]
+    fn second_pair_is_busy() {
+        let slot = PairSlot::default();
+        let first = slot.acquire();
+        assert!(first.is_ok());
+        assert_eq!(slot.acquire().err(), Some(PairError::Busy));
+        drop(first);
+        assert!(slot.acquire().is_ok(), "the slot is free again");
+    }
+
+    #[tokio::test]
+    async fn the_slot_frees_when_the_attempt_ends_or_is_cancelled() {
+        let slot = PairSlot::default();
+        // A live attempt: a task holding the guard until its cancel latch is set.
+        let (cancel, mut latch) = tokio::sync::watch::channel(false);
+        let guard = slot.acquire().unwrap();
+        let attempt = tokio::spawn(async move {
+            let _held = guard;
+            latch.wait_for(|c| *c).await.ok();
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(
+            slot.acquire().err(),
+            Some(PairError::Busy),
+            "refused while live"
+        );
+        cancel.send_replace(true);
+        attempt.await.unwrap();
+        assert!(slot.acquire().is_ok(), "free after the cancel");
+
+        // An attempt that simply ends.
+        let ended = tokio::spawn({
+            let g = slot.acquire().unwrap();
+            async move { drop(g) }
+        });
+        ended.await.unwrap();
+        assert!(slot.acquire().is_ok(), "free after it ended");
+    }
+
+    #[test]
+    fn a_cancel_beats_a_queued_answer() {
+        // The ruling (pair-channel-ruling.md): the cancel latch is checked before each answer.
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 482_915 });
+        let routed = route_answer(&mut m, true, Answer::Yes);
+        assert_eq!(
+            routed,
+            Routed::Cancelled(CancelOutcome::DropPair(vec![PairEvent::PromptEnded]))
+        );
+        assert!(!m.is_bonded());
+        // The attempt ends cancelled: BlueZ's answer to the dropped pair is a cancel, not a bond.
+        let step = m.on_pair_result(Err(ErrorKind::AuthenticationCanceled));
+        assert!(!step.bonded);
+        assert_eq!(
+            step.events,
+            vec![PairEvent::Done(Err(PairError::Cancelled {
+                reason: CancelReason::ByUser
+            }))]
+        );
+        // Without the latch the same answer goes through.
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 482_915 });
+        assert_eq!(
+            route_answer(&mut m, false, Answer::Yes),
+            Routed::Resolved(Resolution::Confirm(true))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_after_a_queued_answer_wins_through_the_real_channels() {
+        // Channels come from `pair_session()`, as the ruling requires.
+        let (handle, mut backend) = pair_session();
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 482_915 });
+        handle.answer(Answer::Yes);
+        handle.cancel();
+        let queued = backend.answers.recv().await.unwrap();
+        let latched = *backend.cancel.borrow();
+        assert!(
+            latched,
+            "the latch is set although the answer was queued first"
+        );
+        assert_eq!(
+            route_answer(&mut m, latched, queued),
+            Routed::Cancelled(CancelOutcome::DropPair(vec![PairEvent::PromptEnded]))
+        );
+        assert!(!m.is_bonded());
+    }
+
+    #[test]
+    fn dropped_request_ends_the_prompt() {
+        let mut m = machine();
+        let (id, events, expects) = ask(&mut m, AgentRequest::Confirmation { passkey: 482_915 });
+        assert_eq!(expects, Expects::Confirm);
+        assert_eq!(
+            events,
+            vec![PairEvent::Prompt(Prompt::ConfirmNumber {
+                passkey: 482_915
+            })]
+        );
+        assert_eq!(m.on_dropped(id), vec![PairEvent::PromptEnded]);
+        assert_eq!(m.on_dropped(id), Vec::new(), "once");
+    }
+
+    #[test]
+    fn an_answered_request_is_not_reported_ended() {
+        let mut m = machine();
+        let (id, _, _) = ask(&mut m, AgentRequest::Confirmation { passkey: 1 });
+        assert_eq!(m.on_answer(Answer::Yes), Resolution::Confirm(true));
+        assert_eq!(m.on_dropped(id), Vec::new());
+    }
+
+    #[test]
+    fn a_stale_request_does_not_end_a_newer_prompt() {
+        let mut m = machine();
+        let (old, _, _) = ask(&mut m, AgentRequest::Passkey);
+        let (new, _, _) = ask(&mut m, AgentRequest::PinCode);
+        assert_eq!(m.on_dropped(old), Vec::new());
+        assert_eq!(m.on_dropped(new), vec![PairEvent::PromptEnded]);
+    }
+
+    #[test]
+    fn display_passkey_repeats_are_deduplicated() {
+        let mut m = machine();
+        let (_, first) = display(&mut m, 519_047, 0);
+        let (_, same) = display(&mut m, 519_047, 0);
+        let (_, typed) = display(&mut m, 519_047, 1);
+        assert_eq!(first, vec![show("519047", Some(0))]);
+        assert_eq!(same, Vec::new());
+        assert_eq!(typed, vec![show("519047", Some(1))]);
+    }
+
+    #[test]
+    fn display_ends_only_for_the_latest_call() {
+        let mut m = machine();
+        let (g1, _) = display(&mut m, 519_047, 0);
+        let (g2, _) = display(&mut m, 519_047, 1);
+        assert_eq!(m.on_display_ended(g1), Vec::new(), "superseded");
+        assert_eq!(m.on_display_ended(g2), vec![PairEvent::PromptEnded]);
+        assert_eq!(m.on_display_ended(g2), Vec::new(), "once");
+        // After it ended, the same code is shown again.
+        let (_, again) = display(&mut m, 519_047, 1);
+        assert_eq!(again, vec![show("519047", Some(1))]);
+    }
+
+    #[test]
+    fn answers_resolve_by_prompt_kind() {
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 1 });
+        assert_eq!(
+            m.on_answer(Answer::Code("1".to_owned())),
+            Resolution::Ignored
+        );
+        assert_eq!(m.on_answer(Answer::No), Resolution::Confirm(false));
+
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Passkey);
+        assert_eq!(m.on_answer(Answer::Yes), Resolution::Ignored);
+        assert_eq!(
+            m.on_answer(Answer::Code("12x456".to_owned())),
+            Resolution::Ignored
+        );
+        assert_eq!(
+            m.on_answer(Answer::Code("1234567".to_owned())),
+            Resolution::Ignored
+        );
+        assert_eq!(
+            m.on_answer(Answer::Code("004217".to_owned())),
+            Resolution::Passkey(4217)
+        );
+
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::PinCode);
+        assert_eq!(
+            m.on_answer(Answer::Code(String::new())),
+            Resolution::Ignored
+        );
+        assert_eq!(
+            m.on_answer(Answer::Code("0000".to_owned())),
+            Resolution::Pin("0000".to_owned())
+        );
+    }
+
+    #[test]
+    fn saying_no_makes_a_rejection_a_mismatch() {
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 1 });
+        assert_eq!(m.on_answer(Answer::No), Resolution::Confirm(false));
+        let step = m.on_pair_result(Err(ErrorKind::AuthenticationRejected));
+        assert!(!step.bonded);
+        assert_eq!(
+            step.events,
+            vec![PairEvent::Done(Err(PairError::Cancelled {
+                reason: CancelReason::CodesDidNotMatch
+            }))]
+        );
+    }
+
+    #[test]
+    fn a_user_cancel_makes_the_cancelled_error_by_user() {
+        let mut m = machine();
+        let _ = m.on_cancel();
+        let step = m.on_pair_result(Err(ErrorKind::AuthenticationCanceled));
+        assert_eq!(
+            step.events,
+            vec![PairEvent::Done(Err(PairError::Cancelled {
+                reason: CancelReason::ByUser
+            }))]
+        );
+    }
+
+    #[test]
+    fn bonded_is_emitted_before_trust_and_connect() {
+        let mut m = machine();
+        let step = m.on_pair_result(Ok(()));
+        assert!(step.bonded);
+        assert_eq!(step.events, vec![PairEvent::Bonded]);
+        assert!(m.is_bonded());
+        assert_eq!(
+            PairMachine::on_trust_connect(true, false),
+            vec![PairEvent::Done(Ok(Paired {
+                trusted: true,
+                connected: false
+            }))]
+        );
+    }
+
+    #[test]
+    fn a_result_closes_an_open_prompt_once() {
+        let mut m = machine();
+        let (id, _, _) = ask(&mut m, AgentRequest::Passkey);
+        let step = m.on_pair_result(Err(ErrorKind::AuthenticationTimeout));
+        assert_eq!(
+            step.events,
+            vec![
+                PairEvent::PromptEnded,
+                PairEvent::Done(Err(PairError::TimedOut))
+            ]
+        );
+        assert_eq!(m.on_dropped(id), Vec::new());
+    }
+
+    #[test]
+    fn cancel_before_bond_drops_pair_and_ends_the_prompt() {
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Passkey);
+        assert_eq!(
+            m.on_cancel(),
+            CancelOutcome::DropPair(vec![PairEvent::PromptEnded])
+        );
+        assert_eq!(m.on_cancel(), CancelOutcome::Nothing);
+    }
+
+    #[test]
+    fn cancel_after_bond_only_stops_watching() {
+        let mut m = machine();
+        let _ = m.on_pair_result(Ok(()));
+        assert_eq!(m.on_cancel(), CancelOutcome::StopWatching);
+    }
+
+    #[test]
+    fn paired_after_cancel_within_the_watch() {
+        let mut m = machine();
+        let _ = m.on_cancel();
+        assert_eq!(
+            m.on_paired_property(Duration::from_secs(4)),
+            vec![PairEvent::BondedAfterCancel]
+        );
+        assert_eq!(
+            m.on_paired_property(Duration::from_secs(4)),
+            Vec::new(),
+            "once"
+        );
+
+        let mut late = machine();
+        let _ = late.on_cancel();
+        assert_eq!(late.on_paired_property(Duration::from_secs(6)), Vec::new());
+    }
+
+    #[test]
+    fn the_final_read_after_the_watch_reports_a_late_bond() {
+        let mut m = machine();
+        let _ = m.on_cancel();
+        assert_eq!(m.on_watch_expired(true), vec![PairEvent::BondedAfterCancel]);
+        let mut m = machine();
+        let _ = m.on_cancel();
+        assert_eq!(m.on_watch_expired(false), Vec::new());
+        // Not cancelled: a stray property or read reports nothing.
+        let mut m = machine();
+        assert_eq!(m.on_paired_property(Duration::ZERO), Vec::new());
+        assert_eq!(m.on_watch_expired(true), Vec::new());
+    }
+
+    #[test]
+    fn services_resolved_is_reported_once_and_only_after_bond() {
+        let mut m = machine();
+        assert_eq!(m.on_services_resolved(), Vec::new());
+        let _ = m.on_pair_result(Ok(()));
+        assert_eq!(m.on_services_resolved(), vec![PairEvent::ServicesResolved]);
+        assert_eq!(m.on_services_resolved(), Vec::new());
+    }
+
+    /// Collects every event a subscriber sees as text.
+    struct Capture(Arc<Mutex<Vec<String>>>);
+
+    struct Line(String);
+
+    impl Visit for Line {
+        fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+            write!(self.0, "{}={value:?} ", field.name()).ok();
+        }
+    }
+
+    impl Subscriber for Capture {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+            span::Id::from_u64(1)
+        }
+        fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+        fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut line = Line(String::new());
+            event.record(&mut line);
+            self.0.lock().unwrap().push(line.0);
+        }
+        fn enter(&self, _: &span::Id) {}
+        fn exit(&self, _: &span::Id) {}
+    }
+
+    #[test]
+    fn passkeys_are_never_logged() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Capture(lines.clone()), || {
+            let mut m = machine();
+            let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 482_915 });
+            let _ = m.on_answer(Answer::Yes);
+            let _ = display(&mut m, 519_047, 2);
+            let _ = display(&mut m, 519_047, 3);
+            let _ = ask(&mut m, AgentRequest::Passkey);
+            let _ = m.on_answer(Answer::Code("246810".to_owned()));
+            let _ = ask(&mut m, AgentRequest::PinCode);
+            let _ = m.on_answer(Answer::Code("987654".to_owned()));
+            let _ = m.on_request(B, AgentRequest::Confirmation { passkey: 482_915 });
+            let _ = m.on_cancel();
+        });
+        let lines = lines.lock().unwrap();
+        assert!(
+            !lines.is_empty(),
+            "the capture saw nothing, so it proves nothing"
+        );
+        for line in lines.iter() {
+            for secret in ["482915", "519047", "246810", "987654", "02:00:00"] {
+                assert!(!line.contains(secret), "leaked {secret}: {line}");
+            }
+        }
+        assert!(lines.iter().any(|l| l.contains("***")), "{lines:?}");
+    }
 }

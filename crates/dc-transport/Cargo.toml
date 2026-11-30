@@ -12,6 +12,7 @@ publish = false
 thiserror.workspace = true
 tokio.workspace = true
 dc-protocol.workspace = true
+tracing.workspace = true
 
 # Rule B8: BlueZ over D-Bus, with libdbus vendored so no system headers are needed.
 [target.'cfg(target_os = "linux")'.dependencies]
