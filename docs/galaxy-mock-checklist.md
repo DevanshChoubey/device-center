@@ -1,0 +1,220 @@
+# Galaxy mock checklist
+
+Every Galaxy and Add-flow state the mock (`design/mock/index.html`, commit `ad7aa27`) can draw, as one
+matrix row per id and theme. Task 14 fills the Result column after comparing the app's snapshot with the
+mock, point to point. Ids follow `galaxy-<page>.<theme>[.<variant>]` and `add-<state>.<theme>`.
+Tasks 12 (`all_add_state_ids`) and 16 (`all_galaxy_state_ids`) build exactly these ids.
+
+Panel settings are the mock's debug panel controls (`m-glink`, `m-gwear`, `m-gread`, `m-gmodel`, `m-write`)
+that reproduce the state. Cells naming mock line numbers or click steps (pending, failed, refused, ambient, off, idle, home failed) were derived by reading the mock's JS, not by driving the panel; Task 14 confirms them. `first-read` (ruling 15) and `unported-off` have no panel control.
+
+| id | mock anchor | panel settings | result |
+| --- | --- | --- | --- |
+| `galaxy-device.dark` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-device.dark.snapshot` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.snapshot.dark.png` | m-glink: Snapshot (polled) | |
+| `galaxy-device.dark.stale` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.stale.dark.png` | m-glink: Stale (link dropped) | |
+| `galaxy-device.dark.reconnecting` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.reconnecting.dark.png` | m-glink: Reconnecting | |
+| `galaxy-device.dark.unread` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-connected.dark.png` | m-glink: Not connected (nothing read this run) | |
+| `galaxy-device.dark.connecting` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.connecting.dark.png` | m-glink: Connecting | |
+| `galaxy-device.dark.busy` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.channel-busy.dark.png` | m-glink: Control channel in use | |
+| `galaxy-device.dark.unported` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-ported.dark.png` | m-gmodel: Galaxy Buds2 (not ported) | |
+| `galaxy-device.dark.one-case` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-in-case.dark.png` | m-gwear: Right bud in case | |
+| `galaxy-device.dark.both-closed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.both-closed-case.dark.png` | m-gwear: Both in closed case | |
+| `galaxy-device.dark.bud-off` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-bud-not-reported.dark.png` | m-gwear: Right bud not reported | |
+| `galaxy-device.dark.case-nr` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.case-not-reported.dark.png` | m-gwear: Case not reported | |
+| `galaxy-device.dark.low-bud` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.bud-low.dark.png` | m-gwear: Left bud low (12%) | |
+| `galaxy-device.dark.firmware` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.firmware-not-reported.dark.png` | m-gread: Firmware lacks some | |
+| `galaxy-device.dark.noreply` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer.dark.png` | m-gread: The earbuds did not answer | |
+| `galaxy-device.dark.noreply2` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer-nothing-pushed.dark.png` | m-gread: The earbuds did not answer (no pushes yet) | |
+| `galaxy-device.dark.unrec` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.unrecognised.dark.png` | m-gread: Unrecognised values | |
+| `galaxy-device.dark.invalid` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.out-of-range.dark.png` | m-gread: Values out of range | |
+| `galaxy-device.dark.ambient` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.ambient.dark.png` | m-write: Confirms; on the device page click the Listening mode button Ambient Sound | |
+| `galaxy-device.dark.off` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.mode-off.dark.png` | m-write: Confirms; on the device page click the Listening mode button Off | |
+| `galaxy-device.dark.mode-pending` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.mode-pending.dark.png` | m-write: Never confirms (write waiting; the state is `pending` until the wait ends); click a Listening mode button | |
+| `galaxy-device.dark.mode-failed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.mode-failed.dark.png` | m-write: Never confirms; after the wait the state is `failed`; click a Listening mode button | |
+| `galaxy-device.dark.anc-pending` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.anc-pending.dark.png` | m-write: Never confirms (write waiting; the state is `pending` until the wait ends); switch the ANC level control on the page | |
+| `galaxy-device.dark.anc-failed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.anc-failed.dark.png` | m-write: Never confirms; after the wait the state is `failed`; switch the ANC level control on the page | |
+| `galaxy-device.dark.amb-pending` | mock :962-987, :997-1003, :1040-1067 | m-write: Never confirms (write waiting; the state is `pending` until the wait ends); move the Ambient level slider | |
+| `galaxy-device.dark.amb-failed` | mock :962-987, :997-1003, :1040-1067 | m-write: Never confirms; after the wait the state is `failed`; move the Ambient level slider | |
+| `galaxy-device.dark.nofw` | mock :962-987, :997-1003, :1040-1067 | m-gread: Firmware not reported yet | |
+| `galaxy-device.dark.forget` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.forget.dark.png` | Forget This Device… dialog open | |
+| `galaxy-device.dark.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | |
+| `galaxy-device.dark.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | |
+| `galaxy-device.dark.unported-off` | mock :962-987, :997-1003, :1040-1067 | none: ruling 3 (unported model, link off) | |
+| `galaxy-device.light` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-device.light.snapshot` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.snapshot.light.png` | m-glink: Snapshot (polled) | |
+| `galaxy-device.light.stale` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.stale.light.png` | m-glink: Stale (link dropped) | |
+| `galaxy-device.light.reconnecting` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.reconnecting.light.png` | m-glink: Reconnecting | |
+| `galaxy-device.light.unread` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-connected.light.png` | m-glink: Not connected (nothing read this run) | |
+| `galaxy-device.light.connecting` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.connecting.light.png` | m-glink: Connecting | |
+| `galaxy-device.light.busy` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.channel-busy.light.png` | m-glink: Control channel in use | |
+| `galaxy-device.light.unported` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-ported.light.png` | m-gmodel: Galaxy Buds2 (not ported) | |
+| `galaxy-device.light.one-case` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-in-case.light.png` | m-gwear: Right bud in case | |
+| `galaxy-device.light.both-closed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.both-closed-case.light.png` | m-gwear: Both in closed case | |
+| `galaxy-device.light.bud-off` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-bud-not-reported.light.png` | m-gwear: Right bud not reported | |
+| `galaxy-device.light.case-nr` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.case-not-reported.light.png` | m-gwear: Case not reported | |
+| `galaxy-device.light.low-bud` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.bud-low.light.png` | m-gwear: Left bud low (12%) | |
+| `galaxy-device.light.firmware` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.firmware-not-reported.light.png` | m-gread: Firmware lacks some | |
+| `galaxy-device.light.noreply` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer.light.png` | m-gread: The earbuds did not answer | |
+| `galaxy-device.light.noreply2` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer-nothing-pushed.light.png` | m-gread: The earbuds did not answer (no pushes yet) | |
+| `galaxy-device.light.unrec` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.unrecognised.light.png` | m-gread: Unrecognised values | |
+| `galaxy-device.light.invalid` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.out-of-range.light.png` | m-gread: Values out of range | |
+| `galaxy-device.light.ambient` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.ambient.light.png` | m-write: Confirms; on the device page click the Listening mode button Ambient Sound | |
+| `galaxy-device.light.off` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.mode-off.light.png` | m-write: Confirms; on the device page click the Listening mode button Off | |
+| `galaxy-device.light.mode-pending` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.mode-pending.light.png` | m-write: Never confirms (write waiting; the state is `pending` until the wait ends); click a Listening mode button | |
+| `galaxy-device.light.mode-failed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.mode-failed.light.png` | m-write: Never confirms; after the wait the state is `failed`; click a Listening mode button | |
+| `galaxy-device.light.anc-pending` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.anc-pending.light.png` | m-write: Never confirms (write waiting; the state is `pending` until the wait ends); switch the ANC level control on the page | |
+| `galaxy-device.light.anc-failed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.anc-failed.light.png` | m-write: Never confirms; after the wait the state is `failed`; switch the ANC level control on the page | |
+| `galaxy-device.light.amb-pending` | mock :962-987, :997-1003, :1040-1067 | m-write: Never confirms (write waiting; the state is `pending` until the wait ends); move the Ambient level slider | |
+| `galaxy-device.light.amb-failed` | mock :962-987, :997-1003, :1040-1067 | m-write: Never confirms; after the wait the state is `failed`; move the Ambient level slider | |
+| `galaxy-device.light.nofw` | mock :962-987, :997-1003, :1040-1067 | m-gread: Firmware not reported yet | |
+| `galaxy-device.light.forget` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.forget.light.png` | Forget This Device… dialog open | |
+| `galaxy-device.light.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | |
+| `galaxy-device.light.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | |
+| `galaxy-device.light.unported-off` | mock :962-987, :997-1003, :1040-1067 | none: ruling 3 (unported model, link off) | |
+| `galaxy-home.dark` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-home.dark.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.dark.png` | m-glink: Control channel in use | |
+| `galaxy-home.dark.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.dark.png` | m-glink: Stale (link dropped) | |
+| `galaxy-home.dark.low-bud` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-low-battery.dark.png` | m-gwear: Left bud low (12%) | |
+| `galaxy-home.dark.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.dark.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | |
+| `galaxy-home.dark.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | |
+| `galaxy-home.dark.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | |
+| `galaxy-home.dark.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | |
+| `galaxy-home.dark.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | |
+| `galaxy-home.dark.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | |
+| `galaxy-home.light` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-home.light.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.light.png` | m-glink: Control channel in use | |
+| `galaxy-home.light.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.light.png` | m-glink: Stale (link dropped) | |
+| `galaxy-home.light.low-bud` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-low-battery.light.png` | m-gwear: Left bud low (12%) | |
+| `galaxy-home.light.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.light.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | |
+| `galaxy-home.light.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | |
+| `galaxy-home.light.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | |
+| `galaxy-home.light.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | |
+| `galaxy-home.light.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | |
+| `galaxy-home.light.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | |
+| `galaxy-noise.dark` | mock :1078-1081 | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-noise.dark.firmware` | mock :1078-1081 | m-gread: Firmware lacks some | |
+| `galaxy-noise.dark.noreply` | mock :1078-1081 | m-gread: The earbuds did not answer | |
+| `galaxy-noise.dark.unrec` | mock :1078-1081 | m-gread: Unrecognised values | |
+| `galaxy-noise.dark.stale` | mock :1078-1081 | m-glink: Stale (link dropped) | |
+| `galaxy-noise.dark.detect-pending` | mock :1078-1081 | m-write: Never confirms (write waiting) | |
+| `galaxy-noise.dark.tmo-failed` | mock :1078-1081 | m-write: Never confirms (after the wait) | |
+| `galaxy-noise.light` | mock :1078-1081 | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-noise.light.firmware` | mock :1078-1081 | m-gread: Firmware lacks some | |
+| `galaxy-noise.light.noreply` | mock :1078-1081 | m-gread: The earbuds did not answer | |
+| `galaxy-noise.light.unrec` | mock :1078-1081 | m-gread: Unrecognised values | |
+| `galaxy-noise.light.stale` | mock :1078-1081 | m-glink: Stale (link dropped) | |
+| `galaxy-noise.light.detect-pending` | mock :1078-1081 | m-write: Never confirms (write waiting) | |
+| `galaxy-noise.light.tmo-failed` | mock :1078-1081 | m-write: Never confirms (after the wait) | |
+| `galaxy-ambient.dark` | mock :1084-1087; no review screenshot of this sub page (`galaxy.ambient` is the device page) | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-ambient.dark.firmware` | mock :1084-1087 | m-gread: Firmware lacks some | |
+| `galaxy-ambient.dark.custom-pending` | mock :1084-1087; review `design/mock/review/galaxy.ambient-level-pending.dark.png` | m-write: Never confirms (write waiting) | |
+| `galaxy-ambient.dark.custom-failed` | mock :1084-1087; review `design/mock/review/galaxy.ambient-level-failed.dark.png` | m-write: Never confirms (after the wait) | |
+| `galaxy-ambient.dark.sidetone-failed` | mock :1084-1087 | m-write: Never confirms (after the wait) | |
+| `galaxy-ambient.light` | mock :1084-1087; no review screenshot of this sub page (`galaxy.ambient` is the device page) | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-ambient.light.firmware` | mock :1084-1087 | m-gread: Firmware lacks some | |
+| `galaxy-ambient.light.custom-pending` | mock :1084-1087; review `design/mock/review/galaxy.ambient-level-pending.light.png` | m-write: Never confirms (write waiting) | |
+| `galaxy-ambient.light.custom-failed` | mock :1084-1087; review `design/mock/review/galaxy.ambient-level-failed.light.png` | m-write: Never confirms (after the wait) | |
+| `galaxy-ambient.light.sidetone-failed` | mock :1084-1087 | m-write: Never confirms (after the wait) | |
+| `galaxy-sound.dark` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-sound.dark.noreply` | mock :1082-1083 | m-gread: The earbuds did not answer | |
+| `galaxy-sound.dark.unrec` | mock :1082-1083 | m-gread: Unrecognised values | |
+| `galaxy-sound.dark.invalid` | mock :1082-1083 | m-gread: Values out of range | |
+| `galaxy-sound.dark.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | |
+| `galaxy-sound.dark.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | |
+| `galaxy-sound.dark.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | |
+| `galaxy-sound.dark.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | |
+| `galaxy-sound.dark.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | |
+| `galaxy-sound.light` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-sound.light.noreply` | mock :1082-1083 | m-gread: The earbuds did not answer | |
+| `galaxy-sound.light.unrec` | mock :1082-1083 | m-gread: Unrecognised values | |
+| `galaxy-sound.light.invalid` | mock :1082-1083 | m-gread: Values out of range | |
+| `galaxy-sound.light.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | |
+| `galaxy-sound.light.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | |
+| `galaxy-sound.light.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | |
+| `galaxy-sound.light.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | |
+| `galaxy-sound.light.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | |
+| `galaxy-controls.dark` | mock :1088-1090 | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-controls.dark.noreply` | mock :1088-1090 | m-gread: The earbuds did not answer | |
+| `galaxy-controls.dark.noreply2` | mock :1088-1090 | m-gread: The earbuds did not answer (no pushes yet) | |
+| `galaxy-controls.dark.unrec` | mock :1088-1090 | m-gread: Unrecognised values | |
+| `galaxy-controls.dark.stale` | mock :1088-1090 | m-glink: Stale (link dropped) | |
+| `galaxy-controls.dark.touch-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | |
+| `galaxy-controls.dark.touch-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | |
+| `galaxy-controls.dark.cycle-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | |
+| `galaxy-controls.dark.cycle-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | |
+| `galaxy-controls.dark.cycle-refused` | mock :1088-1090 | on Controls & Gestures clear every chip of one earbud's cycle (:1266): state `refused`; no write is sent, m-write irrelevant | |
+| `galaxy-controls.dark.lock-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | |
+| `galaxy-controls.dark.lock-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | |
+| `galaxy-controls.light` | mock :1088-1090 | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-controls.light.noreply` | mock :1088-1090 | m-gread: The earbuds did not answer | |
+| `galaxy-controls.light.noreply2` | mock :1088-1090 | m-gread: The earbuds did not answer (no pushes yet) | |
+| `galaxy-controls.light.unrec` | mock :1088-1090 | m-gread: Unrecognised values | |
+| `galaxy-controls.light.stale` | mock :1088-1090 | m-glink: Stale (link dropped) | |
+| `galaxy-controls.light.touch-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | |
+| `galaxy-controls.light.touch-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | |
+| `galaxy-controls.light.cycle-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | |
+| `galaxy-controls.light.cycle-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | |
+| `galaxy-controls.light.cycle-refused` | mock :1088-1090 | on Controls & Gestures clear every chip of one earbud's cycle (:1266): state `refused`; no write is sent, m-write irrelevant | |
+| `galaxy-controls.light.lock-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | |
+| `galaxy-controls.light.lock-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | |
+| `galaxy-about.dark` | mock :1041, :1091; review `design/mock/review/about.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-about.dark.nofw` | mock :1041, :1091 | m-gread: Firmware not reported yet | |
+| `galaxy-about.dark.busy` | mock :1041, :1091 | m-glink: Control channel in use | |
+| `galaxy-about.light` | mock :1041, :1091; review `design/mock/review/about.galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | |
+| `galaxy-about.light.nofw` | mock :1041, :1091 | m-gread: Firmware not reported yet | |
+| `galaxy-about.light.busy` | mock :1041, :1091 | m-glink: Control channel in use | |
+| `add-scan.dark` | mock :1152-1156 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.scan-galaxy-already-paired.dark.png`, `design/mock/review/add.scan.dark.png` | add state `scan` (default; Galaxy Buds Pro already paired: Paired and Open) | |
+| `add-scan.light` | mock :1152-1156 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.scan-galaxy-already-paired.light.png`, `design/mock/review/add.scan.light.png` | add state `scan` (default; Galaxy Buds Pro already paired: Paired and Open) | |
+| `add-scan-unpaired.dark` | mock :1152-1156 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET) | no mock ADD_STATES value: a variant of `scan` with the Galaxy Buds Pro row not paired; set the default `scan` state and read the Galaxy row in its unpaired form (addRow :1129) | |
+| `add-scan-unpaired.light` | mock :1152-1156 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET) | no mock ADD_STATES value: a variant of `scan` with the Galaxy Buds Pro row not paired; set the default `scan` state and read the Galaxy row in its unpaired form (addRow :1129) | |
+| `add-confirm-buds2.dark` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET) | no mock ADD_STATES value: the `confirm-galaxy` state with TARGETS target `buds2` (mock :1105-1106) | |
+| `add-confirm-buds2.light` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET) | no mock ADD_STATES value: the `confirm-galaxy` state with TARGETS target `buds2` (mock :1105-1106) | |
+| `add-confirm-xm5.dark` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET) | no mock ADD_STATES value: the confirm state with TARGETS target `xm5` (ruling 16, G52; the mock's own XM5 confirm is the one being corrected) | |
+| `add-confirm-xm5.light` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET) | no mock ADD_STATES value: the confirm state with TARGETS target `xm5` (ruling 16, G52; the mock's own XM5 confirm is the one being corrected) | |
+| `add-not-on-this-platform.dark` | no mock anchor: mock :1099-1106 only for the state list | not in the mock at all (G62): no panel setting; the row is built from Task 12's copy table | |
+| `add-not-on-this-platform.light` | no mock anchor: mock :1099-1106 only for the state list | not in the mock at all (G62): no panel setting; the row is built from Task 12's copy table | |
+| `add-scan-all.dark` | mock :1152-1156 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.scan-all.dark.png` | add state `scan-all` | |
+| `add-scan-all.light` | mock :1152-1156 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.scan-all.light.png` | add state `scan-all` | |
+| `add-scan-empty.dark` | mock :1160 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.scan-empty.dark.png` | add state `scan-empty` | |
+| `add-scan-empty.light` | mock :1160 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.scan-empty.light.png` | add state `scan-empty` | |
+| `add-bt-off.dark` | mock :1157 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.bt-off.dark.png` | add state `bt-off` | |
+| `add-bt-off.light` | mock :1157 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.bt-off.light.png` | add state `bt-off` | |
+| `add-no-adapter.dark` | mock :1158 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.no-adapter.dark.png` | add state `no-adapter` | |
+| `add-no-adapter.light` | mock :1158 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.no-adapter.light.png` | add state `no-adapter` | |
+| `add-bt-unavailable.dark` | mock :1159 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.bt-unavailable.dark.png` | add state `bt-unavailable` | |
+| `add-bt-unavailable.light` | mock :1159 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.bt-unavailable.light.png` | add state `bt-unavailable` | |
+| `add-confirm-galaxy.dark` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.confirm-galaxy.dark.png` | add state `confirm-galaxy` | |
+| `add-confirm-galaxy.light` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.confirm-galaxy.light.png` | add state `confirm-galaxy` | |
+| `add-confirm-audio.dark` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.confirm-audio.dark.png` | add state `confirm-audio` | |
+| `add-confirm-audio.light` | mock :1192-1200 (addDialog) (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.confirm-audio.light.png` | add state `confirm-audio` | |
+| `add-pairing.dark` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.pairing.dark.png` | add state `pairing` | |
+| `add-pairing.light` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.pairing.light.png` | add state `pairing` | |
+| `add-passkey-compare.dark` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.passkey-compare.dark.png` | add state `passkey-compare` | |
+| `add-passkey-compare.light` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.passkey-compare.light.png` | add state `passkey-compare` | |
+| `add-passkey-enter.dark` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.passkey-enter.dark.png` | add state `passkey-enter` | |
+| `add-passkey-enter.light` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.passkey-enter.light.png` | add state `passkey-enter` | |
+| `add-passkey-show.dark` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.passkey-show.dark.png` | add state `passkey-show` | |
+| `add-passkey-show.light` | mock :1161-1167 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.passkey-show.light.png` | add state `passkey-show` | |
+| `add-success.dark` | mock :1168-1170 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success.dark.png` | add state `success` | |
+| `add-success.light` | mock :1168-1170 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success.light.png` | add state `success` | |
+| `add-success-checking.dark` | mock :1171-1173 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success-checking.dark.png` | add state `success-checking` | |
+| `add-success-checking.light` | mock :1171-1173 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success-checking.light.png` | add state `success-checking` | |
+| `add-success-nomatch.dark` | mock :1174-1177 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success-nomatch.dark.png` | add state `success-nomatch` | |
+| `add-success-nomatch.light` | mock :1174-1177 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success-nomatch.light.png` | add state `success-nomatch` | |
+| `add-success-noinfo.dark` | mock :1178-1181 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success-noinfo.dark.png` | add state `success-noinfo` | |
+| `add-success-noinfo.light` | mock :1178-1181 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.success-noinfo.light.png` | add state `success-noinfo` | |
+| `add-fail-mismatch.dark` | mock :1182 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-mismatch.dark.png` | add state `fail-mismatch` | |
+| `add-fail-mismatch.light` | mock :1182 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-mismatch.light.png` | add state `fail-mismatch` | |
+| `add-fail-timeout.dark` | mock :1183 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-timeout.dark.png` | add state `fail-timeout` | |
+| `add-fail-timeout.light` | mock :1183 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-timeout.light.png` | add state `fail-timeout` | |
+| `add-fail-rejected.dark` | mock :1184 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-rejected.dark.png` | add state `fail-rejected` | |
+| `add-fail-rejected.light` | mock :1184 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-rejected.light.png` | add state `fail-rejected` | |
+| `add-fail-notmode-galaxy.dark` | mock :1185 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-notmode-galaxy.dark.png` | add state `fail-notmode-galaxy` | |
+| `add-fail-notmode-galaxy.light` | mock :1185 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-notmode-galaxy.light.png` | add state `fail-notmode-galaxy` | |
+| `add-fail-notmode-xm5.dark` | mock :1185 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-notmode-xm5.dark.png` | add state `fail-notmode-xm5` | |
+| `add-fail-notmode-xm5.light` | mock :1185 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-notmode-xm5.light.png` | add state `fail-notmode-xm5` | |
+| `add-fail-notmode-other.dark` | mock :1185 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-notmode-other.dark.png` | add state `fail-notmode-other` | |
+| `add-fail-notmode-other.light` | mock :1185 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.fail-notmode-other.light.png` | add state `fail-notmode-other` | |
+| `add-cancelled.dark` | mock :1186-1200 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.cancelled.dark.png` | add state `cancelled` | |
+| `add-cancelled.light` | mock :1186-1200 (renderer), :1099-1106 (ADD_STATES, DEFAULT_TARGET); review `design/mock/review/add.cancelled.light.png` | add state `cancelled` | |

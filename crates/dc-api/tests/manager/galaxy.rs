@@ -325,3 +325,17 @@ async fn galaxy_pro_session_reads_then_goes_stale_and_recovers() {
         vec![Some(72), Some(65), Some(40)]
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn galaxy_brand_is_samsung() {
+    // Buds Pro: has a session. derived-upstream: galaxyBudsDetector.js:20-78, c7d169b
+    let mut h = start(galaxy_transport(galaxy_device(0x012A, "Pocket Buds")));
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, Some("Galaxy Buds Pro"));
+    assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
+    // Buds Live: no session, listed without a link.
+    let mut h = start(galaxy_transport(galaxy_device(0x0116, "Pocket Buds")));
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, Some("Galaxy Buds Live"));
+    assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
+}

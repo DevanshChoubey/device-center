@@ -226,6 +226,7 @@ impl Kind {
                     Some(model.name),
                     Some(DeviceClass::Earbuds),
                 );
+                s.brand = Some(Brand::Samsung);
                 galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
                 s.settings = if has_session(model) {
                     SettingsSupport::CliOnly
