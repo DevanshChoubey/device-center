@@ -189,6 +189,8 @@ pub(crate) struct Scripted {
     pub listing_hangs: AtomicBool,
     /// How long each open takes before it answers, in milliseconds.
     pub open_delay_ms: AtomicU64,
+    /// When set, every listing fails with this error.
+    pub list_error: Mutex<Option<TransportError>>,
 }
 
 impl Scripted {
@@ -206,11 +208,17 @@ impl Scripted {
             listed: AtomicBool::new(true),
             listing_hangs: AtomicBool::new(false),
             open_delay_ms: AtomicU64::new(0),
+            list_error: Mutex::new(None),
         }
     }
 
     pub(crate) fn opens(&self) -> Vec<u128> {
         self.opens.lock().unwrap().clone()
+    }
+
+    /// Drops every injected sender, so the manager's event stream ends.
+    pub(crate) fn close_events(&self) {
+        self.injected.lock().unwrap().clear();
     }
 
     pub(crate) async fn inject(&self, event: TransportEvent) {
@@ -226,6 +234,10 @@ impl Transport for Scripted {
         Box::pin(async move {
             if self.listing_hangs.load(Ordering::SeqCst) {
                 std::future::pending::<()>().await;
+            }
+            let failure = self.list_error.lock().unwrap().clone();
+            if let Some(error) = failure {
+                return Err(error);
             }
             if !self.listed.load(Ordering::SeqCst) {
                 return Ok(Vec::new());

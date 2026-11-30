@@ -28,7 +28,9 @@ use dc_core::{Brand, Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
-use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
+use dc_transport::{
+    BtAddr, PERMISSION_DENIED, PairedDevice, Transport, TransportError, TransportEvent,
+};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
@@ -57,6 +59,13 @@ const MIN_BACKOFF_MS: u64 = 100;
 
 /// Readings of a Sony device whose protocol v2 is not ported.
 pub(crate) const SONY_V2_REASON: &str = "Sony protocol v2 is not ported yet";
+/// Appended to a refusal's reason: how to make device-center try again.
+pub const REFUSAL_RETRY_HINT: &str =
+    "If this stays after you fix it, switch the headphones off and on to try again.";
+
+/// Appended to a refused device's reason once the OS event stream has ended.
+pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth connection events, so it cannot tell whether this device is connected; restart device-center to check again.";
+
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
 
 /// How the manager runs.
@@ -231,6 +240,24 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::ProfileBusy => "profile busy",
         TransportError::Timeout => "timeout",
         TransportError::Os(_) => "OS Bluetooth stack error",
+        TransportError::Unsupported { .. } => "unsupported",
+        TransportError::PermissionDenied => "permission denied",
+    }
+}
+
+/// Why the OS refuses to open this device at all, if that is what `error` says. Exhaustive: a new
+/// transport error must be placed here (rule A3).
+pub(crate) fn refusal(error: &TransportError) -> Option<&'static str> {
+    match error {
+        TransportError::Unsupported { reason } => Some(reason),
+        TransportError::PermissionDenied => Some(PERMISSION_DENIED),
+        TransportError::AdapterMissing
+        | TransportError::AdapterOff
+        | TransportError::NotPaired
+        | TransportError::NotConnected
+        | TransportError::ProfileBusy
+        | TransportError::Timeout
+        | TransportError::Os(_) => None,
     }
 }
 
@@ -264,6 +291,8 @@ pub(crate) enum Control {
     Idle,
     /// Another program holds the channel.
     Busy,
+    /// The OS refused the open; requests are answered `NotSupported` with this reason.
+    Refused(&'static str),
     /// A session runs; requests go here.
     Session(mpsc::Sender<SessionCommand>),
 }
@@ -276,6 +305,11 @@ struct Entry {
     /// Whether the OS reported the device connected at the last listing.
     os_connected: watch::Sender<bool>,
     supervised: bool,
+    /// Why the OS refused to open the control channel, while that refusal stands. While it is
+    /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
+    /// by a listing that reports the device disconnected, and by a listing that succeeds after
+    /// one that failed. `Changed` does not clear it: the OS sends it for any property update.
+    refused: Option<&'static str>,
 }
 
 /// State shared by the manager task, the supervisors and the front-end handle.
@@ -501,7 +535,9 @@ impl DeviceManager {
     /// retried: a failure answers with its error and the device stays paired.
     ///
     /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
-    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`], and [`ApiError::Transport`] if the OS refused.
+    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`],
+    /// [`ApiError::NotSupported`] if this OS cannot unpair a device (the reason says where to do
+    /// it), and [`ApiError::Transport`] if the OS refused.
     /// A mismatched confirmation is refused before the transport is touched.
     pub fn forget(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<()> {
         // The token is for this effect only: a dialog that named another sentence (a ring, a
@@ -532,6 +568,9 @@ impl DeviceManager {
                     // was lost, or the list is out of date. List again so it leaves.
                     shared.relist.notify_one();
                     Err(ApiError::DeviceUnknown)
+                }
+                Some(Err(TransportError::Unsupported { reason })) => {
+                    Err(ApiError::NotSupported { reason })
                 }
                 Some(Err(error)) => {
                     debug!(device = %device, error = error_kind(&error), "forget failed");
@@ -579,13 +618,18 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::SonyV1 { .. } => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::Refused(reason) => Err(ApiError::NotSupported { reason }),
             Control::Idle => Err(ApiError::NotConnected),
         },
     }
 }
 
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
-type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>)>;
+type Supervisors = JoinSet<(
+    DeviceId,
+    watch::Sender<DeviceSnapshot>,
+    Option<&'static str>,
+)>;
 
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
@@ -595,8 +639,15 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
     let mut events = shared.transport.events();
     let mut events_open = true;
     let mut supervisors = Supervisors::new();
+    // Whether the last listing failed: the next one that succeeds retries refused opens.
+    let mut listing_failed = false;
     async {
-        let first = or_cancelled(&mut cancel, relist(&shared, &mut supervisors)).await;
+        let first = or_cancelled(
+            &mut cancel,
+            relist(&shared, &mut supervisors, listing_failed, events_open),
+        )
+        .await;
+        listing_failed = matches!(first, Some(Err(_)));
         shared
             .listed
             .send_replace(Some(first.unwrap_or(Err(ApiError::Shutdown))));
@@ -607,34 +658,41 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
                     // Only the entry this supervisor served: a device removed and listed again
                     // is a new entry with its own supervisor.
-                    if let Ok((id, state)) = done
+                    if let Ok((id, state, refused)) = done
                         && let Some(entry) = shared.devices().get_mut(&id)
                         && entry.state.same_channel(&state)
                     {
                         entry.supervised = false;
-                        entry.control = Control::Idle;
+                        entry.refused = refused;
+                        entry.control = refused.map_or(Control::Idle, Control::Refused);
                     }
                 }
                 // The OS unpaired a device on our request: list again without waiting for its
                 // own event, which a lost one would never deliver.
                 () = shared.relist.notified() => {}
                 event = events.recv(), if events_open => match event {
-                    Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
-                        | TransportEvent::Changed(_)) => {}
+                    // A new connection allows one more open of a refused device.
+                    Some(TransportEvent::Connected(addr)) => clear_refusals(&shared, Some(addr)),
+                    Some(TransportEvent::Disconnected(_) | TransportEvent::Changed(_)) => {}
                     None => {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
                         events_open = false;
+                        // A refused device has no supervisor, so nothing would list it again.
+                        mark_refused_events_closed(&shared);
                         continue;
                     }
                 },
             }
             // An event, or a supervisor ended (the device may have come back meanwhile).
-            if or_cancelled(&mut cancel, relist(&shared, &mut supervisors))
-                .await
-                .is_none()
-            {
+            let listed = or_cancelled(
+                &mut cancel,
+                relist(&shared, &mut supervisors, listing_failed, events_open),
+            )
+            .await;
+            let Some(listed) = listed else {
                 return;
-            }
+            };
+            listing_failed = listed.is_err();
         }
     }
     .await;
@@ -652,7 +710,16 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
 /// names and model matches, and starts a supervisor for every connected Sony v1 device without
 /// one.
-async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
+///
+/// `recovering` is set when the previous listing failed: a listing that succeeds now clears every
+/// refusal (the user may have allowed Bluetooth meanwhile). `events_open` is whether the OS event
+/// stream still delivers.
+async fn relist(
+    shared: &Arc<Shared>,
+    supervisors: &mut Supervisors,
+    recovering: bool,
+    events_open: bool,
+) -> Result<(), ApiError> {
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,
         Err(error) => {
@@ -677,8 +744,20 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(
             }
             keep
         });
+        if recovering {
+            for entry in devices.values_mut() {
+                entry.clear_refusal();
+            }
+        }
         for (device, id) in list.iter().zip(seen) {
-            if let Some(ready) = upsert(shared, &mut devices, device, id, now, &mut changed) {
+            if let Some(ready) = upsert(
+                shared,
+                &mut devices,
+                device,
+                id,
+                Listing { now, events_open },
+                &mut changed,
+            ) {
                 start.push(ready);
             }
         }
@@ -717,15 +796,25 @@ type Start = (
     watch::Receiver<bool>,
 );
 
+/// What a listing knows beyond the devices in it.
+#[derive(Clone, Copy)]
+struct Listing {
+    /// When it was made.
+    now: Timestamp,
+    /// Whether the OS event stream still delivers.
+    events_open: bool,
+}
+
 /// Adds or updates one listed device. Returns what a new supervisor needs, if one should start.
 fn upsert(
     shared: &Arc<Shared>,
     devices: &mut BTreeMap<DeviceId, Entry>,
     device: &PairedDevice,
     id: DeviceId,
-    now: Timestamp,
+    listing: Listing,
     changed: &mut Vec<DeviceId>,
 ) -> Option<Start> {
+    let now = listing.now;
     let kind = Kind::of(device);
     let since = device.connected.then_some(now);
     let entry = devices.entry(id).or_insert_with(|| {
@@ -740,12 +829,14 @@ fn upsert(
             control: Control::Idle,
             os_connected: watch::Sender::new(device.connected),
             supervised: false,
+            refused: None,
         }
     });
     entry.os_connected.send_replace(device.connected);
     if entry.kind != kind && !entry.supervised {
         debug!(device = %id.short(), ?kind, "model match changed");
         entry.kind = kind;
+        entry.clear_refusal();
         entry
             .state
             .send_replace(kind.snapshot(id, device.name.clone(), since));
@@ -766,12 +857,16 @@ fn upsert(
             None
         }
         Kind::SonyV1 { model, profile } => {
-            if device.connected && !entry.supervised {
+            let session = supervisor::SessionKind::SonyV1 { model, profile };
+            if entry.refused.is_some() {
+                follow_refused(entry, session, device.connected, listing);
+                None
+            } else if device.connected && !entry.supervised {
                 entry.supervised = true;
                 Some((
                     id,
                     entry.addr,
-                    supervisor::SessionKind::SonyV1 { model, profile },
+                    session,
                     entry.state.clone(),
                     entry.os_connected.subscribe(),
                 ))
@@ -779,6 +874,84 @@ fn upsert(
                 None
             }
         }
+    }
+}
+
+impl Entry {
+    /// Allows the next listing to spawn a supervisor again.
+    fn clear_refusal(&mut self) {
+        self.refused = None;
+        if matches!(self.control, Control::Refused(_)) {
+            self.control = Control::Idle;
+        }
+    }
+}
+
+/// Clears the refusal of the device with this address, or of every device.
+fn clear_refusals(shared: &Shared, addr: Option<BtAddr>) {
+    for entry in shared.devices().values_mut() {
+        if addr.is_none_or(|a| a == entry.addr) {
+            entry.clear_refusal();
+        }
+    }
+}
+
+/// With the event stream closed nothing relists a refused device, so none may show as connected.
+fn mark_refused_events_closed(shared: &Shared) {
+    let now = shared.clock.now();
+    for entry in shared.devices().values_mut() {
+        if let (Some(_), Kind::SonyV1 { model, profile }) = (entry.refused, entry.kind) {
+            let session = supervisor::SessionKind::SonyV1 { model, profile };
+            entry.mark_events_closed(session, now);
+        }
+    }
+}
+
+impl Entry {
+    /// A refused device whose connection can no longer be followed: not connected as of `now`,
+    /// every reading saying so. `refused` stays set, so no open happens either.
+    fn mark_events_closed(&self, session: supervisor::SessionKind, now: Timestamp) {
+        let Some(reason) = self.refused else {
+            return;
+        };
+        self.state.send_if_modified(|s| {
+            let before = s.clone();
+            if !matches!(s.link, LinkState::NotConnected { .. }) {
+                s.link = LinkState::NotConnected {
+                    last_seen: Some(now),
+                };
+            }
+            session.refused_events_closed(s, reason);
+            *s != before
+        });
+    }
+}
+
+/// A listed device whose open the OS refused has no supervisor: keep its link following the OS,
+/// end the refusal when the listing says it disconnected, and never show it connected once the
+/// event stream is closed.
+fn follow_refused(
+    entry: &mut Entry,
+    session: supervisor::SessionKind,
+    connected: bool,
+    listing: Listing,
+) {
+    let now = listing.now;
+    if !connected {
+        // A later `connected: true` is a new connection.
+        entry.clear_refusal();
+        entry.state.send_if_modified(|s| {
+            let before = s.clone();
+            os_link(&mut s.link, false, now);
+            session.unreadable(s, &ReadError::NotConnected);
+            *s != before
+        });
+    } else if listing.events_open {
+        entry
+            .state
+            .send_if_modified(|s| os_link(&mut s.link, true, now));
+    } else {
+        entry.mark_events_closed(session, now);
     }
 }
 

@@ -24,7 +24,10 @@ pub use confirm::{Confirmation, FORGET_EFFECT};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
-pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
+pub use manager::{
+    DEFAULT_BACKOFF_MS, DeviceManager, EVENTS_CLOSED_HINT, ManagerConfig, REFUSAL_RETRY_HINT,
+    SYSTEM_START_TIMEOUT,
+};
 pub use snapshot::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
     PowerOffTime, Setting, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,

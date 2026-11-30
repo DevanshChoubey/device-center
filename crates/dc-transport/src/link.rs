@@ -124,7 +124,24 @@ pub enum TransportError {
     /// The OS Bluetooth stack reported an error.
     #[error("Bluetooth stack error: {0}")]
     Os(String),
+    /// This computer, adapter or OS cannot do what was asked, and retrying will not change it.
+    /// `reason` says why, in words for the user.
+    #[error("{reason}")]
+    Unsupported {
+        /// Why the request cannot be served here.
+        reason: &'static str,
+    },
+    /// The OS does not let device-center use Bluetooth until the user allows it.
+    #[error(
+        "device-center is not allowed to use Bluetooth; allow it in the system's privacy settings"
+    )]
+    PermissionDenied,
 }
+
+/// The text of [`TransportError::PermissionDenied`], as a `&'static str` for callers that carry a
+/// refusal reason.
+pub const PERMISSION_DENIED: &str =
+    "device-center is not allowed to use Bluetooth; allow it in the system's privacy settings";
 
 /// The one seam to the OS Bluetooth stack.
 pub trait Transport: Send + Sync {
@@ -149,6 +166,16 @@ pub trait Transport: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusal_errors_display_their_reason() {
+        let reason = "this adapter has no classic Bluetooth";
+        assert_eq!(TransportError::Unsupported { reason }.to_string(), reason);
+        assert_eq!(
+            TransportError::PermissionDenied.to_string(),
+            PERMISSION_DENIED
+        );
+    }
 
     #[test]
     fn addr_debug_is_masked() {

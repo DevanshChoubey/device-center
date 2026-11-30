@@ -68,6 +68,7 @@ use self::values::{
 };
 use self::write::PendingWrite;
 use super::{COMMAND_CAPACITY, SessionCommand};
+use crate::manager::{EVENTS_CLOSED_HINT, REFUSAL_RETRY_HINT};
 use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, WriteOutcome};
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
@@ -152,80 +153,128 @@ pub(crate) struct SessionEnd {
     pub(crate) initialised: bool,
 }
 
-/// Every reading of `model` becomes `error`, except features the model lacks, which are
+/// Why a reading holds no value while no session runs.
+enum Why<'a> {
+    /// The read failed with this error.
+    Error(&'a ReadError),
+    /// The OS refused to open the channel, with this user-facing text.
+    Refused(&'a str),
+}
+
+impl Why<'_> {
+    fn reading<T>(&self) -> Reading<T> {
+        match self {
+            Why::Error(error) => Reading::Error((*error).clone()),
+            Why::Refused(text) => Reading::Unsupported {
+                reason: (*text).to_owned(),
+            },
+        }
+    }
+}
+
+/// [`gate`] for a [`Why`]: a feature the model lacks stays `Unsupported` with its own text.
+fn gate_why<T>(
+    reading: &mut Reading<T>,
+    supported: bool,
+    feature: &str,
+    model: &ModelEntry,
+    why: &Why<'_>,
+) {
+    if supported {
+        *reading = why.reading();
+    } else {
+        *reading = unsupported(feature, model);
+    }
+}
+
+/// Every reading of `model` becomes `why`, except features the model lacks, which are
 /// `Unsupported` exactly as a running session shows them. Used while no session can run (the
 /// control channel is busy, or the device went away).
-pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &ReadError) {
+fn fill(s: &mut DeviceSnapshot, model: &ModelEntry, why: &Why<'_>) {
     s.battery = model
         .parts
         .iter()
         .map(|part| PartReading {
             part: *part,
-            reading: Reading::Error(error.clone()),
+            reading: why.reading(),
         })
         .collect();
     s.listening = if model.caps.ambient_sound_control {
-        Reading::Error(error.clone())
+        why.reading()
     } else {
         unsupported(FEATURE_LISTENING, model)
     };
     s.equalizer = if model.caps.equalizer_six_bands {
-        Reading::Error(error.clone())
+        why.reading()
     } else {
         unsupported(FEATURE_EQUALIZER, model)
     };
-    s.firmware = Reading::Error(error.clone());
+    s.firmware = why.reading();
     let caps = &model.caps;
-    let error = Some(error);
-    gate(
+    gate_why(
         &mut s.speak_to_chat,
         caps.speak_to_chat,
         FEATURE_SPEAK_TO_CHAT,
         model,
-        error,
+        why,
     );
-    gate(
+    gate_why(
         &mut s.speak_to_chat_config,
         caps.speak_to_chat_config,
         FEATURE_SPEAK_TO_CHAT_CONFIG,
         model,
-        error,
+        why,
     );
-    gate(
-        &mut s.dsee,
-        caps.audio_upsampling,
-        FEATURE_DSEE,
-        model,
-        error,
-    );
-    gate(
+    gate_why(&mut s.dsee, caps.audio_upsampling, FEATURE_DSEE, model, why);
+    gate_why(
         &mut s.pause_when_taken_off,
         caps.pause_when_taken_off,
         FEATURE_PAUSE,
         model,
-        error,
+        why,
     );
-    gate(
+    gate_why(
         &mut s.auto_power_off,
         auto_power_off_on(model),
         FEATURE_AUTO_POWER_OFF,
         model,
-        error,
+        why,
     );
-    gate(
+    gate_why(
         &mut s.voice_notifications,
         caps.voice_notifications,
         FEATURE_VOICE_NOTIFICATIONS,
         model,
-        error,
+        why,
     );
-    gate(
+    gate_why(
         &mut s.paired_hosts,
         caps.dual_connection.is_some(),
         FEATURE_PAIRED_HOSTS,
         model,
-        error,
+        why,
     );
+}
+
+/// Every reading of `model` becomes `error`, except features the model lacks, which are
+/// `Unsupported` exactly as a running session shows them. Used while no session can run (the
+/// control channel is busy, or the device went away).
+pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &ReadError) {
+    fill(s, model, &Why::Error(error));
+}
+
+/// Like [`unreadable`], but the OS refused the open: every reading becomes `Unsupported` with
+/// `reason` and the retry hint, so the user sees why and what to do.
+pub(crate) fn refused(s: &mut DeviceSnapshot, model: &ModelEntry, reason: &str) {
+    let text = format!("{reason} {REFUSAL_RETRY_HINT}");
+    fill(s, model, &Why::Refused(&text));
+}
+
+/// Like [`refused`], but the Bluetooth event stream has ended too: the reason carries
+/// `EVENTS_CLOSED_HINT` instead of the retry hint, because the link itself is now unknown.
+pub(crate) fn refused_events_closed(s: &mut DeviceSnapshot, model: &ModelEntry, reason: &str) {
+    let text = format!("{reason} {EVENTS_CLOSED_HINT}");
+    fill(s, model, &Why::Refused(&text));
 }
 
 /// Whether the model has automatic power off (when taken off, or by time).

@@ -16,6 +16,7 @@ mod recorded;
 pub use bluez::BluezTransport;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
 pub use link::{
-    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
+    BoxFuture, BtAddr, Link, LinkProfile, PERMISSION_DENIED, PairedDevice, Transport,
+    TransportError, TransportEvent,
 };
 pub use recorded::RecordedTransport;

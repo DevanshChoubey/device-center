@@ -9,6 +9,11 @@
 //!   right now. If the OS no longer lists it connected the supervisor ends (the manager starts a
 //!   new one when it is connected again); if the OS still lists it connected (the listing and
 //!   the open are separate reads and can disagree), it is a failed attempt like `Timeout`.
+//! - `Unsupported`, `PermissionDenied`: the OS refuses the open and retrying will not change
+//!   that. The supervisor ends with [`Exit::Refused`]; `link = Connected` (the OS lists the device
+//!   connected), every reading `Unsupported` with the reason, writes refused with
+//!   `NotSupported`. The manager does not start another supervisor until the device reconnects
+//!   or the Bluetooth listing recovers from an error (see `Entry::refused`).
 //! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
 //!
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
@@ -28,7 +33,7 @@ use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
-use super::{Control, Shared, cancelled, error_kind, or_cancelled};
+use super::{Control, Shared, cancelled, error_kind, or_cancelled, refusal};
 use crate::DeviceSnapshot;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -67,9 +72,25 @@ impl SessionKind {
         }
     }
 
+    /// Every reading becomes `Unsupported` with `reason` and the retry hint (see
+    /// [`sony_v1::refused`]).
+    pub(super) fn refused(&self, s: &mut DeviceSnapshot, reason: &str) {
+        match self {
+            Self::SonyV1 { model, .. } => sony_v1::refused(s, model, reason),
+        }
+    }
+
+    /// Like [`Self::refused`], with the text for a closed Bluetooth event stream (see
+    /// [`sony_v1::refused_events_closed`]).
+    pub(super) fn refused_events_closed(&self, s: &mut DeviceSnapshot, reason: &str) {
+        match self {
+            Self::SonyV1 { model, .. } => sony_v1::refused_events_closed(s, model, reason),
+        }
+    }
+
     /// Every reading becomes `error`, except features the model lacks (see
     /// [`sony_v1::unreadable`]).
-    fn unreadable(&self, s: &mut DeviceSnapshot, error: &ReadError) {
+    pub(super) fn unreadable(&self, s: &mut DeviceSnapshot, error: &ReadError) {
         match self {
             Self::SonyV1 { model, .. } => sony_v1::unreadable(s, model, error),
         }
@@ -116,17 +137,24 @@ enum Exit {
     Shutdown,
     /// The OS no longer reports the device connected, or it cannot be reached.
     Gone,
+    /// The OS refused the open and retrying cannot help; the reason is for the user.
+    Refused(&'static str),
 }
 
-/// Runs until shutdown or until the device is gone; returns the device's id and snapshot
-/// channel (which tells the manager which entry this supervisor served).
+/// Runs until shutdown, until the device is gone, or until the OS refuses the open; returns the
+/// device's id, its snapshot channel (which tells the manager which entry this supervisor
+/// served) and the refusal, if any.
 pub(super) async fn run(
     shared: Arc<Shared>,
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
     span: Span,
-) -> (DeviceId, watch::Sender<DeviceSnapshot>) {
+) -> (
+    DeviceId,
+    watch::Sender<DeviceSnapshot>,
+    Option<&'static str>,
+) {
     let id = target.id;
     let mut supervisor = Supervisor {
         cancel: shared.cancel.subscribe(),
@@ -142,7 +170,11 @@ pub(super) async fn run(
         let exit = supervisor.serve().await;
         supervisor.finish(exit);
         info!(?exit, "supervisor ended");
-        (id, supervisor.state)
+        let refused = match exit {
+            Exit::Refused(reason) => Some(reason),
+            Exit::Shutdown | Exit::Gone => None,
+        };
+        (id, supervisor.state, refused)
     }
     .instrument(span)
     .await
@@ -231,13 +263,27 @@ impl Supervisor {
         self.lost().await
     }
 
-    /// An open failed: busy shows as such, an unreachable device ends the supervisor, anything
-    /// else is retried on the backoff.
+    /// An open failed: busy shows as such, a refusal or an unreachable device ends the
+    /// supervisor, anything else is retried on the backoff.
     async fn open_failed(&mut self, error: TransportError) -> Result<(), Exit> {
         match error {
             TransportError::ProfileBusy => {
                 self.busy();
                 Ok(())
+            }
+            TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
+                // `refusal` is `Some` for exactly these two variants; the `None` arm only keeps
+                // the match total without a wildcard.
+                match refusal(&error) {
+                    Some(reason) => {
+                        debug!(
+                            error = error_kind(&error),
+                            "the OS refused the open; not retried until the device reconnects"
+                        );
+                        Err(Exit::Refused(reason))
+                    }
+                    None => Err(Exit::Gone),
+                }
             }
             TransportError::NotConnected
             | TransportError::NotPaired
@@ -351,7 +397,10 @@ impl Supervisor {
 
     /// The final snapshot once no session will run.
     fn finish(&mut self, exit: Exit) {
-        self.set_control(Control::Idle);
+        self.set_control(match exit {
+            Exit::Refused(reason) => Control::Refused(reason),
+            Exit::Gone | Exit::Shutdown => Control::Idle,
+        });
         let now = self.now();
         let kind = self.target.kind;
         let busy = self.busy_since.is_some();
@@ -378,8 +427,22 @@ impl Supervisor {
                 (LinkState::Connecting, Exit::Gone | Exit::Shutdown) => {
                     LinkState::NotConnected { last_seen }
                 }
+                (LinkState::Connected { since }, Exit::Refused(_)) => {
+                    LinkState::Connected { since }
+                }
+                // An open is only tried while the OS lists the device connected, and the OS
+                // refused it rather than failing to reach it.
+                (
+                    LinkState::Connecting
+                    | LinkState::Reconnecting { .. }
+                    | LinkState::Lost { .. }
+                    | LinkState::NotConnected { .. },
+                    Exit::Refused(_),
+                ) => LinkState::Connected { since: now },
             };
-            if busy {
+            if let Exit::Refused(reason) = exit {
+                kind.refused(s, reason);
+            } else if busy {
                 kind.unreadable(s, &ReadError::NotConnected);
             }
             *s != before
