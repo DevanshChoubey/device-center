@@ -29,6 +29,43 @@ struct State {
     stopped: Arc<AtomicBool>,
 }
 
+thread_local! {
+    /// The thread's own waker, so a callback can ask for another turn (set by `thread_main`).
+    static SELF_WAKER: std::cell::RefCell<Option<Arc<OnceLock<Waker>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Asks the run loop of the calling (run-loop) thread for another turn.
+pub(super) fn wake_self() {
+    SELF_WAKER.with(|slot| {
+        if let Ok(slot) = slot.try_borrow()
+            && let Some(waker) = slot.as_ref().and_then(|w| w.get())
+        {
+            waker.wake();
+        }
+    });
+}
+
+/// Asks the run loop of the calling (run-loop) thread for a turn after `delay`, from a short-lived
+/// helper thread (no timer needs floating-point dates). The wake is safe after the loop ended.
+pub(super) fn wake_after(delay: std::time::Duration) {
+    let slot = SELF_WAKER.with(|slot| slot.try_borrow().ok().and_then(|s| s.clone()));
+    let Some(slot) = slot else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("dc-iobluetooth-timer".to_owned())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            if let Some(waker) = slot.get() {
+                waker.wake();
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::debug!(error = ?error.kind(), "could not start the wake timer");
+    }
+}
+
 /// Starts the `dc-iobluetooth` thread and returns a bridge to it and its join handle.
 ///
 /// # Errors
@@ -54,6 +91,11 @@ fn thread_main(host: RunLoopHost, ready: oneshot::Sender<Bridge<Job>>) {
             waker.wake();
         }
     }));
+    SELF_WAKER.with(|cell| {
+        if let Ok(mut cell) = cell.try_borrow_mut() {
+            *cell = Some(Arc::clone(&slot));
+        }
+    });
     let stopped = Arc::new(AtomicBool::new(false));
     let state = Box::into_raw(Box::new(State {
         queue,
@@ -110,6 +152,7 @@ fn thread_main(host: RunLoopHost, ready: oneshot::Sender<Bridge<Job>>) {
             }
         }
     }
+    autoreleasepool(|_| super::notify::shutdown());
     source_for_invalidate.invalidate();
     free_state(state);
 }
@@ -136,6 +179,7 @@ extern "C-unwind" fn perform(info: *mut c_void) {
         let step = autoreleasepool(|_| {
             // A turn later than any delegate callback: free retired delegates, sweep dead links.
             super::open::on_turn();
+            super::notify::on_turn();
             state.queue.perform_step(DRAIN_CAP, |job| {
                 // A job that ran the loop and stopped it ends the queue: the jobs behind it are
                 // dropped, so their callers see `Stopped`, not a run on a stopping thread.

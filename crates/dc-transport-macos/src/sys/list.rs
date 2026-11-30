@@ -12,14 +12,18 @@
 //!   (review C1: `name` is nil until a remote name request completes).
 //! - The service records are the cache only: no SDP query runs here. A device with no cached
 //!   records lists with `identity_read: false`, so no front end calls it "not recognised" (A1).
-//!   M4b queries such a device once while it is connected (`.superpowers/sdd/m3/m4-carry.md`).
+//!   While a device is connected (a listing, a subscription or a connect notification), one SDP
+//!   query identifies it (`notify.rs`), and a `Changed` event makes the manager list again.
 
 use super::runloop::{Job, spawn};
 use crate::addr::parse_address_string;
 use crate::bridge::{Bridge, answer_within};
 use crate::error::{MacError, from_authorization, from_power_state};
 use crate::host::host_from_env;
-use crate::raw::{CALL_TIMEOUT, PnpId, RawDevice, device_name, pick_pnp, pnp_from_record};
+use crate::raw::{
+    CALL_TIMEOUT, EVENT_CAPACITY, PnpId, RawDevice, RawEvent, device_name, pick_pnp,
+    pnp_from_record,
+};
 use crate::uuid::expand_uuid;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -29,7 +33,7 @@ use objc2_io_bluetooth::{
     IOBluetoothDevice, IOBluetoothHostController, IOBluetoothSDPDataElement,
     IOBluetoothSDPServiceRecord,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 /// SDP attribute `ServiceClassIDList`.
 ///
@@ -94,6 +98,23 @@ impl MacBluetooth {
         self.call(list_paired).await
     }
 
+    /// Subscribes to connect and disconnect events of paired devices.
+    ///
+    /// The bounded channel (capacity [`EVENT_CAPACITY`]) is made here, on the calling side, and
+    /// handed to the thread in a job, so nothing waits for a reply. If the job cannot be queued
+    /// (a full queue or a stopped thread) the sender is dropped with it and the returned receiver
+    /// is already closed. So it is when the thread refuses the subscription (Bluetooth off or
+    /// denied): a closed stream, which the manager handles, never a silent one (rule A1).
+    #[must_use]
+    pub fn events(&self) -> mpsc::Receiver<RawEvent> {
+        let (tx, rx) = mpsc::channel(EVENT_CAPACITY);
+        let job: Job = Box::new(move || super::notify::subscribe(tx));
+        if let Err(error) = self.bridge.send(job) {
+            tracing::debug!(error = ?error, "event subscription not delivered");
+        }
+        rx
+    }
+
     /// Forgets a device. macOS has no public way to unpair, so a paired device answers `Unpair`.
     ///
     /// # Errors
@@ -131,17 +152,31 @@ fn paired_objects() -> Vec<Retained<IOBluetoothDevice>> {
 }
 
 /// The device's address, if its address string parses.
-fn device_addr(device: &IOBluetoothDevice) -> Option<[u8; 6]> {
+pub(super) fn device_addr(device: &IOBluetoothDevice) -> Option<[u8; 6]> {
     // SAFETY: a plain property read on a live device object.
     let text = unsafe { device.addressString() }?;
     parse_address_string(&text.to_string())
+}
+
+/// Whether macOS has cached service records for the device (an SDP query ever ran).
+pub(super) fn has_cached_services(device: &IOBluetoothDevice) -> bool {
+    // SAFETY: a plain property read on a live device object; `None` when no SDP query ran.
+    unsafe { device.services() }.is_some()
 }
 
 fn list_paired() -> Result<Vec<RawDevice>, MacError> {
     check_ready()?;
     let mut out: Vec<RawDevice> = paired_objects()
         .iter()
-        .filter_map(|device| raw_device(device))
+        .filter_map(|device| {
+            let raw = raw_device(device)?;
+            // A connected device with no cached records is identified by one SDP query; the
+            // listing itself never waits for it or fails because of it.
+            if raw.connected && !raw.identity_read {
+                super::notify::maybe_identify(device);
+            }
+            Some(raw)
+        })
         .collect();
     out.sort_by_key(|device| device.addr);
     Ok(out)

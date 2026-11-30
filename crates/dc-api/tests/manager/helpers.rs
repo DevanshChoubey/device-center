@@ -177,6 +177,8 @@ pub(crate) struct Scripted {
     pub busy_opens: AtomicUsize,
     pub opens: Mutex<Vec<u128>>,
     pub modalias: Mutex<Option<String>>,
+    /// Whether the OS has read the device's identity facts (true by default).
+    pub identity_known: AtomicBool,
     /// When set, every open fails with this error (after the busy ones).
     pub open_error: Mutex<Option<TransportError>>,
     /// When set, every forget fails with this error and unpairs nothing.
@@ -203,6 +205,7 @@ impl Scripted {
             busy_opens: AtomicUsize::new(busy_opens),
             opens: Mutex::new(Vec::new()),
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
+            identity_known: AtomicBool::new(true),
             open_error: Mutex::new(None),
             forget_error: Mutex::new(None),
             forget_calls: AtomicUsize::new(0),
@@ -247,6 +250,7 @@ impl Transport for Scripted {
             let mut list = self.inner.paired_devices().await?;
             for d in &mut list {
                 d.modalias.clone_from(&self.modalias.lock().unwrap());
+                d.identity_known = self.identity_known.load(Ordering::SeqCst);
             }
             Ok(list)
         })
