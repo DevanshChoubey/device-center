@@ -22,8 +22,8 @@ use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADI
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    art_for, batteries as battery_views, can_forget, can_write, display_name, fresh_line,
-    link_view, model_label,
+    art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    model_label,
 };
 use crate::view::headphones::{
     BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
@@ -376,9 +376,10 @@ fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) ->
 /// "Forget This Device…", alone in a group of its own under "More" (:646-647). The group's title
 /// is an empty block whose margins collapse to the 30 px above it, so only the space is drawn.
 ///
-/// The row opens the confirmation dialog; it is enabled only while the snapshot backs a forget
-/// (`can_forget`, G7). A forget that is outstanding shows as pending from the manager's ticket,
-/// and one that was refused shows why, until the link changes or the user asks again (G38).
+/// The row opens the confirmation dialog. As in the mock it is active in every link state: an
+/// unpair needs no link, and the listing says the device is paired (G7). It is off while a
+/// forget is outstanding or was answered Ok and the device has not left the list yet, and it
+/// shows why a refused one was refused, until the link changes or the user asks again (G38).
 fn forget(
     ui: &mut Ui,
     core: &AppCore,
@@ -394,7 +395,7 @@ fn forget(
         core.forget_refusal(device.id)
             .map(|error| format!("{FORGET_REFUSED} {error}"))
     };
-    let enabled = can_forget(device) && !pending;
+    let enabled = !pending;
     let mut clicked = false;
     group(ui, pal, |ui| {
         let spec = RowSpec {

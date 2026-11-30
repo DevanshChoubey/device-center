@@ -108,6 +108,7 @@ pub fn recorded(
 pub struct ForgetProbe {
     calls: Arc<AtomicUsize>,
     refuse: Arc<AtomicBool>,
+    keep_listed: Arc<AtomicBool>,
 }
 
 impl ForgetProbe {
@@ -121,6 +122,13 @@ impl ForgetProbe {
     /// Makes every later forget fail as if the OS refused it, unpairing nothing.
     pub fn refuse(&self, on: bool) {
         self.refuse.store(on, Ordering::SeqCst);
+    }
+
+    /// Makes every later forget answer Ok while the device stays in the paired-device listing:
+    /// the frame between the OS's answer and the listing that no longer has the device, kept
+    /// open for as long as a test wants to look at it.
+    pub fn keep_listed(&self, on: bool) {
+        self.keep_listed.store(on, Ordering::SeqCst);
     }
 }
 
@@ -293,6 +301,9 @@ impl Transport for Replayed {
             probe.calls.fetch_add(1, Ordering::SeqCst);
             if probe.refuse.load(Ordering::SeqCst) {
                 return Box::pin(async { Err(TransportError::AdapterOff) });
+            }
+            if probe.keep_listed.load(Ordering::SeqCst) {
+                return Box::pin(async { Ok(()) });
             }
         }
         self.inner.forget(addr)

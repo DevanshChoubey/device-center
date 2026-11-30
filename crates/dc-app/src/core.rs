@@ -15,7 +15,6 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
 use crate::route::Route;
-use crate::view::device::can_forget;
 use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
@@ -187,10 +186,11 @@ impl AppCore {
         self.writes.refusal_of(id)
     }
 
-    /// Opens the Forget dialog for the device, if the snapshot backs it: the device is listed,
-    /// its link is connected (`can_forget`), no forget of it is outstanding, no dialog is open and
-    /// there is a manager to send it to. The confirmation (rule A4) is made here, from the
-    /// device's current snapshot, and kept with the dialog. Returns whether the dialog opened.
+    /// Opens the Forget dialog for the device: the device is listed (in any link state: an
+    /// unpair needs no link, G7), no forget of it is pending or was answered Ok, no dialog is
+    /// open and there is a manager to send it to. The confirmation (rule A4) is made here, from
+    /// the device's current snapshot, and kept with the dialog; the dialog names the device and
+    /// model from that snapshot only. Returns whether the dialog opened.
     pub(crate) fn open_forget(&mut self, id: DeviceId) -> bool {
         if self.forget_dialog.is_some() || self.manager.is_none() || self.forgets.pending(id) {
             return false;
@@ -198,22 +198,16 @@ impl AppCore {
         let Some(device) = self.devices.iter().find(|d| d.id == id) else {
             return false;
         };
-        if !can_forget(device) {
-            return false;
-        }
         self.forget_dialog = Some((id, Confirmation::shown(device, FORGET_EFFECT)));
         true
     }
 
     /// The device the open Forget dialog is for, as the latest snapshot has it. `None` when no
-    /// dialog is open, and when the device is gone or no longer backs a forget: that dialog is
-    /// closed (`close_unbacked_dialog`), so it never names a stale device.
+    /// dialog is open, and when the device is gone from the list: that dialog is closed
+    /// (`close_unbacked_dialog`), so it never names a device that is not listed.
     pub fn forget_dialog(&self) -> Option<&DeviceSnapshot> {
         let (id, _) = self.forget_dialog.as_ref()?;
-        self.devices
-            .iter()
-            .find(|d| d.id == *id)
-            .filter(|d| can_forget(d))
+        self.devices.iter().find(|d| d.id == *id)
     }
 
     /// Closes the dialog and sends nothing.
@@ -221,8 +215,7 @@ impl AppCore {
         self.forget_dialog = None;
     }
 
-    /// Closes the Forget dialog if the device it is for is gone or does not back a forget any
-    /// more (its link dropped while the dialog was open). Nothing is sent.
+    /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.
     pub(crate) fn close_unbacked_dialog(&mut self) {
         if self.forget_dialog.is_some() && self.forget_dialog().is_none() {
             self.forget_dialog = None;
@@ -231,9 +224,9 @@ impl AppCore {
 
     /// Confirms the open Forget dialog: sends exactly one forget with the confirmation the dialog
     /// was opened with, then closes it. Sends nothing, and says so with `false`, when no dialog
-    /// is open, when the device is gone or does not back a forget now, or when a forget is
-    /// outstanding. The device is shown as pending from [`AppCore::forget_pending`] and leaves
-    /// the list only when the manager stops reporting it.
+    /// is open, when the device has left the list, or when a forget is pending or was answered
+    /// Ok. The device is shown as pending from [`AppCore::forget_pending`] until the manager
+    /// stops reporting it.
     pub(crate) fn confirm_forget(&mut self) -> bool {
         self.close_unbacked_dialog();
         let Some((id, confirmation)) = self.forget_dialog.take() else {
@@ -246,7 +239,8 @@ impl AppCore {
         self.forgets.request(manager, id, confirmation)
     }
 
-    /// Whether a forget of the device has been asked for and not yet answered.
+    /// Whether a forget of the device has been asked for and not yet answered, or was answered
+    /// Ok and the device is still listed (it leaves only when the manager stops reporting it).
     pub fn forget_pending(&self, id: DeviceId) -> bool {
         self.forgets.pending(id)
     }
@@ -395,8 +389,12 @@ impl AppCore {
             if self.links.insert(device.id, link) != Some(link) {
                 self.writes.forget_refusal(device.id);
                 self.forgets.forget_refusal(device.id);
+                self.forgets.clear_forgotten(device.id);
             }
         }
+        // A device that left the list is no longer one to wait for.
+        let listed: Vec<DeviceId> = self.devices.iter().map(|d| d.id).collect();
+        self.forgets.retain_forgotten(&listed);
     }
 
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise

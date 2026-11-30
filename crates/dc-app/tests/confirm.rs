@@ -99,10 +99,15 @@ fn cancel_sends_nothing() {
 
 #[test]
 fn a_click_outside_the_dialog_sends_nothing_and_leaves_it_open() {
-    // The scrim takes the click (rule A4: only a button decides).
+    // The scrim takes the click (rule A4: only a button decides). The click lands on the
+    // sidebar's Home item, which is a live control under the scrim: without the scrim it would
+    // leave the page.
     let mut rig = Rig::state_probed("forget.dark");
-    rig.click_at(egui::pos2(10.0, 10.0));
+    let home = rig.rect_of("Home").center();
+    let page = rig.route();
+    rig.click_at(home);
     assert!(dialog_is_open(&rig));
+    assert_eq!(rig.route(), page, "the click did not reach the sidebar");
     assert_eq!(rig.forget_calls(), 0);
 }
 
@@ -139,41 +144,109 @@ fn confirm_sends_exactly_one_forget_and_the_device_leaves_when_the_manager_says(
 
 #[test]
 fn the_dialog_names_the_device_of_the_snapshot_it_was_opened_on() {
-    // The token is made when the dialog opens: the dialog is the one the user was shown, and
-    // the forget it sends is for that device (the manager refuses a token for another).
-    let mut rig = Rig::state_probed("headphones.dark");
+    // Two devices are listed. The dialog opened on the second names that one, and the forget it
+    // sends is for that one: the other stays listed.
+    let mut rig = Rig::new_two_devices("xm4_mock_base_derived.txt", ThemeMode::Dark);
+    rig.at("14:28:02");
+    let named = |rig: &Rig, name: &str| {
+        rig.core()
+            .devices()
+            .iter()
+            .find(|d| d.name.as_deref() == Some(name))
+            .map(|d| d.id)
+    };
+    let (Some(studio), Some(desk)) = (named(&rig, "Studio Cans"), named(&rig, "Desk Buds")) else {
+        panic!("both devices are listed: {:?}", rig.core().devices());
+    };
+    assert_ne!(studio, desk);
+    rig.go(Route::Device(desk));
     rig.open_forget();
-    assert!(dialog_is_open(&rig));
-    assert_eq!(
-        rig.core().forget_dialog().map(|d| d.id),
-        Some(rig.device().id)
-    );
+    assert_eq!(rig.core().forget_dialog().map(|d| d.id), Some(desk));
+    assert!(rig.has("Forget Desk Buds?"));
+    assert!(!rig.has("Forget Studio Cans?"));
+    rig.click("Forget Device");
+    rig.advance_ms(5_000);
+    let left: Vec<_> = rig.core().devices().iter().map(|d| d.id).collect();
+    assert_eq!(left, vec![studio], "only the device the dialog named left");
 }
 
 #[test]
-fn a_device_that_is_not_connected_cannot_open_forget() {
+fn a_device_that_is_not_connected_can_open_and_confirm_forget() {
+    // The mock keeps the row active in every state and an unpair needs no link (G7, M5). The
+    // dialog still names the device and model from the snapshot only.
     for state in ["headphones.dark.stale", "headphones.dark.reconnecting"] {
         let mut rig = Rig::state_probed(state);
         assert!(
             !matches!(rig.device().link, LinkState::Connected { .. }),
             "{state}"
         );
-        assert!(rig.disabled(ROW), "{state}: the row is off");
-        // Not by its row, and not by an intent a screen could return.
-        rig.inject_intent(Intent::OpenForget(rig.device().id));
-        assert!(!dialog_is_open(&rig), "{state}: no dialog");
-        assert!(rig.core().forget_dialog().is_none(), "{state}");
-        rig.inject_intent(Intent::ConfirmDialog);
+        assert!(!rig.disabled(ROW), "{state}: the row is on");
+        rig.open_forget();
+        assert!(dialog_is_open(&rig), "{state}: the dialog opened");
+        assert!(
+            rig.has("Sony WH-1000XM4"),
+            "{state}: the model of the snapshot"
+        );
+        rig.click("Forget Device");
         rig.advance_ms(5_000);
-        assert_eq!(rig.forget_calls(), 0, "{state}: nothing was sent");
+        assert_eq!(rig.forget_calls(), 1, "{state}: exactly one forget");
     }
 }
 
 #[test]
-fn a_dialog_whose_link_drops_while_it_is_open_closes_for_good_and_sends_nothing() {
-    // The link opens at 14:28:00 and drops 5 s later; the dialog was opened before that. The
-    // app reconnects after 3 s (14:28:08), and that is a new link: the dialog opened on the old
-    // one does not come back with it.
+fn a_forgotten_device_is_not_offered_forget_again_before_it_leaves_the_list() {
+    // The OS answered Ok but the device is still listed (the manager has not listed again, or
+    // that listing failed): the frame between the answer and the device leaving. The row stays
+    // off, no second dialog opens and nothing more is sent.
+    let mut rig = Rig::state_probed("forget.dark");
+    let id = rig.device().id;
+    rig.keep_listed_after_forget();
+    rig.click("Forget Device");
+    rig.advance_ms(5_000);
+    assert_eq!(rig.forget_calls(), 1);
+    assert!(listed(&rig), "the device is still listed");
+    assert!(rig.core().forget_pending(id), "marked forgotten");
+    assert!(rig.disabled(ROW), "the row is off");
+    assert_eq!(
+        rig.description_of(ROW).as_deref(),
+        Some("Unpairing\u{2026}")
+    );
+    rig.inject_intent(Intent::OpenForget(id));
+    assert!(!dialog_is_open(&rig), "no second dialog");
+    rig.inject_intent(Intent::ConfirmDialog);
+    rig.advance_ms(60_000);
+    assert_eq!(rig.forget_calls(), 1, "nothing is sent again");
+}
+
+#[test]
+fn the_forgotten_mark_ends_when_the_link_changes() {
+    // The link drops at 14:28:10. A mark for a device that is still listed does not outlive the
+    // link it was made on.
+    let opts = ReplayOptions {
+        disconnect_at_ms: Some(10_000),
+        ..ReplayOptions::default()
+    };
+    let mut rig = Rig::new_probed(
+        "xm4_mock_base_derived.txt",
+        opts,
+        Some(vec![600_000]),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:02");
+    rig.show(Screen::Device);
+    rig.keep_listed_after_forget();
+    rig.open_forget();
+    rig.click("Forget Device");
+    rig.at("14:28:06");
+    assert!(rig.disabled(ROW), "forgotten, still listed");
+    rig.at("14:28:12");
+    assert!(!rig.disabled(ROW), "the link changed: the mark is gone");
+}
+
+#[test]
+fn a_dialog_stays_open_when_the_link_drops_and_confirm_sends_one_forget() {
+    // Forget needs no link (M5): a drop while the dialog is open leaves the device listed, so
+    // the dialog still names it and Confirm sends exactly one forget.
     let opts = ReplayOptions {
         disconnect_at_ms: Some(5_000),
         ..ReplayOptions::default()
@@ -181,7 +254,7 @@ fn a_dialog_whose_link_drops_while_it_is_open_closes_for_good_and_sends_nothing(
     let mut rig = Rig::new_probed(
         "xm4_mock_base_derived.txt",
         opts,
-        Some(vec![3_000]),
+        Some(vec![600_000]),
         ThemeMode::Dark,
     );
     rig.at("14:28:02");
@@ -190,24 +263,11 @@ fn a_dialog_whose_link_drops_while_it_is_open_closes_for_good_and_sends_nothing(
     assert!(dialog_is_open(&rig));
     rig.at("14:28:06");
     assert!(!matches!(rig.device().link, LinkState::Connected { .. }));
-    assert!(
-        !dialog_is_open(&rig),
-        "the dialog no longer names a device the snapshot backs"
-    );
-    rig.at("14:28:10");
-    assert!(
-        matches!(rig.device().link, LinkState::Connected { .. }),
-        "{:?}: the link is back",
-        rig.device().link
-    );
-    assert!(
-        !dialog_is_open(&rig),
-        "a dialog of the old link is not shown again"
-    );
-    // A Confirm that reaches the shell anyway sends nothing either.
-    rig.inject_intent(Intent::ConfirmDialog);
-    rig.advance_ms(5_000);
-    assert_eq!(rig.forget_calls(), 0);
+    assert!(dialog_is_open(&rig), "the device is still listed");
+    rig.click("Forget Device");
+    rig.at("14:28:12");
+    assert_eq!(rig.forget_calls(), 1);
+    assert!(!listed(&rig));
 }
 
 #[test]

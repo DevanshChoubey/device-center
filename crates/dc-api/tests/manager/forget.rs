@@ -3,8 +3,8 @@
 
 use crate::helpers::*;
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use dc_api::{ApiError, Confirmation, DeviceSnapshot};
 use dc_core::DeviceId;

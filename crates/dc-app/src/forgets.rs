@@ -2,11 +2,13 @@
 //!
 //! A forget is a request to the manager ([`DeviceManager::forget`]) with the [`Confirmation`] the
 //! dialog made; the answer arrives later on a ticket, which [`Forgets::poll`] reads without
-//! blocking. Success changes nothing here: the device leaves the list only because the manager
-//! stops reporting it (rule A5). A refusal is kept so the page can say so, and it belongs to the
+//! blocking. Success does not remove the device: it leaves the list only because the manager
+//! stops reporting it (rule A5). Until then it is marked forgotten and counts as pending, so it
+//! is not offered Forget again; the mark ends when the device leaves the list or its link
+//! changes. A refusal is kept so the page can say so, and it belongs to the
 //! link it was made on, as a write's does (see [`Writes`](crate::writes::Writes)).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dc_api::{ApiError, Confirmation, DeviceManager, Ticket};
 use dc_core::DeviceId;
@@ -16,6 +18,8 @@ use dc_core::DeviceId;
 pub struct Forgets {
     outstanding: BTreeMap<DeviceId, Ticket<()>>,
     refusals: BTreeMap<DeviceId, ApiError>,
+    /// Devices whose forget was answered Ok and that the manager still lists.
+    forgotten: BTreeSet<DeviceId>,
 }
 
 impl Forgets {
@@ -25,7 +29,8 @@ impl Forgets {
     }
 
     /// Asks the manager to forget `id` with `confirmation`. One ticket per device: refused here,
-    /// with nothing sent, while the device has one outstanding (the answer is `false`).
+    /// with nothing sent, while the device has one outstanding or is marked forgotten (the
+    /// answer is `false`).
     /// Otherwise the device's earlier refusal is dropped, the request is sent and the answer is
     /// `true`.
     pub fn request(
@@ -34,7 +39,7 @@ impl Forgets {
         id: DeviceId,
         confirmation: Confirmation,
     ) -> bool {
-        if self.outstanding.contains_key(&id) {
+        if self.pending(id) {
             return false;
         }
         self.refusals.remove(&id);
@@ -45,14 +50,14 @@ impl Forgets {
 
     /// Records that a forget could not be asked for at all (there is no manager).
     pub fn refuse(&mut self, id: DeviceId, error: ApiError) {
-        if !self.outstanding.contains_key(&id) {
+        if !self.pending(id) {
             self.refusals.insert(id, error);
         }
     }
 
     /// The devices whose forget was answered since the last call. Never blocks. An error is kept
-    /// as the device's refusal; a success is not recorded (the device is gone from the list, or
-    /// is not yet, as the manager says).
+    /// as the device's refusal; a success marks the device forgotten until the manager stops
+    /// listing it or its link changes.
     pub fn poll(&mut self) -> Vec<DeviceId> {
         let answered: Vec<(DeviceId, Result<(), ApiError>)> = self
             .outstanding
@@ -62,8 +67,13 @@ impl Forgets {
         let mut ids = Vec::new();
         for (id, answer) in answered {
             self.outstanding.remove(&id);
-            if let Err(error) = answer {
-                self.refusals.insert(id, error);
+            match answer {
+                Ok(()) => {
+                    self.forgotten.insert(id);
+                }
+                Err(error) => {
+                    self.refusals.insert(id, error);
+                }
             }
             ids.push(id);
         }
@@ -75,9 +85,21 @@ impl Forgets {
         self.refusals.remove(&id);
     }
 
-    /// Whether a forget of the device has not been answered.
+    /// Drops the device's forgotten mark (its link changed).
+    pub fn clear_forgotten(&mut self, id: DeviceId) {
+        self.forgotten.remove(&id);
+    }
+
+    /// Keeps the forgotten marks of the listed devices only: a device the manager no longer
+    /// lists is gone, which is what the mark was waiting for.
+    pub fn retain_forgotten(&mut self, listed: &[DeviceId]) {
+        self.forgotten.retain(|id| listed.contains(id));
+    }
+
+    /// Whether a forget of the device has not been answered, or was answered Ok and the device
+    /// has not left the list.
     pub fn pending(&self, id: DeviceId) -> bool {
-        self.outstanding.contains_key(&id)
+        self.outstanding.contains_key(&id) || self.forgotten.contains(&id)
     }
 
     /// Why the device's last forget was refused, if it was.

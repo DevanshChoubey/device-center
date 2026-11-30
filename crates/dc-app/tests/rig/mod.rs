@@ -306,7 +306,7 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
-        Rig::probed(fixture, opts, backoff_ms, theme, false)
+        Rig::probed(fixture, opts, backoff_ms, theme, false, None)
     }
 
     #[expect(
@@ -320,6 +320,7 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
         watch_forgets: bool,
+        second: Option<String>,
     ) -> Rig {
         let probe = ForgetProbe::default();
         let probe_of_transport = probe.clone();
@@ -347,7 +348,9 @@ impl Rig {
             let manager_clock = app_clock.clone();
             let manager_repaint = Arc::clone(&repaint);
             let source = Source::Built(Box::new(move || {
-                let transport = if watch_forgets {
+                let transport = if let Some(second) = &second {
+                    testing::recorded_many(&[(&text, opts), (second, opts)])
+                } else if watch_forgets {
                     testing::recorded_probed(&text, opts, &probe_of_transport)
                 } else {
                     testing::recorded(&text, opts)
@@ -387,7 +390,27 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
-        Rig::probed(fixture, opts, backoff_ms, theme, true)
+        Rig::probed(fixture, opts, backoff_ms, theme, true, None)
+    }
+
+    /// A rig with two paired devices: the fixture's device ("Studio Cans") and a second one made
+    /// from the same fixture with another address (02:00:00:00:00:02) and name ("Desk Buds"), a
+    /// change of two header lines only. No forget probe (the transport is the pair).
+    pub fn new_two_devices(fixture: &str, theme: ThemeMode) -> Rig {
+        let second = fixture_text(fixture)
+            .replace(
+                "# address: 02:00:00:00:00:01",
+                "# address: 02:00:00:00:00:02",
+            )
+            .replace("# name: Studio Cans", "# name: Desk Buds");
+        Rig::probed(
+            fixture,
+            ReplayOptions::default(),
+            None,
+            theme,
+            false,
+            Some(second),
+        )
     }
 
     /// The description of the widget with this exact label (a row's second line).
@@ -429,6 +452,12 @@ impl Rig {
         self.probe.calls()
     }
 
+    /// Makes the transport answer every later forget Ok while the device stays listed (a rig of
+    /// [`Rig::state_probed`]): the time between the answer and the device leaving the list.
+    pub fn keep_listed_after_forget(&self) {
+        self.probe.keep_listed(true);
+    }
+
     /// Makes the transport refuse every later forget, as the OS would (a rig of
     /// [`Rig::state_probed`]).
     pub fn refuse_forgets(&self) {
@@ -447,6 +476,7 @@ impl Rig {
             plan.backoff_ms,
             plan.theme,
             watch_forgets,
+            None,
         );
         for step in plan.steps {
             match step {

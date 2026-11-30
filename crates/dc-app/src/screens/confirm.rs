@@ -3,7 +3,8 @@
 //! It names the device, its model and the effect (rule A4). It returns an [`Intent`] and never
 //! calls the manager: Confirm is [`Intent::ConfirmDialog`], and Cancel (the button or Escape) is
 //! [`Intent::CancelDialog`], which sends nothing. The dialog is drawn only for the device the
-//! latest snapshot says backs a forget (`AppCore::forget_dialog`).
+//! device the latest snapshot lists (`AppCore::forget_dialog`); it names the device and model from
+//! that snapshot only, and a device whose model is not known is "Unrecognised device".
 
 use dc_api::FORGET_EFFECT;
 use egui::Context;
@@ -16,8 +17,8 @@ use crate::view::device::{display_name, model_label};
 use crate::widgets::button::BtnKind;
 use crate::widgets::dialog::{DialogOutcome, DialogSpec, dialog};
 
-/// The paragraph (design/mock/index.html:828).
-// derived-doc: design/mock/index.html:828, commit 2428585.
+/// The paragraph (design/mock/index.html:829).
+// derived-doc: design/mock/index.html:829, commit 2428585.
 pub const FORGET_BODY: &str =
     "This unpairs it from this computer. To use it again you will have to pair it again.";
 
