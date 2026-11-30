@@ -25,10 +25,11 @@ use dc_protocol::pixel::messages::{
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::pixel::rpc::Status;
 
+use super::write::Expected;
 use crate::DeviceSnapshot;
 use crate::pixel::{PixelEqPreset, PixelReadings};
 use crate::pixel_snapshot::{Visit, visit_pixel};
-use crate::session::reading::observe;
+use crate::session::reading::{time_out, update};
 
 /// Why a reading has no value, when it is not one of the link's own errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,9 +192,9 @@ pub(super) fn apply_value(
                 freshness,
             };
         }
-        SettingValue::AncState(state) => observe(&mut p.noise_control, state, freshness),
-        SettingValue::VolumeEq(on) => observe(&mut p.volume_eq, on, freshness),
-        SettingValue::CurrentEq(bands) => observe(&mut p.eq, bands, freshness),
+        SettingValue::AncState(state) => report(&mut p.noise_control, state, freshness),
+        SettingValue::VolumeEq(on) => report(&mut p.volume_eq, on, freshness),
+        SettingValue::CurrentEq(bands) => report(&mut p.eq, bands, freshness),
         SettingValue::LastSavedEq(bands) => {
             p.last_saved_eq = Reading::Value {
                 value: bands,
@@ -391,4 +392,61 @@ impl Visit for NoReply {
             *reading = Reading::Error(ReadError::NoReply);
         }
     }
+}
+
+/// The device reported `value` for a setting. Outside a write it is the confirmed value; while a
+/// write is pending it is only what the device last reported, and the write stays pending until
+/// its own read-back says (plan call 4).
+fn report<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+    update(reading, |old| match old {
+        Reading::Value {
+            value: WriteState::Pending {
+                requested, since, ..
+            },
+            ..
+        } => Reading::Value {
+            value: WriteState::Pending {
+                requested,
+                last_confirmed: value,
+                since,
+            },
+            freshness,
+        },
+        Reading::Value { value: state, .. } => Reading::Value {
+            value: state.observe(value),
+            freshness,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => Reading::Value {
+            value: WriteState::Confirmed(value),
+            freshness,
+        },
+    });
+}
+
+/// A write ended: confirmed (the read-back held the requested value), or not.
+pub(super) fn finish_write(
+    p: &mut PixelReadings,
+    gesture: &Reading<GestureLoop>,
+    expected: Expected,
+    confirmed: bool,
+) {
+    fn settle<T: Clone>(reading: &mut Reading<WriteState<T>>, want: &T, confirmed: bool) {
+        update(reading, |old| {
+            if let Reading::Value { freshness, .. } = &old
+                && confirmed
+            {
+                return Reading::Value {
+                    value: WriteState::Confirmed(want.clone()),
+                    freshness: *freshness,
+                };
+            }
+            time_out(old)
+        });
+    }
+    match expected {
+        Expected::Anc(want) => settle(&mut p.noise_control, &want, confirmed),
+        Expected::VolumeEq(want) => settle(&mut p.volume_eq, &want, confirmed),
+        Expected::Eq(want) => settle(&mut p.eq, &want, confirmed),
+    }
+    derive(p, gesture);
 }

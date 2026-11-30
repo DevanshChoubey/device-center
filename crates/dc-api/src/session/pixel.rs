@@ -48,6 +48,8 @@ use tracing::{Instrument as _, debug, info, info_span, trace};
 mod values;
 mod write;
 
+use self::write::{FIRST_WRITE_CALL_ID, PendingWrite};
+
 use self::values::{
     NoReply, NotBusy, apply_battery, apply_change, apply_firmware, apply_gap, apply_no_reply,
     apply_value, not_reported, refused, undecodable, visit,
@@ -130,6 +132,10 @@ struct Session {
     awaiting: Option<u32>,
     /// The reply to [`Self::awaiting`], once it arrived.
     reply: Option<RpcPacket>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
+    /// The call id of the next write; its read-back takes the next one.
+    next_write_id: u32,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
@@ -160,6 +166,8 @@ impl Session {
             chain_due: false,
             awaiting: None,
             reply: None,
+            write: None,
+            next_write_id: FIRST_WRITE_CALL_ID,
             deferred: VecDeque::new(),
         }
     }
@@ -301,11 +309,17 @@ impl Session {
         }
     }
 
-    /// A command that arrived while waiting on the device. A setting is held until the session
-    /// is idle (or refused when the held queue is full); a refresh is moot: a read is under way.
+    /// A command that arrived while waiting on the device. A setting is refused at once while a
+    /// write waits (one at a time, never queued behind another write), and when the held queue is
+    /// full; otherwise it is held until the session is idle. A refresh is moot: a read is under
+    /// way.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
             Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
                 // The held-back queue is full (bounded, rule D2).
                 let _ = reply.send(Err(ApiError::TooManyRequests));
@@ -563,6 +577,7 @@ impl Session {
             s.link = link;
             visit(s, &mut Stale(now));
         });
+        self.abandon_write();
         self.commands.close();
         let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
         while let Ok(command) = self.commands.try_recv() {

@@ -19,18 +19,20 @@ use dc_core::{
 use dc_protocol::model::MAESTRO_UUID;
 use dc_protocol::pixel::models::{PIXEL_BUDS, PixelModel};
 use dc_transport::{BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::run_pixel;
-use crate::DeviceSnapshot;
 use crate::pixel::PixelReadings;
+use crate::pixel::PixelSetting;
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod writes;
 
 pub(super) const INIT: &str =
     include_str!("../../../../tests/fixtures/pixel_buds_init_derived.txt");
@@ -110,6 +112,55 @@ pub(super) const SW_TWO_VERSIONS: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d
 
 // derived-upstream: googleBudsProtocol.js, c7d169b, computed by an independent script; a runtime push with the case first: left 72 not charging, right 65 charging, case 40 not charging.
 pub(super) const RUNTIME_FULL: &str = "7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 14 32 12 0a 04 08 28 10 01 12 04 08 48 10 01 1a 04 08 41 10 02 30 00 38 01 fa 08 2b 6a 7e";
+
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write anc=1 (call id 101).
+pub(super) const W_ANC1: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 01 30 00 38 65 e0 bf f8 e1 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write anc=4 (call id 101).
+pub(super) const W_ANC4: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 04 30 00 38 65 90 30 18 29 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in write reply, status OK (call id 101).
+pub(super) const W_OK: &str =
+    "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 00 30 00 38 65 ae 9d 33 76 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in write reply, SERVER_ERROR status 9 (call id 101).
+pub(super) const W_SE: &str =
+    "7e 00 2b 03 08 05 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 00 30 09 38 65 c3 ab 8a 90 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in write reply SERVER_ERROR status 9 with call id 99, which nobody awaits.
+pub(super) const W_OK_99: &str =
+    "7e 00 2b 03 08 05 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 00 30 09 38 63 f6 0e e9 79 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out ReadSetting 13 (read-back, call id 102).
+pub(super) const RB_13: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 66 86 73 c5 14 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, ANC state 1 (call id 102).
+pub(super) const RB_ANC1: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 01 30 00 38 66 7a b9 15 5e 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, ANC state 2 (call id 102).
+pub(super) const RB_ANC2: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 02 30 00 38 66 aa c3 b5 19 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, ANC state 4 (call id 102).
+pub(super) const RB_ANC4: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 04 30 00 38 66 0a 36 f5 96 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in settings push, ANC state 1 (call id 4).
+pub(super) const STREAM_ANC1: &str = "7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 04 22 02 68 01 30 00 38 04 3c e2 6e ba 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write EQ [-3,1,1,-1,3] (call id 101).
+pub(super) const W_EQ_BAL: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 1e 22 1c 82 01 19 0d 00 00 40 c0 15 00 00 80 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 40 40 30 00 38 65 94 6f 64 e2 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out ReadSetting 16 (read-back, call id 102).
+pub(super) const RB_16: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 10 30 00 38 66 b5 20 b5 8c 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, EQ [-3,1,1,-1,3] (call id 102).
+pub(super) const RB_EQ_BAL: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 1e 22 1c 82 01 19 0d 00 00 40 c0 15 00 00 80 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 40 40 30 00 38 66 b8 df 48 ca 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write EQ [-1,0,4,2,0] (call id 101).
+pub(super) const W_EQ_LAST: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 1e 22 1c 82 01 19 0d 00 00 80 bf 15 00 00 00 00 1d 00 00 80 40 25 00 00 00 40 2d 00 00 00 00 30 00 38 65 d7 e2 fb e2 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, EQ [-1,0,4,2,0] (call id 102).
+pub(super) const RB_EQ_LAST: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 1e 22 1c 82 01 19 0d 00 00 80 bf 15 00 00 00 00 1d 00 00 80 40 25 00 00 00 40 2d 00 00 00 00 30 00 38 66 fb 52 d7 ca 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write volume EQ off (call id 101).
+pub(super) const W_VOL_OFF: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 78 00 30 00 38 65 cb 94 4e df 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out ReadSetting 15 (read-back, call id 102).
+pub(super) const RB_15: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0f 30 00 38 66 e6 20 05 6e 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, volume EQ off (call id 102).
+pub(super) const RB_VOL_OFF: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 78 00 30 00 38 66 51 92 a3 60 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write anc=3 (call id 103).
+pub(super) const W2_ANC3: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 03 30 00 38 67 ac 8d 36 75 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in write reply, status OK (call id 103).
+pub(super) const W2_OK: &str =
+    "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 00 30 00 38 67 82 fc 3d 98 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out ReadSetting 13 (read-back, call id 104).
+pub(super) const RB2_13: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 68 81 5e 7d 5d f3 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, ANC state 3 (call id 104).
+pub(super) const RB2_ANC3: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 03 30 00 38 68 1d c7 6d c3 7e";
 
 /// The lines of the init exchange before any push: the buds' software info, our two
 /// subscriptions and the five reads with their replies (the Task 7 fixture, without its pushes).
@@ -295,6 +346,19 @@ impl Harness {
 
     pub(super) async fn at(&self, t: u64) {
         sleep_until(self.start.checked_add(Duration::from_millis(t)).unwrap()).await;
+    }
+
+    /// Asks for a setting; the answer comes on the returned channel.
+    pub(super) async fn set(
+        &self,
+        setting: PixelSetting,
+    ) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(SessionCommand::Set(Setting::Pixel(setting), tx))
+            .await
+            .unwrap();
+        rx
     }
 
     pub(super) async fn refresh(&self) {
