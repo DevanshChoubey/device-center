@@ -219,17 +219,18 @@ fn a_forgotten_device_is_not_offered_forget_again_before_it_leaves_the_list() {
 }
 
 #[test]
-fn the_forgotten_mark_ends_when_the_link_changes() {
-    // The link drops at 14:28:10. A mark for a device that is still listed does not outlive the
-    // link it was made on.
+fn the_forgotten_mark_survives_the_link_dropping_and_ends_with_a_new_link() {
+    // BlueZ drops the link before it removes the device, so the drop comes with the Ok. The
+    // link drops at 14:28:05, right after the forget; the device is still listed. A drop to
+    // not-connected must not offer Forget again; a new connected link ends the mark.
     let opts = ReplayOptions {
-        disconnect_at_ms: Some(10_000),
+        disconnect_at_ms: Some(5_000),
         ..ReplayOptions::default()
     };
     let mut rig = Rig::new_probed(
         "xm4_mock_base_derived.txt",
         opts,
-        Some(vec![600_000]),
+        Some(vec![3_000]),
         ThemeMode::Dark,
     );
     rig.at("14:28:02");
@@ -237,10 +238,22 @@ fn the_forgotten_mark_ends_when_the_link_changes() {
     rig.keep_listed_after_forget();
     rig.open_forget();
     rig.click("Forget Device");
-    rig.at("14:28:06");
+    rig.at("14:28:04");
     assert!(rig.disabled(ROW), "forgotten, still listed");
-    rig.at("14:28:12");
-    assert!(!rig.disabled(ROW), "the link changed: the mark is gone");
+    rig.at("14:28:06");
+    assert!(
+        !matches!(rig.device().link, LinkState::Connected { .. }),
+        "the link dropped"
+    );
+    assert!(listed(&rig));
+    assert!(rig.disabled(ROW), "a drop does not offer Forget again");
+    rig.at("14:28:10");
+    assert!(
+        matches!(rig.device().link, LinkState::Connected { .. }),
+        "{:?}: a new link",
+        rig.device().link
+    );
+    assert!(!rig.disabled(ROW), "a new connected link ends the mark");
 }
 
 #[test]

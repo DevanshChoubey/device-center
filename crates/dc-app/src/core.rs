@@ -389,7 +389,11 @@ impl AppCore {
             if self.links.insert(device.id, link) != Some(link) {
                 self.writes.forget_refusal(device.id);
                 self.forgets.forget_refusal(device.id);
-                self.forgets.clear_forgotten(device.id);
+                // BlueZ drops the link before it removes the device, so a drop is no reason
+                // to offer Forget again; a new connected link is.
+                if link.is_some() {
+                    self.forgets.clear_forgotten(device.id);
+                }
             }
         }
         // A device that left the list is no longer one to wait for.

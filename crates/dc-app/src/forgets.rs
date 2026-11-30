@@ -4,8 +4,8 @@
 //! dialog made; the answer arrives later on a ticket, which [`Forgets::poll`] reads without
 //! blocking. Success does not remove the device: it leaves the list only because the manager
 //! stops reporting it (rule A5). Until then it is marked forgotten and counts as pending, so it
-//! is not offered Forget again; the mark ends when the device leaves the list or its link
-//! changes. A refusal is kept so the page can say so, and it belongs to the
+//! is not offered Forget again; the mark ends when the device leaves the list or a new connected
+//! link appears (a drop does not end it: the OS drops the link before it removes the device). A refusal is kept so the page can say so, and it belongs to the
 //! link it was made on, as a write's does (see [`Writes`](crate::writes::Writes)).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,7 +57,7 @@ impl Forgets {
 
     /// The devices whose forget was answered since the last call. Never blocks. An error is kept
     /// as the device's refusal; a success marks the device forgotten until the manager stops
-    /// listing it or its link changes.
+    /// listing it or a new connected link appears.
     pub fn poll(&mut self) -> Vec<DeviceId> {
         let answered: Vec<(DeviceId, Result<(), ApiError>)> = self
             .outstanding
@@ -85,7 +85,7 @@ impl Forgets {
         self.refusals.remove(&id);
     }
 
-    /// Drops the device's forgotten mark (its link changed).
+    /// Drops the device's forgotten mark (a new connected link).
     pub fn clear_forgotten(&mut self, id: DeviceId) {
         self.forgotten.remove(&id);
     }
