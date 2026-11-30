@@ -217,6 +217,11 @@ has `Transport::forget` and `scripts/package-release.sh`. The plan was first wri
       unchanged. Only the device-id hash differs if the order is wrong, and the hash is never
       compared across OSes.
     - Hardware step W-2 confirms it.
+    - **Also `pending` (W-6): the protection level of `StreamSocket.ConnectAsync`.** The
+      two-argument overload is used. Microsoft's page
+      (<https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.connectasync>,
+      read 2026-12-01) does not say which level it uses for RFCOMM. W-6 records the negotiated
+      `RfcommDeviceService.ProtectionLevel` against `MaxProtectionLevel` on the XM4.
 11. **`start_system_is_not_supported_off_linux` stops running on CI** (Task S1; **accepted by
     the owner**). Its cfg narrows from "not Linux" to "not Linux, Windows or macOS", with the
     assertion unchanged, because on the Windows and macOS runners it would now open the real

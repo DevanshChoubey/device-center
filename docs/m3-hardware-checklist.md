@@ -50,6 +50,11 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   - Expect a "link lost" line, and later values that are stale.
   - `.\dc.exe status <id>` must not show the battery as live: it shows it as earlier (stale) or
     not connected.
+  - With debug logging on, the "rfcomm link closed" line gives the reason (eof, read or write
+    HRESULT) and the close result. Record it; it settles whether a zero-length read is end of
+    stream and whether `Close` ends a pending read.
+  - Also record the negotiated `RfcommDeviceService.ProtectionLevel` against `MaxProtectionLevel`
+    (`pending`: the protection level `ConnectAsync` uses is not documented).
 - **W-7 Reconnect.** Switch the headphones on. `watch`, or a new `status`, shows them connected
   again with live values within about 30 s and no manual step.
 - **W-8 App.** Run `device-center.exe`.
