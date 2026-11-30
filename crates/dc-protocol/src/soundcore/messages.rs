@@ -1,0 +1,432 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), soundcoreSocket.js (_handleFrame :120-131,
+// _handleState :133-171, _handleDualDevices :173-181, _emitSettings :234-253, setFlag :255-259,
+// setAutoPowerOff :261-266, _emitTouchControls :276-289, setGesture :291-306, setAmbientCycle :308-310,
+// _readStateString :349-359), soundcoreConfig.js (Cmd :21-32, CmdDual :34-40, Rsp :42-47, decodeSoundModes :89-99,
+// encodeSoundModes :102-113, decodeDualDevices :120-139, ButtonId :145-150, ButtonSide :152-155, TouchActionId
+// :158-167), soundcoreDevice.js (updateAmbientCycle :520-530) and deviceConfigs/Liberty-4-NC.js, commit
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Soundcore messages: the state, the sound modes push, the LDAC reply and the dual connection
+//! pages, and the typed requests with their wire forms.
+//!
+//! No sensitive request exists here: there is no connect, disconnect or forget for a host, no LDAC
+//! or dual connection set, and no volume limiter write (owner ruling 1). Those commands
+//! (`0b 81` to `0b 84`, `01 ff`, `20 81`, `20 82`) need a confirmation flow first (rule A4).
+
+use thiserror::Error;
+
+use super::eq::{EQ_BLOCK_LENGTH, EqBlock, EqError, encode_set};
+use super::frame::Frame;
+use super::models::{Button, Flag, SoundcoreModel};
+
+mod values;
+
+pub use values::{
+    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SOUND_MODES_LENGTH,
+    SoundModes, SoundcoreAutoPowerOff, SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
+};
+
+/// Commands (`Cmd`, `CmdDual`, `Rsp`; `soundcoreConfig.js:21-47`).
+mod cmd {
+    pub(super) const STATE: u16 = 0x0101;
+    pub(super) const LDAC: u16 = 0x017F;
+    pub(super) const DUAL_DEVICES: u16 = 0x0B01;
+    pub(super) const SOUND_MODES_CHANGED: u16 = 0x0601;
+    pub(super) const SET_SOUND_MODES: u16 = 0x0681;
+    pub(super) const SET_AUTO_POWER_OFF: u16 = 0x0186;
+    pub(super) const SET_BUTTON_ACTION: u16 = 0x0481;
+    pub(super) const SET_AMBIENT_CYCLE: u16 = 0x0682;
+    pub(super) const SET_EQUALIZER: u16 = 0x0387;
+}
+
+/// Why a message could not be decoded, or a request could not be encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum MessageError {
+    /// The body is shorter than the message needs.
+    #[error("message {command:#06x} too short ({len} bytes)")]
+    TooShort {
+        /// The command.
+        command: u16,
+        /// The body length received.
+        len: usize,
+    },
+    /// A value is outside the range the earbuds accept.
+    #[error("{what} out of range: {raw}")]
+    OutOfRange {
+        /// Which value.
+        what: &'static str,
+        /// The raw value.
+        raw: u8,
+    },
+    /// A request carries an `Unknown(raw)` value, which is never sent.
+    #[error("{what} has an unknown value ({raw}) and is not sent")]
+    Unknown {
+        /// Which value.
+        what: &'static str,
+        /// The raw value.
+        raw: u8,
+    },
+    /// The model does not have this setting or this value of it.
+    #[error("{what} is not available on this model")]
+    NotOnModel {
+        /// Which setting.
+        what: &'static str,
+    },
+    /// The equalizer change cannot be built.
+    #[error(transparent)]
+    Equalizer(#[from] EqError),
+}
+
+/// A text field of the state that cannot be shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum FieldError {
+    /// The bytes are not UTF-8 text.
+    #[error("the field is not text")]
+    NotText,
+    /// The field is empty.
+    #[error("the field is empty")]
+    Empty,
+}
+
+/// The decoded `01 01` state of a model with a ported layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct State {
+    /// Left battery level, raw (0 to the model's maximum).
+    pub left: u8,
+    /// Right battery level, raw.
+    pub right: u8,
+    /// Case battery level, raw.
+    pub case: u8,
+    /// Left charging byte, raw (`1` is charging).
+    pub left_charging: u8,
+    /// Right charging byte, raw.
+    pub right_charging: u8,
+    /// Left firmware version.
+    pub firmware_left: Result<String, FieldError>,
+    /// Right firmware version.
+    pub firmware_right: Result<String, FieldError>,
+    /// The dual connection byte, raw (`1` is on).
+    pub dual_enabled: u8,
+    /// Each flag with its raw byte.
+    pub flags: [(Flag, u8); 8],
+    /// The auto power off setting.
+    pub auto_power_off: SoundcoreAutoPowerOff,
+    /// The volume limiter bytes: enabled, dB, refresh rate (raw).
+    pub volume_limit: (u8, u8, u8),
+    /// Each gesture with its action.
+    pub gestures: [(Button, Gesture); 8],
+    /// The ambient cycle byte, raw.
+    pub cycle: u8,
+    /// The sound modes.
+    pub sound_modes: SoundModes,
+    /// The equalizer block.
+    pub equalizer: EqBlock,
+}
+
+/// A decoded message from the earbuds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// The state (`01 01`).
+    State(Box<State>),
+    /// A state body of a length this model's layout does not cover (call 4).
+    StateLayoutNotPorted {
+        /// The body length.
+        len: usize,
+    },
+    /// The LDAC reply (`01 7f`): the first byte, `1` is on.
+    Ldac(u8),
+    /// The sound modes push (`06 01`).
+    SoundModes(SoundModes),
+    /// One page of the dual connection hosts (`0b 01`).
+    HostsPage {
+        /// How many pages.
+        total: u8,
+        /// This page, from 1.
+        index: u8,
+        /// The hosts on the page.
+        hosts: Vec<SoundcoreHost>,
+    },
+    /// A command this port does not read.
+    Unknown {
+        /// The command.
+        command: u16,
+        /// The body length.
+        len: usize,
+    },
+}
+
+fn byte_at(body: &[u8], offset: usize, command: u16) -> Result<u8, MessageError> {
+    body.get(offset).copied().ok_or(MessageError::TooShort {
+        command,
+        len: body.len(),
+    })
+}
+
+fn text_field(body: &[u8], (offset, len): (usize, usize)) -> Result<String, FieldError> {
+    let end = offset.saturating_add(len);
+    let bytes = body.get(offset..end).ok_or(FieldError::Empty)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| FieldError::NotText)?;
+    let text = text.trim_end_matches('\0').trim();
+    if text.is_empty() {
+        Err(FieldError::Empty)
+    } else {
+        Ok(text.to_owned())
+    }
+}
+
+fn auto_power_off(model: &SoundcoreModel, enabled: u8, index: u8) -> SoundcoreAutoPowerOff {
+    match enabled {
+        0 => SoundcoreAutoPowerOff::Off,
+        1 => model.auto_power_off_minutes.get(usize::from(index)).map_or(
+            SoundcoreAutoPowerOff::Unknown { enabled, index },
+            |minutes| SoundcoreAutoPowerOff::Minutes(*minutes),
+        ),
+        _ => SoundcoreAutoPowerOff::Unknown { enabled, index },
+    }
+}
+
+fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageError> {
+    let l = &model.layout;
+    let at = |offset: usize| byte_at(body, offset, cmd::STATE);
+    let flags = l
+        .flags
+        .iter()
+        .map(|slot| Ok((slot.flag, at(slot.offset)?)))
+        .collect::<Result<Vec<_>, MessageError>>()?;
+    let gestures = model
+        .button_order
+        .iter()
+        .enumerate()
+        .map(|(i, button)| {
+            let raw = at(l
+                .buttons
+                .saturating_add(i.saturating_mul(2))
+                .saturating_add(1))?;
+            Ok((
+                *button,
+                Gesture {
+                    action: GestureAction::from_byte(raw),
+                    raw,
+                },
+            ))
+        })
+        .collect::<Result<Vec<_>, MessageError>>()?;
+    let too_short = MessageError::TooShort {
+        command: cmd::STATE,
+        len: body.len(),
+    };
+    let sound_modes = body
+        .get(l.sound_modes..)
+        .and_then(SoundModes::decode)
+        .ok_or(too_short)?;
+    let eq_end = l.equalizer.saturating_add(EQ_BLOCK_LENGTH);
+    let equalizer = body
+        .get(l.equalizer..eq_end)
+        .and_then(EqBlock::decode)
+        .ok_or(too_short)?;
+    Ok(State {
+        left: at(l.battery)?,
+        right: at(l.battery.saturating_add(1))?,
+        case: at(l.case_battery)?,
+        left_charging: at(l.battery.saturating_add(2))?,
+        right_charging: at(l.battery.saturating_add(3))?,
+        firmware_left: text_field(body, l.firmware_left),
+        firmware_right: text_field(body, l.firmware_right),
+        dual_enabled: at(l.dual_enabled)?,
+        flags: flags.try_into().map_err(|_| too_short)?,
+        auto_power_off: auto_power_off(
+            model,
+            at(l.auto_power_off)?,
+            at(l.auto_power_off.saturating_add(1))?,
+        ),
+        volume_limit: (
+            at(l.limit_volume)?,
+            at(l.limit_volume.saturating_add(1))?,
+            at(l.limit_volume.saturating_add(2))?,
+        ),
+        gestures: gestures.try_into().map_err(|_| too_short)?,
+        cycle: at(l.ambient_cycle)?,
+        sound_modes,
+        equalizer,
+    })
+}
+
+/// Reads one dual connection page (`decodeDualDevices`); an entry shorter than 8 bytes, or one that
+/// runs past the body, ends the page, as upstream's loop does. The address is not kept.
+fn decode_hosts(body: &[u8]) -> Result<Message, MessageError> {
+    let too_short = MessageError::TooShort {
+        command: cmd::DUAL_DEVICES,
+        len: body.len(),
+    };
+    let total = *body.first().ok_or(too_short)?;
+    let index = *body.get(1).ok_or(too_short)?;
+    let mut hosts = Vec::new();
+    let mut pos = 2usize;
+    while let Some(&length) = body.get(pos) {
+        let length = usize::from(length);
+        let end = pos.saturating_add(length);
+        if length < 8 || end > body.len() {
+            break;
+        }
+        let connected = body.get(pos.saturating_add(1)).copied() == Some(1);
+        let name_bytes = body.get(pos.saturating_add(8)..end).unwrap_or_default();
+        let name_bytes = name_bytes.split(|b| *b == 0).next().unwrap_or_default();
+        hosts.push(SoundcoreHost {
+            name: String::from_utf8_lossy(name_bytes).into_owned(),
+            connected,
+        });
+        pos = end;
+    }
+    Ok(Message::HostsPage {
+        total,
+        index,
+        hosts,
+    })
+}
+
+/// Decodes a frame from the earbuds.
+///
+/// # Errors
+/// [`MessageError::TooShort`] when a body is shorter than its message needs.
+pub fn decode(frame: &Frame, model: &SoundcoreModel) -> Result<Message, MessageError> {
+    let body = frame.body.as_slice();
+    match frame.command {
+        cmd::STATE if body.len() == model.layout.body_len => {
+            Ok(Message::State(Box::new(decode_state(body, model)?)))
+        }
+        cmd::STATE => Ok(Message::StateLayoutNotPorted { len: body.len() }),
+        cmd::LDAC => body
+            .first()
+            .map(|b| Message::Ldac(*b))
+            .ok_or(MessageError::TooShort {
+                command: cmd::LDAC,
+                len: 0,
+            }),
+        cmd::SOUND_MODES_CHANGED => {
+            SoundModes::decode(body)
+                .map(Message::SoundModes)
+                .ok_or(MessageError::TooShort {
+                    command: cmd::SOUND_MODES_CHANGED,
+                    len: body.len(),
+                })
+        }
+        cmd::DUAL_DEVICES => decode_hosts(body),
+        command => Ok(Message::Unknown {
+            command,
+            len: body.len(),
+        }),
+    }
+}
+
+/// A request to the earbuds. Every variant is safe to send; none needs a confirmation (rule A4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Ask for the state (`01 01`).
+    GetState,
+    /// Ask for the LDAC setting (`01 7f`).
+    GetLdac,
+    /// Ask for the dual connection hosts (`0b 01`).
+    GetHosts,
+    /// Set the sound modes (`06 81`).
+    SetSoundModes(SoundModes),
+    /// Set a flag (the model's command).
+    SetFlag(Flag, bool),
+    /// Set the auto power off (`01 86`).
+    SetAutoPowerOff(SoundcoreAutoPowerOff),
+    /// Set a gesture (`04 81`). `current_raw` is the byte as reported, whose high nibble is kept.
+    SetGesture {
+        /// Which gesture.
+        button: Button,
+        /// The new action.
+        action: GestureAction,
+        /// The gesture byte as reported.
+        current_raw: u8,
+    },
+    /// Set the ambient cycle (`06 82`).
+    SetCycle(CycleSet),
+    /// Set the equalizer (`03 87`), from a block built by [`super::eq::apply`].
+    SetEqualizer(Box<EqBlock>),
+}
+
+fn frame(command: u16, body: Vec<u8>) -> Frame {
+    Frame { command, body }
+}
+
+impl Request {
+    /// The frame to send.
+    ///
+    /// # Errors
+    /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a manual
+    /// level outside 1 to 5 or a cycle with fewer than two modes (call 7),
+    /// [`MessageError::NotOnModel`] for a flag or duration the model lacks.
+    pub fn frame(&self, model: &SoundcoreModel) -> Result<Frame, MessageError> {
+        match self {
+            Request::GetState => Ok(frame(cmd::STATE, Vec::new())),
+            Request::GetLdac => Ok(frame(cmd::LDAC, Vec::new())),
+            Request::GetHosts => Ok(frame(cmd::DUAL_DEVICES, Vec::new())),
+            Request::SetSoundModes(set) => Ok(frame(cmd::SET_SOUND_MODES, set.encode()?.to_vec())),
+            Request::SetFlag(flag, on) => {
+                let slot = model
+                    .layout
+                    .flags
+                    .iter()
+                    .find(|slot| slot.flag == *flag)
+                    .ok_or(MessageError::NotOnModel { what: "setting" })?;
+                Ok(frame(u16::from_be_bytes(slot.command), vec![u8::from(*on)]))
+            }
+            Request::SetAutoPowerOff(setting) => {
+                let body = match setting {
+                    SoundcoreAutoPowerOff::Off => vec![0, 0],
+                    SoundcoreAutoPowerOff::Minutes(minutes) => {
+                        let index = model
+                            .auto_power_off_minutes
+                            .iter()
+                            .position(|m| m == minutes)
+                            .and_then(|i| u8::try_from(i).ok())
+                            .ok_or(MessageError::NotOnModel {
+                                what: "this auto power off time",
+                            })?;
+                        vec![1, index]
+                    }
+                    SoundcoreAutoPowerOff::Unknown { enabled, .. } => {
+                        return Err(MessageError::Unknown {
+                            what: "auto power off",
+                            raw: *enabled,
+                        });
+                    }
+                };
+                Ok(frame(cmd::SET_AUTO_POWER_OFF, body))
+            }
+            Request::SetGesture {
+                button,
+                action,
+                current_raw,
+            } => {
+                let id = action.wire()?;
+                Ok(frame(
+                    cmd::SET_BUTTON_ACTION,
+                    vec![
+                        button.side.wire(),
+                        button.press.wire(),
+                        (current_raw & 0xF0) | id,
+                    ],
+                ))
+            }
+            Request::SetCycle(set) => {
+                if set.count() < 2 {
+                    return Err(MessageError::OutOfRange {
+                        what: "ambient cycle (needs two modes)",
+                        raw: set.mask(),
+                    });
+                }
+                let mask = set.mask();
+                Ok(frame(cmd::SET_AMBIENT_CYCLE, vec![(mask << 4) | mask]))
+            }
+            Request::SetEqualizer(block) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
