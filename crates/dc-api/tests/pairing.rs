@@ -1723,3 +1723,58 @@ async fn an_ended_scan_withdraws_every_adapter_report() {
     })
     .await;
 }
+
+// Whole-branch review A, I2: a pause for a pairing makes BlueZ invalidate every RSSI (FakeRadio
+// models it: derived-upstream BlueZ src/adapter.c `discovery_cleanup`, commit 79162c10, read
+// 2026-11-30). Under the controller's I2 ruling the row stays listed through the pause, so a
+// Retry tapped as soon as the pairing fails reaches the device: it is never refused as unknown
+// (the app's "Could not reach <name>", design/mock/index.html:1185, commit ad7aa27) and the
+// transport is asked again.
+#[tokio::test(start_paused = true)]
+async fn retry_at_once_after_a_wrong_code_reaches_the_device() {
+    let enter = PairStep::Prompt {
+        prompt: Prompt::EnterCode {
+            kind: dc_api::CodeKind::Passkey,
+        },
+        expect: Expect::Code("482915".to_owned()),
+    };
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, enter)]))],
+    ));
+    let h = start(radio.clone());
+    let (mut scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    // several sweeps into the pause: the row is still listed
+    run_for(ADAPTER_POLL_X3).await;
+    assert!(!radio.scanning(), "paused while pairing");
+    assert!(
+        scan.view()
+            .rows
+            .iter()
+            .any(|row| row.name.as_deref() == Some(BUDS)),
+        "the row stays listed through the pause: {:?}",
+        scan.view()
+    );
+    p.answer(Answer::Code("000000".to_owned()));
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(v, PairView::Done(Err(PairFailure::Rejected)));
+    drop(p);
+    // Retry at once, from the row as the screen shows it now.
+    let view = scan_until(&mut scan, "the row", |v| {
+        v.rows.iter().any(|row| row.name.as_deref() == Some(BUDS))
+    })
+    .await;
+    let again = named(&view, BUDS).clone();
+    let mut p = h
+        .manager
+        .pair(confirm(&again))
+        .expect("Retry reaches the device, not DeviceUnknown");
+    let v = pair_until(&mut p, "a prompt", |v| is_prompt(v) || is_done(v)).await;
+    assert!(is_prompt(&v), "{v:?}");
+    assert_eq!(radio.pair_calls(), 2, "the transport was asked again");
+}
+
+/// Three sweeps of the BlueZ scan (`ADAPTER_POLL`, 2 s).
+const ADAPTER_POLL_X3: Duration = Duration::from_secs(6);
