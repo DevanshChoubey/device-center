@@ -1091,3 +1091,13 @@ The owner does this task, not an agent. It needs a Pixel Buds model, on Linux.
     with `provenance: observed`, model, firmware, OS and date.
   - Add one replay test against it.
   - Mark the row ✅ (Linux) in `docs/devices.md`, with the real model name.
+
+## Owner rulings (2026-11-30)
+
+These override anything above that disagrees.
+
+1. **`Brand::Google`:** one variant shared by the Pixel and Fast Pair plans, label "Google". Whichever branch merges second keeps the variant once.
+2. **Models:** one generic "Pixel Buds" entry is enough until captures show per-model differences.
+3. **Software info at connect:** the 5 s wait and "no reply" readings are accepted; step 1 of the hardware check settles it.
+4. **CLI:** the nested `dc set <device> <brand> …` convention is approved for every brand ported after Galaxy.
+5. **Hardware:** no owner device; Supported (Untested). Pixel (Maestro) wins over Fast Pair.
