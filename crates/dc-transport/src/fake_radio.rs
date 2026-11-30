@@ -43,21 +43,26 @@
 //!   never sees a `Changed` or `Gone` for a device it was not told of. When the script ends the
 //!   events channel closes and `scanning()` becomes false. Before the adapter script's first
 //!   step with a delay, the adapter is `Ready`, unless a step with no delay says otherwise.
+//! - A pause takes every told device's RSSI away, as BlueZ does when its last discovery client
+//!   goes; every [`ADAPTER_POLL`] while paused the fake sweeps them as the BlueZ scan does, and
+//!   under the I2 ruling (whole-branch review A) a paused sweep unlists none of them. A resume
+//!   brings their RSSI back at once, so the grace after a resume never applies here.
 
 use std::fmt;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use dc_protocol::model::Uuid128;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, Sleep, sleep};
 
 use crate::radio::{PairBackend, PairSession, ScanSession, pair_session};
 use crate::{
-    AdapterState, Answer, BOND_WATCH, BoxFuture, BtAddr, CancelReason, Link, LinkProfile, Nearby,
-    PairError, PairEvent, Paired, PairedDevice, Prompt, SCAN_EVENTS, ScanEvent, Transport,
-    TransportError, TransportEvent,
+    ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, BoxFuture, BtAddr, CancelReason, Link,
+    LinkProfile, Nearby, PairError, PairEvent, Paired, PairedDevice, Prompt, SCAN_EVENTS,
+    ScanEvent, Transport, TransportError, TransportEvent,
 };
 
 /// Capacity of each [`Transport::events`] subscriber.
@@ -464,6 +469,7 @@ async fn run_scan(
     let mut shadow = Shadow::default();
     // Whether delivery was open at the last look; a closed-to-open change replays the difference.
     let mut open = state.active();
+    let mut loss = RssiLoss::new(&state);
     for (at, event) in timeline {
         let timer = sleep(Duration::from_millis(at).saturating_sub(start.elapsed()));
         tokio::pin!(timer);
@@ -476,58 +482,27 @@ async fn run_scan(
                         return;
                     }
                     state.sync();
+                    loss.follow(&state, &shadow);
                     if !shadow.settle(&state, &mut open, &events).await {
+                        return;
+                    }
+                }
+                () = sweep_due(&mut loss.sweep) => {
+                    if !loss.sweep(&state, &mut shadow, &events).await {
                         return;
                     }
                 }
             }
         }
         state.sync();
+        loss.follow(&state, &shadow);
         if !shadow.settle(&state, &mut open, &events).await {
             return;
         }
-        match event {
-            ScanEvent::Adapter(adapter_state) => {
-                state.ready = adapter_state == AdapterState::Ready;
-                if state.ready {
-                    state.stopped = false;
-                }
-                state.sync();
-                // The adapter's word first, then whatever discovery finds again.
-                if events
-                    .send(ScanEvent::Adapter(adapter_state))
-                    .await
-                    .is_err()
-                {
-                    return;
-                }
-            }
-            ScanEvent::Stopped => {
-                state.stopped = true;
-                state.sync();
-                if events.send(ScanEvent::Stopped).await.is_err() {
-                    return;
-                }
-            }
-            ScanEvent::Found(n) => {
-                shadow.present_set(n.clone());
-                if state.active() && !shadow.deliver_present(n, true, &events).await {
-                    return;
-                }
-            }
-            ScanEvent::Changed(n) => {
-                shadow.present_set(n.clone());
-                if state.active() && !shadow.deliver_present(n, false, &events).await {
-                    return;
-                }
-            }
-            ScanEvent::Gone(addr) => {
-                shadow.present_remove(addr);
-                if state.active() && !shadow.deliver_gone(addr, &events).await {
-                    return;
-                }
-            }
+        if !deliver(event, &mut state, &mut shadow, &events).await {
+            return;
         }
+        loss.follow(&state, &shadow);
         if !shadow.settle(&state, &mut open, &events).await {
             return;
         }
@@ -537,6 +512,137 @@ async fn run_scan(
     drop(events);
     state.counted = None;
     while state.wish.changed().await.is_ok() {}
+}
+
+/// Delivers one scripted step, as discovery would while it runs. Returns false when the
+/// consumer is gone.
+async fn deliver(
+    event: ScanEvent,
+    state: &mut ScanState,
+    shadow: &mut Shadow,
+    events: &mpsc::Sender<ScanEvent>,
+) -> bool {
+    match event {
+        ScanEvent::Adapter(adapter_state) => {
+            state.ready = adapter_state == AdapterState::Ready;
+            if state.ready {
+                state.stopped = false;
+            }
+            state.sync();
+            // The adapter's word first, then whatever discovery finds again.
+            if events
+                .send(ScanEvent::Adapter(adapter_state))
+                .await
+                .is_err()
+            {
+                return false;
+            }
+        }
+        ScanEvent::Stopped => {
+            state.stopped = true;
+            state.sync();
+            if events.send(ScanEvent::Stopped).await.is_err() {
+                return false;
+            }
+        }
+        ScanEvent::Found(n) => {
+            shadow.present_set(n.clone());
+            if state.active() && !shadow.deliver_present(n, true, events).await {
+                return false;
+            }
+        }
+        ScanEvent::Changed(n) => {
+            shadow.present_set(n.clone());
+            if state.active() && !shadow.deliver_present(n, false, events).await {
+                return false;
+            }
+        }
+        ScanEvent::Gone(addr) => {
+            shadow.present_remove(addr);
+            if state.active() && !shadow.deliver_gone(addr, events).await {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// BlueZ's RSSI loss on a pause, and the transport's sweep that looks at it.
+///
+/// derived-upstream: BlueZ src/adapter.c at 79162c1089110c896cb48118c3f7eb0db1fa0f2b, read
+/// 2026-11-30: when the last discovery client goes, `discovery_cleanup` runs
+/// `invalidate_rssi_and_tx_power` over every device found. So a pause leaves every told device
+/// with no RSSI, and the BlueZ scan's sweep (every [`ADAPTER_POLL`]) reads that.
+///
+/// On a resume the fake's discovery finds every present device again at once (`Shadow::settle`),
+/// so their RSSI is back before any sweep and the grace after a resume never comes into play here;
+/// told devices that left get `Gone` from `settle`, as a removed device object does.
+struct RssiLoss {
+    /// Told devices whose RSSI BlueZ invalidated at the pause.
+    lost: Vec<BtAddr>,
+    /// The next sweep while paused.
+    sweep: Option<Pin<Box<Sleep>>>,
+    /// The wish last seen.
+    wanted: bool,
+}
+
+impl RssiLoss {
+    fn new(state: &ScanState) -> Self {
+        Self {
+            lost: Vec::new(),
+            sweep: None,
+            wanted: state.wanted,
+        }
+    }
+
+    /// Follows the wish: a pause invalidates every told device's RSSI and starts the sweep; a
+    /// resume brings it back (discovery finds them again).
+    fn follow(&mut self, state: &ScanState, shadow: &Shadow) {
+        if self.wanted && !state.wanted {
+            self.lost = shadow.told.iter().map(|t| t.addr).collect();
+            self.sweep = Some(Box::pin(sleep(ADAPTER_POLL)));
+        } else if !self.wanted && state.wanted {
+            self.lost.clear();
+            self.sweep = None;
+        }
+        self.wanted = state.wanted;
+    }
+
+    /// One sweep while paused: what the BlueZ scan's sweep does with rows that have no RSSI.
+    async fn sweep(
+        &mut self,
+        state: &ScanState,
+        shadow: &mut Shadow,
+        events: &mpsc::Sender<ScanEvent>,
+    ) -> bool {
+        self.sweep = (!state.wanted).then(|| Box::pin(sleep(ADAPTER_POLL)));
+        if !rssi_loss_unlists(state) {
+            return true;
+        }
+        for addr in std::mem::take(&mut self.lost) {
+            if !shadow.deliver_gone(addr, events).await {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Whether a told device with no RSSI is unlisted now: never while paused (the BlueZ scan's
+/// `RssiHold`, whole-branch review A, I2 ruling).
+fn rssi_loss_unlists(state: &ScanState) -> bool {
+    state.wanted
+}
+
+/// Waits for the sweep; forever while none is due.
+async fn sweep_due(sweep: &mut Option<Pin<Box<Sleep>>>) {
+    match sweep {
+        Some(due) => {
+            due.as_mut().await;
+            *sweep = None;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 /// The devices the script says are present, and the ones the consumer has been told about. While
