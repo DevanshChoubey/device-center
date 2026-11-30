@@ -886,7 +886,6 @@ fn timeout_closes_the_passkey_dialog() {
     rig.add_run_ms(58_000);
     shows(&rig, &["Does this code match?"]);
     rig.add_run_ms(4_000);
-    rig.add_until_failed();
     hides(&rig, &["Does this code match?", "482 915"]);
     assert!(rig.says(
         "Pairing timed out. WH-1000XM5 did not finish pairing within 60 seconds. Nothing was paired."
