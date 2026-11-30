@@ -3,6 +3,15 @@
 //! The run-loop thread owns the [`BridgeQueue`]; every async caller holds a [`Bridge`] clone.
 //! `wake` signals the run-loop source so the thread drains the queue. Request/answer is the job's
 //! own `tokio::sync::oneshot::Sender`; a dropped answer is `MacError::Stopped` on the async side.
+//!
+//! Contracts for the run-loop side:
+//! - The wake is level-triggered (source signal plus `CFRunLoopWakeUp`), and stays safe to call
+//!   after the run-loop thread exited.
+//! - A perform callback drains until the queue is empty or a cap is reached
+//!   ([`BridgeQueue::drain_up_to`]); at the cap it re-signals, so RFCOMM delegate callbacks are
+//!   not starved.
+//! - The run loop checks [`BridgeQueue::is_closed`] *before* its final drain, never after, so a
+//!   job sent just before the last [`Bridge`] dropped still runs.
 
 use crate::error::MacError;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -79,6 +88,18 @@ impl<J> BridgeQueue<J> {
         }
     }
 
+    /// Runs at most `cap` queued jobs, without blocking. Returns `true` when jobs may remain, so
+    /// the caller re-signals its source instead of starving other run-loop work.
+    pub fn drain_up_to(&self, cap: usize, mut run: impl FnMut(J)) -> bool {
+        for _ in 0..cap {
+            match self.rx.try_recv() {
+                Ok(job) => run(job),
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
     /// Whether every [`Bridge`] was dropped (jobs may still be queued; drain once more, then stop).
     pub fn is_closed(&self) -> bool {
         self.token.strong_count() == 0
@@ -127,6 +148,21 @@ mod tests {
         let mut seen = vec![];
         queue.drain(|j| seen.push(j));
         assert_eq!(seen, vec![1]); // a job sent before the last drop still runs
+    }
+
+    #[test]
+    fn bounded_drain_stops_at_the_cap_and_reports_more() {
+        // M2 review m1: a perform callback drains at most a cap of jobs, then re-signals.
+        let (bridge, queue) = Bridge::<u8>::new(Arc::new(|| {}));
+        for i in 0..5 {
+            bridge.send(i).unwrap();
+        }
+        let mut seen = vec![];
+        assert!(queue.drain_up_to(3, |j| seen.push(j)));
+        assert_eq!(seen, vec![0, 1, 2]);
+        assert!(!queue.drain_up_to(3, |j| seen.push(j)));
+        assert_eq!(seen, vec![0, 1, 2, 3, 4]);
+        assert!(!queue.drain_up_to(3, |j| seen.push(j)));
     }
 
     #[test]

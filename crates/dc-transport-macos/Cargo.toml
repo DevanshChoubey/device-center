@@ -27,6 +27,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "NSRunLoop",
   "NSThread",
   "NSDate",
+  "NSObjCRuntime",
+  "NSEnumerator",
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
   "std",
