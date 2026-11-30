@@ -196,3 +196,23 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Fast Pair (plan `2026-11-30-brand-gfps`)
+
+- Owner check: Task 12, the Fast Pair hardware checklist in `docs/devices.md`. It also decides
+  whether the device pushes a `0x13` after the SET (plan call 4) and which devices answer the GET.
+- Acknowledgement and negative acknowledgement frames (`ff 01`, `ff 02`) are decoded as `Unknown`
+  today and settle nothing (plan call 6); decode them from the Fast Pair specification
+  (derived-doc) once a capture shows what they carry.
+- Remaining battery time and the active components (the other `03` messages the spec defines) are
+  not read.
+- Ring and find my device behind a sensitive-action confirmation (rule A4: it names the device,
+  the model, the part and the effect). No ring encoder exists.
+- A brand model that is recognised but whose session is not ported (for example the unported
+  Galaxy layouts) does not fall back to Fast Pair; a brand module always wins (plan call 1).
+  Revisit when those layouts are ported.
+- Windows and macOS transports (neither has a Bluetooth backend yet, so Fast Pair is Linux only).
+- App screens for Fast Pair devices, after a mock exists (rule F6); the app lists the device with
+  its battery and the CLI notice only.
+- The CLI word is `fast-pair-noise`; re-check it against the other brand branches at merge so no
+  flattened `set` subcommand collides.

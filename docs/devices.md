@@ -30,6 +30,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
+| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dc` only (the app lists battery and link) |
 | Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dc` |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -164,6 +165,25 @@ Galaxy Buds plan, and the owner does it.
      `provenance: observed`, model, firmware, OS and date.
    - Add one replay test against it.
    - Mark the Buds Pro Verified on Linux in the table above.
+
+## Hardware checklist: Fast Pair device (Linux)
+
+Manual checks on a device that speaks the Fast Pair message stream and that no brand module claims
+(plan `2026-11-30-brand-gfps`, Task 12). The owner does this. Record model, firmware, OS, BlueZ
+version and date in the table above.
+
+1. Precedence. On the WH-1000XM4, run `bluetoothctl info` and note whether `df21fe2c-…` is
+   listed. With it listed, `dc list` must still show the XM4 as Sony.
+2. A device no brand module claims. Run `dc --trace-frames record <id> --out <scratch>/gfps.txt`.
+   Note whether a battery arrives on connect, how many bytes it has, whether a `0x13` answers the
+   GET, and whether ACK frames (`ff 01`) appear.
+3. Write. `dc set <id> fast-pair-noise transparency` prints `Confirmed`, and the device audibly
+   changes mode. Note whether the device pushes a `0x13` after the SET (plan call 4 risk).
+4. Privacy. Grep the recording for the address (text and both byte orders) and the device name;
+   `dc record` reports `unmasked 0`.
+5. Observed fixture. Commit it as `crates/dc-api/tests/fixtures/gfps_<model>_observed.txt` with
+   `provenance: observed`, model, firmware, OS and date; add one replay test; mark the row
+   Verified (Linux) in the table above.
 
 ## Hardware checklist: Linux transport (BlueZ)
 
