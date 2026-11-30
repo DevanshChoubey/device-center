@@ -1461,3 +1461,231 @@ fn pair_refuses_without_a_terminal() {
     );
     assert_eq!(stdout(&output), "");
 }
+
+// ---- Anker Soundcore -------------------------------------------------------------------------
+
+const SOUNDCORE_INIT: &str =
+    include_str!("../../dc-api/tests/fixtures/liberty_4_nc_init_derived.txt");
+// derived-upstream: soundcoreSocket.js setFlag :255-259 (touch tone is command `01 83`, one body
+// byte), buildPacket, c7d169b; the checksum is the sum of the other bytes, summed by hand (the
+// frame of the dc-api session test `a_flag_write_is_confirmed_by_the_state`).
+const SOUNDCORE_SET_TOUCH_TONE_OFF: &str = "08 ee 00 00 00 01 83 0b 00 00 85";
+const SOUNDCORE_OUT_STATE: &str = "08 ee 00 00 00 01 01 0a 00 02";
+// derived-upstream: the state frame of the init fixture (soundcoreSocket.js _handleState
+// :133-171, c7d169b) with the touch-tone byte (body offset 144) 1 -> 0 and the checksum, the sum
+// of the other bytes, recomputed by an independent python script.
+const SOUNDCORE_STATE_TOUCH_TONE_OFF: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 \
+2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 \
+96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff \
+ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff \
+ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 \
+00 00 00 05 00 01 00 00 00 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d3";
+
+/// The text of the Soundcore status line `label`, after its padding.
+fn soundcore_line<'a>(text: &'a str, label: &str) -> &'a str {
+    galaxy_line(text, label)
+}
+
+#[test]
+fn soundcore_status_shows_every_reading_with_freshness() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Earbuds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Pocket Earbuds (Liberty 4 NC)"), "{text}");
+    // the values are the fictional state of the fixture, as the dc-api session tests read them
+    // (reads.rs); every one is a polled reply, "read <time>"
+    for (label, value) in [
+        ("Battery, left", "80%"),
+        ("Battery, right", "60% (charging)"),
+        ("Battery, case", "100%"),
+        ("Firmware", "08.61 / 08.60"),
+        ("Noise control", "Noise Cancelling"),
+        ("Noise cancelling type", "Adaptive"),
+        ("Noise cancelling level", "3 of 5"),
+        ("Transparency", "Fully transparent"),
+        ("Wind noise reduction", "Off"),
+        ("Environment detection", "On"),
+        ("Equalizer", "Bass Booster"),
+        ("Double press, left", "next track"),
+        ("Noise control cycle", "Noise Cancelling, Transparency"),
+        ("Touch tone", "On"),
+        ("Gaming mode", "Off"),
+        ("Auto power off", "After 30 min"),
+        ("Volume limit", "Off (read-only here)"),
+        ("LDAC", "Off"),
+        ("Dual connection", "On"),
+        ("Paired devices", "Desk Laptop"),
+    ] {
+        let shown = soundcore_line(&text, label);
+        assert!(
+            shown.starts_with(&format!("{value}  read ")),
+            "{label}: {shown}"
+        );
+    }
+    // none of the Sony lines is shown for a Soundcore device
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Speak-to-chat"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+#[test]
+fn soundcore_set_is_confirmed_by_the_state_it_asks_for() {
+    let env = Env::new();
+    let tail = format!(
+        "1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n\
+         1300 in {SOUNDCORE_STATE_TOUCH_TONE_OFF}\n"
+    );
+    let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Earbuds",
+        "soundcore",
+        "touch-tone",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Pocket Earbuds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn soundcore_set_not_confirmed_exits_3_and_names_the_value_it_is_still_on() {
+    let env = Env::new();
+    // the earbuds report the state unchanged: touch tone still on
+    let state = SOUNDCORE_INIT
+        .lines()
+        .find_map(|l| l.strip_prefix("140 in "))
+        .unwrap();
+    let tail = format!(
+        "1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n1300 in {state}\n"
+    );
+    let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Earbuds",
+        "soundcore",
+        "touch-tone",
+        "off",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on On (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn soundcore_set_with_no_reply_exits_3_and_sends_nothing_more() {
+    let env = Env::new();
+    // no state reply: the write is not confirmed, and the fixture holds no second SET
+    let tail = format!("1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n");
+    let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Earbuds",
+        "soundcore",
+        "touch-tone",
+        "off",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on On (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn soundcore_refusals_send_nothing_and_say_why() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let refused = |args: &[&str]| {
+        let mut all = vec![
+            "--replay",
+            path(&fixture),
+            "set",
+            "Pocket Earbuds",
+            "soundcore",
+        ];
+        all.extend_from_slice(args);
+        env.run(&all)
+    };
+    // a cycle needs two modes
+    let out = refused(&["noise-cycle", "normal"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("is not a value Pocket Earbuds (Liberty 4 NC) accepts"),
+        "{}",
+        stderr(&out)
+    );
+    // a time the model lacks
+    let out = refused(&["auto-power-off", "45m"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("is not available on Liberty 4 NC"),
+        "{}",
+        stderr(&out)
+    );
+    // a band past the model's range
+    let out = refused(&["eq-custom", "7,0,0,0,0,0,0,0"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("equalizer band"), "{}", stderr(&out));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+    // not eight bands is a usage error
+    let out = refused(&["eq-custom", "1,2,3"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("exactly eight"), "{}", stderr(&out));
+}
+
+#[test]
+fn soundcore_has_no_command_for_the_read_only_readings() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    for name in ["volume-limit", "ldac", "hosts"] {
+        let out = env.run(&[
+            "--replay",
+            path(&fixture),
+            "set",
+            "Pocket Earbuds",
+            "soundcore",
+            name,
+            "on",
+        ]);
+        assert_eq!(out.status.code(), Some(2), "{name}");
+    }
+}
+
+#[test]
+fn a_sony_setting_on_a_soundcore_device_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Earbuds",
+        "dsee",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("is not available on Liberty 4 NC"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
