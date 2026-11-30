@@ -172,6 +172,18 @@ impl Kind {
         }
     }
 
+    /// Every reading of a device of this kind becomes unreadable because it is not connected,
+    /// except what the model lacks or cannot be recognised for (those say why, as at listing).
+    fn unreadable(self, s: &mut DeviceSnapshot) {
+        match self {
+            Self::NotRecognised | Self::NeedsModalias => {}
+            Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
+                crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
+            }
+            Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+        }
+    }
+
     /// The snapshot of a device of this kind that has no session: model readings, and the link
     /// as the OS reports it (`connected_since` is when it was first seen connected).
     fn snapshot(
@@ -687,6 +699,9 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(
         Ok(list) => list,
         Err(error) => {
             debug!(error = error_kind(&error), "listing paired devices failed");
+            if radio_unavailable(&error) {
+                adapter_unavailable(shared);
+            }
             return Err(ApiError::Transport(error.to_string()));
         }
     };
@@ -737,6 +752,47 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(
         ));
     }
     Ok(())
+}
+
+/// Whether a listing error says the radio itself is off or gone, so no device can be connected.
+/// Every other error is a failed read, not evidence about the devices (rule A1).
+fn radio_unavailable(error: &TransportError) -> bool {
+    match error {
+        TransportError::AdapterOff | TransportError::AdapterMissing => true,
+        TransportError::NotPaired
+        | TransportError::NotConnected
+        | TransportError::ProfileBusy
+        | TransportError::Timeout
+        | TransportError::Os(_) => false,
+    }
+}
+
+/// The adapter is off or missing: no device without a supervisor can still be connected, so each
+/// shows as not connected instead of keeping the link it had. A supervisor owns its device's link
+/// and readings and moves them itself (`Lost` with dated values when the link drops), so those
+/// entries are left alone; a `Lost` link is already not shown as connected and keeps its dated
+/// values.
+fn adapter_unavailable(shared: &Arc<Shared>) {
+    let now = shared.clock.now();
+    for entry in shared.devices().values_mut() {
+        if entry.supervised {
+            continue;
+        }
+        entry.os_connected.send_replace(false);
+        let kind = entry.kind;
+        entry.state.send_if_modified(|s| {
+            let last_seen = match s.link {
+                LinkState::Connected { .. } | LinkState::Connecting => now,
+                LinkState::Reconnecting { lost_at } => lost_at,
+                LinkState::Lost { .. } | LinkState::NotConnected { .. } => return false,
+            };
+            s.link = LinkState::NotConnected {
+                last_seen: Some(last_seen),
+            };
+            kind.unreadable(s);
+            true
+        });
+    }
 }
 
 type Start = (
