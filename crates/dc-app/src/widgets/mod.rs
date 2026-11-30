@@ -74,6 +74,27 @@ pub(crate) fn galley(
     ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
+/// How far to draw `laid` (`text` in `spec`) above its line box's top to put the glyphs where
+/// CSS does: a line box shorter than the font's own `normal` one has negative half-leading, which
+/// puts the glyphs higher in it, and egui keeps them at the top. Zero for a style with no
+/// `line-height` or a taller one.
+pub(crate) fn half_leading_lift(ui: &Ui, text: &str, spec: TextSpec, laid: &Galley) -> f32 {
+    if spec.line_height.is_none() {
+        return 0.0;
+    }
+    let natural = galley(
+        ui,
+        text,
+        TextSpec {
+            line_height: None,
+            ..spec
+        },
+        Color32::WHITE,
+        f32::INFINITY,
+    );
+    ((natural.size().y - laid.size().y) / 2.0).max(0.0)
+}
+
 /// `color` at `opacity` (CSS `opacity` on one shape).
 pub(crate) fn faded(color: Color32, opacity: f32) -> Color32 {
     color.gamma_multiply(opacity)

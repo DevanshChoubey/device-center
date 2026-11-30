@@ -589,3 +589,80 @@ mod snapshots {
         pair("off", Some("off"));
     }
 }
+
+// derived-doc: design/mock/index.html:271, :63, commit 2428585. Layout observed in Google Chrome 142
+// (Linux) on 2026-11-30, `getBoundingClientRect` of the XM4 page at 1140 x 780, link live, mode
+// confirmed: "Listening mode" heading top 311.8, "More" heading top 488.8, so 177 apart. The
+// mock's `.mode-status` is `min-height: 18px` with `box-sizing: border-box` and `padding-bottom:
+// 14px`, so a one-line status is 29 px high (15 px text), not 18 + 14.
+#[test]
+fn the_listening_mode_card_is_as_tall_as_the_mocks() {
+    let rig = Rig::state("headphones.dark");
+    let listening = rig.rect_of("Listening mode");
+    let more = rig.rect_of("More");
+    // Within one point: the section heading's box is 21 high here and 20 in Chromium (text
+    // metrics rounding); the status line's 3 px were the bug (it was 18 + 14 high).
+    let apart = more.top() - listening.top();
+    assert!((apart - 177.0).abs() <= 1.0, "{apart}");
+}
+
+#[cfg(feature = "snapshots")]
+mod ink {
+    use super::*;
+
+    // derived-doc: design/mock/index.html:221 (`.hero-name`, line-height 1.05), :230 (`.batt-num`,
+    // line-height 1), commit 2428585. Observed: the rows of white ink of the title and of the "72"
+    // in `design/compare/headphones.dark.mock.png`, Google Chrome 142 (Linux), 2026-11-30:
+    // the title's ink spans rows 62..=87 and the numeral's 181..=209. A line box shorter than
+    // the font's own puts the glyphs higher in it (negative half-leading); egui does not.
+    #[test]
+    fn hero_title_and_numeral_sit_in_their_line_boxes_as_the_mocks_do() {
+        let mut rig = Rig::state("headphones.dark");
+        let title = rig
+            .ink_rows(589..900, 35..100, 235)
+            .expect("the title is drawn");
+        let numeral = rig
+            .ink_rows(589..625, 170..225, 200)
+            .expect("the 72 is drawn");
+        assert!(
+            title.0.abs_diff(62) <= 1 && title.1.abs_diff(87) <= 1,
+            "{title:?}"
+        );
+        assert!(
+            numeral.0.abs_diff(181) <= 1 && numeral.1.abs_diff(209) <= 1,
+            "{numeral:?}"
+        );
+    }
+
+    // derived-doc: design/mock/index.html:265 (`.mode span`: `min-width: 0`, centred), commit
+    // 2428585. Observed in `design/compare/headphones.dark.mock.png` (Chrome 142, 2026-11-30): the
+    // Wind segment's label wraps, so its span fills what the icon leaves and the icon stays at the
+    // segment's left (first ink column 551, 6 px in: the browser's button padding, gap G23). The
+    // app has no such padding, so its icon is at most as far in as the mock's.
+    #[test]
+    fn a_wrapped_mode_label_leaves_the_icon_at_the_segments_left() {
+        let mut rig = Rig::state("headphones.dark");
+        let first = rig
+            .first_ink_column(543..640, 372..402, 110)
+            .expect("the Wind icon is drawn");
+        assert!(first <= 551, "{first}");
+    }
+
+    // derived-doc: design/mock/index.html:273 (`.slider-row`: padding 6 16 16, centred), :162
+    // (`.row`), commit 2428585. Observed in `design/compare/headphones.dark.ambient.mock.png`
+    // (Chrome 142, 2026-11-30; DOM rects: slider row 457.8..495.8, 38 high, then the 54 px voice
+    // row): the "Ambient level" label's ink starts at row 469 and the "Focus on voice" title's at
+    // 508. The row is as tall as its text, not as its 24 px thumb, which overflows it.
+    #[test]
+    fn the_ambient_level_row_is_as_tall_as_its_text() {
+        let mut rig = Rig::state("headphones.dark.ambient");
+        let label = rig
+            .ink_rows(372..470, 455..500, 150)
+            .expect("the level label");
+        let voice = rig
+            .ink_rows(372..520, 497..545, 150)
+            .expect("the voice title");
+        assert!(label.0.abs_diff(469) <= 1, "{label:?}");
+        assert!(voice.0.abs_diff(508) <= 1, "{voice:?}");
+    }
+}

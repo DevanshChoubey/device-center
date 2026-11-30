@@ -432,14 +432,14 @@ fn home_row(
             rect.center().y + NAV_BADGE_HEIGHT / 2.0,
         ),
     );
-    ui.scope_builder(
+    // A child `Ui`, not `scope_builder`: that would move the parent's cursor back up to the
+    // badge slot's bottom, and the group label below would start 10 px early.
+    let mut badge_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(slot)
             .layout(Layout::right_to_left(Align::Center)),
-        |ui| {
-            badge(ui, attention, pal);
-        },
     );
+    badge(&mut badge_ui, attention, pal);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
