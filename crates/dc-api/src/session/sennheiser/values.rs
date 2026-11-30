@@ -370,15 +370,23 @@ pub(super) fn visit(s: &mut DeviceSnapshot, v: &mut impl Visitor) {
     }
 }
 
-/// The link is up: a reading that said the device was not connected, or that another app held
-/// the channel, is no longer true. It is "not read yet".
+/// The link is up: an error the last link left on a reading (not connected, channel busy, no
+/// reply, dropped, not reported, invalid value) is not about this link. It is "not read yet".
+/// Errors that do not depend on the link (model not recognised, feature not on the model) stay.
 pub(super) struct NotBusy;
 
 impl Visitor for NotBusy {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
         if matches!(
             reading,
-            Reading::Error(ReadError::NotConnected | ReadError::ControlChannelBusy)
+            Reading::Error(
+                ReadError::NotConnected
+                    | ReadError::ControlChannelBusy
+                    | ReadError::NoReply
+                    | ReadError::LinkDropped
+                    | ReadError::NotReported
+                    | ReadError::InvalidValue { .. }
+            )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
         }
@@ -392,6 +400,39 @@ impl Visitor for NoReply {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
         if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
             *reading = Reading::Error(ReadError::NoReply);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new link starts with nothing read: every error the last link left on a reading is gone.
+    /// What does not depend on the link (the model is not recognised) stays.
+    #[test]
+    fn a_new_link_clears_the_errors_of_the_last_one() {
+        // observed: not applicable; the cases are the ReadError variants of dc-core
+        let per_link = [
+            ReadError::NotConnected,
+            ReadError::ControlChannelBusy,
+            ReadError::NoReply,
+            ReadError::LinkDropped,
+            ReadError::NotReported,
+            ReadError::InvalidValue {
+                what: "battery level",
+                raw: 200,
+            },
+        ];
+        for error in per_link {
+            let mut reading: Reading<u8> = Reading::Error(error.clone());
+            NotBusy.reading(&mut reading);
+            assert_eq!(reading, Reading::Error(ReadError::NotReadYet), "{error:?}");
+        }
+        for error in [ReadError::ModelNotRecognised, ReadError::FeatureNotOnModel] {
+            let mut reading: Reading<u8> = Reading::Error(error.clone());
+            NotBusy.reading(&mut reading);
+            assert_eq!(reading, Reading::Error(error));
         }
     }
 }

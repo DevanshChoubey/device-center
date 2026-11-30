@@ -174,19 +174,26 @@ impl Session {
         self.queue.push_back(Request::ModelId);
     }
 
+    /// Handles every frame the device has already sent. Runs before a request goes out and
+    /// before a command is taken, so a write starts from readings that are current and no frame
+    /// waiting in the channel is handled after the write is marked pending.
+    fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => return Err(Stop::LinkLost),
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(&frame);
+        }
+        Ok(())
+    }
+
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         loop {
-            // Frames the device already sent are handled before the next request goes out.
-            loop {
-                match self.rx.try_recv() {
-                    Ok(chunk) => self.receive(Some(chunk))?,
-                    Err(mpsc::error::TryRecvError::Empty) => break,
-                    Err(mpsc::error::TryRecvError::Disconnected) => return Err(Stop::LinkLost),
-                }
-            }
-            while let Some(frame) = self.inbox.pop_front() {
-                self.handle_frame(&frame);
-            }
+            self.drain()?;
             self.release_held();
             self.pace();
             self.send_next().await?;
@@ -197,7 +204,10 @@ impl Session {
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
-                    Some(command) => self.command(command)?,
+                    Some(command) => {
+                        self.drain()?;
+                        self.command(command)?;
+                    }
                     None => return Err(Stop::Closed),
                 },
                 () = sleep_opt(wake) => self.timer(),
