@@ -93,3 +93,34 @@ fn other_devices_have_no_bose_readings() {
     let s = Kind::of(&unknown).snapshot(DeviceId::from_bytes([1; 16]), None, None);
     assert!(s.bose.is_none());
 }
+
+// The decision "is this a Bose device" is made once (`bose_of`) for the manager and the tap.
+#[tokio::test]
+async fn the_manager_and_the_tap_agree_on_which_devices_are_bose() {
+    use std::sync::Arc;
+    let devices = [
+        (bose_device(Some("bluetooth:v009Ep4072d0100")), true),
+        // no modalias yet: not a model, so neither opens nor scrubs it as Bose
+        (bose_device(None), false),
+        // an unknown product id
+        (bose_device(Some("bluetooth:v009Ep0000d0100")), false),
+        // SPP alone
+        (
+            PairedDevice {
+                uuids: vec![SPP_UUID],
+                ..bose_device(Some("bluetooth:v009Ep4072d0100"))
+            },
+            false,
+        ),
+    ];
+    for (device, bose) in devices {
+        let transport = Arc::new(dc_transport::RecordedTransport::new(
+            device.clone(),
+            dc_transport::parse("").unwrap(),
+        ));
+        let tap = Tap::new(transport, FrameSink::masked(|_| {}), [0; 32]);
+        tap.paired_devices().await.unwrap();
+        assert_eq!(matches!(Kind::of(&device), Kind::Bose(_)), bose, "Kind::of");
+        assert_eq!(tap.chooses_bose(device.addr), bose, "the tap");
+    }
+}

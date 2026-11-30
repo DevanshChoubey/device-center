@@ -15,12 +15,13 @@
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
 use dc_protocol::bose::models::{BoseMatch, match_bose};
+use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
@@ -246,6 +247,9 @@ pub(crate) struct Tap {
     /// at that address is recorded with a not-masked warning (each unframed run counts as
     /// unmasked >= 1).
     galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
+    /// The address of every paired device that matches a Bose model, never removed (same
+    /// reasoning as the Galaxy map): Bose connects on the generic SPP UUID too.
+    bose: Arc<Mutex<HashSet<BtAddr>>>,
 }
 
 impl Tap {
@@ -257,7 +261,17 @@ impl Tap {
             links: Mutex::new(BTreeMap::new()),
             names: Arc::new(Mutex::new(Vec::new())),
             galaxy: Arc::new(Mutex::new(HashMap::new())),
+            bose: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// Whether a link to `addr` would be recorded with the Bose scrubber.
+    #[cfg(test)]
+    pub(crate) fn chooses_bose(&self, addr: BtAddr) -> bool {
+        self.bose
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&addr)
     }
 
     /// The framing of the Galaxy model `addr` was matched to when it was last listed, if any.
@@ -310,6 +324,7 @@ impl Transport for Tap {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         let names = Arc::clone(&self.names);
         let galaxy = Arc::clone(&self.galaxy);
+        let bose = Arc::clone(&self.bose);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -332,6 +347,13 @@ impl Transport for Tap {
                 }
             }
             drop(matches);
+            let mut bose_addrs = bose.lock().unwrap_or_else(PoisonError::into_inner);
+            for device in &devices {
+                if matches!(bose_of(device), Some(BoseMatch::Model(_))) {
+                    bose_addrs.insert(device.addr);
+                }
+            }
+            drop(bose_addrs);
             Ok(devices)
         })
     }
@@ -355,8 +377,14 @@ impl Transport for Tap {
                         .clone(),
                 };
                 let galaxy = self.galaxy_framing(addr);
+                let is_bose = self
+                    .bose
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&addr);
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
+                    None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
@@ -403,6 +431,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Bose BMAP frames.
+    Bose(BoseScrubber),
 }
 
 impl TapScrubber {
@@ -410,6 +440,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Bose(s) => s.push(bytes),
         }
     }
 
@@ -417,6 +448,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Bose(s) => s.finish(),
         }
     }
 }

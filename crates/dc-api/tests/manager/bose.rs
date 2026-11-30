@@ -57,3 +57,15 @@ async fn galaxy_session_refuses_bose_setting() {
         })
     );
 }
+
+// derived-upstream: boseBudsConfig.js (QC35SE.js, id 4020, QuietComfort 35 II), c7d169b
+#[tokio::test(start_paused = true)]
+async fn bose_device_is_listed_with_its_model() {
+    let text = "# provenance: derived-upstream\n# address: 02:00:00:00:00:09\n\
+                # name: Pocket Buds\n# model: QuietComfort 35 II\n";
+    let mut h = start(testing::recorded(text, ReplayOptions::default()).unwrap());
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, Some("QuietComfort 35 II"));
+    assert_eq!(s.brand, Some(dc_core::Brand::Bose));
+    assert_eq!(s.settings, dc_api::SettingsSupport::CliOnly);
+}
