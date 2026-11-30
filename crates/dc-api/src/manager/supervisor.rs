@@ -272,19 +272,7 @@ impl Supervisor {
                 Ok(())
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
-                // `refusal` is `Some` for exactly these two variants; the `None` arm only keeps
-                // the match total without a wildcard, and backs off rather than ending, so a
-                // drift between the two can never become a tight respawn loop.
-                match refusal(&error) {
-                    Some(reason) => {
-                        debug!(
-                            error = error_kind(&error),
-                            "the OS refused the open; not retried until the device reconnects"
-                        );
-                        Err(Exit::Refused(reason))
-                    }
-                    None => Ok(()),
-                }
+                refused_open(&error)
             }
             TransportError::NotConnected
             | TransportError::NotPaired
@@ -448,6 +436,23 @@ impl Supervisor {
             }
             *s != before
         });
+    }
+}
+
+/// What ends or delays the supervisor when the OS refuses the open. `refusal` is `Some` for
+/// exactly `Unsupported` and `PermissionDenied`; its `None` arm only keeps the match total
+/// without a wildcard, and backs off rather than ending, so a drift between the two can never
+/// become a tight respawn loop.
+fn refused_open(error: &TransportError) -> Result<(), Exit> {
+    match refusal(error) {
+        Some(reason) => {
+            debug!(
+                error = error_kind(error),
+                "the OS refused the open; not retried until the device reconnects"
+            );
+            Err(Exit::Refused(reason))
+        }
+        None => Ok(()),
     }
 }
 
