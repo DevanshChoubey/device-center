@@ -431,6 +431,15 @@ impl Session {
 
     /// A push or reply other than the extended status.
     fn apply(&mut self, message: Message) {
+        if self.holds_pushes() && is_held_push(&message) {
+            debug!("push held: a write waits for the answer to its own 0x61");
+            return;
+        }
+        self.apply_message(message);
+    }
+
+    /// Applies a message to the readings.
+    fn apply_message(&mut self, message: Message) {
         let freshness = Freshness::Live {
             received_at: self.clock.now(),
         };
@@ -441,14 +450,6 @@ impl Session {
             Message::Status(update) => self
                 .state
                 .send_modify(|s| apply_status_update(s, model, update, freshness)),
-            Message::NoiseControl(_)
-            | Message::AmbientLevel(_)
-            | Message::TouchLock(_)
-            | Message::Touch(_)
-                if self.holds_pushes() =>
-            {
-                debug!("push held: a write waits for the answer to its own 0x61");
-            }
             Message::NoiseControl(mode) => self
                 .state
                 .send_modify(|s| apply_noise_control(s, model, mode, freshness)),
@@ -506,3 +507,14 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+
+/// The pushes a write in flight holds while it waits for the answer to its own 0x61.
+fn is_held_push(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::NoiseControl(_)
+            | Message::AmbientLevel(_)
+            | Message::TouchLock(_)
+            | Message::Touch(_)
+    )
+}

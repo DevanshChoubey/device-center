@@ -1191,25 +1191,31 @@ impl Session {
                     self.replies.bump(Want::Battery(kind));
                 }
             }
-            Failed::Listening => {
-                if self.hold_report(Want::Listening, false) {
-                    debug!("undecodable reply held: a write waits for its read-back");
-                } else if self.listening_on() {
-                    self.state
-                        .send_modify(|s| s.listening = Reading::Error(reading_error));
-                }
-                self.replies.bump(Want::Listening);
-            }
-            Failed::Equalizer => {
-                if self.hold_report(Want::Equalizer, false) {
-                    debug!("undecodable reply held: a write waits for its read-back");
-                } else if self.equalizer_on() {
-                    self.state
-                        .send_modify(|s| s.equalizer = Reading::Error(reading_error));
-                }
-                self.replies.bump(Want::Equalizer);
-            }
+            Failed::Listening => self.listening_undecodable(reading_error),
+            Failed::Equalizer => self.equalizer_undecodable(reading_error),
         }
+    }
+
+    /// An undecodable listening-mode reply: held while a write waits for its read-back.
+    fn listening_undecodable(&mut self, error: ReadError) {
+        if self.hold_report(Want::Listening, false) {
+            debug!("undecodable reply held: a write waits for its read-back");
+        } else if self.listening_on() {
+            self.state
+                .send_modify(|s| s.listening = Reading::Error(error));
+        }
+        self.replies.bump(Want::Listening);
+    }
+
+    /// An undecodable equalizer reply: held while a write waits for its read-back.
+    fn equalizer_undecodable(&mut self, error: ReadError) {
+        if self.hold_report(Want::Equalizer, false) {
+            debug!("undecodable reply held: a write waits for its read-back");
+        } else if self.equalizer_on() {
+            self.state
+                .send_modify(|s| s.equalizer = Reading::Error(error));
+        }
+        self.replies.bump(Want::Equalizer);
     }
 
     /// Sets the reading of one battery part, keeping the model's part order.
