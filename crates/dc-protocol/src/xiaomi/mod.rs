@@ -6,4 +6,5 @@
 
 pub mod auth;
 pub mod frame;
+pub mod messages;
 pub mod models;
