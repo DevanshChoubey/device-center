@@ -199,7 +199,7 @@ impl RowButton {
 }
 
 /// One row of the scan list (mock `addRow`, :1129-1133).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RowView {
     /// The device.
     pub target: Target,
@@ -245,7 +245,7 @@ impl fmt::Debug for Waiting {
 }
 
 /// Why a pairing failed (mock :1182-1185 and G63).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum FailWhy {
     /// The user said the codes did not match.
     CodesDidNotMatch,
@@ -260,7 +260,7 @@ pub enum FailWhy {
 }
 
 /// The page of the Add a device flow.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum AddView {
     /// "Bluetooth is off".
     BtOff,
@@ -353,7 +353,7 @@ pub enum AddView {
 }
 
 /// The facts of the confirmation dialog (mock `addDialog`, :1192-1200, with G52).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfirmFacts {
     /// `"Pair <name> with this computer?"`
     pub title: String,
@@ -567,7 +567,9 @@ fn list_view(flow: &AddFlow) -> AddView {
         Some(Notice::Refused(sentence)) => (None, Some(sentence.clone())),
         None => (None, None),
     };
-    if rows.is_empty() && cancelled.is_none() && refused.is_none() {
+    // "No devices found yet" is true only when the scan listed nothing. Devices the audio filter
+    // hides are still found: the list stays, with its "Show all nearby" line (gap G72).
+    if scan.rows.is_empty() && cancelled.is_none() && refused.is_none() {
         return AddView::ScanEmpty;
     }
     AddView::Scanning {
@@ -708,7 +710,7 @@ pub enum StepKind {
 }
 
 /// One step of the progress group.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct StepView {
     /// Its mark.
     pub kind: StepKind,
@@ -730,7 +732,7 @@ pub enum CapsuleKind {
 }
 
 /// The hero of a flow page (mock `flowHero`, :1141).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HeroView {
     /// The device's name.
     pub name: String,
@@ -756,7 +758,7 @@ pub enum NoteTone {
 }
 
 /// A banner under the hero: bold text, then the rest.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct NoteView {
     /// Its tone.
     pub tone: NoteTone,
@@ -767,7 +769,7 @@ pub struct NoteView {
 }
 
 /// One button of `.flow-actions`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FlowButton {
     /// Its text.
     pub text: String,
@@ -781,7 +783,7 @@ pub struct FlowButton {
 
 /// A page that is not the list: the hero, a note, the steps, the buttons (mock `pageAdd`,
 /// :1161-1185).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FlowPage {
     /// The hero.
     pub hero: HeroView,
@@ -982,8 +984,9 @@ fn success_page(
             Some(recognised_sub(support)),
         ),
     ];
-    // Only a model the app has screens for is read in the app.
-    if support == Support::InApp {
+    // Only a model the app has screens for, and that the manager lists, is read in the app; a
+    // device that is not listed is not being read, so no step claims it (G64).
+    if support == Support::InApp && listed {
         steps.push(step(
             StepKind::Busy,
             "Connecting to read battery and settings\u{2026}",
@@ -995,7 +998,8 @@ fn success_page(
         note: None,
         steps,
         tip: None,
-        buttons: finished_buttons(target, listed),
+        // G51: a model the app has no screens for yet has nothing to open.
+        buttons: finished_buttons(target, listed && support != Support::NotPorted),
         footnote: None,
     }
 }
@@ -1134,6 +1138,75 @@ pub fn flow_page(view: &AddView) -> Option<FlowPage> {
     }
 }
 
+// Device names and Bluetooth errors never reach a log in full (rule D7): these views print only
+// their shape.
+impl std::fmt::Debug for RowView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RowView").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for ConfirmFacts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfirmFacts").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for StepView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StepView").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for HeroView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeroView").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for NoteView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NoteView").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for FlowButton {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlowButton").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for FlowPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlowPage").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for FailWhy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::CodesDidNotMatch => "CodesDidNotMatch",
+            Self::TimedOut => "TimedOut",
+            Self::Rejected => "Rejected",
+            Self::NotReached => "NotReached",
+            Self::Other(_) => "Other(***)",
+        })
+    }
+}
+impl std::fmt::Debug for AddView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::BtOff => "BtOff",
+            Self::NoAdapter => "NoAdapter",
+            Self::BtUnavailable { .. } => "BtUnavailable",
+            Self::NotOnThisPlatform => "NotOnThisPlatform",
+            Self::Scanning { .. } => "Scanning",
+            Self::ScanEmpty => "ScanEmpty",
+            Self::Confirm { .. } => "Confirm",
+            Self::Pairing { .. } => "Pairing",
+            Self::Success { .. } => "Success",
+            Self::NotConnected { .. } => "NotConnected",
+            Self::Checking { .. } => "Checking",
+            Self::NoMatch { .. } => "NoMatch",
+            Self::NotReported { .. } => "NotReported",
+            Self::Failed { .. } => "Failed",
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1196,5 +1269,10 @@ mod tests {
         );
         let labels: Vec<&str> = page.buttons.iter().map(|b| b.text.as_str()).collect();
         assert_eq!(labels, ["Add another device"]);
+        // Nothing is reading a device the manager does not list, so no step claims it.
+        assert!(
+            page.steps.iter().all(|s| s.kind != StepKind::Busy),
+            "an unlisted device shows an in-progress step"
+        );
     }
 }

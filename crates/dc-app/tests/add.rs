@@ -13,7 +13,7 @@ use dc_api::testing::{AdapterState, FakeRadio, PairError, RadioScript, RelayOpts
 use rig::add::{
     adapter_script, addr_of, asks_for, compares, empty_script, fails, galaxy_pairs, names,
     pairs_after, pairs_not_connected, pairs_to_no_match, pairs_unresolved, script,
-    script_gbp_leaves, shows_code, sony_pairs,
+    script_gbp_leaves, script_tv_only, shows_code, sony_pairs,
 };
 use rig::{Rig, ThemeMode};
 
@@ -210,6 +210,37 @@ fn scan_empty_row() {
             FOOTNOTE,
         ],
     );
+}
+
+// I2 (review): the scan found a device, the audio filter hides it. Saying "No devices found yet"
+// would be false and would leave no way to reach it; the page keeps "Show all nearby" (gap G72).
+#[test]
+fn a_hidden_only_device_is_not_no_devices_found() {
+    let (mut rig, _) = on(script_tv_only());
+    assert!(matches!(rig.add_view(), AddView::Scanning { .. }));
+    hides(&rig, &["No devices found yet", TV]);
+    shows(&rig, &["Show all nearby", "Nearby \u{b7} scanning"]);
+    assert!(rig.says("other devices seen in this scan are hidden"));
+    rig.add_click("Show all nearby");
+    shows(&rig, &[TV, "Pair as audio Living room TV"]);
+}
+
+// mock :1152-1185 (`pageAdd`): the pairing, success and failure pages return `flowHero(...)` with
+// no head, so no "Add a device" title is drawn above the hero.
+#[test]
+fn flow_pages_draw_no_page_head() {
+    let (mut rig, _) = on(script(false, vec![(GBP, pairs_after(30_000))]));
+    shows(&rig, &["Add a device"]);
+    rig.add_click("Pair Galaxy Buds Pro");
+    rig.add_click("Pair");
+    rig.add_run_ms(1000);
+    hides(&rig, &["Add a device", "Put the device in pairing mode"]);
+    let (mut rig, _) = on(script(false, vec![(GBP, galaxy_pairs())]));
+    pair(&mut rig, "Pair Galaxy Buds Pro");
+    hides(&rig, &["Add a device", "Put the device in pairing mode"]);
+    let (mut rig, _) = on(script(false, vec![(GBP, fails(PairError::Rejected))]));
+    pair(&mut rig, "Pair Galaxy Buds Pro");
+    hides(&rig, &["Add a device", "Put the device in pairing mode"]);
 }
 
 // mock :1194-1201.
@@ -536,6 +567,9 @@ fn success_not_ported_names_it() {
             "Connecting to read battery and settings\u{2026}",
         ],
     );
+    // G51: no Open for controls the app does not have; the device is in the sidebar.
+    shows(&rig, &["It is now in the sidebar", "Add another device"]);
+    hides(&rig, &["Open Galaxy Buds2"]);
 }
 
 /// The Galaxy Buds Pro script whose paired list never shows the device: paired, never listed.
@@ -991,21 +1025,78 @@ fn the_rig_knows_exactly_the_add_states() {
     assert_eq!(rig, checklist);
 }
 
-#[test]
-fn every_add_state_builds() {
-    for id in Rig::all_add_state_ids() {
-        let (rig, _) = Rig::add_state(&id).unwrap_or_else(|e| panic!("{id}: {e:?}"));
+/// One test per mock state, so no single test runs every state (nor the 61 s and 16 s waits of
+/// two of them together): the state builds on its radio in both themes, and its snapshot matches.
+macro_rules! state_tests {
+    ($($name:ident => $id:literal),* $(,)?) => {
+        const STATE_TESTS: &[&str] = &[$($id),*];
+        $(
+            #[test]
+            fn $name() {
+                check_state($id);
+            }
+        )*
+    };
+}
+
+fn check_state(state: &str) {
+    #[cfg(feature = "snapshots")]
+    let mut results = egui_kittest::SnapshotResults::new();
+    for theme in ["dark", "light"] {
+        let id = format!("add-{state}.{theme}");
+        #[cfg_attr(not(feature = "snapshots"), allow(unused_mut))]
+        let built = Rig::add_state(&id);
+        assert!(built.is_ok(), "{id}: {:?}", built.as_ref().err());
+        let Ok((mut rig, _)) = built else {
+            continue;
+        };
         assert!(rig.core().add.is_active(), "{id}");
+        #[cfg(feature = "snapshots")]
+        {
+            rig.add_snapshot(&format!("add_{}_{theme}", state.replace('-', "_")));
+            results.extend(rig.take_snapshot_results());
+        }
     }
 }
 
-#[cfg(feature = "snapshots")]
+state_tests! {
+    state_scan => "scan",
+    state_scan_unpaired => "scan-unpaired",
+    state_confirm_buds2 => "confirm-buds2",
+    state_confirm_xm5 => "confirm-xm5",
+    state_not_on_this_platform => "not-on-this-platform",
+    state_scan_all => "scan-all",
+    state_scan_empty => "scan-empty",
+    state_bt_off => "bt-off",
+    state_no_adapter => "no-adapter",
+    state_bt_unavailable => "bt-unavailable",
+    state_confirm_galaxy => "confirm-galaxy",
+    state_confirm_audio => "confirm-audio",
+    state_pairing => "pairing",
+    state_passkey_compare => "passkey-compare",
+    state_passkey_enter => "passkey-enter",
+    state_passkey_show => "passkey-show",
+    state_success => "success",
+    state_success_checking => "success-checking",
+    state_success_nomatch => "success-nomatch",
+    state_success_noinfo => "success-noinfo",
+    state_fail_mismatch => "fail-mismatch",
+    state_fail_timeout => "fail-timeout",
+    state_fail_rejected => "fail-rejected",
+    state_fail_notmode_galaxy => "fail-notmode-galaxy",
+    state_fail_notmode_xm5 => "fail-notmode-xm5",
+    state_fail_notmode_other => "fail-notmode-other",
+    state_cancelled => "cancelled",
+}
+
 #[test]
-fn add_snapshots() {
-    let mut results = egui_kittest::SnapshotResults::new();
-    for id in Rig::all_add_state_ids() {
-        let (mut rig, _) = Rig::add_state(&id).unwrap_or_else(|e| panic!("{id}: {e:?}"));
-        rig.add_snapshot(&id.replace(['-', '.'], "_"));
-        results.extend(rig.take_snapshot_results());
-    }
+fn the_state_tests_cover_every_rig_state() {
+    let mut tested: Vec<String> = STATE_TESTS
+        .iter()
+        .flat_map(|s| ["dark", "light"].map(|t| format!("add-{s}.{t}")))
+        .collect();
+    let mut rig = Rig::all_add_state_ids();
+    tested.sort();
+    rig.sort();
+    assert_eq!(tested, rig);
 }

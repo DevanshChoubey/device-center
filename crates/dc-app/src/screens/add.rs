@@ -82,14 +82,38 @@ const ROW_ACTIONS_GAP: f32 = 10.0;
 /// The gap between the title and its spinner (`display:flex;gap:10px`, :1186).
 const TITLE_SPIN_GAP: f32 = 10.0;
 
+/// Whether the state is one of the mock's flow pages, which draw no page head.
+fn is_flow(view: &AddView) -> bool {
+    match view {
+        AddView::Pairing { .. }
+        | AddView::Success { .. }
+        | AddView::NotConnected { .. }
+        | AddView::Checking { .. }
+        | AddView::NoMatch { .. }
+        | AddView::NotReported { .. }
+        | AddView::Failed { .. } => true,
+        AddView::Confirm { .. }
+        | AddView::BtOff
+        | AddView::NoAdapter
+        | AddView::BtUnavailable { .. }
+        | AddView::NotOnThisPlatform
+        | AddView::Scanning { .. }
+        | AddView::ScanEmpty => false,
+    }
+}
+
 /// Draws the page into the page's column (see [`super`]).
 pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    // `.home-head`: the h1 and the line under it (design/mock/index.html:1154).
-    ui.add_space(HEAD_PAD_TOP);
-    head_line(ui, TITLE, HOME_TITLE, pal.text, true);
-    ui.add_space(HEAD_SUB_MARGIN_TOP);
-    head_line(ui, LEAD, HOME_SUB, pal.text_2, false);
     let view = add_view(&core.add);
+    // The mock's flow pages return `flowHero(...)` with no head (`pageAdd`, :1152-1185); the
+    // hero's own `margin-top` (:207) is all that sits above it.
+    if !is_flow(&view) {
+        // `.home-head`: the h1 and the line under it (design/mock/index.html:1154).
+        ui.add_space(HEAD_PAD_TOP);
+        head_line(ui, TITLE, HOME_TITLE, pal.text, true);
+        ui.add_space(HEAD_SUB_MARGIN_TOP);
+        head_line(ui, LEAD, HOME_SUB, pal.text_2, false);
+    }
     let drawn = match &view {
         // The dialog is over the list.
         AddView::Confirm { .. } => list_behind(&core.add),
@@ -263,13 +287,17 @@ fn scanning(
     }
     nearby_title(ui, pal);
     let mut intent = None;
-    group(ui, pal, |ui| {
-        for r in rows {
-            if let Some(i) = scan_row(ui, r, svgs, pal) {
-                intent = Some(i);
+    // Everything the scan found is hidden by the audio filter: no rows, but the line below still
+    // offers them (gap row for the filtered-empty list).
+    if !rows.is_empty() {
+        group(ui, pal, |ui| {
+            for r in rows {
+                if let Some(i) = scan_row(ui, r, svgs, pal) {
+                    intent = Some(i);
+                }
             }
-        }
-    });
+        });
+    }
     if let Some(i) = more_line(ui, all, pal) {
         intent = Some(i);
     }

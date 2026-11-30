@@ -89,11 +89,11 @@ pub fn dialog(
     dialog_with(ctx, spec, svgs, pal, true, |_| {})
 }
 
-/// As [`dialog`], with `body` drawn between the paragraph and the buttons in place of the facts
+/// As [`dialog`], with `body` drawn between the facts (if any) and the buttons
 /// (the passkey and the code field of the Add flow's dialogs, design/mock/index.html:1203-1215).
 /// A `spec` with an empty `confirm` draws one button, full width (the "show code" dialog); a
 /// `confirm_enabled` of `false` dims the confirm button and takes no click from it (a code not
-/// typed yet). With a `body`, `spec.facts` is not drawn.
+/// typed yet). `spec.facts` are drawn when there are any, then `body`.
 pub fn dialog_with(
     ctx: &Context,
     spec: &DialogSpec<'_>,
@@ -227,10 +227,6 @@ fn contents(
 
 /// The facts box: a name at the left and its value, bold, at the right, one row each.
 fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
-    if spec.facts.is_empty() {
-        ui.allocate_exact_size(vec2(width, FACTS_MARGIN_BOTTOM), Sense::hover());
-        return;
-    }
     let inner = width - 2.0 * (BORDER + FACTS_PAD_X);
     // As the mock's flex row (`justify-content: space-between`, :336): the name keeps its own width
     // (its longest word is its minimum, and every name is one word), the value takes the rest, and

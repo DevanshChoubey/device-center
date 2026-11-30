@@ -41,7 +41,9 @@ const FIELD_TEXT: TextSpec = text::BODY;
 pub fn passkey(ui: &mut Ui, code: &str, pal: &Palette) -> Response {
     let (top, bottom) = PASSKEY_MARGIN;
     let width = ui.available_width();
-    ui.add_space(top);
+    // `.passkey`'s top margin collapses into the paragraph's 10 px above it, which the dialog
+    // already gave: only what is larger than that is added.
+    ui.add_space((top - PARAGRAPH_MARGIN).max(0.0));
     let mut job = LayoutJob::single_section(code.to_owned(), text::format(PASSKEY, pal.text));
     job.halign = Align::Center;
     job.wrap.max_width = width;

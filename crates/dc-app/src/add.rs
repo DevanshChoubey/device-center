@@ -376,6 +376,7 @@ impl AddFlow {
         // A pairing before the bond is cancelled by dropping it; one after it is only unwatched.
         self.phase = Phase::List;
         self.notice = None;
+        self.wake_at = None;
         self.enter_scan(m);
     }
 
@@ -414,6 +415,7 @@ impl AddFlow {
         }
         let row = row.clone();
         self.notice = None;
+        self.wake_at = None;
         self.open_confirm(row);
     }
 

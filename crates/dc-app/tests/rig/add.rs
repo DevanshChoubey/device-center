@@ -124,6 +124,19 @@ pub fn empty_script() -> RadioScript {
     }
 }
 
+/// A scan that finds only the living-room TV: a device the audio filter hides.
+pub fn script_tv_only() -> RadioScript {
+    RadioScript {
+        adapter: Vec::new(),
+        scan: vec![
+            (0, ScanEvent::Found(nearby(TV, false))),
+            (HOLD, ScanEvent::Stopped),
+        ],
+        pairs: Vec::new(),
+        paired: Vec::new(),
+    }
+}
+
 /// A script whose adapter is in `state` from the start.
 pub fn adapter_script(state: AdapterState) -> RadioScript {
     RadioScript {
@@ -416,6 +429,9 @@ impl Rig {
                     tokio::task::yield_now().await;
                 }
             });
+            // The pairing runs on the runtime's worker threads, which only real time lets
+            // run: on a loaded machine yielding alone can leave a 60 s timeout unobserved.
+            std::thread::sleep(Duration::from_millis(1));
             self.harness.state_mut().core_mut().tick();
         }
         self.add_settle();
