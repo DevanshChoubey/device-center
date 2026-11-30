@@ -13,7 +13,7 @@ reachable states it does not draw. Each is a row here with what M2 does in the m
 | # | Gap | Interim in M2 | Owner decision |
 | --- | --- | --- | --- |
 | G1 | Hero, About and dialog show "Sony WH-1000XM4"; the snapshot has no brand | Model name alone, until Task 21 | open |
-| G2 | XM4 has Wind Noise Reduction (caps `wind_noise_reduction`); the mock has 3 modes | Three mock modes. If the device reports Wind, no segment is on and the status reads "Wind Noise Reduction · confirmed by the device" | open |
+| G2 | XM4 has Wind Noise Reduction (caps `wind_noise_reduction`); the mock has 3 modes | Three mock modes. If the device reports Wind, no segment is on and the status reads "Wind Noise Reduction · confirmed by the device" | resolved: Wind added to the XM4 mock (owner, 2026-11-30) |
 | G3 | XM4 has 12 EQ presets; the mock's preset control shows 5 | Mock's five (Off, Bright, Excited, Mellow, Custom = `Custom1`). Any other preset: no segment on, and the Sound row names it | open |
 | G4 | Touch and hold, Quick Attention, codec, multipoint, serial, "Verified on Linux": not in the snapshot | Those rows are omitted. The Connection row and page are omitted. About shows Model and Firmware | open |
 | G5 | Pause when taken off, voice notifications, speak-to-chat sensitivity and duration, paired-host names: in the snapshot, not in the mock | Not shown | open |
