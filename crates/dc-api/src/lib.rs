@@ -20,7 +20,7 @@ mod snapshot;
 pub mod testing;
 mod ticket;
 
-pub use confirm::Confirmation;
+pub use confirm::{Confirmation, FORGET_EFFECT};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
