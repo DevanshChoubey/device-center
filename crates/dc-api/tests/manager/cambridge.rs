@@ -11,8 +11,9 @@ use crate::helpers::*;
 use std::sync::Arc;
 
 use dc_api::SettingsSupport;
+use dc_api::cambridge::{CambridgeSetting, NoiseControl as CambridgeNoiseControl};
 use dc_api::testing::{self, ReplayOptions};
-use dc_api::{ApiError, CambridgeNoiseControl, CambridgeSetting, DeviceSnapshot, Setting};
+use dc_api::{ApiError, DeviceSnapshot, Setting};
 use dc_core::{Brand, DeviceClass, Part, Reading};
 use dc_protocol::model::{SPP_UUID, Uuid128};
 use dc_transport::{BtAddr, PairedDevice, RecordedTransport, Transport, parse};

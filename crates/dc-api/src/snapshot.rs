@@ -9,7 +9,7 @@ use dc_core::{
     Timestamp, WriteState,
 };
 
-pub use crate::cambridge_snapshot::CambridgeSetting;
+use crate::cambridge_snapshot::CambridgeSetting;
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,

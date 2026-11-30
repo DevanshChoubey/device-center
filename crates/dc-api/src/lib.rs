@@ -24,11 +24,14 @@ mod snapshot;
 pub mod testing;
 mod ticket;
 
-pub use cambridge_snapshot::{
-    CambridgeEq, CambridgeReadings, EqGains, EqPreset as CambridgeEqPreset, EqSlot, Gesture,
-    NoiseControl as CambridgeNoiseControl, PowerOffMinutes, Side, Toggle,
-    TouchAction as CambridgeTouchAction, TouchReading, VoicePrompt,
-};
+/// Cambridge Audio public types, kept apart so brand names never collide at the crate root.
+pub mod cambridge {
+    pub use crate::cambridge_snapshot::CambridgeSetting;
+    pub use crate::cambridge_snapshot::{
+        CambridgeEq, CambridgeReadings, EqGains, EqPreset, EqSlot, Gesture, NoiseControl,
+        PowerOffMinutes, Side, Toggle, TouchAction, TouchReading, VoicePrompt,
+    };
+}
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
@@ -40,10 +43,9 @@ pub use pairing::{
 };
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
-    AmbientCustom, AutoPowerOff, CambridgeSetting, ConversationTimeout, CycleSet, DeviceSnapshot,
-    EqPreset, Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting,
-    NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport,
-    Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState,
-    WriteOutcome,
+    AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
+    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Speak2ChatSensitivity,
+    Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
