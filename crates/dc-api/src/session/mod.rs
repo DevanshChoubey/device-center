@@ -16,10 +16,6 @@ use crate::{ApiError, Setting, WriteOutcome};
 pub(crate) mod galaxy;
 pub(crate) mod reading;
 pub(crate) mod sony_v1;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "routed by the supervisor in Task 9")
-)]
 pub(crate) mod xiaomi;
 
 /// Capacity of a session's command channel (bounded, rule D2).

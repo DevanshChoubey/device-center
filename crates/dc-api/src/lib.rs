@@ -22,20 +22,15 @@ mod snapshot;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the Xiaomi session (tasks 7 and 9) is the caller of `xiaomi_unreadable`"
-    )
-)]
 mod xiaomi_snapshot;
 
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
-pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
+pub use manager::{
+    ChallengeSource, DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT,
+};
 pub use pairing::{
     Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,
     Pairing, Prompt, Recognition,

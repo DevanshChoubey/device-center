@@ -18,3 +18,4 @@ mod forget;
 mod galaxy;
 mod helpers;
 mod lifecycle;
+mod xiaomi;

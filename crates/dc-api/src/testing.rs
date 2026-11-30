@@ -10,6 +10,9 @@
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
 //!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
+//! - `brand` (optional): `xiaomi` presents the device with the Xiaomi service UUID and no modalias
+//!   (its `model` header is then only a label: the model comes from the replayed device info).
+//!   Any other value is refused.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
 //!   Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
@@ -34,7 +37,7 @@ use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, XIAOMI_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
@@ -204,7 +207,17 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
             ));
         }
     };
+    let xiaomi = match fixture.header_value("brand") {
+        None => false,
+        Some("xiaomi") => true,
+        Some(_) => {
+            return Err(ReplayError::Fixture(
+                "brand must be xiaomi when present".to_owned(),
+            ));
+        }
+    };
     let (uuids, mut modalias) = match fixture.header_value("model") {
+        _ if xiaomi => (vec![XIAOMI_UUID], None),
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
@@ -251,6 +264,26 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         timer: OnceLock::new(),
         probe: None,
     })
+}
+
+/// The 16-byte challenge a replayed Xiaomi or Redmi fixture was recorded with: the bytes after
+/// the `01` of the first `out` frame that is a `C4 50` (our challenge request). `None` for a
+/// fixture of another family, or one that does not parse.
+#[must_use]
+pub fn replay_challenge(fixture_text: &str) -> Option<[u8; 16]> {
+    let fixture = parse(fixture_text).ok()?;
+    let mut decoder = dc_protocol::xiaomi::frame::Decoder::new();
+    fixture
+        .lines
+        .iter()
+        .filter(|line| line.dir == dc_transport::Dir::Out)
+        .flat_map(|line| decoder.push(&line.bytes))
+        .filter_map(Result::ok)
+        .find(|frame| frame.kind == 0xC4 && frame.opcode == 0x50)
+        .and_then(|frame| match frame.payload.split_first() {
+            Some((0x01, challenge)) => <[u8; 16]>::try_from(challenge).ok(),
+            Some(_) | None => None,
+        })
 }
 
 fn header_millis(
@@ -459,7 +492,7 @@ mod tests {
         reason = "tests unwrap results the fixtures guarantee"
     )]
 
-    use dc_protocol::model::{SONY_V2_UUID, Uuid128};
+    use dc_protocol::model::{SONY_V2_UUID, Uuid128, XIAOMI_UUID};
 
     use super::*;
 
@@ -469,6 +502,35 @@ mod tests {
             .unwrap()
             .remove(0)
             .uuids
+    }
+
+    // derived-upstream: redmiBudsDevice.js isRedmiBuds (:21-25) matches the device by the
+    // service UUID `0000fd2d-…` (c7d169b); the fixture's `model` is only a label.
+    #[test]
+    fn brand_header_advertises_xiaomi_uuid() {
+        let xiaomi = "# brand: xiaomi\n# model: Redmi Buds 6 Pro\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(xiaomi), vec![XIAOMI_UUID]);
+        let bad = "# brand: sony\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(
+            replayed_device(bad, ReplayOptions::default()).err(),
+            Some(ReplayError::Fixture(
+                "brand must be xiaomi when present".to_owned()
+            ))
+        );
+    }
+
+    // derived-upstream: redmiBudsSocket.js _handleAuthentication :236-282 sends `01 ‖ challenge`
+    // as the first request (c7d169b): the six-Pro fixture's challenge is `00 01 .. 0f`.
+    #[test]
+    fn replay_challenge_reads_first_out_frame() {
+        let six_pro = include_str!("../tests/fixtures/redmi_buds_6_pro_init_derived.txt");
+        let mut want = [0u8; 16];
+        for (i, b) in want.iter_mut().enumerate() {
+            *b = u8::try_from(i).unwrap();
+        }
+        assert_eq!(replay_challenge(six_pro), Some(want));
+        let sony = include_str!("../tests/fixtures/xm4_init_derived.txt");
+        assert_eq!(replay_challenge(sony), None);
     }
 
     #[test]

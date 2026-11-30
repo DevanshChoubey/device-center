@@ -910,5 +910,15 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        // The earbuds name their model only once a session runs (from their VID/PID), so the
+        // pairing check names the family; a session reads and writes it, the app has no screen.
+        Kind::Xiaomi(_) => Some(Recognition::Model {
+            name: XIAOMI_FAMILY,
+            brand: Brand::Xiaomi,
+            support: Support::CliOnly,
+        }),
     }
 }
+
+/// What a Xiaomi or Redmi device is called before its model is known.
+const XIAOMI_FAMILY: &str = "Xiaomi or Redmi earbuds";

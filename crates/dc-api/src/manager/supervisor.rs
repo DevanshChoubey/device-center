@@ -29,12 +29,14 @@ use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
-use super::{Control, Shared, cancelled, error_kind, or_cancelled};
+use super::{ChallengeSource, Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::session::galaxy::run_galaxy;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
+use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::xiaomi_snapshot::xiaomi_unreadable;
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
 /// it. A new family adds one variant and one arm in each method below.
@@ -61,6 +63,13 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Xiaomi or Redmi earbud, reached over RFCOMM; the model is read from the earbuds.
+    Xiaomi {
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+        /// Where each link's challenge comes from.
+        challenge: ChallengeSource,
+    },
 }
 
 impl SessionKind {
@@ -69,7 +78,8 @@ impl SessionKind {
         match self {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
-            | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            | Self::Galaxy { profile, .. }
+            | Self::Xiaomi { profile, .. } => LinkProfile::Rfcomm { service: *profile },
         }
     }
 
@@ -85,6 +95,13 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Xiaomi { challenge, .. } => {
+                let Some(challenge) = draw(*challenge) else {
+                    debug!("no random bytes for the challenge; the session is not run");
+                    return SessionEnd { initialised: false };
+                };
+                run_xiaomi(link, clock, state, commands, challenge).await
+            }
         }
     }
 
@@ -96,6 +113,22 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Xiaomi { .. } => {
+                let model = crate::xiaomi_snapshot::known_model(s);
+                xiaomi_unreadable(s, model, error);
+            }
+        }
+    }
+}
+
+/// The challenge for one link: fixed, or fresh random bytes. `None` when the system has none.
+fn draw(source: ChallengeSource) -> Option<[u8; 16]> {
+    match source {
+        ChallengeSource::Fixed(bytes) => Some(bytes),
+        ChallengeSource::Random => {
+            let mut bytes = [0u8; 16];
+            getrandom::fill(&mut bytes).ok()?;
+            Some(bytes)
         }
     }
 }
@@ -414,4 +447,26 @@ impl Supervisor {
 /// Resolves once the OS no longer reports the device connected (or the device was removed).
 async fn gone(os_connected: &mut watch::Receiver<bool>) {
     let _ = os_connected.wait_for(|c| !*c).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // our rule: a link's challenge is fresh every time; two 128-bit draws are equal with
+    // probability 2^-128, so equality means the source is not random.
+    #[test]
+    fn random_challenge_differs_per_link() {
+        let first = draw(ChallengeSource::Random);
+        let second = draw(ChallengeSource::Random);
+        assert!(first.is_some() && second.is_some());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn fixed_challenge_is_the_same_per_link() {
+        let fixed = ChallengeSource::Fixed([9; 16]);
+        assert_eq!(draw(fixed), Some([9; 16]));
+        assert_eq!(draw(fixed), draw(fixed));
+    }
 }

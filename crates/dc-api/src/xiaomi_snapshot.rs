@@ -7,7 +7,7 @@
 //! Xiaomi-only reading of any other device is absent ([`DeviceSnapshot::xiaomi`] is `None`).
 
 use dc_core::{PartReading, ReadError, Reading, WriteState};
-use dc_protocol::xiaomi::models::{Immersive, XiaomiCaps, XiaomiModel};
+use dc_protocol::xiaomi::models::{Immersive, XIAOMI_MODELS, XiaomiCaps, XiaomiModel};
 
 pub use dc_protocol::xiaomi::models::{
     GestureAction, GestureKind, NcLevel, NoiseMode, SpatialScene, TransparencyLevel, XiaomiEq,
@@ -245,6 +245,13 @@ fn sony_fields(s: &mut DeviceSnapshot) {
     s.auto_power_off = not_sony();
     s.voice_notifications = not_sony();
     s.paired_hosts = not_sony();
+}
+
+/// The model a snapshot already holds, found again in the table by its name (the model is
+/// identity, so it outlives a link).
+pub(crate) fn known_model(s: &DeviceSnapshot) -> Option<&'static XiaomiModel> {
+    let name = s.model?;
+    XIAOMI_MODELS.iter().find(|m| m.name == name)
 }
 
 /// Every reading of a Xiaomi device becomes `error`, except those the model lacks, which are
