@@ -5,14 +5,6 @@ use dc_core::{Reading, WriteState};
 
 use super::device::can_write;
 
-/// The buttons, in the mock's order (`modes: ["nc", "ambient", "off"]`). G2: the mock has three
-/// modes; Wind Noise Reduction has no button until the snapshot lists the modes a model has.
-const BUTTON_MODES: [ListeningMode; 3] = [
-    ListeningMode::NoiseCancelling,
-    ListeningMode::Ambient,
-    ListeningMode::Off,
-];
-
 /// A mode's name as the mock writes it (`MODE_LABEL`), with G2's Wind Noise Reduction.
 pub fn mode_label(mode: ListeningMode) -> &'static str {
     match mode {
@@ -81,7 +73,8 @@ pub struct ModeButton {
 /// The listening-mode control as the mock draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModeBlock {
-    /// The buttons, in the mock's order.
+    /// One button per mode the model has, in the model's order (the snapshot's
+    /// `listening_modes`). The Wind button has no mock icon yet (G2).
     pub buttons: Vec<ModeButton>,
     /// The line under them.
     pub status: ModeStatus,
@@ -151,21 +144,26 @@ pub fn mode_block(snapshot: &DeviceSnapshot, refusal: Option<&ApiError>) -> Mode
     match &snapshot.listening {
         Reading::Value { value, .. } => {
             let can = can_write(snapshot, &snapshot.listening);
-            ModeView::Block(build(value, can, refusal))
+            ModeView::Block(build(value, snapshot.listening_modes, can, refusal))
         }
         Reading::Unsupported { .. } => ModeView::Unsupported,
         Reading::Error(error) => ModeView::Unavailable(error.to_string()),
     }
 }
 
-fn build(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeBlock {
+fn build(
+    write: &WriteState<NcAsmSetting>,
+    modes: &[ListeningMode],
+    can: bool,
+    refusal: Option<&ApiError>,
+) -> ModeBlock {
     // The mode shown is always the last one the device confirmed (rule A5).
     let shown = *write.shown();
     let requested = match write {
         WriteState::Pending { requested, .. } => Some(*requested),
         WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => None,
     };
-    let buttons = BUTTON_MODES
+    let buttons = modes
         .iter()
         .map(|&mode| ModeButton {
             mode,
@@ -354,7 +352,16 @@ mod tests {
         assert!(!b.status_is_error());
         assert!(b.buttons.iter().all(|x| x.enabled));
         let labels: Vec<_> = b.buttons.iter().map(|x| x.label).collect();
-        assert_eq!(labels, ["Noise Cancelling", "Ambient Sound", "Off"]);
+        // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (the XM4 has Wind too, G2).
+        assert_eq!(
+            labels,
+            [
+                "Noise Cancelling",
+                "Wind Noise Reduction",
+                "Ambient Sound",
+                "Off"
+            ]
+        );
     }
 
     // derived-doc: design/mock/index.html:611-613, commit 3c2d043: `!can` is tested first, so a
@@ -436,18 +443,54 @@ mod tests {
         ));
     }
 
-    // docs/m2-mock-gaps.md G2: the mock has three modes; a reported Wind has no segment on.
+    // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (windNoiseReduction): the XM4 lists
+    // Wind, so a reported Wind has its own segment on. The mock draws no Wind icon (G2).
     #[test]
-    fn wind_reported_has_no_segment_on() {
+    fn wind_reported_turns_the_wind_segment_on() {
         let s = with(WriteState::Confirmed(setting(ListeningMode::Wind)));
         let b = block(&s);
-        assert_eq!(b.buttons.len(), 3);
-        assert!(b.buttons.iter().all(|x| !x.on));
+        let on: Vec<_> = b.buttons.iter().filter(|x| x.on).map(|x| x.mode).collect();
+        assert_eq!(on, [ListeningMode::Wind]);
         assert_eq!(
             b.status_text("Studio Cans"),
             "Wind Noise Reduction · confirmed by the device"
         );
         assert_eq!(b.ambient, None);
+    }
+
+    // The buttons are the snapshot's modes, in its order, not a fixed list.
+    #[test]
+    fn buttons_follow_the_snapshots_modes() {
+        let modes: Vec<_> = block(&studio_cans(72))
+            .buttons
+            .iter()
+            .map(|x| x.mode)
+            .collect();
+        assert_eq!(
+            modes,
+            [
+                ListeningMode::NoiseCancelling,
+                ListeningMode::Wind,
+                ListeningMode::Ambient,
+                ListeningMode::Off
+            ]
+        );
+        // derived-upstream: deviceConfigs/WF-C510.js, c7d169b (no noise cancelling, no wind).
+        let mut s = studio_cans(72);
+        s.listening_modes = &[ListeningMode::Ambient, ListeningMode::Off];
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(setting(ListeningMode::Wind)),
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        let b = block(&s);
+        let labels: Vec<_> = b.buttons.iter().map(|x| x.label).collect();
+        assert_eq!(labels, ["Ambient Sound", "Off"]);
+        // A mode the model does not list, reported anyway: no segment on, the status says so.
+        assert!(b.buttons.iter().all(|x| !x.on));
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Wind Noise Reduction · confirmed by the device"
+        );
     }
 
     // derived-doc: design/mock/index.html:616-617 (the extra is drawn only when the mode is
