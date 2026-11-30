@@ -4,6 +4,7 @@
 //! transport that moves the bytes lives elsewhere (rule on `Transport`, `docs/engineering-rules.md`).
 
 pub mod galaxy;
+pub mod gfps;
 pub mod hint;
 pub mod model;
 pub mod sony;
