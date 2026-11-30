@@ -29,7 +29,10 @@
 //!   and change nothing. A message that does not decode changes nothing either.
 //! - A refresh sends one GET (never while one is in flight, never before the first battery).
 //! - Settings are handled in `write`: one noise control write at a time, confirmed only by an
-//!   `08 13` that reports the requested state (plan call 4).
+//!   `08 13` that reports the requested state (plan call 4). A write first waits for any GET in
+//!   flight, then drains what was already received, then builds the SET from the latest
+//!   notification and sends it with nothing in between. The answer to a GET, or a late answer
+//!   to a request whose wait ran out, never settles a write (`owed`).
 
 use std::convert::Infallible;
 use std::future::pending;
@@ -37,7 +40,7 @@ use std::time::Duration;
 
 use dc_core::{
     Battery as CoreBattery, Clock, DeviceClass, Freshness, LinkState, Part, PartReading, Percent,
-    ReadError, Reading,
+    ReadError, Reading, WriteState,
 };
 use dc_protocol::gfps::frame::{Decoder, Frame, encode};
 use dc_protocol::gfps::messages::{
@@ -50,7 +53,7 @@ use tracing::{Instrument as _, debug, info, info_span};
 
 mod write;
 
-use self::write::PendingWrite;
+use self::write::{HeldWrite, PendingWrite};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::gfps_snapshot::{GfpsReadings, gfps_unreadable};
@@ -116,6 +119,13 @@ struct Session {
     last_anc: Option<AncStatus>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// A write asked for while a GET is outstanding: it waits for the GET's answer (or its
+    /// expiry) so that answer cannot settle it. One at a time.
+    held: Option<HeldWrite>,
+    /// Requests (GET or SET) whose wait ran out and whose reply may still come. The device
+    /// answers in order and a reply names no request, so the next `08 13` of this link is
+    /// taken as the oldest owed reply: it updates the readings and settles no write.
+    owed: u32,
 }
 
 impl Session {
@@ -139,6 +149,8 @@ impl Session {
             initialised: false,
             last_anc: None,
             write: None,
+            held: None,
+            owed: 0,
         }
     }
 
@@ -178,6 +190,7 @@ impl Session {
                 },
                 () = wait_for(due) => self.timer(),
             }
+            self.release_held().await?;
         }
     }
 
@@ -201,6 +214,7 @@ impl Session {
         }
         if self.get_due.is_some_and(|due| due <= now) && !self.get_expired {
             self.get_expired = true;
+            self.owed = self.owed.saturating_add(1);
             debug!("no noise control state within 5 s of the request");
             self.state.send_modify(no_reply);
         }
@@ -220,7 +234,8 @@ impl Session {
             debug!("refresh before the first battery ignored");
             return Ok(());
         }
-        if self.get_in_flight() {
+        if self.get_in_flight() || self.write.is_some() || self.held.is_some() {
+            // A GET before the SET would have its answer read as the write's (Minor 4).
             return Ok(());
         }
         self.send_get().await
@@ -229,6 +244,11 @@ impl Session {
     /// Whether a GET we sent may still be answered.
     fn get_in_flight(&self) -> bool {
         self.get_due.is_some_and(|due| Instant::now() < due)
+    }
+
+    /// Whether a GET we sent has not been answered and its wait has not run out.
+    fn get_open(&self) -> bool {
+        self.get_due.is_some() && !self.get_expired
     }
 
     async fn send_get(&mut self) -> Result<(), Stop> {
@@ -374,6 +394,16 @@ impl Session {
         } else {
             Freshness::Live { received_at: now }
         };
+        // Whose reply this is: the open GET's, else the oldest request whose wait ran out.
+        // Neither can settle a write (no write starts while a GET is open).
+        let late = if self.get_open() {
+            true
+        } else if self.owed > 0 {
+            self.owed = self.owed.saturating_sub(1);
+            true
+        } else {
+            false
+        };
         self.get_due = None;
         self.get_expired = false;
         self.initialised = true;
@@ -381,13 +411,19 @@ impl Session {
         let requested = self.write.as_ref().map(PendingWrite::requested);
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
-                apply_anc(g, status, freshness);
-                if let Some(requested) = requested {
-                    write::unconfirmed(g, requested, status.state, freshness);
+                match requested {
+                    Some(_) if late => {
+                        apply_anc_keep_pending(g, status, freshness);
+                    }
+                    Some(requested) => {
+                        apply_anc(g, status, freshness);
+                        write::unconfirmed(g, requested, status.state, freshness);
+                    }
+                    None => apply_anc(g, status, freshness),
                 }
             }
         });
-        if let Some(requested) = requested {
+        if let Some(requested) = requested.filter(|_| !late) {
             self.conclude_write(status.state == requested);
         }
     }
@@ -407,6 +443,9 @@ impl Session {
             s.make_stale(now);
         });
         self.abandon_write();
+        if let Some(held) = self.held.take() {
+            let _ = held.reply.send(Err(ApiError::NotConnected));
+        }
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             match command {
@@ -505,6 +544,32 @@ fn apply_anc(g: &mut GfpsReadings, status: AncStatus, freshness: Freshness) {
         value: status.settable.listed(),
         freshness,
     };
+}
+
+/// A late reply while a write is pending: the noise control reading keeps showing the write as
+/// pending, with what the device reports as the last confirmed value.
+fn apply_anc_keep_pending(g: &mut GfpsReadings, status: AncStatus, freshness: Freshness) {
+    use dc_protocol::gfps::messages::AncState;
+    let pending = match &g.noise_control {
+        Reading::Value {
+            value: WriteState::Pending {
+                requested, since, ..
+            },
+            ..
+        } if !matches!(status.state, AncState::Unknown(_)) => Some((*requested, *since)),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
+    };
+    apply_anc(g, status, freshness);
+    if let Some((requested, since)) = pending {
+        g.noise_control = Reading::Value {
+            value: WriteState::Pending {
+                requested,
+                last_confirmed: status.state,
+                since,
+            },
+            freshness,
+        };
+    }
 }
 
 /// A reading that said the device was not connected, that another app held the channel or that

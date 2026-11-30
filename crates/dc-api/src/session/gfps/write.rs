@@ -17,7 +17,7 @@ use dc_core::{Freshness, Reading, WriteState};
 use dc_protocol::gfps::frame::Frame;
 use dc_protocol::gfps::messages::{AncState, MessageError, Request, request_frame};
 use dc_protocol::gfps::recognise::MODEL_LABEL;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::debug;
 
@@ -41,6 +41,14 @@ pub(super) struct PendingWrite {
     /// When a report stops counting.
     due: Instant,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// A write waiting for the answer to a GET before it is built and sent.
+#[derive(Debug)]
+pub(super) struct HeldWrite {
+    /// The state asked for.
+    pub(super) target: AncState,
+    pub(super) reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
 impl PendingWrite {
@@ -67,16 +75,48 @@ fn feature_of(target: AncState) -> &'static str {
 }
 
 impl Session {
-    /// Answers a request to change a setting: refused at once, or sent and left pending.
+    /// Answers a request to change a setting: refused at once, held behind a GET in flight, or
+    /// sent and left pending.
+    ///
+    /// Order (write-ordering rule): wait for room on the link, drain everything already received
+    /// and handle it, then check, build, mark pending and send, with no `.await` after the
+    /// first of those.
     pub(super) async fn set(
         &mut self,
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        let permit = loop {
+            self.drain_rx().await?;
+            match self.tx.clone().try_reserve_owned() {
+                Ok(permit) => break permit,
+                Err(mpsc::error::TrySendError::Full(tx)) => {
+                    // Wait for room, then drain again: whatever arrived meanwhile is handled
+                    // before the SET is built.
+                    tx.reserve_owned().await.map_err(|_| Stop::LinkLost)?;
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return Err(Stop::LinkLost),
+            }
+        };
         let (target, frame) = match self.check(setting) {
             Ok(checked) => checked,
             Err(error) => {
                 let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        if self.get_open() {
+            // The answer to that GET must not settle this write: wait for it (or its expiry).
+            self.held = Some(HeldWrite { target, reply });
+            return Ok(());
+        }
+        let bytes = match dc_protocol::gfps::frame::encode(&frame) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // A frame we built is never too long; if it ever is, nothing is sent and the
+                // write is not confirmed.
+                debug!(%error, "request not sent");
+                let _ = reply.send(Ok(WriteOutcome::NotConfirmed));
                 return Ok(());
             }
         };
@@ -102,15 +142,32 @@ impl Session {
             due,
             reply,
         });
-        match dc_protocol::gfps::frame::encode(&frame) {
-            Ok(bytes) => self.tx.send(bytes).await.map_err(|_| Stop::LinkLost),
-            Err(error) => {
-                // A frame we built is never too long; if it ever is, the write cannot be
-                // confirmed and ends as not confirmed at once.
-                debug!(%error, "request not sent");
-                self.conclude_write(false);
-                Ok(())
+        permit.send(bytes);
+        Ok(())
+    }
+
+    /// Handles everything the link already delivered.
+    async fn drain_rx(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk)).await?,
+                Err(mpsc::error::TryRecvError::Empty) => return Ok(()),
+                Err(mpsc::error::TryRecvError::Disconnected) => return Err(Stop::LinkLost),
             }
+        }
+    }
+
+    /// A write held behind a GET goes out once no GET is open.
+    pub(super) async fn release_held(&mut self) -> Result<(), Stop> {
+        if self.get_open() {
+            return Ok(());
+        }
+        match self.held.take() {
+            Some(HeldWrite { target, reply }) => {
+                self.set(Setting::Gfps(GfpsSetting::NoiseControl(target)), reply)
+                    .await
+            }
+            None => Ok(()),
         }
     }
 
@@ -154,7 +211,7 @@ impl Session {
                 what: "noise control state",
             },
         })?;
-        if self.write.is_some() {
+        if self.write.is_some() || self.held.is_some() {
             return Err(ApiError::WritePending);
         }
         Ok((target, frame))
@@ -179,6 +236,8 @@ impl Session {
         if self.write.is_none() {
             return;
         }
+        // The device may still answer this SET: that reply settles no later write.
+        self.owed = self.owed.saturating_add(1);
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
                 let old = std::mem::replace(
