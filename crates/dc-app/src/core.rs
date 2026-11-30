@@ -3,13 +3,14 @@
 
 use std::time::{Duration, Instant};
 
-use dc_api::{DeviceEvent, DeviceManager, DeviceSnapshot, Ticket};
-use dc_core::{Clock, LinkState, Timestamp};
+use dc_api::{ApiError, DeviceEvent, DeviceManager, DeviceSnapshot, Setting, Ticket};
+use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 use crate::boot::Boot;
 use crate::route::Route;
+use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
@@ -57,6 +58,8 @@ pub struct AppCore {
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
+    /// The writes in flight and the last refused request of each device.
+    writes: Writes,
     /// A new page was shown and its scroll area has not been reset yet.
     scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
@@ -82,6 +85,7 @@ impl AppCore {
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
+            writes: Writes::new(),
             scroll_reset: false,
             scrolled: false,
             #[cfg(feature = "test-seams")]
@@ -96,6 +100,8 @@ impl AppCore {
     pub fn tick(&mut self) -> TickOutcome {
         let mut changed = self.poll_boot();
         changed |= self.drain_events();
+        // An answered ticket is a change to draw: a refusal, or the end of a pending write.
+        changed |= !self.writes.poll().is_empty();
         if changed {
             self.refresh();
         }
@@ -124,6 +130,32 @@ impl AppCore {
     /// every one is shown as not connected.
     pub fn devices(&self) -> &[DeviceSnapshot] {
         &self.devices
+    }
+
+    /// Asks the device to change `setting` (what a screen's `Intent::Write` asks for). One
+    /// request per call; refused here, with nothing sent, while the device has one outstanding
+    /// (see [`Writes::request`]). Returns whether it was sent. Nothing is shown as applied: the
+    /// device's snapshot says when it is pending, confirmed or not confirmed.
+    pub(crate) fn request_write(&mut self, id: DeviceId, setting: Setting) -> bool {
+        let Some(manager) = &self.manager else {
+            // The manager is not there (still starting, or closing): nothing can be changed.
+            self.writes.refuse(id, setting, ApiError::NotConnected);
+            return false;
+        };
+        self.writes.request(manager, id, setting)
+    }
+
+    /// Whether a change of the device has been asked for and not yet answered. A setting's own
+    /// pending state is in the device's snapshot (`WriteState`); this is only that a request is
+    /// outstanding, for a screen that must not send a second.
+    pub fn write_pending(&self, id: DeviceId) -> bool {
+        self.writes.pending(id)
+    }
+
+    /// The last request of the device the manager refused before it reached the device (G8),
+    /// with the setting it was for. A confirmed or unconfirmed write is not a refusal.
+    pub fn write_refusal(&self, id: DeviceId) -> Option<(&Setting, &ApiError)> {
+        self.writes.refusal_of(id)
     }
 
     /// The current time and the time zone to show it in.

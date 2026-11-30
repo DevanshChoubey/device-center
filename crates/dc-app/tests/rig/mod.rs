@@ -392,9 +392,8 @@ impl Rig {
     /// # Panics
     /// When the time is before the rig's time: time does not go back.
     #[expect(
-        clippy::unwrap_used,
         clippy::arithmetic_side_effects,
-        reason = "test support: a time that does not parse must stop the test; millisecond counters are bounded"
+        reason = "test support: a time of day in milliseconds; millisecond counters are bounded"
     )]
     pub fn at(&mut self, hh_mm_ss: &str) {
         let target = self.midnight_ms + seconds_of_day(hh_mm_ss) * 1000;
@@ -402,6 +401,24 @@ impl Rig {
             target >= self.clock.now().as_millis(),
             "{hh_mm_ss} is in the past of the rig"
         );
+        self.run_until(target);
+    }
+
+    /// As [`Rig::at`], for `ms` milliseconds from now.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "test support: millisecond counters are bounded"
+    )]
+    pub fn advance_ms(&mut self, ms: i64) {
+        self.run_until(self.clock.now().as_millis() + ms);
+    }
+
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a step is a few milliseconds; millisecond counters are bounded"
+    )]
+    fn run_until(&mut self, target: i64) {
         self.wait_for_boot();
         while self.clock.now().as_millis() < target {
             let step = (target - self.clock.now().as_millis()).min(STEP_MS);
@@ -427,7 +444,85 @@ impl Rig {
     /// # Panics
     /// When no widget, or more than one, has this label.
     pub fn click(&mut self, label: &str) {
-        self.harness.get_by_label(label).click();
+        // A row's switch has the row's title for its name, so the title's own text is a second
+        // widget with this label: the click goes to the one that is not plain text.
+        let named = self
+            .harness
+            .query_all_by_label(label)
+            .filter(|n| n.accesskit_node().role() != egui::accesskit::Role::Label);
+        let mut named = named.collect::<Vec<_>>();
+        if named.len() == 1 {
+            if let Some(node) = named.pop() {
+                node.click();
+            }
+        } else {
+            self.harness.get_by_label(label).click();
+        }
+        self.settle();
+    }
+
+    /// The app's state, read only.
+    pub fn core(&self) -> &AppCore {
+        self.harness.state().core()
+    }
+
+    /// Whether the shell marked the last frame as the first of a page.
+    pub fn page_entered(&self) -> bool {
+        dc_app::widgets::page_entered(&self.harness.ctx)
+    }
+
+    /// Goes to a page and draws exactly one frame, returning whether another was asked for (an
+    /// animation under way asks for one; a page that is at rest does not).
+    pub fn go_one_frame(&mut self, route: Route) -> bool {
+        self.harness.state_mut().core_mut().go(route);
+        self.harness.step();
+        self.harness.ctx.has_requested_repaint()
+    }
+
+    /// Draws one frame.
+    pub fn step(&mut self) {
+        self.harness.step();
+    }
+
+    /// Presses the (only) slider at its thumb and drags it past its right end, keeping the
+    /// button down, then draws frames until idle. [`Rig::release_slider`] lets go.
+    ///
+    /// # Panics
+    /// When there is no slider, or more than one.
+    #[expect(
+        clippy::float_arithmetic,
+        clippy::arithmetic_side_effects,
+        reason = "test support: points past the slider's end"
+    )]
+    pub fn drag_slider_to_the_end(&mut self) {
+        let rect = self
+            .harness
+            .get_by_role(egui::accesskit::Role::Slider)
+            .rect();
+        let from = rect.center();
+        let to = egui::pos2(rect.right() + 40.0, from.y);
+        self.harness.hover_at(from);
+        let _ = self.harness.run_ok();
+        self.harness.drag_at(from);
+        let _ = self.harness.run_ok();
+        self.harness.hover_at(to);
+        let _ = self.harness.run_ok();
+        self.harness.hover_at(to + egui::vec2(1.0, 0.0));
+        let _ = self.harness.run_ok();
+    }
+
+    /// Lets go of the button where [`Rig::drag_slider_to_the_end`] left it.
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "test support: points past the slider's end"
+    )]
+    pub fn release_slider(&mut self) {
+        let at = self
+            .harness
+            .get_by_role(egui::accesskit::Role::Slider)
+            .rect();
+        self.harness
+            .drop_at(egui::pos2(at.right() + 41.0, at.center().y));
         self.settle();
     }
 
@@ -505,6 +600,18 @@ impl Rig {
             .accesskit_node()
             .toggled()
             .map(|t| t != egui::accesskit::Toggled::False)
+    }
+
+    /// Whether the switch with this label is on.
+    ///
+    /// # Panics
+    /// When there is no switch, or more than one, with this label.
+    pub fn switch_on(&self, label: &str) -> bool {
+        self.harness
+            .get_by_role_and_label(egui::accesskit::Role::CheckBox, label)
+            .accesskit_node()
+            .toggled()
+            .is_some_and(|t| t != egui::accesskit::Toggled::False)
     }
 
     /// Whether the widget with this exact label is disabled.
@@ -607,6 +714,9 @@ impl Rig {
     /// When the frame differs from the snapshot.
     #[cfg(feature = "snapshots")]
     pub fn snapshot(&mut self, id: &str) {
+        // The pointer of the click that built the state is not part of the page.
+        self.harness.remove_cursor();
+        let _ = self.harness.run_ok();
         self.harness.snapshot(id);
     }
 
@@ -620,7 +730,7 @@ impl Rig {
     /// Draws frames until the app is idle.
     fn settle(&mut self) {
         self.harness.state_mut().core_mut().tick();
-        self.harness.run();
+        let _ = self.harness.run_ok();
     }
 
     /// Waits (in real time, with the runtime not running) until the boot thread has started the

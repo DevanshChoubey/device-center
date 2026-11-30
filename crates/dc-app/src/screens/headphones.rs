@@ -1,20 +1,376 @@
-//! A device's page (Task 17). A stub: the shell routes here and the screen draws nothing yet.
+//! A headphones page: the hero, the link banner, "Listening mode", "More" and the footnote
+//! (Task 17; design/mock/index.html `pageHeadphones`, :631-645, and `hero`, :624).
+//!
+//! Every value comes from the snapshot it is given. A change is returned as an
+//! [`Intent::Write`] built from the value the device last confirmed, and only while the reading
+//! can be written (`view::device::can_write`) and no request is outstanding.
 
-use dc_api::DeviceSnapshot;
-use egui::Ui;
+use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
+use dc_core::{Reading, WriteState};
+use egui::{
+    Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, WidgetType,
+    pos2, vec2,
+};
 
 use super::Intent;
 use crate::core::AppCore;
-use crate::paint::svg::Svgs;
+use crate::paint::gradient::Radial;
+use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
+use crate::route::{Route, SubPage};
+use crate::theme::color::{Mix, mix};
+use crate::theme::size::{HERO_ART_SIZE, HERO_BORDER_RADIUS};
+use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
+use crate::view::device::{
+    art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    model_label,
+};
+use crate::view::headphones::{
+    BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
+};
+use crate::view::labels::{ModeView, mode_block};
+use crate::view::time::Now;
+use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::battery::batteries;
+use crate::widgets::fresh::fresh;
+use crate::widgets::group::{group, group_title};
+use crate::widgets::modes::{ModesOutcome, modes};
+use crate::widgets::row::{RowSpec, row};
+use crate::widgets::slider::RangeOutcome;
+use crate::widgets::{faded, galley, radius};
+
+/// `.hero margin-top` (design/mock/index.html:207).
+const HERO_MARGIN_TOP: f32 = 4.0;
+/// `.hero` padding: top, sides, bottom (:207).
+const HERO_PAD: (f32, f32, f32) = (30.0, 32.0, 28.0);
+/// `.hero` border (:209).
+const HERO_BORDER: f32 = 1.0;
+/// The grid's column gap between the art and the text (:208).
+const HERO_COLUMN_GAP: f32 = 30.0;
+/// The grid's row gap (:208).
+const HERO_ROW_GAP: f32 = 10.0;
+/// `.hero-model margin-top` (:219).
+const HERO_MODEL_MARGIN_TOP: f32 = -4.0;
+/// `.hero.off .hero-art opacity` (:218).
+const HERO_ART_OFF_OPACITY: f32 = 0.55;
+/// `.hero-art` drop shadow `0 18px 30px` at 28% (:217).
+const HERO_ART_SHADOW: (f32, f32, f32) = (18.0, 30.0, 0.28);
+/// The dark art's card, mixed with the tone: `#0c0e16` (:217).
+const HERO_ART_DARK_CARD: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x16);
+/// The light art's ink, mixed with the tone: `#10121a` (:218).
+const HERO_ART_LIGHT_INK: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
+/// `.footnote` margin: top, sides (design/mock/index.html `.footnote`).
+const FOOTNOTE_MARGIN: (f32, f32) = (9.0, 16.0);
+
+/// The icon colours of the "More" rows (design/mock/index.html:633-640).
+const SOUND_COLOR: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
+/// See [`SOUND_COLOR`].
+const CONTROLS_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
+/// See [`SOUND_COLOR`].
+const ABOUT_COLOR: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x93);
 
 /// Draws the screen into the page's column (see [`super`]).
 pub fn show(
-    _ui: &mut Ui,
-    _core: &AppCore,
-    _device: &DeviceSnapshot,
-    _svgs: &mut Svgs,
-    _pal: &Palette,
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
 ) -> Option<Intent> {
-    None
+    ui.push_id(("headphones", device.id), |ui| {
+        let (at, tz) = core.now();
+        let now = Now { at, tz };
+        hero(ui, core, device, &now, svgs, pal);
+        if let Some(note) = link_banner(device, &now) {
+            let kind = match note.tone {
+                BannerTone::Warn => BannerKind::Warn,
+                BannerTone::Info => BannerKind::Info,
+                BannerTone::Err => BannerKind::Err,
+            };
+            banner(ui, kind, &note.bold, &note.rest, svgs, pal);
+        }
+        let intent = listening(ui, core, device, svgs, pal);
+        let go = more(ui, device, svgs, pal);
+        // Forget This Device… follows here (Task 20, G7).
+        footnote(ui, device, pal);
+        intent.or(go)
+    })
+    .inner
+}
+
+/// The hero: the art, the name, the model, the freshness capsule and the batteries on a card
+/// tinted with the device's tone (:210-235).
+fn hero(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    now: &Now,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
+    ui.add_space(HERO_MARGIN_TOP);
+    let off = hero_is_off(device);
+    let tone = hero_tone(core.devices(), device);
+    let outer_min = ui.cursor().min;
+    let width = ui.available_width();
+    let (pad_top, pad_x, pad_bottom) = HERO_PAD;
+    let inset = HERO_BORDER + pad_x;
+    let content_left = outer_min.x + inset;
+    let content_top = outer_min.y + HERO_BORDER + pad_top;
+    let text_left = content_left + HERO_ART_SIZE + HERO_COLUMN_GAP;
+    let text_width = (width - 2.0 * inset - HERO_ART_SIZE - HERO_COLUMN_GAP).max(0.0);
+    let backdrop = ui.painter().add(Shape::Noop);
+
+    let mut text = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                pos2(text_left, content_top),
+                vec2(text_width, f32::INFINITY),
+            ))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    hero_text(&mut text, device, now, svgs, pal);
+    let text_height = text.min_rect().height();
+
+    let content_height = text_height.max(HERO_ART_SIZE);
+    let hero_rect = Rect::from_min_max(
+        outer_min,
+        pos2(
+            outer_min.x + width,
+            content_top + content_height + pad_bottom + HERO_BORDER,
+        ),
+    );
+    ui.allocate_rect(hero_rect, Sense::hover());
+    ui.painter()
+        .set(backdrop, backdrop_shape(hero_rect, tone, pal));
+
+    let art_rect = Rect::from_min_size(
+        pos2(
+            content_left,
+            content_top + (content_height - HERO_ART_SIZE) / 2.0,
+        ),
+        vec2(HERO_ART_SIZE, HERO_ART_SIZE),
+    );
+    let (ink, card) = if pal.is_dark() {
+        (
+            Color32::WHITE,
+            mix(tone, 55, Mix::Color(HERO_ART_DARK_CARD)),
+        )
+    } else {
+        (
+            mix(tone, 30, Mix::Color(HERO_ART_LIGHT_INK)),
+            Color32::WHITE,
+        )
+    };
+    let style = ArtStyle::Stage {
+        drop_shadow: HERO_ART_SHADOW,
+    };
+    let texture = svgs.art(
+        ui.ctx(),
+        art_for(device.class),
+        style,
+        ink,
+        card,
+        HERO_ART_SIZE,
+    );
+    let tint = if off {
+        faded(Color32::WHITE, HERO_ART_OFF_OPACITY)
+    } else {
+        Color32::WHITE
+    };
+    // `overflow: hidden`: the shadow stops at the hero's edge.
+    ui.painter().with_clip_rect(hero_rect).image(
+        texture.id(),
+        art_rect.expand(shadow_margin(style)),
+        Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+        tint,
+    );
+}
+
+/// The text column of the hero: the name, the model, the freshness capsule and the batteries.
+fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, pal: &Palette) {
+    let text_width = ui.available_width();
+    let name = galley(&*ui, &display_name(device), HERO_NAME, pal.text, text_width);
+    let (name_rect, name_response) = ui.allocate_exact_size(name.size(), Sense::hover());
+    name_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name.text()));
+    ui.painter().galley(name_rect.min, name, pal.text);
+    ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
+    let model = galley(
+        &*ui,
+        &model_label(device),
+        HERO_MODEL,
+        pal.text_2,
+        text_width,
+    );
+    let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
+    model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
+    ui.painter().galley(model_rect.min, model, pal.text_2);
+    ui.add_space(HERO_ROW_GAP);
+    fresh(ui, &fresh_line(&link_view(device), now, false), true, pal);
+    ui.add_space(HERO_ROW_GAP);
+    batteries(ui, &battery_views(device), svgs, pal);
+}
+
+/// The hero's background: the tone's 14% over the card, two radial glows and a border
+/// (design/mock/index.html:210-213).
+fn backdrop_shape(rect: Rect, tone: Color32, pal: &Palette) -> Shape {
+    let clear = Color32::TRANSPARENT;
+    let inner = rect.shrink(HERO_BORDER);
+    let inner_radius = HERO_BORDER_RADIUS - HERO_BORDER;
+    let top_left = Radial {
+        w_pct: 90.0,
+        h_pct: 120.0,
+        at_x_pct: 0.0,
+        at_y_pct: 0.0,
+        stops: vec![(0.0, mix(tone, 70, Mix::Transparent)), (0.62, clear)],
+    };
+    let bottom_right = Radial {
+        w_pct: 70.0,
+        h_pct: 90.0,
+        at_x_pct: 100.0,
+        at_y_pct: 100.0,
+        stops: vec![(0.0, mix(tone, 35, Mix::Transparent)), (0.70, clear)],
+    };
+    Shape::Vec(vec![
+        Shape::rect_filled(
+            rect,
+            radius(HERO_BORDER_RADIUS),
+            mix(tone, 14, Mix::Color(pal.card)),
+        ),
+        bottom_right.shape(inner, inner_radius),
+        top_left.shape(inner, inner_radius),
+        Shape::rect_stroke(
+            rect,
+            radius(HERO_BORDER_RADIUS),
+            Stroke::new(HERO_BORDER, mix(tone, 35, Mix::Color(pal.line))),
+            StrokeKind::Inside,
+        ),
+    ])
+}
+
+/// "Listening mode": the segments, the status line and, in Ambient, the level and voice rows.
+/// Returns the write a click asks for.
+fn listening(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let refusal = core
+        .write_refusal(device.id)
+        .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
+        .map(|(_, error)| error);
+    let block = match mode_block(device, refusal) {
+        ModeView::Block(block) => block,
+        // A model without a listening mode has no such group.
+        ModeView::Unsupported => return None,
+        // The reading's own message, never a guessed mode (G8).
+        ModeView::Unavailable(message) => {
+            group_title(ui, "Listening mode", pal);
+            group(ui, pal, |ui| {
+                row(
+                    ui,
+                    svgs,
+                    &RowSpec {
+                        icon: None,
+                        title: "Listening mode",
+                        sub: Some(&message),
+                        value: Some("—"),
+                        chevron: false,
+                        danger: false,
+                    },
+                    pal,
+                );
+            });
+            return None;
+        }
+    };
+    group_title(ui, "Listening mode", pal);
+    let tone = hero_tone(core.devices(), device);
+    let mut outcome = ModesOutcome::None;
+    group(ui, pal, |ui| {
+        outcome = modes(ui, &block, &display_name(device), tone, false, svgs, pal);
+    });
+    let (Reading::Value { value, .. }, true) = (
+        &device.listening,
+        can_write(device, &device.listening) && !core.write_pending(device.id),
+    ) else {
+        return None;
+    };
+    write_for(device, value, outcome)
+}
+
+/// The write a control's outcome asks for, from the confirmed value (never the requested one).
+fn write_for(
+    device: &DeviceSnapshot,
+    state: &WriteState<NcAsmSetting>,
+    outcome: ModesOutcome,
+) -> Option<Intent> {
+    let shown = *state.shown();
+    let setting = match outcome {
+        ModesOutcome::None => return None,
+        ModesOutcome::Pick(mode) => NcAsmSetting { mode, ..shown },
+        ModesOutcome::TryAgain => match state {
+            WriteState::NotConfirmed { requested, .. } => *requested,
+            WriteState::Confirmed(_) | WriteState::Pending { .. } => return None,
+        },
+        ModesOutcome::Voice => NcAsmSetting {
+            focus_on_voice: !shown.focus_on_voice,
+            ..shown
+        },
+        ModesOutcome::Ambient(range) => match range {
+            RangeOutcome::Idle | RangeOutcome::Dragging(_) => return None,
+            RangeOutcome::Released(level) => NcAsmSetting {
+                ambient_level: u8::try_from(level).ok()?,
+                ..shown
+            },
+        },
+    };
+    Some(Intent::Write(device.id, Setting::Listening(setting)))
+}
+
+/// "More": the rows that open a sub page (:633-640).
+fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let rows = more_rows(device);
+    group_title(ui, "More", pal);
+    let mut go = None;
+    group(ui, pal, |ui| {
+        for more_row in &rows {
+            let (icon, color, title) = match more_row.page {
+                SubPage::Sound => (Icon::Sound, SOUND_COLOR, "Sound"),
+                SubPage::Controls => (Icon::Hand, CONTROLS_COLOR, "Controls & Gestures"),
+                SubPage::Battery => (Icon::Battery, pal.green, "Battery"),
+                SubPage::About => (Icon::About, ABOUT_COLOR, "About"),
+            };
+            let spec = RowSpec {
+                icon: Some((icon, color)),
+                title,
+                sub: more_row.sub.as_deref(),
+                value: None,
+                chevron: true,
+                danger: false,
+            };
+            if row(ui, svgs, &spec, pal).clicked() {
+                go = Some(Intent::Go(Route::Sub(device.id, more_row.page)));
+            }
+        }
+    });
+    go
+}
+
+/// The footnote under the groups (`.footnote`, margin 9px 16px 0). Shared with the sub pages.
+pub(crate) fn footnote(ui: &mut Ui, device: &DeviceSnapshot, pal: &Palette) {
+    let Some(text) = footnote_text(device) else {
+        return;
+    };
+    let (top, side) = FOOTNOTE_MARGIN;
+    ui.add_space(top);
+    let wrap = ui.available_width() - 2.0 * side;
+    let galley = galley(ui, &text, FOOTNOTE, pal.text_2, wrap);
+    let (outer, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, galley.text()));
+    ui.painter()
+        .galley(outer.min + vec2(side, 0.0), galley, pal.text_2);
 }

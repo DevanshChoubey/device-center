@@ -41,6 +41,7 @@ use crate::view::device::display_name;
 use crate::view::labels::sub_title;
 use crate::view::nav::{self, Nav};
 use crate::view::time::Now;
+use crate::widgets;
 use crate::widgets::badge::badge;
 use crate::widgets::nav_item::{nav_item, paint_background};
 use crate::widgets::{baseline, count, galley, paint_icon, radius, square, to_u8};
@@ -77,10 +78,18 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
     // What was clicked is applied once both halves are drawn, so one frame shows one page.
     let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal);
     let (back, intent) = main_area(ui, main_rect, core, svgs, pal);
-    let screen = intent.map(|intent| match intent {
-        Intent::Go(route) => route,
-        Intent::Back => back_of(route),
-    });
+    let screen = match intent {
+        Some(Intent::Go(route)) => Some(route),
+        Some(Intent::Back) => Some(back_of(route)),
+        Some(Intent::Write(id, setting)) => {
+            // The device's answer comes through the snapshot; a refusal is not woken by one, so
+            // draw again to show it.
+            core.request_write(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        None => None,
+    };
     if let Some(route) = went.or(back).or(screen) {
         core.go(route);
         ui.ctx().request_repaint();
@@ -572,7 +581,11 @@ fn content(
     area.set_clip_rect(rect.intersect(ui.clip_rect()));
     // One scroll area per kind of page; a new page starts at the top (design/mock/index.html:881).
     let salt = ("dc-content", route_kind(route));
-    if core.take_scroll_reset() {
+    let entered = core.take_scroll_reset();
+    // The first frame of a page: its widgets draw what they hold, with no animation from the
+    // state they had when the page was left.
+    widgets::set_page_entered(ui.ctx(), entered);
+    if entered {
         // The offset and any scroll animation in flight start afresh.
         scroll_area::State::default()
             .store(ui.ctx(), area.make_persistent_id(egui::IdSalt::new(salt)));

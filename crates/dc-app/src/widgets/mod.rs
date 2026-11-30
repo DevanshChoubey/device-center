@@ -43,6 +43,24 @@ use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::theme::effect::BlackShadow;
 use crate::theme::text::{self, TextSpec};
 
+/// Where the shell tells the widgets that the page is drawn for the first time since a page
+/// change.
+const PAGE_ENTERED: &str = "dc-page-entered";
+
+/// Tells the widgets whether this frame is the first of a page after a page change (the shell
+/// calls it every frame). Widgets that animate between two values (the switch) then draw the
+/// value they are given at once: egui keeps each id's animation state while its page is not
+/// drawn, so a value that changed meanwhile would otherwise be seen sliding from the old one.
+pub fn set_page_entered(ctx: &egui::Context, entered: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(PAGE_ENTERED), entered));
+}
+
+/// Whether this frame is the first of a page after a page change; see [`set_page_entered`].
+pub fn page_entered(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(egui::Id::new(PAGE_ENTERED)))
+        .unwrap_or(false)
+}
+
 /// The text of one style, in `color`, laid out in at most `wrap_width` points.
 pub(crate) fn galley(
     ui: &Ui,

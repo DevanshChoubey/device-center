@@ -169,6 +169,9 @@ fixtures['write_slow'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY_AM
     "write_slow: as write_confirms, with the read-back 2200 ms after the write (mock :865-866)")
 fixtures['write_never'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, None),
     "write_never: the device acknowledges the write and the read-back request but never reports the new mode (mock :865-866)")
+fixtures['write_retry'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, None)
+    + write(7000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450),
+    "write_retry: as write_never (the first write at t = 1000 ms is never confirmed); the user's 'Try again' sends the same write once more at t = 7000 ms and the device confirms it 450 ms later")
 fixtures['off'] = (base_lines() + write(1000, SET_OFF, REPLY_OFF, 450),
     "off: as write_confirms for Off (level 12 and voice on kept; Off keeps the level, at least 1)")
 fixtures['voice_pending'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450)

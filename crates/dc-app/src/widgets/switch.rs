@@ -48,9 +48,15 @@ pub fn switch(
     } else {
         DISABLED_OPACITY
     };
-    let t = ui
-        .ctx()
-        .animate_bool_with_time(response.id, on, MOVE_SECONDS);
+    // On the first frame of a page the knob is where the confirmed value puts it: a time of zero
+    // moves the stored animation to it at once, so a value that changed while the page was away
+    // is not seen sliding from the old one (and no repaint is asked for).
+    let seconds = if super::page_entered(ui.ctx()) {
+        0.0
+    } else {
+        MOVE_SECONDS
+    };
+    let t = ui.ctx().animate_bool_with_time(response.id, on, seconds);
     let track = pal.fill_2.lerp_to_gamma(pal.green, t);
     let painter = ui.painter();
     painter.rect_filled(rect, radius(SWITCH_HEIGHT / 2.0), faded(track, opacity));

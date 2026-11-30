@@ -5,6 +5,7 @@
 //! earlier snapshot than the one it was handed.
 
 pub mod device;
+pub mod headphones;
 pub mod home;
 pub mod labels;
 pub mod nav;

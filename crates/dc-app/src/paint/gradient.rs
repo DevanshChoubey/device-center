@@ -53,7 +53,13 @@ impl Radial {
     /// A grid mesh whose vertices on the corners are pulled onto the corner arcs, so the fill
     /// ends on the rounded outline without a stencil or a texture.
     pub fn paint(&self, painter: &Painter, rect: Rect, radius: f32) {
-        paint_mesh(painter, rect, radius, |p| self.color_at(rect, p));
+        painter.add(self.shape(rect, radius));
+    }
+
+    /// The shape [`Radial::paint`] draws, for a caller that places it itself (under content
+    /// whose height is only known once it is drawn).
+    pub fn shape(&self, rect: Rect, radius: f32) -> Shape {
+        mesh_shape(rect, radius, |p| self.color_at(rect, p))
     }
 }
 
@@ -89,15 +95,15 @@ impl Linear {
 
     /// Draws the gradient over `rect`, clipped to its rounded corners of `radius`.
     pub fn paint(&self, painter: &Painter, rect: Rect, radius: f32) {
-        paint_mesh(painter, rect, radius, |p| self.color_at(rect, p));
+        painter.add(mesh_shape(rect, radius, |p| self.color_at(rect, p)));
     }
 }
 
 /// A grid mesh over `rect` whose vertices on the corners are pulled onto the corner arcs, so the
 /// fill ends on the rounded outline without a stencil or a texture; `color_at` colours each.
-fn paint_mesh(painter: &Painter, rect: Rect, radius: f32, color_at: impl Fn(Pos2) -> Color32) {
+fn mesh_shape(rect: Rect, radius: f32, color_at: impl Fn(Pos2) -> Color32) -> Shape {
     if !(rect.width() > 0.0 && rect.height() > 0.0) {
-        return;
+        return Shape::Noop;
     }
     let mut mesh = Mesh::default();
     let side = GRID + 1;
@@ -126,7 +132,7 @@ fn paint_mesh(painter: &Painter, rect: Rect, radius: f32, color_at: impl Fn(Pos2
             mesh.indices.extend_from_slice(&[a, b, c, b, d, c]);
         }
     }
-    painter.add(Shape::mesh(mesh));
+    Shape::mesh(mesh)
 }
 
 /// The colour on the gradient ray at `t` (0 at the centre, 1 at the radius).

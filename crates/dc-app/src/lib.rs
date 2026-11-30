@@ -15,6 +15,7 @@ pub mod testing;
 pub mod theme;
 pub mod view;
 pub mod widgets;
+pub mod writes;
 
 use std::sync::Arc;
 
