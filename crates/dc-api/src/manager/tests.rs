@@ -1,6 +1,7 @@
 //! Unit tests of the manager's backoff, configuration and first listing.
 
 use super::*;
+use dc_core::LinkState;
 
 #[test]
 fn backoff_repeats_the_last_delay() {
