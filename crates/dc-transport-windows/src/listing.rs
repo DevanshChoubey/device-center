@@ -14,8 +14,9 @@ pub fn needs_uncached_requery(sdp_records: usize, rfcomm_uuids: usize) -> bool {
 /// Whether a listing read a device's service records, so its UUIDs and `PnP` ID mean something.
 ///
 /// `false` is "not identified yet" (never "no services", rule A1): the RFCOMM status was
-/// `DeviceNotConnected` or the device is disconnected, and the cache held nothing, or the uncached requery timed out. A
-/// connected device whose services came back empty did answer, so it is `true`.
+/// `DeviceNotConnected` or the device is disconnected, and the cache held nothing, or the uncached
+/// requery timed out. A connected device whose services came back empty did answer, so it is
+/// `true`.
 #[must_use]
 pub fn identity_read(
     connected: bool,

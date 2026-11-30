@@ -34,11 +34,11 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   - "model not recognised" is a failure: capture `--log debug list`. The `listed` line shows the
     modalias and UUIDs Windows gave.
   - Also try it with the XM4 switched off (paired, not connected) and Windows' Bluetooth cache
-    cold (`pending`: whether Windows answers `DeviceNotConnected` or an empty success here; either
-    way the device must read "not identified yet") (first start after pairing). Expect the device listed as "not identified yet", never
-    "model not recognised" and never a failed listing. With debug logging on, an "uncached
-    service query timed out" line means the 5 s re-query limit was hit; record it (`pending`:
-    the limit is our choice).
+    cold, as on the first start after pairing (`pending`: whether Windows answers
+    `DeviceNotConnected` or an empty success here; either way the device must read "not identified
+    yet"). Expect the device listed as "not identified yet", never "model not recognised" and
+    never a failed listing. With debug logging on, an "uncached service query timed out" line
+    means the 5 s re-query limit was hit; record it (`pending`: the limit is our choice).
 - **W-2 Address order** (Calls made item 10). Run `.\dcx.exe list` twice and expect the same short
   id. Then connect the XM4 to Linux with the same id key copied from
   `%APPDATA%\device-center\` to `~/.local/share/device-center/`. The same short id there
@@ -94,6 +94,14 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   a failure to record. Also start the app with Bluetooth already off, then turn it on: the
   paired devices must appear without a restart (`pending`: whether `FromIdAsync` works with the
   radio off; the radio change retries it).
+- **W-9b Idle device that did not open at start** (`pending`: that Windows raises the paired-state
+  watcher's `Updated` for a device whose `FromIdAsync` failed or timed out, and that the retry
+  then opens it). With debug logging on, start the app with the XM4 switched off and Bluetooth
+  just turned on, so the log may show "paired device not opened" or "open timed out". Leave the
+  app idle, then switch the XM4 on: the app must show it connected without a restart or a
+  Bluetooth toggle, and switching it off must show it disconnected. Retries are spaced 2 s,
+  4 s, ... up to 60 s apart. Record whether an `Updated` ever arrived; if the device stays
+  missing until Bluetooth is toggled, that is a failure to record.
 - **W-10 Forget** (optional, sensitive; you will have to pair again).
   - In the app, open the headphones page › Forget. The dialog names the device and model;
     confirm.

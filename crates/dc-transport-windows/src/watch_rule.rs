@@ -2,6 +2,7 @@
 //! notifications become a [`RawEvent`], and which devices the watcher follows.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use crate::raw::RawEvent;
 
@@ -35,6 +36,26 @@ pub fn watch_event(
     })
 }
 
+/// The wait after a paired device first failed to open, before the next `Updated` may retry it.
+/// Our choice; `pending` until hardware step W-9b.
+pub const RETRY_BASE: Duration = Duration::from_secs(2);
+/// The longest wait between retries: the wait doubles after each failure up to this.
+pub const RETRY_MAX: Duration = Duration::from_secs(60);
+
+/// The wait after the `failures`-th failed open in a row (1 is the first).
+#[must_use]
+pub fn retry_backoff(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(1).min(16);
+    RETRY_BASE.saturating_mul(1u32 << doublings).min(RETRY_MAX)
+}
+
+/// A paired device that did not open: how many times in a row, and the earliest next retry.
+#[derive(Clone, Copy)]
+struct OpenFailure {
+    failures: u32,
+    retry_at: Duration,
+}
+
 /// The paired devices a `DeviceWatcher` (filtered to paired devices) has reported, by device
 /// interface ID. It decides which watcher notification produces an event.
 // No `Debug`: the IDs and addresses it holds must never reach a log line.
@@ -42,6 +63,8 @@ pub fn watch_event(
 pub struct Followed {
     enumerated: bool,
     by_id: BTreeMap<String, [u8; 6]>,
+    /// Paired IDs whose `FromIdAsync` failed or timed out, so no connection handler is registered.
+    unopened: BTreeMap<String, OpenFailure>,
 }
 
 impl Followed {
@@ -62,6 +85,7 @@ impl Followed {
     /// Repairs the set against a fresh list of the paired IDs (after a notification was lost).
     /// Returns the IDs to follow and the followed devices that are gone (already forgotten here).
     pub fn resync(&mut self, now: &BTreeSet<String>) -> (Vec<String>, Vec<(String, [u8; 6])>) {
+        self.unopened.retain(|id, _| now.contains(id));
         let to_follow = now
             .iter()
             .filter(|id| !self.by_id.contains_key(*id))
@@ -83,6 +107,7 @@ impl Followed {
     /// A paired device appeared. The initial enumeration only fills the set (the manager lists
     /// devices itself at start, so no event for those). A device seen again counts as updated.
     pub fn added(&mut self, id: &str, addr: [u8; 6]) -> Option<RawEvent> {
+        self.unopened.remove(id);
         let was_paired = self.by_id.insert(id.to_owned(), addr).map(|_| true);
         if !self.enumerated {
             return None;
@@ -99,8 +124,36 @@ impl Followed {
 
     /// A device left the paired set (unpaired or removed). An unknown ID gives `None`.
     pub fn removed(&mut self, id: &str) -> Option<RawEvent> {
+        self.unopened.remove(id);
         let addr = self.by_id.remove(id)?;
         watch_event(addr, Some(true), false, None)
+    }
+
+    /// A paired device did not open (failed or timed out) at `now`, a monotonic offset. Its
+    /// connection changes are not seen until a retry opens it: the next `Updated` after the
+    /// backoff may retry ([`Self::should_retry_open`]). An ID already followed is ignored.
+    pub fn open_failed(&mut self, id: &str, now: Duration) {
+        if self.by_id.contains_key(id) {
+            return;
+        }
+        let failures = self
+            .unopened
+            .get(id)
+            .map_or(1, |f| f.failures.saturating_add(1));
+        self.unopened.insert(
+            id.to_owned(),
+            OpenFailure {
+                failures,
+                retry_at: now.saturating_add(retry_backoff(failures)),
+            },
+        );
+    }
+
+    /// Whether an `Updated` for `id` at `now` should retry opening it: the device failed to open
+    /// before, is not followed, and its backoff has passed. Never for an unknown ID.
+    #[must_use]
+    pub fn should_retry_open(&self, id: &str, now: Duration) -> bool {
+        !self.by_id.contains_key(id) && self.unopened.get(id).is_some_and(|f| now >= f.retry_at)
     }
 
     /// The followed addresses, in address order.
@@ -207,5 +260,59 @@ mod tests {
         assert_eq!(f.removed("id-a"), None);
         assert_eq!(f.updated("id-a"), None);
         assert_eq!(f.addrs(), Vec::<[u8; 6]>::new());
+    }
+
+    #[test]
+    fn the_retry_backoff_doubles_and_is_bounded() {
+        let secs = |n| Duration::from_secs(n);
+        assert_eq!(retry_backoff(1), secs(2));
+        assert_eq!(retry_backoff(2), secs(4));
+        assert_eq!(retry_backoff(5), secs(32));
+        assert_eq!(retry_backoff(6), RETRY_MAX);
+        assert_eq!(retry_backoff(u32::MAX), RETRY_MAX);
+        assert_eq!(retry_backoff(0), secs(2));
+    }
+
+    #[test]
+    fn an_unopened_device_is_retried_on_an_update_after_its_backoff() {
+        // W4b n4: a device whose open failed at start has no handler; its next `Updated` retries.
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.open_failed("id-a", secs(10));
+        // Too soon: nothing, and an unknown ID is never retried.
+        assert!(!f.should_retry_open("id-a", secs(11)));
+        assert!(!f.should_retry_open("nope", secs(1000)));
+        assert!(f.should_retry_open("id-a", secs(12)));
+        // A second failure doubles the wait.
+        f.open_failed("id-a", secs(12));
+        assert!(!f.should_retry_open("id-a", secs(15)));
+        assert!(f.should_retry_open("id-a", secs(16)));
+        // An open that works clears it, and a followed device is not retried.
+        f.added("id-a", A);
+        assert!(!f.should_retry_open("id-a", secs(1000)));
+    }
+
+    #[test]
+    fn a_removed_or_gone_unopened_device_is_forgotten() {
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.open_failed("id-a", secs(0));
+        f.open_failed("id-b", secs(0));
+        f.removed("id-a");
+        assert!(!f.should_retry_open("id-a", secs(100)));
+        // A resync listing without it forgets it; one with it keeps it (and asks to follow it).
+        let (to_follow, _) = f.resync(&["id-b".to_owned()].into());
+        assert_eq!(to_follow, vec!["id-b".to_owned()]);
+        assert!(f.should_retry_open("id-b", secs(100)));
+        f.resync(&BTreeSet::new());
+        assert!(!f.should_retry_open("id-b", secs(100)));
+    }
+
+    #[test]
+    fn a_followed_device_never_counts_as_unopened() {
+        let mut f = Followed::new();
+        f.added("id-a", A);
+        f.open_failed("id-a", Duration::ZERO);
+        assert!(!f.should_retry_open("id-a", Duration::from_secs(1000)));
     }
 }
