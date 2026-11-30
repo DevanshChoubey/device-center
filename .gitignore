@@ -5,3 +5,5 @@
 /fuzz/corpus
 /.superpowers
 /.claude
+__pycache__/
+*.pyc
