@@ -54,6 +54,9 @@ pub enum ModeStatus {
     },
     /// The last request was refused before it reached the device (G8): the error's text.
     Refused(String),
+    /// A note in place of the status: the mode is not one of the three the model has, or has no
+    /// value (a Galaxy device, design/mock/index.html:974-975). Plain text, not an error.
+    Note(String),
 }
 
 /// The ambient level slider and the Focus on voice switch, shown while Ambient Sound is on.
@@ -141,7 +144,7 @@ impl ModeBlock {
             ModeStatus::Confirmed { mode } => {
                 format!("{} · confirmed by the device", mode_label(*mode))
             }
-            ModeStatus::Refused(text) => text.clone(),
+            ModeStatus::Refused(text) | ModeStatus::Note(text) => text.clone(),
         }
     }
 
@@ -149,9 +152,10 @@ impl ModeBlock {
     pub fn status_is_error(&self) -> bool {
         match self.status {
             ModeStatus::Failed { .. } | ModeStatus::Refused(_) => true,
-            ModeStatus::LastKnown | ModeStatus::Waiting { .. } | ModeStatus::Confirmed { .. } => {
-                false
-            }
+            ModeStatus::LastKnown
+            | ModeStatus::Waiting { .. }
+            | ModeStatus::Confirmed { .. }
+            | ModeStatus::Note(_) => false,
         }
     }
 }

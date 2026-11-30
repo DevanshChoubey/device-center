@@ -15,17 +15,24 @@ mod events;
 pub mod frames;
 mod galaxy_snapshot;
 mod manager;
+mod pairing;
+mod scan;
 mod session;
 mod snapshot;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
 
-pub use confirm::{Confirmation, FORGET_EFFECT};
+pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
 pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
+pub use pairing::{
+    Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,
+    Pairing, Prompt, Recognition,
+};
+pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,

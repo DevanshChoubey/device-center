@@ -34,8 +34,9 @@ fn shell_routes_galaxy_pages() {
     // The sidebar row's label starts with the name and goes on with the charge and mode.
     rig.click_containing(&format!("{}, ", display_name(rig.device())));
     assert_eq!(rig.route(), Route::Device(rig.device().id));
-    // `galaxy::owns` is false until Task 4: the interim page, with its notice.
-    assert_eq!(rig.count(NOTICE), 1, "the interim notice, once");
+    // `is_galaxy` is true since Task 4: the device page draws, not the interim notice.
+    assert!(rig.has("Listening mode"), "the Galaxy device page");
+    assert_eq!(rig.count(NOTICE), 0, "no interim notice");
     rig.show(Screen::Sub(SubPage::GalaxySound));
     assert_eq!(
         rig.route(),
@@ -43,22 +44,26 @@ fn shell_routes_galaxy_pages() {
     );
     // derived-doc: design/mock/index.html:1061, commit ad7aa27 (the Sound row's title).
     assert!(rig.has("Page title: Sound"), "the title capsule");
-    assert_eq!(rig.count(NOTICE), 1, "the same notice");
+    // The sub page is still `galaxy_sub`'s interim page, with its own notice.
+    assert_eq!(rig.count(NOTICE), 1, "the sub page's interim notice");
 }
 
 #[test]
 fn every_galaxy_sub_page_has_its_title_capsule_and_the_notice() {
     // derived-doc: design/mock/index.html:1060-1063, commit ad7aa27 (the More rows' titles).
-    for (page, title) in [
-        (SubPage::GalaxyNoise, "Noise Control"),
-        (SubPage::GalaxySound, "Sound"),
-        (SubPage::GalaxyAmbient, "Ambient Sound"),
-        (SubPage::GalaxyControls, "Controls & Gestures"),
+    // The Noise Control, Ambient Sound and Controls & Gestures pages draw their settings (the
+    // last bool), so they have no notice: design/mock/index.html:1078-1090, commit ad7aa27,
+    // replaces it.
+    for (page, title, interim) in [
+        (SubPage::GalaxyNoise, "Noise Control", false),
+        (SubPage::GalaxySound, "Sound", true),
+        (SubPage::GalaxyAmbient, "Ambient Sound", false),
+        (SubPage::GalaxyControls, "Controls & Gestures", false),
     ] {
         let mut rig = galaxy();
         rig.show(Screen::Sub(page));
         assert!(rig.has(&format!("Page title: {title}")), "{page:?}");
-        assert!(rig.has(NOTICE), "{page:?}");
+        assert_eq!(rig.has(NOTICE), interim, "{page:?}");
     }
 }
 
@@ -78,8 +83,7 @@ fn add_device_button_opens_add_page() {
 
 #[test]
 fn galaxy_sub_page_on_a_sony_device_redirects() {
-    // The other direction (a Sony page on a Galaxy device that `galaxy::owns`) needs `owns` true
-    // and is Task 4's test.
+    // The other direction (a Sony page on a Galaxy device) is in `galaxy_device.rs`.
     let mut rig = Rig::new(
         "xm4_mock_base_derived.txt",
         ReplayOptions::default(),

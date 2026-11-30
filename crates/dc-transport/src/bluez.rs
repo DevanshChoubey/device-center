@@ -279,7 +279,8 @@ impl Followed {
 
 /// The [`Transport`] for Linux, talking to BlueZ over the D-Bus system bus.
 ///
-/// Cheap to clone; clones share the D-Bus session.
+/// Cheap to clone; clones share the D-Bus session. A scan opens a D-Bus connection of its own
+/// (see `bluez_scan`), so that ending it, or clearing an orphaned discovery, can close it.
 #[derive(Clone)]
 pub struct BluezTransport {
     session: Session,
@@ -598,7 +599,7 @@ impl Transport for BluezTransport {
     }
 
     fn scan(&self) -> BoxFuture<'_, ScanSession> {
-        bluez_scan::scan(&self.session, &self.runtime)
+        bluez_scan::scan(&self.runtime)
     }
 
     fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
