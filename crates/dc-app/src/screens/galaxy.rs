@@ -178,6 +178,7 @@ fn listening(
                 }
             }
             ModesOutcome::TryAgain => {
+                // `mode_retry` is `None` while the mode cannot be changed (plan :727).
                 if let Some(nc) = mode.mode_retry {
                     ask(GalaxySetting::NoiseControl(nc));
                 }
@@ -231,7 +232,7 @@ fn listening(
             }
         }
         if (mode.anc.is_some() || mode.amb.is_some())
-            && write_line(ui, &mode.line, pal)
+            && write_line(ui, &mode.line, mode.line_enabled, pal)
             && let Some(retry) = mode.line_retry
         {
             ask(retry);
