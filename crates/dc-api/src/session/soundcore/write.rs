@@ -14,8 +14,10 @@
 //! A write waits out the TX gap and takes in every frame that is waiting before it is built, so
 //! it is built on the newest readings and no frame older than the SET can count as its
 //! confirmation; it is marked pending and its SET goes out with no await in between. A state
-//! that arrives while an earlier state request is still unanswered after its wait may be the
-//! late reply to that request, so it does not count: the write waits for a second one.
+//! that arrives while replies are owed to earlier state requests is the reply to one of them,
+//! oldest first, so the write is decided only by the state after every reply owed at its SET
+//! (`owed_states`); owed replies never hold or refuse it. If its window closes first it ends
+//! `NotConfirmed`, and a window that saw the device answer settles the count.
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
@@ -400,23 +402,15 @@ impl Session {
             }));
             stop
         };
-        // A state asked for earlier (a refresh, or the one of the write before) may be answered
-        // with values that predate this SET, and two replies cannot be told apart: wait for it,
-        // up to its reply wait, before the SET goes out. Other settings asked for meanwhile are
-        // held.
-        if let Some(due) = self.state_due.filter(|due| Self::in_flight(Some(*due)))
-            && let Err(stop) = self.pump_until(due, |s| s.state_due.is_none()).await
-        {
-            return Err(refuse(reply, stop));
-        }
         // Wait out the gap and take in what has arrived first: the SET is built on the newest
         // readings, and no frame older than it can count as its confirmation.
         if let Err(stop) = self.ready().await {
             return Err(refuse(reply, stop));
         }
-        // A request whose wait expired may still be answered: its late reply cannot be told
-        // from the reply to ours, so the first state after this point does not count.
-        let late_reply_possible = self.state_due.is_some();
+        // Replies owed to earlier state requests (a refresh, the read-back of a write before,
+        // one that never came) never hold or refuse this write, but they come first: the
+        // device answers in order, so this write is decided only by a state after those.
+        let owed = self.owed_states;
         let states_before = self.state_count;
         // `begin` and the send are one step: no await, so no frame is handled in between.
         let (request, want) = match self.begin(setting) {
@@ -431,13 +425,21 @@ impl Session {
         let before = self.state_count;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
-        let reported = if late_reply_possible {
-            self.pump_until(due, move |s| s.state_count.wrapping_sub(states_before) >= 2)
-                .await?
+        let reported = if owed > 0 {
+            self.pump_until(due, move |s| {
+                s.state_count.wrapping_sub(states_before) > owed
+            })
+            .await?
         } else {
             self.pump_until(due, move |s| s.state_count != before || s.settled())
                 .await?
         };
+        if !reported && self.state_count != states_before {
+            // The device answered, so the replies still counted as owed are not coming (it
+            // dropped them, or one state paid off the wrong one): the count starts again, and
+            // this write is the one that was lost.
+            self.owed_states = 0;
+        }
         self.conclude(reported);
         Ok(())
     }

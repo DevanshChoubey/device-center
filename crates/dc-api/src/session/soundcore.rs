@@ -7,7 +7,7 @@
 //! - After the connect delay the session asks for the state (`01 01`). Once it arrives it asks
 //!   for the LDAC setting (`01 7f`, models that have it) and then for the host list (`0b 01`,
 //!   models with dual connection): 100 ms after the LDAC reply, or 1500 ms after the state when
-//!   LDAC has not answered by then (`_scheduleInitialDualRequest`, `soundcoreSocket.js:155-157`
+//!   LDAC has not answered by then (`_scheduleInitialDualRequest`, `soundcoreSocket.js:162-166`
 //!   and `:125`), at once for a model without LDAC. Requests are at least one TX gap (250 ms)
 //!   apart.
 //! - Pushes: the sound modes (`06 01`), and a state or LDAC reply nobody asked for.
@@ -29,9 +29,10 @@
 //!   when the state (or a sound-modes push) shows the value. No reply is `NotConfirmed`, never a retry.
 //!   One write at a time; others wait in a short queue or are refused with `WritePending`.
 //! - A write waits out the TX gap and takes in every frame that is waiting before it is built,
-//!   marked pending and sent, with no await between the three. A state that may be the late
-//!   reply to an earlier request whose wait expired is not counted as the reply to the write's
-//!   own request: the write waits for a second one.
+//!   marked pending and sent, with no await between the three. Each state pays off one owed
+//!   state request, oldest first; a write is decided only by a state after every reply owed at
+//!   its SET, and ends `NotConfirmed` when its window closes first. Owed replies never hold or
+//!   refuse a write.
 //! - Once the device reports a state layout that is not ported, a sound modes push does not make
 //!   its readings writable again.
 
@@ -122,6 +123,9 @@ struct Session {
     commands: mpsc::Receiver<SessionCommand>,
     /// When the reply to our last state request stops counting as a reply; `None` once it came.
     state_due: Option<Instant>,
+    /// State requests sent on this link that no state has paid off yet, oldest first (a request
+    /// whose wait expired stays owed: its reply may still come).
+    owed_states: u32,
     /// How many states arrived on this link.
     state_count: u32,
     /// The same for the LDAC reply.
@@ -163,6 +167,7 @@ impl Session {
             state,
             commands,
             state_due: None,
+            owed_states: 0,
             state_count: 0,
             ldac_due: None,
             ldac_count: 0,
@@ -340,9 +345,10 @@ impl Session {
         }
     }
 
-    /// A command that arrived while waiting on the device. A setting is refused at once while a
-    /// write waits (one at a time, never queued behind another write); otherwise it is held
-    /// until the session is idle. A refresh is moot: a read is under way.
+    /// A command that arrived while waiting on the device. A setting is refused at once
+    /// (`WritePending`) while a write is in flight, that is from its SET until it is answered;
+    /// otherwise it is held, up to the queue bound, and runs after what the session is doing
+    /// (a write still waiting out its gap included). A refresh is moot: a read is under way.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
@@ -414,12 +420,16 @@ impl Session {
             }
         };
         match encode(Direction::HostToDevice, &frame) {
-            Ok(bytes) => self
-                .tx
-                .send(bytes)
-                .await
-                .map(|()| due)
-                .map_err(|_| Stop::LinkLost),
+            Ok(bytes) => {
+                if matches!(request, Request::GetState) {
+                    self.owed_states = self.owed_states.saturating_add(1);
+                }
+                self.tx
+                    .send(bytes)
+                    .await
+                    .map(|()| due)
+                    .map_err(|_| Stop::LinkLost)
+            }
             Err(error) => {
                 debug!(%error, "request not sent");
                 Ok(sent_at)
@@ -455,6 +465,7 @@ impl Session {
                 let freshness = self.freshness(self.state_due);
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
+                self.owed_states = self.owed_states.saturating_sub(1);
                 self.initialised = true;
                 self.layout_not_ported = false;
                 self.state
@@ -465,6 +476,7 @@ impl Session {
             Ok(Message::StateLayoutNotPorted { len }) => {
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
+                self.owed_states = self.owed_states.saturating_sub(1);
                 self.initialised = true;
                 self.layout_not_ported = true;
                 self.equalizer = None;
@@ -518,7 +530,10 @@ impl Session {
     fn undecodable(&mut self, command: u16) {
         match command {
             // an equalizer block that did not decode is not a base for a write either
-            0x0101 => self.equalizer = None,
+            0x0101 => {
+                self.owed_states = self.owed_states.saturating_sub(1);
+                self.equalizer = None;
+            }
             0x017F => self.ldac_due = None,
             0x0B01 => {
                 self.hosts_due = None;

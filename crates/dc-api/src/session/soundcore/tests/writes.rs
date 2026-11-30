@@ -394,7 +394,7 @@ async fn nothing_can_be_written_before_the_device_has_reported() {
 async fn another_layout_cannot_be_written() {
     let state = frame_hex(0x0101, vec![0; 158]);
     // LDAC does not answer, so the host list is asked for 1500 ms after the state
-    // (soundcoreSocket.js :155-157, c7d169b)
+    // (soundcoreSocket.js :162-166, c7d169b)
     let text = format!(
         "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {state}\n350 out {OUT_LDAC}\n1640 out {OUT_HOSTS}\n"
     );
@@ -656,5 +656,122 @@ async fn the_reply_to_its_own_request_confirms_after_a_late_reply() {
     let second = h.set(touch_tone_off()).await;
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
     h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: soundcoreSocket.js setFlag :255-259 (gaming mode is command `10 85`, one body
+// byte), buildPacket, c7d169b; checksum summed by hand.
+const SET_GAMING_ON: &str = "08 ee 00 00 00 10 85 0b 00 01 97";
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_owed_to_a_refresh_does_not_confirm_a_write() {
+    // re-review I-N1, probe A. The first write's read-back (1250) gets no reply in time. A
+    // refresh at 6300 is answered at 6350 by the late reply to that read-back, so the reply to
+    // the refresh itself is still owed when the second write's SET goes out (7050). It arrives
+    // at 7100, composed before the SET, and nothing comes after it.
+    let late = state_with(body_write(144, 0));
+    let text = format!(
+        "{}1000 out {SET_TOUCH_TONE_OFF}\n1250 out {OUT_STATE}\n6300 out {OUT_STATE}\n6350 in {late}\n\
+         6550 out {OUT_LDAC}\n6600 in {LDAC_OFF}\n6800 out {OUT_HOSTS}\n6850 in {HOSTS}\n\
+         7050 out {SET_TOUCH_TONE_OFF}\n7100 in {late}\n7300 out {OUT_STATE}\n",
+        init()
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_300).await;
+    h.refresh().await;
+    h.at(7_000).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_late_replies_do_not_confirm_a_third_write() {
+    // re-review I-N1, probe B. The read-backs of the first two writes (1250, 6550) get no
+    // reply in time; both replies arrive before the third write's own read-back request.
+    let late = state_with(body_write(144, 0));
+    let text = format!(
+        "{}1000 out {SET_TOUCH_TONE_OFF}\n1250 out {OUT_STATE}\n6300 out {SET_TOUCH_TONE_OFF}\n\
+         6550 out {OUT_STATE}\n11600 out {SET_TOUCH_TONE_OFF}\n11700 in {late}\n11750 in {late}\n\
+         11850 out {OUT_STATE}\n",
+        init()
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_300).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(11_600).await;
+    let third = h.set(touch_tone_off()).await;
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(30_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_read_back_costs_one_write_and_then_it_heals() {
+    // re-review I-N1 and N4, amendment of 2026-12-01: the first read-back never comes (that
+    // write is not confirmed). The second write's own reply cannot be told from the owed one, so
+    // it ends not confirmed too; the owed count is then settled and the third write is
+    // confirmed by its own reply.
+    let report = state_with(body_write(144, 0));
+    let text = format!(
+        "{}1000 out {SET_TOUCH_TONE_OFF}\n1250 out {OUT_STATE}\n6300 out {SET_TOUCH_TONE_OFF}\n\
+         6550 out {OUT_STATE}\n6600 in {report}\n11600 out {SET_TOUCH_TONE_OFF}\n11850 out {OUT_STATE}\n\
+         11900 in {report}\n",
+        init()
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_300).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(11_600).await;
+    let third = h.set(touch_tone_off()).await;
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(30_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_setting_asked_during_the_gap_is_queued_and_runs_after_the_first_write() {
+    // re-review N5: both settings arrive at 700, before the first SET (850). The second is held
+    // until the first is answered, then built on the readings of the first's read-back.
+    let text = format!(
+        "{}850 out {SET_TOUCH_TONE_OFF}\n1100 out {OUT_STATE}\n1150 in {}\n\
+         1350 out {SET_GAMING_ON}\n1600 out {OUT_STATE}\n1650 in {}\n",
+        init(),
+        state_with(body_write(144, 0)),
+        {
+            let mut b = state_body();
+            b[144] = 0;
+            b[143] = 1;
+            frame_hex(0x0101, b)
+        }
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(700).await;
+    let first = h.set(touch_tone_off()).await;
+    let second = h
+        .set(Setting::Soundcore(SoundcoreSetting::Flag(
+            Flag::GamingMode,
+            true,
+        )))
+        .await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

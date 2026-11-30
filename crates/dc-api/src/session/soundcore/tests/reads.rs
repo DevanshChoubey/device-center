@@ -440,7 +440,7 @@ fn not_read_yet(s: &mut DeviceSnapshot) -> usize {
 
 #[tokio::test(start_paused = true)]
 async fn an_unanswered_ldac_request_ends_as_no_reply_and_the_host_list_follows_at_1500() {
-    // derived-upstream: soundcoreSocket.js _handleState :155-157 (GET_LDAC, then the host list
+    // derived-upstream: soundcoreSocket.js _handleState :162-166 (GET_LDAC, then the host list
     // is scheduled 1500 ms after the state when LDAC has not answered), c7d169b. The state came
     // at 140, so the host list is asked for at 1640; the LDAC wait (5000 ms) ends at 5350.
     let text = format!(
