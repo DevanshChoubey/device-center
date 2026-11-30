@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "dc-api"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "dc-api",
@@ -1067,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "dc-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "clap",
  "dc-api",
@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "dc-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "clap",
  "dc-api",
@@ -1097,14 +1097,14 @@ dependencies = [
 
 [[package]]
 name = "dc-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "dc-protocol"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "dc-core",
  "proptest",
@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "dc-transport"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bluer",
  "dbus",
