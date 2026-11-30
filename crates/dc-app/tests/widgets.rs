@@ -348,6 +348,22 @@ fn range_harness<'a>(vertical: bool, enabled: bool) -> Harness<'a, Vec<RangeOutc
     })
 }
 
+// derived-doc: design/mock/index.html:194 (`input[type=range][orient=vertical]`), commit 2428585:
+// a vertical range is 150 px long wherever it is put. It took the remaining height of its
+// container once, so one drawn in a horizontal row (one text line high) collapsed.
+#[test]
+fn a_vertical_range_in_a_horizontal_row_keeps_its_length() {
+    let pal = dark();
+    let mut h = harness(vec2(80.0, 300.0), 0.0_f32, move |ui, height: &mut f32| {
+        ui.horizontal(|ui| {
+            range(ui, -4, -10, 10, true, true, &pal);
+        });
+        *height = ui.min_rect().height();
+    });
+    h.run();
+    assert!(*h.state() >= size::EQ_BAND_SLIDER_HEIGHT, "{}", h.state());
+}
+
 // derived-doc: design/mock/index.html:194, commit 2428585 (thumb 24 px, travels inside the track: the pointer at
 // the thumb's centre limit 12 px from each end is the min and the max), and plan Task 12 / global
 // constraints: "sends once on release".
@@ -1803,6 +1819,23 @@ fn modes_status_line_says_what_the_view_says() {
     assert_eq!(color, dark().text_2);
 }
 
+// derived-doc: design/mock/index.html:272, commit 2428585 (`.mode-status.err { color: var(--red) }`); the
+// mock's buttons take their text colour from the parent (`.btn` sets none), so "Try again" in the
+// error line is red too. Task 22 comparison, `headphones.*.failed`.
+#[test]
+fn modes_try_again_takes_the_error_colour() {
+    let failed = ModeStatus::Failed {
+        requested: ListeningMode::Ambient,
+        still: ListeningMode::NoiseCancelling,
+    };
+    let block = mode_block(ListeningMode::NoiseCancelling, None, true, failed, None);
+    for pal in [dark(), light()] {
+        let h = modes_harness(block.clone(), false, pal);
+        let (color, _, _) = text_named(&h, "Try again").expect("Try again is drawn");
+        assert_eq!(color, pal.red);
+    }
+}
+
 // derived-doc: design/mock/index.html:255-258, commit 2428585 (`.modes`: padding 5, margin 14, border 1 --line,
 // --fill), :260 (`.mode` 46 high), :266 (`.mode.on` is --tone with white text), :269 (disabled
 // .45), :256 (gap 4, three 1fr columns).
@@ -2438,7 +2471,10 @@ fn batteries_numerals_bar_and_label() {
         let (ink, ..) = text_named(&h, "Left").expect("the label");
         assert_eq!(ink, pal.text_2);
         // The numeral, then the bar 10 px under its 40 px line, then the label 7 px under the bar.
-        assert_eq!(tracks[0].rect.top() - pos.y, 40.0 + 10.0);
+        // The numeral is drawn 4 px above its line box (`line-height: 1` is 8 px shorter than
+        // the font's own line: half-leading, design/mock/index.html:230), so its origin is 4 px
+        // above the line's top; Task 22 comparison, `headphones.dark` (the ink rows match the mock).
+        assert_eq!(tracks[0].rect.top() - pos.y, 40.0 + 10.0 + 4.0);
         let (_, _, label) = text_named(&h, "Left").unwrap();
         assert_eq!(label.y - tracks[0].rect.bottom(), 7.0);
     }
