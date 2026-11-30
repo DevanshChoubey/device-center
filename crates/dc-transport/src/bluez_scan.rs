@@ -29,7 +29,7 @@
 //! - Discovery ending by itself is `Stopped`, never "no devices".
 //! - While discovery is paused (the session's wish is off), a listed row is never unlisted
 //!   because its RSSI went away, and after a resume [`RESUME_GRACE`] passes before RSSI loss
-//!   counts again: BlueZ invalidates every RSSI when the last discovery client goes (src/adapter.c
+//!   counts again, counted from discovery's restart: BlueZ invalidates every RSSI when the last discovery client goes (src/adapter.c
 //!   `discovery_cleanup`, commit 79162c10, read 2026-11-30), and a row that vanished behind the
 //!   pairing screen would make a Retry fail (whole-branch review A, I2, and its ruling). A row
 //!   whose BlueZ device object is removed, or that loses its Class, is still `Gone` at once.
@@ -111,13 +111,22 @@ pub(crate) struct SeenFilter {
 
 impl SeenFilter {
     /// A device was added or one of its properties changed. With `rssi_held` (paused, or in the
-    /// grace after a resume) a listed row with no RSSI stays as it was: no event, and its facts
-    /// are not overwritten (with no RSSI only the RSSI and Class are read).
+    /// grace after a resume) a listed row with no RSSI stays listed with the facts it had, except
+    /// its paired flag, which follows BlueZ (the pairing that caused the pause bonds it): with no
+    /// RSSI only the RSSI, Class and Paired are read, so the rest is kept, not overwritten.
     pub(crate) fn update(&mut self, facts: Facts, rssi_held: bool) -> Option<ScanEvent> {
         let Facts { nearby, rssi } = facts;
         let key = nearby.addr.0;
-        if rssi.is_none() && nearby.class.is_some() && rssi_held && self.listed.contains_key(&key) {
-            return None;
+        if rssi.is_none()
+            && nearby.class.is_some()
+            && rssi_held
+            && let Some(kept) = self.listed.get_mut(&key)
+        {
+            if kept.paired == nearby.paired {
+                return None;
+            }
+            kept.paired = nearby.paired;
+            return Some(ScanEvent::Changed(kept.clone()));
         }
         // In range (RSSI) and a Class of Device: BR/EDR inquiry reports Class, LE-only devices
         // never have one: unverified, pending the observed fixture (see the module doc).
@@ -697,8 +706,13 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
         modalias: None,
         paired: false,
     };
-    // A row the filter will not list needs no more than these two reads.
-    if rssi.is_some() && class.is_some() {
+    if class.is_none() {
+        // A row the filter will not list needs no more than these two reads.
+        return Ok(Some(Facts { nearby, rssi }));
+    }
+    // A row held through a pause (no RSSI) still follows its Paired property (wf2 review N1).
+    nearby.paired = read!(device.is_paired());
+    if rssi.is_some() {
         nearby.name = read!(device.name());
         let mut uuids: Vec<Uuid128> = read!(device.uuids())
             .unwrap_or_default()
@@ -713,7 +727,6 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
             Err(f @ (LookupFailure::ServiceUnknown | LookupFailure::NotReady)) => return Err(f),
             Err(LookupFailure::NoAdapter | LookupFailure::Other(_)) => None,
         };
-        nearby.paired = read!(device.is_paired());
     }
     Ok(Some(Facts { nearby, rssi }))
 }
@@ -853,6 +866,8 @@ impl Run {
         let input = match result {
             Ok(StartResult::Stream(stream)) => {
                 self.discovery = Some(stream);
+                // The grace after a pause runs from here, not from the wish (wf2 review m3).
+                self.rssi = self.rssi.wish(true, Instant::now());
                 SupInput::Started
             }
             Ok(StartResult::Busy) => SupInput::StartBusy,
@@ -942,8 +957,11 @@ impl Run {
     async fn handle(&mut self, ev: Ev) {
         match ev {
             Ev::Wish(on) => {
-                // Before the stream is dropped: the pause invalidates every RSSI.
-                self.rssi = self.rssi.wish(on, Instant::now());
+                // Before the stream is dropped: the pause invalidates every RSSI. A resume is
+                // held until discovery has actually restarted (`start_returned`).
+                if !on {
+                    self.rssi = self.rssi.wish(false, Instant::now());
+                }
                 self.feed(SupInput::SetDiscovering(on)).await;
             }
             Ev::Adapter(Some(AdapterEvent::DeviceAdded(address))) | Ev::Device(address) => {
@@ -1259,8 +1277,17 @@ mod tests {
         partial.nearby.name = None;
         assert_eq!(f.update(partial.clone(), true), None);
         assert_eq!(f.listed(), vec![ADDR]);
+        // the paired flag still follows BlueZ while held (wf2 review N1), the rest is kept
+        let mut bonded = partial.clone();
+        bonded.nearby.paired = true;
+        let mut kept = facts(Some(-60)).nearby;
+        kept.paired = true;
+        assert_eq!(f.update(bonded, true), Some(ScanEvent::Changed(kept)));
+        partial.nearby.paired = true;
+        let mut paired_back = facts(Some(-55));
+        paired_back.nearby.paired = true;
         // the RSSI back with the same facts is no change
-        assert_eq!(f.update(facts(Some(-55)), true), None);
+        assert_eq!(f.update(paired_back, true), None);
         // a row never listed is not listed for being held
         let mut g = SeenFilter::default();
         assert_eq!(g.update(facts(None), true), None);
@@ -2084,6 +2111,54 @@ mod tests {
                 ScanEvent::Gone(ADDR)
             ]
         );
+    }
+
+    // wf2 review N1: a row held through the pause still follows its Paired property (the
+    // pairing that caused the pause bonds it), so it never shows `paired: false` as current.
+    #[tokio::test(start_paused = true)]
+    async fn a_held_row_follows_its_paired_flag() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        let mut bonded = rssi_lost();
+        bonded.nearby.paired = true;
+        fake.set_device(Some(bonded));
+        polls(1).await;
+        let mut kept = listed_device().nearby;
+        kept.paired = true;
+        assert_eq!(drain(&mut session), vec![ScanEvent::Changed(kept)]);
+        polls(3).await;
+        assert_eq!(drain(&mut session), Vec::new(), "changed once");
+    }
+
+    // wf2 review m3: the grace runs from discovery actually restarting, not from the wish.
+    #[tokio::test(start_paused = true)]
+    async fn the_grace_starts_when_discovery_restarts() {
+        let (gate, gated) = tokio::sync::oneshot::channel();
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Gated(gated)],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(Some(rssi_lost()));
+        polls(1).await;
+        session.set_discovering(true);
+        settle().await;
+        // the restart takes 4 s (within CALL_TIMEOUT)
+        polls(2).await;
+        gate.send(()).ok();
+        settle().await;
+        // 12 s after the wish, 8 s after the restart: still within the grace
+        polls(4).await;
+        assert_eq!(drain(&mut session), Vec::new(), "8 s into the grace");
+        polls(2).await;
+        assert_eq!(drain(&mut session), vec![ScanEvent::Gone(ADDR)]);
     }
 
     // ---- I3 (whole-branch review A): error names and the copy they give --------------------

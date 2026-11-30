@@ -577,6 +577,13 @@ async fn deliver(
 /// On a resume the fake's discovery finds every present device again at once (`Shadow::settle`),
 /// so their RSSI is back before any sweep and the grace after a resume never comes into play here;
 /// told devices that left get `Gone` from `settle`, as a removed device object does.
+///
+/// So under the ruled rule the sweep's unlisting branch never runs: it is where the red run put
+/// the old rule (Gone at the first paused sweep). The transport's own rule (`RssiHold` in
+/// `bluez_scan`, Linux only) is covered by the `bluez_scan` run-level tests, not by this fake. Making
+/// the fake unlist after the grace would need a scripted "RSSI does not come back" per device (a
+/// public `RadioScript` or `ScanEvent` change) and the rule in a module built on every OS (wf2
+/// review m1, left as is).
 struct RssiLoss {
     /// Told devices whose RSSI BlueZ invalidated at the pause.
     lost: Vec<BtAddr>,
