@@ -18,6 +18,11 @@
     unreachable_pub,
     reason = "each test crate that includes the rig uses a part of it; its API is `pub` as the plan names it"
 )]
+// Task 3 is the only writer of this file. `galaxy` is Task 16's (`plan_of` for the Galaxy state ids)
+// and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
+mod add;
+mod galaxy;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -145,6 +150,10 @@ impl Plan {
         reason = "one table of the checklist's state ids, as long as the checklist is"
     )]
     pub fn of(id: &str) -> Result<Plan, UnknownState> {
+        // A Galaxy state id builds through this same `Plan` and `Rig::build`.
+        if let Some(plan) = galaxy::plan_of(id) {
+            return Ok(plan);
+        }
         let unknown = || UnknownState(id.to_owned());
         let mut parts = id.split('.');
         let screen = parts.next().ok_or_else(unknown)?;

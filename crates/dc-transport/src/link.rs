@@ -8,6 +8,7 @@ use dc_protocol::model::Uuid128;
 use tokio::sync::mpsc;
 
 use crate::fixture::hex_byte;
+use crate::radio::{PairError, PairSession, ScanSession, not_on_this_platform_scan};
 
 /// A Bluetooth device address.
 ///
@@ -144,6 +145,22 @@ pub trait Transport: Send + Sync {
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>>;
     /// A bounded stream of OS connection events.
     fn events(&self) -> mpsc::Receiver<TransportEvent>;
+    /// Starts scanning for devices that are in pairing mode. Dropping the [`ScanSession`] stops
+    /// discovery.
+    ///
+    /// The default is for a transport with no radio: the session yields one
+    /// `Adapter(NotOnThisPlatform)`, so nothing claims a scan it cannot do.
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        Box::pin(async { not_on_this_platform_scan() })
+    }
+    /// Pairs with the device at `addr`, marks it trusted and connects it.
+    ///
+    /// This is a sensitive action (rule A4): callers confirm it with the user first. The default
+    /// is [`PairError::NotOnThisPlatform`].
+    fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        let _ = addr;
+        Box::pin(async { Err(PairError::NotOnThisPlatform) })
+    }
 }
 
 #[cfg(test)]

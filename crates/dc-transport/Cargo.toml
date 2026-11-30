@@ -25,5 +25,10 @@ tokio = { workspace = true, features = ["io-util", "rt"] }
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 
+# `FakeRadio`, a scripted scanner and pairer for tests. Never default; only dc-api's `fake-radio`
+# feature enables it, and that is enabled only from dev-dependencies.
+[features]
+fake = []
+
 [lints]
 workspace = true

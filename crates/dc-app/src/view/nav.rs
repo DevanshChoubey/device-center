@@ -8,6 +8,7 @@ use crate::paint::svg::Art;
 
 use super::device::LinkView;
 use super::device::{BatteryView, Level, art_for, batteries, display_name, fresh_line, link_view};
+use super::galaxy::tone_family;
 use super::home::{alerts, in_connected_group, is_live, mode_line, recognised, tone};
 use super::time::{Now, at_phrase};
 
@@ -191,7 +192,7 @@ fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
         ring: ring(&parts, live),
         charging: live && parts.iter().any(|p| p.charging),
         dim: !live,
-        tone: tone(position, live),
+        tone: tone(tone_family(snapshot), position, live),
     }
 }
 

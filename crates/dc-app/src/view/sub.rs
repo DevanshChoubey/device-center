@@ -173,6 +173,12 @@ pub fn stale_since(page: SubPage, device: &DeviceSnapshot) -> Option<Timestamp> 
         SubPage::Controls => of(&device.speak_to_chat),
         SubPage::Battery => of(&device.auto_power_off),
         SubPage::About => of(&device.firmware),
+        // The Galaxy pages draw their own staleness (Task 16); none of the Sony readings here
+        // belongs to them.
+        SubPage::GalaxyNoise
+        | SubPage::GalaxySound
+        | SubPage::GalaxyAmbient
+        | SubPage::GalaxyControls => None,
     }
 }
 

@@ -12,6 +12,7 @@ use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
+use crate::add::{AddFlow, AddIntent};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
 use crate::route::Route;
@@ -63,6 +64,9 @@ pub struct AppCore {
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
+    /// The Add a device flow: scan and pair. It runs only while the route is
+    /// [`Route::AddDevice`].
+    pub add: AddFlow,
     /// The writes in flight and the last refused request of each device.
     pub(crate) writes: Writes,
     /// The forgets in flight and the last one each device refused.
@@ -109,6 +113,7 @@ impl AppCore {
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
+            add: AddFlow::default(),
             writes: Writes::new(),
             forgets: Forgets::new(),
             forget_dialog: None,
@@ -130,6 +135,7 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         changed |= !self.writes.poll().is_empty();
         changed |= !self.forgets.poll().is_empty();
+        self.add.poll();
         if changed {
             self.refresh();
         }
@@ -265,10 +271,21 @@ impl AppCore {
     /// :881); the same page is left as it is (gap G31).
     pub fn go(&mut self, route: Route) {
         if route != self.route {
+            if self.route == Route::AddDevice {
+                self.add.leave();
+            }
+            if route == Route::AddDevice {
+                self.add.enter(self.manager.as_ref());
+            }
             self.route = route;
             self.scroll_reset = true;
             self.scrolled = false;
         }
+    }
+
+    /// Applies an intent of the Add a device page to its flow, and answers the page it asks for.
+    pub fn apply_add(&mut self, intent: AddIntent) -> Option<Route> {
+        self.add.apply(intent, self.manager.as_ref())
     }
 
     /// Whether a page was shown since the last call: the shell resets the scroll then.
@@ -325,6 +342,10 @@ impl AppCore {
                 // Subscribe before reading, so no change falls between the two.
                 self.events = Some(manager.subscribe());
                 self.manager = Some(manager);
+                // The page may have been opened while booting: the flow waited for the manager.
+                if self.route == Route::AddDevice {
+                    self.add.enter(self.manager.as_ref());
+                }
                 true
             }
             Some(Err(text)) => {

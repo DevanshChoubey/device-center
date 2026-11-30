@@ -12,12 +12,14 @@ use egui::{
     StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, scroll_area, vec2,
 };
 
-use super::{Intent, confirm, headphones, home, settings, sub};
+use super::{
+    Intent, add, add_dialogs, confirm, galaxy, galaxy_sub, headphones, home, settings, sub,
+};
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::{Icon, Svgs};
-use crate::route::Route;
+use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{
     FLOAT_SHADOW_DARK, FLOAT_SHADOW_LIGHT, FOOT_ACTIVE_BG_PERCENT, FOOT_ACTIVE_BORDER_PERCENT,
@@ -38,6 +40,7 @@ use crate::theme::size::{
 use crate::theme::text::{BACK, BODY, BTN, MAIN_TITLE, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME};
 use crate::theme::tokens::{DOT_CLOSE, DOT_MAXIMIZE, DOT_MINIMIZE, Palette};
 use crate::view::device::display_name;
+use crate::view::galaxy::is_galaxy;
 use crate::view::labels::sub_title;
 use crate::view::nav::{self, Nav};
 use crate::view::time::Now;
@@ -61,6 +64,7 @@ const HOME_NAME: &str = "Home";
 /// it, drawn with explicit geometry.
 pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
     leave_a_device_that_is_gone(core);
+    redirect_a_mismatched_route(core);
     let window = ui.max_rect();
     ui.painter()
         .rect_filled(window, radius(WINDOW_BORDER_RADIUS), pal.window);
@@ -80,6 +84,12 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
     let (back, intent) = main_area(ui, main_rect, core, svgs, pal);
     // An open dialog is over everything, so only it can be clicked this frame.
     let intent = confirm::show(ui.ctx(), core, svgs, pal).or(intent);
+    // The Add flow's dialogs are over the Add page the same way.
+    let intent = if route == Route::AddDevice {
+        add_dialogs::show(ui.ctx(), core, svgs, pal).or(intent)
+    } else {
+        intent
+    };
     let screen = match intent {
         Some(Intent::Go(route)) => Some(route),
         Some(Intent::Back) => Some(back_of(route)),
@@ -105,6 +115,11 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Add(add_intent)) => {
+            // The flow's state changes on a worker's schedule, so draw again.
+            ui.ctx().request_repaint();
+            core.apply_add(add_intent)
+        }
         None => None,
     };
     if let Some(route) = went.or(back).or(screen) {
@@ -118,7 +133,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
 fn back_of(route: Route) -> Route {
     match route {
         Route::Sub(id, _) => Route::Device(id),
-        Route::Home | Route::Device(_) | Route::Settings => Route::Home,
+        Route::Home | Route::Device(_) | Route::Settings | Route::AddDevice => Route::Home,
     }
 }
 
@@ -127,10 +142,34 @@ fn back_of(route: Route) -> Route {
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
         Route::Device(id) | Route::Sub(id, _) => id,
-        Route::Home | Route::Settings => return,
+        Route::Home | Route::Settings | Route::AddDevice => return,
     };
     if device(core, id).is_none() {
         core.go(Route::Home);
+    }
+}
+
+/// A page that does not belong to its device goes to the device's own page. A relist can change
+/// a device's family under an open page (`manager::upsert`): a Galaxy page of a device that is
+/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `galaxy::owns`.
+fn redirect_a_mismatched_route(core: &mut AppCore) {
+    let Route::Sub(id, page) = *core.route() else {
+        return;
+    };
+    let Some(device) = device(core, id) else {
+        return;
+    };
+    let mismatched = match page {
+        SubPage::GalaxyNoise
+        | SubPage::GalaxySound
+        | SubPage::GalaxyAmbient
+        | SubPage::GalaxyControls => !is_galaxy(device),
+        SubPage::Sound | SubPage::Controls | SubPage::Battery => galaxy::owns(device),
+        // Shared: the screen is chosen by family when it is drawn.
+        SubPage::About => false,
+    };
+    if mismatched {
+        core.go(Route::Device(id));
     }
 }
 
@@ -443,7 +482,7 @@ fn home_row(
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// `.sidebar-foot`: Add device (inactive, gap G12) and the Settings button.
+/// `.sidebar-foot`: the Add device and Settings buttons.
 fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<Route> {
     let (rect, _) = ui.allocate_exact_size(
         vec2(ui.available_width(), 2.0 * FOOT_PAD + ADD_BTN_HEIGHT),
@@ -455,19 +494,34 @@ fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<R
         square(GEAR_BTN_SIZE),
     );
     let add = Rect::from_min_max(row.min, pos2(gear.left() - FOOT_GAP, row.bottom()));
-    add_button(ui, add, svgs, pal);
-    gear_button(ui, gear, route == Route::Settings, svgs, pal).then_some(Route::Settings)
+    let added = add_button(ui, add, route == Route::AddDevice, svgs, pal);
+    let settings = gear_button(ui, gear, route == Route::Settings, svgs, pal);
+    added
+        .then_some(Route::AddDevice)
+        .or_else(|| settings.then_some(Route::Settings))
 }
 
-fn add_button(ui: &mut Ui, rect: Rect, svgs: &mut Svgs, pal: &Palette) {
-    let response = ui.interact(rect, ui.id().with("dc-add"), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, false, ADD_TEXT));
+/// The Add device button; true when it was clicked. It opens the Add page and has the `.active`
+/// look there (design/mock/index.html:138, :438, commit ad7aa27), as the gear has on Settings.
+fn add_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Palette) -> bool {
+    let response = ui
+        .interact(rect, ui.id().with("dc-add"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, ADD_TEXT));
+    let (fill, border) = if active {
+        (
+            mix(pal.accent, FOOT_ACTIVE_BG_PERCENT, Mix::Transparent),
+            mix(pal.accent, FOOT_ACTIVE_BORDER_PERCENT, Mix::Transparent),
+        )
+    } else {
+        (pal.fill, pal.line)
+    };
     let corner = radius(ADD_BTN_HEIGHT);
-    ui.painter().rect_filled(rect, corner, pal.fill);
+    ui.painter().rect_filled(rect, corner, fill);
     ui.painter().rect_stroke(
         rect,
         corner,
-        Stroke::new(FOOT_BTN_BORDER, pal.line),
+        Stroke::new(FOOT_BTN_BORDER, border),
         StrokeKind::Inside,
     );
     let label = galley(ui, ADD_TEXT, BTN, pal.text, f32::INFINITY);
@@ -488,6 +542,7 @@ fn add_button(ui: &mut Ui, rect: Rect, svgs: &mut Svgs, pal: &Palette) {
         rect.center().y - label.size().y / 2.0,
     );
     ui.painter().galley(at, label, pal.text);
+    response.clicked()
 }
 
 /// The round Settings button; true when it was clicked.
@@ -544,7 +599,7 @@ enum Bar {
 
 fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
-        Route::Home | Route::Settings => Bar::Empty,
+        Route::Home | Route::Settings | Route::AddDevice => Bar::Empty,
         Route::Device(id) => match device(core, id) {
             Some(d) if core.scrolled() => Bar::Title(display_name(d)),
             Some(_) | None => Bar::Empty,
@@ -644,7 +699,7 @@ fn content(
                             intent = screen(ui, route, core, svgs, pal);
                             #[cfg(feature = "test-seams")]
                             {
-                                intent = intent.or(crate::testing::take_intent(ui.ctx()));
+                                intent = intent.take().or(crate::testing::take_intent(ui.ctx()));
                             }
                         });
                         #[cfg(feature = "test-seams")]
@@ -675,6 +730,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Device(_) => 1,
         Route::Sub(..) => 2,
         Route::Settings => 3,
+        Route::AddDevice => 4,
     }
 }
 
@@ -690,13 +746,43 @@ fn screen(
         Route::Home => home::show(ui, core, svgs, pal),
         // A device that is not listed has no page (`leave_a_device_that_is_gone` sends the
         // window Home); nothing is drawn rather than a guess.
-        Route::Device(id) => {
-            device(core, id).and_then(|d| headphones::show(ui, core, d, svgs, pal))
-        }
+        Route::Device(id) => device(core, id).and_then(|d| {
+            if galaxy::owns(d) {
+                galaxy::show(ui, core, d, svgs, pal)
+            } else {
+                headphones::show(ui, core, d, svgs, pal)
+            }
+        }),
         Route::Sub(id, page) => {
-            device(core, id).and_then(|d| sub::show(ui, core, d, page, svgs, pal))
+            device(core, id).and_then(|d| sub_screen(ui, core, d, page, svgs, pal))
         }
         Route::Settings => settings::show(ui, core, svgs, pal),
+        Route::AddDevice => add::show(ui, core, svgs, pal),
+    }
+}
+
+/// The screen of a sub page, by family: a Galaxy device's four own pages, and its About once
+/// `galaxy::owns` it, are `galaxy_sub`'s; the rest are `sub`'s (a Galaxy device keeps those
+/// interim pages, with the `settings_notice` banner, until then).
+fn sub_screen(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    page: SubPage,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    match page {
+        SubPage::GalaxyNoise
+        | SubPage::GalaxySound
+        | SubPage::GalaxyAmbient
+        | SubPage::GalaxyControls => galaxy_sub::show(ui, core, device, page, svgs, pal),
+        SubPage::About if galaxy::owns(device) => {
+            galaxy_sub::show(ui, core, device, page, svgs, pal)
+        }
+        SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::About => {
+            sub::show(ui, core, device, page, svgs, pal)
+        }
     }
 }
 

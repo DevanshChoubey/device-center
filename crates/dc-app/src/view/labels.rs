@@ -9,10 +9,13 @@ use crate::route::SubPage;
 /// The title of a sub page, as the mock writes it (`SUB_TITLE`, design/mock/index.html:740).
 pub fn sub_title(page: SubPage) -> &'static str {
     match page {
-        SubPage::Sound => "Sound",
-        SubPage::Controls => "Controls & Gestures",
+        SubPage::Sound | SubPage::GalaxySound => "Sound",
+        SubPage::Controls | SubPage::GalaxyControls => "Controls & Gestures",
         SubPage::Battery => "Battery",
         SubPage::About => "About",
+        // derived-doc: design/mock/index.html:1060-1063, commit ad7aa27 (the More rows' titles).
+        SubPage::GalaxyNoise => "Noise Control",
+        SubPage::GalaxyAmbient => "Ambient Sound",
     }
 }
 

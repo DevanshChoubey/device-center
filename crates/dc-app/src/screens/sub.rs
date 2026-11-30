@@ -122,6 +122,12 @@ pub fn show(
                 about(ui, &page_ctx, svgs);
                 None
             }
+            // The shell sends a Galaxy page to `galaxy_sub::show` and redirects it on any other
+            // device, so these arms are never reached.
+            SubPage::GalaxyNoise
+            | SubPage::GalaxySound
+            | SubPage::GalaxyAmbient
+            | SubPage::GalaxyControls => None,
         }
     })
     .inner

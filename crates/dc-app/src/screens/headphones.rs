@@ -76,6 +76,10 @@ const SOUND_COLOR: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
 const CONTROLS_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
 /// See [`SOUND_COLOR`].
 const ABOUT_COLOR: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x93);
+/// The Galaxy Noise Control row's icon colour (design/mock/index.html:1060, commit ad7aa27).
+const GALAXY_NOISE_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
+/// The Galaxy Ambient Sound row's icon colour (design/mock/index.html:1062, commit ad7aa27).
+const GALAXY_AMBIENT_COLOR: Color32 = Color32::from_rgb(0x14, 0xa3, 0xb8);
 
 /// Draws the screen into the page's column (see [`super`]).
 pub fn show(
@@ -361,10 +365,18 @@ fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) ->
     group(ui, pal, |ui| {
         for more_row in &rows {
             let (icon, color, title) = match more_row.page {
-                SubPage::Sound => (Icon::Sound, SOUND_COLOR, "Sound"),
-                SubPage::Controls => (Icon::Hand, CONTROLS_COLOR, "Controls & Gestures"),
+                SubPage::Sound | SubPage::GalaxySound => (Icon::Sound, SOUND_COLOR, "Sound"),
+                SubPage::Controls | SubPage::GalaxyControls => {
+                    (Icon::Hand, CONTROLS_COLOR, "Controls & Gestures")
+                }
                 SubPage::Battery => (Icon::Battery, pal.green, "Battery"),
                 SubPage::About => (Icon::About, ABOUT_COLOR, "About"),
+                // The More rows never list a Galaxy page: a Galaxy device's page is
+                // `screens::galaxy`'s. The Galaxy arms (with the two that share a Sony icon and
+                // title) give each its own from the mock (design/mock/index.html:1060-1063,
+                // commit ad7aa27) and are not reached.
+                SubPage::GalaxyNoise => (Icon::Nc, GALAXY_NOISE_COLOR, "Noise Control"),
+                SubPage::GalaxyAmbient => (Icon::Ambient, GALAXY_AMBIENT_COLOR, "Ambient Sound"),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),

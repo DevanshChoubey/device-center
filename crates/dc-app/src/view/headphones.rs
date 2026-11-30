@@ -10,9 +10,11 @@ use dc_core::{DeviceClass, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{LinkView, busy_note, link_view, model_label};
+use super::galaxy::tone_family;
 use super::home::{is_live, recognised, tone};
 use super::time::{Now, at_phrase, day_time};
 use crate::route::SubPage;
+use crate::theme::tokens::ToneFamily;
 
 /// The tone of the link banner (`.banner.warn`, `.info`, `.err`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,8 +255,8 @@ pub fn hero_tone(devices: &[DeviceSnapshot], snapshot: &DeviceSnapshot) -> Color
         .into_iter()
         .find(|(_, d)| d.id == snapshot.id)
     {
-        Some((position, _)) => tone(position, live),
-        None => tone(0, false),
+        Some((position, _)) => tone(tone_family(snapshot), position, live),
+        None => tone(ToneFamily::Positional, 0, false),
     }
 }
 

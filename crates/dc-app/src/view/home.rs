@@ -9,10 +9,11 @@ use super::device::{
     BatteryView, FreshLine, LinkView, batteries, display_name, fresh_line, link_view,
     settings_in_app,
 };
+use super::galaxy::tone_family;
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
 use crate::route::Route;
-use crate::theme::tokens::{OFF_TONE, tone_for};
+use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
 
 /// A battery at or below this percentage is low (design/mock/index.html:593, `<= 15`).
 const LOW_AT: u8 = 15;
@@ -215,8 +216,12 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
 
 /// The tone of the device at `position`: its own when live, the not-live grey otherwise
 /// (design/mock/index.html:586, inline `--tone`).
-pub(super) fn tone(position: usize, live: bool) -> Color32 {
-    if live { tone_for(position) } else { OFF_TONE }
+pub(super) fn tone(family: ToneFamily, position: usize, live: bool) -> Color32 {
+    if live {
+        device_tone(family, position)
+    } else {
+        OFF_TONE
+    }
 }
 
 fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
@@ -272,7 +277,7 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         // design/mock/index.html:590: the card uses the short freshness line.
         fresh: fresh_line(&link, now, true),
         off: !live,
-        tone: tone(position, live),
+        tone: tone(tone_family(snapshot), position, live),
     }
 }
 
@@ -465,6 +470,7 @@ mod tests {
     use dc_core::{DeviceId, Freshness, LinkState, Reading, WriteState};
 
     use super::*;
+    use crate::theme::tokens::tone_for;
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, lost, now, percent, read_at, setting, studio_cans,
     };

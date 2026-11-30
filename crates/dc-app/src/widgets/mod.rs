@@ -21,16 +21,22 @@ pub mod badge;
 pub mod banner;
 pub mod battery;
 pub mod button;
+pub mod chips;
 pub mod dialog;
+pub mod empty_state;
 pub mod fresh;
 pub mod group;
 pub mod modes;
 pub mod nav_item;
+pub mod passkey;
 pub mod ring;
 pub mod row;
 pub mod seg;
 pub mod slider;
+pub mod status_line;
+pub mod step_row;
 pub mod switch;
+pub mod tag;
 
 use std::sync::Arc;
 

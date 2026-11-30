@@ -11,8 +11,17 @@ pub enum SubPage {
     Controls,
     /// Battery per part.
     Battery,
-    /// Model, firmware and the other facts about the device.
+    /// Model, firmware and the other facts about the device. Shared by the families: the shell
+    /// dispatches it by family.
     About,
+    /// A Galaxy device's Noise Control page.
+    GalaxyNoise,
+    /// A Galaxy device's Sound page.
+    GalaxySound,
+    /// A Galaxy device's Ambient Sound page.
+    GalaxyAmbient,
+    /// A Galaxy device's Controls & Gestures page.
+    GalaxyControls,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device
@@ -27,4 +36,6 @@ pub enum Route {
     Sub(DeviceId, SubPage),
     /// The app's own settings.
     Settings,
+    /// The Add a device page: scan and pair.
+    AddDevice,
 }
