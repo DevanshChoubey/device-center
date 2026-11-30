@@ -3,10 +3,27 @@
 //! The decisions are pure and unit-tested ([`SeenFilter`], [`ScanSupervisor`], [`adapter_from`]);
 //! the bluer glue below them only reads properties, feeds the pure parts and runs their actions.
 //!
-//! Rules (derived-doc: BlueZ `org.bluez.Adapter1` and `Device1` docs, spec §5.1 and §5.6, read
-//! 2026-11-30; the adapter and error mapping is Task 9's "BlueZ scan rules"):
-//! - A device is listed only while BlueZ reports an RSSI for it: remembered devices that are not in
-//!   range come with no RSSI and stay unlisted. Only BR/EDR entries are listed.
+//! Provenance of the listing rule:
+//! ```text
+//! derived-doc: BlueZ doc/org.bluez.Adapter.rst `SetDiscoveryFilter` Transport "bredr"
+//! ("BR/EDR inquiry only"; filters of several clients are merged, so each client checks
+//! results) and doc/org.bluez.Device.rst `AddressType` ("public" for BR/EDR and dual-mode
+//! devices), `Class` and `RSSI` (both optional),
+//! https://github.com/bluez/bluez/blob/79162c1089110c896cb48118c3f7eb0db1fa0f2b/doc/, read 2026-11-30.
+//! That a Class marks a BR/EDR inquiry result is not in those docs: unverified, pending the
+//! owner's observed fixture (review check 1). The Bluetooth Core Specification HCI Inquiry
+//! Result events (each carries Class_Of_Device) are not yet read and are not cited as a source.
+//! ```
+//! The adapter and error mapping is Task 9's "BlueZ scan rules" (spec §5.1).
+//!
+//! Rules:
+//! - A device is listed only while BlueZ reports an RSSI and a Class of Device for it:
+//!   remembered devices that are not in range come with no RSSI and stay unlisted, and discovery
+//!   is limited to BR/EDR inquiry, so a Class (not the address type, which is "public" for
+//!   BR/EDR devices) is what marks a listable device.
+//! - When the event channel closes, every row ever listed is stale: the consumer clears its list
+//!   and reopens the scan (the scan task ended, e.g. a consumer that did not read for too long;
+//!   it never leaves rows standing).
 //! - A scan never lists devices as nearby once the adapter is off or gone: the adapter state is
 //!   emitted, then a `Gone` for every listed row.
 //! - Discovery ending by itself is `Stopped`, never "no devices".
@@ -40,7 +57,7 @@ impl SeenFilter {
         let Facts { nearby, rssi } = facts;
         let key = nearby.addr.0;
         // In range (RSSI) and a Class of Device: BR/EDR inquiry reports Class, LE-only devices
-        // never have one (derived-doc: BlueZ doc/org.bluez.Device.rst `Class`, see the tests).
+        // never have one: unverified, pending the observed fixture (see the module doc).
         if rssi.is_none() || nearby.class.is_none() {
             return self
                 .listed
@@ -112,6 +129,45 @@ fn is_ready(state: &AdapterState) -> bool {
         | AdapterState::ServiceUnavailable { .. }
         | AdapterState::NotOnThisPlatform => false,
     }
+}
+
+/// Tracks the one `StartDiscovery` that may be in flight. Pure.
+#[derive(Debug, Default)]
+pub(crate) struct StartTracker {
+    pending: bool,
+    wanted: bool,
+}
+
+impl StartTracker {
+    /// A start is wanted. `true` when a new start must be spawned; `false` when the one in
+    /// flight will serve this wish.
+    pub(crate) fn begin(&mut self) -> bool {
+        self.wanted = true;
+        !std::mem::replace(&mut self.pending, true)
+    }
+
+    /// The start is no longer wanted (paused, closed, adapter left Ready). It still runs to its
+    /// end, and its result is then dropped.
+    pub(crate) fn abandon(&mut self) {
+        self.wanted = false;
+    }
+
+    /// The spawned start returned. `true` when its result is still wanted; `false` means the
+    /// caller drops the stream, which sends `StopDiscovery`.
+    pub(crate) fn finished(&mut self) -> bool {
+        self.pending = false;
+        std::mem::take(&mut self.wanted)
+    }
+
+    /// Whether a start is in flight.
+    pub(crate) fn pending(&self) -> bool {
+        self.pending
+    }
+}
+
+/// Whether a failed start means BlueZ is busy (our own or another discovery is still active).
+pub(crate) fn is_busy(e: &bluer::Error) -> bool {
+    e.kind == ErrorKind::InProgress || e.message.to_ascii_lowercase().contains("busy")
 }
 
 /// What the supervisor is told.
@@ -233,7 +289,7 @@ use bluer::{
 use dc_protocol::model::Uuid128;
 use futures_util::stream::{SelectAll, Stream, StreamExt};
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{MissedTickBehavior, Sleep, interval, sleep, timeout};
 
 use crate::BoxFuture;
@@ -251,7 +307,7 @@ const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The most events held for a consumer that does not read. Past it the scan ends (its channel
-/// closes) rather than drop an event and leave a stale list.
+/// closes, which tells the consumer every listed row is stale) rather than drop an event and leave a stale list.
 const OUTBOX_LIMIT: usize = 1024;
 
 /// Sorts a bluer error into what the adapter lookup can say about it.
@@ -337,6 +393,10 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
 
 /// Starts a scan on `session`, its tasks running on `runtime`. Dropping the [`ScanSession`] (or
 /// its event receiver) ends the task, which drops the discovery stream and so stops discovery.
+///
+/// The returned session's event channel closing means the scan has ended and **every row listed
+/// so far is stale**: the consumer must clear its list (not keep it as current) and may open a
+/// new scan. A channel that closes is never a quiet "nothing changed".
 pub(crate) fn scan<'a>(session: &'a Session, runtime: &'a Handle) -> BoxFuture<'a, ScanSession> {
     Box::pin(async move {
         let (tx, rx) = mpsc::channel(SCAN_EVENTS);
@@ -362,6 +422,18 @@ struct Run {
     devices: SelectAll<Boxed<Address>>,
     tracked: HashSet<Address>,
     timer: Option<Pin<Box<Sleep>>>,
+    tracker: StartTracker,
+    /// The result of the spawned start.
+    starting: Option<oneshot::Receiver<StartResult>>,
+    /// When the start in flight counts as "did not answer" (it is left to finish all the same).
+    start_deadline: Option<Pin<Box<Sleep>>>,
+}
+
+/// What the spawned start returns.
+enum StartResult {
+    Stream(Boxed<AdapterEvent>),
+    Busy,
+    Failed(LookupFailure),
 }
 
 /// What the loop reacts to.
@@ -371,6 +443,8 @@ enum Ev {
     Device(Address),
     Timer,
     Sweep,
+    Started(Result<StartResult, oneshot::error::RecvError>),
+    StartTimedOut,
 }
 
 impl Run {
@@ -397,20 +471,39 @@ impl Run {
         }
     }
 
-    /// Starts BR/EDR discovery: inquiry results only (BlueZ `SetDiscoveryFilter`, Transport
-    /// "bredr"). `Err` carries the state to report instead.
-    async fn start(&mut self) -> Result<(), AdapterState> {
-        let adapter = self.adapter.clone().ok_or(AdapterState::NoAdapter)?;
-        let failed = |f: LookupFailure| adapter_from(Err(f));
-        let filter = DiscoveryFilter {
-            transport: DiscoveryTransport::BrEdr,
-            ..DiscoveryFilter::default()
+    /// Starts BR/EDR discovery (BlueZ `SetDiscoveryFilter` Transport "bredr", then
+    /// `StartDiscovery`) in its own task, which is never cancelled: a start dropped after BlueZ
+    /// got `StartDiscovery` would leave a discovery session that nothing stops. The result comes
+    /// back through `starting`; one that nobody wants any more is dropped there.
+    fn start(&mut self) -> Result<(), AdapterState> {
+        if !self.tracker.begin() {
+            return Ok(());
+        }
+        let Some(adapter) = self.adapter.clone() else {
+            self.tracker.finished();
+            return Err(AdapterState::NoAdapter);
         };
-        call(adapter.set_discovery_filter(filter))
-            .await
-            .map_err(failed)?;
-        let stream = call(adapter.discover_devices()).await.map_err(failed)?;
-        self.discovery = Some(Box::pin(stream));
+        let (done, rx) = oneshot::channel();
+        tokio::spawn(async move {
+            let filter = DiscoveryFilter {
+                transport: DiscoveryTransport::BrEdr,
+                ..DiscoveryFilter::default()
+            };
+            let started = async {
+                adapter.set_discovery_filter(filter).await?;
+                adapter.discover_devices().await
+            }
+            .await;
+            let result = match started {
+                Ok(stream) => StartResult::Stream(Box::pin(stream)),
+                Err(e) if is_busy(&e) => StartResult::Busy,
+                Err(e) => StartResult::Failed(classify(&e)),
+            };
+            // A closed scan drops the result here, and with it the stream.
+            let _ = done.send(result);
+        });
+        self.starting = Some(rx);
+        self.start_deadline = Some(Box::pin(sleep(CALL_TIMEOUT)));
         Ok(())
     }
 
@@ -439,11 +532,14 @@ impl Run {
                         }
                     }
                     SupAction::StartDiscovery => {
-                        if let Err(state) = self.start().await {
+                        if let Err(state) = self.start() {
                             queue.push_back(SupInput::Lookup(state));
                         }
                     }
-                    SupAction::StopDiscovery => self.discovery = None,
+                    SupAction::StopDiscovery => {
+                        self.discovery = None;
+                        self.tracker.abandon();
+                    }
                     SupAction::CheckAdapter => {
                         let state = self.lookup().await;
                         queue.push_back(SupInput::Lookup(state));
@@ -513,6 +609,35 @@ impl Run {
                 self.feed(SupInput::StreamEnded).await;
             }
             Ev::Timer => self.feed(SupInput::Tick).await,
+            Ev::Started(result) => {
+                self.start_deadline = None;
+                // A start nobody wants any more (paused or closed meanwhile) is dropped here,
+                // which drops bluer's token and so sends StopDiscovery.
+                if !self.tracker.finished() {
+                    return;
+                }
+                match result {
+                    Ok(StartResult::Stream(stream)) => self.discovery = Some(stream),
+                    // BlueZ is busy: the adapter is fine, discovery is not running. Retry at the
+                    // next poll, with no raw text shown.
+                    Ok(StartResult::Busy) => self.feed(SupInput::StreamEnded).await,
+                    Ok(StartResult::Failed(failure)) => {
+                        self.feed(SupInput::Lookup(adapter_from(Err(failure))))
+                            .await;
+                    }
+                    Err(_) => {
+                        let failure = LookupFailure::ServiceUnknown;
+                        self.feed(SupInput::Lookup(adapter_from(Err(failure))))
+                            .await;
+                    }
+                }
+            }
+            Ev::StartTimedOut => {
+                self.start_deadline = None;
+                let failure = LookupFailure::ServiceUnknown;
+                self.feed(SupInput::Lookup(adapter_from(Err(failure))))
+                    .await;
+            }
             Ev::Sweep => self.sweep().await,
         }
     }
@@ -533,7 +658,7 @@ impl Run {
                 Some(adapter) => call(adapter.is_discovering()).await.unwrap_or(false),
                 None => false,
             };
-            if self.discovery.is_none() || !discovering {
+            if !self.tracker.pending() && (self.discovery.is_none() || !discovering) {
                 self.discovery = None;
                 self.feed(SupInput::StreamEnded).await;
             }
@@ -566,6 +691,47 @@ async fn timer_fired(timer: &mut Option<Pin<Box<Sleep>>>) {
     }
 }
 
+/// The result of the spawned start; waits forever while none is in flight.
+async fn next_start(
+    starting: &mut Option<oneshot::Receiver<StartResult>>,
+) -> Result<StartResult, oneshot::error::RecvError> {
+    match starting {
+        Some(rx) => {
+            let result = rx.await;
+            *starting = None;
+            result
+        }
+        None => pending().await,
+    }
+}
+
+/// Handles `ev` unless the wish changes first. `None`: handled. `Some(None)`: the session was
+/// closed. `Some(Some(on))`: the wish changed to `on` (the work is dropped).
+async fn work_or_wish(
+    run: &mut Run,
+    ev: Ev,
+    wish: &mut watch::Receiver<bool>,
+    acted: &mut bool,
+) -> Option<Option<bool>> {
+    let work = run.handle(ev);
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            () = &mut work => return None,
+            changed = wish.changed() => {
+                if changed.is_err() {
+                    return Some(None);
+                }
+                let on = *wish.borrow_and_update();
+                if on != *acted {
+                    *acted = on;
+                    return Some(Some(on));
+                }
+            }
+        }
+    }
+}
+
 /// The scan task. It ends when the receiver or the [`ScanSession`] is dropped.
 async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Receiver<bool>) {
     let mut run = Run {
@@ -579,11 +745,16 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
         devices: SelectAll::new(),
         tracked: HashSet::new(),
         timer: None,
+        tracker: StartTracker::default(),
+        starting: None,
+        start_deadline: None,
     };
     let mut sweep = interval(ADAPTER_POLL);
     sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
     sweep.reset();
     let mut next = Some(Ev::Timer);
+    // The wish last acted on: a change to the same value is not a change (M12).
+    let mut acted = true;
     loop {
         if run.outbox.len() > OUTBOX_LIMIT {
             return;
@@ -596,7 +767,12 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
                     if changed.is_err() {
                         return;
                     }
-                    Ev::Wish(*wish.borrow_and_update())
+                    let on = *wish.borrow_and_update();
+                    if on == acted {
+                        continue;
+                    }
+                    acted = on;
+                    Ev::Wish(on)
                 }
                 () = run.tx.closed() => return,
                 Ok(permit) = run.tx.reserve(), if !run.outbox.is_empty() => {
@@ -610,37 +786,34 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
                     Ev::Device(address)
                 }
                 () = timer_fired(&mut run.timer) => Ev::Timer,
+                () = timer_fired(&mut run.start_deadline) => Ev::StartTimedOut,
+                result = next_start(&mut run.starting) => Ev::Started(result),
                 _ = sweep.tick() => Ev::Sweep,
             }
         };
         // A change of the wish (or the session closing) is acted on while a call is in flight:
-        // the work is dropped and the newest wish handled at once.
-        let wish_seen = {
-            let work = run.handle(ev);
-            tokio::select! {
-                () = work => None,
-                changed = wish.changed() => Some(changed.is_ok()),
-            }
-        };
+        // the work is dropped and the newest wish handled at once. A start is not "work" here:
+        // it runs in its own task and is never dropped.
+        let wish_seen = work_or_wish(&mut run, ev, &mut wish, &mut acted).await;
         match wish_seen {
             None => {}
-            Some(false) => return,
-            Some(true) => next = Some(Ev::Wish(*wish.borrow_and_update())),
+            Some(None) => return,
+            Some(Some(on)) => next = Some(Ev::Wish(on)),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bluer::{AddressType, ErrorKind, InternalErrorKind};
+    use bluer::{ErrorKind, InternalErrorKind};
 
     use super::*;
 
     const ADDR: BtAddr = BtAddr([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
 
-    /// `_address_type` is what bluer reads from BlueZ ("public" is `LePublic`, "random" is
-    /// `LeRandom`; `BrEdr` is never produced for a `Device1`): the filter must not depend on it.
-    fn facts(_address_type: AddressType, rssi: Option<i16>) -> Facts {
+    /// A device seen with `rssi`, with a Class of Device. The filter does not look at the
+    /// address type (bluer reads BlueZ "public" as `LePublic`, never `BrEdr`).
+    fn facts(rssi: Option<i16>) -> Facts {
         Facts {
             nearby: Nearby {
                 addr: ADDR,
@@ -654,68 +827,58 @@ mod tests {
         }
     }
 
-    // derived-doc: BlueZ device-api `Device1` (RSSI is present only while the device is in
-    // range; `Adapter1.StartDiscovery` also reports remembered devices), read 2026-11-30.
+    // derived-doc: as the module doc (BlueZ doc/org.bluez.Device.rst `RSSI`, optional, "inquiry
+    // or advertising", commit 79162c10, read 2026-11-30). That a remembered device comes with no
+    // RSSI is pending the observed fixture (review check 2).
     #[test]
     fn remembered_devices_are_not_listed_until_seen() {
         let mut f = SeenFilter::default();
-        assert_eq!(f.update(facts(AddressType::LePublic, None)), None);
-        let found = f.update(facts(AddressType::LePublic, Some(-60)));
-        assert_eq!(
-            found,
-            Some(ScanEvent::Found(facts(AddressType::LePublic, None).nearby))
-        );
+        assert_eq!(f.update(facts(None)), None);
+        let found = f.update(facts(Some(-60)));
+        assert_eq!(found, Some(ScanEvent::Found(facts(None).nearby)));
         assert_eq!(f.listed(), vec![ADDR]);
     }
 
     #[test]
     fn gone_removes_the_row() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::LePublic, Some(-60)));
+        f.update(facts(Some(-60)));
         assert_eq!(f.removed(ADDR), Some(ScanEvent::Gone(ADDR)));
         assert_eq!(f.removed(ADDR), None);
 
-        f.update(facts(AddressType::LePublic, Some(-60)));
-        assert_eq!(
-            f.update(facts(AddressType::LePublic, None)),
-            Some(ScanEvent::Gone(ADDR))
-        );
+        f.update(facts(Some(-60)));
+        assert_eq!(f.update(facts(None)), Some(ScanEvent::Gone(ADDR)));
         assert_eq!(f.listed(), Vec::new());
     }
 
-    // derived-doc: BlueZ doc/org.bluez.Device.rst, `AddressType` ("public" for BR/EDR and
+    // derived-doc: BlueZ doc/org.bluez.Device.rst `AddressType` ("public" for BR/EDR and
     // dual-mode devices; bluer parses "public" as `LePublic`, "random" as `LeRandom`) and
-    // `Class` ("only present for BR/EDR devices"); doc/org.bluez.Adapter.rst `SetDiscoveryFilter`
-    // `Transport` "bredr". https://git.kernel.org/pub/scm/bluetooth/bluez.git/tree/doc, read
-    // 2026-12-01. This replaces `le_only_entries_are_ignored`, whose `LePublic` assertion
-    // encoded a misreading (review C1): a real BR/EDR headphone reports AddressType "public".
+    // doc/org.bluez.Adapter.rst `SetDiscoveryFilter`, commit 79162c10, read 2026-11-30. That a
+    // Class marks a BR/EDR inquiry result is unverified, pending the observed fixture. This
+    // replaces `le_only_entries_are_ignored`, whose `LePublic` assertion encoded a misreading
+    // (review C1): a real BR/EDR headphone reports AddressType "public".
     #[test]
     fn a_public_address_device_with_a_class_and_rssi_is_listed() {
         let mut f = SeenFilter::default();
-        let found = f.update(facts(AddressType::LePublic, Some(-45)));
-        assert_eq!(
-            found,
-            Some(ScanEvent::Found(facts(AddressType::LePublic, None).nearby))
-        );
+        let found = f.update(facts(Some(-45)));
+        assert_eq!(found, Some(ScanEvent::Found(facts(None).nearby)));
         assert_eq!(f.listed(), vec![ADDR]);
     }
 
     #[test]
     fn le_devices_without_a_class_are_not_listed() {
         let mut f = SeenFilter::default();
-        for ty in [AddressType::LeRandom, AddressType::LePublic] {
-            let mut le = facts(ty, Some(-40));
-            le.nearby.class = None;
-            assert_eq!(f.update(le), None);
-        }
+        let mut le = facts(Some(-40));
+        le.nearby.class = None;
+        assert_eq!(f.update(le), None);
         assert_eq!(f.listed(), Vec::new());
     }
 
     #[test]
     fn a_listed_device_that_loses_its_class_is_gone() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::LePublic, Some(-45)));
-        let mut lost = facts(AddressType::LePublic, Some(-45));
+        f.update(facts(Some(-45)));
+        let mut lost = facts(Some(-45));
         lost.nearby.class = None;
         assert_eq!(f.update(lost), Some(ScanEvent::Gone(ADDR)));
     }
@@ -723,10 +886,10 @@ mod tests {
     #[test]
     fn a_changed_listed_device_is_changed_once() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::LePublic, Some(-60)));
+        f.update(facts(Some(-60)));
         // an RSSI-only change is not a change of the row
-        assert_eq!(f.update(facts(AddressType::LePublic, Some(-50))), None);
-        let mut renamed = facts(AddressType::LePublic, Some(-50));
+        assert_eq!(f.update(facts(Some(-50))), None);
+        let mut renamed = facts(Some(-50));
         renamed.nearby.name = Some("Buds Pro".to_owned());
         assert_eq!(
             f.update(renamed.clone()),
@@ -737,7 +900,7 @@ mod tests {
     #[test]
     fn leaving_ready_unlists_every_row() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::LePublic, Some(-60)));
+        f.update(facts(Some(-60)));
         assert_eq!(f.drain_gone(), vec![ScanEvent::Gone(ADDR)]);
         assert_eq!(f.listed(), Vec::new());
         assert_eq!(f.drain_gone(), Vec::new());
@@ -773,8 +936,10 @@ mod tests {
         }
     }
 
-    // derived-doc: D-Bus specification, standard error names `ServiceUnknown` and `NoReply`
-    // (https://dbus.freedesktop.org/doc/dbus-specification.html), read 2026-11-30.
+    // derived-upstream: bluer 0.17.4 `lib.rs` (`From<dbus::Error>`: the D-Bus error name is
+    // kept as `InternalErrorKind::DBus(name)`), and the standard D-Bus error names
+    // `org.freedesktop.DBus.Error.ServiceUnknown` and `NoReply`. The D-Bus specification page
+    // itself was not read for this task.
     #[test]
     fn bluer_errors_are_sorted_for_the_adapter_lookup() {
         let dbus = |name: &str| ErrorKind::Internal(InternalErrorKind::DBus(name.to_owned()));
@@ -941,5 +1106,46 @@ mod tests {
         s.on(SupInput::Lookup(AdapterState::PoweredOff));
         assert_eq!(s.on(SupInput::SetDiscovering(false)), Vec::new());
         assert_eq!(s.on(SupInput::SetDiscovering(true)), Vec::new());
+    }
+
+    // I5: a start is never cancelled; its late result after a pause is dropped, not delivered.
+    #[test]
+    fn a_late_start_result_after_a_pause_is_dropped() {
+        let mut t = StartTracker::default();
+        assert!(t.begin());
+        assert!(t.pending());
+        t.abandon();
+        assert!(t.pending(), "the start is still in flight");
+        assert!(
+            !t.finished(),
+            "its stream must be dropped, which stops discovery"
+        );
+        assert!(!t.pending());
+    }
+
+    #[test]
+    fn a_start_wanted_again_while_in_flight_is_not_spawned_twice() {
+        let mut t = StartTracker::default();
+        assert!(t.begin());
+        t.abandon();
+        assert!(!t.begin(), "the in-flight start serves the new wish");
+        assert!(t.finished());
+    }
+
+    #[test]
+    fn a_finished_wanted_start_is_used() {
+        let mut t = StartTracker::default();
+        assert!(t.begin());
+        assert!(t.finished());
+        assert!(t.begin(), "a new start may follow a finished one");
+    }
+
+    // derived-doc: BlueZ `src/adapter.c` (commit 79162c10) answers a second StartDiscovery from
+    // one client with `btd_error_busy` (org.bluez.Error.InProgress): as read by the round-1
+    // reviewer on 2026-11-30 (task-17-fix1-review.md, I5); not re-read here.
+    #[test]
+    fn a_busy_reply_to_start_is_recoverable() {
+        assert!(is_busy(&err(ErrorKind::InProgress, "")));
+        assert!(!is_busy(&err(ErrorKind::NotFound, "")));
     }
 }
