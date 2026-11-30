@@ -5,6 +5,7 @@ mod adapter;
 mod cancel;
 mod forget;
 mod list;
+mod open;
 
 use windows::core::Error;
 
@@ -61,5 +62,20 @@ impl WinBluetooth {
     /// `paired_devices`; or Windows' own failure.
     pub async fn forget(&self, addr: [u8; 6]) -> Result<(), WinError> {
         forget::forget(addr).await
+    }
+
+    /// Opens an RFCOMM link to the service `service` (UUID bytes in text order) of the device at
+    /// `addr`, within `OPEN_TIMEOUT`. Dropping the future, or either half of the link, closes the
+    /// socket. Needs a running tokio runtime: the link's tasks are spawned on it.
+    ///
+    /// # Errors
+    /// [`WinError::NotPaired`], [`WinError::NotConnected`], [`WinError::ServiceNotFound`], the
+    /// `BluetoothError` mapping, [`WinError::Timeout`] or Windows' own failure.
+    pub async fn open_rfcomm(
+        &self,
+        addr: [u8; 6],
+        service: [u8; 16],
+    ) -> Result<crate::RawLink, WinError> {
+        open::open_rfcomm(addr, service).await
     }
 }

@@ -31,9 +31,8 @@ pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, Tra
 
 /// The Windows Bluetooth stack as a [`Transport`].
 ///
-/// Listing and forgetting work. `open` answers [`TransportError::Unsupported`] until the RFCOMM
-/// link lands, and `events` is a closed stream; `scan` and `pair` keep the trait's
-/// `NotOnThisPlatform` defaults. Recovery when the user turns Bluetooth on arrives with W4b
+/// Listing, forgetting and opening an RFCOMM link work. `events` is a closed stream; `scan` and
+/// `pair` keep the trait's `NotOnThisPlatform` defaults. Recovery when the user turns Bluetooth on arrives with W4b
 /// (events); until then a relist happens only on a supervisor exit or a forget.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
@@ -80,10 +79,16 @@ impl Transport for WinRtTransport {
         addr: BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
-        let _ = (addr, profile);
-        Box::pin(async {
-            Err(TransportError::Unsupported {
-                reason: "device-center cannot open this device on Windows yet",
+        Box::pin(async move {
+            let LinkProfile::Rfcomm { service } = profile;
+            let raw = self
+                .bt
+                .open_rfcomm(addr.0, service.0)
+                .await
+                .map_err(map_error)?;
+            Ok(Link {
+                rx: raw.rx,
+                tx: raw.tx,
             })
         })
     }
@@ -93,7 +98,9 @@ impl Transport for WinRtTransport {
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
-        // The sender is dropped at once: a closed stream, until the event watcher lands.
+        // No events is the truthful answer of a transport that cannot watch yet: the sender is
+        // dropped at once, and the manager already handles a closed stream.
+        tracing::debug!("windows events not watched yet; the stream is closed");
         let (_tx, rx) = mpsc::channel(1);
         rx
     }
