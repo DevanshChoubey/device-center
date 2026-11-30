@@ -273,43 +273,39 @@ impl Session {
         match decode(frame) {
             Ok(Message::Battery(battery)) => self.apply_battery(battery).await?,
             Ok(Message::Anc(status)) => self.apply_anc(status),
-            Ok(Message::Firmware(text)) => {
-                let freshness = self.live();
-                self.initialised = true;
-                self.state.send_modify(|s| {
-                    s.firmware = Reading::Value {
-                        value: text,
-                        freshness,
-                    };
-                });
-            }
-            Ok(Message::ModelId(id)) => {
-                let freshness = self.live();
-                self.initialised = true;
-                self.state.send_modify(|s| {
-                    if let Some(g) = s.gfps.as_mut() {
-                        g.model_id = Reading::Value {
-                            value: id,
-                            freshness,
-                        };
-                    }
-                });
-            }
-            // The bytes are dropped by the decoder; only the fact is logged.
-            Ok(Message::BleAddressUpdated) => debug!("BLE address update ignored"),
-            Ok(Message::EphemeralId) => debug!("ephemeral ID message ignored"),
-            Ok(Message::Unknown { group, code, len }) => {
-                debug!(group, code, len, "message not handled");
-            }
+            Ok(Message::Firmware(text)) => self.apply_firmware(text),
+            Ok(Message::ModelId(id)) => self.apply_model_id(id),
+            Ok(other) => log_ignored(&other),
             // Only group, code and length: nothing from the payload goes to a log.
-            Err(_) => debug!(
-                group = frame.group,
-                code = frame.code,
-                len = frame.payload.len(),
-                "message did not decode; nothing changed"
-            ),
+            Err(_) => log_undecoded(frame),
         }
         Ok(())
+    }
+
+    /// The firmware text, pushed by the device.
+    fn apply_firmware(&mut self, text: String) {
+        let freshness = self.live();
+        self.initialised = true;
+        self.state.send_modify(|s| {
+            s.firmware = Reading::Value {
+                value: text,
+                freshness,
+            };
+        });
+    }
+
+    /// The model ID, pushed by the device.
+    fn apply_model_id(&mut self, id: u32) {
+        let freshness = self.live();
+        self.initialised = true;
+        self.state.send_modify(|s| {
+            if let Some(g) = s.gfps.as_mut() {
+                g.model_id = Reading::Value {
+                    value: id,
+                    freshness,
+                };
+            }
+        });
     }
 
     fn live(&self) -> Freshness {
@@ -421,6 +417,27 @@ impl Session {
             }
         }
     }
+}
+
+/// A message we recognise and do not act on. The bytes of the address and ID updates are
+/// dropped by the decoder; only the fact, or the group, code and length, is logged.
+fn log_ignored(message: &Message) {
+    match message {
+        Message::BleAddressUpdated => debug!("BLE address update ignored"),
+        Message::EphemeralId => debug!("ephemeral ID message ignored"),
+        Message::Unknown { group, code, len } => debug!(group, code, len, "message not handled"),
+        Message::Battery(_) | Message::Anc(_) | Message::Firmware(_) | Message::ModelId(_) => {}
+    }
+}
+
+/// A frame that did not decode: only group, code and length are logged.
+fn log_undecoded(frame: &Frame) {
+    debug!(
+        group = frame.group,
+        code = frame.code,
+        len = frame.payload.len(),
+        "message did not decode; nothing changed"
+    );
 }
 
 /// Resolves at `due`, or never when there is none.

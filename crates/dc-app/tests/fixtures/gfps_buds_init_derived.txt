@@ -1,0 +1,11 @@
+# provenance: derived-upstream
+# upstream: gfpsSocket.js :80-197 (processData, _parseData, _initialize), gfpsDevice.js :59-85, c7d169b
+# protocol: gfps
+# address: 02:00:00:00:00:01
+# name: Trail Buds
+# note: hand-written init exchange; the levels (L 87%, R 65%, case unknown), the firmware text 1.2.3 and the model ID aabbcc are our synthetic inputs, laid out as the upstream parsers read them; our session sends nothing until the first battery, then one 08 11 00 00
+20 in 03 01 00 03 aa bb cc
+25 in 03 03 00 03 57 41 7f
+26 out 08 11 00 00
+60 in 08 13 00 04 01 e8 e8 08
+80 in 03 09 00 05 31 2e 32 2e 33
