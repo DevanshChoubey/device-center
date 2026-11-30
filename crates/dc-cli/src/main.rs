@@ -367,6 +367,8 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
+        // Task 10 renders Bose values; no command builds a Bose setting before then.
+        Setting::Bose(_) => Err("this setting is not shown yet".to_owned()),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

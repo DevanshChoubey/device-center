@@ -20,6 +20,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
+use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
@@ -287,6 +288,16 @@ impl Tap {
 /// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
 /// is opened as Galaxy is not recorded with another scrubber. The reverse is not guaranteed: a
 /// stale tap entry can outlive a listing that stops matching (see `Tap::galaxy`).
+/// The Bose decision for a paired device (Task 7 uses it for the tap too): the one place the
+/// facts become the Bose match.
+pub(crate) fn bose_of(device: &PairedDevice) -> Option<BoseMatch> {
+    match_bose(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
     match_galaxy(&DeviceFacts {
         name: device.name.as_deref(),

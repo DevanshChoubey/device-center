@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
@@ -35,10 +36,11 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::bose_snapshot::bose_unreadable;
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_V2, Tap, bose_of, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
@@ -136,6 +138,8 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
+    Bose(&'static BoseModel),
 }
 
 impl Kind {
@@ -146,6 +150,11 @@ impl Kind {
         // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
+        }
+        match bose_of(device) {
+            Some(BoseMatch::Model(model)) => return Self::Bose(model),
+            Some(BoseMatch::NeedsModalias) => return Self::NeedsModalias,
+            None => {}
         }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
@@ -183,6 +192,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -230,6 +240,14 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Bose(model) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Bose);
+                bose_unreadable(&mut s, model, &ReadError::NotConnected);
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
@@ -548,7 +566,11 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::Bose(_)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -676,11 +698,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Bose(_) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -928,6 +952,10 @@ fn upsert(
                 None
             }
         }
+        Kind::Bose(model) => {
+            let kind = supervisor::SessionKind::Bose { model };
+            start_when_connected(id, entry, device.connected, kind)
+        }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -1006,3 +1034,6 @@ mod galaxy_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bose_tests;

@@ -23,15 +23,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::bose::models::BoseModel;
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_protocol::model::{ModelEntry, SPP_UUID, Uuid128};
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
+use crate::bose_snapshot::bose_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::session::bose::run_bose;
 use crate::session::galaxy::run_galaxy;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -61,15 +64,21 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Bose model, reached over RFCOMM on the SPP service.
+    Bose {
+        /// The model's table entry.
+        model: &'static BoseModel,
+    },
 }
 
 impl SessionKind {
     /// How to open this device's control channel.
-    fn profile(&self) -> LinkProfile {
+    pub(super) fn profile(&self) -> LinkProfile {
         match self {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            Self::Bose { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
         }
     }
 
@@ -85,6 +94,7 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
         }
     }
 
@@ -96,6 +106,7 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Bose { model } => bose_unreadable(s, model, error),
         }
     }
 }
