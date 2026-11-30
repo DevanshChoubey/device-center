@@ -661,3 +661,72 @@ async fn unknown_model_without_a_firmware_entry_says_not_reported() {
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Audit X1 with the recurring-defect ruling (review I2): the firmware read on an earlier link is
+// Stale on this one. The earbuds are in no table entry and send no firmware entry, and nothing
+// re-reads it, so it must say "not reported" and not stay Stale for the whole link. The stream is
+// the X1 one above; the seed holds a firmware value from an earlier link.
+#[tokio::test(start_paused = true)]
+async fn stale_firmware_of_an_unknown_model_without_a_firmware_entry_says_not_reported() {
+    let mut lines = body(BUDS_3);
+    lines.retain(|l| !l.contains(" c4 09 ") && !l.contains(" 04 09 "));
+    let text = fixture_of(&lines)
+        .replace("27 17 50 26", "27 17 ff f1")
+        .replace(
+            "fe dc ba 04 02 00 13 00 02 05 01 10 00 00 00 05 03",
+            "fe dc ba 04 02 00 0d 00 02 05 03",
+        );
+    let mut h = start_seeded(&text, None, |s| {
+        s.firmware = Reading::Value {
+            value: "1.0.0.0".to_owned(),
+            freshness: snapshot_at(0),
+        };
+    })
+    .await;
+    h.until("the firmware", |s| {
+        s.firmware == Reading::Error(ReadError::NotReported)
+    })
+    .await;
+    h.at(3_000).await;
+    assert_eq!(
+        h.state.borrow().firmware,
+        Reading::Error(ReadError::NotReported)
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Recurring defect (review M6), derived-upstream: the 6 Pro init (fixture) without the reply of
+// the run info (70 ms) and of the noise control GET (seq 09, 130 ms). The noise control read on
+// an earlier link is Stale on this one, its re-read is never answered, and it must become "no
+// reply" when the reads' wait ends, not stay Stale for the whole link.
+#[tokio::test(start_paused = true)]
+async fn stale_noise_control_whose_re_read_is_unanswered_says_no_reply() {
+    let mut lines = body(SIX_PRO);
+    lines.retain(|l| !l.starts_with("70 in") && !l.starts_with("130 in"));
+    let mut h = start_seeded(&fixture_of(&lines), None, |s| {
+        s.model = Some("Redmi Buds 6 Pro");
+        if let Some(x) = s.xiaomi.as_mut() {
+            x.noise_control = confirmed(
+                XiaomiNoise {
+                    mode: NoiseMode::NoiseCancelling,
+                    strength: ModeStrength::NcLevel(10),
+                },
+                snapshot_at(0),
+            );
+        }
+    })
+    .await;
+    h.init_done().await;
+    assert!(matches!(
+        x(&h.state.borrow()).noise_control,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    ));
+    h.until("no reply", |s| {
+        x(s).noise_control == Reading::Error(NO_REPLY)
+    })
+    .await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

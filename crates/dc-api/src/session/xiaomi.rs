@@ -34,7 +34,8 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceClass, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::xiaomi::frame::{Decoder, Frame};
 use dc_protocol::xiaomi::messages::{
-    ConfigType, DeviceInfo, Message, Request, decode, firmware_text, undecodable_config,
+    ConfigType, DeviceInfo, Message, Request, decode, firmware_text, is_response,
+    undecodable_config,
 };
 use dc_protocol::xiaomi::models::{Immersive, NoiseMode, XiaomiModel, model_for};
 use dc_transport::Link;
@@ -251,8 +252,6 @@ impl Session {
     /// link (rule A2), and a reading that said the device is not connected or that another app
     /// holds the channel is no longer true: it is "not read yet".
     fn start(&mut self) {
-        // Nothing sent on an earlier link is awaited on this one.
-        self.requests.clear();
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
@@ -274,16 +273,27 @@ impl Session {
                 self.handle_frame(frame).await?;
                 continue;
             }
+            // A deadline that has passed is dealt with before anything else is taken, so a flood
+            // of commands or frames cannot hold a write's window open.
+            self.fire_expired().await?;
             let due = self.next_due();
             // Commands first: a write drains what is waiting before it is built, so which of
             // the two is taken first cannot change its outcome, and the order is fixed.
             tokio::select! {
                 biased;
                 command = self.commands.recv() => match command {
-                    Some(command) => self.command(command).await?,
+                    // The select may have woken for the command and a deadline at once: the
+                    // write the deadline belongs to is over before the command is looked at.
+                    Some(command) => {
+                        self.fire_expired().await?;
+                        self.command(command).await?;
+                    }
                     None => return Err(Stop::Closed),
                 },
-                chunk = self.rx.recv() => self.receive(chunk)?,
+                chunk = self.rx.recv() => {
+                    self.fire_expired().await?;
+                    self.receive(chunk)?;
+                }
                 () = wait_for(due.map(|(at, _)| at)) => {
                     if let Some((_, which)) = due {
                         self.fire(which).await?;
@@ -291,6 +301,17 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// Fires every timer whose deadline has passed, earliest first.
+    async fn fire_expired(&mut self) -> Result<(), Stop> {
+        while let Some((at, which)) = self.next_due() {
+            if at > Instant::now() {
+                break;
+            }
+            self.fire(which).await?;
+        }
+        Ok(())
     }
 
     /// The earliest timer that is set.
@@ -368,13 +389,22 @@ impl Session {
     /// SET must start from what they said last, and nothing they said before it may count as an
     /// answer to it.
     pub(super) async fn drain(&mut self) -> Result<(), Stop> {
-        while let Ok(chunk) = self.rx.try_recv() {
-            self.receive(Some(chunk))?;
+        // Handling a frame awaits the send of its acknowledgement, and more can arrive meanwhile:
+        // go on until both the channel and the inbox are empty.
+        loop {
+            let mut any = false;
+            while let Ok(chunk) = self.rx.try_recv() {
+                self.receive(Some(chunk))?;
+                any = true;
+            }
+            while let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(frame).await?;
+                any = true;
+            }
+            if !any {
+                return Ok(());
+            }
         }
-        while let Some(frame) = self.inbox.pop_front() {
-            self.handle_frame(frame).await?;
-        }
-        Ok(())
     }
 
     /// Matches a reply to the request it answers (by the sequence number it echoes) and
@@ -400,7 +430,13 @@ impl Session {
     /// Whether the reply is the read-back of the write in flight; `None` when it is a late
     /// reply that must not touch the write's reading.
     fn claim_reply(&mut self, frame: &Frame, message: &Message) -> Option<bool> {
-        let awaited = awaited_by_reply(message);
+        // Only a response echoes the sequence number of a request of ours; a frame the earbuds
+        // start themselves carries their own.
+        let awaited = if is_response(frame) {
+            awaited_by_reply(message)
+        } else {
+            None
+        };
         let claim = self.claim(frame.seq, awaited);
         if claim == Claim::Late && awaited.is_some_and(|a| self.is_writing(a.config())) {
             debug!(
@@ -482,7 +518,12 @@ impl Session {
             debug!("message before the handshake was confirmed; ignored");
             return Ok(());
         }
-        let push = matches!(message, Message::Report { .. } | Message::Notify { .. });
+        // A push settles a write only when it carried the write's field: the noise control for
+        // a noise control write. A battery or in-ear push says nothing about it.
+        let push = matches!(
+            message,
+            Message::Report { noise: Some(_), .. } | Message::Notify { noise: Some(_), .. }
+        ) && self.is_writing(ConfigType::Anc);
         self.apply(message).await?;
         self.remember_strengths();
         self.settle_write(readback, push);
@@ -498,7 +539,8 @@ impl Session {
         let Some((config, raw)) = undecodable_config(frame) else {
             return;
         };
-        let claim = self.claim(frame.seq, Some(Awaited::Config(config)));
+        let awaited = is_response(frame).then_some(Awaited::Config(config));
+        let claim = self.claim(frame.seq, awaited);
         if claim == Claim::Late && self.is_writing(config) {
             debug!("late undecodable reply to a request given up on; dropped");
             return;
@@ -673,6 +715,10 @@ impl Session {
                 && matches!(
                     s.firmware,
                     Reading::Error(ReadError::NotReadYet | ReadError::NoReply)
+                        | Reading::Value {
+                            freshness: Freshness::Stale { .. },
+                            ..
+                        }
                 )
             {
                 s.firmware = Reading::Error(ReadError::NotReported);

@@ -797,3 +797,133 @@ async fn undecodable_read_back_is_not_confirmed() {
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// derived-upstream: the 3 Pro init and its GET frames as in the test above (redmiBudsSocket.js
+// c7d169b); the in-ear notify is the 6 Pro fixture's push at 1390 (`03 00 0c 0c`, no noise
+// field). Review I1: a push settles a write only if it carried the write's field. Here the late
+// read reply (seq 0f) shows the target; a notify that carries only the in-ear state arrives next
+// and must not confirm the write; the write's own read-back (seq 11) shows the old value, so the
+// write is not confirmed.
+#[tokio::test(start_paused = true)]
+async fn push_without_the_write_field_does_not_confirm_a_write() {
+    let mut lines = body(THREE_PRO);
+    lines.extend(
+        [
+            "110 out fe dc ba c4 02 00 05 09 ff ff ff ff ef",
+            "110 out fe dc ba c4 09 00 05 0a ff ff ff ff ef",
+            "110 out fe dc ba c4 f3 00 03 0b 00 02 ef",
+            "110 out fe dc ba c4 f3 00 03 0c 00 03 ef",
+            "110 out fe dc ba c4 f3 00 03 0d 00 04 ef",
+            "110 out fe dc ba c4 f3 00 03 0e 00 0a ef",
+            "110 out fe dc ba c4 f3 00 03 0f 00 0b ef",
+            "150 out fe dc ba c4 f2 00 06 10 04 00 0b 01 03 ef",
+            "160 in fe dc ba 04 f2 00 02 00 10 ef",
+            "170 in fe dc ba 04 f3 00 07 00 0f 04 00 0b 01 03 ef",
+            "200 in fe dc ba c7 f4 00 05 31 03 00 0c 0c ef",
+            "200 out fe dc ba 04 f4 00 02 00 31 ef",
+            "400 out fe dc ba c4 f3 00 03 11 00 0b ef",
+            "410 in fe dc ba 04 f3 00 07 00 11 04 00 0b 02 01 ef",
+        ]
+        .map(str::to_owned),
+    );
+    let mut h = start(&fixture_of(&lines), None).await;
+    h.until("the init", three_pro_init_done).await;
+    h.commands.try_send(SessionCommand::Refresh).unwrap();
+    h.at(150).await;
+    let rx = ask(
+        &h,
+        noise_set(
+            NoiseMode::NoiseCancelling,
+            Some(ModeStrength::Nc(NcLevel::Adaptive)),
+        ),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as in the late-reply test above. Review M1: a late reply to
+// the read-back of an earlier write (seq 11, 3760 ms, level 10) arrives while write 2 is in
+// flight. It is dropped: it does not touch the write's reading, which stays pending until the
+// reply to write 2's own read-back (seq 13, 3770 ms) confirms it.
+#[tokio::test(start_paused = true)]
+async fn late_reply_is_dropped_and_leaves_the_pending_write_alone() {
+    let mut more = exchange(190, 0x10, "04 00 0b 01 05", "04 00 0b 01 05");
+    more.pop();
+    more.extend([
+        "3500 out fe dc ba c4 f2 00 06 12 04 00 0b 01 06 ef".to_owned(),
+        "3510 in fe dc ba 04 f2 00 02 00 12 ef".to_owned(),
+        "3750 out fe dc ba c4 f3 00 03 13 00 0b ef".to_owned(),
+        "3760 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 0a ef".to_owned(),
+        "3770 in fe dc ba 04 f3 00 07 00 13 04 00 0b 01 06 ef".to_owned(),
+    ]);
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(3_500).await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(6))),
+    );
+    h.at(3_765).await;
+    assert!(matches!(
+        x(&h.state.borrow()).noise_control,
+        Reading::Value {
+            value: WriteState::Pending { .. },
+            ..
+        }
+    ));
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M4: a frame the earbuds start themselves
+// (kind c7, not a response) that carries the config GET's opcode and the read-back's sequence
+// number (11) is not the read-back: the SET of 5 is decided by the real reply at 450 ms, which
+// shows level 10, so it is not confirmed.
+#[tokio::test(start_paused = true)]
+async fn earbuds_initiated_frame_with_the_read_back_seq_does_not_decide_a_write() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "445 in fe dc ba c7 f3 00 06 11 04 00 0b 01 05 ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 0a ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M2: write 1's read-back (GET seq 11 at 440
+// ms) is never answered, so its window closes at 3440 ms. A second write asked for at that very
+// instant finds the first one over (not confirmed) and goes out, instead of being refused as
+// pending: an expired timer fires before a command is taken.
+#[tokio::test(start_paused = true)]
+async fn write_asked_at_the_deadline_of_the_previous_one_is_not_refused() {
+    let mut more = exchange(190, 0x10, "04 00 0b 01 05", "04 00 0b 01 05");
+    more.pop();
+    more.extend(exchange(3_440, 0x12, "04 00 0b 01 06", "04 00 0b 01 06"));
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let first = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    h.at(3_440).await;
+    let second = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(6))),
+    );
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
