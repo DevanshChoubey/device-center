@@ -18,9 +18,9 @@
 //!
 //! Ordering (the 2026-12-01 rulings): everything the earbuds already sent is read and handled
 //! first, then the SET is built, marked pending and sent with nothing in between. A write is
-//! refused while a read of the same setting is unanswered, and a reply is matched to the request
-//! it answers by the sequence number it echoes: the reply to the read-back of a write that is
-//! over never decides a later write.
+//! sent whatever reads are unanswered, and decided only by the reply that echoes the sequence
+//! number of its own read-back (or a push that shows the value): any other reply only updates the
+//! reading, and the reply to the read-back of a write that is over never decides a later write.
 //!
 //! Every refusal happens before a byte is sent, on what the earbuds last reported on this link.
 
@@ -137,24 +137,6 @@ fn slot<'a>(x: &'a mut XiaomiReadings, want: &Want) -> Box<dyn Slot + 'a> {
         Want::Cycle(v) => target(&mut x.noise_cycle, *v, NOISE_CYCLE),
         Want::Immersive(v) => target(&mut x.immersive, *v, IMMERSIVE),
         Want::Scene(v) => target(&mut x.spatial_scene, *v, SPATIAL_SCENE),
-    }
-}
-
-/// The feature a write is to, as [`ApiError`] names it.
-fn feature_of(want: &Want) -> &'static str {
-    match want {
-        Want::Noise(_) => NOISE_CONTROL,
-        Want::AdaptiveNc(_) => ADAPTIVE_NC,
-        Want::AutoAnswer(_) => AUTO_ANSWER,
-        Want::DualConnection(_) => DUAL_CONNECTION,
-        Want::AdaptiveSound(_) => ADAPTIVE_SOUND,
-        Want::LowLatency(_) => LOW_LATENCY,
-        Want::Eq(_) => EQ_PRESET,
-        Want::CustomEq(_) => CUSTOM_EQ,
-        Want::Gestures(_) => GESTURES,
-        Want::Cycle(_) => NOISE_CYCLE,
-        Want::Immersive(_) => IMMERSIVE,
-        Want::Scene(_) => SPATIAL_SCENE,
     }
 }
 
@@ -559,25 +541,12 @@ impl Session {
         };
         let now = self.clock.now();
         let last = self.strengths;
-        // A read of the same setting that is unanswered: its reply would come after the SET and
-        // be taken for the device's word on it.
-        let unanswered: Vec<ConfigType> = self
-            .requests
-            .values()
-            .filter(|o| o.role == Role::Read)
-            .map(|o| o.awaited.config())
-            .collect();
         let mut result = Err(ApiError::StateUnknown { feature: SETTINGS });
         self.state.send_if_modified(|s| {
             let Some(x) = s.xiaomi.as_mut() else {
                 return false;
             };
             result = prepare(setting, model, x, last).and_then(|(want, config)| {
-                if unanswered.contains(&config.config()) {
-                    return Err(ApiError::StateUnknown {
-                        feature: feature_of(&want),
-                    });
-                }
                 slot(x, &want).start(now)?;
                 Ok((want, config))
             });
@@ -635,11 +604,12 @@ impl Session {
         confirmed
     }
 
-    /// Answers the write in flight when the device showed the requested value, or when the
-    /// reply to its read-back came (`readback`), whatever it showed. A push that shows another
-    /// value settles nothing: the read-back is still to come (plan call 1).
-    pub(super) fn settle_write(&mut self, readback: bool) {
-        if self.write.is_some() && (readback || self.is_confirmed()) {
+    /// Answers the write in flight when the reply to its own read-back came (`readback`, matched
+    /// by sequence number), whatever it showed, or when a push (`push`) showed the requested
+    /// value. Any other reply, even one that shows the requested value, only updates the
+    /// reading; a push that shows another value settles nothing either (plan call 1).
+    pub(super) fn settle_write(&mut self, readback: bool, push: bool) {
+        if self.write.is_some() && (readback || (push && self.is_confirmed())) {
             self.conclude(true);
         }
     }

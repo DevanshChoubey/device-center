@@ -673,23 +673,22 @@ async fn read_back_with_the_old_value_is_not_confirmed() {
 // :647-652, c7d169b). Audit scenario R (write-ordering-audit.md, Xiaomi, via Cambridge Important
 // 2): a notify push that changed the NC level is still unread in `rx` when the command is taken.
 // The SET for "noise cancelling, no strength" must carry the level of that push (07), not the
-// 10 of the init, so the push is read and acknowledged first. The pick between the push and the
-// command is random, so the exchange is replayed eight times.
+// 10 of the init, so the push is read and acknowledged first. Deterministic: the session takes
+// commands before frames (biased select), and the transport's delivery at 300 ms is woken before
+// the test's own wait for 300 ms, so the push is queued in `rx` before the command is sent.
 #[tokio::test(start_paused = true)]
 async fn waiting_push_is_read_before_the_set_is_built() {
-    for _ in 0..8 {
-        let mut more = vec![
-            "300 in fe dc ba c7 f4 00 06 30 04 00 0b 01 07 ef".to_owned(),
-            "300 out fe dc ba 04 f4 00 02 00 30 ef".to_owned(),
-        ];
-        more.extend(exchange(300, 0x10, "04 00 0b 01 07", "04 00 0b 01 07"));
-        let mut h = start(&stream(six_pro_init(), more), None).await;
-        h.init_done().await;
-        h.at(300).await;
-        let rx = ask(&h, noise_set(NoiseMode::NoiseCancelling, None));
-        assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
-        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-    }
+    let mut more = vec![
+        "300 in fe dc ba c7 f4 00 06 30 04 00 0b 01 07 ef".to_owned(),
+        "300 out fe dc ba 04 f4 00 02 00 30 ef".to_owned(),
+    ];
+    more.extend(exchange(300, 0x10, "04 00 0b 01 07", "04 00 0b 01 07"));
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    h.at(300).await;
+    let rx = ask(&h, noise_set(NoiseMode::NoiseCancelling, None));
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 // derived-upstream: as above. Audit scenario X2 (an earlier request's late reply decides a later
@@ -729,11 +728,13 @@ async fn late_reply_of_an_expired_read_back_does_not_decide_the_next_write() {
 
 // derived-upstream: the 3 Pro init (fixture) and its GET frames; a refresh asks for the device
 // info (seq 09), the run info (0a) and the five GETs (0b..0f; the noise control is 0f) again.
-// Audit scenario X2 / ruling "no write while a read of the same setting is unanswered": with the
-// refresh's reads of the noise control unanswered, a noise write is refused and nothing is sent;
-// once both replies came, the same write goes out.
+// Amendment 2026-12-01: an unanswered read never refuses or blocks a write. The refresh's reads
+// of the noise control are unanswered when the write goes out (SET seq 10, read-back GET seq 11).
+// The late read reply (seq 0f) shows the target value `0b 01 03` and does not decide the write:
+// only the reply to its own read-back (seq 11, still the old `0b 02 01`) does, so it is not
+// confirmed.
 #[tokio::test(start_paused = true)]
-async fn write_is_refused_while_a_read_of_the_same_setting_is_unanswered() {
+async fn unanswered_read_does_not_block_or_decide_a_write() {
     let mut lines = body(THREE_PRO);
     lines.extend(
         [
@@ -744,32 +745,26 @@ async fn write_is_refused_while_a_read_of_the_same_setting_is_unanswered() {
             "110 out fe dc ba c4 f3 00 03 0d 00 04 ef",
             "110 out fe dc ba c4 f3 00 03 0e 00 0a ef",
             "110 out fe dc ba c4 f3 00 03 0f 00 0b ef",
-            "400 in fe dc ba 04 09 00 06 00 0a 03 09 02 01 ef",
-            "410 in fe dc ba 04 f3 00 07 00 0f 04 00 0b 02 01 ef",
+            "150 out fe dc ba c4 f2 00 06 10 04 00 0b 01 03 ef",
+            "160 in fe dc ba 04 f2 00 02 00 10 ef",
+            "170 in fe dc ba 04 f3 00 07 00 0f 04 00 0b 01 03 ef",
+            "400 out fe dc ba c4 f3 00 03 11 00 0b ef",
+            "410 in fe dc ba 04 f3 00 07 00 11 04 00 0b 02 01 ef",
         ]
         .map(str::to_owned),
     );
-    lines.extend(exchange(500, 0x10, "04 00 0b 01 03", "04 00 0b 01 03"));
     let mut h = start(&fixture_of(&lines), None).await;
     h.until("the init", three_pro_init_done).await;
     h.commands.try_send(SessionCommand::Refresh).unwrap();
     h.at(150).await;
-    let adaptive = || {
+    let rx = ask(
+        &h,
         noise_set(
             NoiseMode::NoiseCancelling,
             Some(ModeStrength::Nc(NcLevel::Adaptive)),
-        )
-    };
-    let rx = ask(&h, adaptive());
-    assert_eq!(
-        rx.await.unwrap(),
-        Err(ApiError::StateUnknown {
-            feature: "noise control"
-        })
+        ),
     );
-    h.at(500).await;
-    let rx = ask(&h, adaptive());
-    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 

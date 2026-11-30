@@ -251,6 +251,8 @@ impl Session {
     /// link (rule A2), and a reading that said the device is not connected or that another app
     /// holds the channel is no longer true: it is "not read yet".
     fn start(&mut self) {
+        // Nothing sent on an earlier link is awaited on this one.
+        self.requests.clear();
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
@@ -273,12 +275,15 @@ impl Session {
                 continue;
             }
             let due = self.next_due();
+            // Commands first: a write drains what is waiting before it is built, so which of
+            // the two is taken first cannot change its outcome, and the order is fixed.
             tokio::select! {
-                chunk = self.rx.recv() => self.receive(chunk)?,
+                biased;
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                chunk = self.rx.recv() => self.receive(chunk)?,
                 () = wait_for(due.map(|(at, _)| at)) => {
                     if let Some((_, which)) = due {
                         self.fire(which).await?;
@@ -392,6 +397,21 @@ impl Session {
         }
     }
 
+    /// Whether the reply is the read-back of the write in flight; `None` when it is a late
+    /// reply that must not touch the write's reading.
+    fn claim_reply(&mut self, frame: &Frame, message: &Message) -> Option<bool> {
+        let awaited = awaited_by_reply(message);
+        let claim = self.claim(frame.seq, awaited);
+        if claim == Claim::Late && awaited.is_some_and(|a| self.is_writing(a.config())) {
+            debug!(
+                opcode = frame.opcode,
+                "late reply to a request given up on; dropped"
+            );
+            return None;
+        }
+        Some(claim == Claim::ReadBack)
+    }
+
     fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
         let Some(bytes) = chunk else {
             return Err(Stop::LinkLost);
@@ -440,16 +460,9 @@ impl Session {
             self.undecodable(&frame);
             return Ok(());
         };
-        let awaited = awaited_by_reply(&message);
-        let claim = self.claim(frame.seq, awaited);
-        if claim == Claim::Late && awaited.is_some_and(|a| self.is_writing(a.config())) {
-            debug!(
-                opcode = frame.opcode,
-                "late reply to a request given up on; dropped"
-            );
+        let Some(readback) = self.claim_reply(&frame, &message) else {
             return Ok(());
-        }
-        let readback = claim == Claim::ReadBack;
+        };
         for step in self.handshake.on(&message) {
             match step {
                 Step::Send(request) => self.send(&request).await?,
@@ -469,9 +482,10 @@ impl Session {
             debug!("message before the handshake was confirmed; ignored");
             return Ok(());
         }
+        let push = matches!(message, Message::Report { .. } | Message::Notify { .. });
         self.apply(message).await?;
         self.remember_strengths();
-        self.settle_write(readback);
+        self.settle_write(readback, push);
         Ok(())
     }
 
@@ -497,7 +511,7 @@ impl Session {
                 apply_undecodable(x, config, raw);
             }
         });
-        self.settle_write(claim == Claim::ReadBack);
+        self.settle_write(claim == Claim::ReadBack, false);
     }
 
     /// Remembers the strength the earbuds confirmed for the mode they are in, so a later switch
