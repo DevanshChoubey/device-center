@@ -5,7 +5,9 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ## 0.1.0
 
-First release. Linux only, Sony headphones and earbuds that speak Sony protocol v1, over BlueZ.
+First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds
+that speak Sony protocol v1 and for the Samsung Galaxy Buds Pro. Galaxy support has not been tried
+on real Galaxy hardware.
 
 ### Added
 
@@ -26,6 +28,63 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
 - `dc`, the command line: `list`, `status`, `set` (mode, eq, eq-bands, speak-to-chat,
   speak-to-chat-config, dsee, pause-when-taken-off, auto-power-off, voice-notifications), `watch`
   and `record`.
+- Samsung Galaxy Buds Pro in the app. This is the only Galaxy model with controls:
+  - Device page: the battery of each earbud and the case, whether each earbud is in the ear, in the
+    case or out of the case, and the noise control mode (noise cancelling, ambient sound or off)
+    with its level. A "More" list opens five pages:
+    - Noise Control: voice detection on or off and how long it waits (5, 10 or 15 seconds), and
+      noise control with one earbud.
+    - Ambient Sound: custom ambient sound (the switch, left and right volume, tone) and sidetone.
+    - Sound: six equalizer presets (Off (flat), Bass boost, Soft, Dynamic, Clear, Treble boost)
+      and the left to right balance.
+    - Controls & Gestures: the touch panel switches, what touch and hold does on each earbud, and
+      which noise control modes the touch and hold cycle steps through. A cycle with no mode left
+      on one earbud is refused before anything is sent.
+    - About: model and firmware.
+  - Forget This Device, after a confirmation that names the device and the part ("Whole device").
+  - Every setting follows the same rule as the Sony pages: a change counts only when the earbuds
+    confirm it, a change that is not confirmed says so and shows the value the earbuds still
+    report, and every control is off while the earbuds are not connected. A value that is not
+    reported is shown as "—" with the reason.
+- The other 12 Galaxy models are recognised and no more: Galaxy Buds, Buds+, Buds Live, Buds Core,
+  Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds4 Pro. Their device page
+  says "<model> support is not ported yet", shows no setting and offers only Forget This Device.
+  They pair and play as normal audio devices.
+- Galaxy Buds Pro on Home and in the sidebar: a card and a row with the battery and the noise
+  control mode, or a short note in place of the mode when it is not available ("Control channel
+  in use", "Connecting…", "Not read yet", "Unrecognised mode"), and entries in "Needs attention" for a lost connection, a control channel used by another app,
+  an earbud at 15% or less, and a change the earbuds did not confirm. A case that does not report
+  its battery is not an alert. A recognised model that has no controls reads "Not supported yet".
+  <!-- pending: Task 5, PR #48 -->
+- Adding a device from the app, on Linux only. "Add device" scans for nearby Bluetooth devices and
+  lists them with a guess at the model from the name ("Likely Galaxy Buds Pro", "Not recognised").
+  By default only devices that look like audio devices are listed; "Show all nearby" lists the
+  rest. Before anything is paired the app shows a confirmation that names the device, the model
+  (a guess from the name), what controls it would get, the part ("Whole device") and the effect
+  (pairs it with this computer, marks it trusted and connects it; you can unpair it later). Then:
+  - It asks for the code the device needs: compare the code, type the code, or type the code
+    shown on the device.
+  - It stops by itself after 60 seconds. Cancelling, or leaving the page, stops the attempt and
+    removes anything half-paired.
+  - After pairing it checks the model the device reports, and says "Recognised as <model>", that
+    the model is not one it supports, or, after 15 seconds, that the device did not report its
+    model. A guess from the name is never shown as the confirmed model.
+  - A Sony WH-1000XM5 or other protocol v2 model is recognised, and its settings are in `dc` for
+    now. A Galaxy model without controls is paired as a normal audio device.
+  - If Bluetooth is off, there is no adapter, or the Bluetooth service does not answer, the page
+    says so instead of an empty list. On Windows and macOS it says "Adding devices is not
+    available on this system yet. Pair it in the system Bluetooth settings; it then appears in
+    the sidebar."
+  <!-- pending: Task 12, PR #… (not opened yet) -->
+- `dc scan` and `dc pair`, on Linux only. `dc scan` lists nearby devices for `--seconds` (10 by
+  default) or until Ctrl-C, one line each with a short id (for example `a1b2c3d4`), the name and
+  the model guess; `--all` includes devices that do not look like audio devices. `dc pair <id or
+  name>` prints the same confirmation as the app (Device, Model, Controls, Part, Effect) and asks
+  "[y/N]" before it pairs anything. It needs a terminal: without one it refuses and pairs
+  nothing. It handles the same code prompts and the same 60 second limit as the app, and ends with
+  the model check. Exit status is 0 when paired, 1 when pairing failed and 2 when it was refused
+  or you answered no.
+  <!-- pending: Task 13, PR #53 -->
 - Device values are shown with how fresh they are. Unknown is shown as unknown, and a
   disconnected device never shows its last values as live.
 - A setting counts as changed only when the device confirms it; the app and `dc set` wait for the
@@ -36,12 +95,36 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
 
 - Linux only. The Bluetooth backend is BlueZ over D-Bus, so BlueZ must be running. Windows and
   macOS have no Bluetooth backend yet and are not part of this release.
-- The app shows settings for Sony protocol v1 only. `dc` also runs Sony protocol v2 models (for
-  example WH-1000XM5) and the Samsung Galaxy Buds Pro, untested on hardware. The app lists such a
-  device with its battery and connection but says its settings are not in the app yet (use `dc`),
-  because the approved mock has no v2 or Galaxy screens. The other 12 Galaxy models are recognised
-  but not supported yet. Every other brand is not supported yet, even though some of them show up
-  in `dc list` as "not recognised".
+- The app shows settings for Sony protocol v1 and the Galaxy Buds Pro only. `dc` also runs Sony
+  protocol v2 models (for example WH-1000XM5), untested on hardware. The app lists a v2 device with
+  its battery and connection but says its settings are not in the app yet (use `dc`), because the
+  approved mock has no v2 screens. Every other brand is not supported yet, even though some of
+  them show up in `dc list` as "not recognised".
+- Galaxy Buds Pro controls have not been tried on a real Galaxy device. They run on frames derived
+  from BudsLink and on recordings made for tests, so expect wrong or missing values. The Buds Pro
+  may not confirm a change the way the code expects; if it does not, the change shows as "not
+  confirmed". Nothing about Galaxy is marked Verified.
+- Only the Galaxy Buds Pro has controls. The other 12 Galaxy models are recognised by name and
+  service, and nothing else: no reading and no setting, in the app or in `dc`.
+- Galaxy details that are not shown or not done yet:
+  - The device page has no charging mark, because the Buds Pro's battery and wear frames carry no
+    charging state. Firmware may stay "not reported yet" until the earbuds send it.
+  - The Buds Pro has no Adaptive mode. If the earbuds report it, or a value Device Center does not
+    know, the page says so and selects no mode.
+  - The link banners have no Reconnect, Stop or Connect buttons. The app connects from the device
+    list.
+  - The tray has no Galaxy rows, because the app has no tray yet.
+  - Nothing is remembered between runs. A Galaxy device that is not connected when the app starts
+    shows no values.
+- Pairing in the app is Linux and BlueZ only. On other platforms the Add device page says adding
+  devices is not available on this system yet. The pairing screens are interim wording in places
+  (for example the errors for another pairing in progress, a device that is already paired and a
+  Bluetooth error), and the failure tips for a Sony WH-1000XM4 are the general ones. Pairing has
+  been tested against a scripted radio only, not against real Galaxy or Sony devices on every
+  prompt BlueZ can show.
+  <!-- pending: Task 12, PR #… (not opened yet) -->
+- `dc scan` and `dc pair` are Linux only, and `dc pair` needs a terminal.
+  <!-- pending: Task 13, PR #53 -->
 - Nothing is marked Verified on hardware. The target model is the Sony WH-1000XM4; its hardware
   check is still open, so expect rough edges.
 - Only one program can hold the headphones' control channel. Another app or daemon that holds it
