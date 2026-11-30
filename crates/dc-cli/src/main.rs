@@ -22,7 +22,12 @@ use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, SpeakToChatConfig,
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 
 use crate::app::App;
-use crate::args::{Change, Cli, Command};
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+use tracing_subscriber::{Layer as _, fmt};
+
+use crate::args::{Change, Cli, Command, LogLevel};
 
 /// How long `status` and `set` wait for a device's readings to settle. Init can take 35 s when
 /// the device does not answer (two requests asked three times, 5 s each, then 5 s for the rest).
@@ -59,6 +64,9 @@ impl From<io::Error> for Failure {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(level) = cli.log {
+        install_log(level);
+    }
     match run(&cli) {
         Ok(code) => ExitCode::from(code),
         Err(failure) => {
@@ -66,6 +74,29 @@ fn main() -> ExitCode {
             ExitCode::from(failure.code)
         }
     }
+}
+
+/// Sends `tracing` events of device-center's own crates to stderr. No third-party crate's events
+/// reach it: bluer and zbus log object paths that hold addresses (D7).
+fn install_log(level: LogLevel) {
+    let level = match level {
+        LogLevel::Error => LevelFilter::ERROR,
+        LogLevel::Warn => LevelFilter::WARN,
+        LogLevel::Info => LevelFilter::INFO,
+        LogLevel::Debug => LevelFilter::DEBUG,
+    };
+    let targets = Targets::new()
+        .with_target("dc_api", level)
+        .with_target("dc_transport", level)
+        .with_target("dc_transport_windows", level)
+        .with_target("dc_transport_macos", level)
+        .with_target("dc_protocol", level)
+        .with_target("dc_cli", level);
+    let layer = fmt::layer()
+        .with_ansi(false)
+        .with_writer(io::stderr)
+        .with_filter(targets);
+    tracing_subscriber::registry().with(layer).init();
 }
 
 fn run(cli: &Cli) -> Result<u8, Failure> {
