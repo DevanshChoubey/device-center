@@ -367,6 +367,8 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
+        // Replaced by the Cambridge Audio renderer with its CLI.
+        Setting::Cambridge(_) => Err("the device has no Cambridge readings".to_owned()),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

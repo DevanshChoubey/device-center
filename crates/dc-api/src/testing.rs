@@ -8,7 +8,9 @@
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
 //!   prefix>` so that it matches that model. A Galaxy Buds model name such as `Galaxy Buds Pro`
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
-//!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   and no modalias. A Cambridge Audio model name such as `Melomania A100` presents the serial
+//!   port UUID and the four Qualcomm vendor UUIDs and no modalias; the `name` header must then
+//!   start with the model name. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
 //!   Absent means v1; any other value is refused.
@@ -33,6 +35,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dc_core::Clock;
+use dc_protocol::cambridge::models::{CAMBRIDGE_MODELS, QUALCOMM_VENDOR_UUIDS};
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
@@ -208,6 +211,8 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
+            } else if let Some(uuids) = cambridge_uuids(model) {
+                (uuids, None)
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -359,6 +364,15 @@ fn galaxy_uuids(model: &str) -> Option<Vec<Uuid128>> {
             .is_some_and(|m| m.model.name == model)
             .then_some(uuids)
     })
+}
+
+/// The UUIDs a Cambridge Audio model advertises: the serial port and the four Qualcomm vendor
+/// UUIDs. The recognition then needs the device name to start with the model's prefix.
+fn cambridge_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    CAMBRIDGE_MODELS.iter().find(|m| m.name == model)?;
+    let mut uuids = vec![SPP_UUID];
+    uuids.extend(QUALCOMM_VENDOR_UUIDS);
+    Some(uuids)
 }
 
 fn first_addr(device: &Replayed) -> Option<BtAddr> {

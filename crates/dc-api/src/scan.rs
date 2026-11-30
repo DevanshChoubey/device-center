@@ -77,6 +77,11 @@ pub fn likely_model_by_name(name: &str) -> Option<Hint> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        NameMatch::Cambridge(model) => Some(Hint {
+            model: model.name,
+            brand: Brand::CambridgeAudio,
+            support: Support::CliOnly,
+        }),
         NameMatch::Sony(model) => Some(Hint {
             model: model.name,
             brand: Brand::Sony,
@@ -482,5 +487,21 @@ fn publish(
     });
     if changed {
         (shared.repaint())();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // derived-upstream: deviceConfigs/MelomaniaA100.js:5 (namePattern), c7d169b; the support is
+    // plan call 12 (a Cambridge device has no app screens, only the CLI).
+    #[test]
+    fn melomania_hint_is_cli_only() {
+        let hint = likely_model_by_name("Melomania A100").unwrap();
+        assert_eq!(hint.model, "Melomania A100");
+        assert_eq!(hint.brand, Brand::CambridgeAudio);
+        assert_eq!(hint.support, Support::CliOnly);
+        assert!(likely_model_by_name("Melomania 1+").is_none());
     }
 }

@@ -7,6 +7,7 @@
 //! This is a hint, never a recognition: the name can be anything, so the app words it as "likely"
 //! and confirms the model from the UUIDs and modalias once the device is paired.
 
+use crate::cambridge::models::{CambridgeModel, model_for_name as cambridge_for_name};
 use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
 use crate::model::{Family, ModelEntry};
 use crate::sony::models::SONY_MODELS;
@@ -18,6 +19,8 @@ pub enum NameMatch {
     Sony(&'static ModelEntry),
     /// A Galaxy Buds model, by the detector's name rules.
     Galaxy(&'static GalaxyModel),
+    /// A Cambridge Audio model, by its name prefix.
+    Cambridge(&'static CambridgeModel),
 }
 
 /// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
@@ -49,7 +52,8 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 }
 
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
-/// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order.
+/// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then a Cambridge Audio name
+/// prefix, then the Sony table in order.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     // A Galaxy name whose model has no table row is no hint at all (never a panic, and never a
@@ -61,6 +65,9 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
             .iter()
             .find(|m| m.id == id)
             .map(NameMatch::Galaxy);
+    }
+    if let Some(model) = cambridge_for_name(name) {
+        return Some(NameMatch::Cambridge(model));
     }
     SONY_MODELS
         .iter()
@@ -76,7 +83,7 @@ mod tests {
     fn galaxy_id(name: &str) -> Option<GalaxyModelId> {
         match likely_model_by_name(name) {
             Some(NameMatch::Galaxy(m)) => Some(m.id),
-            Some(NameMatch::Sony(_)) | None => None,
+            Some(NameMatch::Sony(_) | NameMatch::Cambridge(_)) | None => None,
         }
     }
 
@@ -97,6 +104,17 @@ mod tests {
             Some(GalaxyModelId::Buds2Pro)
         );
         assert_eq!(galaxy_id("Galaxy Buds2 (C3D4)"), Some(GalaxyModelId::Buds2));
+    }
+
+    // derived-upstream: deviceConfigs/MelomaniaA100.js:5 (namePattern, anchored), c7d169b.
+    #[test]
+    fn melomania_name_hints_a100() {
+        let Some(NameMatch::Cambridge(m)) = likely_model_by_name("Melomania A100 Desk") else {
+            panic!("no Cambridge match");
+        };
+        assert_eq!(m.name, "Melomania A100");
+        assert!(likely_model_by_name("Melomania 1+").is_none());
+        assert!(likely_model_by_name("my Melomania A100").is_none());
     }
 
     // Review Focus 4: the Galaxy rules need "galaxy" in the name.

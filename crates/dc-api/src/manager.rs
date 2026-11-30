@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::cambridge::models::{CambridgeMatch, CambridgeModel, match_cambridge};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
@@ -35,6 +36,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::cambridge_snapshot::cambridge_unreadable;
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
@@ -136,6 +138,12 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Cambridge Audio model, recognised by its UUID set and name. The control channel is the
+    /// serial port profile.
+    Cambridge(&'static CambridgeModel),
+    /// The Cambridge Audio UUID set, but the OS has not reported a name yet (re-checked on every
+    /// event).
+    NeedsName,
 }
 
 impl Kind {
@@ -152,6 +160,11 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
+        match match_cambridge(&facts) {
+            CambridgeMatch::Model(model) => return Self::Cambridge(model),
+            CambridgeMatch::NeedsName => return Self::NeedsName,
+            CambridgeMatch::NotCambridge => {}
+        }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::NotRecognised,
             MatchResult::NeedsModalias => Self::NeedsModalias,
@@ -178,11 +191,14 @@ impl Kind {
     /// except what the model lacks or cannot be recognised for (those say why, as at listing).
     fn unreadable(self, s: &mut DeviceSnapshot) {
         match self {
-            Self::NotRecognised | Self::NeedsModalias => {}
+            Self::NotRecognised | Self::NeedsModalias | Self::NeedsName => {}
             Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Cambridge(model) => {
+                cambridge_unreadable(s, model, &ReadError::NotConnected);
+            }
         }
     }
 
@@ -198,7 +214,7 @@ impl Kind {
             LinkState::Connected { since }
         });
         match self {
-            Self::NotRecognised | Self::NeedsModalias => {
+            Self::NotRecognised | Self::NeedsModalias | Self::NeedsName => {
                 let mut s = DeviceSnapshot::not_connected(id, name, None, None);
                 s.link = link;
                 s.listening = Reading::Error(ReadError::ModelNotRecognised);
@@ -230,6 +246,18 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Cambridge(model) => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    Some(model.name),
+                    Some(DeviceClass::Earbuds),
+                );
+                s.brand = Some(Brand::CambridgeAudio);
+                cambridge_unreadable(&mut s, model, &ReadError::NotConnected);
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
@@ -548,7 +576,12 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::Cambridge(_)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias
+                | Kind::NeedsName,
             )
             | None => None,
         }
@@ -670,17 +703,21 @@ impl Drop for DeviceManager {
 fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, ApiError> {
     let entry = entry.ok_or(ApiError::DeviceUnknown)?;
     match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
-            reason: NOT_RECOGNISED,
-        }),
+        Kind::NotRecognised | Kind::NeedsModalias | Kind::NeedsName => {
+            Err(ApiError::NotSupported {
+                reason: NOT_RECOGNISED,
+            })
+        }
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Cambridge(_) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -903,7 +940,7 @@ fn upsert(
         renamed
     });
     match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias => {
+        Kind::NotRecognised | Kind::NeedsModalias | Kind::NeedsName => {
             entry
                 .state
                 .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
@@ -927,6 +964,10 @@ fn upsert(
             } else {
                 None
             }
+        }
+        Kind::Cambridge(model) => {
+            let kind = supervisor::SessionKind::Cambridge { model };
+            start_when_connected(id, entry, device.connected, kind)
         }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };
