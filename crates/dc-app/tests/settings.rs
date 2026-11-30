@@ -101,3 +101,13 @@ mod snapshots {
         }
     }
 }
+
+#[test]
+fn the_settings_title_is_a_level_1_heading() {
+    // derived-doc: design/mock/index.html:751, commit 2428585 (`<h1>Settings</h1>`).
+    let rig = Rig::state("settings.dark");
+    assert_eq!(
+        rig.level_of(egui::accesskit::Role::Heading, "Settings"),
+        Some(1)
+    );
+}

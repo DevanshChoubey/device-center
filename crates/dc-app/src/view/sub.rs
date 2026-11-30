@@ -265,7 +265,7 @@ mod tests {
     }
 
     // derived-doc: design/mock/index.html:711 (the sign rule of the bands), :712 (Clear Bass
-    // writes "+" whatever the sign: not reproduced, G40).
+    // writes "+" whatever the sign: not reproduced, G40), commit 2428585.
     #[test]
     fn gains_are_signed_like_the_bands() {
         assert_eq!(gain_text(2).as_deref(), Some("+2"));

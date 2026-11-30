@@ -308,3 +308,13 @@ mod snapshots {
         }
     }
 }
+
+#[test]
+fn the_home_title_is_a_level_1_heading() {
+    // derived-doc: design/mock/index.html:598, commit 2428585 (`<h1>Your devices</h1>`).
+    let rig = Rig::state("home.dark");
+    assert_eq!(
+        rig.level_of(egui::accesskit::Role::Heading, "Your devices"),
+        Some(1)
+    );
+}

@@ -871,6 +871,17 @@ impl Rig {
             .count()
     }
 
+    /// The heading level of the one widget with this role and exactly this label; `None` when it
+    /// has none, or when no widget, or more than one, matches.
+    pub fn level_of(&self, role: egui::accesskit::Role, label: &str) -> Option<usize> {
+        let mut nodes = self.harness.query_all_by_role_and_label(role, label);
+        let first = nodes.next()?;
+        if nodes.next().is_some() {
+            return None;
+        }
+        first.accesskit_node().level()
+    }
+
     /// Whether the widget with this exact label is marked selected (a toggle state); `None` when
     /// it has none.
     ///
