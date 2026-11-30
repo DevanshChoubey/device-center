@@ -157,6 +157,26 @@ fn a_pairing_that_did_not_connect_or_list_says_so() {
     assert_eq!(paired_lines(&done(true, true), "x").len(), 1);
 }
 
+/// N1: dc-api ends `Done(Ok{connected:false})` when the link fails after the bond; `dc pair`
+/// must say so (exit 0, the pairing is real) and not claim a connection.
+#[tokio::test(start_paused = true)]
+async fn bond_then_connect_failure_says_not_connected() {
+    let m = start(buds_radio(vec![
+        (0, PairStep::Bond),
+        (0, PairStep::Fail(PairError::Rejected)),
+    ]));
+    let mut t = Fake::answering(&["y"]);
+    assert_eq!(pair(&m, "Galaxy Buds Pro", &mut t).await, 0, "{}", t.all());
+    assert!(t.out.contains("Paired with this computer."), "{}", t.out);
+    assert!(
+        t.out
+            .contains("Not connected yet. Connect it from your system's Bluetooth settings."),
+        "{}",
+        t.out
+    );
+    assert!(!t.out.contains("Not listed yet"), "{}", t.out);
+}
+
 #[tokio::test(start_paused = true)]
 async fn timeout_message() {
     // mock :1183; dc-api ends the attempt at 60 s (PAIR_TIMEOUT).

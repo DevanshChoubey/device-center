@@ -301,8 +301,12 @@ async fn drive(
                         continue;
                     }
                     Asked::Closed(v) => {
-                        if !matches!(v, PairView::Prompt(_)) {
-                            outln(t, "\nThe code prompt closed.");
+                        match &v {
+                            PairView::Prompt(_) => {}
+                            PairView::Starting
+                            | PairView::Pairing
+                            | PairView::Bonded
+                            | PairView::Done(_) => outln(t, "\nThe code prompt closed."),
                         }
                         view = v;
                         handled = false;
