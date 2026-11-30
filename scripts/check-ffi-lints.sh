@@ -3,7 +3,8 @@
 #  1. every other crate uses the workspace lint table;
 #  2. dc-transport-macos's [lints.*] tables equal the root [workspace.lints.*] ones, except the
 #     four lines that tighten unsafe handling;
-#  3. no unsafe fn/impl/trait/extern/block outside crates/dc-transport-macos/src/sys/.
+#  3. no unsafe fn/impl/trait/extern/block outside crates/dc-transport-macos/src/sys/;
+#  4. `allow(unsafe_code ..)` / `expect(unsafe_code ..)` only in a platform crate's src/sys/mod.rs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -67,6 +68,15 @@ PY
     echo "$hits"
     fail=1
   fi
+fi
+
+# Any crate, any file: the lint may be relaxed only in src/sys/mod.rs of a platform crate.
+allows=$(grep -rnE '(allow|expect)\(\s*unsafe_code' crates --include='*.rs' \
+  | grep -vE '^crates/dc-transport-(macos|windows)/src/sys/mod\.rs:' || true)
+if [ -n "$allows" ]; then
+  echo "allow(unsafe_code) is only permitted in a platform crate's src/sys/mod.rs:"
+  echo "$allows"
+  fail=1
 fi
 
 exit "$fail"

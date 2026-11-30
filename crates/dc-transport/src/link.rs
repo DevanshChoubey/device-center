@@ -145,10 +145,9 @@ pub const PERMISSION_DENIED: &str =
 pub trait Transport: Send + Sync {
     /// Lists paired devices.
     ///
-    /// Backend contract: while the adapter is off, this must either fail (for example with
-    /// [`TransportError::AdapterOff`]) or list every device as disconnected. Callers expire a
-    /// refused open on an adapter change only through that; a backend that keeps listing devices
-    /// as connected with the adapter off would leave a refusal standing.
+    /// Backend contract: while the adapter is off or missing, this never reports a device as
+    /// connected. It returns [`TransportError::AdapterOff`] or [`TransportError::AdapterMissing`],
+    /// or lists every paired device as not connected; leaving devices out of the list is allowed.
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>>;
     /// Opens a link to a paired, connected device.
     fn open(
@@ -163,6 +162,12 @@ pub trait Transport: Send + Sync {
     /// the user first. [`TransportError::NotPaired`] if the OS does not know the address.
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>>;
     /// A bounded stream of OS connection events.
+    ///
+    /// Backend contract: when the adapter goes off or away, the stream delivers
+    /// [`TransportEvent::Disconnected`] for every device last reported connected, or it ends. The
+    /// manager lists devices again only when an event arrives, so without one the list would
+    /// never be refreshed. A backend's hardware checks confirm that the platform's notifications
+    /// fire when the radio is switched off.
     fn events(&self) -> mpsc::Receiver<TransportEvent>;
 }
 

@@ -615,6 +615,20 @@ mod tests {
     }
 
     #[test]
+    fn modalias_string_falls_back_to_plain_formatting() {
+        // Behaviour defined by the S1 brief: an unknown source, or a value over 0xFFFF, keeps the
+        // plain `{source}:v{vendor:04X}p{product:04X}d{device:04X}` formatting.
+        assert_eq!(
+            modalias_string("bluetooth", 0x1_0000, 1, 2),
+            "bluetooth:v10000p0001d0002"
+        );
+        assert_eq!(
+            modalias_string("other", 0xA, 0xB, 0xC),
+            "other:v000Ap000Bd000C"
+        );
+    }
+
+    #[test]
     fn modalias_format_matches_bluez() {
         // derived-upstream: BudsLink cfg/WH-1000XM4.js `modaliasPrefix: 'v054Cp0D58'`, matched by
         // substring against BlueZ's Modalias in sonyDevice.js (c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5);

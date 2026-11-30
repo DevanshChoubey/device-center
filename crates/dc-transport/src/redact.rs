@@ -1,11 +1,12 @@
 //! Masking Bluetooth addresses in text (rule D7).
 
-/// Whether `window` is an address `XX?XX?XX?XX?XX?XX` with `?` one of `:`, `_` or `-` throughout.
+/// Whether `window` is an address `XX?XX?XX?XX?XX?XX` with `?` one of `:`, `_` or `-`
+/// throughout.
 #[cfg_attr(
     all(not(target_os = "linux"), not(test)),
     expect(
         dead_code,
-        reason = "used by the BlueZ backend; the WinRT and IOBluetooth adapters call it once written"
+        reason = "used only by the BlueZ backend; the other backends never format OS strings"
     )
 )]
 fn is_address(window: &[u8]) -> bool {
@@ -24,12 +25,13 @@ fn is_address(window: &[u8]) -> bool {
 }
 
 /// Replaces every Bluetooth address in `message` (`AA:BB:..`, the D-Bus path form
-/// `AA_BB_..` or the IOBluetooth form `AA-BB-..`) with `**:**:..` / `**_**_..` / `**-**-..`, so errors can be shown and logged (rule D7).
+/// `AA_BB_..` or the IOBluetooth form `AA-BB-..`) with `**:**:..` / `**_**_..` / `**-**-..`, so errors can be shown and logged
+/// (rule D7).
 #[cfg_attr(
     all(not(target_os = "linux"), not(test)),
     expect(
         dead_code,
-        reason = "used by the BlueZ backend; the WinRT and IOBluetooth adapters call it once written"
+        reason = "used only by the BlueZ backend; the other backends never format OS strings"
     )
 )]
 pub(crate) fn sanitize(message: &str) -> String {
