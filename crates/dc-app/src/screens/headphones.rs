@@ -1,5 +1,5 @@
-//! A headphones page: the hero, the link banner, "Listening mode", "More" and the footnote
-//! (Task 17; design/mock/index.html `pageHeadphones`, :634-648, and `hero`, :623).
+//! A headphones page: the hero, the link banner, "Listening mode", "More", "Forget This Device…"
+//! and the footnote (Task 17, and Task 20 for Forget; design/mock/index.html `pageHeadphones`, :634-648, and `hero`, :623).
 //!
 //! Every value comes from the snapshot it is given. A change is returned as an
 //! [`Intent::Write`] built from the value the device last confirmed, and only while the reading
@@ -18,12 +18,12 @@ use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
-use crate::theme::size::{HERO_ART_SIZE, HERO_BORDER_RADIUS};
+use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS};
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
-    model_label,
+    art_for, batteries as battery_views, can_forget, can_write, display_name, fresh_line,
+    link_view, model_label,
 };
 use crate::view::headphones::{
     BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
@@ -35,7 +35,7 @@ use crate::widgets::battery::batteries;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes};
-use crate::widgets::row::{RowSpec, row};
+use crate::widgets::row::{RowSpec, row, row_act};
 use crate::widgets::slider::RangeOutcome;
 use crate::widgets::{faded, galley, radius};
 
@@ -61,6 +61,14 @@ const HERO_ART_DARK_CARD: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x16);
 const HERO_ART_LIGHT_INK: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
 /// `.footnote` margin: top, sides (design/mock/index.html `.footnote`).
 const FOOTNOTE_MARGIN: (f32, f32) = (9.0, 16.0);
+
+/// The row's title (design/mock/index.html:647).
+// derived-doc: design/mock/index.html:647, commit 2428585.
+pub const FORGET_TITLE: &str = "Forget This Device\u{2026}";
+/// The row's line while a forget waits for the system (G38; the mock has no such state).
+pub const FORGET_PENDING: &str = "Unpairing\u{2026}";
+/// The start of the row's line after the system refused a forget (G38).
+pub const FORGET_REFUSED: &str = "Could not unpair:";
 
 /// The icon colours of the "More" rows (design/mock/index.html:640-644).
 const SOUND_COLOR: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
@@ -91,9 +99,9 @@ pub fn show(
         }
         let intent = listening(ui, core, device, svgs, pal);
         let go = more(ui, device, svgs, pal);
-        // Forget This Device… follows here (Task 20, G7).
+        let forget = forget(ui, core, device, svgs, pal);
         footnote(ui, device, pal);
-        intent.or(go)
+        intent.or(go).or(forget)
     })
     .inner
 }
@@ -363,6 +371,43 @@ fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) ->
         }
     });
     go
+}
+
+/// "Forget This Device…", alone in a group of its own under "More" (:646-647). The group's title
+/// is an empty block whose margins collapse to the 30 px above it, so only the space is drawn.
+///
+/// The row opens the confirmation dialog; it is enabled only while the snapshot backs a forget
+/// (`can_forget`, G7). A forget that is outstanding shows as pending from the manager's ticket,
+/// and one that was refused shows why, until the link changes or the user asks again (G38).
+fn forget(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    ui.add_space(GROUP_TITLE_MARGIN_TOP);
+    let pending = core.forget_pending(device.id);
+    let note = if pending {
+        Some(FORGET_PENDING.to_owned())
+    } else {
+        core.forget_refusal(device.id)
+            .map(|error| format!("{FORGET_REFUSED} {error}"))
+    };
+    let enabled = can_forget(device) && !pending;
+    let mut clicked = false;
+    group(ui, pal, |ui| {
+        let spec = RowSpec {
+            icon: None,
+            title: FORGET_TITLE,
+            sub: note.as_deref(),
+            value: None,
+            chevron: false,
+            danger: true,
+        };
+        clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
+    });
+    (clicked && enabled).then_some(Intent::OpenForget(device.id))
 }
 
 /// The footnote under the groups (`.footnote`, margin 9px 16px 0). Shared with the sub pages.

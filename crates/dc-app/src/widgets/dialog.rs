@@ -4,7 +4,7 @@ use egui::epaint::Shadow;
 use egui::text::LayoutJob;
 use egui::{
     Align2, Color32, Context, Frame, Id, Key, Margin, Modifiers, Order, Rect, Sense, Shape, Stroke,
-    StrokeKind, Ui, UiBuilder, pos2, vec2,
+    StrokeKind, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 use super::button::{BtnKind, btn_sized};
@@ -162,10 +162,13 @@ fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) 
     job.halign = egui::Align::Center;
     job.wrap.max_width = width;
     let title = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let (area, _) = ui.allocate_exact_size(
+    let (area, response) = ui.allocate_exact_size(
         vec2(width, title.size().y + DIALOG_TITLE_MARGIN_BOTTOM),
         Sense::hover(),
     );
+    // The dialog's words are read aloud too: a confirmation names the device and the effect
+    // (rule A4) for everyone.
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, title.text()));
     ui.painter()
         .galley(pos2(area.center().x, area.top()), title, pal.text);
     // The paragraph, centred, its runs in one text; the margin below it collapses into the
@@ -179,7 +182,8 @@ fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) 
     job.wrap.max_width = width;
     let body = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let gap = DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP);
-    let (area, _) = ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
+    let (area, response) = ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, body.text()));
     ui.painter().galley(
         // `halign: Center` already puts the galley's rect around its anchor x.
         pos2(area.center().x, area.top()),
@@ -218,6 +222,21 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
     let (area, _) =
         ui.allocate_exact_size(vec2(width, height + FACTS_MARGIN_BOTTOM), Sense::hover());
     let rect = Rect::from_min_size(area.min, vec2(width, height));
+    // One label per fact, name then value, over the row it is drawn in.
+    let mut top = rect.top() + BORDER;
+    for (index, (name, value, row)) in rows.iter().enumerate() {
+        top += if index > 0 { BORDER } else { 0.0 };
+        let at = Rect::from_min_size(pos2(rect.left(), top), vec2(width, *row));
+        let response = ui.interact(at, ui.id().with(("dc-dialog-fact", index)), Sense::hover());
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                WidgetType::Label,
+                true,
+                format!("{} {}", name.text(), value.text()),
+            )
+        });
+        top += row;
+    }
     ui.painter().rect(
         rect,
         radius(FACTS_BORDER_RADIUS),

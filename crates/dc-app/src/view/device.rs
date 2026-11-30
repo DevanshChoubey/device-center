@@ -393,6 +393,14 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
+/// Whether Forget can be opened and confirmed for this device: only while the snapshot says the
+/// link is connected (docs/m2-mock-gaps.md, G7). A device that dropped, is reconnecting or was
+/// never connected shows its values as old (rule A2), and an unpair is not asked of a device
+/// the snapshot does not currently back.
+pub fn can_forget(snapshot: &DeviceSnapshot) -> bool {
+    is_connected(snapshot)
+}
+
 /// The drawing of a device class. The mock has four drawings (headphones, earbuds, watch, mic;
 /// design/mock/index.html `ART`). A band is drawn as the watch; a ring, another class and a
 /// device whose class is not known are drawn as the mic, the mock's drawing for a device without
