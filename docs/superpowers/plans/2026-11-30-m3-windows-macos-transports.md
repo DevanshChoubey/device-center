@@ -134,15 +134,16 @@ E5 and E8. Templates: the M0+M1 and M2 plans.
 has `Transport::forget` and `scripts/package-release.sh`. The plan was first written against
 `162b5c7`. `162b5c7..f7daaf3` does not touch `manager.rs`, `supervisor.rs`, `sony_v1.rs` or
 `start.rs`, so the `src` line references below hold for both (re-review N8).
-- Execution starts from `main` after `m2-app` has merged into `main`. `m2-release` reaches
-  `main` with it, so S2, W5, M5 and R1 have nothing more to wait for.
-- Until `m2-app` is on `main`, nothing in this plan starts. As of 2026-11-30 that condition is
-  met on `m2-app` but not on `main`, which is at `2321889` and does not yet contain `m2-app`.
+- Execution starts on the integration branch **`m3`**, cut from `origin/m2-app` at `f7daaf3`.
+  `m2-release` is already in it, so S2, W5, M5 and R1 have nothing more to wait for.
+- `m3` merges into `main` after 0.1.0 ships and after R2.
 
 **Branches and commits:**
-- S0 lands on `main` first, then S1.
-- The tracks then branch from `main` as `m3-windows` and `m3-macos`, one draft PR per task into
-  `main`.
+- S0 lands on `m3` first, then S1.
+- The tracks then branch from `m3` as `m3-windows` and `m3-macos`, one draft PR per task into
+  `m3`. `ci.yml` runs on every `pull_request` with no branch filter, and the test-build workflows
+  filter by path only, so PRs into `m3` get every gate and test build.
+- **Before R1, merge `main` into `m3`** (Task S4). R1 and the tag then follow the R1 header.
 - Commit with `git commit -s` (the CI `dco` job) as DevanshChoubey, with no other trailer.
 
 **Not in this plan:**
@@ -226,14 +227,14 @@ has `Transport::forget` and `scripts/package-release.sh`. The plan was first wri
     track's second task. From then on every track PR uploads a runnable build. Hardware gates:
     HW-W after W3 (Device ID record in `SdpRecords`), HW-W2 after W4b (link and events), HW-M0
     after M2b (callbacks on our run-loop thread, before M3), HW-M after M4b (link and events).
-    R1 waits for HW-W2 and HW-M.
+    S4 (merge `main` into `m3`) waits for HW-W2 and HW-M, and R1 waits for S4.
 13. **Backend start fails only when there is no adapter at all.** `WinBluetooth::new` and
     `MacBluetooth::start` check nothing that the user can fix at run time (radio off, permission,
     no classic support): those come back from `paired_devices`, `open` and `forget`, so the app's
     one-shot `Boot::start` keeps a running manager and recovers once the user fixes them, as on
     Linux where `BluezTransport::new` does not check the adapter either.
 14. **Other settled rulings.** Minimum versions are Windows 10 22H2 and macOS 11; only setups the
-    owner tested count as verified (R2). `m2-release` reaches `main` before S2: it merged into `m2-app` at f7daaf3 and lands with it. The Windows
+    owner tested count as verified (R2). `m2-release` is already in `m3`: it merged into `m2-app` at f7daaf3, which `m3` is cut from. The Windows
     app builds with the GUI subsystem: no console window. The macOS bundle id is
     `me.devanshchoubey.device-center` (permanent for privacy grants).
 
@@ -279,7 +280,7 @@ After S1 the tracks touch disjoint files:
   `.github/workflows/test-build-macos.yml`.
 - **Neither track touches** `Cargo.lock`, `deny.toml`, `ci.yml` or `lib.rs`. If a track finds it
   needs a new crate or feature, it files `docs/interface-requests.md` (C8) and the coordinator
-  adds it on `main`.
+  adds it on `m3`.
 
 ---
 
@@ -294,13 +295,18 @@ S1, because S1's backends return these errors.
 - Modify:
   - `crates/dc-transport/src/link.rs` (the two variants);
   - `crates/dc-api/src/manager.rs` (`Entry`, `error_kind` :226-234, `forget` :506-544 and its
-    doc comment's Refusals list, the main loop :600-635, `upsert` :721-780, `Control` :260-269
-    `Control` match in `session_of` :570-583, the `join_next` arm :607-617 and the `Supervisors`
-    type :588);
+    doc comment's Refusals list, the main loop :600-635 (including the event-stream `None` arm
+    :624-628), `relist` :655-700, `upsert` :721-780, `Control` :260-269, the `Control` match in
+    `session_of` :570-583, the `join_next` arm :607-617 and the `Supervisors` type :588);
   - `crates/dc-api/src/manager/supervisor.rs` (`Exit` :114, `open_failed` :236-264, `run`'s
-    return value, the exit-state mapping :355-385);
-  - `crates/dc-api/src/session/sony_v1.rs` (beside `unreadable` :158).
-- Test: `crates/dc-api/tests/manager/lifecycle.rs`, `crates/dc-api/tests/manager/forget.rs`.
+    return value, `finish` and its exit-state mapping :353-385);
+  - `crates/dc-api/src/session/sony_v1.rs` (beside `unreadable` :158);
+  - `crates/dc-api/src/lib.rs` (re-exports `REFUSAL_RETRY_HINT` and `EVENTS_CLOSED_HINT`).
+- Test: `crates/dc-api/tests/manager/lifecycle.rs`, `crates/dc-api/tests/manager/forget.rs`, and
+  `crates/dc-api/tests/manager/helpers.rs`. `Scripted` gains `pub list_error:
+  Mutex<Option<TransportError>>`; while it is set, every listing fails with it. It also gains
+  `pub(crate) fn close_events(&self)`, which drops every injected sender so the manager's event
+  stream ends.
 
 **Interfaces:**
 - Produces in `dc_transport`:
@@ -323,29 +329,69 @@ S1, because S1's backends return these errors.
     - a `TransportEvent::Connected(addr)` arrives for that entry's address;
     - a listing reports the device `connected: false`, so a later `true` is a new connection.
 
+    - **a listing succeeds after the previous listing failed** (round-2 ruling R2-1). Then
+      every entry's `refused` is cleared before `upsert` runs. On macOS `paired_devices` checks
+      authorization first, so it fails while access is denied and succeeds once the user grants
+      it. Granting access while the headphones stay connected therefore retries the open once,
+      with no power-cycle. The run loop keeps `listing_failed: bool`, set from each `relist`
+      result including the first one, and passes it to `relist` as `recovering`.
+
     `TransportEvent::Changed` does **not** clear it. Windows and BlueZ send `Changed` on any
     property update (name, battery, RSSI), and a refusal must not buy an open attempt each time.
   - While `refused` is `Some` there is no supervisor, so `upsert` keeps `link` following the OS
-    with `os_link` (as it does for unsupervised kinds). When the listing reports the device
+    with `os_link` (as it does for unsupervised kinds), **while the event stream is open**. When the listing reports the device
     disconnected, it also sets the readings with `unreadable(.., &ReadError::NotConnected)`, so
     the refusal text never outlives the connection it described (A1).
+  - **Event stream closed** (round-2 ruling R2-2). A refused device has no supervisor, so once
+    `events_open` is false nothing relists it, and a `Connected` link would be a guess that
+    outlives the truth (A1). So:
+    - the `None` arm (:624-628) marks every refused entry before it `continue`s;
+    - `upsert`, given `events_open == false`, does the same for any refused entry it sees.
+
+    "Marks" means three things. `link` becomes `LinkState::NotConnected { last_seen:
+    Some(now) }`. Each reading `unreadable` sets becomes `Reading::Unsupported { reason:
+    format!("{refused} {EVENTS_CLOSED_HINT}") }`. And `refused` stays set, so no open happens
+    either.
+
+    `pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth connection
+    events, so it cannot tell whether this device is connected; restart device-center to check
+    again."` `relist` and `upsert` take `events_open: bool`.
+  - **Retry hint in the refusal text** (R2-1). `sony_v1::refused` writes `format!("{reason}
+    {REFUSAL_RETRY_HINT}")`, where `pub const REFUSAL_RETRY_HINT: &str = "If this stays after you
+    fix it, switch the headphones off and on to try again."`. `Control::Refused` and
+    `ApiError::NotSupported` keep the plain `&'static str` reason. `dc list`'s listing error is
+    unchanged.
   - `Control::Refused(&'static str)`: `set` and every other request needing a session answer
     `ApiError::NotSupported { reason }` while it holds. Where it is set and read (re-review N5):
-    - **Set** only in the `join_next` arm (:607-617). That arm now matches
+    - **Set** in two places that write the same value. The first is `finish` in the supervisor:
+      `set_control(match exit { Exit::Refused(r) => Control::Refused(r), Exit::Gone |
+      Exit::Shutdown => Control::Idle })`, with no window in which `set` sees `Idle`. The second
+      is the `join_next` arm (:607-617). That arm now matches
       `Ok((id, state, refused))`, sets `entry.refused = refused`, and sets `entry.control` to
       `refused.map_or(Control::Idle, Control::Refused)`. Today the arm writes `Control::Idle`
       unconditionally, which would hide the refusal. `type Supervisors` (:588) becomes
       `JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>, Option<&'static str>)>`.
-    - **Cleared** back to `Control::Idle` wherever `refused` is cleared (the `Connected` event
-      and the disconnected listing above). The shutdown loop (:643-645) sets `Idle` as today.
+    - **Cleared** back to `Control::Idle` wherever `refused` is cleared: the `Connected` event,
+      the disconnected listing and the recovered listing above. The shutdown loop (:643-645) sets `Idle` as today.
     - **Read** in `session_of` (:579-583), which gains the arm
       `Control::Refused(reason) => Err(ApiError::NotSupported { reason })`. `set` (:459) goes
       through `session_of`, so without this arm `set` answers `NotConnected` and
       `open_unsupported_is_tried_once_and_shows_why` fails.
-  - On `Exit::Refused(reason)` the snapshot shows the truth: `link` is `LinkState::Connected {
-    since }` (the OS does report it connected), and `sony_v1::refused(s, model, reason)` sets
-    every reading that `unreadable` sets to `Reading::Unsupported { reason: reason.to_owned() }`
-    (features not on the model keep their existing `unsupported(..)` text). Front ends already
+  - On `Exit::Refused(reason)` the snapshot shows the truth. `link` is `LinkState::Connected {
+    since }`, because the OS does report it connected. `sony_v1::refused(s, model, reason)` sets
+    every reading that `unreadable` sets to `Reading::Unsupported { reason:
+    format!("{reason} {REFUSAL_RETRY_HINT}") }`. Features not on the model keep their existing
+    `unsupported(..)` text.
+  - `finish`'s `(LinkState, Exit)` match (supervisor.rs :361-381) is exhaustive today. It gains
+    these explicit arms, with no `_ =>` (A3):
+    - `(LinkState::Connected { since }, Exit::Refused(_)) => LinkState::Connected { since }`;
+    - `(LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Lost { .. } |
+      LinkState::NotConnected { .. }, Exit::Refused(_)) => LinkState::Connected { since: now }`.
+      An open is only tried while the OS lists the device connected, and the OS refused it
+      rather than failing to reach it.
+
+    After the match, `if let Exit::Refused(reason) = exit { kind.refused(s, reason) }` runs in
+    place of the `busy` `unreadable` call, so the readings always show the refusal. Front ends already
     render `Reading::Unsupported { reason }`, so the reason reaches `dc status` and the app with
     no front-end change.
   - `error_kind`: `Unsupported { .. } => "unsupported"`, `PermissionDenied => "permission
@@ -368,11 +414,15 @@ fn is_unsupported<T>(r: &Reading<T>, reason: &str) -> bool {
     matches!(r, Reading::Unsupported { reason: r } if r == reason)
 }
 
+fn shows_reason(s: &DeviceSnapshot, text: &str) -> bool {
+    !s.battery.is_empty()
+        && s.battery.iter().all(|p| is_unsupported(&p.reading, text))
+        && is_unsupported(&s.listening, text)
+}
+
 fn shows_refusal(s: &DeviceSnapshot, reason: &str) -> bool {
     matches!(s.link, dc_core::LinkState::Connected { .. })
-        && !s.battery.is_empty()
-        && s.battery.iter().all(|p| is_unsupported(&p.reading, reason))
-        && is_unsupported(&s.listening, reason)
+        && shows_reason(s, &format!("{reason} {}", dc_api::REFUSAL_RETRY_HINT))
 }
 
 #[tokio::test(start_paused = true)]
@@ -454,6 +504,44 @@ async fn a_changed_event_does_not_clear_the_refusal() {
     assert!(shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED), "{:?}", h.devices());
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_listing_that_recovers_from_an_error_clears_the_refusal() {
+    // Round-2 ruling R2-1: access granted while the headphones stay connected. On macOS the
+    // listing fails while access is denied, so its recovery is the signal.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.list_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    scripted.inject(TransportEvent::Changed(ADDR)).await; // this listing fails
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    assert_eq!(scripted.opens(), vec![0]);
+    *scripted.list_error.lock().unwrap() = None; // the user allowed Bluetooth
+    *scripted.open_error.lock().unwrap() = None;
+    scripted.inject(TransportEvent::Changed(ADDR)).await; // this listing succeeds
+    let mut h = h;
+    let s = h.first("init", init_done).await;
+    assert_eq!(s.model, Some("WH-1000XM4"));
+    assert_eq!(scripted.opens(), vec![0, 2_000]); // `Changed` alone would leave it at [0]
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_event_stream_shows_a_refused_device_as_not_connected() {
+    // Round-2 ruling R2-2: with no events and no supervisor, nothing would ever relist it.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    assert!(shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED));
+    scripted.close_events();
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(matches!(s.link, dc_core::LinkState::NotConnected { last_seen: Some(_) }), "{s:?}");
+    let why = format!("{} {}", dc_transport::PERMISSION_DENIED, dc_api::EVENTS_CLOSED_HINT);
+    assert!(shows_reason(s, &why), "{s:?}");
+    assert_eq!(scripted.opens(), vec![0]);
+}
+
 // crates/dc-api/tests/manager/forget.rs
 #[tokio::test(start_paused = true)]
 async fn forget_unsupported_is_not_supported_and_keeps_the_device() {
@@ -477,15 +565,20 @@ lets paused time reach 10 s (the `timeout` fires) or leaves `opens()` far longer
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `cargo nextest run -p dc-api -E 'test(refus) | test(tried_once) | test(one_more_open) | test(forget_unsupported)'`
-(`test(refus)` also selects `a_changed_event_does_not_clear_the_refusal`.)
+Run: `cargo nextest run -p dc-api -E 'test(refus) | test(tried_once) | test(one_more_open) | test(forget_unsupported) | test(recovers) | test(closed_event_stream)'`
+(`test(refus)` also selects `a_changed_event_does_not_clear_the_refusal`,
+`a_listing_that_recovers_from_an_error_clears_the_refusal` and
+`a_closed_event_stream_shows_a_refused_device_as_not_connected`. The last two fail without the
+R2-1 and R2-2 rules: `opens()` stays `[0]`, and the link stays `Connected`.)
 Expected: compile errors (`TransportError::Unsupported`, `PERMISSION_DENIED`).
 
 - [ ] **Step 3: Add the variants, `refusal`, `Exit::Refused`, `Entry.refused`, `Control::Refused`,
   `sony_v1::refused`, and the clearing rules in the main loop and `upsert`.** The main loop's
   event arm stops ignoring the address: `Connected(addr)` clears `refused` (and sets
   `Control::Idle`) on the entry with that `addr` before relisting. `Disconnected(_)` and
-  `Changed(_)` only relist, as today.
+  `Changed(_)` only relist, as today. The `None` arm marks refused entries (R2-2), and `relist`
+  clears every refusal when `recovering` is true and the listing succeeds (R2-1). Add
+  `Scripted::list_error` and `close_events` to `helpers.rs`.
 
 - [ ] **Step 4: Run** the same command, then `cargo nextest run -p dc-api`. Expected: PASS, and
   every existing manager test unchanged and green.
@@ -1800,7 +1893,7 @@ line and a `callback=connect thread=dc-iobluetooth main=false` line.
   `observed` provenance. Both fallbacks stay **inside `dc-transport-macos`**.
 - Neither: the remaining option, hosting IOBluetooth on the main thread, changes `dc-cli` and
   `dc-app` start-up, which are outside the macOS track. It is filed in
-  `docs/interface-requests.md` as a shared task on `main`, and M3 waits for it.
+  `docs/interface-requests.md` as a shared task on `m3`, and M3 waits for it.
 
 ### Task M3 (macos): listing, authorization; `MacTransport`
 
@@ -1899,12 +1992,23 @@ fn pnp_needs_all_four_in_range() {
     - otherwise `tx_closed || host_dropped_rx` → `CloseChannel`;
     - otherwise `Continue`.
 - Produces, cfg-free in `writer.rs` (re-review N2), so the real loop runs in Linux tests:
-  - `pub enum WriterJob { Write(Vec<u8>), Close }`.
+  - `#[derive(Debug, PartialEq, Eq)] pub enum WriterJob { Write(Vec<u8>), Close }`.
   - `pub async fn run_writer(from_host: mpsc::Receiver<Vec<u8>>, to_host: mpsc::Sender<Vec<u8>>,
-    ended: SinkEnded, job: impl FnMut(WriterJob))`. It `select!`s on `from_host.recv()`,
-    `to_host.closed()` and `ended` (a fired or dropped oneshot both count). Each step goes
-    through `writer_next`. It **owns** `to_host` (the sender clone) and returns on `End` or
-    `CloseChannel`, so the clone is dropped exactly when the loop ends.
+    ended: SinkEnded, job: impl FnMut(WriterJob) -> Result<(), MacError>) -> Result<(),
+    MacError>`. The callback is `Bridge::send` in the real path. It can fail with `Timeout` (full
+    queue) or `Stopped`, and that must not be swallowed as a silent dropped write (A5,
+    round-2 ruling R2-3).
+  - It `select!`s with **`biased;`** in this order (R2-3):
+    1. `ended` first (a fired or dropped oneshot both count). So a host frame queued at the
+       moment the device closed the channel is never turned into a `Job::Write`.
+    2. `to_host.closed()`.
+    3. `from_host.recv()`.
+  - Each step goes through `writer_next`. It **owns** `to_host` (the sender clone) and
+    `from_host`, and returns `Ok(())` on `End` or `CloseChannel`. When `job` returns `Err(e)`, it
+    makes one `job(WriterJob::Close)` attempt and logs that attempt's result at `debug` by
+    error kind. It then returns `Err(e)`. Either way the clone and `from_host` drop when the
+    loop ends: the host's next `tx.send` fails and dc-api reconnects. The spawning task logs
+    an `Err` at `debug` by kind, never with the address (D7).
 - Produces, `cfg(target_os = "macos")`: `pub async fn open_rfcomm(&self, addr: [u8; 6], service:
   [u8; 16]) -> Result<RawLink, MacError>`; `MacTransport` implements `open`.
 - API calls:
@@ -1978,13 +2082,51 @@ async fn power_off_ends_rx_while_the_writer_runs() {
     let (mut sink, ended) = LinkSink::new(to_host.clone());
     let jobs = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&jobs);
-    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| seen.lock().unwrap().push(j)));
+    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| {
+        seen.lock().unwrap().push(j);
+        Ok(())
+    }));
     sink.deliver(&[1]);
     sink.close(); // rfcommChannelClosed:
     assert_eq!(rx.recv().await, Some(vec![1]));
     assert_eq!(timeout(Duration::from_secs(1), rx.recv()).await, Ok(None));
-    writer.await.unwrap();
+    assert_eq!(writer.await.unwrap(), Ok(()));
     assert!(jobs.lock().unwrap().is_empty()); // no Job::Close for a channel the device closed
+}
+#[tokio::test(start_paused = true)]
+async fn a_closed_channel_wins_over_a_queued_write() {
+    // Round-2 ruling R2-3 (b): `biased;` with `ended` first.
+    let (to_host, _rx) = tokio::sync::mpsc::channel(4);
+    let (tx, from_host) = tokio::sync::mpsc::channel::<Vec<u8>>(4);
+    let (mut sink, ended) = LinkSink::new(to_host.clone());
+    tx.send(vec![9]).await.unwrap(); // queued before the writer first polls
+    sink.close();
+    let jobs = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&jobs);
+    let result = run_writer(from_host, to_host, ended, move |j| {
+        seen.lock().unwrap().push(j);
+        Ok(())
+    })
+    .await;
+    assert_eq!(result, Ok(()));
+    assert!(jobs.lock().unwrap().is_empty()); // without `biased;` this is sometimes [Write([9])]
+}
+#[tokio::test(start_paused = true)]
+async fn a_failed_job_ends_the_writer_and_is_reported() {
+    // Round-2 ruling R2-3 (a): a full bridge queue is not a silent dropped write.
+    let (to_host, _rx) = tokio::sync::mpsc::channel(4);
+    let (tx, from_host) = tokio::sync::mpsc::channel::<Vec<u8>>(4);
+    let (_sink, ended) = LinkSink::new(to_host.clone());
+    let jobs = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&jobs);
+    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| {
+        seen.lock().unwrap().push(j);
+        Err(MacError::Timeout)
+    }));
+    tx.send(vec![1]).await.unwrap();
+    assert_eq!(writer.await.unwrap(), Err(MacError::Timeout));
+    assert_eq!(*jobs.lock().unwrap(), vec![WriterJob::Write(vec![1]), WriterJob::Close]);
+    assert!(tx.send(vec![2]).await.is_err()); // the host sees the link end
 }
 #[tokio::test(start_paused = true)]
 async fn host_dropping_rx_sends_one_close() {
@@ -1993,14 +2135,17 @@ async fn host_dropping_rx_sends_one_close() {
     let (_sink, ended) = LinkSink::new(to_host.clone());
     let jobs = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&jobs);
-    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| seen.lock().unwrap().push(j)));
+    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| {
+        seen.lock().unwrap().push(j);
+        Ok(())
+    }));
     drop(rx);
-    writer.await.unwrap();
+    assert_eq!(writer.await.unwrap(), Ok(()));
     assert_eq!(*jobs.lock().unwrap(), vec![WriterJob::Close]);
 }
 ```
 
-- [ ] **Step 2: Run** `cargo nextest run -p dc-transport-macos -E 'test(open_complete) | test(sdp_lookup) | test(link_half) | test(power_off) | test(host_dropping)'`. Expected: FAIL.
+- [ ] **Step 2: Run** `cargo nextest run -p dc-transport-macos -E 'test(open_complete) | test(sdp_lookup) | test(link_half) | test(power_off) | test(host_dropping) | test(wins_over) | test(failed_job)'`. Expected: FAIL.
 - [ ] **Step 3: Implement `open_state.rs` and `writer.rs`, then `sys/delegate.rs`, `sys/open.rs` and the adapter's
   `open`.**
 - [ ] **Step 4: Run** the unit tests, the macOS cross clippy and `scripts/check-ffi-lints.sh`.
@@ -2127,7 +2272,32 @@ open, battery, mode change, live change, power-off and reconnect.
 
 ## Release
 
-### Task R1 (shared, after gates HW-W2 and HW-M): 0.2.0 pipeline
+### Task S4 (shared, after gates HW-W2 and HW-M, before R1): merge `main` into `m3`
+
+`main` keeps moving while M3 runs: the 0.1.0 release, any 0.1.x fixes, the `## 0.1.0` (and
+`0.1.x`) `CHANGELOG.md` sections and the crate versions they set. R1 bumps those versions and adds
+`## 0.2.0` on top. So `m3` must contain them first, or R1's version and changelog edits conflict
+with `main` when `m3` merges.
+
+- [ ] **Step 1:** On a branch `m3-sync` cut from `m3`, run `git fetch origin` and then `git merge
+  origin/main`. Do not rebase: task PRs already merged into `m3` keep their commits.
+- [ ] **Step 2:** Resolve conflicts, keeping both sides. In `CHANGELOG.md`, `main`'s released
+  sections stay as they are, below `## Unreleased`. Every `crates/*/Cargo.toml` `version` takes
+  `main`'s value. `scripts/workspace-version.sh` must print that one version.
+- [ ] **Step 3:** Run the local targeted checks, then open a PR `m3-sync` → `m3`. Every CI gate
+  and both test builds must be green. Merge it with a merge commit.
+- [ ] **Step 4:** Commit the merge with `git commit -s` as DevanshChoubey; the message is "Merge
+  main into m3 before the 0.2.0 release".
+
+### Task R1 (shared, after S4): 0.2.0 pipeline
+
+**Where it runs:**
+- R1's branch is cut from `m3`, and its PR targets `m3`.
+- Every manual `workflow_dispatch` run of `release.yml` in Steps 2 and 4 runs on that branch or
+  on `m3`, and never creates a release.
+- The `v0.2.0` tag is pushed **only from `main`, after `m3` has merged into `main`** (and after
+  R2). `release.yml` runs on `push: tags` and builds whatever commit the tag names, so a tag on
+  `m3` would release unmerged code.
 
 **Files:**
 - Modify:
@@ -2312,7 +2482,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     Run `…/dc list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
     device-center is not allowed to use Bluetooth; allow it in the system's privacy settings`
     and exit 1.
-  - Turn it back on.
+  - With the XM4 still connected, open the app: the XM4 card shows that same reason followed by
+    "If this stays after you fix it, switch the headphones off and on to try again."
+  - Turn it back on **without touching the headphones**. Within a few seconds the app's XM4
+    card shows battery and settings again (round-2 ruling R2-1: the first successful listing
+    after the failed one retries the open once). If it still shows the reason after 10 s,
+    switch the XM4 off and on. Record which of the two was needed in the report.
   - Also check Bluetooth off (Control Center): expect `Cannot list paired Bluetooth devices:
     Bluetooth error: the Bluetooth adapter is switched off`.
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
@@ -2374,7 +2549,8 @@ None of these is open. They are recorded here so implementers and reviewers do n
 - **Minimum OS versions:** Windows 10 22H2 and macOS 11. Only setups the owner tested count as
   verified.
 - **Narrowed start test:** accepted, with per-OS start tests (Calls made item 11).
-- **Merge order:** `m2-release` merges first. Done: it merged into `m2-app` at f7daaf3 (PR #20)
-  and reaches `main` with `m2-app`.
+- **Merge order:** `m2-release` is already in `m3` (it merged into `m2-app` at f7daaf3, PR #20,
+  and `m3` is cut from there). `main` merges into `m3` before R1 (Task S4). `m3` merges into
+  `main` after R2, and only then is `v0.2.0` tagged.
 - **Windows console:** the GUI app has no console window.
 - **Windows address byte order:** provenance stays `pending` until checklist step W-2.
