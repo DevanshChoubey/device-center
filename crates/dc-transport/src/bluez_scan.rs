@@ -197,7 +197,8 @@ pub(crate) enum SupAction {
     StartDiscovery,
     /// Drop the discovery stream.
     StopDiscovery,
-    /// Clear the orphaned discovery client, then the start is retried.
+    /// Drop the scan's D-Bus connection, which holds the orphaned discovery client, with
+    /// everything opened on it. The next lookup opens a fresh connection.
     ClearOrphan,
     /// Look the adapter up and feed `Lookup`.
     CheckAdapter,
@@ -219,7 +220,9 @@ pub(crate) struct ScanSupervisor {
     discovering: bool,
     /// Discovery ended by itself: no restart until the next poll tick (one per `ADAPTER_POLL`).
     hold: bool,
-    /// One busy reply was answered by clearing the orphan and retrying.
+    /// One busy reply was answered by clearing the orphan and retrying: the adapter is looked up
+    /// on the fresh connection, and its `Lookup(Ready)` starts the retry. Only a lookup that is
+    /// not ready, or a change of wish, resets it.
     retried: bool,
     /// Busy twice: no automatic start until the wish changes or the adapter cycles.
     stuck: bool,
@@ -293,23 +296,7 @@ impl ScanSupervisor {
                 }
             }
             SupInput::Started => self.retried = false,
-            SupInput::StartBusy => {
-                if self.retried {
-                    // Busy again: the orphan is not ours to clear. Say so; no more retries.
-                    self.retried = false;
-                    self.stuck = true;
-                    self.discovering = false;
-                    let state = AdapterState::ServiceUnavailable {
-                        error: STUCK.to_owned(),
-                    };
-                    self.last = Some(state.clone());
-                    out.push(SupAction::Emit(ScanEvent::Adapter(state)));
-                } else {
-                    self.retried = true;
-                    out.push(SupAction::ClearOrphan);
-                    out.push(SupAction::StartDiscovery);
-                }
-            }
+            SupInput::StartBusy => self.busy(&mut out),
             SupInput::SetDiscovering(on) => {
                 self.wish = on;
                 self.stuck = false;
@@ -328,6 +315,26 @@ impl ScanSupervisor {
             }
         }
         out
+    }
+
+    /// BlueZ answered a start with busy.
+    fn busy(&mut self, out: &mut Vec<SupAction>) {
+        if self.retried {
+            // Busy again: the orphan is not ours to clear. Say so; no more retries.
+            self.retried = false;
+            self.stuck = true;
+            self.discovering = false;
+            let state = AdapterState::ServiceUnavailable {
+                error: STUCK.to_owned(),
+            };
+            self.last = Some(state.clone());
+            out.push(SupAction::Emit(ScanEvent::Adapter(state)));
+        } else {
+            self.retried = true;
+            self.discovering = false;
+            out.push(SupAction::ClearOrphan);
+            out.push(SupAction::CheckAdapter);
+        }
     }
 }
 
@@ -412,14 +419,18 @@ pub(crate) enum StartResult {
 
 /// The calls the scan makes to BlueZ: the one seam between the scan task and bluer, so the task
 /// can be tested with a scripted fake and an exact call sequence.
+///
+/// An exception to rule C3 (one trait per seam): this second trait has only the test fake as a
+/// second implementation. It is what makes the scan task testable at all.
 pub(crate) trait Backend: Send + Sync + 'static {
     /// Looks up the default adapter and whether it is powered.
     fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>>;
-    /// `SetDiscoveryFilter` (BR/EDR) and `StartDiscovery`. The returned future is run in its
-    /// own task and is never dropped half-way.
+    /// `SetDiscoveryFilter` (BR/EDR) and `StartDiscovery`, on the adapter of the last lookup.
+    /// The returned future is run in its own task and is never dropped half-way.
     fn start(&self) -> BoxFuture<'static, StartResult>;
-    /// Clears the orphaned discovery client of this connection, so that a start can succeed.
-    fn clear_orphan(&self) -> BoxFuture<'_, ()>;
+    /// Drops the scan's D-Bus connection and the adapter looked up on it. The caller first drops
+    /// every stream opened on it. The next `lookup` opens a fresh connection.
+    fn clear_orphan(&self);
     /// Whether BlueZ says the adapter is discovering.
     fn is_discovering(&self) -> BoxFuture<'_, bool>;
     /// Reads one device. `Ok(None)`: it is gone. `Err`: BlueZ did not answer.
@@ -428,60 +439,77 @@ pub(crate) trait Backend: Send + Sync + 'static {
     fn watch(&self, address: Address) -> BoxFuture<'_, Option<Boxed<Address>>>;
 }
 
-/// [`Backend`] over bluer.
+/// The scan's own D-Bus connection and the adapter last looked up on it.
+#[derive(Default)]
+struct Conn {
+    session: Option<Session>,
+    adapter: Option<Adapter>,
+}
+
+fn lock(conn: &Mutex<Conn>) -> std::sync::MutexGuard<'_, Conn> {
+    conn.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Looks the default adapter up on the scan's connection, opening the connection first when
+/// there is none, and caches what it found (a failed lookup caches no adapter).
+async fn look_up(conn: &Mutex<Conn>) -> Result<Adapter, LookupFailure> {
+    let open = lock(conn).session.clone();
+    let session = if let Some(session) = open {
+        session
+    } else {
+        let fresh = call(Session::new()).await?;
+        // Another lookup may have opened one meanwhile: keep that one.
+        lock(conn).session.get_or_insert(fresh).clone()
+    };
+    let found = call(session.default_adapter()).await;
+    lock(conn).adapter = found.as_ref().ok().cloned();
+    found
+}
+
+/// [`Backend`] over bluer, on a D-Bus connection of the scan's own (not the transport's).
+///
+/// Dropping the last clone of a bluer `Session` (and of every `Adapter` and stream opened on it)
+/// closes the connection, but not at once. Measured on this machine (bluer 0.17.4, BlueZ with
+/// hci0, 2026-11-30; throwaway probe, not committed): with no call in flight the bus name goes
+/// after about 30 s (bluer's event task waits out three 10 s `RemoveMatch` calls), and after a
+/// discovery token was dropped with it, after about 120 s (bluer waits for the `StopDiscovery`
+/// reply). That `StopDiscovery` still goes out at once: `Discovering: no` came within 50 ms.
 struct BluerBackend {
-    session: Mutex<Session>,
-    adapter: Mutex<Option<Adapter>>,
+    conn: Arc<Mutex<Conn>>,
 }
 
 impl BluerBackend {
     fn adapter(&self) -> Option<Adapter> {
-        self.adapter
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    fn session(&self) -> Session {
-        self.session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    fn set_adapter(&self, adapter: Option<Adapter>) {
-        *self.adapter.lock().unwrap_or_else(PoisonError::into_inner) = adapter;
+        lock(&self.conn).adapter.clone()
     }
 }
 
 impl Backend for BluerBackend {
     fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>> {
         Box::pin(async move {
-            let found = async {
-                let adapter = call(self.session().default_adapter()).await?;
-                let on = call(adapter.is_powered()).await?;
-                Ok::<_, LookupFailure>((adapter, on))
+            let adapter = look_up(&self.conn).await?;
+            let on = call(adapter.is_powered()).await;
+            if on.is_err() {
+                lock(&self.conn).adapter = None;
             }
-            .await;
-            match found {
-                Ok((adapter, on)) => {
-                    self.set_adapter(Some(adapter));
-                    Ok(on)
-                }
-                Err(failure) => {
-                    self.set_adapter(None);
-                    Err(failure)
-                }
-            }
+            on
         })
     }
 
     fn start(&self) -> BoxFuture<'static, StartResult> {
-        let adapter = self.adapter();
+        let cached = self.adapter();
+        let conn = Arc::clone(&self.conn);
         Box::pin(async move {
-            let Some(adapter) = adapter else {
-                return StartResult::Failed(LookupFailure::NoAdapter);
+            // No adapter cached (a wish change dropped the lookup after a cleared orphan): look
+            // it up here rather than report a "No adapter" that is not so.
+            let adapter = match cached {
+                Some(adapter) => adapter,
+                None => match look_up(&conn).await {
+                    Ok(adapter) => adapter,
+                    Err(failure) => return StartResult::Failed(failure),
+                },
             };
+            drop(conn);
             let filter = DiscoveryFilter {
                 transport: DiscoveryTransport::BrEdr,
                 ..DiscoveryFilter::default()
@@ -499,17 +527,16 @@ impl Backend for BluerBackend {
         })
     }
 
-    /// bluer 0.17.4 cannot send a bare `StopDiscovery` on its connection (only the token of a
-    /// discovery it started does), so the orphan cannot be stopped by name. A new `Session` is a
-    /// new D-Bus connection and so a new BlueZ client: the start can succeed on it. The orphan
-    /// stays until this process ends.
-    fn clear_orphan(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async move {
-            if let Ok(Ok(fresh)) = timeout(CALL_TIMEOUT, Session::new()).await {
-                *self.session.lock().unwrap_or_else(PoisonError::into_inner) = fresh;
-                self.set_adapter(None);
-            }
-        })
+    /// bluer 0.17.4 cannot send a bare `StopDiscovery` (only the token of a discovery it started
+    /// can), so the orphan cannot be stopped by name. Its client is this connection, though:
+    /// once the connection closes, BlueZ's disconnect watch removes it (`discovery_disconnect`,
+    /// src/adapter.c at 79162c10). This drops the scan's `Session` and `Adapter`; the scan task
+    /// has already dropped its streams. The connection then closes about 30 s later (see
+    /// [`BluerBackend`]), and the orphan goes with it. Until then BlueZ may keep discovering
+    /// after a pause. The next lookup opens a fresh connection, a new BlueZ client.
+    fn clear_orphan(&self) {
+        let old = std::mem::take(&mut *lock(&self.conn));
+        drop(old);
     }
 
     fn is_discovering(&self) -> BoxFuture<'_, bool> {
@@ -586,17 +613,18 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
     Ok(Some(Facts { nearby, rssi }))
 }
 
-/// Starts a scan on `session`, its tasks running on `runtime`. Dropping the [`ScanSession`] (or
-/// its event receiver) ends the task, which drops the discovery stream and so stops discovery.
+/// Starts a scan, its tasks running on `runtime`, on a D-Bus connection of its own that its task
+/// opens on the first lookup. Dropping the [`ScanSession`] (or its event receiver) ends the task,
+/// which drops the discovery stream (so `StopDiscovery` goes out) and the connection (which
+/// closes later, see [`BluerBackend`]).
 ///
 /// The returned session's event channel closing means the scan has ended and **every row listed
 /// so far is stale**: the consumer must clear its list (not keep it as current) and may open a
 /// new scan. A channel that closes is never a quiet "nothing changed".
-pub(crate) fn scan<'a>(session: &'a Session, runtime: &'a Handle) -> BoxFuture<'a, ScanSession> {
+pub(crate) fn scan(runtime: &Handle) -> BoxFuture<'_, ScanSession> {
     Box::pin(async move {
         let backend = BluerBackend {
-            session: Mutex::new(session.clone()),
-            adapter: Mutex::new(None),
+            conn: Arc::default(),
         };
         spawn_scan(Arc::new(backend), runtime)
     })
@@ -722,7 +750,15 @@ impl Run {
                         self.discovery = None;
                         self.tracker.abandon();
                     }
-                    SupAction::ClearOrphan => self.backend.clear_orphan().await,
+                    SupAction::ClearOrphan => {
+                        // Everything that holds the old connection goes before it, so that it
+                        // can close. Listed rows stay listed; the sweep re-reads and re-watches
+                        // them on the fresh connection.
+                        self.discovery = None;
+                        self.devices = SelectAll::new();
+                        self.tracked.clear();
+                        self.backend.clear_orphan();
+                    }
                     SupAction::CheckAdapter => {
                         let state = self.lookup().await;
                         self.inputs.push_back(SupInput::Lookup(state));
@@ -1325,29 +1361,72 @@ mod tests {
         Gated(tokio::sync::oneshot::Receiver<()>),
         /// BlueZ answers busy.
         Busy,
+        /// Opens a discovery stream that yields these events and then ends.
+        Ends(Vec<AdapterEvent>),
     }
 
-    /// A discovery stream that never yields and logs when it is dropped (which is what sends
-    /// `StopDiscovery`).
-    struct Live(Arc<Fake>);
+    /// A discovery stream that yields its events, then ends (`ends`) or stays open, and logs
+    /// when it is dropped (which is what sends `StopDiscovery`).
+    struct Live {
+        fake: Arc<Fake>,
+        events: std::collections::VecDeque<AdapterEvent>,
+        ends: bool,
+    }
+
+    impl Live {
+        fn open(fake: Arc<Fake>) -> Self {
+            Self {
+                fake,
+                events: std::collections::VecDeque::new(),
+                ends: false,
+            }
+        }
+    }
 
     impl Stream for Live {
         type Item = AdapterEvent;
-        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<AdapterEvent>> {
-            Poll::Pending
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<AdapterEvent>> {
+            match self.events.pop_front() {
+                Some(event) => Poll::Ready(Some(event)),
+                None if self.ends => Poll::Ready(None),
+                None => Poll::Pending,
+            }
         }
     }
 
     impl Drop for Live {
         fn drop(&mut self) {
-            self.0.log("stream_dropped");
+            self.fake.log("stream_dropped");
         }
     }
 
-    /// The call sequence of the scripted backend: the seam of the scan task.
+    /// A device watch that never yields and logs when it is dropped (it holds the connection it
+    /// was opened on).
+    struct Watched(Arc<Fake>);
+
+    impl Stream for Watched {
+        type Item = Address;
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Address>> {
+            Poll::Pending
+        }
+    }
+
+    impl Drop for Watched {
+        fn drop(&mut self) {
+            self.0.log("watch_dropped");
+        }
+    }
+
+    /// The call sequence of the scripted backend: the seam of the scan task. Like the bluer
+    /// backend, it can start, read and watch only on an adapter that a lookup found, and
+    /// `clear_orphan` drops that adapter with its connection. Lookups are not logged.
     struct Fake {
         calls: Mutex<Vec<&'static str>>,
         script: Mutex<std::collections::VecDeque<Step>>,
+        /// An adapter was looked up on the current connection.
+        adapter: Mutex<bool>,
+        /// What reading any device gives.
+        device: Mutex<Option<Facts>>,
     }
 
     impl Fake {
@@ -1355,7 +1434,15 @@ mod tests {
             Arc::new(Self {
                 calls: Mutex::new(Vec::new()),
                 script: Mutex::new(script.into()),
+                adapter: Mutex::new(false),
+                device: Mutex::new(None),
             })
+        }
+
+        fn with_device(script: Vec<Step>, device: Facts) -> Arc<Self> {
+            let fake = Self::new(script);
+            fake.device.lock().map(|mut d| *d = Some(device)).ok();
+            fake
         }
 
         fn log(&self, call: &'static str) {
@@ -1369,33 +1456,52 @@ mod tests {
         fn count(&self, call: &str) -> usize {
             self.calls().iter().filter(|c| **c == call).count()
         }
+
+        fn has_adapter(&self) -> bool {
+            self.adapter.lock().is_ok_and(|a| *a)
+        }
+
+        fn set_adapter(&self, on: bool) {
+            self.adapter.lock().map(|mut a| *a = on).ok();
+        }
     }
 
     impl Backend for Arc<Fake> {
         fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>> {
+            self.set_adapter(true);
             Box::pin(async { Ok(true) })
         }
 
         fn start(&self) -> BoxFuture<'static, StartResult> {
+            if !self.has_adapter() {
+                // The call never reaches BlueZ.
+                self.log("start_no_adapter");
+                return Box::pin(async { StartResult::Failed(LookupFailure::NoAdapter) });
+            }
             self.log("start");
             let me = Arc::clone(self);
             let step = self.script.lock().ok().and_then(|mut s| s.pop_front());
             Box::pin(async move {
                 match step {
-                    Some(Step::Stream) => StartResult::Stream(Box::pin(Live(me))),
+                    Some(Step::Stream) => StartResult::Stream(Box::pin(Live::open(me))),
                     Some(Step::Gated(gate)) => {
                         let _ = gate.await;
-                        StartResult::Stream(Box::pin(Live(me)))
+                        StartResult::Stream(Box::pin(Live::open(me)))
                     }
                     Some(Step::Busy) => StartResult::Busy,
+                    Some(Step::Ends(events)) => StartResult::Stream(Box::pin(Live {
+                        fake: me,
+                        events: events.into(),
+                        ends: true,
+                    })),
                     None => StartResult::Failed(LookupFailure::ServiceUnknown),
                 }
             })
         }
 
-        fn clear_orphan(&self) -> BoxFuture<'_, ()> {
+        fn clear_orphan(&self) {
             self.log("clear_orphan");
-            Box::pin(async {})
+            self.set_adapter(false);
         }
 
         fn is_discovering(&self) -> BoxFuture<'_, bool> {
@@ -1403,11 +1509,22 @@ mod tests {
         }
 
         fn facts(&self, _: Address) -> BoxFuture<'_, Result<Option<Facts>, LookupFailure>> {
-            Box::pin(async { Ok(None) })
+            // Like the bluer backend: no adapter, no device.
+            let facts = if self.has_adapter() {
+                self.device.lock().ok().and_then(|d| d.clone())
+            } else {
+                None
+            };
+            Box::pin(async move { Ok(facts) })
         }
 
         fn watch(&self, _: Address) -> BoxFuture<'_, Option<Boxed<Address>>> {
-            Box::pin(async { None })
+            if !self.has_adapter() {
+                return Box::pin(async { None });
+            }
+            self.log("watch");
+            let stream: Boxed<Address> = Box::pin(Watched(Arc::clone(self)));
+            Box::pin(async move { Some(stream) })
         }
     }
 
@@ -1467,9 +1584,10 @@ mod tests {
         );
     }
 
-    // I7 (ruling): busy twice -> a typed error state, and no further calls.
+    // I7 (ruling) and I9 (round 3 review): busy -> clear -> busy on the fresh connection reaches
+    // the typed error state, and no further start or clear (lookups go on; the adapter may cycle).
     #[tokio::test(start_paused = true)]
-    async fn busy_twice_gives_up_with_a_typed_state_and_no_more_calls() {
+    async fn busy_twice_gives_up_with_a_typed_state_and_no_more_starts() {
         let fake = Fake::new(vec![Step::Busy, Step::Busy, Step::Stream]);
         let mut session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
         tokio::time::advance(ADAPTER_POLL * 30).await;
@@ -1497,9 +1615,15 @@ mod tests {
     fn busy_supervisor_recovers_once_then_gives_up() {
         let mut s = ScanSupervisor::new();
         s.on(SupInput::Lookup(AdapterState::Ready));
+        // I9: the orphan's connection is dropped with its adapter, so the adapter is looked up
+        // on the fresh connection before the retry; that lookup keeps the retry budget.
         assert_eq!(
             s.on(SupInput::StartBusy),
-            vec![SupAction::ClearOrphan, SupAction::StartDiscovery]
+            vec![SupAction::ClearOrphan, SupAction::CheckAdapter]
+        );
+        assert_eq!(
+            s.on(SupInput::Lookup(AdapterState::Ready)),
+            vec![SupAction::StartDiscovery]
         );
         assert_eq!(
             s.on(SupInput::StartBusy),
@@ -1510,5 +1634,76 @@ mod tests {
         // stuck: a later Ready lookup neither starts nor claims Ready
         assert_eq!(s.on(SupInput::Lookup(AdapterState::Ready)), Vec::new());
         assert_eq!(s.on(SupInput::Tick), Vec::new());
+    }
+
+    /// The device the scan lists: seen, with a Class of Device.
+    fn listed_device() -> Facts {
+        facts(Some(-60))
+    }
+
+    // I8 and I9 (round 3 review): a busy reply drops everything holding the old connection
+    // (device watches first, then the backend's own Session and Adapter), then the adapter is
+    // looked up on the fresh connection and the retry reaches BlueZ. A listed row stays listed:
+    // no "No adapter", no Gone, in between.
+    #[tokio::test(start_paused = true)]
+    async fn busy_retries_on_the_fresh_connection_without_a_false_no_adapter_or_gone() {
+        let fake = Fake::with_device(
+            vec![
+                Step::Ends(vec![AdapterEvent::DeviceAdded(Address::new(ADDR.0))]),
+                Step::Busy,
+                Step::Stream,
+            ],
+            listed_device(),
+        );
+        let mut session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+        // step the clock, so the restart after the stream ends comes one poll later
+        for _ in 0..30 {
+            settle().await;
+            tokio::time::advance(ADAPTER_POLL).await;
+        }
+        settle().await;
+        let calls = fake.calls();
+        assert_eq!(fake.count("start_no_adapter"), 0, "{calls:?}");
+        assert_eq!(fake.count("start"), 3, "{calls:?}");
+        assert_eq!(fake.count("clear_orphan"), 1, "{calls:?}");
+        let cleared = calls.iter().position(|c| *c == "clear_orphan");
+        let dropped = calls.iter().position(|c| *c == "watch_dropped");
+        assert!(
+            dropped.is_some() && dropped < cleared,
+            "the watch on the old connection is dropped before it is cleared: {calls:?}"
+        );
+        // the device is watched again, on the fresh connection
+        assert!(
+            calls
+                .iter()
+                .skip_while(|c| **c != "clear_orphan")
+                .any(|c| *c == "watch"),
+            "{calls:?}"
+        );
+        assert_eq!(
+            drain(&mut session),
+            vec![
+                ScanEvent::Adapter(AdapterState::Ready),
+                ScanEvent::Found(listed_device().nearby),
+                ScanEvent::Stopped,
+            ]
+        );
+    }
+
+    // I8 (round 3 review): ending a scan drops its backend, and with it the scan's connection.
+    #[tokio::test(start_paused = true)]
+    async fn ending_a_scan_drops_its_connection() {
+        let fake = Fake::new(vec![Step::Stream]);
+        let session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+        settle().await;
+        assert_eq!(fake.count("start"), 1);
+        drop(session);
+        settle().await;
+        assert_eq!(fake.count("stream_dropped"), 1);
+        assert_eq!(
+            Arc::strong_count(&fake),
+            1,
+            "nothing of the scan holds the backend"
+        );
     }
 }
