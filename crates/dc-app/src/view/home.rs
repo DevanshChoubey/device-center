@@ -7,6 +7,7 @@ use egui::Color32;
 
 use super::device::{
     BatteryView, FreshLine, LinkView, batteries, display_name, fresh_line, link_view,
+    settings_in_app,
 };
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
@@ -234,10 +235,16 @@ fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
 ///   known one on a card that is not live.
 /// - On a connected link, a mode left over from an earlier link is not shown: the device has not
 ///   said it again yet, so the line is the `ReadError::NotReadYet` message.
+/// - A device whose settings the app has no screens for yet (a Galaxy device): empty.
 /// - A model without the feature: the reason it gives (a V2 model has no controls and says so).
 /// - A reading in error: the error's message (G8). A device that is not connected says that in
 ///   its freshness line, so its line is empty.
 pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
+    // The app has no mode control for this model, and `listening` holds a reason written for the
+    // generic snapshot, not a fact the card should state.
+    if !settings_in_app(snapshot) {
+        return String::new();
+    }
     match &snapshot.listening {
         Reading::Value { value, freshness } => {
             let old = matches!(freshness, dc_core::Freshness::Stale { .. });

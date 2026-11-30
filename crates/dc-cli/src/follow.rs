@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use dc_api::DeviceSnapshot;
 use dc_api::frames::{
-    FrameRecord, RecordedFrom, recording_header, recording_line, with_unmasked_warning,
+    FrameRecord, RecordedFrom, recording_header_with, recording_line, with_unmasked_warning,
 };
 use dc_core::DeviceId;
 
@@ -32,16 +32,22 @@ struct Recording {
     later_links: bool,
     /// Addresses and names masked inside frames.
     masked: u32,
-    /// Addresses and names found where they could not be masked.
+    /// Addresses and names that could not be confirmed fully masked: found where they could not
+    /// be masked, or in a paired-host list that could not be walked to its end (blanked).
     unmasked: u32,
 }
 
 impl Recording {
-    fn create(path: &Path, s: &DeviceSnapshot, from: RecordedFrom) -> Result<Self, Failure> {
+    fn create(
+        path: &Path,
+        s: &DeviceSnapshot,
+        from: RecordedFrom,
+        protocol: Option<&str>,
+    ) -> Result<Self, Failure> {
         let file = File::create(path)
             .map_err(|e| Failure::new(1, format!("Cannot create {}: {e}", path.display())))?;
         let mut out = BufWriter::new(file);
-        out.write_all(recording_header(s.model, from).as_bytes())?;
+        out.write_all(recording_header_with(s.model, from, protocol).as_bytes())?;
         out.flush()?;
         Ok(Self {
             out,
@@ -91,9 +97,9 @@ impl Recording {
         }
         if self.unmasked > 0 {
             lines.push(format!(
-                "{} Bluetooth addresses or device names could not be masked (outside a \
-                 decodable frame); the file says so in a `# warning:` line. Find and replace \
-                 them before sharing.",
+                "{} Bluetooth addresses or device names could not be confirmed fully \
+                 masked; the file says so in a `# warning:` line. Check it by hand before \
+                 sharing.",
                 self.unmasked
             ));
         }
@@ -159,7 +165,10 @@ fn follow(
     let interrupted = on_interrupt(std::sync::Arc::clone(&app.wake))?;
     let s = find(app, query)?;
     let mut recording = record
-        .map(|p| Recording::create(p, &s, app.recorded_from))
+        .map(|p| {
+            let protocol = app.manager.protocol_header(&s.id);
+            Recording::create(p, &s, app.recorded_from, protocol)
+        })
         .transpose()?;
     let verb = if recording.is_some() {
         "Recording"
