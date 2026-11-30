@@ -136,9 +136,13 @@ Flow and states (panel: Add device > State; click-through works with "Paired wit
 7. **Success.** "Paired", then "Recognised as <model>" with "Controls are untested on hardware" once the model match succeeds, with the device in the sidebar and a primary "Open <device>" that opens
    its page (it then shows "Connecting..." until the first reading). Not shown as connected before it is.
 7b. **Paired, model not decided or not supported.** Three outcomes, none shown as final before dc-api has decided:
-   - **Checking the model...** while matching waits (`NeedsModalias`: Sony UUIDs present, modalias not delivered yet; dc-api re-checks on every device event). Shows no controls until it resolves. Galaxy (`match_galaxy`, UUIDs only) is decided at once and never shows this.
+   - **Checking the model...** while matching waits (`NeedsModalias`: Sony UUIDs present, modalias not delivered yet; dc-api re-checks on every device event). Shows no controls until it resolves. Galaxy (`match_galaxy`, UUIDs only) is decided once its UUIDs are known. Right after pairing BlueZ may not have
+     the service list yet, and dc-api then says "not recognised" too early, so for every device this state lasts until
+     BlueZ reports `ServicesResolved` (bluer 0.17.4 `Device::is_services_resolved`) and the match is decided.
    - **Matches no supported model:** a definite no-match. Audio-only, no controls.
-   - **Model information not reported:** the modalias or UUIDs never arrive. It says so and does not claim a mismatch. Audio-only, no controls.
+   - **Model information not reported:** still waiting 15 seconds after pairing succeeded (an app timer; dc-api never
+     decides this on its own). It says so and does not claim a mismatch. Audio-only, no controls. If the model resolves
+     later, the page updates to "Recognised as <model>" or "Matches no supported model".
 8. **Failure**, each with a banner, the reason and what to do, and Try again / Back:
    - **Timed out**: "did not finish pairing within 60 seconds".
    - **Rejected**: "refused the pairing, or did not accept the code it was given".
