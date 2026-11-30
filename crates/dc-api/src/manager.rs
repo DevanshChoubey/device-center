@@ -29,6 +29,7 @@ use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
+use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -44,6 +45,7 @@ use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
+use crate::soundcore::soundcore_unreadable;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
@@ -136,6 +138,8 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// An Anker Soundcore model, recognised by its vendor UUID (never by name).
+    Soundcore(&'static SoundcoreModel, Uuid128),
 }
 
 impl Kind {
@@ -152,6 +156,10 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
+        // Soundcore wins over every later family, Sony included, and so over a Fast Pair match.
+        if let Some(SoundcoreMatch { model, profile }) = match_soundcore(&facts) {
+            return Self::Soundcore(model, profile);
+        }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::NotRecognised,
             MatchResult::NeedsModalias => Self::NeedsModalias,
@@ -183,6 +191,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -230,6 +239,18 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Soundcore(model, _) => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    Some(model.name),
+                    Some(DeviceClass::Earbuds),
+                );
+                s.brand = Some(Brand::Soundcore);
+                soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
@@ -548,7 +569,11 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::Soundcore(..)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -676,11 +701,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Soundcore(..) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -927,6 +954,10 @@ fn upsert(
             } else {
                 None
             }
+        }
+        Kind::Soundcore(model, profile) => {
+            let kind = supervisor::SessionKind::Soundcore { model, profile };
+            start_when_connected(id, entry, device.connected, kind)
         }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };

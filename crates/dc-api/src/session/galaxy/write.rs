@@ -33,6 +33,7 @@ use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
+const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -376,6 +377,13 @@ impl Session {
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
         let galaxy = match setting {
             Setting::Galaxy(galaxy) => galaxy,
+            // A Galaxy session has no Soundcore settings.
+            Setting::Soundcore(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_SOUNDCORE,
+                    model: self.model.name,
+                });
+            }
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)

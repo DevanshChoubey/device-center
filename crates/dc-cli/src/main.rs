@@ -367,6 +367,7 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
+        Setting::Soundcore(_) => Err("the CLI has no Soundcore commands yet".to_owned()),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

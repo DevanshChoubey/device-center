@@ -24,6 +24,7 @@ use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
 /// The feature named when a Sony session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -47,6 +48,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::AutoPowerOff(_) => STATE_AUTO_POWER_OFF,
         Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
         Setting::Galaxy(_) => FEATURE_GALAXY,
+        Setting::Soundcore(_) => FEATURE_SOUNDCORE,
     }
 }
 
@@ -208,6 +210,7 @@ impl Session {
             ),
             // Galaxy settings belong to a Galaxy Buds session; a Sony device has none.
             Setting::Galaxy(_) => Err(self.not_on_model(FEATURE_GALAXY)),
+            Setting::Soundcore(_) => Err(self.not_on_model(FEATURE_SOUNDCORE)),
         }
     }
 
