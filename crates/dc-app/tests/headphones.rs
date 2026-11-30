@@ -497,6 +497,39 @@ fn the_title_capsule_shows_after_150_px_on_the_real_page() {
     assert_eq!(rig.count(title), 1, "151 px is past 150");
 }
 
+// The mode line a frame drew is read back by tests (`testing::mode_status`); a later frame whose
+// page draws no mode line must not leave the earlier one there.
+#[test]
+fn a_frame_without_a_mode_line_leaves_none_of_an_earlier_frame() {
+    let rig = Rig::state("headphones.dark");
+    let core = rig.core();
+    let live = rig.device().clone();
+    let mut unreadable = live.clone();
+    unreadable.listening = dc_core::Reading::Error(dc_core::ReadError::NotConnected);
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal = palette(Mode::Dark, Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    for (device, drew) in [(&live, true), (&unreadable, false)] {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(600.0, 900.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            dc_app::screens::headphones::show(ui, core, device, &mut svgs, &pal);
+        });
+        output.textures_delta.clear();
+        assert_eq!(
+            dc_app::testing::mode_status(&ctx).is_some(),
+            drew,
+            "a frame whose page draws a mode line: {drew}"
+        );
+    }
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;

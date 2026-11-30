@@ -150,7 +150,9 @@ SET_DSEE_OFF = [0xE8, 0x02, 0x00, 0x00]
 GET_DSEE = [0xE6, 0x02]
 GET_EQ = [0x56, 0x01]
 def eq_set(bands): return [0x58, 0x01, 0xA1, 0x06] + [b + 10 for b in bands]
-def eq_reply(bands): return [0x57, 0x01, 0xA1, 0x06] + [b + 10 for b in bands]
+def eq_reply(bands, preset=0xA1): return [0x57, 0x01, preset, 0x06] + [b + 10 for b in bands]
+# a preset SET (setEqualizerPreset): 58 01 <preset> 00; Bright is 0x10; the read-back reports the six bands as the device keeps them
+SET_EQ_BRIGHT = [0x58, 0x01, 0x10, 0x00]
 # the mock's bands [Clear Bass, 400, 1k, 2.5k, 6.3k, 16k] = [2, 2, 3, 0, -1, 1] with one changed to 10
 BANDS_400HZ_10 = [2, 10, 3, 0, -1, 1]
 BANDS_BASS_10 = [10, 2, 3, 0, -1, 1]
@@ -208,6 +210,8 @@ fixtures['write_eq_400hz'] = (base_lines() + write(1000, eq_set(BANDS_400HZ_10),
     "write_eq_400hz: the 400 Hz band (index 1) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later")
 fixtures['write_eq_bass'] = (base_lines() + write(1000, eq_set(BANDS_BASS_10), eq_reply(BANDS_BASS_10), 450, GET_EQ),
     "write_eq_bass: Clear Bass (index 0) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later")
+fixtures['write_eq_preset'] = (base_lines() + write(1000, SET_EQ_BRIGHT, eq_reply([2, 2, 3, 0, -1, 1], 0x10), 450, GET_EQ),
+    "write_eq_preset: the preset Bright (10) is chosen at t = 1000 ms; the device confirms in the read-back 450 ms later (the reply shape, preset then six bands, follows _parseEqualizer)")
 fixtures['write_auto_off'] = (base_lines() + write(1000, SET_APO_OFF, REPLY_APO_OFF, 450, GET_APO)
     + write(3000, SET_APO_ON, REPLY_APO_ON, 450, GET_APO),
     "write_auto_off: auto power off is turned off at t = 1000 ms and the device confirms in the read-back 450 ms later; turned on again (when taken off) at t = 3000 ms, confirmed 450 ms later")

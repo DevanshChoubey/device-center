@@ -16,8 +16,6 @@
 #![allow(
     dead_code,
     unreachable_pub,
-    clippy::wildcard_enum_match_arm,
-    clippy::cast_possible_truncation,
     reason = "each test crate that includes the rig uses a part of it; its API is `pub` as the plan names it"
 )]
 use std::sync::Arc;
@@ -545,6 +543,10 @@ impl Rig {
     /// Every text the last frame painted (a painted line has no label): the text, its colour and
     /// where it starts.
     pub fn painted_texts(&self) -> Vec<(String, egui::Color32, egui::Pos2)> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only text shapes matter, whatever other shapes egui adds"
+        )]
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32, egui::Pos2)>) {
             match shape {
                 egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
@@ -567,6 +569,7 @@ impl Rig {
     /// page: top to bottom, then left to right (the EQ bands, then Clear Bass).
     #[expect(
         clippy::float_arithmetic,
+        clippy::cast_possible_truncation,
         reason = "test support: rows of the page are told apart by their top edge in points"
     )]
     pub fn sliders(&self) -> Vec<(egui::Rect, bool, f64)> {

@@ -22,7 +22,7 @@ use crate::theme::size::{
 };
 use crate::theme::text::{EQ_FREQ, EQ_VALUE, FOOTNOTE, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::Palette;
-use crate::view::device::{can_write, model_label};
+use crate::view::device::{LinkView, can_write, fresh_line, link_view, model_label};
 use crate::view::headphones::{BannerTone, eq_preset_label, link_banner};
 use crate::view::sub::{
     BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PRESET_SEGMENTS, PowerOffView, bands_after,
@@ -80,6 +80,20 @@ pub fn show(
                 BannerTone::Err => BannerKind::Err,
             };
             banner(ui, kind, &note.bold, &note.rest, svgs, pal);
+        }
+        // G8: on a live link whose values are from an earlier one, the device page's capsule says
+        // so. A sub page has no capsule: it draws the same line, from the same view data, as a
+        // note, so no old value (About's firmware included) reads as current.
+        if let LinkView::Earlier { .. } = link_view(device) {
+            let line = fresh_line(&link_view(device), &now, false);
+            banner(
+                ui,
+                BannerKind::Warn,
+                &line.text,
+                "Controls are off until the headphones answer.",
+                svgs,
+                pal,
+            );
         }
         let page_ctx = Page { core, device, pal };
         match page {
@@ -538,7 +552,7 @@ fn unreadable(
 
 /// A footnote under a group (`.footnote`, margin 9px 16px 0, :178) with the page's own text.
 fn note(ui: &mut Ui, text: &str, pal: &Palette) {
-    text_block(ui, text, pal.text_2, pal);
+    text_block(ui, text, pal.text_2);
 }
 
 /// The line a refused request shows, under the group of the setting it was for, in the error ink
@@ -548,12 +562,12 @@ fn refusal(ui: &mut Ui, page: &Page<'_>, mine: impl Fn(&Setting) -> bool) {
     if let Some((setting, error)) = page.core.write_refusal(page.device.id)
         && mine(setting)
     {
-        text_block(ui, &error.to_string(), page.pal.red, page.pal);
+        text_block(ui, &error.to_string(), page.pal.red);
     }
 }
 
 /// A block of `.footnote` text in `ink`.
-fn text_block(ui: &mut Ui, text: &str, ink: egui::Color32, _pal: &Palette) {
+fn text_block(ui: &mut Ui, text: &str, ink: egui::Color32) {
     let (top, side) = FOOTNOTE_MARGIN;
     ui.add_space(top);
     let wrap = ui.available_width() - 2.0 * side;

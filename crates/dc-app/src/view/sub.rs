@@ -174,7 +174,7 @@ mod tests {
         }
     }
 
-    // derived-doc: design/mock/index.html:710 (the five segments), :448 (Custom is on).
+    // derived-doc: design/mock/index.html:710 (the five segments), :449 (Custom is on), commit 2428585.
     #[test]
     fn the_mocks_preset_is_a_segment_and_the_others_are_none() {
         assert_eq!(preset_segment(EqPreset::Custom1), Some(4));

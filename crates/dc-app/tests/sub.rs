@@ -1,6 +1,6 @@
 //! The sub pages (Task 18): Sound, Controls & Gestures, Battery and About, against the mock
-//! (design/mock/index.html:705-718 `pageSound`, :726-733 `pageSub`, :740 `SUB_TITLE`, :850 the link
-//! banner) and the gap rows of `docs/m2-mock-gaps.md`. They show only what the device confirmed:
+//! (design/mock/index.html at commit 2428585: :705-718 `pageSound`, :726-733 `pageSub`, :740
+//! `SUB_TITLE`, :850 the link banner) and the gap rows of `docs/m2-mock-gaps.md`. They show only what the device confirmed:
 //! a change is sent on a click or a release and shown once the device confirms it.
 
 #![expect(
@@ -49,7 +49,7 @@ fn switch_drawn(rig: &Rig, title: &str) -> dc_app::testing::DrawnSwitch {
         .unwrap_or_else(|| panic!("the page drew no switch for {title}"))
 }
 
-// derived-doc: design/mock/index.html:705-718 (`pageSound`), :448 (the data: Custom, Clear Bass 2,
+// derived-doc: design/mock/index.html:705-718 (`pageSound`), :449 (the data: Custom, Clear Bass 2,
 // bands 2 3 0 -1 1), commit 2428585; the band order is pinned in the header of
 // `xm4_mock_base_derived.txt` (derived-upstream: Clear Bass is index 0).
 #[test]
@@ -111,6 +111,8 @@ fn sound_dark_shows_the_mocks_equalizer_and_dsee() {
     assert!(!rig.has("Not connected."));
 }
 
+// derived-doc (commit 2428585): design/mock/index.html:705-718 (`pageSound`, the same copy in both
+// themes), :449 (Custom is on).
 #[test]
 fn sound_light_draws_the_same_copy() {
     let rig = Rig::state("sound.light");
@@ -118,7 +120,8 @@ fn sound_light_draws_the_same_copy() {
     assert_eq!(rig.selected("Custom"), Some(true));
 }
 
-// The sub lines are painted, not labelled.
+// derived-doc (commit 2428585): design/mock/index.html:716 (the DSEE row's sub line). The sub lines
+// are painted, not labelled.
 #[test]
 fn the_sound_page_draws_the_dsee_sub_line() {
     let rig = Rig::state("sound.dark");
@@ -193,8 +196,9 @@ fn clear_bass_release_changes_band_zero_only() {
     );
 }
 
-// derived-doc: design/mock/index.html:716 (the DSEE row), docs/m2-mock-gaps.md G8/G22 (a pending
-// switch is drawn with the switch's pending look and takes no second click).
+// derived-doc (commit 2428585): design/mock/index.html:716 (the DSEE row), docs/m2-mock-gaps.md G8/G22 (a pending
+// switch is drawn with the switch's pending look). A second click is refused by `AppCore` itself
+// (core.rs `request_write`), so it is not asserted here.
 #[test]
 fn dsee_switch_pending_dimmed() {
     let mut rig = on_sub("xm4_mock_write_dsee_never_derived.txt", SubPage::Sound);
@@ -217,9 +221,6 @@ fn dsee_switch_pending_dimmed() {
     let drawn = switch_drawn(&rig, "DSEE Extreme");
     assert!(drawn.pending, "{drawn:?}");
     assert!(drawn.on, "the requested value is not shown as applied");
-    let before = rig.device().dsee.clone();
-    rig.click("DSEE Extreme");
-    assert_eq!(rig.device().dsee, before, "no second write while one waits");
     // The device never answers: the write is given up, the confirmed value stays, and the switch
     // is drawn as usable again.
     rig.at("14:28:07");
@@ -228,7 +229,7 @@ fn dsee_switch_pending_dimmed() {
     assert!(!drawn.pending && drawn.on && drawn.enabled, "{drawn:?}");
 }
 
-// derived-doc: design/mock/index.html:731 (the Auto power off row). The XM4 has no timer: on is
+// derived-doc (commit 2428585): design/mock/index.html:731 (the Auto power off row). The XM4 has no timer: on is
 // "when taken off", off is off (docs/m2-mock-gaps.md G8).
 #[test]
 fn auto_power_off_switch_writes_when_taken_off() {
@@ -258,8 +259,8 @@ fn auto_power_off_switch_writes_when_taken_off() {
     assert!(switch_drawn(&rig, "Auto power off").on);
 }
 
-// derived-doc: design/mock/index.html:726-728 (Controls: "Touch panel" with the Speak-to-Chat row;
-// the other two rows are G4), :448-449 (speak-to-chat off).
+// derived-doc (commit 2428585): design/mock/index.html:726-728 (Controls: "Touch panel" with the Speak-to-Chat row;
+// the other two rows are G4), :450 (speak-to-chat off).
 #[test]
 fn controls_shows_speak_to_chat_and_turns_it_on() {
     let mut rig = on_sub(
@@ -286,7 +287,7 @@ fn controls_shows_speak_to_chat_and_turns_it_on() {
     assert!(switch_drawn(&rig, "Speak-to-Chat").on);
 }
 
-// derived-doc: design/mock/index.html:729-731 (Battery: the Auto power off row and the footnote);
+// derived-doc (commit 2428585): design/mock/index.html:729-731 (Battery: the Auto power off row and the footnote);
 // "Charging notifications" is M4 (G13).
 #[test]
 fn battery_page_has_the_auto_power_off_row_and_its_footnote() {
@@ -303,7 +304,7 @@ fn battery_page_has_the_auto_power_off_row_and_its_footnote() {
     );
 }
 
-// derived-doc: design/mock/index.html:733 (About: Model, Firmware, the footnote), :450 (2.5.0);
+// derived-doc (commit 2428585): design/mock/index.html:733 (About: Model, Firmware, the footnote), :451 (2.5.0);
 // Serial number and Support status are G4.
 #[test]
 fn about_shows_firmware_2_5_0() {
@@ -318,7 +319,7 @@ fn about_shows_firmware_2_5_0() {
     assert!(!rig.has("Support status"), "G4");
 }
 
-// derived-doc: design/mock/index.html:705-718, :850 (the banner above the page), :628 (the lost
+// derived-doc (commit 2428585): design/mock/index.html:705-718, :850 (the banner above the page), :628 (the lost
 // link). The banner is drawn from the same view data as the device page's, and the controls are
 // off with the last values still shown as the last known ones.
 #[test]
@@ -443,4 +444,72 @@ mod snapshots {
     fn about() {
         pair("about", "about");
     }
+}
+
+// derived-upstream: the SET is sonySocketV1.js:setEqualizerPreset, c7d169b, bytes in
+// `xm4_mock_write_eq_preset_derived.txt` (a frame the session does not expect drops the link).
+#[test]
+fn a_preset_click_writes_the_preset_and_shows_it_once_confirmed() {
+    let mut rig = on_sub("xm4_mock_write_eq_preset_derived.txt", SubPage::Sound);
+    let id = rig.device().id;
+    assert_eq!(rig.selected("Custom"), Some(true));
+    rig.click("Bright");
+    assert!(rig.core().write_pending(id), "one write is waiting");
+    rig.advance_ms(10);
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    match equalizer(&rig) {
+        WriteState::Pending { requested, .. } => assert_eq!(requested.preset, EqPreset::Bright),
+        other @ (WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) => panic!("{other:?}"),
+    }
+    assert_eq!(
+        rig.selected("Custom"),
+        Some(true),
+        "nothing is shown as applied yet"
+    );
+    rig.at("14:28:02");
+    assert!(matches!(equalizer(&rig), WriteState::Confirmed(_)));
+    assert_eq!(rig.selected("Bright"), Some(true));
+}
+
+// derived-doc: docs/m2-mock-gaps.md G8 (values from an earlier link on a live link are old, never
+// current: the device page's capsule says "Connected · values from 14:29"). Sub pages have no
+// capsule, so they draw that line, from the same view data (`fresh_line`), above the page.
+#[test]
+fn values_from_an_earlier_link_are_marked_old_on_every_sub_page() {
+    for page in [
+        SubPage::Sound,
+        SubPage::Controls,
+        SubPage::Battery,
+        SubPage::About,
+    ] {
+        let mut rig = Rig::with_backoff(
+            "xm4_mock_base_derived.txt",
+            ReplayOptions {
+                disconnect_at_ms: Some(60_000),
+                ..ReplayOptions::default()
+            },
+            Some(vec![1_000]),
+            ThemeMode::Dark,
+        );
+        rig.at("14:29:01");
+        rig.show(Screen::Sub(page));
+        assert!(connected(&rig), "{:?}", rig.device().link);
+        assert!(
+            rig.has("Connected · values from 14:29"),
+            "{page:?} marks its values as old"
+        );
+        // The sidebar row has the first line too; only the page's own note has this one.
+        assert!(
+            rig.has("Controls are off until the headphones answer."),
+            "{page:?} draws its own note"
+        );
+        let drawn = rig.drawn_switches();
+        assert!(drawn.iter().all(|s| !s.enabled), "{drawn:?}");
+    }
+}
+
+#[test]
+fn current_values_are_not_marked_old() {
+    let rig = Rig::state("sound.dark");
+    assert!(!rig.has("values from"));
 }

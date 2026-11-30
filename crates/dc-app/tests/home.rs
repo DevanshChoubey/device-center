@@ -269,6 +269,13 @@ fn a_change_the_device_did_not_confirm_is_listed() {
     // "Still on <mode>"). The write is made on the headphones page (Task 17).
     let rig = Rig::state("home.dark.failed");
     assert_eq!(rig.count("Studio Cans did not confirm a change"), 1);
+    // The sub line is painted, not labelled.
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .any(|(t, ..)| t == "Still on Noise Cancelling"),
+        "the sub line names the mode it is still on, not the one asked for"
+    );
     assert_eq!(
         rig.count("Needs attention"),
         2,
