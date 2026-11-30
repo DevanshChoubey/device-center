@@ -776,3 +776,64 @@ async fn a_setting_asked_during_the_gap_is_queued_and_runs_after_the_first_write
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+/// The init exchange, then a write at 1000 whose read-back (1250) is dropped, then `rest`.
+fn dropped_read_back(rest: &str) -> String {
+    format!(
+        "{}1000 out {SET_TOUCH_TONE_OFF}\n1250 out {OUT_STATE}\n{rest}",
+        init()
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forgotten_debt_is_not_paid_off_by_the_reply_to_a_refresh() {
+    // re-review 2 I-R1, case (a). The read-back at 1250 (wait ends 6250) never comes and is
+    // forgotten at 36250. The refresh at 40000 is answered at once (40050); that reply is its
+    // own, not the forgotten one's, so the write at 41000 is confirmed by its own reply.
+    let on = state_with(body_write(144, 0));
+    let text = dropped_read_back(&format!(
+        "40000 out {OUT_STATE}\n40050 in {STATE}\n40300 out {OUT_LDAC}\n40350 in {LDAC_OFF}\n\
+         40550 out {OUT_HOSTS}\n40600 in {HOSTS}\n41000 out {SET_TOUCH_TONE_OFF}\n\
+         41250 out {OUT_STATE}\n41300 in {on}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(40_000).await;
+    h.refresh().await;
+    h.at(41_000).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_dropped_reply_the_third_write_at_52_seconds_is_confirmed() {
+    // re-review 2 I-R1, case (b): writes at 10, 45 and 52 s, each answered 50 ms after its
+    // read-back request. The entry of the write at 10 s is forgotten at 45250, before the reply
+    // at 45300, which therefore belongs to the write at 45 s; the write at 52 s is confirmed.
+    // The write at 45 s is inside the 30 s window of the 10 s entry and may stay not confirmed.
+    let on = state_with(body_write(144, 0));
+    let text = dropped_read_back(&format!(
+        "10000 out {SET_TOUCH_TONE_OFF}\n10250 out {OUT_STATE}\n10300 in {on}\n\
+         45000 out {SET_TOUCH_TONE_OFF}\n45250 out {OUT_STATE}\n45300 in {on}\n\
+         52000 out {SET_TOUCH_TONE_OFF}\n52250 out {OUT_STATE}\n52300 in {on}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let mut outcomes = Vec::new();
+    for at in [10_000, 45_000, 52_000] {
+        h.at(at).await;
+        let answer = h.set(touch_tone_off()).await;
+        outcomes.push(answer.await.unwrap());
+    }
+    assert_eq!(outcomes[2], Ok(WriteOutcome::Confirmed));
+    h.at(70_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

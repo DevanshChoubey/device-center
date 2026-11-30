@@ -388,6 +388,13 @@ impl Session {
         Ok(())
     }
 
+    /// A state arrived: it pays off the oldest request still owed. Requests forgotten by now
+    /// are dropped first, so a reply never pays off one that no longer counts.
+    fn pay_off(&mut self) {
+        self.owed();
+        self.owed_states.pop_front();
+    }
+
     /// How many state replies are still owed: requests whose wait ended more than
     /// [`OWED_FORGOTTEN`] ago are forgotten.
     fn owed(&mut self) -> usize {
@@ -480,7 +487,7 @@ impl Session {
                 let freshness = self.freshness(self.state_due);
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
-                self.owed_states.pop_front();
+                self.pay_off();
                 self.initialised = true;
                 self.layout_not_ported = false;
                 self.state
@@ -491,7 +498,7 @@ impl Session {
             Ok(Message::StateLayoutNotPorted { len }) => {
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
-                self.owed_states.pop_front();
+                self.pay_off();
                 self.initialised = true;
                 self.layout_not_ported = true;
                 self.equalizer = None;
@@ -546,7 +553,9 @@ impl Session {
         match command {
             // an equalizer block that did not decode is not a base for a write either
             0x0101 => {
-                self.owed_states.pop_front();
+                // an answer to a state request all the same
+                self.state_count = self.state_count.wrapping_add(1);
+                self.pay_off();
                 self.equalizer = None;
             }
             0x017F => self.ldac_due = None,
