@@ -34,13 +34,11 @@ use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{
-    DeviceFacts, GALAXY_MEP_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID, Uuid128,
-};
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
-    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
-    TransportError, TransportEvent, parse,
+    BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
+    parse,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -489,7 +487,16 @@ mod tests {
     }
 }
 
+pub use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+/// A 128-bit service UUID (`PairStep::Uuids`), and the Galaxy and serial-port UUIDs a script lists.
+/// A Bluetooth address, as a script names a device, and a device listed as paired from the start
+/// (`RadioScript::paired`).
+pub use dc_transport::{BtAddr, PairedDevice};
+
 #[cfg(feature = "fake-radio")]
 mod radio;
 #[cfg(feature = "fake-radio")]
-pub use radio::{Expect, FakeRadio, PairScript, PairStep, RadioScript, radio};
+pub use radio::{
+    AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
+    ScanEvent, radio,
+};
