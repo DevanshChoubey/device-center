@@ -48,7 +48,7 @@ fn line(ui: &Ui, text: &str, spec: TextSpec, color: Color32, width: f32) -> Arc<
 
 /// The row's background: the active row's tone gradient, ring and lit top edge, or the hover
 /// fill.
-fn paint_background(
+pub(crate) fn paint_background(
     ui: &Ui,
     rect: Rect,
     tone: Color32,

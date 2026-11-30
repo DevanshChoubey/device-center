@@ -315,3 +315,90 @@ pub const FACTS_PAD_X: f32 = 14.0;
 pub const DIALOG_ACTIONS_GAP: f32 = 8.0;
 /// `.dialog-actions .btn height` (design/mock/index.html:340).
 pub const DIALOG_BTN_HEIGHT: f32 = 38.0;
+/// `.sidebar margin`, top (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_TOP: f32 = 10.0;
+/// `.sidebar margin`, right (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_RIGHT: f32 = 0.0;
+/// `.sidebar margin`, bottom (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_BOTTOM: f32 = 10.0;
+/// `.sidebar margin`, left (design/mock/index.html:83).
+pub const SIDEBAR_MARGIN_LEFT: f32 = 10.0;
+/// `.sidebar border` width (design/mock/index.html:83).
+pub const SIDEBAR_BORDER_WIDTH: f32 = 1.0;
+/// `.titlebar padding`, left and right (design/mock/index.html:87).
+pub const TITLEBAR_PAD_X: f32 = 16.0;
+/// `.dots gap` (design/mock/index.html:88).
+pub const DOTS_GAP: f32 = 8.0;
+/// `.dots i width and height` (design/mock/index.html:89).
+pub const DOT_SIZE: f32 = 12.0;
+/// `.search margin`, top (design/mock/index.html:92).
+pub const SEARCH_MARGIN_TOP: f32 = 2.0;
+/// `.search margin`, left and right (design/mock/index.html:92).
+pub const SEARCH_MARGIN_X: f32 = 12.0;
+/// `.search margin`, bottom (design/mock/index.html:92).
+pub const SEARCH_MARGIN_BOTTOM: f32 = 8.0;
+/// `.search gap` (design/mock/index.html:93).
+pub const SEARCH_GAP: f32 = 7.0;
+/// `.search padding`, left and right (design/mock/index.html:93).
+pub const SEARCH_PAD_X: f32 = 12.0;
+/// `.search svg width and height` (design/mock/index.html:95).
+pub const SEARCH_ICON: f32 = 14.0;
+/// `.nav padding`, left and right (design/mock/index.html:96).
+pub const NAV_PAD_X: f32 = 8.0;
+/// `.nav padding`, bottom (design/mock/index.html:96).
+pub const NAV_PAD_BOTTOM: f32 = 12.0;
+/// `.nav-label padding`, top (design/mock/index.html:97).
+pub const NAV_LABEL_PAD_TOP: f32 = 18.0;
+/// `.nav-label padding`, left and right (design/mock/index.html:97).
+pub const NAV_LABEL_PAD_X: f32 = 10.0;
+/// `.nav-label padding`, bottom (design/mock/index.html:97).
+pub const NAV_LABEL_PAD_BOTTOM: f32 = 6.0;
+/// `.nav-home padding-left` (design/mock/index.html:125).
+pub const NAV_HOME_PAD_LEFT: f32 = 12.0;
+/// `.nav-home .nav-chip width and height` (design/mock/index.html:126).
+pub const NAV_HOME_CHIP_SIZE: f32 = 28.0;
+/// `.sidebar-foot padding` (design/mock/index.html:129).
+pub const FOOT_PAD: f32 = 10.0;
+/// `.sidebar-foot gap` (design/mock/index.html:129).
+pub const FOOT_GAP: f32 = 8.0;
+/// `.add-btn gap` (design/mock/index.html:132).
+pub const ADD_BTN_GAP: f32 = 7.0;
+/// `.add-btn svg width and height` (design/mock/index.html:135).
+pub const ADD_BTN_ICON: f32 = 16.0;
+/// `.gear-btn svg width and height` (design/mock/index.html:137).
+pub const GEAR_ICON: f32 = 18.0;
+/// `.add-btn` and `.gear-btn` border width (design/mock/index.html:131, :136).
+pub const FOOT_BTN_BORDER: f32 = 1.0;
+/// `.main-bar top` (design/mock/index.html:142).
+pub const MAIN_BAR_TOP: f32 = 12.0;
+/// `.main-bar left and right` (design/mock/index.html:142).
+pub const MAIN_BAR_SIDE: f32 = 20.0;
+/// `.main-bar height` (design/mock/index.html:142).
+pub const MAIN_BAR_HEIGHT: f32 = 40.0;
+/// `.main-bar gap` (design/mock/index.html:143).
+pub const MAIN_BAR_GAP: f32 = 10.0;
+/// `.back, .main-title border` width (design/mock/index.html:148).
+pub const CAPSULE_BORDER_WIDTH: f32 = 1.0;
+/// `.back, .main-title padding`, left and right (design/mock/index.html:147).
+pub const CAPSULE_PAD_X: f32 = 14.0;
+/// `.back padding-left` (design/mock/index.html:152).
+pub const BACK_PAD_LEFT: f32 = 10.0;
+/// `.back gap` (design/mock/index.html:152).
+pub const BACK_GAP: f32 = 4.0;
+/// `.back svg width and height` (design/mock/index.html:153).
+pub const BACK_ICON: f32 = 16.0;
+/// `.content padding`, top (design/mock/index.html:155).
+pub const CONTENT_PAD_TOP: f32 = 22.0;
+/// `.content padding`, left and right (design/mock/index.html:155).
+pub const CONTENT_PAD_X: f32 = 28.0;
+/// `.content padding`, bottom (design/mock/index.html:155).
+pub const CONTENT_PAD_BOTTOM: f32 = 48.0;
+/// `.main-bar:not(:empty) + .content padding-top` (design/mock/index.html:157).
+pub const CONTENT_PAD_TOP_WITH_BAR: f32 = 64.0;
+/// The content has scrolled when `scrollTop` is above this many px (design/mock/index.html:900,
+/// `e.target.scrollTop > 150`), and a device page then shows its name in the main bar.
+pub const SCROLLED_AFTER: f32 = 150.0;
+
+/// How far the content's scroll bar is kept in from the window's right edge
+/// (`scroll.bar_outer_margin`). Not in the mock (gap G31): the mock's scroll bar is the browser's.
+pub const SCROLLBAR_INSET_X: f32 = 4.0;

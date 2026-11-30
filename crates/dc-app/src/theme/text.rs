@@ -145,3 +145,8 @@ pub fn format(spec: TextSpec, color: Color32) -> TextFormat {
     );
     format
 }
+
+/// `.nav-label small`: design/mock/index.html:98.
+pub const NAV_LABEL_COUNT: TextSpec = spec(11.5, 500, 0.0, None);
+/// `.back`: design/mock/index.html:152 (weight 500; the size is the body's).
+pub const BACK: TextSpec = spec(13.0, 500, 0.0, None);

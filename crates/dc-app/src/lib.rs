@@ -9,6 +9,7 @@ pub mod boot;
 pub mod core;
 pub mod paint;
 pub mod route;
+pub mod screens;
 #[cfg(feature = "test-seams")]
 pub mod testing;
 pub mod theme;
@@ -24,6 +25,9 @@ use eframe::egui;
 use crate::args::Args;
 use crate::boot::{Boot, Source};
 use crate::core::{AppCore, CloseStep};
+use crate::paint::svg::Svgs;
+use crate::theme::fonts;
+use crate::theme::tokens::{Material, ThemeMode, palette};
 
 /// The window's width and height, and its minimum: the mock's window.
 const WINDOW: [f32; 2] = [1140.0, 780.0];
@@ -33,11 +37,14 @@ pub struct DcApp {
     core: AppCore,
     /// A close was asked for and the window is waiting for the links to close.
     closing: bool,
+    /// The icons and drawings, rasterised once per size and colour.
+    svgs: Svgs,
 }
 
 impl DcApp {
     /// Starts the manager on its boot thread and returns at once.
     pub fn new(cc: &eframe::CreationContext<'_>, args: &Args) -> Self {
+        fonts::install(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let repaint: Repaint = Arc::new(move || ctx.request_repaint());
         let clock = Clock::system();
@@ -48,6 +55,7 @@ impl DcApp {
         Self {
             core: AppCore::new(boot, clock, tz),
             closing: false,
+            svgs: Svgs::default(),
         }
     }
 
@@ -99,12 +107,11 @@ impl eframe::App for DcApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // The window is transparent and borderless: draw its rounded solid background. The
-        // mock's screens are drawn on it from Task 7 on.
-        let rect = ui.max_rect();
-        let fill = ui.visuals().panel_fill;
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(14), fill);
+        // The theme follows the system and defaults to dark (mock `data-theme`): `theme()` is the
+        // system's theme unless the preference says otherwise.
+        let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
+        let pal = palette(mode, Material::native());
+        screens::shell(ui, &mut self.core, &mut self.svgs, &pal);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

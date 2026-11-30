@@ -15,9 +15,9 @@
 use std::collections::BTreeMap;
 
 use dc_app::theme::color::{Mix, mix};
-use dc_app::theme::size;
 use dc_app::theme::text::{self, TextSpec};
 use dc_app::theme::tokens::{Material, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for};
+use dc_app::theme::{effect, size, tokens};
 use egui::Color32;
 
 // derived-doc: the approved mock, design/mock/index.html (NOTES.md: approved 2026-11-29).
@@ -1030,4 +1030,142 @@ fn is_dark_tells_the_themes_apart_in_both_materials() {
         assert!(palette(ThemeMode::Dark, material).is_dark());
         assert!(!palette(ThemeMode::Light, material).is_dark());
     }
+}
+
+#[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one table of mock-CSS-vs-constant pairs; splitting it would only scatter the table"
+)]
+fn shell_sizes_match_mock_css() {
+    // derived-doc: design/mock/index.html:76-157, commit 2428585 (the line cite is on each
+    // constant in size.rs).
+    assert_eq!(
+        nums(".sidebar", "margin"),
+        [
+            size::SIDEBAR_MARGIN_TOP,
+            size::SIDEBAR_MARGIN_RIGHT,
+            size::SIDEBAR_MARGIN_BOTTOM,
+            size::SIDEBAR_MARGIN_LEFT
+        ]
+    );
+    assert_eq!(css(".sidebar", "border"), "1px solid var(--line)");
+    assert_eq!(size::SIDEBAR_BORDER_WIDTH, 1.0);
+    assert_eq!(nums(".titlebar", "padding"), [0.0, size::TITLEBAR_PAD_X]);
+    assert_eq!(size::DOTS_GAP, px(".dots", "gap"));
+    assert_eq!(size::DOT_SIZE, px(".dots i", "width"));
+    assert_eq!(size::DOT_SIZE, px(".dots i", "height"));
+    assert_eq!(
+        nums(".search", "margin"),
+        [
+            size::SEARCH_MARGIN_TOP,
+            size::SEARCH_MARGIN_X,
+            size::SEARCH_MARGIN_BOTTOM
+        ]
+    );
+    assert_eq!(nums(".search", "padding"), [0.0, size::SEARCH_PAD_X]);
+    assert_eq!(size::SEARCH_GAP, px(".search", "gap"));
+    assert_eq!(size::SEARCH_ICON, px(".search svg", "width"));
+    assert_eq!(
+        nums(".nav", "padding"),
+        [0.0, size::NAV_PAD_X, size::NAV_PAD_BOTTOM]
+    );
+    assert_eq!(
+        nums(".nav-label", "padding"),
+        [
+            size::NAV_LABEL_PAD_TOP,
+            size::NAV_LABEL_PAD_X,
+            size::NAV_LABEL_PAD_BOTTOM
+        ]
+    );
+    assert_eq!(size::NAV_HOME_PAD_LEFT, px(".nav-home", "padding-left"));
+    assert_eq!(size::NAV_HOME_CHIP_SIZE, px(".nav-home .nav-chip", "width"));
+    assert_eq!(nums(".sidebar-foot", "padding"), [size::FOOT_PAD]);
+    assert_eq!(size::FOOT_GAP, px(".sidebar-foot", "gap"));
+    assert_eq!(size::ADD_BTN_GAP, px(".add-btn", "gap"));
+    assert_eq!(size::ADD_BTN_ICON, px(".add-btn svg", "width"));
+    assert_eq!(size::GEAR_ICON, px(".gear-btn svg", "width"));
+    assert_eq!(css(".add-btn", "border"), "1px solid var(--line)");
+    assert_eq!(css(".gear-btn", "border"), "1px solid var(--line)");
+    assert_eq!(size::FOOT_BTN_BORDER, 1.0);
+    assert_eq!(size::MAIN_BAR_TOP, px(".main-bar", "top"));
+    assert_eq!(size::MAIN_BAR_SIDE, px(".main-bar", "left"));
+    assert_eq!(size::MAIN_BAR_SIDE, px(".main-bar", "right"));
+    assert_eq!(size::MAIN_BAR_HEIGHT, px(".main-bar", "height"));
+    assert_eq!(size::MAIN_BAR_GAP, px(".main-bar", "gap"));
+    assert_eq!(
+        nums(".back, .main-title", "padding"),
+        [0.0, size::CAPSULE_PAD_X]
+    );
+    assert_eq!(css(".back, .main-title", "border"), "1px solid var(--line)");
+    assert_eq!(size::CAPSULE_BORDER_WIDTH, 1.0);
+    assert_eq!(size::BACK_PAD_LEFT, px(".back", "padding-left"));
+    assert_eq!(size::BACK_GAP, px(".back", "gap"));
+    assert_eq!(size::BACK_ICON, px(".back svg", "width"));
+    assert_eq!(
+        nums(".content", "padding"),
+        [
+            size::CONTENT_PAD_TOP,
+            size::CONTENT_PAD_X,
+            size::CONTENT_PAD_BOTTOM
+        ]
+    );
+    assert_eq!(
+        size::CONTENT_PAD_TOP_WITH_BAR,
+        px(".main-bar:not(:empty) + .content", "padding-top")
+    );
+    assert!(
+        MOCK.contains(&format!("scrollTop > {}", size::SCROLLED_AFTER)),
+        "the scroll threshold"
+    );
+}
+
+#[test]
+fn shell_colours_and_effects_match_mock_css() {
+    // derived-doc: design/mock/index.html:38, :61, :90, :138, commit 2428585.
+    for (colour, hex_value) in [
+        (tokens::DOT_CLOSE, "#ff5f57"),
+        (tokens::DOT_MINIMIZE, "#febc2e"),
+        (tokens::DOT_MAXIMIZE, "#28c840"),
+    ] {
+        assert_eq!(colour, hex(hex_value));
+    }
+    for (spec, selector) in [
+        (effect::FLOAT_SHADOW_LIGHT, ":root"),
+        (effect::FLOAT_SHADOW_DARK, "[data-theme=\"dark\"]"),
+    ] {
+        let float = vars(selector).get("float").cloned().unwrap();
+        let [r, g, b] = spec.rgb;
+        let expected = format!(
+            "0 {}px {}px rgba({r}, {g}, {b}, {})",
+            spec.y, spec.blur, spec.alpha
+        );
+        assert_eq!(spec.x, 0.0);
+        assert!(float.starts_with(&expected), "{float} vs {expected}");
+        assert_eq!(spec.spread, 0.0);
+    }
+    let active = css(".add-btn.active, .gear-btn.active", "background");
+    assert!(
+        active.contains(&format!(
+            "var(--accent) {}%, transparent",
+            effect::FOOT_ACTIVE_BG_PERCENT
+        )),
+        "{active}"
+    );
+    let border = css(".add-btn.active, .gear-btn.active", "border-color");
+    assert!(
+        border.contains(&format!(
+            "var(--accent) {}%, transparent",
+            effect::FOOT_ACTIVE_BORDER_PERCENT
+        )),
+        "{border}"
+    );
+}
+
+#[test]
+fn shell_text_specs_match_mock_css() {
+    // derived-doc: design/mock/index.html:98, :152, commit 2428585.
+    spec_matches(text::NAV_LABEL_COUNT, ".nav-label small", 400);
+    assert_eq!(text::BACK.size, px("body", "font-size"));
+    assert_eq!(text::BACK.weight.to_string(), css(".back", "font-weight"));
 }

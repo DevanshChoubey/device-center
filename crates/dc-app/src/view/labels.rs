@@ -4,6 +4,17 @@ use dc_api::{ApiError, DeviceSnapshot, ListeningMode, NcAsmSetting};
 use dc_core::{Reading, WriteState};
 
 use super::device::can_write;
+use crate::route::SubPage;
+
+/// The title of a sub page, as the mock writes it (`SUB_TITLE`, design/mock/index.html:740).
+pub fn sub_title(page: SubPage) -> &'static str {
+    match page {
+        SubPage::Sound => "Sound",
+        SubPage::Controls => "Controls & Gestures",
+        SubPage::Battery => "Battery",
+        SubPage::About => "About",
+    }
+}
 
 /// A mode's name as the mock writes it (`MODE_LABEL`), with G2's Wind Noise Reduction.
 pub fn mode_label(mode: ListeningMode) -> &'static str {

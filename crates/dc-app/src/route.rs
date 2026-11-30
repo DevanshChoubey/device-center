@@ -3,7 +3,7 @@
 use dc_core::DeviceId;
 
 /// A page of one device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SubPage {
     /// Noise control, equalizer and sound settings.
     Sound,
@@ -17,7 +17,7 @@ pub enum SubPage {
 
 /// The page the window shows. The connection page is not routed to: it is part of the device
 /// page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Route {
     /// The list of devices.
     Home,

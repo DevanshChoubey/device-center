@@ -25,7 +25,7 @@ use dc_app::core::AppCore;
 use dc_app::route::{Route, SubPage};
 pub use dc_app::theme::tokens::ThemeMode;
 use dc_core::{Clock, Timestamp};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, HarnessBuilder};
 use tokio::runtime::{Builder, Runtime};
 
@@ -319,6 +319,7 @@ impl Rig {
         #[cfg(feature = "snapshots")]
         let builder = builder.wgpu();
         let harness = builder.build_eframe(move |cc| {
+            dc_app::theme::fonts::install(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
             let repaint: Repaint = Arc::new(move || ctx.request_repaint());
             let manager_clock = app_clock.clone();
@@ -430,6 +431,109 @@ impl Rig {
         self.settle();
     }
 
+    /// The page the window shows.
+    pub fn route(&self) -> Route {
+        *self.harness.state().core().route()
+    }
+
+    /// Goes to any page, including one the XM4 does not have.
+    pub fn go(&mut self, route: Route) {
+        self.harness.state_mut().core_mut().go(route);
+        self.settle();
+    }
+
+    /// Adds `height` points below the page's content, so that a page that draws little scrolls.
+    pub fn set_extra_content(&mut self, height: f32) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .set_extra_content(height);
+        self.settle();
+    }
+
+    /// Clicks the widget whose label contains this text, then draws frames until idle.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has such a label.
+    pub fn click_containing(&mut self, text: &str) {
+        self.harness.get_by_label_contains(text).click();
+        self.settle();
+    }
+
+    /// Clicks the widget with this label and draws frames one at a time until idle, returning
+    /// every viewport command the app sent on the way (a run of frames keeps only the last).
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn click_and_collect(&mut self, label: &str) -> Vec<egui::ViewportCommand> {
+        self.harness.get_by_label(label).click();
+        let mut sent = Vec::new();
+        for _ in 0..8 {
+            self.harness.step();
+            sent.extend(
+                self.harness
+                    .output()
+                    .viewport_output
+                    .get(&egui::ViewportId::ROOT)
+                    .map_or_else(Vec::new, |v| v.commands.clone()),
+            );
+        }
+        sent
+    }
+
+    /// The rectangle of the widget with this exact label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn rect_of(&self, label: &str) -> egui::Rect {
+        self.harness.get_by_label(label).rect()
+    }
+
+    /// How many widgets have exactly this label.
+    pub fn count(&self, label: &str) -> usize {
+        self.harness.query_all_by_label(label).count()
+    }
+
+    /// Whether the widget with this exact label is marked selected (a toggle state); `None` when
+    /// it has none.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn selected(&self, label: &str) -> Option<bool> {
+        self.harness
+            .get_by_label(label)
+            .accesskit_node()
+            .toggled()
+            .map(|t| t != egui::accesskit::Toggled::False)
+    }
+
+    /// Whether the widget with this exact label is disabled.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn disabled(&self, label: &str) -> bool {
+        self.harness
+            .get_by_label(label)
+            .accesskit_node()
+            .is_disabled()
+    }
+
+    /// The column the screen was given and the space its content took, in the last frame.
+    pub fn screen_probe(&self) -> Option<(egui::Rect, egui::Rect)> {
+        dc_app::testing::screen_probe(&self.harness.ctx)
+    }
+
+    /// The id the screen's widgets hang from, in the last frame.
+    pub fn screen_id(&self) -> Option<egui::Id> {
+        dc_app::testing::screen_id(&self.harness.ctx)
+    }
+
+    /// Makes the screen of the next frame return `intent`, and draws it.
+    pub fn inject_intent(&mut self, intent: dc_app::screens::Intent) {
+        dc_app::testing::inject_intent(&self.harness.ctx, intent);
+        self.settle();
+    }
+
     /// Whether some widget's label contains this text.
     pub fn has(&self, text: &str) -> bool {
         self.harness
@@ -451,6 +555,11 @@ impl Rig {
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         });
+        // A long scroll animates over many frames.
+        self.harness.state_mut().core_mut().tick();
+        self.harness.run_steps(60);
+        // The pointer is not part of the page (it would show in a snapshot).
+        self.harness.remove_cursor();
         self.settle();
     }
 
@@ -499,6 +608,13 @@ impl Rig {
     #[cfg(feature = "snapshots")]
     pub fn snapshot(&mut self, id: &str) {
         self.harness.snapshot(id);
+    }
+
+    /// The results of the snapshots checked so far, to be merged with those of the other rigs
+    /// of a test (`egui_kittest` wants every result of a test handled together).
+    #[cfg(feature = "snapshots")]
+    pub fn take_snapshot_results(&mut self) -> egui_kittest::SnapshotResults {
+        self.harness.take_snapshot_results()
     }
 
     /// Draws frames until the app is idle.
