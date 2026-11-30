@@ -5,4 +5,5 @@
 
 //! Google Pixel Buds (Maestro service) protocol, ported from BudsLink.
 
+pub mod hdlc;
 pub mod models;
