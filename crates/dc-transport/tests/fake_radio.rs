@@ -419,7 +419,7 @@ async fn dropping_the_handle_after_bond_stops_silently() {
 
 async fn collect(scan: &mut dc_transport::ScanSession, until: Duration) -> Vec<ScanEvent> {
     let mut out = Vec::new();
-    let end = Instant::now() + until;
+    let end = Instant::now().checked_add(until).unwrap();
     while let Ok(Some(e)) = tokio::time::timeout_at(end, scan.events.recv()).await {
         out.push(e);
     }

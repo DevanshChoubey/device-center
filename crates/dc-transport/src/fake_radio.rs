@@ -376,8 +376,8 @@ struct ScanState {
     wanted: bool,
     ready: bool,
     stopped: bool,
-    /// Whether this session is counted in `inner.discovering`.
-    counted: bool,
+    /// Present while this session is counted in `inner.discovering`.
+    counted: Option<Counted>,
 }
 
 impl ScanState {
@@ -388,7 +388,7 @@ impl ScanState {
             wanted: true,
             ready,
             stopped: false,
-            counted: false,
+            counted: None,
         }
     }
 
@@ -405,20 +405,21 @@ impl ScanState {
         }
         self.wanted = wanted;
         let active = self.active();
-        if active && !self.counted {
+        if !active {
+            self.counted = None;
+        } else if self.counted.is_none() {
             self.inner.discovering.fetch_add(1, Ordering::SeqCst);
-        } else if !active && self.counted {
-            self.inner.discovering.fetch_sub(1, Ordering::SeqCst);
+            self.counted = Some(Counted(Arc::clone(&self.inner)));
         }
-        self.counted = active;
     }
 }
 
-impl Drop for ScanState {
+/// One session's count in `Inner::discovering`; dropping it takes the count back.
+struct Counted(Arc<Inner>);
+
+impl Drop for Counted {
     fn drop(&mut self) {
-        if self.counted {
-            self.inner.discovering.fetch_sub(1, Ordering::SeqCst);
-        }
+        self.0.discovering.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
