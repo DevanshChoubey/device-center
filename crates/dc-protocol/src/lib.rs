@@ -6,4 +6,5 @@
 pub mod galaxy;
 pub mod hint;
 pub mod model;
+pub mod pixel;
 pub mod sony;
