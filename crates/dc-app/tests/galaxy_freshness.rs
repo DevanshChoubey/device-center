@@ -13,6 +13,12 @@
 //! times in the mixed-drops case are set by this file. Nothing here is output of the code under
 //! test.
 
+#![expect(
+    clippy::panic,
+    reason = "test code: a fixture that is not a Galaxy device, or a link state the case does not \
+              set, must stop the test"
+)]
+
 mod rig;
 
 use dc_api::DeviceSnapshot;
@@ -59,8 +65,13 @@ fn stale_rig() -> Rig {
 /// The time `hh:mm` on the rig's day, worked out from the rig's 14:32:00.
 fn at(rig: &Rig, hh_mm: &str) -> Timestamp {
     let (h, m) = hh_mm.split_once(':').unwrap_or(("0", "0"));
-    let minutes = h.parse::<i64>().unwrap_or(0) * 60 + m.parse::<i64>().unwrap_or(0);
-    let back = (14 * 60 + 32 - minutes) * 60_000;
+    let minutes = h
+        .parse::<i64>()
+        .unwrap_or(0)
+        .saturating_mul(60)
+        .saturating_add(m.parse::<i64>().unwrap_or(0));
+    // 14:32 is minute 872 of the day.
+    let back = 872_i64.saturating_sub(minutes).saturating_mul(60_000);
     Timestamp::from_millis(rig.now().as_millis().saturating_sub(back))
 }
 
@@ -266,17 +277,51 @@ fn a_galaxy_page_dates_its_banner_by_the_readings_it_draws() {
         for (page, time) in MIXED {
             let p = painted(&rig, &device, page);
             let want = format!("Reconnecting\u{2026} Values below are from {time}.");
-            assert!(p.has(&want), "{link:?} {page:?}: want {want:?} in {:?}", p.texts);
+            assert!(
+                p.has(&want),
+                "{link:?} {page:?}: want {want:?} in {:?}",
+                p.texts
+            );
         }
         // The device page draws the wear, the mode and levels and the More rows: 14:20 (touch
         // lock), not the 14:21 of the cycle and the double tap it does not draw.
         let device_from = match link_view_for(&device, Scope::Device) {
             LinkView::Connecting { earlier } => earlier,
             LinkView::Reconnecting { values_from } => Some(values_from),
-            other => panic!("{link:?}: {other:?}"),
+            other @ (LinkView::Live { .. }
+            | LinkView::Snapshot { .. }
+            | LinkView::Earlier { .. }
+            | LinkView::NoValues
+            | LinkView::Busy
+            | LinkView::Lost { .. }
+            | LinkView::NotConnected { .. }) => panic!("{link:?}: {other:?}"),
         };
         assert_eq!(device_from, Some(at(&rig, "14:20")), "{link:?}");
     }
+}
+
+// A card and a sidebar row draw the Galaxy mode while the link is not connected
+// (`view::galaxy::home::mode_line`, mock :656, :846), the way a Sony card draws its listening
+// mode, so the mode dates their line then. On a connected link an old mode is "Not read yet",
+// not drawn, and dates nothing.
+#[test]
+fn a_card_dates_its_line_by_the_galaxy_mode_it_draws() {
+    let rig = stale_rig();
+    let mut device = mixed(&rig);
+    device.link = LinkState::Reconnecting {
+        lost_at: at(&rig, "14:29"),
+    };
+    assert_eq!(
+        drawn_since(&device, Scope::Summary),
+        Some(at(&rig, "14:18"))
+    );
+    device.link = LinkState::Connected {
+        since: at(&rig, "14:31"),
+    };
+    assert_eq!(
+        drawn_since(&device, Scope::Summary),
+        Some(at(&rig, "14:00"))
+    );
 }
 
 // ---- Connected but not read again ----
@@ -349,7 +394,11 @@ fn about_marks_an_old_firmware_version() {
     assert!(p.has("as of 14:29"), "{:?}", p.texts);
     let live = Rig::state("galaxy-device.dark");
     let p = painted(&live, live.device(), SubPage::About);
-    assert!(!p.texts.iter().any(|t| t.contains("as of")), "{:?}", p.texts);
+    assert!(
+        !p.texts.iter().any(|t| t.contains("as of")),
+        "{:?}",
+        p.texts
+    );
 }
 
 // ---- Shutdown ----

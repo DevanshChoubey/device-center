@@ -66,8 +66,9 @@ pub enum Scope {
     /// The device page: the batteries, the listening mode and the readings behind the "More"
     /// rows.
     Device,
-    /// A Home card and a sidebar row: the batteries, and the listening mode on a link that is not
-    /// connected (on a connected link neither draws an old mode).
+    /// A Home card and a sidebar row: the batteries, and the listening mode (a Galaxy device's
+    /// noise control) on a link that is not connected (on a connected link neither draws an old
+    /// mode).
     Summary,
     /// A sub page: the readings it draws.
     Sub(SubPage),
@@ -99,8 +100,11 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         // A card and a row draw the mode only while no link is connected; on a connected link a
         // stale mode is "not read yet" (card) or absent (row), so it does not date the line.
         Scope::Summary if link_is_connected(snapshot) => batteries.collect(),
+        // A Galaxy card's mode line is its noise control, by the same rule
+        // (`view::galaxy::home::mode_line`).
         Scope::Summary => batteries
             .chain([freshness_of(&snapshot.listening)])
+            .chain(galaxy)
             .collect(),
         Scope::Sub(SubPage::Sound) => vec![
             freshness_of(&snapshot.equalizer),
@@ -169,10 +173,12 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             freshness_of(&g.touch_and_hold),
             freshness_of(&g.noise_cycle),
         ],
-        // About draws the firmware, a generic reading. A card and a sidebar row draw no Galaxy
-        // reading (`view::home`), and the Sony pages none at all.
-        Scope::Summary
-        | Scope::Sub(SubPage::About | SubPage::Sound | SubPage::Controls | SubPage::Battery) => {
+        // A card and a sidebar row draw the mode only while the link is not connected; on a
+        // connected link an old mode is "Not read yet" (`view::galaxy::home::mode_line`).
+        Scope::Summary if link_is_connected(snapshot) => Vec::new(),
+        Scope::Summary => vec![freshness_of(&g.noise_control)],
+        // About draws the firmware, a generic reading, and the Sony pages no Galaxy reading.
+        Scope::Sub(SubPage::About | SubPage::Sound | SubPage::Controls | SubPage::Battery) => {
             Vec::new()
         }
     }
