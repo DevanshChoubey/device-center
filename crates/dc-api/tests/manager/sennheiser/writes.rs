@@ -771,3 +771,55 @@ async fn after_a_drop_writes_every_25_s_heal_once_the_debt_is_forgotten() {
         [NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED, CONFIRMED]
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_restored_before_the_set_goes_out_is_not_the_effect_of_the_write() {
+    // The write is asked for while the anc read of a refresh is in flight, so the SET waits for
+    // it. A notification and then that read's reply (both "on") come before the SET goes out:
+    // they cannot be its effect, so the write goes back to pending and the SET follows. The
+    // read-back says "off": Confirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the
+    // restore is our rule (rule A3: only the device's report after the SET confirms)
+    let (head, tail) = refresh_split_at_anc(1_000);
+    let anc_out_at: u32 = head
+        .last()
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut extra = head;
+    extra.extend([
+        line(anc_out_at + 100, "in", 0x1a85, &[1]),
+        line(anc_out_at + 150, "in", 0x1b05, &[1]),
+        line(anc_out_at + 160, "out", SET_ANC, &[0]),
+        line(anc_out_at + 170, "in", 0x1b04, &[]),
+        line(anc_out_at + 180, "out", GET_ANC, &[]),
+        line(anc_out_at + 190, "in", 0x1b05, &[0]),
+    ]);
+    extra.extend(tail);
+    let (outcome, mismatches) = anc_off_after(extra, &[1_000], u64::from(anc_out_at) + 50).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(outcome, CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_reply_that_pays_off_an_old_read_does_not_refuse_the_write() {
+    // The anc read at 1 s is never answered. At 8 s the write goes out; the device's late error
+    // reply to that old read (`0x1b85`, the GET's error, not the SET's `0x1b84`) arrives after
+    // the SET. It pays off the old read and says nothing about the write; the SET is then
+    // acknowledged and read back "off": Confirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (error reply = request | 0x0180), c7d169b
+    let mut extra = refresh_lines(1_000, None);
+    extra.extend([
+        line(8_000, "out", SET_ANC, &[0]),
+        line(8_005, "in", 0x1b85, &[]),
+        line(8_010, "in", 0x1b04, &[]),
+        line(8_020, "out", GET_ANC, &[]),
+        line(8_030, "in", 0x1b05, &[0]),
+    ]);
+    let (outcome, mismatches) = anc_off_after(extra, &[1_000], 8_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(outcome, CONFIRMED);
+}
