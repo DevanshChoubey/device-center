@@ -14,10 +14,11 @@ pub fn needs_uncached_requery(sdp_records: usize, rfcomm_uuids: usize) -> bool {
 /// Whether a listing read a device's service records, so its UUIDs and `PnP` ID mean something.
 ///
 /// `false` is "not identified yet" (never "no services", rule A1): the RFCOMM status was
-/// `DeviceNotConnected` and the cache held nothing, or the uncached requery timed out. A
+/// `DeviceNotConnected` or the device is disconnected, and the cache held nothing, or the uncached requery timed out. A
 /// connected device whose services came back empty did answer, so it is `true`.
 #[must_use]
 pub fn identity_read(
+    connected: bool,
     not_connected_status: bool,
     requery_timed_out: bool,
     sdp_records: usize,
@@ -26,7 +27,10 @@ pub fn identity_read(
     if requery_timed_out {
         return false;
     }
-    !(not_connected_status && sdp_records == 0 && rfcomm_uuids == 0)
+    // A disconnected device with nothing cached is unread whatever status Windows gave: whether
+    // it says `DeviceNotConnected` or an empty `Success` is `pending` (hardware step W-1).
+    let cold = !connected || not_connected_status;
+    !(cold && sdp_records == 0 && rfcomm_uuids == 0)
 }
 
 /// Maps the failure of the default-adapter lookup. A null result (code 0) means there is no
@@ -121,16 +125,18 @@ mod tests {
         // Behaviour defined here, matching the macOS ruling (M3 review I1): a cold cache is
         // "not identified yet", never "no services", and never a failed listing.
         // A disconnected device (RFCOMM status DeviceNotConnected) with no cached records.
-        assert!(!identity_read(true, false, 0, 0));
+        assert!(!identity_read(false, true, false, 0, 0));
+        // Whatever status Windows gives a disconnected device with an empty cache (I4).
+        assert!(!identity_read(false, false, false, 0, 0));
         // The same device with cached records, or one record kind, was read.
-        assert!(identity_read(true, false, 2, 3));
-        assert!(identity_read(true, false, 0, 1));
-        assert!(identity_read(true, false, 1, 0));
+        assert!(identity_read(false, true, false, 2, 3));
+        assert!(identity_read(false, true, false, 0, 1));
+        assert!(identity_read(false, true, false, 1, 0));
         // A connected device whose (uncached) services came back: truly no services.
-        assert!(identity_read(false, false, 0, 0));
+        assert!(identity_read(true, false, false, 0, 0));
         // The uncached requery timed out: nothing was learned.
-        assert!(!identity_read(false, true, 0, 0));
-        assert!(!identity_read(false, true, 2, 0));
+        assert!(!identity_read(true, false, true, 0, 0));
+        assert!(!identity_read(true, false, true, 2, 0));
     }
 
     #[test]

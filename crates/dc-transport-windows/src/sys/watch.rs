@@ -12,12 +12,25 @@
 //! - that `ConnectionStatusChanged` fires for a headphone link that drops on power-off;
 //! - that switching the radio off or on reaches us through `Radio.StateChanged` (the transport
 //!   contract asks for `Disconnected` or a closed stream when the adapter goes off);
-//! - that the paired-state watcher's `Updated` is not noisy (each one makes the manager relist).
+//! - that the paired-state watcher's `Updated` is not noisy (each one makes the manager relist);
+//! - that `Stopped` is raised when the watcher aborts (the `DeviceWatcherStatus` page says only
+//!   that no further events follow); the radio handler therefore also reads `Status()`;
+//! - that the fresh `BluetoothDevice` a listing builds already shows the new `ConnectionStatus`
+//!   when our callback fires (a relist right after a callback must see the new state);
+//! - that `FromIdAsync` works with the radio off at start (a device not opened is picked up by
+//!   the resync on the next radio change).
+//!
+//! Control signals cannot be lost: `Stopped`, a lost `EnumerationCompleted`, a radio change and
+//! a command-queue overflow are flags with a `Notify`, not queue items. An overflow makes the task
+//! resync against a fresh listing of the paired IDs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
 use windows::Devices::Enumeration::{
     DeviceInformation, DeviceInformationUpdate, DeviceWatcher, DeviceWatcherStatus,
@@ -31,12 +44,34 @@ use super::cancel::awaited;
 use super::win_error;
 use crate::addr::addr_from_u64;
 use crate::error::WinError;
-use crate::raw::{EVENT_CAPACITY, REQUERY_TIMEOUT, RawEvent};
+use crate::raw::{EVENT_CAPACITY, RawEvent};
 use crate::watch_rule::{Followed, watch_event};
 
 /// Capacity of the queue between WinRT's threads and the watcher task. A full queue drops the
 /// notification (logged); a handler never waits.
 const COMMAND_CAPACITY: usize = 64;
+
+/// How long one paired device may take to open before it is skipped (a resync retries it).
+const DEVICE_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Signals that must never be lost, shared with the WinRT handlers.
+#[derive(Default)]
+struct Signals {
+    stopped: AtomicBool,
+    /// `EnumerationCompleted` could not be queued.
+    enumeration_lost: AtomicBool,
+    /// Some command was dropped: the followed set must be repaired from a fresh listing.
+    overflow: AtomicBool,
+    radio: AtomicBool,
+    wake: Notify,
+}
+
+impl Signals {
+    fn raise(&self, flag: &AtomicBool) {
+        flag.store(true, Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+}
 
 /// What a WinRT handler tells the watcher task.
 enum Command {
@@ -44,8 +79,6 @@ enum Command {
     Updated(HSTRING),
     Removed(HSTRING),
     EnumerationCompleted,
-    Stopped,
-    RadioChanged,
 }
 
 /// Starts the watcher task on `handle` and returns the event stream. The task ends, and the
@@ -63,9 +96,16 @@ fn emit(tx: &mpsc::Sender<RawEvent>, event: RawEvent) {
     }
 }
 
-fn command(tx: &mpsc::Sender<Command>, command: Command) {
+/// Queues a command, in order. A full queue sets the overflow flag (and a lost
+/// `EnumerationCompleted` its own), so the task repairs the state instead of missing it.
+fn command(tx: &mpsc::Sender<Command>, signals: &Signals, command: Command) {
+    let enumeration = matches!(command, Command::EnumerationCompleted);
     if tx.try_send(command).is_err() {
-        tracing::debug!("watcher command queue full or closed; notification dropped");
+        tracing::debug!("watcher command queue full or closed; the task will resync");
+        if enumeration {
+            signals.raise(&signals.enumeration_lost);
+        }
+        signals.raise(&signals.overflow);
     }
 }
 
@@ -84,7 +124,7 @@ struct Session {
 
 impl Session {
     /// Creates the watcher over the paired devices and registers its handlers; not started yet.
-    fn open(cmd: &mpsc::Sender<Command>) -> Result<Self, WinError> {
+    fn open(cmd: &mpsc::Sender<Command>, signals: &Arc<Signals>) -> Result<Self, WinError> {
         let selector =
             BluetoothDevice::GetDeviceSelectorFromPairingState(true).map_err(|e| win_error(&e))?;
         let watcher =
@@ -100,12 +140,13 @@ impl Session {
             devices: BTreeMap::new(),
         };
         let tx = cmd.clone();
+        let sig = Arc::clone(signals);
         me.added = Some(
             me.watcher
                 .Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(
                     move |_, info| {
                         if let Some(id) = info.as_ref().and_then(|i| i.Id().ok()) {
-                            command(&tx, Command::Added(id));
+                            command(&tx, &sig, Command::Added(id));
                         }
                         Ok(())
                     },
@@ -113,13 +154,14 @@ impl Session {
                 .map_err(|e| win_error(&e))?,
         );
         let tx = cmd.clone();
+        let sig = Arc::clone(signals);
         me.updated = Some(
             me.watcher
                 .Updated(
                     &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(
                         move |_, update| {
                             if let Some(id) = update.as_ref().and_then(|u| u.Id().ok()) {
-                                command(&tx, Command::Updated(id));
+                                command(&tx, &sig, Command::Updated(id));
                             }
                             Ok(())
                         },
@@ -128,13 +170,14 @@ impl Session {
                 .map_err(|e| win_error(&e))?,
         );
         let tx = cmd.clone();
+        let sig = Arc::clone(signals);
         me.removed = Some(
             me.watcher
                 .Removed(
                     &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(
                         move |_, update| {
                             if let Some(id) = update.as_ref().and_then(|u| u.Id().ok()) {
-                                command(&tx, Command::Removed(id));
+                                command(&tx, &sig, Command::Removed(id));
                             }
                             Ok(())
                         },
@@ -142,34 +185,45 @@ impl Session {
                 )
                 .map_err(|e| win_error(&e))?,
         );
+        me.register_lifecycle(cmd, signals)?;
+        Ok(me)
+    }
+
+    /// Registers `EnumerationCompleted` (queued, in order) and `Stopped` (a flag).
+    fn register_lifecycle(
+        &mut self,
+        cmd: &mpsc::Sender<Command>,
+        signals: &Arc<Signals>,
+    ) -> Result<(), WinError> {
         let tx = cmd.clone();
-        me.enumerated = Some(
-            me.watcher
+        let sig = Arc::clone(signals);
+        self.enumerated = Some(
+            self.watcher
                 .EnumerationCompleted(&TypedEventHandler::<DeviceWatcher, IInspectable>::new(
                     move |_, _| {
-                        command(&tx, Command::EnumerationCompleted);
+                        command(&tx, &sig, Command::EnumerationCompleted);
                         Ok(())
                     },
                 ))
                 .map_err(|e| win_error(&e))?,
         );
-        let tx = cmd.clone();
-        me.stopped = Some(
-            me.watcher
+        let sig = Arc::clone(signals);
+        self.stopped = Some(
+            self.watcher
                 .Stopped(&TypedEventHandler::<DeviceWatcher, IInspectable>::new(
                     move |_, _| {
-                        command(&tx, Command::Stopped);
+                        sig.raise(&sig.stopped);
                         Ok(())
                     },
                 ))
                 .map_err(|e| win_error(&e))?,
         );
-        Ok(me)
+        Ok(())
     }
 
     /// Follows the default adapter's radio, so a switch-off or switch-on makes the manager list
     /// again. Best effort: without a radio the device events still work.
-    async fn follow_radio(&mut self, cmd: &mpsc::Sender<Command>) {
+    async fn follow_radio(&mut self, signals: &Arc<Signals>) {
         let radio = match default_adapter().await {
             Ok(adapter) => match awaited!(adapter.GetRadioAsync()) {
                 Ok(radio) => radio,
@@ -183,9 +237,9 @@ impl Session {
                 return;
             }
         };
-        let tx = cmd.clone();
+        let sig = Arc::clone(signals);
         let handler = TypedEventHandler::<Radio, IInspectable>::new(move |_, _| {
-            command(&tx, Command::RadioChanged);
+            sig.raise(&sig.radio);
             Ok(())
         });
         match radio.StateChanged(&handler) {
@@ -264,14 +318,19 @@ impl Drop for Session {
 /// The watcher task: owns the session until the receiver drops or the watcher stops.
 async fn run(tx: mpsc::Sender<RawEvent>) {
     let (cmd_tx, mut cmd_rx) = mpsc::channel(COMMAND_CAPACITY);
-    let mut session = match Session::open(&cmd_tx) {
+    let signals = Arc::new(Signals::default());
+    let mut session = match Session::open(&cmd_tx, &signals) {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(error = %e, "connection watcher could not be created; no events");
             return;
         }
     };
-    session.follow_radio(&cmd_tx).await;
+    // Rule D4: every await that can take long is raced with the receiver closing.
+    tokio::select! {
+        () = tx.closed() => return,
+        () = session.follow_radio(&signals) => {}
+    }
     if let Err(e) = session.watcher.Start() {
         tracing::warn!(error = ?win_error(&e), "connection watcher did not start; no events");
         return;
@@ -281,22 +340,62 @@ async fn run(tx: mpsc::Sender<RawEvent>) {
     loop {
         tokio::select! {
             () = tx.closed() => break,
-            next = cmd_rx.recv() => match next {
-                Some(Command::Stopped) => {
-                    let status = session.watcher.Status().ok();
-                    let aborted = status == Some(DeviceWatcherStatus::Aborted);
-                    tracing::warn!(aborted, "connection watcher stopped; the event stream ends");
+            keep_going = step(&mut session, &mut followed, &tx, &signals, &mut cmd_rx) => {
+                if !keep_going {
                     break;
                 }
-                Some(next) => apply(next, &mut session, &mut followed, &tx).await,
-                None => break,
-            },
+            }
         }
     }
     tracing::debug!("connection watcher closing");
 }
 
-/// Applies one notification. `Stopped` is handled by the caller.
+/// Handles the signals, then waits for and applies one command. `false` ends the stream.
+async fn step(
+    session: &mut Session,
+    followed: &mut Followed,
+    tx: &mpsc::Sender<RawEvent>,
+    signals: &Signals,
+    cmd_rx: &mut mpsc::Receiver<Command>,
+) -> bool {
+    if signals.stopped.load(Ordering::SeqCst) {
+        tracing::warn!("connection watcher stopped; the event stream ends");
+        return false;
+    }
+    if signals.radio.swap(false, Ordering::SeqCst) {
+        if session.watcher.Status().ok() == Some(DeviceWatcherStatus::Aborted) {
+            tracing::warn!("connection watcher aborted; the event stream ends");
+            return false;
+        }
+        // The radio went on or off: repair the set (a device not opened at start is retried),
+        // then one relist.
+        resync(session, followed, tx).await;
+        if let Some(addr) = followed.addrs().first() {
+            emit(tx, RawEvent::Changed(*addr));
+        }
+    }
+    if signals.overflow.swap(false, Ordering::SeqCst) {
+        resync(session, followed, tx).await;
+        if let Some(addr) = followed.addrs().first() {
+            emit(tx, RawEvent::Changed(*addr));
+        }
+    }
+    if signals.enumeration_lost.swap(false, Ordering::SeqCst)
+        && let Some(event) = followed.enumeration_completed()
+    {
+        emit(tx, event);
+    }
+    tokio::select! {
+        () = signals.wake.notified() => {}
+        next = cmd_rx.recv() => match next {
+            Some(next) => apply(next, session, followed, tx).await,
+            None => return false,
+        },
+    }
+    true
+}
+
+/// Applies one command.
 async fn apply(
     next: Command,
     session: &mut Session,
@@ -313,18 +412,52 @@ async fn apply(
         Command::Removed(id) => {
             let id = id.to_string();
             session.unfollow_device(&id);
-            if let Some((_, Some(event))) = followed.removed(&id) {
+            if let Some(event) = followed.removed(&id) {
                 emit(tx, event);
             }
         }
-        Command::EnumerationCompleted => followed.enumeration_completed(),
-        Command::RadioChanged => {
-            // The radio went on or off: every followed device is listed again.
-            for addr in followed.addrs() {
-                emit(tx, RawEvent::Changed(addr));
+        Command::EnumerationCompleted => {
+            if let Some(event) = followed.enumeration_completed() {
+                emit(tx, event);
             }
         }
-        Command::Stopped => {}
+    }
+}
+
+/// Repairs the followed set from a fresh listing of the paired IDs (a notification was lost, or
+/// the radio changed). Best effort: a failed listing is logged and the next signal retries.
+async fn resync(session: &mut Session, followed: &mut Followed, tx: &mpsc::Sender<RawEvent>) {
+    let Some(now) = paired_ids().await else {
+        return;
+    };
+    let (to_follow, dropped) = followed.resync(&now);
+    for (id, addr) in dropped {
+        session.unfollow_device(&id);
+        emit(tx, RawEvent::Changed(addr));
+    }
+    for id in to_follow {
+        added(&HSTRING::from(id), session, followed, tx).await;
+    }
+}
+
+/// The IDs of the paired devices now, or `None` (logged) if Windows does not list them.
+async fn paired_ids() -> Option<BTreeSet<String>> {
+    let selector = BluetoothDevice::GetDeviceSelectorFromPairingState(true).ok()?;
+    match awaited!(DeviceInformation::FindAllAsyncAqsFilter(&selector)) {
+        Ok(infos) => {
+            // The collection's iterator is `!Send`; it is consumed before any await.
+            let ids: Vec<DeviceInformation> = infos.into_iter().collect();
+            Some(
+                ids.iter()
+                    .filter_map(|i| i.Id().ok())
+                    .map(|id| id.to_string())
+                    .collect(),
+            )
+        }
+        Err(e) => {
+            tracing::debug!(error = ?win_error(&e), "paired devices not listed for a resync");
+            None
+        }
     }
 }
 
@@ -336,8 +469,8 @@ async fn added(
     tx: &mpsc::Sender<RawEvent>,
 ) {
     // This task is spawned on the captured runtime, so a timer context exists. A device that
-    // does not open in time is skipped (logged), not waited for.
-    let opened = tokio::time::timeout(REQUERY_TIMEOUT, async {
+    // does not open in time is skipped (logged); a resync retries it.
+    let opened = tokio::time::timeout(DEVICE_OPEN_TIMEOUT, async {
         awaited!(BluetoothDevice::FromIdAsync(id))
     })
     .await;

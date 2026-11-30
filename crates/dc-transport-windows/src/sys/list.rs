@@ -95,6 +95,7 @@ async fn describe(
         }
     }
     let identity_read = identity_read(
+        connected,
         found.not_connected,
         timed_out,
         found.sdp_records,

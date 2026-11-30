@@ -34,6 +34,8 @@ pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, Tra
 /// Listing, forgetting, opening an RFCOMM link and connection events work; `scan` and `pair` keep
 /// the trait's `NotOnThisPlatform` defaults. The events come from a `DeviceWatcher`, a connection
 /// handler per paired device and the radio's state (`pending` until hardware steps W-5 to W-9).
+/// A radio change is reported as `Changed` for one device, not `Disconnected` for each: the
+/// manager lists again on any event, which is what the `Transport::events` contract needs.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 pub struct WinRtTransport {
