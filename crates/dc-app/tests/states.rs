@@ -211,8 +211,10 @@ fn time_does_not_go_back() {
 }
 
 #[test]
-fn has_finds_nothing_that_is_not_drawn() {
-    // The app draws no screen yet (Task 12 on), so no label is on it.
+fn has_finds_only_what_is_drawn() {
+    // Since the shell (Task 14) the sidebar lists the device, so its label is on the screen;
+    // a label nothing draws is not found.
     let rig = Rig::state("home.dark");
-    assert!(!rig.has("Studio Cans"));
+    assert!(rig.has("Studio Cans"));
+    assert!(!rig.has("Not drawn anywhere"));
 }

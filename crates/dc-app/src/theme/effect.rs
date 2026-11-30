@@ -145,3 +145,30 @@ pub const DIALOG_SHADOW_DARK: [RgbaShadow; 2] = [
         alpha: 0.08,
     },
 ];
+
+/// `--float` of the light theme, its drop shadow (design/mock/index.html:38): the sidebar's and
+/// the main bar capsules' `box-shadow`. The inset highlight that follows it in the CSS is
+/// drawn as a line (gap G27).
+pub const FLOAT_SHADOW_LIGHT: RgbaShadow = RgbaShadow {
+    x: 0.0,
+    y: 12.0,
+    blur: 40.0,
+    spread: 0.0,
+    rgb: [10, 12, 40],
+    alpha: 0.14,
+};
+/// `--float` of the dark theme, its drop shadow (design/mock/index.html:61).
+pub const FLOAT_SHADOW_DARK: RgbaShadow = RgbaShadow {
+    x: 0.0,
+    y: 12.0,
+    blur: 40.0,
+    spread: 0.0,
+    rgb: [0, 0, 0],
+    alpha: 0.35,
+};
+/// `.add-btn.active, .gear-btn.active background`: the accent's share, in percent
+/// (design/mock/index.html:138).
+pub const FOOT_ACTIVE_BG_PERCENT: u8 = 25;
+/// `.add-btn.active, .gear-btn.active border-color`: the accent's share, in percent
+/// (design/mock/index.html:138).
+pub const FOOT_ACTIVE_BORDER_PERCENT: u8 = 45;

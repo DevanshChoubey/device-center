@@ -195,3 +195,10 @@ pub fn tone_for(index: usize) -> Color32 {
     let [first, ..] = rotated;
     first
 }
+
+/// The titlebar's close dot (`.dots i:nth-child(1)`, design/mock/index.html:90).
+pub const DOT_CLOSE: Color32 = Color32::from_rgb(0xff, 0x5f, 0x57);
+/// The titlebar's minimise dot (`.dots i:nth-child(2)`, design/mock/index.html:90).
+pub const DOT_MINIMIZE: Color32 = Color32::from_rgb(0xfe, 0xbc, 0x2e);
+/// The titlebar's maximise dot (`.dots i:nth-child(3)`, design/mock/index.html:90).
+pub const DOT_MAXIMIZE: Color32 = Color32::from_rgb(0x28, 0xc8, 0x40);

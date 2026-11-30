@@ -4,6 +4,7 @@
 
 use crate::DcApp;
 use crate::core::AppCore;
+use crate::paint::svg::Svgs;
 
 impl DcApp {
     /// The app around a core the caller built, for tests that drive the manager's runtime and
@@ -13,6 +14,7 @@ impl DcApp {
         Self {
             core,
             closing: false,
+            svgs: Svgs::default(),
         }
     }
 
@@ -24,5 +26,12 @@ impl DcApp {
     /// The core, to drain events between frames and to set the route, as the rig does.
     pub fn core_mut(&mut self) -> &mut AppCore {
         &mut self.core
+    }
+}
+
+impl AppCore {
+    /// Adds `height` points below the page, so a page that draws little can be scrolled.
+    pub fn set_extra_content(&mut self, height: f32) {
+        self.extra_content = height;
     }
 }
