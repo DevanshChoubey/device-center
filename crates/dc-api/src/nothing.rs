@@ -1,0 +1,497 @@
+//! The Nothing and CMF part of a device snapshot: the readings only these devices have, the
+//! settings a front end can ask for, and how such a device's snapshot is filled when no session
+//! reads it.
+//!
+//! Battery, parts and firmware of a Nothing device live in the generic [`DeviceSnapshot`] fields,
+//! so there is no second battery anywhere. Every Sony-only field of a Nothing device is
+//! `Unsupported`, and every Nothing-only reading of any other device is absent
+//! ([`DeviceSnapshot::nothing`] is `None`).
+//!
+//! This module is the only place a front end imports Nothing types from (`dc_api::nothing`).
+
+use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::nothing::models::{BatteryLayout, NothingModel};
+
+pub use dc_protocol::nothing::models::{EqPreset as NothingEq, NoiseMode as NothingNoise};
+
+use crate::DeviceSnapshot;
+use crate::session::reading::time_out;
+
+/// Enhanced bass: on or off, and its level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnhancedBass {
+    /// Whether it is on.
+    pub enabled: bool,
+    /// The level, as the device reports it (half the wire byte).
+    pub level: u8,
+}
+
+/// What the model offers, for a front end to list and to check a value against before it asks.
+/// Empty or `None` while the model is not known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NothingChoices {
+    /// The noise control modes the model has.
+    pub noise: Vec<NothingNoise>,
+    /// The equalizer presets that can be chosen (not `Advanced`, which the device sets itself).
+    pub eq: Vec<NothingEq>,
+    /// The highest enhanced bass level that can be asked for; `None` without enhanced bass.
+    pub bass_max: Option<u8>,
+    /// Whether multipoint can be changed from here: not on a model that restarts when it changes.
+    pub multipoint_settable: bool,
+}
+
+/// The readings only Nothing and CMF devices have. Battery, parts and firmware are in the generic
+/// [`DeviceSnapshot`] fields.
+///
+/// Every reading says why it has no value when it has none (rule A1); a feature the model lacks is
+/// `Unsupported`. A setting that can be changed is a [`WriteState`]: the value shown is the last
+/// one the device confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NothingReadings {
+    /// The model id the device reported, as four upper-case hex digits (`B171`).
+    pub model_id: Reading<String>,
+    /// Noise control.
+    pub noise_control: Reading<WriteState<NothingNoise>>,
+    /// Personalised noise cancelling.
+    pub personalized_anc: Reading<WriteState<bool>>,
+    /// The equalizer preset.
+    pub eq_preset: Reading<WriteState<NothingEq>>,
+    /// Enhanced bass.
+    pub enhanced_bass: Reading<WriteState<EnhancedBass>>,
+    /// Low latency mode.
+    pub low_latency: Reading<WriteState<bool>>,
+    /// In-ear detection.
+    pub in_ear_detection: Reading<WriteState<bool>>,
+    /// Spatial audio.
+    pub spatial_audio: Reading<WriteState<bool>>,
+    /// Multipoint (dual connection). Read-only on a model that restarts when it changes.
+    pub multipoint: Reading<WriteState<bool>>,
+    /// What the model offers.
+    pub choices: NothingChoices,
+}
+
+/// A Nothing setting a front end can ask the device to change. One variant per writable reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NothingSetting {
+    /// Set noise control.
+    NoiseControl(NothingNoise),
+    /// Turn personalised noise cancelling on or off.
+    PersonalizedAnc(bool),
+    /// Select an equalizer preset.
+    EqPreset(NothingEq),
+    /// Set enhanced bass: off, or on at a level from 1.
+    EnhancedBass(EnhancedBass),
+    /// Turn low latency mode on or off.
+    LowLatency(bool),
+    /// Turn in-ear detection on or off.
+    InEarDetection(bool),
+    /// Turn spatial audio on or off.
+    SpatialAudio(bool),
+    /// Turn multipoint on or off.
+    Multipoint(bool),
+}
+
+const BUDS: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+const SINGLE: [Part; 1] = [Part::Single];
+
+/// The battery parts a model reports.
+pub(crate) fn parts(model: &NothingModel) -> &'static [Part] {
+    match model.battery {
+        BatteryLayout::Buds => &BUDS,
+        BatteryLayout::Single => &SINGLE,
+    }
+}
+
+/// The kind of device a model is: the headphones of the family say so in their name.
+pub(crate) fn class_of(model: &NothingModel) -> DeviceClass {
+    if model.name.contains("Headphone") {
+        DeviceClass::Headphones
+    } else {
+        DeviceClass::Earbuds
+    }
+}
+
+/// Visits every reading of [`NothingReadings`]. `plain` for those that are not written, `write`
+/// for those that are.
+pub(crate) trait Visitor {
+    fn plain<T>(&mut self, reading: &mut Reading<T>);
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>);
+}
+
+pub(crate) fn visit(n: &mut NothingReadings, v: &mut impl Visitor) {
+    v.plain(&mut n.model_id);
+    v.write(&mut n.noise_control);
+    v.write(&mut n.personalized_anc);
+    v.write(&mut n.eq_preset);
+    v.write(&mut n.enhanced_bass);
+    v.write(&mut n.low_latency);
+    v.write(&mut n.in_ear_detection);
+    v.write(&mut n.spatial_audio);
+    v.write(&mut n.multipoint);
+}
+
+/// Every value turns stale as of the time; a pending write is not confirmed first (rule A5).
+pub(crate) struct Stale(pub(crate) Timestamp);
+
+impl Visitor for Stale {
+    fn plain<T>(&mut self, reading: &mut Reading<T>) {
+        let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        *reading = old.make_stale(self.0);
+    }
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        *reading = time_out(old).make_stale(self.0);
+    }
+}
+
+/// A link came up: what a value of an earlier link says is stale, and an error of an earlier
+/// link ("not connected", "no reply", "not reported", ...) no longer holds: nothing has been read
+/// on this link yet (rule A2).
+#[cfg_attr(not(test), expect(dead_code, reason = "the session (task 7) uses it"))]
+pub(crate) struct LinkUp(pub(crate) Timestamp);
+
+#[cfg_attr(not(test), expect(dead_code, reason = "the session (task 7) uses it"))]
+impl LinkUp {
+    fn reset<T>(reading: &mut Reading<T>) {
+        if matches!(reading, Reading::Error(_)) {
+            *reading = Reading::Error(ReadError::NotReadYet);
+        }
+    }
+}
+
+impl Visitor for LinkUp {
+    fn plain<T>(&mut self, reading: &mut Reading<T>) {
+        Self::reset(reading);
+        let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        *reading = old.make_stale(self.0);
+    }
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        Self::reset(reading);
+        let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        *reading = time_out(old).make_stale(self.0);
+    }
+}
+
+fn unsupported<T>(model: &NothingModel, feature: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("{} has no {feature}", model.name),
+    }
+}
+
+/// `reading` follows whether the model has the feature: `Unsupported` when it has not, and not
+/// `Unsupported` when it has (an earlier model guess may have said otherwise).
+fn shape<T>(reading: &mut Reading<T>, model: &NothingModel, has: bool, feature: &str) {
+    if !has {
+        *reading = unsupported(model, feature);
+    } else if matches!(reading, Reading::Unsupported { .. }) {
+        *reading = Reading::Error(ReadError::NotReadYet);
+    }
+}
+
+impl NothingReadings {
+    /// Every reading is `why`; nothing is known about the model yet.
+    fn unknown(why: &ReadError) -> Self {
+        fn e<T>(why: &ReadError) -> Reading<T> {
+            Reading::Error(why.clone())
+        }
+        Self {
+            model_id: e(why),
+            noise_control: e(why),
+            personalized_anc: e(why),
+            eq_preset: e(why),
+            enhanced_bass: e(why),
+            low_latency: e(why),
+            in_ear_detection: e(why),
+            spatial_audio: e(why),
+            multipoint: e(why),
+            choices: NothingChoices::default(),
+        }
+    }
+
+    /// The readings of a device whose model is `model` (if known) and that nothing has read:
+    /// every reading `why`, except those the model lacks (rule A1).
+    pub(crate) fn for_model(model: Option<&NothingModel>, why: &ReadError) -> Self {
+        let mut readings = Self::unknown(why);
+        if let Some(model) = model {
+            readings.set_model(model);
+        }
+        readings
+    }
+
+    /// The model is known now: features it lacks become `Unsupported`, and a front end's choices
+    /// are filled from its tables.
+    pub(crate) fn set_model(&mut self, model: &NothingModel) {
+        let caps = model.caps;
+        shape(
+            &mut self.noise_control,
+            model,
+            !model.noise.is_empty(),
+            "noise control",
+        );
+        shape(
+            &mut self.personalized_anc,
+            model,
+            caps.personalized_anc,
+            "personalised noise cancelling",
+        );
+        shape(
+            &mut self.eq_preset,
+            model,
+            !model.eq.0.is_empty(),
+            "equalizer",
+        );
+        shape(
+            &mut self.enhanced_bass,
+            model,
+            caps.enhanced_bass.is_some(),
+            "enhanced bass",
+        );
+        shape(
+            &mut self.low_latency,
+            model,
+            caps.low_latency,
+            "low latency mode",
+        );
+        shape(
+            &mut self.in_ear_detection,
+            model,
+            caps.in_ear_detection,
+            "in-ear detection",
+        );
+        shape(
+            &mut self.spatial_audio,
+            model,
+            caps.spatial_audio,
+            "spatial audio",
+        );
+        shape(
+            &mut self.multipoint,
+            model,
+            caps.dual_connection,
+            "multipoint",
+        );
+        self.choices = NothingChoices {
+            noise: model.noise.0.iter().map(|(_, mode)| *mode).collect(),
+            eq: model
+                .eq
+                .0
+                .iter()
+                .map(|(_, preset)| *preset)
+                .filter(|preset| *preset != NothingEq::Advanced)
+                .collect(),
+            bass_max: caps.enhanced_bass.map(bass_max),
+            multipoint_settable: caps.dual_connection && !caps.dual_connection_reboot,
+        };
+    }
+}
+
+/// The highest bass level a user can ask for: the model's cap, and never above 5 (plan call 6).
+pub(crate) fn bass_max(cap: u8) -> u8 {
+    cap.min(5)
+}
+
+/// A Sony-only reading, which a Nothing device does not have.
+fn no_sony_on<T>(on: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("not available on {on}"),
+    }
+}
+
+/// Fills the snapshot of a Nothing device that no session is reading: its parts and battery, the
+/// firmware, the Nothing readings and the Sony fields. `model` is what the name says, if
+/// anything.
+pub(crate) fn apply(s: &mut DeviceSnapshot, model: Option<&NothingModel>, why: &ReadError) {
+    let on = model.map_or("this device", |m| m.name);
+    s.listening = no_sony_on(on);
+    s.equalizer = no_sony_on(on);
+    s.speak_to_chat = no_sony_on(on);
+    s.speak_to_chat_config = no_sony_on(on);
+    s.dsee = no_sony_on(on);
+    s.pause_when_taken_off = no_sony_on(on);
+    s.auto_power_off = no_sony_on(on);
+    s.voice_notifications = no_sony_on(on);
+    s.paired_hosts = no_sony_on(on);
+    s.parts = model.map_or(&[], parts);
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: Reading::Error(why.clone()),
+        })
+        .collect();
+    s.firmware = Reading::Error(why.clone());
+    s.nothing = Some(NothingReadings::for_model(model, why));
+}
+
+/// Every reading of a Nothing device becomes `why`, except those the model lacks. Used while no
+/// session can run: the control channel is busy, the device went away, or nothing has connected
+/// yet.
+pub(crate) fn nothing_unreadable(
+    s: &mut DeviceSnapshot,
+    model: Option<&NothingModel>,
+    why: &ReadError,
+) {
+    apply(s, model, why);
+}
+
+/// Sets the model, class, brand and parts of a snapshot once the session knows which model it
+/// talks to (the model id the device reported, else its name).
+#[cfg_attr(not(test), expect(dead_code, reason = "the session (task 7) uses it"))]
+pub(crate) fn set_identity(s: &mut DeviceSnapshot, model: &'static NothingModel) {
+    s.model = Some(model.name);
+    s.class = Some(class_of(model));
+    s.parts = parts(model);
+    for part in parts(model) {
+        if !s.battery.iter().any(|r| r.part == *part) {
+            s.battery.push(PartReading {
+                part: *part,
+                reading: Reading::Error(ReadError::NotReadYet),
+            });
+        }
+    }
+    s.battery.retain(|r| parts(model).contains(&r.part));
+    if let Some(n) = s.nothing.as_mut() {
+        n.set_model(model);
+    }
+}
+
+impl NothingReadings {
+    /// Every value turns stale as of `since`; a pending write is not confirmed first (rule A5).
+    pub(crate) fn make_stale(&mut self, since: Timestamp) {
+        visit(self, &mut Stale(since));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_core::{Freshness, LinkState};
+    use dc_protocol::nothing::models::model_by_id;
+
+    use super::*;
+
+    fn ms(t: i64) -> Timestamp {
+        Timestamp::from_millis(t)
+    }
+
+    fn confirmed<T>(value: T, at: i64) -> Reading<WriteState<T>> {
+        Reading::Value {
+            value: WriteState::Confirmed(value),
+            freshness: Freshness::Live {
+                received_at: ms(at),
+            },
+        }
+    }
+
+    #[test]
+    fn make_stale_marks_nothing_readings() {
+        // derived-upstream: deviceConfigs/NothingEar.js (B171 has noise control, personalised ANC,
+        // equalizer, enhanced bass, in-ear detection, low latency and dual connection), c7d169b.
+        let model = model_by_id(0xB171).unwrap();
+        let mut n = NothingReadings::for_model(Some(model), &ReadError::NotReadYet);
+        n.noise_control = confirmed(NothingNoise::Transparency, 10);
+        n.low_latency = Reading::Value {
+            value: WriteState::Pending {
+                requested: true,
+                last_confirmed: false,
+                since: ms(20),
+            },
+            freshness: Freshness::Snapshot { read_at: ms(20) },
+        };
+        n.model_id = Reading::Value {
+            value: "B171".to_owned(),
+            freshness: Freshness::Snapshot { read_at: ms(5) },
+        };
+        let mut s =
+            DeviceSnapshot::not_connected(dc_core::DeviceId::from_bytes([1; 16]), None, None, None);
+        s.nothing = Some(n);
+        s.make_stale(ms(100));
+        let n = s.nothing.unwrap();
+        let stale = Freshness::Stale { since: ms(100) };
+        assert_eq!(
+            n.noise_control,
+            Reading::Value {
+                value: WriteState::Confirmed(NothingNoise::Transparency),
+                freshness: stale
+            }
+        );
+        // a pending write ends with the link: not confirmed, and the shown value is the old one
+        assert_eq!(
+            n.low_latency,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: true,
+                    last_confirmed: false
+                },
+                freshness: stale
+            }
+        );
+        assert_eq!(
+            n.model_id,
+            Reading::Value {
+                value: "B171".to_owned(),
+                freshness: stale
+            }
+        );
+        // the model lacks spatial audio: still unsupported, not stale
+        assert!(matches!(n.spatial_audio, Reading::Unsupported { .. }));
+        let _ = LinkState::NotConnected { last_seen: None };
+    }
+
+    #[test]
+    fn link_up_resets_errors_and_marks_values_stale() {
+        let model = model_by_id(0xB171).unwrap();
+        let mut n = NothingReadings::for_model(Some(model), &ReadError::NotConnected);
+        n.noise_control = confirmed(NothingNoise::Off, 10);
+        n.eq_preset = Reading::Error(ReadError::NoReply);
+        visit(&mut n, &mut LinkUp(ms(50)));
+        assert_eq!(
+            n.noise_control,
+            Reading::Value {
+                value: WriteState::Confirmed(NothingNoise::Off),
+                freshness: Freshness::Stale { since: ms(50) }
+            }
+        );
+        // an error of the earlier link no longer holds: nothing is read on this link yet
+        assert_eq!(n.eq_preset, Reading::Error(ReadError::NotReadYet));
+        assert_eq!(n.low_latency, Reading::Error(ReadError::NotReadYet));
+        assert!(matches!(n.spatial_audio, Reading::Unsupported { .. }));
+    }
+
+    #[test]
+    fn choices_follow_the_model_tables() {
+        // derived-upstream: deviceConfigs/NothingEar.js (bass level 5, dual connection, no
+        // reboot) and CMFBudsPro2.js (dual connection with reboot), c7d169b; via the model table.
+        let ear = NothingReadings::for_model(model_by_id(0xB171), &ReadError::NotReadYet);
+        assert_eq!(ear.choices.bass_max, Some(5));
+        assert!(ear.choices.multipoint_settable);
+        assert!(!ear.choices.eq.contains(&NothingEq::Advanced));
+        assert_ne!(ear.choices.noise, Vec::new());
+        let unknown = NothingReadings::for_model(None, &ReadError::NotConnected);
+        assert_eq!(unknown.choices, NothingChoices::default());
+        assert_eq!(
+            unknown.noise_control,
+            Reading::Error(ReadError::NotConnected)
+        );
+    }
+
+    #[test]
+    fn identity_follows_the_model() {
+        let mut s =
+            DeviceSnapshot::not_connected(dc_core::DeviceId::from_bytes([1; 16]), None, None, None);
+        apply(&mut s, None, &ReadError::NotReadYet);
+        assert!(s.parts.is_empty() && s.battery.is_empty());
+        set_identity(&mut s, model_by_id(0xB198).unwrap());
+        assert_eq!(s.model, Some("Nothing Headphone (a)"));
+        assert_eq!(s.class, Some(DeviceClass::Headphones));
+        assert_eq!(s.parts, &[Part::Single]);
+        assert_eq!(s.battery.len(), 1);
+        // a later model drops the parts it does not have
+        set_identity(&mut s, model_by_id(0xB171).unwrap());
+        assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+        assert_eq!(s.battery.len(), 3);
+        assert!(s.battery.iter().all(|b| b.part != Part::Single));
+        let n = s.nothing.unwrap();
+        assert_eq!(n.noise_control, Reading::Error(ReadError::NotReadYet));
+    }
+}
