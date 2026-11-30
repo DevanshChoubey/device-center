@@ -363,6 +363,38 @@ input[type=range]:disabled { opacity: .4; }
 .tray-off { color: var(--text-2); font-size: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
 .tray-off .card-art { width: 28px; height: 28px; opacity: .5; filter: none; }
 
+/* ---------- Galaxy Buds and pairing additions (proposed, not yet approved) ---------- */
+.tag { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--fill); color: var(--text-2); white-space: nowrap; }
+.tag.ok { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green); }
+.tag.warn { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange); }
+.row-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.seg button.pending { outline: 2px dashed var(--tone, var(--accent)); outline-offset: -2px; }
+.seg button:disabled { opacity: .4; cursor: default; }
+.seg.wrap { flex-wrap: wrap; justify-content: flex-end; border-radius: 18px; }
+.modes.six .mode { height: 38px; padding: 0 2px; }
+.modes.six .mode span { font-size: 12.5px; }
+.slider-row .val.wide { width: 52px; }
+.status-line { padding: 10px 20px 0; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+.status-line.err { color: var(--red); }
+.spin-s { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; flex-shrink: 0; }
+.empty { text-align: center; padding: 54px 28px 50px; }
+.empty .ico { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--fill); color: var(--text-2); }
+.empty .ico svg { width: 26px; height: 26px; }
+.empty h2 { font-family: var(--display); font-size: 18px; letter-spacing: -0.01em; margin: 0 0 6px; }
+.empty p { margin: 0 auto; max-width: 420px; color: var(--text-2); line-height: 1.5; }
+.step-ico { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--fill); color: var(--text-3); }
+.step-ico svg { width: 12px; height: 12px; }
+.step-ico.done { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green); }
+.step-ico.bad { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
+.flow-actions { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
+.flow-actions .btn { height: 38px; padding: 0 22px; }
+.passkey { font-family: var(--display); font-size: 42px; font-weight: 300; letter-spacing: .1em; margin: 6px 0 12px; }
+.code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-3); text-align: left; }
+.dialog-icon.ok { color: var(--green); } .dialog-icon.bt { color: var(--accent); }
+
+body[data-shot] { padding: 0; display: block; min-height: 0; }
+body[data-shot] .mockpanel { display: none; }
+
 /* ---------- Linux, no desktop blur: GNOME gives the window a solid background (Adwaita window_bg) ---------- */
 body[data-blur="off"] { --window: #fafafb; }
 body[data-blur="off"][data-theme="dark"] { --window: #242424; }
@@ -375,8 +407,9 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
 .mockpanel {
   position: fixed; left: 16px; bottom: 16px; width: 250px; background: #0a0a0a; color: #eee; border-radius: 12px;
   padding: 12px 12px 10px; font-size: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 100; font-family: var(--font);
-  border: 1px dashed #555;
+  border: 1px dashed #555; max-height: calc(100vh - 32px); overflow-y: auto;
 }
+.mockpanel h4 { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid #333; font-size: 11px; color: #ddd; }
 .mockpanel h3 { margin: 0 0 2px; font-size: 12px; }
 .mockpanel .note { color: #999; font-size: 10.5px; margin-bottom: 8px; }
 .mockpanel label { display: block; color: #aaa; font-size: 11px; margin: 8px 0 3px; }
@@ -428,9 +461,23 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
-  <select id="m-write"><option value="confirm">Confirms</option><option value="slow">Confirms slowly</option><option value="none">Never confirms</option></select>
+  <select id="m-write"><option value="confirm">Confirms</option><option value="slow">Confirms slowly</option><option value="none">Never confirms</option><option value="refuse">Refuses the change</option></select>
   <label>Watch</label>
   <select id="m-watch"><option value="synced">Synced</option><option value="syncing">Syncing</option><option value="notsupported">Feature not on model</option></select>
+  <h4>Galaxy Buds Pro (proposed)</h4>
+  <label>Link</label>
+  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="off">Not connected</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
+  <label>Wear and battery</label>
+  <select id="m-gwear"><option value="normal">Both in ears, all known</option><option value="oneCase">Right bud in case</option><option value="bothClosed">Both in closed case</option><option value="budOff">Right bud not reported</option><option value="caseNR">Case not reported</option><option value="lowBud">Left bud low (12%)</option></select>
+  <label>Readings</label>
+  <select id="m-gread"><option value="normal">All read</option><option value="firmware">Firmware lacks some</option><option value="noreply">Equalizer: no reply</option></select>
+  <label>Model</label>
+  <select id="m-gmodel"><option value="pro">Galaxy Buds Pro</option><option value="buds2">Galaxy Buds2 (not ported)</option></select>
+  <label>Paired with this computer</label>
+  <select id="m-gpaired"><option value="yes">Yes</option><option value="no">No</option></select>
+  <h4>Add device (proposed)</h4>
+  <label>State</label>
+  <select id="m-add"></select>
   <label>Show tray popover</label>
   <select id="m-tray"><option value="yes">Yes</option><option value="no">No</option></select>
 </div>
@@ -457,6 +504,15 @@ const D = {
     modes: ["nc", "ambient", "off"], mode: "ambient", ambient: 2, voice: false, wear: "Both in ear",
     about: { firmware: "R190XXU0AWA1", codec: "Samsung Seamless", serial: "Hidden" }
   },
+  gbp: {
+    id: "gbp", fam: "galaxy", tone: "#ec6aa5", cls: "earbuds", name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", brand: "Samsung",
+    link: "live", seen: "now",
+    parts: [{ key: "l", label: "Left", pct: 64 }, { key: "r", label: "Right", pct: 61 }, { key: "case", label: "Case", pct: 82 }],
+    modes: ["nc", "ambient", "off"], mode: "nc", anc: 1, amb: 2, eq: "dynamic", detect: false, tmo: 10, oneBud: true, lock: false, dtap: true, sidetone: false, bal: 16,
+    touch: { l: "nc", r: "nc" }, cycle: { l: { off: false, amb: true, anc: true }, r: { off: false, amb: true, anc: true } },
+    custom: { on: false, l: 2, r: 2, tone: 2 },
+    about: { firmware: "R190XXU0AWA1" }
+  },
   watch: {
     id: "watch", tone: "#ff9a3d", cls: "watch", name: "Run Watch", model: "Galaxy Watch 6", brand: "Samsung",
     link: "snapshot", seen: "4 min ago",
@@ -476,14 +532,16 @@ const D = {
     parts: [{ key: "main", label: "Battery", pct: 80 }]
   }
 };
-const ORDER = ["xm4", "buds", "watch", "fe", "mic"];
+const ORDER = ["xm4", "buds", "gbp", "watch", "fe", "mic"];
 const MODE_LABEL = { nc: "Noise Cancelling", wind: "Wind Noise Reduction", ambient: "Ambient Sound", off: "Off" };
 
 const S = {
   view: "home", dev: null, sub: null, scrolled: false,
   pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
   dialog: null,
-  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on" }
+  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
+    glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan" },
+  addTarget: null, addTimer: null
 };
 
 /* ---------- Icons and device drawings (our own, simple line art) ---------- */
@@ -531,6 +589,7 @@ function view(id) {
     d.mode = D.xm4.mode; d.eq = D.xm4.eq;
   }
   if (id === "buds") d.mode = D.buds.mode;
+  if (id === "gbp") viewGalaxy(d);
   if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
   return d;
 }
@@ -542,7 +601,7 @@ function freshness(d, short) {
     case "stale": return `<span class="fresh stale"><i></i>${short ? "Link lost 14:29" : "Link lost at 14:29 · showing values from then"}</span>`;
     case "reconnecting": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
     case "off": return `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
-    case "unsupported": return `<span class="fresh"><i></i>Connected · audio only</span>`;
+    case "unsupported": return `<span class="fresh"><i></i>${(short ? d.freshShort : d.freshText) || "Connected · audio only"}</span>`;
   }
 }
 const isLiveish = d => d.link === "live" || d.link === "snapshot" || d.link === "syncing";
@@ -555,7 +614,7 @@ function batteries(d) {
     return `<div class="batt ${stale ? "stale" : ""}">
       <div class="batt-num ${p.pct == null ? "unknown" : ""}">${p.pct == null ? "—" : `${p.pct}<small>%</small>`}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div>
       <div class="batt-bar">${p.pct == null ? "" : `<b class="${cls}" style="width:${p.pct}%"></b>`}</div>
-      <div class="batt-label">${p.label}${p.pct == null ? " · not reported" : p.charging ? " · charging" : ""}</div></div>`;
+      <div class="batt-label">${p.label}${p.pct == null ? " · " + (p.note || "not reported") : p.charging ? " · charging" : ""}</div></div>`;
   }).join("")}</div>`;
 }
 function mini(d) {
@@ -573,7 +632,7 @@ const row = (o) => `<div class="row ${o.link ? "link" : ""} ${o.icon ? "" : "noi
   <span class="row-main"><span class="row-title ${o.danger ? "danger" : ""}">${o.title}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ""}</span>
   ${o.value != null ? `<span class="row-value">${o.value}</span>` : ""}${o.right || ""}${o.link ? I.chev : ""}</div>`;
 const sw = (on, key, disabled) => {
-  const p = S.pending && S.pending.field === key;
+  const p = S.pending && S.pending.field === key && S.pending.state !== "refused";
   return `<button class="switch ${on ? "on" : ""} ${p ? "pending" : ""}" data-toggle="${key}" ${disabled ? "disabled" : ""}></button>`;
 };
 
@@ -581,18 +640,19 @@ const sw = (on, key, disabled) => {
    Pages
    ================================================================================= */
 function pageHome() {
-  const live = ORDER.map(view).filter(d => d.link !== "off");
-  const off = ORDER.map(view).filter(d => d.link === "off");
+  const live = order().map(view).filter(d => d.link !== "off");
+  const off = order().map(view).filter(d => d.link === "off");
   const card = d => `<button class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
-        <span class="card-mode">${d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model"}</span>
+        <span class="card-mode">${d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
         ${mini(d)}${freshness(d, true)}</span></button>`;
   const xm = view("xm4");
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
   if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
+  galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
     <div class="home-head"><h1>Your devices</h1><p>${live.length} connected · ${off.length} not connected</p></div>
@@ -737,16 +797,8 @@ function pageSub(d) {
   }
   return "";
 }
-const SUB_TITLE = { sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
+const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient": "Ambient Sound", "g-controls": "Controls & Gestures", "g-about": "About", sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
 
-function pageAdd() {
-  return `<div class="home-head"><h1>Add a device</h1><p>Put the device in pairing mode. Only devices you choose are connected.</p></div>
-    <div class="group-title">Nearby · scanning</div><div class="group">
-      ${row({ title: "Running Band", sub: "Fitness band · supported", right: '<button class="btn small primary">Pair</button>' })}
-      ${row({ title: "Unknown device", sub: "No controls for this model yet", right: '<button class="btn small">Pair as audio</button>' })}
-    </div>
-    <p class="footnote">Pairing uses your operating system's Bluetooth. Device Center then talks to devices it supports.</p>`;
-}
 function pageSettings() {
   return `<div class="home-head"><h1>Settings</h1></div>
     <div class="group-title">General</div><div class="group">
@@ -781,7 +833,7 @@ function navHtml() {
     const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
     const pct = known.length ? `<b>${Math.min(...known)}%</b>` : `<b>—</b>`;
     const active = S.view === "device" && S.dev === d.id;
-    const what = d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only";
+    const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting";
     const sub = d.link === "off" ? `Last seen ${d.seen}` : lost ? (d.link === "stale" ? "Link lost at 14:29" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
@@ -789,7 +841,7 @@ function navHtml() {
       <span class="nav-avatar">${navRing(d)}<span class="nav-chip">${ART[d.cls].replace('stroke-width="3"', 'stroke-width="8"').replace(/fill="var\(--card\)"/g, 'fill="none"')}</span>${charging ? `<span class="bolt">${I.bolt}</span>` : ""}</span>
       <span class="nav-text"><span class="nav-name">${d.name}</span><span class="nav-sub ${lost ? "warn" : ""}">${sub}</span></span></button>`;
   };
-  const all = ORDER.map(view);
+  const all = order().map(view);
   const on = all.filter(d => d.link !== "off"), off = all.filter(d => d.link === "off");
   const attention = homeAlertCount();
   return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
@@ -798,14 +850,14 @@ function navHtml() {
 }
 function homeAlertCount() {
   const xm = view("xm4");
-  let n = 1; // Commute Buds case not reported
+  let n = 1 + galaxyAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
   if (xm.link === "stale" || xm.link === "reconnecting") n++;
   if (S.pending && S.pending.state === "failed") n++;
   return n;
 }
 function trayHtml() {
-  const all = ORDER.map(view);
+  const all = order().map(view);
   const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${freshness(d, true)}</div>
     ${mini(d)}${d.modes && isLiveish(d) ? modesBlock(d, true) : ""}</div>`;
   return all.filter(d => d.link !== "off").map(dev).join("") +
@@ -813,6 +865,7 @@ function trayHtml() {
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button></div>`;
 }
 function dialogHtml() {
+  const ad = addDialog(); if (ad) return ad;
   if (!S.dialog) return "";
   const d = view(S.dialog.dev);
   if (S.dialog.kind === "find") return `<div class="scrim"><div class="dialog">
@@ -843,14 +896,15 @@ function render() {
   else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
   else if (S.view === "settings") { bar.innerHTML = ""; page.innerHTML = pageSettings(); }
   else {
+    if (S.dev === "gbp" && !gbpListed()) { S.view = "home"; return render(); }
     const d = view(S.dev);
     page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
     if (S.sub) {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
-      page.innerHTML = linkBanner(d) + pageSub(d);
+      page.innerHTML = d.fam === "galaxy" ? gBanner(d) + pageGSub(d) : linkBanner(d) + pageSub(d);
     } else {
       bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
-      page.innerHTML = d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
+      page.innerHTML = d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
   bar.classList.toggle("scrolled", S.scrolled);
@@ -859,19 +913,313 @@ function render() {
   document.getElementById("dialog").innerHTML = dialogHtml();
 }
 
+/* =================================================================================
+   Galaxy Buds Pro (proposed). Every value below exists in dc-api's GalaxyReadings for the
+   Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
+   ================================================================================= */
+const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
+const order = () => ORDER.filter(id => id !== "gbp" || gbpListed());
+const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
+const TL = { va: "Assistant", nc: "Noise control", vol: "Volume", sp: "Spotify", ot: "Other" };
+const TLN = { va: "voice assistant", nc: "noise control", vol: "volume", sp: "Spotify", ot: "other" };
+const WEAR = { Wearing: "In ear", Idle: "Out of the case, not worn", Case: "In the case", ClosedCase: "In the closed case", Disconnected: "Not connected" };
+const GN = { mode: "noise control", anc: "noise cancelling level", amb: "ambient level", eq: "equalizer", detect: "voice detection", tmo: "voice detection wait",
+  oneBud: "noise control with one earbud", lock: "touch lock", dtap: "double tap for volume", sidetone: "sidetone", bal: "stereo balance",
+  touch: "touch and hold", cycle: "noise control cycle", custom: "custom ambient sound" };
+const cyc = c => [c.off && "Off", c.amb && "Ambient Sound", c.anc && "Noise Cancelling"].filter(Boolean).join(", ");
+function gval(f, v) {
+  switch (f) {
+    case "mode": return MODE_LABEL[v];
+    case "anc": return "level " + v;
+    case "amb": return String(v);
+    case "eq": return EQL[v];
+    case "tmo": return v + " seconds";
+    case "bal": return v + " of 32";
+    case "touch": return `left ${TLN[v.l]}, right ${TLN[v.r]}`;
+    case "cycle": return `left ${cyc(v.l)}; right ${cyc(v.r)}`;
+    case "custom": return `${v.on ? "on" : "off"}, left ${v.l}, right ${v.r}, tone ${v.tone}`;
+    default: return v ? "on" : "off";
+  }
+}
+function viewGalaxy(d) {
+  const g = S.mock.glink, un = S.mock.gmodel === "buds2", [L, R, C] = d.parts, w = S.mock.gwear;
+  d.wear = { l: "Wearing", r: "Wearing" };
+  if (w === "oneCase") d.wear.r = "Case";
+  if (w === "bothClosed") d.wear = { l: "ClosedCase", r: "ClosedCase" };
+  if (w === "budOff") { R.pct = null; R.note = "not reported"; d.wear.r = "Disconnected"; }
+  if (w === "caseNR") { C.pct = null; C.note = "not reported"; }
+  if (w === "lowBud") L.pct = 12;
+  if (un) d.model = "Samsung Galaxy Buds2";
+  d.link = g === "connecting" || g === "busy" ? "unsupported" : g;
+  d.seen = g === "snapshot" ? "2 min ago" : g === "off" ? "yesterday, 19:05" : "now";
+  const gs = un ? "unported" : g === "busy" || g === "connecting" ? g : null;
+  if (gs) {
+    d.gs = gs; d.link = "unsupported"; d.wear = null; delete d.modes; delete d.mode;
+    const T = { unported: ["not ported yet", "Connected · controls not ported yet", "Not ported yet", "Not supported yet"],
+      busy: ["not read", "Connected for audio · control channel in use", "Controls in use elsewhere", "Control channel in use"],
+      connecting: ["not read yet", "Connecting…", "Connecting…", "Connecting…"] }[gs];
+    d.parts.forEach(p => { p.pct = null; p.note = T[0]; });
+    d.freshText = T[1]; d.freshShort = T[2]; d.navNote = T[3];
+  }
+}
+function galaxyAlerts() {
+  if (!gbpListed()) return [];
+  const d = view("gbp"), a = [];
+  if (d.gs === "busy") a.push({ icon: I.warn, color: "var(--red)", title: "Galaxy Buds Pro is in use by another app", sub: "Close the other app so Device Center can read it" });
+  if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
+  if (!d.gs && isLiveish(d) && d.parts[2].pct == null) a.push({ icon: I.battery, color: "var(--orange)", title: "Galaxy Buds Pro case: battery not reported", sub: "The earbuds did not report it" });
+  return a;
+}
+function gBanner(d) {
+  if (d.gs === "busy") return `<div class="banner err">${I.warn}<span class="grow"><b>Another app is using the control channel.</b> The earbuds are connected for audio, but Device Center cannot read or change them. Close the other app and try again.</span></div>`;
+  if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the earbuds answer.</span></div>`;
+  if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not ported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
+  return linkBanner(d);
+}
+/* A reading with no value says why (rule A1). */
+function gnote(f) {
+  const r = S.mock.gread;
+  if (r === "firmware" && ["oneBud", "custom", "sidetone"].includes(f)) return "Not reported by this firmware";
+  if (r === "noreply" && f === "eq") return "The earbuds did not answer in time";
+  return null;
+}
+const gWait = () => S.pending && S.pending.dev === "gbp" && S.pending.state === "pending";
+const gget = f => f.split(".").reduce((o, k) => o[k], D.gbp);
+const gTarget = (f, v) => {
+  const p = S.pending, [root, sub] = f.split(".");
+  if (!p || p.dev !== "gbp" || p.state !== "pending" || p.field !== root) return false;
+  return String(sub ? p.value[sub] : p.value) === String(v);
+};
+function gMsg(fields) {
+  const p = S.pending;
+  if (!p || p.dev !== "gbp" || !fields.includes(p.field)) return "";
+  if (p.field === "mode" && p.state !== "refused") return "";
+  if (p.state === "pending") return `<div class="status-line"><span class="spin-s"></span>Waiting for Galaxy Buds Pro to confirm ${GN[p.field]}…</div>`;
+  if (p.state === "failed" && p.field !== "mode") return `<div class="status-line err">Galaxy Buds Pro did not confirm ${GN[p.field]}. Still ${p.prevLabel}. <button class="btn small" data-retry="1">Try again</button></div>`;
+  if (p.state === "refused") return `<div class="status-line err">${p.msg[0].toUpperCase() + p.msg.slice(1)}.</div>`;
+  return "";
+}
+const gSwitch = (d, f, title, sub) => {
+  const why = gnote(f);
+  return `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span>${why || sub ? `<span class="row-sub">${why || sub}</span>` : ""}</span>${why ? '<span class="row-value">—</span>' : sw(f === "custom" ? D.gbp.custom.on : D.gbp[f], f, !isLiveish(d))}</div>`;
+};
+const gSeg = (d, f, opts, extra) => `<span class="seg ${extra || ""}">${opts.map(([v, l]) => `<button class="${String(gget(f)) === String(v) ? "on" : ""} ${gTarget(f, v) ? "pending" : ""}" data-gset="${f}:${v}" ${isLiveish(d) ? "" : "disabled"}>${l}</button>`).join("")}</span>`;
+function gSlider(d, f, min, max, label, val, key) {
+  const why = gnote(f.split(".")[0]);
+  if (why) return `<div class="row noicon"><span class="row-main"><span class="row-title">${label}</span><span class="row-sub">${why}</span></span><span class="row-value">—</span></div>`;
+  return `<div class="slider-row"><span class="lbl">${label}</span><input type="range" min="${min}" max="${max}" value="${val}" data-gr="${key || f}" ${isLiveish(d) && !gWait() ? "" : "disabled"}><span class="val wide">${val} of ${max}</span></div>`;
+}
+function gOnOff(f) { const w = gnote(f); return w ? "not reported" : D.gbp[f] ? "on" : "off"; }
+
+function pageGalaxy(d) {
+  const can = isLiveish(d), g = D.gbp;
+  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "busy" || d.gs === "connecting" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "connecting" ? "Not read yet" : "" })}</div>`;
+  const forget = `<div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  if (d.gs) return `${hero(d)}${gBanner(d)}${about}${forget}`;
+  const old = d.link === "stale" || d.link === "reconnecting" ? " · as of 14:29" : d.link === "off" ? " · last known" : "";
+  const wear = `<div class="group-title">Earbuds</div><div class="group">
+      ${row({ title: "Left earbud", value: WEAR[d.wear.l] + old })}${row({ title: "Right earbud", value: WEAR[d.wear.r] + old })}</div>`;
+  const anc = d.mode === "nc" ? `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span></span>${gSeg(d, "anc", [[0, "Level 0"], [1, "Level 1"]])}</div>${gMsg(["anc"])}` : "";
+  const amb = d.mode === "ambient" ? `${gSlider(d, "amb", 0, 3, "Ambient level", g.amb)}${gMsg(["amb"])}` : "";
+  const touchSub = g.touch.l === g.touch.r ? TLN[g.touch.l] : `left ${TLN[g.touch.l]}, right ${TLN[g.touch.r]}`;
+  const eqSub = gnote("eq") ? "—" : EQL[g.eq];
+  return `${hero(d)}${gBanner(d)}${wear}
+    <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}${gMsg(["mode"])}${anc}${amb}${can ? "" : ""}</div>
+    <div class="group-title">More</div>
+    <div class="group">
+      ${row({ icon: I.nc, color: "#8a5cf5", title: "Noise Control", sub: `Voice detection: ${gOnOff("detect")} · One earbud: ${gOnOff("oneBud")}`, link: true, go: "sub:g-noise" })}
+      ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${eqSub} · Balance ${g.bal} of 32`, link: true, go: "sub:g-sound" })}
+      ${row({ icon: I.ambient, color: "#14a3b8", title: "Ambient Sound", sub: `Custom: ${gnote("custom") ? "not reported" : g.custom.on ? "on" : "off"} · Sidetone: ${gOnOff("sidetone")}`, link: true, go: "sub:g-ambient" })}
+      ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: `Touch and hold: ${touchSub} · Touch lock: ${gOnOff("lock")}`, link: true, go: "sub:g-controls" })}
+      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${g.about.firmware}`, link: true, go: "sub:g-about" })}
+    </div>${forget}
+    <p class="footnote">Every setting shows what the earbuds last confirmed. ${can ? "" : "Changes are off while not connected."}</p>`;
+}
+function pageGSub(d) {
+  const can = isLiveish(d), g = D.gbp;
+  const grp = (t, rows, note, fields) => `<div class="group-title">${t}</div><div class="group">${rows.join("")}</div>${fields ? gMsg(fields) : ""}${note ? `<p class="footnote">${note}</p>` : ""}`;
+  const side = (t, ctl) => `<div class="row noicon"><span class="row-main"><span class="row-title">${t}</span></span>${ctl}</div>`;
+  const cycBtn = (sd, k, l) => `<button class="${g.cycle[sd][k] ? "on" : ""}" data-gcyc="${sd}:${k}" ${can ? "" : "disabled"}>${l}</button>`;
+  const cycle = sd => `<span class="seg">${cycBtn(sd, "off", "Off")}${cycBtn(sd, "amb", "Ambient")}${cycBtn(sd, "anc", "Noise cancelling")}</span>`;
+  if (d.gs) return pageGalaxy(d).match(/<div class="group-title">About[\s\S]*?<\/div><\/div>/)[0];
+  switch (S.sub) {
+    case "g-noise": return grp("Voice detection", [
+        gSwitch(d, "detect", "Voice detection", "Detect conversations"),
+        side("Wait before it ends", gSeg(d, "tmo", [[5, "5 s"], [10, "10 s"], [15, "15 s"]]))], null, ["detect", "tmo"]) +
+      grp("Earbuds", [gSwitch(d, "oneBud", "Noise control with one earbud")], "Each setting shows what the earbuds last confirmed. A change shows as pending until they confirm it.", ["oneBud"]);
+    case "g-sound": return grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") ? "on" : ""} ${gTarget("eq", k) ? "pending" : ""}" data-gset="eq:${k}" ${can ? "" : "disabled"}><span>${EQL[k]}</span></button>`).join("")}</div>${gnote("eq") ? `<div class="mode-status">${gnote("eq")}. Equalizer: —</div>` : ""}`], "Galaxy Buds Pro has presets only. There are no band sliders.", ["eq"]) +
+      grp("Balance", [`<div class="slider-row"><span class="lbl">Left to right</span><input type="range" min="0" max="32" value="${g.bal}" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">${g.bal} of 32</span></div>`], null, ["bal"]);
+    case "g-ambient": return grp("Custom ambient sound", [
+        gSwitch(d, "custom", "Custom ambient sound", null),
+        ...(gnote("custom") ? [] : [gSlider(d, "custom", 0, 4, "Left volume", g.custom.l, "custom.l"), gSlider(d, "custom", 0, 4, "Right volume", g.custom.r, "custom.r"), gSlider(d, "custom", 0, 4, "Tone", g.custom.tone, "custom.tone")])], "Custom ambient sound is written as one set: the switch, both volumes and the tone.", ["custom"]) +
+      grp("On calls", [gSwitch(d, "sidetone", "Sidetone", "Hear yourself on calls")], null, ["sidetone"]);
+    case "g-controls": return grp("Touch panel", [gSwitch(d, "lock", "Lock the touchpad"), gSwitch(d, "dtap", "Double tap the outside edge for volume")], null, ["lock", "dtap"]) +
+      grp("Touch and hold", ["l", "r"].map(sd => side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, Object.keys(TL).map(k => [k, TL[k]]), "wrap"))), "Other is an action the Samsung app defines. Device Center cannot show what it does.", ["touch"]) +
+      grp("Noise control cycle", [side("Left earbud", cycle("l")), side("Right earbud", cycle("r"))], "Touch and hold steps through these modes. Each earbud needs at least one.", ["cycle"]);
+    case "g-about": return grp("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: g.about.firmware })], "Firmware updates are done in the maker's app for now.");
+  }
+  return "";
+}
+
+/* =================================================================================
+   Add device (proposed): scan, pick, confirm, pair, passkey, result. In-app pairing, Linux first.
+   ================================================================================= */
+const ADD_STATES = [
+  ["scan", "Scanning, devices found"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
+  ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
+  ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
+  ["success", "Paired"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
+  ["fail-notmode-xm5", "Failed: not reached (Sony WH-1000XM5)"], ["fail-notmode-other", "Failed: not reached (not recognised)"], ["cancelled", "Cancelled"]
+];
+const DEFAULT_TARGET = { "confirm-galaxy": "gbp", "confirm-audio": "audio", pairing: "gbp", "passkey-compare": "xm5", "passkey-enter": "xm5", "passkey-show": "audio", success: "gbp",
+  "fail-timeout": "gbp", "fail-rejected": "gbp", "fail-notmode-galaxy": "gbp", "fail-notmode-xm5": "xm5", "fail-notmode-other": "audio", cancelled: "gbp" };
+const TARGETS = {
+  gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Supported", "ok"], sub: "Galaxy Buds Pro · controls available, not yet verified on hardware", btn: "Pair", tip: "galaxy" },
+  xm5: { name: "WH-1000XM5", model: "Sony WH-1000XM5", cls: "headphones", tone: "#6c7bff", tag: ["Likely supported", "ok"], sub: "Sony WH-1000XM5 by name · confirmed once paired", btn: "Pair", tip: "xm5" },
+  buds2: { name: "Galaxy Buds2", model: "Samsung Galaxy Buds2", cls: "earbuds", tone: "#93a0b8", tag: ["Not supported yet", "warn"], sub: "Recognised as Galaxy Buds2 · support not ported yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" },
+  audio: { name: "Speaker 3C", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not recognised", ""], sub: "No controls for this model yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" }
+};
+const addTargetId = () => S.addTarget || DEFAULT_TARGET[S.mock.add] || "gbp";
+const TIPS = {
+  galaxy: ["Galaxy Buds Pro", "Put both earbuds in your ears. Touch and hold both touchpads for a few seconds until they enter pairing mode.",
+    'Samsung support, "How to connect your Samsung Galaxy earbuds": samsung.com/us/support/answer/ANS10001319 (read 30 Nov 2026).'],
+  xm5: ["Sony WH-1000XM5", "If the headset has no pairing information, turning it on starts pairing mode. Otherwise press and hold the power button for about 5 seconds, until the blue indicator flashes twice in a row, repeatedly, and a voice says “Pairing”. Pairing mode ends after 5 minutes.",
+    'Sony help guide, "Pairing and connecting with a Bluetooth device": helpguide.sony.net/mdr/wh1000xm5/v1/en/contents/TP1000534541.html (read 30 Nov 2026).'],
+  other: ["This device", "Check the device's manual for how to start pairing mode, switch it on close to this computer, then try again.", null]
+};
+const I2 = {
+  bt: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6.5 14 14l-4.5 3.5V2.5L14 6l-9 7.5"/></svg>',
+  check: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 6.3 2.4 2.4 4.6-5"/></svg>',
+  cross: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m3 3 6 6M9 3 3 9"/></svg>',
+  dot: '<svg viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="1.6"/></svg>'
+};
+function addRow(id) {
+  const t = TARGETS[id], paired = id === "gbp" && S.mock.gpaired === "yes";
+  return `<div class="row noicon"><span class="row-main"><span class="row-title">${t.name}</span><span class="row-sub">${paired ? "Already paired with this computer. It is in the sidebar." : t.sub}</span></span>
+    <span class="row-actions">${paired ? '<span class="tag ok">Paired</span><button class="btn small" data-add="open">Open</button>' : `<span class="tag ${t.tag[1]}">${t.tag[0]}</span><button class="btn small ${t.btn === "Pair" ? "primary" : ""}" data-add="pick:${id}">${t.btn}</button>`}</span></div>`;
+}
+const emptyState = (icon, h, p, extra) => `<div class="group"><div class="empty"><div class="ico">${icon}</div><h2>${h}</h2><p>${p}</p>${extra || ""}</div></div>`;
+function stepRow(kind, text, sub) {
+  const ic = kind === "done" ? `<span class="step-ico done">${I2.check}</span>` : kind === "bad" ? `<span class="step-ico bad">${I2.cross}</span>` : kind === "busy" ? `<span class="step-ico" style="background:none"><span class="spin-s"></span></span>` : `<span class="step-ico">${I2.dot}</span>`;
+  return `<div class="row noicon" style="${kind === "todo" ? "opacity:.55" : ""}">${ic}<span class="row-main"><span class="row-title">${text}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span></div>`;
+}
+function flowHero(t, capsule, tone) {
+  return `<div class="hero ${tone ? "" : "off"}" style="--tone:${tone || "#7d8293"}"><div class="hero-art">${ART[t.cls]}</div><div class="hero-name">${t.name}</div><div class="hero-model">${t.model}</div>${capsule}</div>`;
+}
+function tipBlock(key) {
+  const [name, text, src] = TIPS[key];
+  return `<div class="group-title">Put it in pairing mode</div><div class="group">${row({ title: name, sub: text })}</div>${src ? `<p class="footnote">Source: ${src}</p>` : ""}`;
+}
+function failPage(t, title, body) {
+  return `${flowHero(t, '<span class="fresh stale"><i></i>Not paired</span>')}
+    <div class="banner err">${I.warn}<span class="grow"><b>${title}</b> ${body} Nothing was paired.</span></div>
+    ${tipBlock(t.tip)}
+    <div class="flow-actions"><button class="btn" data-add="back">Back to nearby devices</button><button class="btn primary" data-add="pick:${addTargetId()}">Try again</button></div>`;
+}
+function pageAdd() {
+  const st = S.mock.add, t = TARGETS[addTargetId()];
+  const head = `<div class="home-head"><h1>Add a device</h1><p>Put the device in pairing mode. Only devices you choose are paired.</p></div>`;
+  const note = `<p class="footnote">Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Device Center then talks only to devices it supports.</p>`;
+  switch (st) {
+    case "bt-off": return head + emptyState(I2.bt, "Bluetooth is off", "Turn Bluetooth on in your system settings. This page starts scanning by itself when it is on.");
+    case "no-adapter": return head + emptyState(I2.bt, "No Bluetooth adapter found", "Connect a Bluetooth adapter or check that it is enabled. Device Center looks again when one appears.");
+    case "bt-unavailable": return head + emptyState(I.warn, "The Bluetooth service is not running", "Start it from your system, then come back.", '<p style="margin-top:12px;font-size:12px;color:var(--text-3)">Bluetooth error: the Bluetooth service did not answer.</p>');
+    case "scan-empty": return head + `<div class="group-title">Nearby · scanning</div><div class="group"><div class="row noicon"><span class="row-main"><span class="row-title">No devices found yet</span><span class="row-sub">Check that the device is on and in pairing mode, and close to this computer. Devices already paired are in the sidebar.</span></span><span class="spin-s"></span></div></div>` + note;
+    case "pairing": case "passkey-compare": case "passkey-enter": case "passkey-show": {
+      const waiting = st === "pairing" ? stepRow("busy", "Pairing with this computer…", "Stops by itself after 60 seconds") : stepRow("busy", "Waiting for you…", st === "passkey-compare" ? "Confirm the code" : st === "passkey-enter" ? "Type the code" : "Type the code on the device");
+      return `${flowHero(t, '<span class="fresh"><i></i>Pairing…</span>', t.tone)}
+        <div class="group-title">Progress</div><div class="group">${stepRow("done", "Found " + t.name)}${waiting}${stepRow("todo", "Connecting to read battery and settings")}</div>
+        <div class="flow-actions"><button class="btn" data-add="cancel">Cancel</button></div>
+        <p class="footnote" style="text-align:center">Cancelling stops the attempt and removes anything half-paired.</p>`;
+    }
+    case "success": return `${flowHero(t, '<span class="fresh live"><i></i>Paired</span>', t.tone)}
+        <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("busy", "Connecting to read battery and settings…")}</div>
+        <div class="flow-actions"><button class="btn" data-add="again">Add another device</button><button class="btn primary" data-add="open">Open ${t.name}</button></div>`;
+    case "fail-timeout": return failPage(t, "Pairing timed out.", `${t.name} did not finish pairing within 60 seconds.`);
+    case "fail-rejected": return failPage(t, "Pairing was rejected.", `${t.name} refused the pairing, or did not accept the code.`);
+    case "fail-notmode-galaxy": case "fail-notmode-xm5": case "fail-notmode-other": return failPage(t, `Could not reach ${t.name}.`, "It may be switched off, out of range or not in pairing mode. Device Center cannot tell which.");
+  }
+  const rows = ["gbp", "xm5", "buds2", "audio"].map(addRow).join("");
+  return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") +
+    `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + note;
+}
+function addDialog() {
+  if (S.view !== "add") return "";
+  const st = S.mock.add, t = TARGETS[addTargetId()];
+  const facts = x => `<div class="facts">${x.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
+  if (st === "confirm-galaxy" || st === "confirm-audio") {
+    const audio = st === "confirm-audio" || t.btn !== "Pair";
+    return `<div class="scrim"><div class="dialog"><div class="dialog-icon bt">${I2.bt}</div><h2>Pair ${t.name} with this computer?</h2>
+      <p>Make sure it is in pairing mode and close to this computer.</p>
+      ${facts([["Device", t.name], ["Model", t.model], ["Controls", audio ? "None, normal audio device" : "Available, not yet verified"], ["Part", "Whole device"], ["Effect", "Pairs it with this computer. You can unpair it later."]])}
+      <div class="dialog-actions"><button class="btn" data-add="back">Cancel</button><button class="btn primary" data-add="confirm">${audio ? "Pair as Audio" : "Pair"}</button></div></div></div>`;
+  }
+  if (st === "passkey-compare") return `<div class="scrim"><div class="dialog"><div class="dialog-icon bt">${I2.bt}</div><h2>Does this code match?</h2>
+      <p>Check that ${t.name} shows the same code. Only confirm if both match.</p><div class="passkey">482 915</div>
+      <div class="dialog-actions"><button class="btn" data-add="reject">They don't match</button><button class="btn primary" data-add="match">They match</button></div></div></div>`;
+  if (st === "passkey-enter") return `<div class="scrim"><div class="dialog"><div class="dialog-icon bt">${I2.bt}</div><h2>Enter the code for ${t.name}</h2>
+      <p>Your computer is asking for a code. It may be called a PIN or passkey. Sony's guide for this headset gives 0000.</p><div class="code-field">Code</div>
+      <div class="dialog-actions"><button class="btn" data-add="cancel">Cancel</button><button class="btn primary" data-add="code">Continue</button></div></div></div>`;
+  if (st === "passkey-show") return `<div class="scrim"><div class="dialog"><div class="dialog-icon bt">${I2.bt}</div><h2>Type this code on ${t.name}</h2>
+      <p>The device asks for it. This closes by itself when it has the code.</p><div class="passkey">519 047</div>
+      <div class="dialog-actions"><button class="btn" data-add="cancel">Cancel</button></div></div></div>`;
+  return "";
+}
+function setAdd(step, o) {
+  clearTimeout(S.addTimer); S.addTimer = null;
+  S.mock.add = step; if (o && "target" in o) S.addTarget = o.target;
+  document.getElementById("m-add").value = step;
+  if (o && o.auto) S.addTimer = setTimeout(() => o.auto(), 1700);
+  render();
+}
+function addAction(a) {
+  const [k, v] = a.split(":");
+  const next = { gbp: "success", xm5: "passkey-compare", buds2: "fail-timeout", audio: "fail-notmode-other" };
+  if (k === "pick") return setAdd(v === "gbp" || v === "xm5" ? "confirm-galaxy" : "confirm-audio", { target: v });
+  if (k === "confirm") { const tg = addTargetId(); return setAdd("pairing", { target: tg, auto: () => setAdd(next[tg]) }); }
+  if (k === "match") return setAdd("success", { target: addTargetId() });
+  if (k === "code") return setAdd("fail-rejected", {});
+  if (k === "reject") return setAdd("fail-rejected", {});
+  if (k === "cancel") return setAdd("cancelled", {});
+  if (k === "back" || k === "again") return setAdd("scan", { target: null });
+  if (k === "open") { S.mock.gpaired = "yes"; document.getElementById("m-gpaired").value = "yes"; S.view = "device"; S.dev = "gbp"; S.sub = null; setAdd("scan", { target: null }); }
+}
+const GSW = ["detect", "oneBud", "lock", "dtap", "sidetone", "custom"];
+function gwrite(f, v) {
+  if (S.pending && S.pending.state === "pending") return;
+  const cur = D.gbp[f.split(".")[0]];
+  if (JSON.stringify(cur) === JSON.stringify(v)) return;
+  write("gbp", f, v);
+}
+
 /* ---------- Writes: pending until the device confirms (rule A5) ---------- */
 function write(dev, field, value) {
   const prev = D[dev][field];
-  S.pending = { dev, field, value, prev, prevLabel: MODE_LABEL[prev] || String(prev), state: "pending" };
-  render();
+  S.pending = { dev, field, value, prev, prevLabel: dev === "gbp" ? gval(field, prev) : (MODE_LABEL[prev] || String(prev)), state: "pending" };
   const w = S.mock.write;
+  if (w === "refuse") { S.pending.state = "refused"; S.pending.msg = `the ${GN[field] || field} is not a value the device accepts`; return render(); }
+  render();
   if (w === "none") { setTimeout(() => { if (S.pending) { S.pending.state = "failed"; render(); } }, 2500); return; }
   setTimeout(() => { D[dev][field] = value; S.pending = null; render(); }, w === "slow" ? 2200 : 450);
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle]");
+  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc]");
   if (!t) return;
+  if (t.dataset.add) return addAction(t.dataset.add);
+  if (t.dataset.gset) {
+    const i = t.dataset.gset.indexOf(":"), f = t.dataset.gset.slice(0, i), raw = t.dataset.gset.slice(i + 1), v = /^\d+$/.test(raw) ? Number(raw) : raw;
+    const [root, sub] = f.split(".");
+    return gwrite(root, sub ? { ...D.gbp[root], [sub]: v } : v);
+  }
+  if (t.dataset.gcyc) {
+    const [sd, k] = t.dataset.gcyc.split(":"), next = { l: { ...D.gbp.cycle.l }, r: { ...D.gbp.cycle.r } };
+    next[sd][k] = !next[sd][k];
+    if (S.pending && S.pending.state === "pending") return;
+    if (!next[sd].off && !next[sd].amb && !next[sd].anc) { S.pending = { dev: "gbp", field: "cycle", state: "refused", msg: "the noise control cycle is not a value the device accepts: each earbud needs at least one mode" }; return render(); }
+    return gwrite("cycle", next);
+  }
+  if (S.view === "add" && (t.dataset.dev || (t.dataset.go && t.dataset.go !== "add"))) { clearTimeout(S.addTimer); S.addTimer = null; S.mock.add = ["scan-empty", "bt-off", "no-adapter", "bt-unavailable"].includes(S.mock.add) ? S.mock.add : "scan"; S.addTarget = null; document.getElementById("m-add").value = S.mock.add; }
   if (t.dataset.dev) { S.view = "device"; S.dev = t.dataset.dev; S.sub = null; S.scrolled = false; }
   else if (t.dataset.go) {
     const g = t.dataset.go;
@@ -889,19 +1237,46 @@ document.addEventListener("click", e => {
   else if (t.dataset.toggle) {
     const k = t.dataset.toggle;
     if (k === "voice") return write("xm4", "voice", !D.xm4.voice);
+    if (GSW.includes(k)) return gwrite(k, k === "custom" ? { ...D.gbp.custom, on: !D.gbp.custom.on } : !D.gbp[k]);
     t.classList.toggle("on"); return;
   }
   else if (t.dataset.act) { S.dialog = { kind: t.dataset.act, dev: S.dev }; }
   else if (t.dataset.close) { S.dialog = null; }
   render();
 });
+document.addEventListener("change", e => {
+  const t = e.target.closest("[data-gr]"); if (!t) return;
+  const [root, sub] = t.dataset.gr.split("."), v = Number(t.value);
+  gwrite(root, sub ? { ...D.gbp[root], [sub]: v } : v);
+});
 document.getElementById("content").addEventListener("scroll", e => {
   const s = e.target.scrollTop > 150;
   if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
 });
-for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray"]) {
-  document.getElementById("m-" + k).addEventListener("change", e => { S.mock[k] = e.target.value; S.pending = null; render(); });
+document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add"]) {
+  document.getElementById("m-" + k).addEventListener("change", e => {
+    S.mock[k] = e.target.value; S.pending = null;
+    if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
+    if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }
+    render();
+  });
 }
+/* Review aid: #theme=light&view=gbp&sub=g-sound&glink=stale&add=pairing&tray=no&panel=min&h=1500 sets a state from the address. */
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
+  if (k === "view") { if (v === "home" || v === "add" || v === "settings") S.view = v; else { S.view = "device"; S.dev = v; } }
+  else if (k === "sub") S.sub = v;
+  else if (k === "dialog") S.dialog = { kind: v, dev: S.dev };
+  else if (k === "panel" && v === "min") document.getElementById("mockpanel").classList.add("min");
+  else if (k === "h") document.getElementById("window").style.height = v + "px";
+  else if (k === "shot") document.body.dataset.shot = "1";
+  else if (k === "gmode") D.gbp.mode = v;
+  else if (k === "pend") { const [f, val, state] = v.split("|"), value = JSON.parse(val); S.pending = { dev: "gbp", field: f, value, prev: D.gbp[f], prevLabel: gval(f, D.gbp[f]), state };
+    if (state === "refused") S.pending.msg = f === "cycle" ? "the noise control cycle is not a value the device accepts: each earbud needs at least one mode" : `the ${GN[f]} is not a value the device accepts`; }
+  else if (k in S.mock) S.mock[k] = v;
+}
+if (S.mock.add !== "scan" && !location.hash.includes("view=")) S.view = "add";
+for (const k of Object.keys(S.mock)) { const el = document.getElementById("m-" + k); if (el) el.value = S.mock[k]; }
 document.getElementById("collapse").addEventListener("click", () => document.getElementById("mockpanel").classList.toggle("min"));
 document.getElementById("trayBtn").addEventListener("click", () => document.getElementById("tray").classList.toggle("hidden"));
 render();
