@@ -322,8 +322,9 @@ impl Session {
 
     /// A command that arrived while waiting on the device. A setting is refused at once while a
     /// write waits (one at a time, never queued behind another write), and when the held queue is
-    /// full; otherwise it is held until the session is idle. A refresh is moot: a read is under
-    /// way.
+    /// full; otherwise it is held until the session is idle. A refresh is held only behind a
+    /// write, and at most one (two would run the same five reads twice); during the init or a
+    /// refresh it is moot, a read is under way.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
@@ -340,10 +341,15 @@ impl Session {
                 self.deferred.push_back(command);
                 Ok(())
             }
-            // A refresh asked while a write is in flight is held, like a setting; during the
-            // init or a refresh it is moot, a read is already under way.
+            // A refresh asked while a write is in flight is held, once: a second one would
+            // only repeat the first.
             Some(command @ SessionCommand::Refresh)
-                if self.write.is_some() && self.deferred.len() < COMMAND_CAPACITY =>
+                if self.write.is_some()
+                    && self.deferred.len() < COMMAND_CAPACITY
+                    && !self
+                        .deferred
+                        .iter()
+                        .any(|held| matches!(held, SessionCommand::Refresh)) =>
             {
                 self.deferred.push_back(command);
                 Ok(())

@@ -655,3 +655,70 @@ async fn refresh_during_a_write_runs_after_it() {
     .await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// ours (cross-brand ruling: drain, then check, then send): a Set held during the init runs after
+// the last read, and a settings push that is already waiting then is handled first, so the check
+// sees what it made. Adaptive is offered only once the push says the state is adaptive; without
+// the drain the held Set is refused `FeatureNotOnModel`.
+#[tokio::test(start_paused = true)]
+async fn push_waiting_when_a_held_write_runs_is_handled_first() {
+    let text = init(
+        0,
+        &[],
+        &[
+            (240, Dir::In, STREAM_ANC4),
+            (241, Dir::Out, W_ANC4),
+            (280, Dir::In, W_OK),
+            (281, Dir::Out, RB_13),
+            (320, Dir::In, RB_ANC4),
+        ],
+    );
+    let h = start(&text, None).await;
+    h.at(100).await;
+    let reply = h.set(anc(NoiseMode::Adaptive)).await;
+    assert_eq!(reply.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (a held refresh is held once): three refreshes asked during one write run one chain of
+// reads, not three; a second chain would send reads the fixture does not have, a mismatch.
+#[tokio::test(start_paused = true)]
+async fn refreshes_during_a_write_run_one_chain() {
+    let text = init(
+        0,
+        &[],
+        &[
+            (500, Dir::Out, W_ANC1),
+            (540, Dir::In, W_OK),
+            (541, Dir::Out, RB_13),
+            (600, Dir::In, RB_ANC1),
+            (601, Dir::Out, READ_12),
+            (640, Dir::In, GESTURE),
+            (641, Dir::Out, READ_13),
+            (680, Dir::In, ANC2),
+            (681, Dir::Out, READ_15),
+            (720, Dir::In, VOL_ON),
+            (721, Dir::Out, READ_16),
+            (760, Dir::In, EQ_5300),
+            (761, Dir::Out, READ_18),
+            (800, Dir::In, LAST_SAVED),
+        ],
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(500).await;
+    let reply = h.set(anc(NoiseMode::Off)).await;
+    h.refresh().await;
+    h.refresh().await;
+    h.refresh().await;
+    assert_eq!(reply.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.until("the refresh", |s| {
+        matches!(
+            pixel(s).last_saved_eq,
+            Reading::Value { freshness: Freshness::Snapshot { read_at }, .. } if read_at == ms(800)
+        )
+    })
+    .await;
+    h.at(8000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

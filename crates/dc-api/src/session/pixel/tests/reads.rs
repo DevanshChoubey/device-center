@@ -699,3 +699,47 @@ async fn errors_of_an_earlier_link_do_not_survive_into_the_next() {
         Err(ApiError::StateUnknown { .. })
     ));
 }
+
+// derived-doc: the cross-brand recurring-defect ruling (exec-brief, "test it in every brand"):
+// after a reconnect a value left over from the earlier link whose re-read never answers must end
+// as `NoReply`, never stay `Stale` or `NotReadYet` for the whole link.
+#[tokio::test(start_paused = true)]
+async fn stale_values_of_an_earlier_link_become_no_reply_when_unanswered() {
+    let text = format!(
+        "# provenance: derived-doc\n\
+         0 in {SW_INFO}\n1 out {SUB_RUNTIME}\n2 out {SUB_SETTINGS}\n3 out {READ_12}\n\
+         3003 out {READ_13}\n6003 out {READ_15}\n9003 out {READ_16}\n12003 out {READ_18}\n"
+    );
+    let old = Freshness::Live {
+        received_at: ms(-5000),
+    };
+    let mut h = start_seeded(&text, None, |s| {
+        let p = s.pixel.as_mut().unwrap();
+        p.noise_control = confirmed(known(NoiseMode::Off), old);
+        p.volume_eq = confirmed(true, old);
+        p.eq = confirmed(bands([1, 2, 3, 4, 5]), old);
+        p.last_saved_eq = value(bands([1, 2, 3, 4, 5]), old);
+        p.noise_modes = value(vec![NoiseMode::Off], old);
+        p.eq_preset = value(PixelEqPreset::Custom, old);
+        for part in &mut s.battery {
+            part.reading = value(battery(50, Some(false)), old);
+        }
+    })
+    .await;
+    let s = h
+        .until("the last read to time out", |s| {
+            pixel(s).last_saved_eq == Reading::Error(ReadError::NoReply)
+        })
+        .await;
+    let p = pixel(&s);
+    assert_eq!(p.noise_control, Reading::Error(ReadError::NoReply));
+    assert_eq!(p.volume_eq, Reading::Error(ReadError::NoReply));
+    assert_eq!(p.eq, Reading::Error(ReadError::NoReply));
+    assert_eq!(p.noise_modes, Reading::Error(ReadError::NoReply));
+    assert_eq!(p.eq_preset, Reading::Error(ReadError::NoReply));
+    assert!(
+        s.battery
+            .iter()
+            .all(|b| b.reading == Reading::Error(ReadError::NoReply))
+    );
+}

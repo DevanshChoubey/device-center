@@ -5,7 +5,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The pure mapping from decoded Pixel Buds messages to snapshot readings, and the passes the
-//! session runs over every reading (not busy, no reply). No I/O, no clock: the caller says when.
+//! session runs over every reading (new link, no reply, refused). No I/O, no clock: the caller says when.
 //!
 //! Rules (plan calls 6 to 9, 12 and 13):
 //! - A battery level of 0, or a part a push does not carry, is `Error(NotReported)`; above 100 it

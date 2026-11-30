@@ -354,7 +354,8 @@ impl Session {
         expected: Expected,
         call_id: u32,
     ) -> Result<bool, Stop> {
-        let Some(answer) = self.exchange(request, call_id).await? else {
+        // `set` drained just before `begin`: nothing is handled between `begin` and the send.
+        let Some(answer) = self.exchange(request, call_id, false).await? else {
             debug!("no reply to the write");
             return Ok(false);
         };
@@ -362,7 +363,7 @@ impl Session {
         // is not confirmed.
         let accepted = answer.kind == PacketType::Response && answer.status == Status::Ok;
         let read_id = call_id.wrapping_add(1);
-        let Some(read_back) = self.exchange(Request::Read(id), read_id).await? else {
+        let Some(read_back) = self.exchange(Request::Read(id), read_id, true).await? else {
             debug!("no read-back");
             return Ok(false);
         };
@@ -389,13 +390,17 @@ impl Session {
         Ok(accepted && expected.is(&value))
     }
 
-    /// Sends one request and waits up to 3 s for the reply to its call id.
+    /// Sends one request and waits up to 3 s for the reply to its call id. With `drain`, whatever
+    /// already arrived is handled first.
     async fn exchange(
         &mut self,
         request: Request,
         call_id: u32,
+        drain: bool,
     ) -> Result<Option<dc_protocol::pixel::rpc::RpcPacket>, Stop> {
-        self.drain().await?;
+        if drain {
+            self.drain().await?;
+        }
         self.reply = None;
         let awaited = if matches!(request, Request::Read(_)) {
             Awaited::Read
