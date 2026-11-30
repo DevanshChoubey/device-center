@@ -30,6 +30,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future::pending;
+use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::cambridge::frame::{Decoder, Frame, FrameError, encode};
@@ -49,7 +50,7 @@ mod write;
 
 use self::queue::{InFlight, Purpose, Queued, TxQueue};
 use self::values::{Local, Settle, apply, battery_answered, fail_request, not_yet, slot_confirmed};
-use self::write::{Step, Target, WritePlan, plan_for};
+use self::write::{Step, Target, WritePlan, get_of, plan_for};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::cambridge_snapshot::cambridge_unreadable;
@@ -135,8 +136,28 @@ struct Session {
     write: Option<PendingWrite>,
     /// A write asked for and not started: it starts when nothing is queued and a frame may go out,
     /// so it is built from what was received up to that moment and its SET leaves at once.
-    deferred: Option<(Setting, oneshot::Sender<Result<WriteOutcome, ApiError>>)>,
+    deferred: Option<Deferred>,
+    /// When each GET was last answered on this link (by any reply to it, late or not).
+    answered: Vec<(Request, Instant)>,
 }
+
+/// A write asked for and not started, with when it was asked.
+struct Deferred {
+    setting: Setting,
+    reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    since: Instant,
+}
+
+impl Deferred {
+    /// When the hold ends.
+    fn deadline(&self) -> Instant {
+        self.since.checked_add(HOLD_LIMIT).unwrap_or(self.since)
+    }
+}
+
+/// How long a write may be held until the send queue is empty. Past it the write is refused with
+/// [`ApiError::TooManyRequests`]; nothing was sent.
+const HOLD_LIMIT: Duration = Duration::from_secs(5);
 
 impl Session {
     fn new(
@@ -160,6 +181,7 @@ impl Session {
             initialised: false,
             write: None,
             deferred: None,
+            answered: Vec::new(),
         }
     }
 
@@ -252,6 +274,15 @@ impl Session {
                 continue;
             }
             let now = Instant::now();
+            if self.deferred.as_ref().is_some_and(|d| d.deadline() <= now)
+                && !self.queue.is_idle(now)
+            {
+                if let Some(held) = self.deferred.take() {
+                    debug!("write held too long behind the send queue");
+                    let _ = held.reply.send(Err(ApiError::TooManyRequests));
+                }
+                continue;
+            }
             if self.deferred.is_some() && self.queue.is_idle(now) {
                 self.start_write(now).await?;
                 continue;
@@ -269,7 +300,8 @@ impl Session {
             }
             let slot = (self.deferred.is_some() && self.queue.next_send().is_none())
                 .then(|| self.queue.next_slot());
-            let wake = [self.queue.next_send(), self.queue.next_expiry(), slot]
+            let hold = self.deferred.as_ref().map(Deferred::deadline);
+            let wake = [self.queue.next_send(), self.queue.next_expiry(), slot, hold]
                 .into_iter()
                 .flatten()
                 .min();
@@ -376,7 +408,13 @@ impl Session {
         // A write that cannot be made says so now; one that can waits for its turn, and is checked
         // again when it starts.
         match self.plan(setting) {
-            Ok(_) => self.deferred = Some((setting, reply)),
+            Ok(_) => {
+                self.deferred = Some(Deferred {
+                    setting,
+                    reply,
+                    since: Instant::now(),
+                });
+            }
             Err(error) => {
                 let _ = reply.send(Err(error));
             }
@@ -385,7 +423,7 @@ impl Session {
 
     /// Checks the deferred setting and, if it can be written, marks it pending and sends its SET.
     async fn start_write(&mut self, now: Instant) -> Result<(), Stop> {
-        let Some((setting, reply)) = self.deferred.take() else {
+        let Some(Deferred { setting, reply, .. }) = self.deferred.take() else {
             return Ok(());
         };
         match self.begin(setting) {
@@ -450,9 +488,13 @@ impl Session {
 
     fn begin(&mut self, setting: Setting) -> Result<WritePlan, ApiError> {
         let plan = self.plan(setting)?;
-        // A read of what the write is built on, or of what it changes, is still out: its reply may
-        // say the device is not where the readings think it is (cross-brand ruling).
-        if plan.steps.iter().any(|step| self.queue.has(&step.get)) {
+        // A touch write rewrites the whole entry list from what was read. A read of that gesture
+        // is still out: its reply may say the device is not where the readings think it is.
+        // Every other write is built from the value asked for alone, so an owed reply never
+        // refuses it (exec brief, Amendment 2); its own GET is decided by the replies after it.
+        if matches!(plan.target, Target::Touch(..))
+            && plan.steps.iter().any(|step| self.queue.has(&step.get))
+        {
             return Err(ApiError::WritePending);
         }
         let now = self.clock.now();
@@ -590,6 +632,9 @@ impl Session {
         } else {
             None
         };
+        if answers_get {
+            self.note_answered(&message);
+        }
         let model = self.model;
         match flight {
             Some(InFlight {
@@ -611,6 +656,18 @@ impl Session {
                     apply(s, model, &mut self.local, message, freshness, Settle::No);
                 });
             }
+        }
+    }
+
+    /// Remembers that the GET `message` answers was answered now.
+    fn note_answered(&mut self, message: &Message) {
+        let Some(request) = request_of(message) else {
+            return;
+        };
+        let now = Instant::now();
+        match self.answered.iter_mut().find(|(r, _)| *r == request) {
+            Some(entry) => entry.1 = now,
+            None => self.answered.push((request, now)),
         }
     }
 
@@ -710,6 +767,16 @@ impl Session {
         match flight.purpose {
             Purpose::WriteGet => self.conclude(false, false),
             Purpose::Read | Purpose::WriteSet => {
+                // A reply to this GET came after it was sent (a late reply to an older one, which
+                // is all we can tell): the reading was answered since, and is not "no reply".
+                if self
+                    .answered
+                    .iter()
+                    .any(|(r, at)| *r == flight.request && *at >= flight.sent_at)
+                {
+                    debug!("get expired, but its reading was answered since it was sent");
+                    return;
+                }
                 debug!("no reply within 5 s");
                 self.state.send_modify(|s| {
                     fail_request(s, &mut self.local, &flight.request, &ReadError::NoReply);
@@ -735,8 +802,8 @@ impl Session {
         if let Some(write) = self.write.take() {
             let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
         }
-        if let Some((_, reply)) = self.deferred.take() {
-            let _ = reply.send(Err(ApiError::NotConnected));
+        if let Some(held) = self.deferred.take() {
+            let _ = held.reply.send(Err(ApiError::NotConnected));
         }
         self.queue.clear();
         self.commands.close();
@@ -748,6 +815,34 @@ impl Session {
                 SessionCommand::Refresh | SessionCommand::Close => {}
             }
         }
+    }
+}
+
+/// The GET a decoded reply answers; none for a notification, a status push or a SET reply.
+fn request_of(message: &Message) -> Option<Request> {
+    match message {
+        Message::AppVersion(_) => Some(Request::GetAppVersion),
+        Message::Battery(_) => Some(Request::GetBattery),
+        Message::EqSlot(_) => Some(Request::GetEqSlot),
+        Message::EqBands(_) => Some(Request::GetEqBands),
+        Message::Gesture { gesture, .. } => Some(Request::GetGesture(*gesture)),
+        Message::Ldac(_) => Some(Request::GetCodecs),
+        Message::NoiseControl { reply_to, .. } => {
+            (*reply_to == Op::Get).then_some(Request::GetNoiseControl)
+        }
+        Message::VoicePrompt { reply_to, .. } => {
+            (*reply_to == Op::Get).then_some(Request::GetVoicePrompt)
+        }
+        Message::AutoPowerOff { reply_to, .. } => {
+            (*reply_to == Op::Get).then_some(Request::GetAutoPowerOff)
+        }
+        Message::Toggle {
+            toggle, reply_to, ..
+        } => (*reply_to == Op::Get).then(|| get_of(*toggle)),
+        Message::StatusBattery { .. }
+        | Message::EqBandsChanged
+        | Message::GestureChanged(_)
+        | Message::Unknown { .. } => None,
     }
 }
 

@@ -10,7 +10,6 @@
 //! The gesture entries are those of the init fixture: the double tap (gesture 05) is `80 82 40 83`,
 //! the left earbud's Next and the right earbud's Previous (`touch.rs` encoding, config :146-167).
 
-use dc_core::WriteState;
 use dc_protocol::cambridge::values::{Gesture, NoiseControl, Side, TouchAction};
 use dc_transport::{Dir, Link};
 
@@ -73,40 +72,142 @@ async fn touch_write_is_refused_while_the_gesture_is_being_reread() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: the read requests of the init (postConnectInitialization :37-63), re-sent by a
-// refresh; the init fixture's GET frames, c7d169b. The noise control GET is in flight at 5000 ms
-// (the 11th read, one frame per 100 ms from 3100 ms) and gets no reply.
-#[tokio::test(start_paused = true)]
-async fn write_is_refused_while_a_refresh_read_of_it_is_unanswered() {
+/// The out lines of a refresh: the init's 17 GETs, one frame per 100 ms from 3100 ms, and the
+/// time after the last one.
+fn refresh_outs() -> (String, usize) {
     let mut tail = String::new();
-    for (i, line) in INIT.lines().filter(|l| l.contains(" out ")).enumerate() {
+    let mut i = 0;
+    for line in INIT.lines().filter(|l| l.contains(" out ")) {
         let Some((time, rest)) = line.split_once(' ') else {
             continue;
         };
         if time.parse::<u32>().is_ok_and(|t| t >= 1_100) {
-            let _ = writeln!(tail, "{} {rest}", 3_100 + 100 * i);
+            let _ = writeln!(
+                tail,
+                "{} {rest}",
+                3_100_usize.saturating_add(100_usize.saturating_mul(i))
+            );
+            i = i.saturating_add(1);
         }
     }
+    (
+        tail,
+        3_100_usize.saturating_add(100_usize.saturating_mul(i)),
+    )
+}
+
+// derived-upstream: the read requests of the init (postConnectInitialization :37-63), re-sent by a
+// refresh; the init fixture's GET frames; noise control SET 0x000e, GET 0x000d, reply 0x010d (config
+// :60-96), c7d169b. The noise control GET of the refresh is out and unanswered when the write is
+// asked for at 5000 ms. A noise control write is built from the value asked for alone, so the owed
+// reply does not refuse it (exec brief, Amendment 2): the SET goes out, the owed reply (the old
+// mode) is paid off first, and the write is decided by the reply after it.
+#[tokio::test(start_paused = true)]
+async fn a_write_not_built_from_readings_is_sent_while_a_read_is_out() {
+    let (mut tail, at) = refresh_outs();
+    let _ = write!(
+        tail,
+        "{at} out ff 04 00 01 0b 9e 00 0e 01\n\
+         {} out ff 04 00 00 0b 9e 00 0d\n\
+         {} in ff 04 00 01 0b 9e 01 0d 02\n\
+         {} in ff 04 00 01 0b 9e 01 0d 01\n",
+        at + 100,
+        at + 150,
+        at + 200,
+    );
     let text = init_then(&tail);
     let mut h = start(&text, None).await;
     h.init_done().await;
     h.at(3_100).await;
     h.refresh().await;
     h.at(5_000).await;
-    let refused = h
+    let outcome = h
         .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
         .await;
-    assert!(matches!(
-        refused.await.unwrap(),
-        Err(ApiError::WritePending)
-    ));
-    // nothing but the refresh reads went out, and the reading is not pending
-    assert!(!matches!(
-        c(&h.snapshot()).noise_control.value(),
-        Some(WriteState::Pending { .. })
-    ));
-    h.at(8_000).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        c(&h.snapshot()).noise_control.value().map(|w| *w.shown()),
+        Some(NoiseControl::Anc)
+    );
+    h.at(9_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as `touch_write_is_refused_while_the_gesture_is_being_reread`; the 0x1680
+// notification at 3000 and again at 9000, c7d169b. The first re-read gets no reply and runs out
+// at 8000 (NoReply). The second is answered at 9050, which pays off the first (late, applied Live).
+// The second GET runs out at 14000: the reading was answered after it was sent, so it stays a value
+// and a touch write at 14200 is not refused (exec brief, Amendment 2 (a)).
+#[tokio::test(start_paused = true)]
+async fn a_reading_answered_after_a_get_was_sent_is_not_failed_by_its_expiry() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         9000 in ff 04 00 01 00 1d 16 80 05\n\
+         9000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         9050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         14200 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+         14300 out ff 04 00 02 00 1d 16 04 05 00\n\
+         14320 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the first re-read to run out", |s| {
+        c(s).touch
+            .iter()
+            .any(|t| t.gesture == Gesture::Double && t.action.value().is_none())
+    })
+    .await;
+    h.until("the late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.at(14_100).await;
+    assert_eq!(right_double(&h.snapshot()), Some(TouchAction::Next));
+    // not refused for want of a reading. The reply to the second GET paid off the first, so the
+    // second is still owed when the write's GET goes out: the write's reply pays that off, and
+    // the write ends NotConfirmed (never Confirmed). It heals 30 s after the last expiry.
+    let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(right_double(&h.snapshot()), Some(TouchAction::Next));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 0x0A82 notification and the bands GET/reply (cambridgeBudsSocket.js, config
+// QcNtf :44-47, QcRsp :36-42; the init fixture's bands reply), c7d169b. A device that keeps pushing
+// the notification keeps the send queue from emptying: the write asked for meanwhile is held, and
+// after 5 s it ends with `TooManyRequests`; its SET is never sent.
+#[tokio::test(start_paused = true)]
+async fn a_held_write_ends_in_a_typed_result_at_its_deadline() {
+    let mut h = hand_session().await;
+    let bands = hex_bytes(&eq_reply([84, 288, 66, 24, 84, 48, -102]));
+    let get_bands = hex_bytes("ff 04 00 02 00 1d 0a 05 00 06");
+    let notification = hex_bytes("ff 04 00 00 00 1d 0a 82");
+    h.to_session.send(notification.clone()).await.unwrap();
+    tokio::task::yield_now().await;
+    let started = Instant::now();
+    let (tx, mut result) = oneshot::channel();
+    h.commands
+        .send(SessionCommand::Set(
+            Setting::Cambridge(CambridgeSetting::NoiseControl(NoiseControl::Anc)),
+            tx,
+        ))
+        .await
+        .unwrap();
+    let outcome = loop {
+        h.to_session.send(notification.clone()).await.unwrap();
+        tokio::select! {
+            frame = h.from_session.recv() => {
+                assert_eq!(frame.unwrap(), get_bands, "only the re-read is ever sent");
+                h.to_session.send(bands.clone()).await.unwrap();
+            }
+            outcome = &mut result => break outcome.unwrap(),
+            () = tokio::time::sleep(Duration::from_millis(40)) => {}
+        }
+        assert!(started.elapsed() < Duration::from_secs(8), "no result");
+    };
+    assert!(matches!(outcome, Err(ApiError::TooManyRequests)));
+    assert!(started.elapsed() >= Duration::from_secs(5));
 }
 
 /// A session on a hand-built link, brought through the init exchange of [`INIT`].

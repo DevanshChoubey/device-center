@@ -315,7 +315,7 @@ pub(super) fn plan_for(
     }
 }
 
-fn get_of(toggle: Toggle) -> Request {
+pub(super) fn get_of(toggle: Toggle) -> Request {
     match toggle {
         Toggle::DynamicEq => Request::GetDynamicEq,
         Toggle::GamingMode => Request::GetGamingMode,

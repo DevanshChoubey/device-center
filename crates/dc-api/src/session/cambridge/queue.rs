@@ -156,6 +156,11 @@ impl TxQueue {
         now: Instant,
         accept: impl Fn(&Request) -> bool,
     ) -> bool {
+        // Residual risk, accepted by the controller (exec brief, Amendment 2): without request ids
+        // a lost reply cannot be told from a late one, so an owed reply is forgotten 30 s after its
+        // GET ran out. A reply that is later than that and arrives while a GET of the same key is
+        // out would be taken for that GET's reply. RFCOMM is ordered and reliable, so a reply more
+        // than 30 s late is not a realistic event.
         self.lapsed
             .retain(|(_, at)| at.checked_add(LAPSED_KEEP).is_some_and(|until| until > now));
         let Some(index) = self
