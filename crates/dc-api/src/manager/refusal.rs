@@ -4,7 +4,6 @@
 use dc_core::{LinkState, ReadError, Timestamp};
 use dc_transport::{BtAddr, PERMISSION_DENIED, TransportError};
 
-use super::kind::Kind;
 use super::table::{Listing, os_link};
 use super::{Control, Entry, Shared, supervisor};
 
@@ -36,8 +35,7 @@ impl Entry {
         if matches!(self.control, Control::Refused(_)) {
             self.control = Control::Idle;
         }
-        if let Kind::SonyV1 { model, profile } = self.kind {
-            let session = supervisor::SessionKind::SonyV1 { model, profile };
+        if let Some(session) = self.kind.session() {
             self.state.send_if_modified(|s| {
                 let before = s.clone();
                 if !matches!(s.link, LinkState::NotConnected { .. }) {
@@ -66,8 +64,7 @@ pub(super) fn clear_refusals(shared: &Shared, addr: BtAddr) {
 pub(super) fn mark_refused_events_closed(shared: &Shared) {
     let now = shared.clock.now();
     for entry in shared.devices().values_mut() {
-        if let (Some(_), Kind::SonyV1 { model, profile }) = (entry.refused, entry.kind) {
-            let session = supervisor::SessionKind::SonyV1 { model, profile };
+        if let (Some(_), Some(session)) = (entry.refused, entry.kind.session()) {
             entry.mark_events_closed(session, now);
         }
     }

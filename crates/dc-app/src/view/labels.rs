@@ -9,10 +9,13 @@ use crate::route::SubPage;
 /// The title of a sub page, as the mock writes it (`SUB_TITLE`, design/mock/index.html:740).
 pub fn sub_title(page: SubPage) -> &'static str {
     match page {
-        SubPage::Sound => "Sound",
-        SubPage::Controls => "Controls & Gestures",
+        SubPage::Sound | SubPage::GalaxySound => "Sound",
+        SubPage::Controls | SubPage::GalaxyControls => "Controls & Gestures",
         SubPage::Battery => "Battery",
         SubPage::About => "About",
+        // derived-doc: design/mock/index.html:1060-1063, commit ad7aa27 (the More rows' titles).
+        SubPage::GalaxyNoise => "Noise Control",
+        SubPage::GalaxyAmbient => "Ambient Sound",
     }
 }
 
@@ -51,6 +54,9 @@ pub enum ModeStatus {
     },
     /// The last request was refused before it reached the device (G8): the error's text.
     Refused(String),
+    /// A note in place of the status: the mode is not one of the three the model has, or has no
+    /// value (a Galaxy device, design/mock/index.html:974-975). Plain text, not an error.
+    Note(String),
 }
 
 /// The ambient level slider and the Focus on voice switch, shown while Ambient Sound is on.
@@ -114,6 +120,10 @@ pub struct ModeBlock {
     pub buttons: Vec<ModeButton>,
     /// The line under them.
     pub status: ModeStatus,
+    /// Whether the status line's "Try again" (drawn for [`ModeStatus::Failed`]) can be clicked.
+    /// It is drawn disabled, as the Galaxy write lines draw theirs, while the mode cannot be
+    /// changed (another write waits on the page).
+    pub retry_enabled: bool,
     /// The ambient level and voice controls, when Ambient Sound is the confirmed mode.
     pub ambient: Option<AmbientView>,
 }
@@ -138,7 +148,7 @@ impl ModeBlock {
             ModeStatus::Confirmed { mode } => {
                 format!("{} · confirmed by the device", mode_label(*mode))
             }
-            ModeStatus::Refused(text) => text.clone(),
+            ModeStatus::Refused(text) | ModeStatus::Note(text) => text.clone(),
         }
     }
 
@@ -146,9 +156,10 @@ impl ModeBlock {
     pub fn status_is_error(&self) -> bool {
         match self.status {
             ModeStatus::Failed { .. } | ModeStatus::Refused(_) => true,
-            ModeStatus::LastKnown | ModeStatus::Waiting { .. } | ModeStatus::Confirmed { .. } => {
-                false
-            }
+            ModeStatus::LastKnown
+            | ModeStatus::Waiting { .. }
+            | ModeStatus::Confirmed { .. }
+            | ModeStatus::Note(_) => false,
         }
     }
 }
@@ -212,6 +223,7 @@ fn build(
     ModeBlock {
         buttons,
         status: status(write, can, refusal),
+        retry_enabled: can,
         ambient: ambient(shown, requested, can),
     }
 }

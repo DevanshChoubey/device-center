@@ -25,12 +25,16 @@ getrandom = "0.4"
 # `dc_api::testing`: replayed transports and a manager on a caller's runtime, for front-end
 # tests and `dc --replay`. Off by default.
 testing = []
+# `dc_api::testing::radio`: FakeRadio and its scripts, for scan and pairing tests. Does not ship:
+# only `[dev-dependencies]` enable it (rule: nothing test-only under a default feature), and
+# `testing` itself does not pull in `dc-transport/fake`.
+fake-radio = ["testing", "dc-transport/fake"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 # Integration tests use `dc_api::testing`.
-dc-api = { path = ".", features = ["testing"] }
+dc-api = { path = ".", features = ["testing", "fake-radio"] }
 
 [lints]
 workspace = true

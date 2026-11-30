@@ -4,6 +4,7 @@
 //! it. The manager is started on a boot thread ([`boot::Boot`]), so a slow or missing Bluetooth
 //! service never stops a frame.
 
+pub mod add;
 pub mod args;
 pub mod boot;
 pub mod core;

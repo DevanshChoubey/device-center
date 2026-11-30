@@ -2,11 +2,16 @@
 
 use std::fmt;
 
+use crate::session::galaxy::{Stale, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
     Timestamp, WriteState,
 };
 
+pub use crate::galaxy_snapshot::{
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
+    NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
+};
 use dc_protocol::model::SonyCaps;
 pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
@@ -45,6 +50,22 @@ impl fmt::Debug for PairedHost {
             .field("playing", &self.playing)
             .finish()
     }
+}
+
+/// What a front end can do with a device's settings through dc-api today. The device manager
+/// sets it from the model's family; a front end draws a control only where the answer is
+/// [`SettingsSupport::Full`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSupport {
+    /// The settings can be read and written (Sony protocol v1), or the device has none to draw
+    /// (a model that is not recognised).
+    Full,
+    /// A model with a session whose settings the `dc` CLI reads, writes and confirms, but that
+    /// the app has no screens for yet (a Galaxy Buds Pro, and Sony protocol v2: the approved mock
+    /// has no v2 screens or mode list). A front end draws the readings and no control.
+    CliOnly,
+    /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
+    NotSupported,
 }
 
 /// Everything known about one device, as of the moment it was published.
@@ -96,6 +117,12 @@ pub struct DeviceSnapshot {
     pub voice_notifications: Reading<WriteState<bool>>,
     /// The hosts the device is paired with, in the order it lists them.
     pub paired_hosts: Reading<Vec<PairedHost>>,
+    /// The readings only Galaxy Buds have; `None` on every other device. On a Galaxy device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub galaxy: Option<GalaxyReadings>,
+    /// What a front end can do with the device's settings; see [`SettingsSupport`].
+    pub settings: SettingsSupport,
 }
 
 impl DeviceSnapshot {
@@ -104,23 +131,32 @@ impl DeviceSnapshot {
     /// changed. Front ends call it when they must show a device whose manager has gone, and the
     /// sessions call it when a link drops, so both mark the same readings.
     pub fn make_stale(&mut self, since: Timestamp) {
+        use crate::session::reading::time_out;
         fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
             *reading = old.make_stale(since);
+        }
+        // A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
+        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
+            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+            *reading = time_out(old).make_stale(since);
         }
         for part in &mut self.battery {
             stale(&mut part.reading, since);
         }
         stale(&mut self.firmware, since);
-        stale(&mut self.listening, since);
-        stale(&mut self.equalizer, since);
-        stale(&mut self.speak_to_chat, since);
-        stale(&mut self.speak_to_chat_config, since);
-        stale(&mut self.dsee, since);
-        stale(&mut self.pause_when_taken_off, since);
-        stale(&mut self.auto_power_off, since);
-        stale(&mut self.voice_notifications, since);
         stale(&mut self.paired_hosts, since);
+        stale_write(&mut self.listening, since);
+        stale_write(&mut self.equalizer, since);
+        stale_write(&mut self.speak_to_chat, since);
+        stale_write(&mut self.speak_to_chat_config, since);
+        stale_write(&mut self.dsee, since);
+        stale_write(&mut self.pause_when_taken_off, since);
+        stale_write(&mut self.auto_power_off, since);
+        stale_write(&mut self.voice_notifications, since);
+        if let Some(g) = self.galaxy.as_mut() {
+            visit_galaxy(g, &mut Stale(since));
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -153,6 +189,8 @@ impl DeviceSnapshot {
             auto_power_off: Reading::Error(ReadError::NotConnected),
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
+            galaxy: None,
+            settings: SettingsSupport::Full,
         }
     }
 }
@@ -195,6 +233,8 @@ pub enum Setting {
     AutoPowerOff(AutoPowerOff),
     /// Turn voice notifications on or off.
     VoiceNotifications(bool),
+    /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
+    Galaxy(GalaxySetting),
 }
 
 /// How a write ended.
@@ -252,6 +292,132 @@ mod tests {
             } if since == t(1)
         ));
         assert_eq!(s.dsee, Reading::Error(ReadError::NotConnected));
+    }
+
+    fn galaxy_with(f: impl FnOnce(&mut crate::GalaxyReadings)) -> DeviceSnapshot {
+        use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModelId};
+        let model = GALAXY_MODELS
+            .iter()
+            .find(|m| m.id == GalaxyModelId::BudsPro)
+            .unwrap();
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([2; 16]),
+            None,
+            Some(model.name),
+            Some(DeviceClass::Earbuds),
+        );
+        crate::galaxy_snapshot::galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+        f(s.galaxy.as_mut().unwrap());
+        s
+    }
+
+    #[test]
+    fn make_stale_marks_galaxy_readings() {
+        use crate::{NoiseControl, WearState};
+        let live = Freshness::Live { received_at: t(5) };
+        let mut s = galaxy_with(|g| {
+            g.noise_control = Reading::Value {
+                value: WriteState::Confirmed(NoiseControl::NoiseReduction),
+                freshness: live,
+            };
+            g.wear[0].reading = Reading::Value {
+                value: WearState::Wearing,
+                freshness: live,
+            };
+            g.ambient_custom = Reading::Unsupported {
+                reason: "not reported by this firmware".to_owned(),
+            };
+        });
+        s.make_stale(t(9));
+        let g = s.galaxy.unwrap();
+        assert_eq!(
+            g.noise_control,
+            Reading::Value {
+                value: WriteState::Confirmed(NoiseControl::NoiseReduction),
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert_eq!(
+            g.wear[0].reading,
+            Reading::Value {
+                value: WearState::Wearing,
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert_eq!(
+            g.ambient_custom,
+            Reading::Unsupported {
+                reason: "not reported by this firmware".to_owned(),
+            }
+        );
+    }
+
+    // Rule A5: a write is never shown as applied; a dropped link times a pending write out.
+    #[test]
+    fn make_stale_times_out_a_pending_galaxy_write() {
+        use crate::GalaxyEq;
+        let mut s = galaxy_with(|g| {
+            g.eq = Reading::Value {
+                value: WriteState::Pending {
+                    requested: GalaxyEq::Clear,
+                    last_confirmed: GalaxyEq::Dynamic,
+                    since: t(4),
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            };
+        });
+        s.make_stale(t(9));
+        assert_eq!(
+            s.galaxy.unwrap().eq,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: GalaxyEq::Clear,
+                    last_confirmed: GalaxyEq::Dynamic,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+    }
+
+    // Rule A5: a Sony write is never shown as applied; a dropped link times a pending write out.
+    #[test]
+    fn make_stale_times_out_pending_sony_writes() {
+        let mut s = DeviceSnapshot::not_connected(DeviceId::from_bytes([3; 16]), None, None, None);
+        let live = Freshness::Live { received_at: t(5) };
+        s.dsee = Reading::Value {
+            value: WriteState::Pending {
+                requested: true,
+                last_confirmed: false,
+                since: t(4),
+            },
+            freshness: live,
+        };
+        s.speak_to_chat = Reading::Value {
+            value: WriteState::Pending {
+                requested: false,
+                last_confirmed: true,
+                since: t(4),
+            },
+            freshness: live,
+        };
+        s.make_stale(t(9));
+        assert_eq!(
+            s.dsee,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: true,
+                    last_confirmed: false,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert!(matches!(
+            s.speak_to_chat,
+            Reading::Value {
+                value: WriteState::NotConfirmed { .. },
+                freshness: Freshness::Stale { .. },
+            }
+        ));
     }
 
     fn modes_of(model: &str) -> &'static [ListeningMode] {

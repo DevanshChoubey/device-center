@@ -15,7 +15,8 @@ use dc_app::view::headphones::more_rows;
 use dc_app::view::labels::{ModeStatus, mode_block};
 use dc_app::widgets::switch::{SwitchState, switch};
 use dc_core::LinkState;
-use rig::{Rig, Screen, ThemeMode};
+use dc_core::Timestamp;
+use rig::{Rig, Screen, ThemeMode, mixed_drops};
 
 /// The status line the page drew (a painted line has no label), read from the page itself and not
 /// rebuilt from the snapshot, so a screen that drew another line shows.
@@ -619,5 +620,218 @@ mod snapshots {
     #[test]
     fn off() {
         pair("off", Some("off"));
+    }
+}
+
+// derived-doc: design/mock/index.html:271, :63, commit 2428585. Layout observed in Google Chrome 142
+// (Linux) on 2026-11-30, `getBoundingClientRect` of the XM4 page at 1140 x 780, link live, mode
+// confirmed: "Listening mode" heading top 311.8, "More" heading top 488.8, so 177 apart. The
+// mock's `.mode-status` is `min-height: 18px` with `box-sizing: border-box` and `padding-bottom:
+// 14px`, so a one-line status is 29 px high (15 px text), not 18 + 14.
+#[test]
+fn the_listening_mode_card_is_as_tall_as_the_mocks() {
+    let rig = Rig::state("headphones.dark");
+    let listening = rig.rect_of("Listening mode");
+    let more = rig.rect_of("More");
+    // Within one point: the section heading's box is 21 high here and 20 in Chromium (text
+    // metrics rounding); the status line's 3 px were the bug (it was 18 + 14 high).
+    let apart = more.top() - listening.top();
+    assert!((apart - 177.0).abs() <= 1.0, "{apart}");
+}
+
+#[cfg(feature = "snapshots")]
+mod ink {
+    use super::*;
+
+    // derived-doc: design/mock/index.html:221 (`.hero-name`, line-height 1.05), :230 (`.batt-num`,
+    // line-height 1), commit 2428585. Observed: the rows of white ink of the title and of the "72"
+    // in `design/compare/headphones.dark.mock.png`, Google Chrome 142 (Linux), 2026-11-30:
+    // the title's ink spans rows 62..=87 and the numeral's 181..=209. A line box shorter than
+    // the font's own puts the glyphs higher in it (negative half-leading); egui does not.
+    #[test]
+    fn hero_title_and_numeral_sit_in_their_line_boxes_as_the_mocks_do() {
+        let mut rig = Rig::state("headphones.dark");
+        let title = rig
+            .ink_rows(589..900, 35..100, 235)
+            .expect("the title is drawn");
+        let numeral = rig
+            .ink_rows(589..625, 170..225, 200)
+            .expect("the 72 is drawn");
+        assert!(
+            title.0.abs_diff(62) <= 1 && title.1.abs_diff(87) <= 1,
+            "{title:?}"
+        );
+        assert!(
+            numeral.0.abs_diff(181) <= 1 && numeral.1.abs_diff(209) <= 1,
+            "{numeral:?}"
+        );
+    }
+
+    // derived-doc: design/mock/index.html:265 (`.mode span`: `min-width: 0`, centred), commit
+    // 2428585. Observed in `design/compare/headphones.dark.mock.png` (Chrome 142, 2026-11-30): the
+    // Wind segment's label wraps, so its span fills what the icon leaves and the icon stays at the
+    // segment's left (first ink column 551, 6 px in: the browser's button padding, gap G23). The
+    // app has no such padding, so its icon is at most as far in as the mock's.
+    #[test]
+    fn a_wrapped_mode_label_leaves_the_icon_at_the_segments_left() {
+        let mut rig = Rig::state("headphones.dark");
+        let first = rig
+            .first_ink_column(543..640, 372..402, 110)
+            .expect("the Wind icon is drawn");
+        assert!(first <= 551, "{first}");
+    }
+
+    // derived-doc: design/mock/index.html:273 (`.slider-row`: padding 6 16 16, centred), :162
+    // (`.row`), commit 2428585. Observed in `design/compare/headphones.dark.ambient.mock.png`
+    // (Chrome 142, 2026-11-30; DOM rects: slider row 457.8..495.8, 38 high, then the 54 px voice
+    // row): the "Ambient level" label's ink starts at row 469 and the "Focus on voice" title's at
+    // 508. The row is as tall as its text, not as its 24 px thumb, which overflows it.
+    #[test]
+    fn the_ambient_level_row_is_as_tall_as_its_text() {
+        let mut rig = Rig::state("headphones.dark.ambient");
+        let label = rig
+            .ink_rows(372..470, 455..500, 150)
+            .expect("the level label");
+        let voice = rig
+            .ink_rows(372..520, 497..545, 150)
+            .expect("the voice title");
+        assert!(label.0.abs_diff(469) <= 1, "{label:?}");
+        assert!(voice.0.abs_diff(508) <= 1, "{voice:?}");
+    }
+
+    // derived-doc: design/mock/index.html:273-275, commit 2428585 (the label and the value shrink
+    // with the 100 % wide range input; DOM rects: label 79.8 wide, track 468.8..1000.6). Observed
+    // in `design/compare/headphones.dark.ambient.mock.png` (Chrome 142, 2026-11-30): the thumb of
+    // level 12 spans columns 763..=786.
+    #[test]
+    fn the_ambient_slider_track_starts_where_the_mocks_does() {
+        let mut rig = Rig::state("headphones.dark.ambient");
+        let thumb = rig
+            .first_ink_column(480..1040, 455..500, 235)
+            .expect("the thumb");
+        assert!(thumb.abs_diff(763) <= 1, "{thumb}");
+    }
+}
+
+fn paint_device(rig: &Rig, device: &dc_api::DeviceSnapshot) -> rig::Painted {
+    rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::headphones::show(ui, rig.core(), device, svgs, pal);
+    })
+}
+
+// derived-doc: design/mock/index.html:543 (the capsule: "Reconnecting… · values from 14:29") and
+// :629 (the banner: "Reconnecting…", "Values below are from 14:29."), commit 2428585. A link that
+// is connecting over the values of an earlier link draws what the mock draws for Reconnecting,
+// not a plain "Connecting…" over values that look current.
+#[test]
+fn connecting_over_old_values_draws_the_reconnecting_marks() {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Lost { .. }));
+    device.link = LinkState::Connecting;
+    let painted = paint_device(&rig, &device);
+    for want in [
+        "Reconnecting… · values from 14:29",
+        "Reconnecting… Values below are from 14:29.",
+    ] {
+        assert!(painted.has(want), "{want:?} in {:?}", painted.texts);
+    }
+    assert!(painted.has_warn_banner());
+    assert!(
+        !painted.has("Connecting…"),
+        "the plain capsule is gone: {:?}",
+        painted.texts
+    );
+}
+
+// G41: with no values from an earlier link the capsule stays "Connecting…" and nothing is dated.
+// The guard sees a banner drawn by mistake: the banner is one text that starts with its bold lead,
+// and it is a Warn one.
+#[test]
+fn connecting_with_no_earlier_values_keeps_the_plain_capsule() {
+    let rig = Rig::state("headphones.dark.stale");
+    let old = rig.device();
+    let mut device =
+        dc_api::DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
+    device.link = LinkState::Connecting;
+    let painted = paint_device(&rig, &device);
+    assert!(painted.has("Connecting…"), "{:?}", painted.texts);
+    assert!(
+        !painted.texts.iter().any(|t| t.starts_with("Reconnecting…")
+            || t.contains("values from")
+            || t.contains("Values below")),
+        "{:?}",
+        painted.texts
+    );
+    assert!(!painted.has_warn_banner());
+}
+
+// derived-doc: design/mock/index.html:543 and :629, G41. The device page draws the batteries, the
+// listening mode and the readings behind its rows; its time is the newest of those (14:20,
+// Speak-to-Chat), never the 14:29 of `paired_hosts`, which no page draws.
+#[test]
+fn the_device_page_dates_its_marks_by_the_readings_it_draws() {
+    let rig = Rig::state("headphones.dark.stale");
+    let base = mixed_drops(rig.device(), rig.core().now().0);
+    let t = |s: &str| {
+        Timestamp::from_millis(
+            s.parse::<jiff::Timestamp>()
+                .map_or(0, jiff::Timestamp::as_millisecond),
+        )
+    };
+    for (link, capsule, banner) in [
+        (
+            LinkState::Connecting,
+            "Reconnecting… · values from 14:20",
+            Some("Reconnecting… Values below are from 14:20."),
+        ),
+        (
+            LinkState::Reconnecting {
+                lost_at: t("2026-11-25T14:29:00Z"),
+            },
+            "Reconnecting… · values from 14:20",
+            Some("Reconnecting… Values below are from 14:20."),
+        ),
+        (
+            LinkState::Connected {
+                since: t("2026-11-25T14:31:00Z"),
+            },
+            "Connected · values from 14:20",
+            None,
+        ),
+    ] {
+        let mut device = base.clone();
+        device.link = link;
+        let painted = paint_device(&rig, &device);
+        assert!(
+            painted.has(capsule),
+            "{link:?}: {capsule:?} in {:?}",
+            painted.texts
+        );
+        if let Some(banner) = banner {
+            assert!(
+                painted.has(banner),
+                "{link:?}: {banner:?} in {:?}",
+                painted.texts
+            );
+        }
+    }
+}
+
+#[cfg(feature = "snapshots")]
+mod connecting_snapshots {
+    use super::*;
+
+    // The page-level state: the device page over values kept while connecting again. The window
+    // differs from `headphones.*.reconnecting` in the sidebar (G41); the page is the mock's
+    // Reconnecting state (design/mock/index.html:543, :629).
+    #[test]
+    fn connecting_over_old_values() {
+        let rig = Rig::state("headphones.dark.stale");
+        let mut device = rig.device().clone();
+        device.link = LinkState::Connecting;
+        rig::snapshot_screen("connecting_headphones", 960.0, |ui, svgs, pal| {
+            dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
+        });
     }
 }

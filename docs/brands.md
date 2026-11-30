@@ -10,12 +10,17 @@ How it relates to [devices.md](devices.md):
 
 **Rule:** every change that adds device support updates both files.
 
+Release 0.1.0 covers Sony (protocol v1 in the app and `dc`, protocol v2 in `dc` only) and Samsung
+Galaxy Buds (Buds Pro controls, other models recognised). Adding a device from the app and `dc
+pair` are Linux only.
+
 Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below are under
 `src/lib/devices/`.
 
 ## Status values
 
-- **Supported**: ported, at least Untested.
+- **Supported**: ported, at least Untested. For a brand with several models the Models column
+  says which have controls and which are only recognised.
 - **In progress**: a branch is open.
 - **Planned**: an upstream source exists, not ported yet.
 - **Research needed**: no open protocol source is known to this project.
@@ -28,8 +33,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Brand | Status | Protocol source | Transport | Milestone | Models |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
-| Sony (protocol v2) | In progress (branch `sony-v2`) | upstream `sony/` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`) | [devices.md](devices.md) |
-| Samsung Galaxy Buds | In progress (branch `galaxy-buds`) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models; the owner has a Buds Pro |
+| Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N; ten-band EQ and noise-adaptation noise-control writes are not ported |
+| Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dc`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
 | Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
 | Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |

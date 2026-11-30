@@ -196,6 +196,28 @@ pub fn tone_for(index: usize) -> Color32 {
     first
 }
 
+/// The Galaxy family's tone: its devices take it at any list position (design/mock/index.html:516
+/// at commit ad7aa27, `fam: "galaxy"`, `tone: "#ec6aa5"`; owner ruling 14).
+pub const GALAXY_TONE: Color32 = Color32::from_rgb(0xec, 0x6a, 0xa5);
+
+/// Where a device's tone comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToneFamily {
+    /// The Galaxy family's own tone, [`GALAXY_TONE`].
+    Galaxy,
+    /// One of the five tones by list position, [`tone_for`].
+    Positional,
+}
+
+/// The tone of a device of `family` at `index` in the sidebar order: [`GALAXY_TONE`] for Galaxy,
+/// [`tone_for`] for everything else.
+pub fn device_tone(family: ToneFamily, index: usize) -> Color32 {
+    match family {
+        ToneFamily::Galaxy => GALAXY_TONE,
+        ToneFamily::Positional => tone_for(index),
+    }
+}
+
 /// The titlebar's close dot (`.dots i:nth-child(1)`, design/mock/index.html:90).
 pub const DOT_CLOSE: Color32 = Color32::from_rgb(0xff, 0x5f, 0x57);
 /// The titlebar's minimise dot (`.dots i:nth-child(2)`, design/mock/index.html:90).

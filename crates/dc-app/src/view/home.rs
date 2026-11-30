@@ -6,24 +6,27 @@ use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    BatteryView, FreshLine, LinkView, batteries, display_name, fresh_line, link_view,
+    BatteryView, FreshKind, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
+    link_is_connected, link_view, link_view_for, settings_in_app,
 };
+use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
 use crate::route::Route;
-use crate::theme::tokens::{OFF_TONE, tone_for};
+use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
 
 /// A battery at or below this percentage is low (design/mock/index.html:593, `<= 15`).
-const LOW_AT: u8 = 15;
+pub(super) const LOW_AT: u8 = 15;
 
 /// The line under a link-lost alert while a reconnect runs: the mock's full sub line
 /// (design/mock/index.html:594).
-const RECONNECTING_SUB: &str = "Values are from before then. Reconnecting automatically.";
+pub(super) const RECONNECTING_SUB: &str =
+    "Values are from before then. Reconnecting automatically.";
 
 /// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
 /// (design/mock/index.html:594). `LinkState::Lost` is "no reconnect is running" (dc-core
 /// link.rs:20), so the second sentence would be false (owner decision 2026-11-30, gap G16).
-const LOST_SUB: &str = "Values are from before then.";
+pub(super) const LOST_SUB: &str = "Values are from before then.";
 
 /// The line under a case that does not report its battery (design/mock/index.html:596).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
@@ -75,6 +78,9 @@ pub enum AlertKind {
     BatteryLow,
     /// The link dropped (and may be reconnecting).
     LinkLost,
+    /// Another app holds the device's control channel: it is connected for audio, but nothing
+    /// can be read or changed (design/mock/index.html:990, the red warning triangle).
+    ChannelBusy,
     /// A change was sent and the device did not confirm it.
     NotConfirmed,
     /// The charging case does not report its battery.
@@ -189,7 +195,7 @@ pub(super) fn is_live(link: &LinkView) -> bool {
         LinkView::Live { .. } | LinkView::Snapshot { .. } => true,
         LinkView::Earlier { .. }
         | LinkView::NoValues
-        | LinkView::Connecting
+        | LinkView::Connecting { .. }
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
@@ -208,23 +214,29 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. } => true,
-        LinkView::Connecting | LinkView::NotConnected { .. } => false,
+        LinkView::Connecting { .. } | LinkView::NotConnected { .. } => false,
     }
+}
+
+/// Whether the device is drawn live: its link says so ([`is_live`]), or it is a Galaxy device in
+/// a state that replaces its settings on a link that is up (mock :654, the link "unsupported").
+pub(super) fn is_live_for(snapshot: &DeviceSnapshot, link: &LinkView) -> bool {
+    is_live(link) || galaxy_home::undimmed(snapshot)
+}
+
+/// Whether the device is listed under Connected ([`in_connected_group`], and a Galaxy device
+/// whose link is coming up and says so, mock :650-651).
+pub(super) fn is_listed_connected(snapshot: &DeviceSnapshot) -> bool {
+    in_connected_group(&link_view(snapshot)) || galaxy_home::undimmed(snapshot)
 }
 
 /// The tone of the device at `position`: its own when live, the not-live grey otherwise
 /// (design/mock/index.html:586, inline `--tone`).
-pub(super) fn tone(position: usize, live: bool) -> Color32 {
-    if live { tone_for(position) } else { OFF_TONE }
-}
-
-fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
-    match snapshot.link {
-        LinkState::Connected { .. } => true,
-        LinkState::Connecting
-        | LinkState::Reconnecting { .. }
-        | LinkState::Lost { .. }
-        | LinkState::NotConnected { .. } => false,
+pub(super) fn tone(family: ToneFamily, position: usize, live: bool) -> Color32 {
+    if live {
+        device_tone(family, position)
+    } else {
+        OFF_TONE
     }
 }
 
@@ -234,10 +246,22 @@ fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
 ///   known one on a card that is not live.
 /// - On a connected link, a mode left over from an earlier link is not shown: the device has not
 ///   said it again yet, so the line is the `ReadError::NotReadYet` message.
+/// - A Galaxy device: [`galaxy_home::mode_line`] (mock :656), before the next rule.
+/// - A device whose settings the app has no screens for yet (a Sony v2 device): empty.
 /// - A model without the feature: the reason it gives (a V2 model has no controls and says so).
 /// - A reading in error: the error's message (G8). A device that is not connected says that in
 ///   its freshness line, so its line is empty.
 pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
+    // A Galaxy device is answered before `settings_in_app`: its screens draw the settings, and a
+    // Sony v2 card keeps its empty line (no mock draws its mode).
+    if is_galaxy(snapshot) {
+        return galaxy_home::mode_line(snapshot);
+    }
+    // The app has no mode control for this model, and `listening` holds a reason written for the
+    // generic snapshot, not a fact the card should state.
+    if !settings_in_app(snapshot) {
+        return String::new();
+    }
     match &snapshot.listening {
         Reading::Value { value, freshness } => {
             let old = matches!(freshness, dc_core::Freshness::Stale { .. });
@@ -255,17 +279,25 @@ pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
 
 /// The card of one device at `position`.
 pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Card {
-    let link = link_view(snapshot);
-    let live = is_live(&link);
+    let link = link_view_for(snapshot, Scope::Summary);
+    let live = is_live_for(snapshot, &link);
+    // design/mock/index.html:590: the card uses the short freshness line, a Galaxy state that
+    // replaces the settings has its own (:980-983).
+    let fresh = match galaxy_home::card_fresh_text(snapshot) {
+        Some(text) => FreshLine {
+            kind: FreshKind::Plain,
+            text: text.to_owned(),
+        },
+        None => fresh_line(&link, now, true),
+    };
     Card {
         id: snapshot.id,
         name: display_name(snapshot),
         mode_line: mode_line(snapshot),
-        batteries: batteries(snapshot),
-        // design/mock/index.html:590: the card uses the short freshness line.
-        fresh: fresh_line(&link, now, true),
+        batteries: galaxy_home::card_batteries(snapshot, batteries(snapshot)),
+        fresh,
         off: !live,
-        tone: tone(position, live),
+        tone: tone(tone_family(snapshot), position, live),
     }
 }
 
@@ -273,10 +305,20 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
 /// the unconfirmed changes, then the cases that do not report (design/mock/index.html:593-596).
 pub(super) fn alerts(devices: &[&DeviceSnapshot], now: &Now) -> Vec<Alert> {
     let mut out = Vec::new();
-    out.extend(devices.iter().filter_map(|d| battery_low(d, now)));
-    out.extend(devices.iter().filter_map(|d| link_lost(d, now)));
-    out.extend(devices.iter().flat_map(|d| not_confirmed(d)));
-    out.extend(devices.iter().filter_map(|d| part_not_reported(d)));
+    // A Galaxy device raises its rows in `galaxy_home`, after the unconfirmed changes (mock
+    // :993-997); its case that does not report is never a row (spec §3).
+    let sony = || devices.iter().filter(|d| !is_galaxy(d));
+    out.extend(sony().filter_map(|d| battery_low(d, now)));
+    out.extend(sony().filter_map(|d| link_lost(d, now)));
+    out.extend(devices.iter().flat_map(|d| {
+        if is_galaxy(d) {
+            galaxy_home::not_confirmed(d)
+        } else {
+            not_confirmed(d)
+        }
+    }));
+    out.extend(devices.iter().flat_map(|d| galaxy_home::alerts(d, now)));
+    out.extend(sony().filter_map(|d| part_not_reported(d)));
     out
 }
 
@@ -432,7 +474,7 @@ pub fn home(devices: &[DeviceSnapshot], now: &Now) -> HomeView {
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let card = card(snapshot, position, now);
-        if in_connected_group(&link_view(snapshot)) {
+        if is_listed_connected(snapshot) {
             connected.push(card);
         } else {
             not_connected.push(card);
@@ -458,6 +500,7 @@ mod tests {
     use dc_core::{DeviceId, Freshness, LinkState, Reading, WriteState};
 
     use super::*;
+    use crate::theme::tokens::tone_for;
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, lost, now, percent, read_at, setting, studio_cans,
     };
@@ -697,6 +740,93 @@ mod tests {
         assert_eq!(h.connected[1].mode_line, "Ambient Sound");
         assert_eq!(h.connected[1].fresh.text, "Link lost 14:29");
         assert_eq!(h.not_connected[0].fresh.text, "Last seen yesterday, 19:05");
+    }
+
+    // derived-doc: design/mock/index.html:543 (the Reconnecting line), commit 2428585; G41: a card
+    // connecting over kept values draws that full line (no short form), grey, with its batteries
+    // old and not charging. It stays in Not connected and raises no lost-link alert.
+    #[test]
+    fn a_card_connecting_over_old_values_says_reconnecting_and_draws_batteries_old() {
+        use crate::view::device::{FreshKind, Level};
+        let mut s = lost(studio_cans(72));
+        s.link = LinkState::Connecting;
+        let h = home(&[s], &now());
+        assert_eq!(h.connected, []);
+        assert_eq!(h.alerts, []);
+        let card = &h.not_connected[0];
+        assert_eq!(card.fresh.text, "Reconnecting… · values from 14:29");
+        assert_eq!(card.fresh.kind, FreshKind::Stale);
+        assert!(card.off);
+        assert!(
+            card.batteries
+                .iter()
+                .all(|b| b.level == Level::Old && !b.charging && b.percent == Some(72)),
+            "{:?}",
+            card.batteries
+        );
+    }
+
+    // I1 on the card: it draws the batteries and the mode, so its "values from" time is theirs,
+    // never that of a reading only a page draws (here Speak-to-Chat, 2 minutes newer).
+    #[test]
+    fn a_card_dates_its_line_by_the_batteries_and_mode_it_draws() {
+        let newer = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: Freshness::Stale {
+                since: at("2026-11-25T14:31:00Z"),
+            },
+        };
+        let card_line = |link: LinkState| {
+            let mut s = lost(studio_cans(72));
+            s.speak_to_chat = newer.clone();
+            s.link = link;
+            let h = home(&[s], &now());
+            h.not_connected
+                .iter()
+                .chain(&h.connected)
+                .map(|c| c.fresh.text.clone())
+                .next()
+                .unwrap()
+        };
+        assert_eq!(
+            card_line(LinkState::Connecting),
+            "Reconnecting… · values from 14:29"
+        );
+        assert_eq!(
+            card_line(LinkState::Reconnecting {
+                lost_at: at("2026-11-25T14:31:00Z")
+            }),
+            "Reconnecting… · values from 14:29"
+        );
+        let connected = card_line(LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        });
+        assert_eq!(connected, "Connected · values from 14:29");
+    }
+
+    // R1: on a connected link a card shows a stale mode as "not read yet", so the mode does not
+    // date its line. The batteries are from 14:00, the mode from 14:20: the line says 14:00.
+    #[test]
+    fn a_connected_card_does_not_date_its_line_by_the_mode_it_hides() {
+        let mut s = lost(studio_cans(72));
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = Freshness::Stale {
+                    since: at("2026-11-25T14:00:00Z"),
+                };
+            }
+        }
+        if let Reading::Value { freshness, .. } = &mut s.listening {
+            *freshness = Freshness::Stale {
+                since: at("2026-11-25T14:20:00Z"),
+            };
+        }
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        let h = home(&[s], &now());
+        let card = h.connected.iter().chain(&h.not_connected).next().unwrap();
+        assert_eq!(card.fresh.text, "Connected · values from 14:00");
     }
 
     #[test]

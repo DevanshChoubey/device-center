@@ -8,15 +8,15 @@
 //!   context.
 //! - The manager task lists paired devices at start and again on every [`TransportEvent`]
 //!   (events only say "look again"; the listing is the truth). It owns one supervisor task per
-//!   connected Sony v1 device.
+//!   connected Sony v1, Sony v2 or Galaxy Buds device whose model has a ported session.
 //! - A supervisor opens the control channel, runs the session, and after a drop or a busy
 //!   channel reopens it on the backoff schedule, while the OS still reports the device connected.
 //! - Front-end calls only take a short `std` mutex, read `watch` values and `try_send` to a
 //!   session; they never wait on the device.
 //!
-//! Link states a Sony v1 device goes through: `NotConnected` → `Connecting` → `Connected`
-//! (session running) → on a drop `Lost { at }` (set by the session), immediately replaced by
-//! `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
+//! Link states a Sony v1, Sony v2 or Galaxy device goes through: `NotConnected` → `Connecting` →
+//! `Connected` (session running) → on a drop `Lost { at }` (set by the session), immediately
+//! replaced by `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
 //! `Lost` if not. A busy control channel shows `Connected` (audio is connected) with every
 //! reading `Error(ControlChannelBusy)`.
 
@@ -31,9 +31,12 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
-use crate::confirm::{Confirmation, FORGET_EFFECT};
+use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, Tap};
+use crate::frames::{FrameSink, PROTOCOL_V2, Tap};
+use crate::galaxy_snapshot::has_session;
+use crate::pairing::{self, Pairing};
+use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
@@ -44,7 +47,7 @@ mod start;
 mod supervisor;
 mod table;
 
-use kind::Kind;
+pub(crate) use kind::Kind;
 use refusal::{clear_refusals, mark_refused_events_closed, refusal};
 use table::relist;
 
@@ -57,8 +60,6 @@ pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 /// so a reopen never runs in a busy loop (rule D9).
 const MIN_BACKOFF_MS: u64 = 100;
 
-/// Readings of a Sony device whose protocol v2 is not ported.
-pub(crate) const SONY_V2_REASON: &str = "Sony protocol v2 is not ported yet";
 /// Appended to a refusal's reason: how to make device-center try again.
 pub const REFUSAL_RETRY_HINT: &str =
     "If this stays after you fix it, switch the headphones off and on to try again.";
@@ -67,6 +68,8 @@ pub const REFUSAL_RETRY_HINT: &str =
 pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth connection events, so it cannot tell whether this device is connected; restart device-center to check again.";
 
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
+/// Refusal for a Galaxy Buds model whose protocol layout is not ported.
+const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
 /// How the manager runs.
 #[derive(Clone, PartialEq, Eq)]
@@ -154,7 +157,7 @@ pub(crate) async fn or_cancelled<T>(
     }
 }
 
-/// Who holds a Sony v1 device's control channel right now.
+/// Who holds a Sony v1, Sony v2 or Galaxy device's control channel right now.
 #[derive(Debug)]
 pub(crate) enum Control {
     /// No session: not connected, connecting, or waiting to reconnect.
@@ -200,6 +203,8 @@ pub(crate) struct Shared {
     /// devices (a forget): the manager task lists them again. A permit is kept, so a request made
     /// before the task waits is not lost.
     relist: tokio::sync::Notify,
+    /// The live scan and the single pairing slot.
+    scans: Mutex<crate::scan::Registry>,
 }
 
 impl Shared {
@@ -233,6 +238,39 @@ impl Shared {
                 false
             }
         }
+    }
+
+    pub(crate) fn scans(&self) -> MutexGuard<'_, crate::scan::Registry> {
+        self.scans.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn runtime(&self) -> &Handle {
+        &self.runtime
+    }
+
+    pub(crate) fn repaint(&self) -> &Repaint {
+        &self.repaint
+    }
+
+    /// Becomes `true` once the manager is shutting down.
+    pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.cancel.subscribe()
+    }
+
+    /// A change stream of the device table, for a task that waits for a device to be listed.
+    pub(crate) fn subscribe_hub(&self) -> mpsc::Receiver<DeviceEvent> {
+        self.hub.subscribe(&self.runtime)
+    }
+
+    /// Asks the supervisor to list the OS's devices again (after a change the transport's own
+    /// events may not report, such as a forget).
+    pub(crate) fn request_relist(&self) {
+        self.relist.notify_one();
+    }
+
+    /// Whether the manager lists device `id` now.
+    pub(crate) fn is_listed(&self, id: DeviceId) -> bool {
+        self.devices().contains_key(&id)
     }
 
     pub(crate) fn clock(&self) -> &Clock {
@@ -298,6 +336,7 @@ impl DeviceManager {
             cancel: watch::Sender::new(false),
             listed: watch::Sender::new(None),
             relist: tokio::sync::Notify::new(),
+            scans: Mutex::new(crate::scan::Registry::default()),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -381,6 +420,19 @@ impl DeviceManager {
         }
     }
 
+    /// The fixture `protocol` header value a recording of this device needs: `Some(PROTOCOL_V2)`
+    /// for a Sony device on the v2 profile, `None` for every other device (a Sony v1 device
+    /// included, since an absent header means v1) and for an unknown one.
+    pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
+        match self.shared.devices().get(id).map(|e| e.kind) {
+            Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(
+                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+            )
+            | None => None,
+        }
+    }
+
     /// Asks the device to report its state again. `Ok` means the session accepted the request;
     /// the new readings (or `NoReply`) then arrive as changes. Refusals as for
     /// [`DeviceManager::set`].
@@ -456,6 +508,26 @@ impl DeviceManager {
         ticket
     }
 
+    /// Starts scanning for devices to pair. Rows arrive through the [`Scan`]; dropping it stops
+    /// discovery. Only the newest scan can be paired from.
+    pub fn scan(&self) -> Scan {
+        Scan::start(&self.shared)
+    }
+
+    /// Starts pairing the device `confirmation` names, a row of the live scan. A sensitive action
+    /// (rule A4): it needs a [`PairConfirmation`] made by [`PairConfirmation::shown`] once the
+    /// user has seen a dialog naming the device, its likely model and [`PAIR_EFFECT`](crate::PAIR_EFFECT).
+    ///
+    /// # Errors
+    /// [`ApiError::InvalidValue`] (`what: "confirmation"`) for another effect, or when no scan is
+    /// live (the confirmation is for a scan that ended); [`ApiError::DeviceUnknown`] when the row
+    /// left the scan. A row already paired, or a second pairing while one runs, is not an error:
+    /// the [`Pairing`] ends at once with [`crate::PairFailure::AlreadyPaired`] or [`crate::PairFailure::Busy`]
+    /// and the transport is not called.
+    pub fn pair(&self, confirmation: PairConfirmation) -> Result<Pairing, ApiError> {
+        pairing::start(&self.shared, confirmation)
+    }
+
     /// Closes every link and stops the manager, cancelling any listing of paired devices in
     /// flight. The ticket answers once every session has ended (each device then shows
     /// `NotConnected` with its values stale); every event stream then ends.
@@ -485,10 +557,10 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
             reason: NOT_RECOGNISED,
         }),
-        Kind::SonyV2(_) => Err(ApiError::NotSupported {
-            reason: SONY_V2_REASON,
+        Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
+            reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } => match &entry.control {
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::Refused(reason) => Err(ApiError::NotSupported { reason }),
@@ -579,6 +651,9 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
         completer.complete(Ok(()));
     }
 }
+
+#[cfg(test)]
+mod galaxy_tests;
 
 #[cfg(test)]
 mod tests;

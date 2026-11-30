@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dc_core::{DeviceId, LinkState, Timestamp};
-use dc_transport::{BtAddr, PairedDevice};
+use dc_transport::{BtAddr, PairedDevice, TransportError};
 use tokio::sync::watch;
 use tracing::{debug, info_span};
 
@@ -15,8 +15,8 @@ use crate::device_id::device_id;
 use crate::{ApiError, DeviceSnapshot};
 
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
-/// names and model matches, and starts a supervisor for every connected Sony v1 device without
-/// one.
+/// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
+/// Galaxy device with a ported session, no supervisor yet and no refusal.
 ///
 /// `recovering` is set when the previous listing failed: a listing that succeeds now clears every
 /// refusal (the user may have allowed Bluetooth meanwhile). `events_open` is whether the OS event
@@ -31,6 +31,9 @@ pub(super) async fn relist(
         Ok(list) => list,
         Err(error) => {
             debug!(error = error_kind(&error), "listing paired devices failed");
+            if radio_unavailable(&error) {
+                adapter_unavailable(shared, events_open);
+            }
             return Err(ApiError::Transport(error.to_string()));
         }
     };
@@ -95,6 +98,57 @@ pub(super) async fn relist(
     Ok(())
 }
 
+/// Whether a listing error says the radio itself is off or gone, so no device can be connected.
+/// Every other error is a failed read, not evidence about the devices (rule A1). A refusal
+/// (`Unsupported`, `PermissionDenied`) says the OS will not tell us, not that the radio is off.
+fn radio_unavailable(error: &TransportError) -> bool {
+    match error {
+        TransportError::AdapterOff | TransportError::AdapterMissing => true,
+        TransportError::NotPaired
+        | TransportError::NotConnected
+        | TransportError::ProfileBusy
+        | TransportError::Timeout
+        | TransportError::Os(_)
+        | TransportError::Unsupported { .. }
+        | TransportError::PermissionDenied => false,
+    }
+}
+
+/// The adapter is off or missing: no device without a supervisor can still be connected, so each
+/// shows as not connected instead of keeping the link it had. A supervisor owns its device's link
+/// and readings and moves them itself (`Lost` with dated values when the link drops), so those
+/// entries are left alone; a `Lost` link is already not shown as connected and keeps its dated
+/// values.
+///
+/// A refused device has no supervisor. Its connection has ended, so its refusal ends too (a later
+/// connection is a new one), unless the event stream is closed: then the refusal stays, so no
+/// open happens, and the device already shows as not connected.
+fn adapter_unavailable(shared: &Arc<Shared>, events_open: bool) {
+    let now = shared.clock.now();
+    for entry in shared.devices().values_mut() {
+        if entry.supervised {
+            continue;
+        }
+        if events_open {
+            entry.clear_refusal(now);
+        }
+        entry.os_connected.send_replace(false);
+        let kind = entry.kind;
+        entry.state.send_if_modified(|s| {
+            let last_seen = match s.link {
+                LinkState::Connected { .. } | LinkState::Connecting => now,
+                LinkState::Reconnecting { lost_at } => lost_at,
+                LinkState::Lost { .. } | LinkState::NotConnected { .. } => return false,
+            };
+            s.link = LinkState::NotConnected {
+                last_seen: Some(last_seen),
+            };
+            kind.unreadable(s);
+            true
+        });
+    }
+}
+
 type Start = (
     DeviceId,
     BtAddr,
@@ -157,8 +211,7 @@ fn upsert(
             .send_replace(kind.snapshot(id, device.name.clone(), since));
         // The refusal describes the OS or adapter, not the model, so it stands; the rebuilt
         // snapshot shows it again.
-        if let (Some(reason), Kind::SonyV1 { model, profile }) = (entry.refused, kind) {
-            let session = supervisor::SessionKind::SonyV1 { model, profile };
+        if let (Some(reason), Some(session)) = (entry.refused, kind.session()) {
             entry.state.send_modify(|s| session.refused(s, reason));
         }
     }
@@ -170,32 +223,39 @@ fn upsert(
         }
         renamed
     });
-    match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias | Kind::SonyV2(_) => {
-            entry
-                .state
-                .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-            None
-        }
-        Kind::SonyV1 { model, profile } => {
-            let session = supervisor::SessionKind::SonyV1 { model, profile };
-            if entry.refused.is_some() {
-                follow_refused(entry, session, device.connected, listing);
-                None
-            } else if device.connected && !entry.supervised {
-                entry.supervised = true;
-                Some((
-                    id,
-                    entry.addr,
-                    session,
-                    entry.state.clone(),
-                    entry.os_connected.subscribe(),
-                ))
-            } else {
-                None
-            }
-        }
+    // Not recognised, or a Galaxy layout that is not ported: no session, the link follows the OS.
+    let Some(session) = entry.kind.session() else {
+        entry
+            .state
+            .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
+        return None;
+    };
+    if entry.refused.is_some() {
+        follow_refused(entry, session, device.connected, listing);
+        None
+    } else {
+        start_when_connected(id, entry, device.connected, session)
     }
+}
+
+/// What a new supervisor needs, if the device is connected and has none yet.
+fn start_when_connected(
+    id: DeviceId,
+    entry: &mut Entry,
+    connected: bool,
+    kind: supervisor::SessionKind,
+) -> Option<Start> {
+    if !connected || entry.supervised {
+        return None;
+    }
+    entry.supervised = true;
+    Some((
+        id,
+        entry.addr,
+        kind,
+        entry.state.clone(),
+        entry.os_connected.subscribe(),
+    ))
 }
 
 /// The link of a device without a session follows what the OS reports. Returns whether it

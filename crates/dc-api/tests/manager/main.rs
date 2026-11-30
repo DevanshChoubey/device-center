@@ -12,7 +12,9 @@
     reason = "integration-test helpers outside #[test] functions"
 )]
 
+mod adapter_off;
 mod basic;
 mod forget;
+mod galaxy;
 mod helpers;
 mod lifecycle;

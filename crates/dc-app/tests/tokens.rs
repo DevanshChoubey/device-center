@@ -16,7 +16,10 @@ use std::collections::BTreeMap;
 
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::text::{self, TextSpec};
-use dc_app::theme::tokens::{Material, OFF_TONE, Palette, TONES, ThemeMode, palette, tone_for};
+use dc_app::theme::tokens::{
+    GALAXY_TONE, Material, OFF_TONE, Palette, TONES, ThemeMode, ToneFamily, device_tone, palette,
+    tone_for,
+};
 use dc_app::theme::{effect, size, tokens};
 use egui::Color32;
 
@@ -237,10 +240,27 @@ fn mix_premultiplies_alpha() {
 
 #[test]
 fn tone_order() {
-    // derived-doc: the device tones in mock order, design/mock/index.html:445, :454, :461, :467, :474, commit 2428585.
+    // derived-doc: the device tones in mock order, design/mock/index.html:500, :509, :525, :531, :538,
+    // commit ad7aa27 (the same five as :445-:474 at commit 2428585). Only the device records of the
+    // mock's `D` table count (lines opening with `id: "`); scan rows and copy strings do not. The
+    // Galaxy-family record (`fam: "galaxy"`, :516, tone #ec6aa5) is a family tone, not a palette
+    // slot: the Galaxy build pins it (Galaxy plan Task 3).
     let want = ["#6c7bff", "#b67cff", "#ff9a3d", "#2fc9b4", "#93a0b8"];
-    let in_mock: Vec<&str> = MOCK
+    let records: Vec<&str> = MOCK
         .lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("id: \""))
+        .collect();
+    let galaxy: Vec<&str> = records
+        .iter()
+        .filter(|l| l.contains("fam: \"galaxy\""))
+        .filter_map(|l| l.split("tone: \"").nth(1))
+        .filter_map(|r| r.split('"').next())
+        .collect();
+    assert_eq!(galaxy, ["#ec6aa5"]);
+    let in_mock: Vec<&str> = records
+        .iter()
+        .filter(|l| !l.contains("fam: \"galaxy\""))
         .filter_map(|l| l.split("tone: \"").nth(1))
         .filter_map(|r| r.split('"').next())
         .collect();
@@ -251,6 +271,29 @@ fn tone_order() {
     }
     assert_eq!(tone_for(5), hex("#6c7bff"));
     assert_eq!(tone_for(7), hex("#ff9a3d"));
+}
+
+#[test]
+fn galaxy_takes_its_family_tone_at_any_position() {
+    // derived-doc: design/mock/index.html:516 at commit ad7aa27 (`fam: "galaxy"`, `tone:
+    // "#ec6aa5"`) and owner ruling 14: the family tone does not depend on the list position.
+    assert_eq!(GALAXY_TONE, hex("#ec6aa5"));
+    for i in 0..200_usize {
+        assert_eq!(device_tone(ToneFamily::Galaxy, i), GALAXY_TONE, "index {i}");
+    }
+}
+
+#[test]
+fn positional_tones_are_unchanged() {
+    // derived-doc: the five positional tones are the mock's (see `tone_order`); a Positional
+    // device keeps `tone_for`.
+    for i in 0..200_usize {
+        assert_eq!(
+            device_tone(ToneFamily::Positional, i),
+            tone_for(i),
+            "index {i}"
+        );
+    }
 }
 
 #[test]
@@ -770,8 +813,7 @@ fn widget_kit_ii_sizes_match_mock_css() {
     assert_eq!(size::EQ_HEIGHT, px(".eq", "height"));
     assert_eq!(
         nums(".eq", "padding"),
-        [size::EQ_PAD_TOP, size::EQ_PAD_X, 10.0],
-        "the bottom padding (10) is not a token: the block has a fixed height"
+        [size::EQ_PAD_TOP, size::EQ_PAD_X, size::EQ_PAD_BOTTOM],
     );
     assert_eq!(size::EQ_GAP, px(".eq", "gap"));
     assert_eq!(size::EQ_BAND_GAP, px(".eq-band", "gap"));

@@ -312,6 +312,35 @@ async fn open_unsupported_is_tried_once_and_shows_why() {
     );
 }
 
+// Merge of main (0.1.0) into m3: Sony v2 now runs a session, so a refused v2 open follows the same
+// once-per-connection rule as v1 (review C1).
+#[tokio::test(start_paused = true)]
+async fn a_refused_sony_v2_open_is_tried_once_and_shows_why() {
+    let device = dc_transport::PairedDevice {
+        addr: ADDR,
+        name: Some("Studio Cans".to_owned()),
+        // derived-upstream: deviceConfigs/WH-1000XM5.js modaliasPrefix 'v054Cp0DF0', c7d169b
+        modalias: Some("bluetooth:v054Cp0DF0".to_owned()),
+        uuids: vec![
+            dc_protocol::model::SONY_V1_UUID,
+            dc_protocol::model::SONY_V2_UUID,
+        ],
+        connected: true,
+    };
+    let inner = dc_transport::RecordedTransport::new(device, dc_transport::parse("").unwrap());
+    let scripted = Arc::new(Scripted::new(inner, 0));
+    *scripted.modalias.lock().unwrap() = Some("bluetooth:v054Cp0DF0".to_owned());
+    *scripted.open_error.lock().unwrap() = Some(TransportError::Unsupported { reason: NO_CLASSIC });
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .expect("the manager spun without yielding: the refused open is being retried");
+    assert_eq!(scripted.opens(), vec![0]);
+    let s = &h.devices()[0];
+    assert_eq!(s.model, Some("WH-1000XM5"), "{s:?}");
+    assert!(shows_refusal(s, NO_CLASSIC), "{s:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn open_permission_denied_is_tried_once_and_shows_why() {
     let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
@@ -399,11 +428,11 @@ async fn a_listing_that_recovers_from_an_error_clears_the_refusal() {
     *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
     let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
     timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
-    *scripted.list_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::PermissionDenied);
     scripted.inject(TransportEvent::Changed(ADDR)).await; // this listing fails
     timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
     assert_eq!(scripted.opens(), vec![0]);
-    *scripted.list_error.lock().unwrap() = None; // the user allowed Bluetooth
+    *scripted.listing_error.lock().unwrap() = None; // the user allowed Bluetooth
     *scripted.open_error.lock().unwrap() = None;
     scripted.inject(TransportEvent::Changed(ADDR)).await; // this listing succeeds
     let mut h = h;
@@ -506,11 +535,11 @@ async fn a_device_switched_off_before_access_is_granted_is_not_connected() {
     *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
     let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
     timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
-    *scripted.list_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::PermissionDenied);
     scripted.inject(TransportEvent::Changed(ADDR)).await;
     timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
     scripted.inner.set_connected(false);
-    *scripted.list_error.lock().unwrap() = None;
+    *scripted.listing_error.lock().unwrap() = None;
     scripted.inject(TransportEvent::Changed(ADDR)).await;
     timeout(Duration::from_secs(60), h.at(5_000)).await.unwrap();
     let s = &h.devices()[0];

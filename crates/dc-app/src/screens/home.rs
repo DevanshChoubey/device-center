@@ -33,11 +33,11 @@ use crate::widgets::row::{RowSpec, row};
 use crate::widgets::{count, galley, radius};
 
 /// `.home-head padding`, top (design/mock/index.html:278).
-const HEAD_PAD_TOP: f32 = 26.0;
+pub(super) const HEAD_PAD_TOP: f32 = 26.0;
 /// `.home-head padding`, left and right (design/mock/index.html:278).
 const HEAD_PAD_X: f32 = 4.0;
 /// `.home-head p margin`, top (design/mock/index.html:280).
-const HEAD_SUB_MARGIN_TOP: f32 = 4.0;
+pub(super) const HEAD_SUB_MARGIN_TOP: f32 = 4.0;
 /// `.cards gap` (design/mock/index.html:281).
 const CARDS_GAP: f32 = 12.0;
 /// `.card padding` (design/mock/index.html:283).
@@ -111,7 +111,7 @@ fn draw(
 
 /// A line of text of the head at its side padding, named for assistive tools. The title is the
 /// mock's `<h1>` (design/mock/index.html:598, commit 2428585), so it is a level 1 heading.
-fn head_line(
+pub(super) fn head_line(
     ui: &mut Ui,
     text: &str,
     spec: crate::theme::text::TextSpec,
@@ -148,7 +148,9 @@ fn alert_icon(kind: AlertKind, pal: &Palette) -> (Icon, Color32) {
     match kind {
         AlertKind::BatteryLow => (Icon::Battery, pal.red),
         AlertKind::LinkLost => (Icon::Link, pal.orange),
-        AlertKind::NotConfirmed => (Icon::Warn, pal.red),
+        // The mock draws a busy channel (`galaxyAlerts`) and a change not confirmed (the
+        // failed `S.pending` row) with the same `I.warn` in `var(--red)`.
+        AlertKind::ChannelBusy | AlertKind::NotConfirmed => (Icon::Warn, pal.red),
         AlertKind::PartNotReported => (Icon::Battery, pal.orange),
     }
 }
@@ -446,7 +448,7 @@ mod tests {
         assert_eq!(row.accesskit_node().role(), Role::Button, "a link row");
         row.click();
         h.run();
-        assert_eq!(intent.get(), Some(Intent::Go(Route::Device(id))));
+        assert_eq!(intent.take(), Some(Intent::Go(Route::Device(id))));
     }
 
     #[test]
@@ -457,7 +459,7 @@ mod tests {
         assert_ne!(row.accesskit_node().role(), Role::Button);
         row.click();
         h.run();
-        assert_eq!(intent.get(), None);
+        assert_eq!(intent.take(), None);
     }
 
     #[test]
