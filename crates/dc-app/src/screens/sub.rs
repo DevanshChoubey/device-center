@@ -491,8 +491,8 @@ fn about(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) {
 
 /// A row with a switch, `.row.noicon` with the title, an optional line and the switch. The switch
 /// is shown at `on` (what the device confirmed) and as waiting while `pending`; it reports a
-/// click only while the reading is `usable` and no request is outstanding. Returns whether it
-/// was clicked.
+/// click only while the reading is `usable` and no request is outstanding (else it is drawn
+/// disabled). Returns whether it was clicked.
 fn switch_row(
     ui: &mut Ui,
     svgs: &mut Svgs,
@@ -515,6 +515,9 @@ fn switch_row(
     } else {
         SwitchState::Off
     };
+    // One write at a time (G22): while any write waits, the switch is drawn disabled (the one
+    // that waits keeps its pending look), not enabled with a click that is dropped.
+    let free = usable && !page.core.write_pending(page.device.id);
     #[cfg(feature = "test-seams")]
     crate::testing::record_switch(
         ui.ctx(),
@@ -522,15 +525,14 @@ fn switch_row(
             title: title.to_owned(),
             on,
             pending,
-            enabled: usable,
+            enabled: free,
         },
     );
     let mut clicked = false;
     row_with(ui, svgs, &spec, page.pal, |ui| {
-        clicked = switch(ui, state, pending, usable, page.pal).clicked();
+        clicked = switch(ui, state, pending, free, page.pal).clicked();
     });
-    // One write at a time (G22): a click while another waits sends nothing.
-    clicked && !page.core.write_pending(page.device.id)
+    clicked && free
 }
 
 /// A group with one row for a reading in error: "—" and the reason (G8).

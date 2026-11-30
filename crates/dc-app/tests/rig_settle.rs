@@ -33,3 +33,21 @@ fn settle_spinning_refuses_an_endless_repaint_when_no_write_is_pending() {
     assert!(!rig.core().write_pending(rig.device().id));
     rig.repaint_forever_spinning();
 }
+
+#[test]
+fn settle_spinning_accepts_an_endless_repaint_while_a_write_is_pending() {
+    // The positive case of the two tests above: a mode write is waiting, its segment draws the
+    // spinner, which asks for a frame after every frame, and that is not a failure.
+    let mut rig = Rig::state("headphones.dark.pending");
+    let id = rig.device().id;
+    assert!(
+        matches!(
+            rig.device().listening,
+            dc_core::Reading::Value {
+                value: dc_core::WriteState::Pending { .. },
+                ..
+            }
+        ) || rig.core().write_pending(id)
+    );
+    rig.repaint_forever_spinning();
+}

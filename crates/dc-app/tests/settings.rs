@@ -34,9 +34,21 @@ fn settings_dark_copy() {
         ]
     );
     // The head, the group title and every row title are on screen.
-    // The head is named "Heading: Settings" so it does not share the gear's exact name (G34).
-    assert_eq!(rig.count("Heading: Settings"), 1);
-    assert_eq!(rig.count("Settings"), 1, "only the gear");
+    // The head is a heading named "Settings"; the gear, a button, has the same name (G34).
+    assert_eq!(
+        rig.count_with_role(egui::accesskit::Role::Heading, "Settings"),
+        1
+    );
+    assert_eq!(
+        rig.count_with_role(egui::accesskit::Role::Button, "Settings"),
+        1,
+        "the gear"
+    );
+    assert_eq!(
+        rig.count("Settings"),
+        2,
+        "the head and the gear, and nothing else"
+    );
     assert_eq!(rig.count(PRIVACY), 1);
     for r in PRIVACY_ROWS {
         assert_eq!(rig.count(r.title), 1, "{}", r.title);
@@ -49,7 +61,7 @@ fn settings_dark_copy() {
 
 #[test]
 fn settings_rows_are_not_links() {
-    // derived-doc: design/mock/index.html:165 (only `.row.link` is clickable), :757-760 and
+    // derived-doc: design/mock/index.html:165, commit 2428585 (only `.row.link` is clickable), :757-760 and
     // G13 (no chevrons: their sub screens are not in the mock).
     let rig = Rig::state("settings.dark");
     for r in PRIVACY_ROWS {
@@ -57,12 +69,6 @@ fn settings_rows_are_not_links() {
         assert_eq!(
             rig.role_of(r.title),
             egui::accesskit::Role::Label,
-            "{}",
-            r.title
-        );
-        assert_ne!(
-            rig.role_of(r.title),
-            egui::accesskit::Role::Button,
             "{}",
             r.title
         );
@@ -94,4 +100,14 @@ mod snapshots {
             results.extend(rig.take_snapshot_results());
         }
     }
+}
+
+#[test]
+fn the_settings_title_is_a_level_1_heading() {
+    // derived-doc: design/mock/index.html:751, commit 2428585 (`<h1>Settings</h1>`).
+    let rig = Rig::state("settings.dark");
+    assert_eq!(
+        rig.level_of(egui::accesskit::Role::Heading, "Settings"),
+        Some(1)
+    );
 }
