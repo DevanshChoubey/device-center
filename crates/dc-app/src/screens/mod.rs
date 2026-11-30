@@ -10,8 +10,11 @@
 //! ```
 //!
 //! The shell has already read the route and passes what the screen needs of it: [`home::show`] and
-//! [`settings::show`] nothing, [`headphones::show`] the `DeviceId`, [`sub::show`] the `DeviceId`
-//! and the `SubPage`. No screen matches on the route.
+//! [`settings::show`] nothing, [`headphones::show`] the device's `DeviceSnapshot`, [`sub::show`]
+//! the `DeviceSnapshot` and the `SubPage`. No screen matches on the route, and none handles a
+//! missing device: a page of a device that is not listed is never drawn (the window goes Home).
+//! The screen's widgets hang from an id of their own per page (device and sub page), so nothing
+//! animates from another page's state.
 //!
 //! `ui` is the page's column: at most 700 points wide (`.content-inner`), centred, with the
 //! content padding already applied and `item_spacing` zero (the widget kit's block flow). `core`
@@ -19,9 +22,11 @@
 //! change the page it returns an [`Intent`]; the shell applies it after drawing, as it does its
 //! own clicks.
 //!
-//! Task 17 (the device page) adds the write and dialog variants to [`Intent`] and owns whatever
-//! `AppCore` write and dialog state they need. The other screen tasks (Home, Sub, Settings) must
-//! not change `core.rs`.
+//! Task 17 (the device page) runs before Task 18 (the sub pages). It adds
+//! `Intent::Write(DeviceId, Setting)` (dropping `Copy` from `Intent` if `Setting` is not `Copy`),
+//! the dialog variants, and the pending and refusal reads through `&AppCore` that go with them,
+//! and owns whatever `AppCore` write and dialog state they need. The sub pages write through that
+//! variant and read those results; no other screen task changes `core.rs`.
 
 // Layout maths in points and floats, as in the widget kit (rule A8).
 #![expect(

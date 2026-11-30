@@ -49,3 +49,30 @@ pub fn screen_probe(ctx: &egui::Context) -> Option<(egui::Rect, egui::Rect)> {
 pub(crate) fn record_screen(ctx: &egui::Context, start: egui::Rect, end: egui::Rect) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_PROBE), (start, end)));
 }
+
+/// Where the shell leaves the id the screen's widgets hang from.
+const SCREEN_ID: &str = "dc-screen-id";
+/// Where a test leaves the intent the next screen will return.
+const INTENT: &str = "dc-screen-intent";
+
+/// The id the screen's widgets hang from, in the last frame (differs from page to page).
+pub fn screen_id(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SCREEN_ID)))
+}
+
+pub(crate) fn record_screen_id(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_ID), id));
+}
+
+/// Makes the screen of the next frame return `intent`, as a stub screen that asks for a page
+/// would (no screen does yet).
+pub fn inject_intent(ctx: &egui::Context, intent: crate::screens::Intent) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(INTENT), Some(intent)));
+}
+
+pub(crate) fn take_intent(ctx: &egui::Context) -> Option<crate::screens::Intent> {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Option<crate::screens::Intent>>(egui::Id::new(INTENT))
+            .take()
+    })
+}

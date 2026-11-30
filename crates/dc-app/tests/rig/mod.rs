@@ -523,6 +523,17 @@ impl Rig {
         dc_app::testing::screen_probe(&self.harness.ctx)
     }
 
+    /// The id the screen's widgets hang from, in the last frame.
+    pub fn screen_id(&self) -> Option<egui::Id> {
+        dc_app::testing::screen_id(&self.harness.ctx)
+    }
+
+    /// Makes the screen of the next frame return `intent`, and draws it.
+    pub fn inject_intent(&mut self, intent: dc_app::screens::Intent) {
+        dc_app::testing::inject_intent(&self.harness.ctx, intent);
+        self.settle();
+    }
+
     /// Whether some widget's label contains this text.
     pub fn has(&self, text: &str) -> bool {
         self.harness

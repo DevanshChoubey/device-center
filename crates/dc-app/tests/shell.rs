@@ -11,6 +11,7 @@
 mod rig;
 
 use dc_app::route::{Route, SubPage};
+use dc_app::screens::Intent;
 use dc_app::view::device::display_name;
 use dc_core::DeviceId;
 use egui::{Rect, ViewportCommand, pos2};
@@ -289,4 +290,47 @@ mod snapshots {
     fn settings() {
         shot("settings", |rig| rig.show(Screen::Settings));
     }
+}
+
+#[test]
+fn each_page_draws_with_ids_of_its_own() {
+    // CLAUDE.md rule 1: a widget on this page must not animate from another page's state, and
+    // egui keys animations by id. A page of the same kind (Sound after Controls) must not share
+    // ids with the last one. (Two devices' pages differ by the `DeviceId` in the route's hash,
+    // tested in the shell's unit tests; the rig lists one device.)
+    let mut rig = Rig::state("headphones.dark");
+    let id = rig.device().id;
+    let mut seen = Vec::new();
+    for route in [
+        Route::Device(id),
+        Route::Sub(id, SubPage::Sound),
+        Route::Sub(id, SubPage::Controls),
+        Route::Sub(id, SubPage::Battery),
+        Route::Sub(id, SubPage::About),
+        Route::Home,
+        Route::Settings,
+    ] {
+        rig.go(route);
+        let page = rig.screen_id().expect("the screen was drawn");
+        assert!(
+            !seen.contains(&page),
+            "{route:?} shares ids with another page"
+        );
+        seen.push(page);
+    }
+}
+
+#[test]
+fn an_intent_from_a_screen_is_applied_after_drawing() {
+    // The shell, not the screen, changes the route (the contract in `screens/mod.rs`): Back from
+    // a sub page leads to its device, from the device page Home, and Go goes where it says.
+    let mut rig = Rig::state("sound.dark");
+    let id = rig.device().id;
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::Sound));
+    rig.inject_intent(Intent::Back);
+    assert_eq!(rig.route(), Route::Device(id));
+    rig.inject_intent(Intent::Back);
+    assert_eq!(rig.route(), Route::Home);
+    rig.inject_intent(Intent::Go(Route::Sub(id, SubPage::About)));
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::About));
 }

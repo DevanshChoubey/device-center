@@ -399,6 +399,6 @@ pub const CONTENT_PAD_TOP_WITH_BAR: f32 = 64.0;
 /// `e.target.scrollTop > 150`), and a device page then shows its name in the main bar.
 pub const SCROLLED_AFTER: f32 = 150.0;
 
-/// How far the content's scroll bar is kept in from the window's right edge, so it clears the
-/// rounded corners. Not in the mock (gap G31): the mock's scroll bar is the browser's.
+/// How far the content's scroll bar is kept in from the window's right edge
+/// (`scroll.bar_outer_margin`). Not in the mock (gap G31): the mock's scroll bar is the browser's.
 pub const SCROLLBAR_INSET_X: f32 = 4.0;

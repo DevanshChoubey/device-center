@@ -9,7 +9,8 @@ use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
 use egui::{
     Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect, Response, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, vec2,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2,
+    scroll_area, vec2,
 };
 
 use super::{Intent, headphones, home, settings, sub};
@@ -144,6 +145,26 @@ fn float_panel(ui: &Ui, rect: Rect, corner: CornerRadius, base: Color32, pal: &P
         [pos2(rect.left() + inset, y), pos2(rect.right() - inset, y)],
         Stroke::new(1.0, pal.glass_hi),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::route::SubPage;
+
+    #[test]
+    fn two_devices_have_pages_with_ids_of_their_own() {
+        let (a, b) = (DeviceId::from_bytes([1; 16]), DeviceId::from_bytes([2; 16]));
+        assert_ne!(page_id(Route::Device(a)), page_id(Route::Device(b)));
+        assert_ne!(
+            page_id(Route::Sub(a, SubPage::Sound)),
+            page_id(Route::Sub(b, SubPage::Sound))
+        );
+        assert_ne!(
+            page_id(Route::Sub(a, SubPage::Sound)),
+            page_id(Route::Sub(a, SubPage::Controls))
+        );
+    }
 }
 
 // ---- The sidebar ----
@@ -550,14 +571,18 @@ fn content(
     );
     area.set_clip_rect(rect.intersect(ui.clip_rect()));
     // One scroll area per kind of page; a new page starts at the top (design/mock/index.html:881).
-    let mut scroll = ScrollArea::vertical()
-        .id_salt(("dc-content", route_kind(route)))
-        .auto_shrink([false, false])
-        // The bar stays clear of the window's rounded corners.
-        .scroll_bar_rect(rect.shrink2(vec2(SCROLLBAR_INSET_X, WINDOW_BORDER_RADIUS)));
+    let salt = ("dc-content", route_kind(route));
     if core.take_scroll_reset() {
-        scroll = scroll.vertical_scroll_offset(0.0);
+        // The offset and any scroll animation in flight start afresh.
+        scroll_area::State::default()
+            .store(ui.ctx(), area.make_persistent_id(egui::IdSalt::new(salt)));
     }
+    // The bar sits 4 px in from the window's edge and stays clear of its rounded corners.
+    area.spacing_mut().scroll.bar_outer_margin = SCROLLBAR_INSET_X;
+    let scroll = ScrollArea::vertical()
+        .id_salt(salt)
+        .auto_shrink([false, false])
+        .scroll_bar_rect(rect.shrink2(vec2(0.0, WINDOW_BORDER_RADIUS)));
     let mut intent = None;
     let output = scroll.show(&mut area, |ui| {
         egui::Frame::NONE
@@ -577,7 +602,17 @@ fn content(
                         ui.set_width(column);
                         #[cfg(feature = "test-seams")]
                         let given = ui.max_rect();
-                        intent = screen(ui, route, core, svgs, pal);
+                        // Each page has ids of its own, so no widget animates from another
+                        // page's state (a switch would slide from another device's value).
+                        ui.push_id(page_id(route), |ui| {
+                            #[cfg(feature = "test-seams")]
+                            crate::testing::record_screen_id(ui.ctx(), ui.id());
+                            intent = screen(ui, route, core, svgs, pal);
+                            #[cfg(feature = "test-seams")]
+                            {
+                                intent = intent.or(crate::testing::take_intent(ui.ctx()));
+                            }
+                        });
                         #[cfg(feature = "test-seams")]
                         {
                             ui.add_space(core.extra_content());
@@ -595,6 +630,11 @@ fn content(
         ui.ctx().request_repaint();
     }
     intent
+}
+
+/// The id the widgets of a page hang from: one per route, so per device and sub page.
+fn page_id(route: Route) -> egui::Id {
+    egui::Id::new(("dc-page", route))
 }
 
 /// Which scroll area a route uses: one per kind of page.
@@ -617,8 +657,14 @@ fn screen(
 ) -> Option<Intent> {
     match route {
         Route::Home => home::show(ui, core, svgs, pal),
-        Route::Device(id) => headphones::show(ui, core, id, svgs, pal),
-        Route::Sub(id, page) => sub::show(ui, core, id, page, svgs, pal),
+        // A device that is not listed has no page (`leave_a_device_that_is_gone` sends the
+        // window Home); nothing is drawn rather than a guess.
+        Route::Device(id) => {
+            device(core, id).and_then(|d| headphones::show(ui, core, d, svgs, pal))
+        }
+        Route::Sub(id, page) => {
+            device(core, id).and_then(|d| sub::show(ui, core, d, page, svgs, pal))
+        }
         Route::Settings => settings::show(ui, core, svgs, pal),
     }
 }

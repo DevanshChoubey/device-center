@@ -1,6 +1,6 @@
 //! A sub page of a device: Sound, Controls, Battery, About (Task 18). A stub: the shell routes here and the screen draws nothing yet.
 
-use dc_core::DeviceId;
+use dc_api::DeviceSnapshot;
 use egui::Ui;
 
 use super::Intent;
@@ -13,7 +13,7 @@ use crate::theme::tokens::Palette;
 pub fn show(
     _ui: &mut Ui,
     _core: &AppCore,
-    _device: DeviceId,
+    _device: &DeviceSnapshot,
     _page: SubPage,
     _svgs: &mut Svgs,
     _pal: &Palette,
