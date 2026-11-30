@@ -170,6 +170,9 @@ pub(crate) fn is_busy(e: &bluer::Error) -> bool {
     e.kind == ErrorKind::InProgress || e.message.to_ascii_lowercase().contains("busy")
 }
 
+/// The state shown when BlueZ stays busy after one recovery attempt.
+pub(crate) const STUCK: &str = "Bluetooth discovery is stuck; restart Device Center";
+
 /// What the supervisor is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SupInput {
@@ -181,6 +184,10 @@ pub(crate) enum SupInput {
     Tick,
     /// The session's wish: discovery on or off.
     SetDiscovering(bool),
+    /// The start succeeded: a discovery stream is installed.
+    Started,
+    /// BlueZ answered the start with busy.
+    StartBusy,
 }
 
 /// What the supervisor wants done.
@@ -190,6 +197,8 @@ pub(crate) enum SupAction {
     StartDiscovery,
     /// Drop the discovery stream.
     StopDiscovery,
+    /// Clear the orphaned discovery client, then the start is retried.
+    ClearOrphan,
     /// Look the adapter up and feed `Lookup`.
     CheckAdapter,
     /// Send this event.
@@ -199,6 +208,10 @@ pub(crate) enum SupAction {
 }
 
 /// The adapter supervisor. Pure.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one small state machine, each tested"
+)]
 #[derive(Debug)]
 pub(crate) struct ScanSupervisor {
     last: Option<AdapterState>,
@@ -206,6 +219,10 @@ pub(crate) struct ScanSupervisor {
     discovering: bool,
     /// Discovery ended by itself: no restart until the next poll tick (one per `ADAPTER_POLL`).
     hold: bool,
+    /// One busy reply was answered by clearing the orphan and retrying.
+    retried: bool,
+    /// Busy twice: no automatic start until the wish changes or the adapter cycles.
+    stuck: bool,
 }
 
 impl ScanSupervisor {
@@ -216,6 +233,8 @@ impl ScanSupervisor {
             wish: true,
             discovering: false,
             hold: false,
+            retried: false,
+            stuck: false,
         }
     }
 
@@ -230,6 +249,17 @@ impl ScanSupervisor {
         match input {
             SupInput::Lookup(state) => {
                 let ready = is_ready(&state);
+                if self.stuck {
+                    if ready {
+                        // Still stuck: say nothing new, start nothing.
+                        return out;
+                    }
+                    // The adapter cycled.
+                    self.stuck = false;
+                }
+                if !ready {
+                    self.retried = false;
+                }
                 if self.last.as_ref() != Some(&state) {
                     out.push(SupAction::Emit(ScanEvent::Adapter(state.clone())));
                 }
@@ -255,12 +285,35 @@ impl ScanSupervisor {
             }
             SupInput::Tick => {
                 let held = std::mem::take(&mut self.hold);
+                if self.stuck {
+                    return out;
+                }
                 if held || !self.last.as_ref().is_some_and(is_ready) {
                     out.push(SupAction::CheckAdapter);
                 }
             }
+            SupInput::Started => self.retried = false,
+            SupInput::StartBusy => {
+                if self.retried {
+                    // Busy again: the orphan is not ours to clear. Say so; no more retries.
+                    self.retried = false;
+                    self.stuck = true;
+                    self.discovering = false;
+                    let state = AdapterState::ServiceUnavailable {
+                        error: STUCK.to_owned(),
+                    };
+                    self.last = Some(state.clone());
+                    out.push(SupAction::Emit(ScanEvent::Adapter(state)));
+                } else {
+                    self.retried = true;
+                    out.push(SupAction::ClearOrphan);
+                    out.push(SupAction::StartDiscovery);
+                }
+            }
             SupInput::SetDiscovering(on) => {
                 self.wish = on;
+                self.stuck = false;
+                self.retried = false;
                 if !on && self.discovering {
                     self.discovering = false;
                     out.push(SupAction::StopDiscovery);
@@ -281,6 +334,7 @@ impl ScanSupervisor {
 use std::collections::{HashSet, VecDeque};
 use std::future::{Future, pending};
 use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bluer::{
     Adapter, AdapterEvent, Address, DiscoveryFilter, DiscoveryTransport, ErrorKind,
@@ -307,7 +361,8 @@ const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The most events held for a consumer that does not read. Past it the scan ends (its channel
-/// closes, which tells the consumer every listed row is stale) rather than drop an event and leave a stale list.
+/// closes, which tells the consumer every listed row is stale) rather than drop an event and
+/// leave a stale list.
 const OUTBOX_LIMIT: usize = 1024;
 
 /// Sorts a bluer error into what the adapter lookup can say about it.
@@ -342,6 +397,146 @@ fn device_is_gone(failure: &LookupFailure) -> bool {
     match failure {
         LookupFailure::NoAdapter | LookupFailure::Other(_) => true,
         LookupFailure::ServiceUnknown => false,
+    }
+}
+
+/// What the spawned start returns.
+pub(crate) enum StartResult {
+    /// Discovery runs; dropping the stream stops it.
+    Stream(Boxed<AdapterEvent>),
+    /// BlueZ answered busy: a discovery client of ours exists that we hold no token for.
+    Busy,
+    /// Anything else.
+    Failed(LookupFailure),
+}
+
+/// The calls the scan makes to BlueZ: the one seam between the scan task and bluer, so the task
+/// can be tested with a scripted fake and an exact call sequence.
+pub(crate) trait Backend: Send + Sync + 'static {
+    /// Looks up the default adapter and whether it is powered.
+    fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>>;
+    /// `SetDiscoveryFilter` (BR/EDR) and `StartDiscovery`. The returned future is run in its
+    /// own task and is never dropped half-way.
+    fn start(&self) -> BoxFuture<'static, StartResult>;
+    /// Clears the orphaned discovery client of this connection, so that a start can succeed.
+    fn clear_orphan(&self) -> BoxFuture<'_, ()>;
+    /// Whether BlueZ says the adapter is discovering.
+    fn is_discovering(&self) -> BoxFuture<'_, bool>;
+    /// Reads one device. `Ok(None)`: it is gone. `Err`: BlueZ did not answer.
+    fn facts(&self, address: Address) -> BoxFuture<'_, Result<Option<Facts>, LookupFailure>>;
+    /// A stream that yields `address` whenever one of its properties changes.
+    fn watch(&self, address: Address) -> BoxFuture<'_, Option<Boxed<Address>>>;
+}
+
+/// [`Backend`] over bluer.
+struct BluerBackend {
+    session: Mutex<Session>,
+    adapter: Mutex<Option<Adapter>>,
+}
+
+impl BluerBackend {
+    fn adapter(&self) -> Option<Adapter> {
+        self.adapter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn session(&self) -> Session {
+        self.session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_adapter(&self, adapter: Option<Adapter>) {
+        *self.adapter.lock().unwrap_or_else(PoisonError::into_inner) = adapter;
+    }
+}
+
+impl Backend for BluerBackend {
+    fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>> {
+        Box::pin(async move {
+            let found = async {
+                let adapter = call(self.session().default_adapter()).await?;
+                let on = call(adapter.is_powered()).await?;
+                Ok::<_, LookupFailure>((adapter, on))
+            }
+            .await;
+            match found {
+                Ok((adapter, on)) => {
+                    self.set_adapter(Some(adapter));
+                    Ok(on)
+                }
+                Err(failure) => {
+                    self.set_adapter(None);
+                    Err(failure)
+                }
+            }
+        })
+    }
+
+    fn start(&self) -> BoxFuture<'static, StartResult> {
+        let adapter = self.adapter();
+        Box::pin(async move {
+            let Some(adapter) = adapter else {
+                return StartResult::Failed(LookupFailure::NoAdapter);
+            };
+            let filter = DiscoveryFilter {
+                transport: DiscoveryTransport::BrEdr,
+                ..DiscoveryFilter::default()
+            };
+            let started = async {
+                adapter.set_discovery_filter(filter).await?;
+                adapter.discover_devices().await
+            }
+            .await;
+            match started {
+                Ok(stream) => StartResult::Stream(Box::pin(stream)),
+                Err(e) if is_busy(&e) => StartResult::Busy,
+                Err(e) => StartResult::Failed(classify(&e)),
+            }
+        })
+    }
+
+    /// bluer 0.17.4 cannot send a bare `StopDiscovery` on its connection (only the token of a
+    /// discovery it started does), so the orphan cannot be stopped by name. A new `Session` is a
+    /// new D-Bus connection and so a new BlueZ client: the start can succeed on it. The orphan
+    /// stays until this process ends.
+    fn clear_orphan(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            if let Ok(Ok(fresh)) = timeout(CALL_TIMEOUT, Session::new()).await {
+                *self.session.lock().unwrap_or_else(PoisonError::into_inner) = fresh;
+                self.set_adapter(None);
+            }
+        })
+    }
+
+    fn is_discovering(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            match self.adapter() {
+                Some(adapter) => call(adapter.is_discovering()).await.unwrap_or(false),
+                None => false,
+            }
+        })
+    }
+
+    fn facts(&self, address: Address) -> BoxFuture<'_, Result<Option<Facts>, LookupFailure>> {
+        Box::pin(async move {
+            match self.adapter() {
+                Some(adapter) => read_facts(&adapter, address).await,
+                None => Ok(None),
+            }
+        })
+    }
+
+    fn watch(&self, address: Address) -> BoxFuture<'_, Option<Boxed<Address>>> {
+        Box::pin(async move {
+            let device = self.adapter()?.device(address).ok()?;
+            let events = timeout(CALL_TIMEOUT, device.events()).await.ok()?.ok()?;
+            let stream: Boxed<Address> = Box::pin(events.map(move |_| address));
+            Some(stream)
+        })
     }
 }
 
@@ -399,21 +594,31 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
 /// new scan. A channel that closes is never a quiet "nothing changed".
 pub(crate) fn scan<'a>(session: &'a Session, runtime: &'a Handle) -> BoxFuture<'a, ScanSession> {
     Box::pin(async move {
-        let (tx, rx) = mpsc::channel(SCAN_EVENTS);
-        let (wish_tx, wish_rx) = watch::channel(true);
-        runtime.spawn(run(session.clone(), tx, wish_rx));
-        ScanSession::new(rx, wish_tx)
+        let backend = BluerBackend {
+            session: Mutex::new(session.clone()),
+            adapter: Mutex::new(None),
+        };
+        spawn_scan(Arc::new(backend), runtime)
     })
+}
+
+/// Runs the scan task over `backend`.
+fn spawn_scan(backend: Arc<dyn Backend>, runtime: &Handle) -> ScanSession {
+    let (tx, rx) = mpsc::channel(SCAN_EVENTS);
+    let (wish_tx, wish_rx) = watch::channel(true);
+    runtime.spawn(run(backend, tx, wish_rx));
+    ScanSession::new(rx, wish_tx)
 }
 
 /// The scan task's state; the decisions are in [`ScanSupervisor`] and [`SeenFilter`].
 struct Run {
-    session: Session,
+    backend: Arc<dyn Backend>,
     tx: mpsc::Sender<ScanEvent>,
     /// Events not yet accepted by the channel. Queuing here, not awaiting the channel, keeps the
     /// task answering the wish watch while the consumer is not reading.
     outbox: VecDeque<ScanEvent>,
-    adapter: Option<Adapter>,
+    /// Inputs for the supervisor that a dropped piece of work must not lose.
+    inputs: VecDeque<SupInput>,
     supervisor: ScanSupervisor,
     filter: SeenFilter,
     /// The discovery stream; dropping it stops discovery.
@@ -423,17 +628,10 @@ struct Run {
     tracked: HashSet<Address>,
     timer: Option<Pin<Box<Sleep>>>,
     tracker: StartTracker,
-    /// The result of the spawned start.
+    /// The result of the spawned start. Owned here, not by a select arm that can be dropped.
     starting: Option<oneshot::Receiver<StartResult>>,
     /// When the start in flight counts as "did not answer" (it is left to finish all the same).
     start_deadline: Option<Pin<Box<Sleep>>>,
-}
-
-/// What the spawned start returns.
-enum StartResult {
-    Stream(Boxed<AdapterEvent>),
-    Busy,
-    Failed(LookupFailure),
 }
 
 /// What the loop reacts to.
@@ -443,8 +641,8 @@ enum Ev {
     Device(Address),
     Timer,
     Sweep,
-    Started(Result<StartResult, oneshot::error::RecvError>),
-    StartTimedOut,
+    Input(SupInput),
+    StartReturned(Result<StartResult, oneshot::error::RecvError>),
 }
 
 impl Run {
@@ -453,64 +651,52 @@ impl Run {
     }
 
     async fn lookup(&mut self) -> AdapterState {
-        let found = async {
-            let adapter = call(self.session.default_adapter()).await?;
-            let on = call(adapter.is_powered()).await?;
-            Ok::<_, LookupFailure>((adapter, on))
-        }
-        .await;
-        match found {
-            Ok((adapter, on)) => {
-                self.adapter = Some(adapter);
-                adapter_from(Ok(on))
-            }
-            Err(failure) => {
-                self.adapter = None;
-                adapter_from(Err(failure))
-            }
-        }
+        adapter_from(self.backend.lookup().await)
     }
 
-    /// Starts BR/EDR discovery (BlueZ `SetDiscoveryFilter` Transport "bredr", then
-    /// `StartDiscovery`) in its own task, which is never cancelled: a start dropped after BlueZ
-    /// got `StartDiscovery` would leave a discovery session that nothing stops. The result comes
-    /// back through `starting`; one that nobody wants any more is dropped there.
-    fn start(&mut self) -> Result<(), AdapterState> {
+    /// Starts BR/EDR discovery in its own task, which is never cancelled: a start dropped after
+    /// BlueZ got `StartDiscovery` would leave a discovery session that nothing stops. The result
+    /// comes back through `starting`; one that nobody wants any more is dropped there.
+    fn start(&mut self) {
         if !self.tracker.begin() {
-            return Ok(());
+            return;
         }
-        let Some(adapter) = self.adapter.clone() else {
-            self.tracker.finished();
-            return Err(AdapterState::NoAdapter);
-        };
+        let start = self.backend.start();
         let (done, rx) = oneshot::channel();
         tokio::spawn(async move {
-            let filter = DiscoveryFilter {
-                transport: DiscoveryTransport::BrEdr,
-                ..DiscoveryFilter::default()
-            };
-            let started = async {
-                adapter.set_discovery_filter(filter).await?;
-                adapter.discover_devices().await
-            }
-            .await;
-            let result = match started {
-                Ok(stream) => StartResult::Stream(Box::pin(stream)),
-                Err(e) if is_busy(&e) => StartResult::Busy,
-                Err(e) => StartResult::Failed(classify(&e)),
-            };
             // A closed scan drops the result here, and with it the stream.
-            let _ = done.send(result);
+            let _ = done.send(start.await);
         });
         self.starting = Some(rx);
         self.start_deadline = Some(Box::pin(sleep(CALL_TIMEOUT)));
-        Ok(())
+    }
+
+    /// A spawned start returned. Runs synchronously, outside any race, so a result can never be
+    /// dropped unhandled.
+    fn start_returned(&mut self, result: Result<StartResult, oneshot::error::RecvError>) {
+        self.starting = None;
+        self.start_deadline = None;
+        // A start nobody wants any more (paused or closed meanwhile) is dropped here, which
+        // drops bluer's token and so sends StopDiscovery.
+        if !self.tracker.finished() {
+            return;
+        }
+        let input = match result {
+            Ok(StartResult::Stream(stream)) => {
+                self.discovery = Some(stream);
+                SupInput::Started
+            }
+            Ok(StartResult::Busy) => SupInput::StartBusy,
+            Ok(StartResult::Failed(failure)) => SupInput::Lookup(adapter_from(Err(failure))),
+            Err(_) => SupInput::Lookup(adapter_from(Err(LookupFailure::ServiceUnknown))),
+        };
+        self.inputs.push_back(input);
     }
 
     /// Feeds `input` to the supervisor and runs what it asks, and what that leads to.
     async fn feed(&mut self, input: SupInput) {
-        let mut queue = VecDeque::from([input]);
-        while let Some(input) = queue.pop_front() {
+        self.inputs.push_back(input);
+        while let Some(input) = self.inputs.pop_front() {
             for action in self.supervisor.on(input) {
                 match action {
                     SupAction::Emit(event) => {
@@ -531,18 +717,15 @@ impl Run {
                             }
                         }
                     }
-                    SupAction::StartDiscovery => {
-                        if let Err(state) = self.start() {
-                            queue.push_back(SupInput::Lookup(state));
-                        }
-                    }
+                    SupAction::StartDiscovery => self.start(),
                     SupAction::StopDiscovery => {
                         self.discovery = None;
                         self.tracker.abandon();
                     }
+                    SupAction::ClearOrphan => self.backend.clear_orphan().await,
                     SupAction::CheckAdapter => {
                         let state = self.lookup().await;
-                        queue.push_back(SupInput::Lookup(state));
+                        self.inputs.push_back(SupInput::Lookup(state));
                     }
                     SupAction::PollIn(after) => self.timer = Some(Box::pin(sleep(after))),
                 }
@@ -552,10 +735,7 @@ impl Run {
 
     /// Re-reads one device and sends what the filter makes of it.
     async fn refresh(&mut self, address: Address) {
-        let Some(adapter) = self.adapter.clone() else {
-            return;
-        };
-        let facts = match read_facts(&adapter, address).await {
+        let facts = match self.backend.facts(address).await {
             Ok(facts) => facts,
             Err(failure) => {
                 // BlueZ did not answer: say so, which also unlists every row.
@@ -566,7 +746,10 @@ impl Run {
         };
         let event = if let Some(facts) = facts {
             if facts.nearby.class.is_some() && self.tracked.insert(address) {
-                self.follow(&adapter, address).await;
+                // A device that cannot be watched is not watched; the sweep still re-reads it.
+                if let Some(stream) = self.backend.watch(address).await {
+                    self.devices.push(stream);
+                }
             }
             self.filter.update(facts)
         } else {
@@ -576,18 +759,6 @@ impl Run {
         if let Some(event) = event {
             self.send(event);
         }
-    }
-
-    /// Starts watching one device's properties. A device that cannot be watched is not watched;
-    /// the sweep still re-reads it.
-    async fn follow(&mut self, adapter: &Adapter, address: Address) {
-        let Ok(device) = adapter.device(address) else {
-            return;
-        };
-        let Ok(Ok(events)) = timeout(CALL_TIMEOUT, device.events()).await else {
-            return;
-        };
-        self.devices.push(Box::pin(events.map(move |_| address)));
     }
 
     async fn handle(&mut self, ev: Ev) {
@@ -609,36 +780,10 @@ impl Run {
                 self.feed(SupInput::StreamEnded).await;
             }
             Ev::Timer => self.feed(SupInput::Tick).await,
-            Ev::Started(result) => {
-                self.start_deadline = None;
-                // A start nobody wants any more (paused or closed meanwhile) is dropped here,
-                // which drops bluer's token and so sends StopDiscovery.
-                if !self.tracker.finished() {
-                    return;
-                }
-                match result {
-                    Ok(StartResult::Stream(stream)) => self.discovery = Some(stream),
-                    // BlueZ is busy: the adapter is fine, discovery is not running. Retry at the
-                    // next poll, with no raw text shown.
-                    Ok(StartResult::Busy) => self.feed(SupInput::StreamEnded).await,
-                    Ok(StartResult::Failed(failure)) => {
-                        self.feed(SupInput::Lookup(adapter_from(Err(failure))))
-                            .await;
-                    }
-                    Err(_) => {
-                        let failure = LookupFailure::ServiceUnknown;
-                        self.feed(SupInput::Lookup(adapter_from(Err(failure))))
-                            .await;
-                    }
-                }
-            }
-            Ev::StartTimedOut => {
-                self.start_deadline = None;
-                let failure = LookupFailure::ServiceUnknown;
-                self.feed(SupInput::Lookup(adapter_from(Err(failure))))
-                    .await;
-            }
             Ev::Sweep => self.sweep().await,
+            Ev::Input(input) => self.feed(input).await,
+            // Taken in `run`, before the race; never reaches `handle`.
+            Ev::StartReturned(result) => self.start_returned(result),
         }
     }
 
@@ -653,12 +798,9 @@ impl Run {
         if !ready {
             return;
         }
-        if self.supervisor.is_discovering() {
-            let discovering = match &self.adapter {
-                Some(adapter) => call(adapter.is_discovering()).await.unwrap_or(false),
-                None => false,
-            };
-            if !self.tracker.pending() && (self.discovery.is_none() || !discovering) {
+        if self.supervisor.is_discovering() && !self.tracker.pending() {
+            let discovering = self.backend.is_discovering().await;
+            if self.discovery.is_none() || !discovering {
                 self.discovery = None;
                 self.feed(SupInput::StreamEnded).await;
             }
@@ -691,16 +833,14 @@ async fn timer_fired(timer: &mut Option<Pin<Box<Sleep>>>) {
     }
 }
 
-/// The result of the spawned start; waits forever while none is in flight.
+/// The result of the spawned start; waits forever while none is in flight. The receiver stays in
+/// `starting` until the result is ready, and a select arm that wins takes it in one synchronous
+/// step (`start_returned`), so a result is never consumed and then lost.
 async fn next_start(
     starting: &mut Option<oneshot::Receiver<StartResult>>,
 ) -> Result<StartResult, oneshot::error::RecvError> {
     match starting {
-        Some(rx) => {
-            let result = rx.await;
-            *starting = None;
-            result
-        }
+        Some(rx) => rx.await,
         None => pending().await,
     }
 }
@@ -733,12 +873,16 @@ async fn work_or_wish(
 }
 
 /// The scan task. It ends when the receiver or the [`ScanSession`] is dropped.
-async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Receiver<bool>) {
+async fn run(
+    backend: Arc<dyn Backend>,
+    tx: mpsc::Sender<ScanEvent>,
+    mut wish: watch::Receiver<bool>,
+) {
     let mut run = Run {
-        session,
+        backend,
         tx,
         outbox: VecDeque::new(),
-        adapter: None,
+        inputs: VecDeque::new(),
         supervisor: ScanSupervisor::new(),
         filter: SeenFilter::default(),
         discovery: None,
@@ -758,6 +902,9 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
     loop {
         if run.outbox.len() > OUTBOX_LIMIT {
             return;
+        }
+        if next.is_none() {
+            next = run.inputs.pop_front().map(Ev::Input);
         }
         let ev = if let Some(ev) = next.take() {
             ev
@@ -786,16 +933,27 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
                     Ev::Device(address)
                 }
                 () = timer_fired(&mut run.timer) => Ev::Timer,
-                () = timer_fired(&mut run.start_deadline) => Ev::StartTimedOut,
-                result = next_start(&mut run.starting) => Ev::Started(result),
+                () = timer_fired(&mut run.start_deadline) => {
+                    run.start_deadline = None;
+                    run.inputs.push_back(SupInput::Lookup(adapter_from(Err(
+                        LookupFailure::ServiceUnknown,
+                    ))));
+                    continue;
+                }
+                result = next_start(&mut run.starting) => Ev::StartReturned(result),
                 _ = sweep.tick() => Ev::Sweep,
             }
         };
+        // A returned start is taken here, synchronously and outside the race below: nothing can
+        // drop its result unhandled, so the tracker never stays pending.
+        if let Ev::StartReturned(result) = ev {
+            run.start_returned(result);
+            continue;
+        }
         // A change of the wish (or the session closing) is acted on while a call is in flight:
         // the work is dropped and the newest wish handled at once. A start is not "work" here:
-        // it runs in its own task and is never dropped.
-        let wish_seen = work_or_wish(&mut run, ev, &mut wish, &mut acted).await;
-        match wish_seen {
+        // it runs in its own task and its result is taken outside this race.
+        match work_or_wish(&mut run, ev, &mut wish, &mut acted).await {
             None => {}
             Some(None) => return,
             Some(Some(on)) => next = Some(Ev::Wish(on)),
@@ -806,6 +964,8 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
 #[cfg(test)]
 mod tests {
     use bluer::{ErrorKind, InternalErrorKind};
+
+    use futures_util::Stream;
 
     use super::*;
 
@@ -1147,5 +1307,208 @@ mod tests {
     fn a_busy_reply_to_start_is_recoverable() {
         assert!(is_busy(&err(ErrorKind::InProgress, "")));
         assert!(!is_busy(&err(ErrorKind::NotFound, "")));
+    }
+
+    // ---- the scan task over a scripted backend (I6, I7) ----
+
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
+
+    use tokio::runtime::Handle;
+
+    /// What the fake's next `start` does.
+    enum Step {
+        /// Opens a discovery stream at once.
+        Stream,
+        /// Waits for the gate, then opens a discovery stream.
+        Gated(tokio::sync::oneshot::Receiver<()>),
+        /// BlueZ answers busy.
+        Busy,
+    }
+
+    /// A discovery stream that never yields and logs when it is dropped (which is what sends
+    /// `StopDiscovery`).
+    struct Live(Arc<Fake>);
+
+    impl Stream for Live {
+        type Item = AdapterEvent;
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<AdapterEvent>> {
+            Poll::Pending
+        }
+    }
+
+    impl Drop for Live {
+        fn drop(&mut self) {
+            self.0.log("stream_dropped");
+        }
+    }
+
+    /// The call sequence of the scripted backend: the seam of the scan task.
+    struct Fake {
+        calls: Mutex<Vec<&'static str>>,
+        script: Mutex<std::collections::VecDeque<Step>>,
+    }
+
+    impl Fake {
+        fn new(script: Vec<Step>) -> Arc<Self> {
+            Arc::new(Self {
+                calls: Mutex::new(Vec::new()),
+                script: Mutex::new(script.into()),
+            })
+        }
+
+        fn log(&self, call: &'static str) {
+            self.calls.lock().map(|mut c| c.push(call)).ok();
+        }
+
+        fn calls(&self) -> Vec<&'static str> {
+            self.calls.lock().map_or_else(|_| Vec::new(), |c| c.clone())
+        }
+
+        fn count(&self, call: &str) -> usize {
+            self.calls().iter().filter(|c| **c == call).count()
+        }
+    }
+
+    impl Backend for Arc<Fake> {
+        fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>> {
+            Box::pin(async { Ok(true) })
+        }
+
+        fn start(&self) -> BoxFuture<'static, StartResult> {
+            self.log("start");
+            let me = Arc::clone(self);
+            let step = self.script.lock().ok().and_then(|mut s| s.pop_front());
+            Box::pin(async move {
+                match step {
+                    Some(Step::Stream) => StartResult::Stream(Box::pin(Live(me))),
+                    Some(Step::Gated(gate)) => {
+                        let _ = gate.await;
+                        StartResult::Stream(Box::pin(Live(me)))
+                    }
+                    Some(Step::Busy) => StartResult::Busy,
+                    None => StartResult::Failed(LookupFailure::ServiceUnknown),
+                }
+            })
+        }
+
+        fn clear_orphan(&self) -> BoxFuture<'_, ()> {
+            self.log("clear_orphan");
+            Box::pin(async {})
+        }
+
+        fn is_discovering(&self) -> BoxFuture<'_, bool> {
+            Box::pin(async { true })
+        }
+
+        fn facts(&self, _: Address) -> BoxFuture<'_, Result<Option<Facts>, LookupFailure>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn watch(&self, _: Address) -> BoxFuture<'_, Option<Boxed<Address>>> {
+            Box::pin(async { None })
+        }
+    }
+
+    async fn settle() {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    fn drain(session: &mut ScanSession) -> Vec<ScanEvent> {
+        let mut out = Vec::new();
+        while let Ok(e) = session.events.try_recv() {
+            out.push(e);
+        }
+        out
+    }
+
+    // I6 (review round 2): a start result that is ready in the same wake-up as a wish change is
+    // never lost. The select picks branches at random, so the scenario runs many times; on the
+    // round-2 wiring one in four runs strands the tracker (no later start is ever issued).
+    #[tokio::test(start_paused = true)]
+    async fn a_start_result_racing_a_wish_change_is_never_lost() {
+        for round in 0..64 {
+            let (gate, gated) = tokio::sync::oneshot::channel();
+            let fake = Fake::new(vec![Step::Gated(gated), Step::Stream]);
+            let session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+            settle().await;
+            assert_eq!(fake.count("start"), 1, "round {round}");
+            // The start task is woken first and the scan task second: the scan task runs once
+            // with both the start result and the wish change ready.
+            gate.send(()).ok();
+            session.set_discovering(false);
+            settle().await;
+            assert_eq!(
+                fake.count("stream_dropped"),
+                1,
+                "round {round}: unwanted stream"
+            );
+            session.set_discovering(true);
+            tokio::time::advance(ADAPTER_POLL * 2).await;
+            settle().await;
+            assert_eq!(fake.count("start"), 2, "round {round}: discovery restarts");
+        }
+    }
+
+    // I7 (ruling): busy -> clear our orphaned client once -> retry once -> it works.
+    #[tokio::test(start_paused = true)]
+    async fn busy_clears_the_orphan_and_retries_once() {
+        let fake = Fake::new(vec![Step::Busy, Step::Stream]);
+        let mut session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+        tokio::time::advance(ADAPTER_POLL * 30).await;
+        settle().await;
+        assert_eq!(fake.calls(), vec!["start", "clear_orphan", "start"]);
+        assert_eq!(
+            drain(&mut session),
+            vec![ScanEvent::Adapter(AdapterState::Ready)]
+        );
+    }
+
+    // I7 (ruling): busy twice -> a typed error state, and no further calls.
+    #[tokio::test(start_paused = true)]
+    async fn busy_twice_gives_up_with_a_typed_state_and_no_more_calls() {
+        let fake = Fake::new(vec![Step::Busy, Step::Busy, Step::Stream]);
+        let mut session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+        tokio::time::advance(ADAPTER_POLL * 30).await;
+        settle().await;
+        assert_eq!(fake.calls(), vec!["start", "clear_orphan", "start"]);
+        assert_eq!(
+            drain(&mut session),
+            vec![
+                ScanEvent::Adapter(AdapterState::Ready),
+                ScanEvent::Adapter(AdapterState::ServiceUnavailable {
+                    error: STUCK.to_owned()
+                })
+            ]
+        );
+        // a pause and a resume is a change of wish: discovery is tried again
+        session.set_discovering(false);
+        settle().await;
+        session.set_discovering(true);
+        tokio::time::advance(ADAPTER_POLL * 3).await;
+        settle().await;
+        assert_eq!(fake.count("start"), 3);
+    }
+
+    #[test]
+    fn busy_supervisor_recovers_once_then_gives_up() {
+        let mut s = ScanSupervisor::new();
+        s.on(SupInput::Lookup(AdapterState::Ready));
+        assert_eq!(
+            s.on(SupInput::StartBusy),
+            vec![SupAction::ClearOrphan, SupAction::StartDiscovery]
+        );
+        assert_eq!(
+            s.on(SupInput::StartBusy),
+            vec![adapter(AdapterState::ServiceUnavailable {
+                error: STUCK.to_owned()
+            })]
+        );
+        // stuck: a later Ready lookup neither starts nor claims Ready
+        assert_eq!(s.on(SupInput::Lookup(AdapterState::Ready)), Vec::new());
+        assert_eq!(s.on(SupInput::Tick), Vec::new());
     }
 }
