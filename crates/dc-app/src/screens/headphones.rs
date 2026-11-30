@@ -1,5 +1,5 @@
 //! A headphones page: the hero, the link banner, "Listening mode", "More" and the footnote
-//! (Task 17; design/mock/index.html `pageHeadphones`, :631-645, and `hero`, :624).
+//! (Task 17; design/mock/index.html `pageHeadphones`, :634-648, and `hero`, :623).
 //!
 //! Every value comes from the snapshot it is given. A change is returned as an
 //! [`Intent::Write`] built from the value the device last confirmed, and only while the reading
@@ -39,19 +39,19 @@ use crate::widgets::row::{RowSpec, row};
 use crate::widgets::slider::RangeOutcome;
 use crate::widgets::{faded, galley, radius};
 
-/// `.hero margin-top` (design/mock/index.html:207).
+/// `.hero margin-top` (design/mock/index.html:208).
 const HERO_MARGIN_TOP: f32 = 4.0;
-/// `.hero` padding: top, sides, bottom (:207).
+/// `.hero` padding: top, sides, bottom (:208).
 const HERO_PAD: (f32, f32, f32) = (30.0, 32.0, 28.0);
-/// `.hero` border (:209).
+/// `.hero` border (:210).
 const HERO_BORDER: f32 = 1.0;
-/// The grid's column gap between the art and the text (:208).
+/// The grid's column gap between the art and the text (:209).
 const HERO_COLUMN_GAP: f32 = 30.0;
-/// The grid's row gap (:208).
+/// The grid's row gap (:209).
 const HERO_ROW_GAP: f32 = 10.0;
-/// `.hero-model margin-top` (:219).
+/// `.hero-model margin-top` (:222).
 const HERO_MODEL_MARGIN_TOP: f32 = -4.0;
-/// `.hero.off .hero-art opacity` (:218).
+/// `.hero.off .hero-art opacity` (:220).
 const HERO_ART_OFF_OPACITY: f32 = 0.55;
 /// `.hero-art` drop shadow `0 18px 30px` at 28% (:217).
 const HERO_ART_SHADOW: (f32, f32, f32) = (18.0, 30.0, 0.28);
@@ -62,7 +62,7 @@ const HERO_ART_LIGHT_INK: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
 /// `.footnote` margin: top, sides (design/mock/index.html `.footnote`).
 const FOOTNOTE_MARGIN: (f32, f32) = (9.0, 16.0);
 
-/// The icon colours of the "More" rows (design/mock/index.html:633-640).
+/// The icon colours of the "More" rows (design/mock/index.html:640-644).
 const SOUND_COLOR: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
 /// See [`SOUND_COLOR`].
 const CONTROLS_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
@@ -212,7 +212,7 @@ fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, p
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border
-/// (design/mock/index.html:210-213).
+/// (design/mock/index.html:210-214).
 fn backdrop_shape(rect: Rect, tone: Color32, pal: &Palette) -> Shape {
     let clear = Color32::TRANSPARENT;
     let inner = rect.shrink(HERO_BORDER);
@@ -327,10 +327,14 @@ fn write_for(
             },
         },
     };
+    // Nothing to change: a slider let go where it was, or the mode already confirmed.
+    if setting == shown && !matches!(outcome, ModesOutcome::TryAgain) {
+        return None;
+    }
     Some(Intent::Write(device.id, Setting::Listening(setting)))
 }
 
-/// "More": the rows that open a sub page (:633-640).
+/// "More": the rows that open a sub page (:640-644).
 fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let rows = more_rows(device);
     group_title(ui, "More", pal);
@@ -373,4 +377,49 @@ pub(crate) fn footnote(ui: &mut Ui, device: &DeviceSnapshot, pal: &Palette) {
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, galley.text()));
     ui.painter()
         .galley(outer.min + vec2(side, 0.0), galley, pal.text_2);
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_core::DeviceId;
+
+    use super::*;
+
+    fn confirmed() -> (DeviceSnapshot, WriteState<NcAsmSetting>) {
+        let device = DeviceSnapshot::not_connected(DeviceId::from_bytes([2; 16]), None, None, None);
+        let state = WriteState::Confirmed(NcAsmSetting {
+            mode: dc_api::ListeningMode::Ambient,
+            focus_on_voice: true,
+            ambient_level: 12,
+        });
+        (device, state)
+    }
+
+    #[test]
+    fn a_slider_let_go_where_it_was_sends_nothing() {
+        let (device, state) = confirmed();
+        let same = write_for(
+            &device,
+            &state,
+            ModesOutcome::Ambient(RangeOutcome::Released(12)),
+        );
+        assert!(same.is_none(), "{same:?}");
+        let moved = write_for(
+            &device,
+            &state,
+            ModesOutcome::Ambient(RangeOutcome::Released(13)),
+        );
+        assert!(moved.is_some());
+    }
+
+    #[test]
+    fn the_mode_already_confirmed_sends_nothing() {
+        let (device, state) = confirmed();
+        let again = write_for(
+            &device,
+            &state,
+            ModesOutcome::Pick(dc_api::ListeningMode::Ambient),
+        );
+        assert!(again.is_none(), "{again:?}");
+    }
 }

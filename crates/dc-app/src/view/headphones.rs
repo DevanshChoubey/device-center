@@ -38,12 +38,12 @@ pub struct LinkBanner {
 
 /// The banner of `snapshot`'s link, if it has one.
 ///
-/// design/mock/index.html:624-628 (`linkBanner`), without the buttons (G6). The busy channel is
+/// design/mock/index.html:627-630 (`linkBanner`), without the buttons (G6). The busy channel is
 /// G8's `.banner.err`, shown only while the link view is Busy.
 pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
     let banner = |tone, bold: String, rest: String| LinkBanner { tone, bold, rest };
     match link_view(snapshot) {
-        // design/mock/index.html:625, G34: with no reconnect running (`Lost`) the controls are
+        // design/mock/index.html:628, G37: with no reconnect running (`Lost`) the controls are
         // off for as long as the link is down, not "until it reconnects".
         LinkView::Lost { at } => Some(banner(
             BannerTone::Warn,
@@ -51,13 +51,13 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
             "Battery and settings below are from then and may have changed. Controls are off."
                 .to_owned(),
         )),
-        // design/mock/index.html:626
+        // design/mock/index.html:629
         LinkView::Reconnecting { lost_at } => Some(banner(
             BannerTone::Warn,
             "Reconnecting…".to_owned(),
             format!("Values below are from {}.", day_time(lost_at, now)),
         )),
-        // design/mock/index.html:627; a device never seen has no values from "then" (G34).
+        // design/mock/index.html:630; a device never seen has no values from "then" (G37).
         LinkView::NotConnected {
             last_seen: Some(at),
         } => Some(banner(
@@ -75,13 +75,22 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
         )),
         // G8: another app holds the control channel; the `ReadError` message.
         LinkView::Busy => {
-            busy_note(snapshot).map(|text| banner(BannerTone::Err, text, String::new()))
+            busy_note(snapshot).map(|text| banner(BannerTone::Err, sentence(&text), String::new()))
         }
         LinkView::Live { .. }
         | LinkView::Snapshot { .. }
         | LinkView::Earlier { .. }
         | LinkView::NoValues
         | LinkView::Connecting => None,
+    }
+}
+
+/// `text` with its first letter in capitals, for a message that is drawn as a sentence of its own.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 
@@ -94,7 +103,7 @@ pub struct MoreRow {
     pub sub: Option<String>,
 }
 
-/// The rows of "More" (design/mock/index.html:633-640): Sound, Controls & Gestures, Battery and
+/// The rows of "More" (design/mock/index.html:640-644): Sound, Controls & Gestures, Battery and
 /// About, without the Connection row (G4). A row whose readings are all `Unsupported` is
 /// omitted.
 pub fn more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
@@ -179,7 +188,7 @@ fn powers_off(setting: AutoPowerOff) -> bool {
     }
 }
 
-/// "Firmware 2.5.0" (design/mock/index.html:639); the model when the firmware has no value, or
+/// "Firmware 2.5.0" (design/mock/index.html:644); the model when the firmware has no value, or
 /// why it has none when it is in error.
 fn about_sub(snapshot: &DeviceSnapshot) -> String {
     match &snapshot.firmware {
@@ -190,7 +199,7 @@ fn about_sub(snapshot: &DeviceSnapshot) -> String {
 }
 
 /// An equalizer preset's name as the mock writes it: Off, Bright, Excited, Mellow, and Custom
-/// for the first custom slot (design/mock/index.html:448, :636; G3). The other presets the
+/// for the first custom slot (design/mock/index.html:448, :640; G3). The other presets the
 /// XM4 has are named here too, so the Sound row names the one that is on.
 pub fn eq_preset_label(preset: EqPreset) -> String {
     match preset {
@@ -210,9 +219,9 @@ pub fn eq_preset_label(preset: EqPreset) -> String {
     }
 }
 
-/// The footnote under the device page (design/mock/index.html:645): what every setting shows,
+/// The footnote under the device page (design/mock/index.html:648): what every setting shows,
 /// and while the device is not live that changes are off. Only a headphones page has it in the
-/// mock; another class has none (G34).
+/// mock; another class has none (G37).
 pub fn footnote(snapshot: &DeviceSnapshot) -> Option<String> {
     match snapshot.class {
         Some(DeviceClass::Headphones) => {
@@ -236,7 +245,7 @@ pub fn footnote(snapshot: &DeviceSnapshot) -> Option<String> {
 
 /// The hero's tone: the device's own (by its position among the listed devices, as on Home and in
 /// the sidebar) while its values are live, the not-live grey otherwise
-/// (design/mock/index.html:210, :216, :581). A device that is not listed has no position, so no
+/// (design/mock/index.html:210, :216, :624). A device that is not listed has no position, so no
 /// tone of its own: grey.
 pub fn hero_tone(devices: &[DeviceSnapshot], snapshot: &DeviceSnapshot) -> Color32 {
     let live = is_live(&link_view(snapshot));
@@ -270,7 +279,7 @@ mod tests {
         s
     }
 
-    // derived-doc: design/mock/index.html:624-628, commit 2428585; the Lost words are G34.
+    // derived-doc: design/mock/index.html:627-630, commit 2428585; the Lost words are G37.
     #[test]
     fn the_link_banner_follows_the_mock() {
         assert_eq!(link_banner(&studio_cans(72), &now()), None);
@@ -295,17 +304,24 @@ mod tests {
 
     #[test]
     fn the_busy_channel_is_a_banner_only_when_the_link_view_is_busy() {
+        // One reading blocked, the others readable: not a busy link, no banner.
         let mut s = studio_cans(72);
         s.listening = Reading::Error(ReadError::ControlChannelBusy);
-        let banner = link_banner(&s, &now());
+        assert!(!matches!(link_view(&s), LinkView::Busy));
+        assert_eq!(link_banner(&s, &now()), None);
+        // Every reading blocked: the link view is Busy, and the banner says why, as a sentence.
+        s.battery = Vec::new();
+        assert!(matches!(link_view(&s), LinkView::Busy));
+        let banner = link_banner(&s, &now()).expect("a busy link has a banner");
+        assert_eq!(banner.tone, BannerTone::Err);
         assert_eq!(
-            matches!(link_view(&s), LinkView::Busy),
-            banner.is_some(),
-            "{banner:?}"
+            banner.bold,
+            "Another app is using the device's control channel"
         );
+        assert_eq!(banner.rest, "");
     }
 
-    // derived-doc: design/mock/index.html:633-640 (the rows without Connection, G4).
+    // derived-doc: design/mock/index.html:640-644 (the rows without Connection, G4).
     #[test]
     fn more_lists_the_mocks_rows_from_the_snapshot() {
         let rows = more_rows(&studio_cans(72));

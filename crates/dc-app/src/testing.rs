@@ -34,6 +34,27 @@ impl AppCore {
     pub fn set_extra_content(&mut self, height: f32) {
         self.extra_content = height;
     }
+
+    /// Makes the app ask for another frame after every frame, as an animation that never ends
+    /// would (the rig must refuse to call such a page settled).
+    pub fn set_repaint_forever(&mut self, on: bool) {
+        self.frames = if on {
+            crate::core::FrameRequests::Forever
+        } else {
+            crate::core::FrameRequests::OnDemand
+        };
+    }
+
+    /// Stores a refusal of `setting` for the device, as the manager answers a request it cannot
+    /// pass on (a device that is connected has few ways to be refused, and none a replay makes).
+    pub fn refuse_write(
+        &mut self,
+        id: dc_core::DeviceId,
+        setting: dc_api::Setting,
+        error: dc_api::ApiError,
+    ) {
+        self.writes.refuse(id, setting, error);
+    }
 }
 
 /// Where the shell leaves what it gave the screen, for [`screen_probe`].

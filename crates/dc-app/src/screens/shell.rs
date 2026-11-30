@@ -591,6 +591,7 @@ fn content(
             .store(ui.ctx(), area.make_persistent_id(egui::IdSalt::new(salt)));
     }
     // The bar sits 4 px in from the window's edge and stays clear of its rounded corners.
+    let outer_margin = area.spacing().scroll.bar_outer_margin;
     area.spacing_mut().scroll.bar_outer_margin = SCROLLBAR_INSET_X;
     let scroll = ScrollArea::vertical()
         .id_salt(salt)
@@ -598,6 +599,8 @@ fn content(
         .scroll_bar_rect(rect.shrink2(vec2(0.0, WINDOW_BORDER_RADIUS)));
     let mut intent = None;
     let output = scroll.show(&mut area, |ui| {
+        // The inset is for this page's own bar; a scroll area inside the page keeps the default.
+        ui.spacing_mut().scroll.bar_outer_margin = outer_margin;
         egui::Frame::NONE
             .inner_margin(Margin {
                 left: margin(CONTENT_PAD_X),

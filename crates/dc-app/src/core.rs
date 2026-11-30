@@ -1,6 +1,7 @@
 //! The app's state without egui: the manager handle, the event pump, the route and closing.
 //! Nothing here blocks, so the UI thread can call it every frame.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use dc_api::{ApiError, DeviceEvent, DeviceManager, DeviceSnapshot, Setting, Ticket};
@@ -59,7 +60,10 @@ pub struct AppCore {
     close_limit: Duration,
     route: Route,
     /// The writes in flight and the last refused request of each device.
-    writes: Writes,
+    pub(crate) writes: Writes,
+    /// The link each device had at the last refresh: the time it connected, or `None` while it
+    /// is not connected. A change is a new link, and ends the refusals of the old one.
+    links: BTreeMap<DeviceId, Option<Timestamp>>,
     /// A new page was shown and its scroll area has not been reset yet.
     scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
@@ -67,8 +71,22 @@ pub struct AppCore {
     /// Height a test adds below the page, so a page that draws little can be scrolled.
     #[cfg(feature = "test-seams")]
     pub(crate) extra_content: f32,
+    /// A test makes the app ask for another frame after every frame, as an animation that never
+    /// ends would.
+    #[cfg(feature = "test-seams")]
+    pub(crate) frames: FrameRequests,
     clock: Clock,
     tz: TimeZone,
+}
+
+/// How often a test has the app ask for a frame.
+#[cfg(feature = "test-seams")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameRequests {
+    /// Only when something changed (the app as it is).
+    OnDemand,
+    /// After every frame, as an animation that never ends would.
+    Forever,
 }
 
 impl AppCore {
@@ -86,10 +104,13 @@ impl AppCore {
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
             writes: Writes::new(),
+            links: BTreeMap::new(),
             scroll_reset: false,
             scrolled: false,
             #[cfg(feature = "test-seams")]
             extra_content: 0.0,
+            #[cfg(feature = "test-seams")]
+            frames: FrameRequests::OnDemand,
             clock,
             tz,
         }
@@ -281,6 +302,25 @@ impl AppCore {
             for device in &mut self.devices {
                 device.link = not_connected(device.link);
                 device.make_stale(since);
+            }
+        }
+        self.expire_refusals();
+    }
+
+    /// Forgets the refusal of each device whose link is not the one it had at the last refresh
+    /// (it dropped, came back, or the manager shut down). Without it a request refused as the
+    /// link closed would come back as the current state on the next link.
+    fn expire_refusals(&mut self) {
+        for device in &self.devices {
+            let link = match device.link {
+                LinkState::Connected { since } => Some(since),
+                LinkState::Connecting
+                | LinkState::Reconnecting { .. }
+                | LinkState::Lost { .. }
+                | LinkState::NotConnected { .. } => None,
+            };
+            if self.links.insert(device.id, link) != Some(link) {
+                self.writes.forget_refusal(device.id);
             }
         }
     }

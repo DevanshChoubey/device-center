@@ -40,6 +40,10 @@
 //!   which names the `Setting` it was for: show it only on the control of that setting
 //!   (`Setting::Listening` on the mode line). [`AppCore::write_pending`](crate::core::AppCore::write_pending) says a request is
 //!   outstanding. Both are read through `&AppCore`.
+//! - A refusal belongs to the link it was made on. The app drops a device's refusal when that
+//!   device's link changes (it connects, drops or reconnects, or the manager shuts down), and
+//!   the device's next request replaces it. A screen never has to expire one itself, and a
+//!   refusal never shows on a later link.
 //! - A slider sends once, on release (`RangeOutcome::Released`), never while dragging.
 //!
 //! Task 18 (the sub pages) writes through this variant the same way. `headphones::footnote` and

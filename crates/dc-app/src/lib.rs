@@ -105,6 +105,10 @@ impl eframe::App for DcApp {
         if let Some(after) = outcome.repaint_after {
             ctx.request_repaint_after(after);
         }
+        #[cfg(feature = "test-seams")]
+        if self.core.frames == core::FrameRequests::Forever {
+            ctx.request_repaint();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

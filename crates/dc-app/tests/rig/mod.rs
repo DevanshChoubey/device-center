@@ -24,7 +24,7 @@ use dc_app::boot::{Boot, REPLAY_ID_KEY, Source};
 use dc_app::core::AppCore;
 use dc_app::route::{Route, SubPage};
 pub use dc_app::theme::tokens::ThemeMode;
-use dc_core::{Clock, Timestamp};
+use dc_core::{Clock, Reading, Timestamp, WriteState};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, HarnessBuilder};
 use tokio::runtime::{Builder, Runtime};
@@ -435,7 +435,7 @@ impl Rig {
             // Take events in as they come, so the bounded event channel never fills.
             self.harness.state_mut().core_mut().tick();
         }
-        self.settle();
+        self.settle_spinning();
     }
 
     /// Clicks the widget with this label, then draws frames until the app is idle. The write the
@@ -458,7 +458,7 @@ impl Rig {
         } else {
             self.harness.get_by_label(label).click();
         }
-        self.settle();
+        self.settle_spinning();
     }
 
     /// The app's state, read only.
@@ -502,13 +502,13 @@ impl Rig {
         let from = rect.center();
         let to = egui::pos2(rect.right() + 40.0, from.y);
         self.harness.hover_at(from);
-        let _ = self.harness.run_ok();
+        self.settle_spinning();
         self.harness.drag_at(from);
-        let _ = self.harness.run_ok();
+        self.settle_spinning();
         self.harness.hover_at(to);
-        let _ = self.harness.run_ok();
+        self.settle_spinning();
         self.harness.hover_at(to + egui::vec2(1.0, 0.0));
-        let _ = self.harness.run_ok();
+        self.settle_spinning();
     }
 
     /// Lets go of the button where [`Rig::drag_slider_to_the_end`] left it.
@@ -523,7 +523,7 @@ impl Rig {
             .rect();
         self.harness
             .drop_at(egui::pos2(at.right() + 41.0, at.center().y));
-        self.settle();
+        self.settle_spinning();
     }
 
     /// The page the window shows.
@@ -534,7 +534,7 @@ impl Rig {
     /// Goes to any page, including one the XM4 does not have.
     pub fn go(&mut self, route: Route) {
         self.harness.state_mut().core_mut().go(route);
-        self.settle();
+        self.settle_spinning();
     }
 
     /// Adds `height` points below the page's content, so that a page that draws little scrolls.
@@ -543,6 +543,29 @@ impl Rig {
             .state_mut()
             .core_mut()
             .set_extra_content(height);
+        self.settle();
+    }
+
+    /// Makes the app ask for another frame after every frame (a page that never rests), then
+    /// draws frames until idle.
+    ///
+    /// # Panics
+    /// Always, unless a spinner is on screen: such a page never settles (rule D9).
+    pub fn repaint_forever(&mut self) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .set_repaint_forever(true);
+        self.settle();
+    }
+
+    /// Stores a refusal of `setting` for the device, then draws frames until idle.
+    pub fn refuse_write(&mut self, setting: dc_api::Setting, error: dc_api::ApiError) {
+        let id = self.device().id;
+        self.harness
+            .state_mut()
+            .core_mut()
+            .refuse_write(id, setting, error);
         self.settle();
     }
 
@@ -614,6 +637,14 @@ impl Rig {
             .is_some_and(|t| t != egui::accesskit::Toggled::False)
     }
 
+    /// The accessibility role of the widget with this exact label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn role_of(&self, label: &str) -> egui::accesskit::Role {
+        self.harness.get_by_label(label).accesskit_node().role()
+    }
+
     /// Whether the widget with this exact label is disabled.
     ///
     /// # Panics
@@ -638,7 +669,7 @@ impl Rig {
     /// Makes the screen of the next frame return `intent`, and draws it.
     pub fn inject_intent(&mut self, intent: dc_app::screens::Intent) {
         dc_app::testing::inject_intent(&self.harness.ctx, intent);
-        self.settle();
+        self.settle_spinning();
     }
 
     /// Whether some widget's label contains this text.
@@ -683,7 +714,7 @@ impl Rig {
             Screen::Settings => Route::Settings,
         };
         self.harness.state_mut().core_mut().go(route);
-        self.settle();
+        self.settle_spinning();
     }
 
     /// The XM4's snapshot as the app shows it.
@@ -716,7 +747,7 @@ impl Rig {
     pub fn snapshot(&mut self, id: &str) {
         // The pointer of the click that built the state is not part of the page.
         self.harness.remove_cursor();
-        let _ = self.harness.run_ok();
+        self.settle_spinning();
         self.harness.snapshot(id);
     }
 
@@ -728,9 +759,50 @@ impl Rig {
     }
 
     /// Draws frames until the app is idle.
+    ///
+    /// # Panics
+    /// When the frames never stop: a page that asks for another frame after every frame is a bug
+    /// (rule D9). A page with a spinner does that on purpose: see [`Rig::settle_spinning`].
+    #[expect(
+        clippy::panic,
+        reason = "test support: a page that never rests must stop the test"
+    )]
     fn settle(&mut self) {
         self.harness.state_mut().core_mut().tick();
-        let _ = self.harness.run_ok();
+        if let Err(error) = self.harness.try_run() {
+            panic!("the page never settled (rule D9): {error}");
+        }
+    }
+
+    /// As [`Rig::settle`], for a step that can leave a write pending: a pending segment's spinner
+    /// asks for a frame after every frame, so frames that never stop are accepted while one is on
+    /// screen, and only then.
+    ///
+    /// # Panics
+    /// When the frames never stop and no write is pending.
+    fn settle_spinning(&mut self) {
+        self.harness.state_mut().core_mut().tick();
+        if let Err(error) = self.harness.try_run() {
+            assert!(
+                self.a_spinner_is_shown(),
+                "the page never settled and shows no spinner (rule D9): {error}"
+            );
+        }
+    }
+
+    /// Whether a write is pending: the segment that waits for the device draws a spinner.
+    fn a_spinner_is_shown(&self) -> bool {
+        let core = self.harness.state().core();
+        core.devices().iter().any(|d| {
+            core.write_pending(d.id)
+                || matches!(
+                    &d.listening,
+                    Reading::Value {
+                        value: WriteState::Pending { .. },
+                        ..
+                    }
+                )
+        })
     }
 
     /// Waits (in real time, with the runtime not running) until the boot thread has started the

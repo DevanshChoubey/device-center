@@ -94,6 +94,13 @@ impl Writes {
         answered
     }
 
+    /// Drops the device's stored refusal. The app calls it when the device's link changes: a
+    /// refusal belongs to the link it was made on, and a new one never starts with the old
+    /// error on the mode line.
+    pub fn forget_refusal(&mut self, id: DeviceId) {
+        self.refusals.remove(&id);
+    }
+
     /// Whether a request of this device has not been answered.
     pub fn pending(&self, id: DeviceId) -> bool {
         self.outstanding.contains_key(&id)

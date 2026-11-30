@@ -1,5 +1,5 @@
 //! The headphones page (Task 17): its copy against the mock, and its writes, which show only what
-//! the device confirms (design/mock/index.html:631-645, :865-866).
+//! the device confirms (design/mock/index.html:634-648, :868-869).
 
 #![expect(
     clippy::expect_used,
@@ -25,11 +25,13 @@ fn status(rig: &Rig) -> ModeStatus {
         .status
 }
 
-/// The refusal the page would show, as the page reads it.
+/// The mode line the page would draw with the refusal stored for the device, as the page reads
+/// it: only a refusal of the listening mode counts.
 fn refusal_status(rig: &Rig) -> ModeStatus {
     let error = rig
         .core()
         .write_refusal(rig.device().id)
+        .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
         .map(|(_, error)| error);
     mode_block(rig.device(), error)
         .into_block()
@@ -49,7 +51,7 @@ fn connected(rig: &Rig) -> bool {
     matches!(rig.device().link, LinkState::Connected { .. })
 }
 
-// derived-doc: design/mock/index.html:631-645 (`pageHeadphones`), commit 2428585; the rows
+// derived-doc: design/mock/index.html:634-648 (`pageHeadphones`), commit 2428585; the rows
 // without Connection (G4) and Forget (G7, Task 20).
 #[test]
 fn headphones_dark_copy() {
@@ -70,7 +72,7 @@ fn headphones_dark_copy() {
     ] {
         assert!(rig.has(text), "{text} is not on the page");
     }
-    // Sub lines from the snapshot (G34): the mock's :633, :637, :639 with the fixture's values.
+    // Sub lines from the snapshot (G37): the mock's :640, :641, :644 with the fixture's values.
     let subs: Vec<Option<String>> = more_rows(rig.device()).into_iter().map(|r| r.sub).collect();
     assert_eq!(
         subs,
@@ -98,8 +100,8 @@ fn headphones_light_draws_the_same_copy() {
     assert!(rig.has("Controls & Gestures"));
 }
 
-// derived-doc: design/mock/index.html:865-866 (a write confirms 450 ms after the click) and
-// :611-614 (the status lines).
+// derived-doc: design/mock/index.html:868-869 (a write confirms 450 ms after the click) and
+// :613-616 (the status lines).
 #[test]
 fn mode_click_shows_pending_then_confirmed() {
     let mut rig = at_the_click("xm4_mock_write_confirms_derived.txt");
@@ -107,7 +109,25 @@ fn mode_click_shows_pending_then_confirmed() {
     // The request is out, and nothing is shown as applied yet.
     assert!(rig.core().write_pending(rig.device().id));
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
-    rig.advance_ms(200);
+    rig.advance_ms(100);
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Waiting {
+            mode: ListeningMode::Ambient
+        }
+    );
+    // The requested segment is drawn as waiting: no click, not marked as the mode.
+    assert_eq!(rig.selected("Ambient Sound"), Some(false));
+    let block = mode_block(rig.device(), None)
+        .into_block()
+        .expect("the XM4 has listening modes");
+    let ambient = block
+        .buttons
+        .iter()
+        .find(|b| b.mode == ListeningMode::Ambient)
+        .expect("an Ambient segment");
+    assert!(ambient.pending && !ambient.on, "{ambient:?}");
+    rig.advance_ms(100);
     assert_eq!(
         status(&rig),
         ModeStatus::Waiting {
@@ -132,7 +152,7 @@ fn mode_click_shows_pending_then_confirmed() {
     assert!(connected(&rig));
 }
 
-// derived-doc: design/mock/index.html:865 (slow: 2200 ms).
+// derived-doc: design/mock/index.html:869 (slow: 2200 ms).
 #[test]
 fn slow_confirm_stays_pending() {
     let mut rig = at_the_click("xm4_mock_write_slow_derived.txt");
@@ -155,7 +175,7 @@ fn slow_confirm_stays_pending() {
     );
 }
 
-// derived-doc: design/mock/index.html:613 (the failed line) and :865-866 (never confirms).
+// derived-doc: design/mock/index.html:615 (the failed line) and :868-869 (never confirms).
 #[test]
 fn never_confirms_fails_with_still_on_and_try_again() {
     let mut rig = at_the_click("xm4_mock_write_never_derived.txt");
@@ -231,6 +251,10 @@ fn link_drop_during_pending_mode() {
     assert!(rig.disabled("Ambient Sound"));
     assert!(rig.has("Reconnecting"));
     assert!(rig.has("Changes are off while not connected."));
+    // What was confirmed stays shown, as the last known value, and nothing is outstanding.
+    assert_eq!(status(&rig), ModeStatus::LastKnown);
+    assert_eq!(rig.selected("Noise Cancelling"), Some(true));
+    assert!(!rig.core().write_pending(rig.device().id));
     // Home says the link was lost, from the same snapshot.
     let (at, tz) = rig.core().now();
     let home = dc_app::view::home::home(rig.core().devices(), &dc_app::view::time::Now { at, tz });
@@ -241,9 +265,19 @@ fn link_drop_during_pending_mode() {
         "{:?}",
         home.alerts
     );
+    // G8 hides a held NotConfirmed while the link is down (it is not the current state), so the
+    // alerts name the lost link and not the unconfirmed write.
+    assert!(
+        !home
+            .alerts
+            .iter()
+            .any(|a| a.kind == dc_app::view::home::AlertKind::NotConfirmed),
+        "{:?}",
+        home.alerts
+    );
 }
 
-// derived-doc: design/mock/index.html:611, :624-628 (stale: last known mode, controls off).
+// derived-doc: design/mock/index.html:613, :627-630 (stale: last known mode, controls off).
 #[test]
 fn stale_disables_controls() {
     let rig = Rig::state("headphones.dark.stale");
@@ -256,10 +290,17 @@ fn stale_disables_controls() {
     assert!(rig.has("Changes are off while not connected."));
     // The last known mode is still marked, as the last known one.
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
+    // A click on a control sends nothing and leaves no refusal behind.
+    let mut rig = rig;
+    let id = rig.device().id;
+    rig.click("Off");
+    assert!(!rig.core().write_pending(id));
+    assert_eq!(rig.core().write_refusal(id), None);
+    assert_eq!(rig.selected("Noise Cancelling"), Some(true));
 }
 
 #[test]
-fn a_refused_request_shows_on_the_mode_line_only() {
+fn a_request_refused_while_not_connected_leaves_the_mode_line_last_known() {
     // Not connected: the manager has the device but the link is down.
     let mut rig = Rig::state("headphones.dark.stale");
     let id = rig.device().id;
@@ -272,6 +313,69 @@ fn a_refused_request_shows_on_the_mode_line_only() {
     assert!(rig.core().write_refusal(id).is_some());
     assert!(!rig.core().write_pending(id));
     assert!(matches!(refusal_status(&rig), ModeStatus::LastKnown));
+}
+
+// derived-doc: docs/m2-mock-gaps.md G8 (a refusal shows on the mode line of the setting it was
+// for), design/mock/index.html:611-616 (the status lines).
+#[test]
+fn a_connected_device_shows_a_listening_refusal_on_its_mode_line() {
+    let mut rig = Rig::state("headphones.dark");
+    assert!(connected(&rig));
+    let off = Setting::Listening(dc_api::NcAsmSetting {
+        mode: ListeningMode::Off,
+        focus_on_voice: true,
+        ambient_level: 12,
+    });
+    let busy = dc_api::ApiError::ControlChannelBusy;
+    let text = busy.to_string();
+    rig.refuse_write(off, busy.clone());
+    assert_eq!(refusal_status(&rig), ModeStatus::Refused(text));
+    // The mode is still the confirmed one, and the page takes the next click.
+    assert_eq!(rig.selected("Noise Cancelling"), Some(true));
+    assert!(!rig.disabled("Off"));
+    // A refusal of another setting is not on the mode line.
+    let mut rig = Rig::state("headphones.dark");
+    rig.refuse_write(Setting::Dsee(true), busy);
+    assert_eq!(
+        refusal_status(&rig),
+        ModeStatus::Confirmed {
+            mode: ListeningMode::NoiseCancelling
+        }
+    );
+}
+
+// derived-doc: dc-api LinkState: a refusal belongs to the link it was made on. A request refused
+// while the link was down must not come back as the current state when the link is up again.
+#[test]
+fn a_refusal_does_not_outlive_the_link_it_was_made_on() {
+    let mut rig = Rig::with_backoff(
+        "xm4_mock_base_derived.txt",
+        ReplayOptions {
+            disconnect_at_ms: Some(60_000),
+            ..ReplayOptions::default()
+        },
+        Some(vec![5_000]),
+        ThemeMode::Dark,
+    );
+    rig.at("14:29:02");
+    rig.show(Screen::Device);
+    assert!(!connected(&rig));
+    let id = rig.device().id;
+    let off = Setting::Listening(dc_api::NcAsmSetting {
+        mode: ListeningMode::Off,
+        focus_on_voice: true,
+        ambient_level: 12,
+    });
+    rig.inject_intent(dc_app::screens::Intent::Write(id, off));
+    assert!(rig.core().write_refusal(id).is_some(), "refused while down");
+    rig.at("14:29:12");
+    assert!(connected(&rig), "the link is back");
+    assert_eq!(
+        rig.core().write_refusal(id),
+        None,
+        "the old refusal is gone"
+    );
+    assert!(!matches!(refusal_status(&rig), ModeStatus::Refused(_)));
 }
 
 // derived-doc: design/mock/index.html:618 (`<input type="range" min="1" max="20">`); the write
@@ -288,9 +392,28 @@ fn ambient_slider_sends_on_release_only() {
     );
     rig.release_slider();
     assert!(rig.core().write_pending(id), "released: one write");
+    // Nothing is shown as applied: the confirmed level is still 12, now and when the session
+    // has answered (this fixture has no such write, so the link drops and it is not confirmed).
+    let confirmed = |rig: &Rig| {
+        rig.device()
+            .listening
+            .value()
+            .map(|w| w.shown().ambient_level)
+    };
+    assert_eq!(
+        confirmed(&rig),
+        Some(12),
+        "the level the device last confirmed"
+    );
+    rig.advance_ms(100);
+    assert_eq!(confirmed(&rig), Some(12), "still the confirmed level");
+    let block = mode_block(rig.device(), None)
+        .into_block()
+        .expect("the XM4 has listening modes");
+    assert_eq!(block.ambient.map(|a| a.level), Some(12));
 }
 
-// G34 / N6: the first frame of a page shows what is confirmed now.
+// G37 / N6: the first frame of a page shows what is confirmed now.
 #[test]
 fn a_page_entered_shows_the_current_value_without_animating() {
     let mut rig = Rig::state("headphones.dark.voice-pending");
@@ -301,6 +424,9 @@ fn a_page_entered_shows_the_current_value_without_animating() {
     rig.go_one_frame(dc_app::route::Route::Device(id));
     assert!(rig.page_entered(), "the shell marks the first frame");
     assert!(!rig.switch_on("Focus on voice"));
+    // The knob is at the confirmed value on the first frame. (egui 0.36 already snaps an
+    // animation that was not drawn the frame before, so with the flag off this page does not
+    // slide either; the slide itself is what the bare-context test below pins down.)
     rig.step();
     assert!(!rig.page_entered(), "the second frame is an ordinary one");
     assert!(!rig.switch_on("Focus on voice"));
@@ -357,12 +483,12 @@ fn the_first_frame_of_a_page_draws_the_confirmed_value_without_an_animation() {
 #[test]
 fn the_busy_channel_is_a_banner_only_while_busy() {
     let rig = Rig::state("headphones.dark");
-    assert!(!rig.has("Another app is using"));
+    assert!(!rig.has("Another app is using"), "a live XM4 is not busy");
 }
 
 #[test]
 fn the_title_capsule_shows_after_150_px_on_the_real_page() {
-    // derived-doc: design/mock/index.html:852, :899-900 (`scrollTop > 150`).
+    // derived-doc: design/mock/index.html:853, :899-900 (`scrollTop > 150`).
     let mut rig = Rig::state("headphones.dark");
     let title = "Page title: Studio Cans";
     assert_eq!(rig.count(title), 0);
@@ -440,5 +566,20 @@ mod snapshots {
     #[test]
     fn batteries_low() {
         pair("batt_low", Some("batt-low"));
+    }
+
+    #[test]
+    fn battery_not_reported() {
+        pair("batt_unknown", Some("batt-unknown"));
+    }
+
+    #[test]
+    fn battery_charging() {
+        pair("batt_charging", Some("batt-charging"));
+    }
+
+    #[test]
+    fn off() {
+        pair("off", Some("off"));
     }
 }
