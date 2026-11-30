@@ -388,7 +388,7 @@ pub const CONTROLS_NONE: &str = "None until it is recognised, normal audio devic
 pub const CONTROLS_IN_APP: &str =
     "Only if it is confirmed as that model once paired. Untested on hardware.";
 /// Controls of a command-line-only model (G52, ruling 16).
-pub const CONTROLS_CLI: &str = "In the dc command-line tool for now, once it is confirmed as that model. Untested on hardware.";
+pub const CONTROLS_CLI: &str = "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.";
 
 impl ConfirmFacts {
     /// The dialog's text for `target`.
@@ -917,7 +917,7 @@ fn recognised_sub(support: Support) -> &'static str {
             "Matched by the model information it reported. Controls are untested on hardware."
         }
         Support::CliOnly => {
-            "Matched by the model information it reported. Its settings are in the dc command-line tool for now."
+            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
         }
         Support::NotPorted => "Controls for this model are not ported yet.",
     }

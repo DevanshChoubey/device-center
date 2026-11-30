@@ -1,4 +1,4 @@
-//! What `dc` prints: every value with its freshness, or a dash and the reason it has none
+//! What `dcx` prints: every value with its freshness, or a dash and the reason it has none
 //! (rules A1, A2). Times are local wall-clock `HH:MM:SS`.
 
 use dc_api::{
@@ -207,7 +207,7 @@ pub(crate) fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> String) -> String 
     }
 }
 
-/// Why a reading has no value, in the words `dc` prints. Every error says what it is; one that
+/// Why a reading has no value, in the words `dcx` prints. Every error says what it is; one that
 /// only means "not answered on this link yet" says so shortly.
 fn read_error(e: &ReadError) -> String {
     match e {
@@ -388,7 +388,7 @@ pub(crate) fn header(s: &DeviceSnapshot) -> String {
     format!("{}, id {}: {}", device(s), s.id.short(), link(s.link))
 }
 
-/// `dc list`: short id, name, model, link.
+/// `dcx list`: short id, name, model, link.
 pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     format!(
         "{}  {:<20}  {:<16}  {}",

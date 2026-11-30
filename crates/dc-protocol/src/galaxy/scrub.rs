@@ -7,7 +7,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking serial numbers, Bluetooth addresses and unknown payloads inside a recorded Galaxy Buds
-//! byte stream, for `dc record` fixtures (rule D7).
+//! byte stream, for `dcx record` fixtures (rule D7).
 //!
 //! A [`GalaxyScrubber`] takes one direction of one link, chunk by chunk. Complete frames are
 //! found with [`frame_len`] and checked with [`decode_frame`]; inside a frame only the payload is

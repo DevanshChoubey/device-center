@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the macOS .dmg from the staged release directory (scripts/package-release.sh with a
-# <stage-copy> argument): "Device Center.app", the dc command-line tool next to it, and the
+# <stage-copy> argument): "Device Center.app", the dcx command-line tool next to it, and the
 # licences, SOURCE and third-party licence texts in a "Licences and source" folder.
 #
 # Usage: packaging/macos/package.sh <version> <target> <stage-dir> <out-dir>
@@ -28,7 +28,7 @@ case "$target" in
   aarch64-apple-darwin) want_arch=arm64 ;;
   *) echo "package: not a macOS target: $target" >&2; exit 2 ;;
 esac
-for bin in device-center dc; do
+for bin in device-center dcx; do
   [[ -x "$stage/$bin" ]] || { echo "package: missing $stage/$bin" >&2; exit 2; }
   arch=$(lipo -archs "$stage/$bin")
   [[ "$arch" == "$want_arch" ]] || { echo "package: $bin is $arch, not $want_arch" >&2; exit 1; }
@@ -63,9 +63,9 @@ codesign --verify --strict --verbose=2 "$app"
 dmg_src="$work/dmg"
 mkdir -p "$dmg_src/Licences and source"
 cp -R "$app" "$dmg_src/"
-cp "$stage/dc" "$dmg_src/dc"
-codesign --force --sign - "$dmg_src/dc"
-codesign --verify --strict --verbose=2 "$dmg_src/dc"
+cp "$stage/dcx" "$dmg_src/dcx"
+codesign --force --sign - "$dmg_src/dcx"
+codesign --verify --strict --verbose=2 "$dmg_src/dcx"
 cp -R "$stage/licenses" "$dmg_src/Licences and source/licenses"
 for f in LICENSE LICENSING.md NOTICE README.md CHANGELOG.md SOURCE THIRD-PARTY-LICENSES.md; do
   cp "$stage/$f" "$dmg_src/Licences and source/$f"
@@ -90,12 +90,12 @@ mkdir -p "$mnt"
 hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "$out/$name.dmg" > /dev/null
 check() {
   for want in "Device Center.app/Contents/MacOS/device-center" "Device Center.app/Contents/Info.plist" \
-    "Device Center.app/Contents/Resources/device-center.icns" dc \
+    "Device Center.app/Contents/Resources/device-center.icns" dcx \
     "Licences and source/SOURCE" "Licences and source/THIRD-PARTY-LICENSES.md" \
     "Licences and source/LICENSE"; do
     [[ -e "$mnt/$want" ]] || { echo "package: the .dmg is missing $want" >&2; return 1; }
   done
-  [[ -x "$mnt/dc" ]] || { echo "package: dc is not executable in the .dmg" >&2; return 1; }
+  [[ -x "$mnt/dcx" ]] || { echo "package: dcx is not executable in the .dmg" >&2; return 1; }
   /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' \
     "$mnt/Device Center.app/Contents/Info.plist" > /dev/null
   codesign --verify --strict "$mnt/Device Center.app"

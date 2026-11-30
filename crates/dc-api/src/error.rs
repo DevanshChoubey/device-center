@@ -6,7 +6,7 @@ use thiserror::Error;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ApiError {
     /// No known device matches the request.
-    #[error("no paired device matches; check the name or id with `dc list`")]
+    #[error("no paired device matches; check the name or id with `dcx list`")]
     DeviceUnknown,
     /// The device is not connected.
     #[error("the device is not connected; connect it and try again")]

@@ -118,14 +118,14 @@ jobs:
           exe=""
           [ "$RUNNER_OS" = Windows ] && exe=.exe
           "$BIN_DIR/device-center$exe" --help
-          "$BIN_DIR/dc$exe" --help
+          "$BIN_DIR/dcx$exe" --help
           "$BIN_DIR/device-center$exe" --version
-          "$BIN_DIR/dc$exe" --version
+          "$BIN_DIR/dcx$exe" --version
       - name: Check the cross-compiled binaries' architecture
         if: ${{ !matrix.native }}
         run: |
           # lipo -archs takes one file at a time.
-          for bin in device-center dc; do
+          for bin in device-center dcx; do
             arch=$(lipo -archs "$BIN_DIR/$bin")
             echo "$bin ($TARGET) is $arch" | tee -a "$GITHUB_STEP_SUMMARY"
             [ "$arch" = x86_64 ]
@@ -133,7 +133,7 @@ jobs:
       - name: Record the glibc floor
         if: runner.os == 'Linux'
         run: |
-          for bin in device-center dc; do
+          for bin in device-center dcx; do
             # grep exits 1 when nothing matches; that case is handled below, not guessed.
             floor=$(objdump -T "$BIN_DIR/$bin" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -uV | tail -n 1)
             if [ -z "$floor" ]; then
@@ -161,7 +161,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends desktop-file-utils ./dist/device-center_*.deb
           desktop-file-validate /usr/share/applications/device-center.desktop
           /usr/bin/device-center --version
-          /usr/bin/dc --version
+          /usr/bin/dcx --version
           sudo apt-get remove -y device-center
       - name: Package the .dmg (macOS)
         if: runner.os == 'macOS'
@@ -183,11 +183,11 @@ jobs:
           $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/LOG=install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log; throw "setup exited with $($p.ExitCode)" }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\Device Center'
-          foreach ($f in 'device-center.exe', 'dc.exe', 'SOURCE.txt', 'THIRD-PARTY-LICENSES.md', 'LICENSE.txt') {
+          foreach ($f in 'device-center.exe', 'dcx.exe', 'SOURCE.txt', 'THIRD-PARTY-LICENSES.md', 'LICENSE.txt') {
             if (-not (Test-Path (Join-Path $dir $f))) { Get-Content install.log; throw "installed folder has no $f" }
           }
-          & (Join-Path $dir 'dc.exe') --version
-          if ($LASTEXITCODE -ne 0) { throw "dc.exe --version exited with $LASTEXITCODE" }
+          & (Join-Path $dir 'dcx.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "dcx.exe --version exited with $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-center-${{ needs.version.outputs.version }}-${{ matrix.target }}
