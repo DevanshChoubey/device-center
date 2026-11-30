@@ -25,7 +25,7 @@ pub use bluez::BluezTransport;
 #[allow(
     unused_imports,
     unreachable_pub,
-    reason = "fake_radio is empty until Task 9 fills it, which then needs no edit of this file"
+    reason = "a glob re-export: not every item is used in every build"
 )]
 pub use fake_radio::*;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
