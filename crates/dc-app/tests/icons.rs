@@ -49,7 +49,9 @@ fn every_asset_file_is_used() -> std::io::Result<()> {
 }
 
 #[test]
-fn variants_are_the_mocks_27_icons_and_4_drawings() {
-    assert_eq!(Icon::ALL.len(), 27);
+fn variants_are_the_mocks_31_icons_and_4_drawings() {
+    // derived-doc: the first mock's 27 icons plus the Add flow's `bt`, `check`, `cross` and `dot`
+    // (design/mock/index.html:1123-1128, `I2`, commit ad7aa27).
+    assert_eq!(Icon::ALL.len(), 31);
     assert_eq!(Art::ALL.len(), 4);
 }
