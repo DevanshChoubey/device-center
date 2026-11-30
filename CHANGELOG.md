@@ -46,6 +46,9 @@ on real Galaxy hardware.
     confirm it, a change that is not confirmed says so and shows the value the earbuds still
     report, and every control is off while the earbuds are not connected. A value that is not
     reported is shown as "—" with the reason.
+  - While another change waits for the earbuds, "Try again" on a failed mode change is off. After
+    a reconnect, until the earbuds report their mode again, the mode line says "Last known mode.
+    Waiting for the earbuds to report it." (#64)
 - The other 12 Galaxy models are recognised and no more: Galaxy Buds, Buds+, Buds Live, Buds Core,
   Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds4 Pro. Their device page
   says "<model> support is not ported yet", shows no setting and offers only Forget This Device.
@@ -75,8 +78,13 @@ on real Galaxy hardware.
     says so instead of an empty list. On Windows and macOS it says "Adding devices is not
     available on this system yet. Pair it in the system Bluetooth settings; it then appears in
     the sidebar." (#59)
-  <!-- PR# pending: Pairing leftovers: bound the paired read, bound Checking -->
-  <!-- PR# pending: App minors before 0.1.0 -->
+  - A device that paired but did not connect is shown as paired with "Not connected yet. Connect
+    it from your system's Bluetooth settings.", and no model check is awaited. A pairing the
+    system does not confirm in time is never reported as paired. (#62, #65)
+  - "Try again" pairs again only a device the scan still sees; otherwise the page says the device
+    is not seen nearby any more and to put it in pairing mode. A passkey typed with its space
+    ("482 915") is accepted. If Bluetooth discovery is stuck, the page says to restart Device
+    Center instead of saying the Bluetooth service is not running. (#65)
 - `dc scan` and `dc pair`, on Linux only. `dc scan` lists nearby devices for `--seconds` (10 by
   default, 1 to 600) or until Ctrl-C, one line each with a short id (for example `a1b2c3d4`), the name and
   the model guess; `--all` includes devices that do not look like audio devices. `dc pair <id or
@@ -84,7 +92,9 @@ on real Galaxy hardware.
   "[y/N]" before it pairs anything. It needs a terminal: without one it refuses and pairs
   nothing. It handles the same code prompts and the same 60 second limit as the app, and ends with
   the model check. Exit status is 0 when paired, 1 when pairing failed and 2 when it was refused
-  or you answered no. (#53)
+  or you answered no. (#53) A device that paired but did not connect ends right away with "Not
+  connected yet" and no model check; a passkey typed with its space is accepted; a stuck
+  discovery says to restart Device Center. (#63)
 - Device values are shown with how fresh they are. Unknown is shown as unknown, and a
   disconnected device never shows its last values as live.
 - A setting counts as changed only when the device confirms it; the app and `dc set` wait for the
