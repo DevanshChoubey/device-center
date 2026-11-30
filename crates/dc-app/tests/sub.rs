@@ -1,0 +1,446 @@
+//! The sub pages (Task 18): Sound, Controls & Gestures, Battery and About, against the mock
+//! (design/mock/index.html:705-718 `pageSound`, :726-733 `pageSub`, :740 `SUB_TITLE`, :850 the link
+//! banner) and the gap rows of `docs/m2-mock-gaps.md`. They show only what the device confirmed:
+//! a change is sent on a click or a release and shown once the device confirms it.
+
+#![expect(
+    clippy::panic,
+    reason = "test code: a page that lacks what the XM4 has must stop the test"
+)]
+
+mod rig;
+
+use dc_api::testing::ReplayOptions;
+use dc_api::{ApiError, AutoPowerOff, EqPreset, Equalizer, Setting};
+use dc_app::route::SubPage;
+use dc_app::theme::tokens::{Material, ThemeMode as Mode, palette};
+use dc_core::{LinkState, Reading, WriteState};
+use rig::{Rig, Screen, ThemeMode};
+
+/// A rig on `fixture` at 14:28:01 (the fixtures' writes are at t = 1000 ms), on a sub page.
+fn on_sub(fixture: &str, page: SubPage) -> Rig {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(page));
+    rig
+}
+
+fn connected(rig: &Rig) -> bool {
+    matches!(rig.device().link, LinkState::Connected { .. })
+}
+
+/// The values of the six sliders of the Sound page, in the page's order: the five bands from
+/// 400 Hz to 16 kHz, then Clear Bass.
+fn slider_values(rig: &Rig) -> Vec<f64> {
+    rig.sliders().into_iter().map(|(_, _, v)| v).collect()
+}
+
+fn equalizer(rig: &Rig) -> &WriteState<Equalizer> {
+    match &rig.device().equalizer {
+        Reading::Value { value, .. } => value,
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => panic!("{other:?}"),
+    }
+}
+
+fn switch_drawn(rig: &Rig, title: &str) -> dc_app::testing::DrawnSwitch {
+    rig.drawn_switches()
+        .into_iter()
+        .find(|s| s.title == title)
+        .unwrap_or_else(|| panic!("the page drew no switch for {title}"))
+}
+
+// derived-doc: design/mock/index.html:705-718 (`pageSound`), :448 (the data: Custom, Clear Bass 2,
+// bands 2 3 0 -1 1), commit 2428585; the band order is pinned in the header of
+// `xm4_mock_base_derived.txt` (derived-upstream: Clear Bass is index 0).
+#[test]
+fn sound_dark_shows_the_mocks_equalizer_and_dsee() {
+    let rig = Rig::state("sound.dark");
+    for text in [
+        "Equalizer",
+        "Preset",
+        "Off",
+        "Bright",
+        "Excited",
+        "Mellow",
+        "Custom",
+        "400",
+        "1k",
+        "2.5k",
+        "6.3k",
+        "16k",
+        "Clear Bass",
+        "Enhancements",
+        "DSEE Extreme",
+        "Page title: Sound",
+    ] {
+        assert!(rig.has(text), "{text} is not on the page");
+    }
+    // The preset: "Custom" is on, the other four are not.
+    assert_eq!(rig.selected("Custom"), Some(true));
+    for other in ["Off", "Bright", "Excited", "Mellow"] {
+        assert_eq!(rig.selected(other), Some(false), "{other}");
+    }
+    // The values the sliders hold and the numbers over the bands: "+2 +3 0 -1 +1" and "+2" for
+    // Clear Bass (the 400 Hz band is 2 as well, so "+2" is drawn twice).
+    assert_eq!(slider_values(&rig), [2.0, 3.0, 0.0, -1.0, 1.0, 2.0]);
+    assert_eq!(rig.count("+2"), 2);
+    for text in ["+3", "0", "-1", "+1"] {
+        assert_eq!(rig.count(text), 1, "{text}");
+    }
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| !disabled));
+    // The numbers sit over their bands, in the order of the frequencies.
+    let freq: Vec<f32> = ["400", "1k", "2.5k", "6.3k", "16k"]
+        .iter()
+        .map(|f| rig.rect_of(f).center().x)
+        .collect();
+    assert!(freq.windows(2).all(|w| w[0] < w[1]), "{freq:?}");
+    for (i, text) in ["+3", "0", "-1", "+1"].iter().enumerate() {
+        let x = rig.rect_of(text).center().x;
+        let band = freq.get(i + 1).copied().expect("five bands");
+        assert!((x - band).abs() < 6.0, "{text} at {x}, its band at {band}");
+    }
+    // DSEE is on, and the footnote says what the numbers are.
+    let dsee = switch_drawn(&rig, "DSEE Extreme");
+    assert!(dsee.on && dsee.enabled && !dsee.pending, "{dsee:?}");
+    assert!(rig.switch_on("DSEE Extreme"));
+    assert!(rig.has(
+        "Values shown are the ones the headphones confirmed. A change shows as pending until they confirm it."
+    ));
+    // Not on a live link: no banner.
+    assert!(!rig.has("Connection lost"));
+    assert!(!rig.has("Not connected."));
+}
+
+#[test]
+fn sound_light_draws_the_same_copy() {
+    let rig = Rig::state("sound.light");
+    assert!(rig.has("Clear Bass"));
+    assert_eq!(rig.selected("Custom"), Some(true));
+}
+
+// The sub lines are painted, not labelled.
+#[test]
+fn the_sound_page_draws_the_dsee_sub_line() {
+    let rig = Rig::state("sound.dark");
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .any(|(t, ..)| t == "Upscales compressed music")
+    );
+}
+
+// derived-upstream: the SET is sonySocketV1.js:setEqualizer, c7d169b, bytes in
+// `xm4_mock_write_eq_400hz_derived.txt`; a frame the session does not expect drops the link, so
+// a connected link afterwards means the six bands went out exactly as the fixture has them.
+#[test]
+fn eq_band_release_sends_six_bands_from_confirmed() {
+    let mut rig = on_sub("xm4_mock_write_eq_400hz_derived.txt", SubPage::Sound);
+    let id = rig.device().id;
+    let held = rig.drag_nth_slider_to_max(0);
+    assert!(
+        !rig.core().write_pending(id),
+        "nothing is sent while the thumb is held"
+    );
+    rig.release_at(held);
+    assert!(rig.core().write_pending(id), "released: one write");
+    rig.advance_ms(10);
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    match equalizer(&rig) {
+        WriteState::Pending {
+            requested,
+            last_confirmed,
+            ..
+        } => {
+            assert_eq!(requested.preset, EqPreset::Custom1);
+            assert_eq!(requested.bands, [2, 10, 3, 0, -1, 1]);
+            assert_eq!(last_confirmed.bands, [2, 2, 3, 0, -1, 1]);
+        }
+        other @ (WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) => panic!("{other:?}"),
+    }
+    // Nothing is shown as applied: the sliders hold what the device confirmed, and a second
+    // click or drag sends nothing while this one waits.
+    assert_eq!(slider_values(&rig), [2.0, 3.0, 0.0, -1.0, 1.0, 2.0]);
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+    rig.at("14:28:02");
+    assert!(matches!(equalizer(&rig), WriteState::Confirmed(_)));
+    assert_eq!(slider_values(&rig), [10.0, 3.0, 0.0, -1.0, 1.0, 2.0]);
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| !disabled));
+}
+
+// derived-upstream: as above, `xm4_mock_write_eq_bass_derived.txt`: Clear Bass is band index 0.
+#[test]
+fn clear_bass_release_changes_band_zero_only() {
+    let mut rig = on_sub("xm4_mock_write_eq_bass_derived.txt", SubPage::Sound);
+    let id = rig.device().id;
+    let held = rig.drag_nth_slider_to_max(5);
+    assert!(!rig.core().write_pending(id));
+    rig.release_at(held);
+    assert!(rig.core().write_pending(id));
+    rig.advance_ms(10);
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    match equalizer(&rig) {
+        WriteState::Pending { requested, .. } => {
+            assert_eq!(requested.bands, [10, 2, 3, 0, -1, 1]);
+        }
+        other @ (WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) => panic!("{other:?}"),
+    }
+    rig.at("14:28:02");
+    assert_eq!(slider_values(&rig), [2.0, 3.0, 0.0, -1.0, 1.0, 10.0]);
+    assert_eq!(
+        rig.count("+10"),
+        1,
+        "the Clear Bass value, signed like the bands"
+    );
+}
+
+// derived-doc: design/mock/index.html:716 (the DSEE row), docs/m2-mock-gaps.md G8/G22 (a pending
+// switch is drawn with the switch's pending look and takes no second click).
+#[test]
+fn dsee_switch_pending_dimmed() {
+    let mut rig = on_sub("xm4_mock_write_dsee_never_derived.txt", SubPage::Sound);
+    let id = rig.device().id;
+    assert!(!switch_drawn(&rig, "DSEE Extreme").pending);
+    rig.click("DSEE Extreme");
+    assert!(rig.core().write_pending(id));
+    rig.advance_ms(10);
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    match &rig.device().dsee {
+        Reading::Value {
+            value: WriteState::Pending { requested, .. },
+            ..
+        } => assert!(!requested, "DSEE asked to be turned off"),
+        other @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+            panic!("{other:?}")
+        }
+    }
+    // Drawn as waiting, and still showing what the device confirmed: on.
+    let drawn = switch_drawn(&rig, "DSEE Extreme");
+    assert!(drawn.pending, "{drawn:?}");
+    assert!(drawn.on, "the requested value is not shown as applied");
+    let before = rig.device().dsee.clone();
+    rig.click("DSEE Extreme");
+    assert_eq!(rig.device().dsee, before, "no second write while one waits");
+    // The device never answers: the write is given up, the confirmed value stays, and the switch
+    // is drawn as usable again.
+    rig.at("14:28:07");
+    assert!(!rig.core().write_pending(id));
+    let drawn = switch_drawn(&rig, "DSEE Extreme");
+    assert!(!drawn.pending && drawn.on && drawn.enabled, "{drawn:?}");
+}
+
+// derived-doc: design/mock/index.html:731 (the Auto power off row). The XM4 has no timer: on is
+// "when taken off", off is off (docs/m2-mock-gaps.md G8).
+#[test]
+fn auto_power_off_switch_writes_when_taken_off() {
+    let mut rig = on_sub("xm4_mock_write_auto_off_derived.txt", SubPage::Battery);
+    assert!(switch_drawn(&rig, "Auto power off").on);
+    assert_eq!(
+        rig.device().auto_power_off.value().map(|w| *w.shown()),
+        Some(AutoPowerOff::WhenTakenOff)
+    );
+    rig.click("Auto power off");
+    rig.at("14:28:02");
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    assert_eq!(
+        rig.device().auto_power_off.value().map(|w| *w.shown()),
+        Some(AutoPowerOff::Off)
+    );
+    assert!(!switch_drawn(&rig, "Auto power off").on);
+    // Back on: written as "when taken off".
+    rig.at("14:28:03");
+    rig.click("Auto power off");
+    rig.at("14:28:04");
+    assert!(connected(&rig));
+    assert_eq!(
+        rig.device().auto_power_off.value().map(|w| *w.shown()),
+        Some(AutoPowerOff::WhenTakenOff)
+    );
+    assert!(switch_drawn(&rig, "Auto power off").on);
+}
+
+// derived-doc: design/mock/index.html:726-728 (Controls: "Touch panel" with the Speak-to-Chat row;
+// the other two rows are G4), :448-449 (speak-to-chat off).
+#[test]
+fn controls_shows_speak_to_chat_and_turns_it_on() {
+    let mut rig = on_sub(
+        "xm4_mock_write_speak_to_chat_derived.txt",
+        SubPage::Controls,
+    );
+    assert!(rig.has("Touch panel"));
+    assert!(rig.has("Speak-to-Chat"));
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .any(|(t, ..)| t == "Pauses music and lets sound in when you talk")
+    );
+    assert!(!rig.has("Touch and hold"), "G4: not in the snapshot");
+    assert!(!rig.has("Quick Attention"), "G4: not in the snapshot");
+    assert!(!switch_drawn(&rig, "Speak-to-Chat").on);
+    rig.click("Speak-to-Chat");
+    rig.at("14:28:02");
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    assert_eq!(
+        rig.device().speak_to_chat.value().map(|w| *w.shown()),
+        Some(true)
+    );
+    assert!(switch_drawn(&rig, "Speak-to-Chat").on);
+}
+
+// derived-doc: design/mock/index.html:729-731 (Battery: the Auto power off row and the footnote);
+// "Charging notifications" is M4 (G13).
+#[test]
+fn battery_page_has_the_auto_power_off_row_and_its_footnote() {
+    let rig = Rig::state("battery.dark");
+    assert!(rig.has("Page title: Battery"));
+    assert!(rig.has("Auto power off"));
+    assert!(!rig.has("Charging notifications"), "G13");
+    assert!(rig.has("Battery levels are read from the device itself, not estimated."));
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .any(|(t, ..)| t
+                == "Pauses, then powers off, when you take the headphones off. No timer.")
+    );
+}
+
+// derived-doc: design/mock/index.html:733 (About: Model, Firmware, the footnote), :450 (2.5.0);
+// Serial number and Support status are G4.
+#[test]
+fn about_shows_firmware_2_5_0() {
+    let rig = Rig::state("about.dark");
+    assert!(rig.has("Page title: About"));
+    assert!(rig.has("Model"));
+    assert!(rig.has("Sony WH-1000XM4"));
+    assert!(rig.has("Firmware"));
+    assert!(rig.has("2.5.0"));
+    assert!(rig.has("Firmware updates are done in the maker's app for now."));
+    assert!(!rig.has("Serial number"), "G4");
+    assert!(!rig.has("Support status"), "G4");
+}
+
+// derived-doc: design/mock/index.html:705-718, :850 (the banner above the page), :628 (the lost
+// link). The banner is drawn from the same view data as the device page's, and the controls are
+// off with the last values still shown as the last known ones.
+#[test]
+fn sound_dark_stale_shows_the_banner_and_disables_the_controls() {
+    let mut rig = Rig::state("sound.dark.stale");
+    assert!(rig.has("Connection lost at 14:29."));
+    assert!(rig.has("Controls are off."));
+    assert_eq!(rig.sliders().len(), 6);
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+    assert!(rig.disabled("Custom"));
+    assert_eq!(rig.selected("Custom"), Some(true), "the last known preset");
+    let dsee = switch_drawn(&rig, "DSEE Extreme");
+    assert!(!dsee.enabled && dsee.on, "{dsee:?}");
+    // A click sends nothing and leaves no refusal behind.
+    let id = rig.device().id;
+    rig.click("DSEE Extreme");
+    rig.click("Bright");
+    assert!(!rig.core().write_pending(id));
+    assert_eq!(rig.core().write_refusal(id), None);
+}
+
+#[test]
+fn a_reconnecting_link_shows_its_banner_on_a_sub_page() {
+    let mut rig = Rig::state("headphones.dark.reconnecting");
+    rig.show(Screen::Sub(SubPage::Controls));
+    // The sidebar says "Reconnecting…" as well: the page's own banner has the second sentence.
+    assert!(rig.has("Values below are from"));
+    let drawn = rig.drawn_switches();
+    assert!(
+        !drawn.is_empty() && drawn.iter().all(|s| !s.enabled),
+        "{drawn:?}"
+    );
+}
+
+// derived-doc: docs/m2-mock-gaps.md G8 (a refused write shows on the control of that setting) and
+// G38 (under its group).
+#[test]
+fn a_refusal_shows_only_under_the_group_of_its_setting() {
+    let mut rig = Rig::state("sound.dark");
+    let pal = palette(Mode::Dark, Material::Solid);
+    let busy = ApiError::ControlChannelBusy;
+    let text = busy.to_string();
+    rig.refuse_write(Setting::Dsee(false), busy.clone());
+    let lines: Vec<_> = rig
+        .painted_texts()
+        .into_iter()
+        .filter(|(t, ..)| *t == text)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].1, pal.red);
+    assert!(
+        lines[0].2.y > rig.rect_of("Enhancements").bottom(),
+        "under the Enhancements group"
+    );
+    // The other page does not show it.
+    rig.show(Screen::Sub(SubPage::Battery));
+    assert!(rig.painted_texts().iter().all(|(t, ..)| *t != text));
+    // A refusal of the equalizer is above the Enhancements group, and not under DSEE.
+    let mut rig = Rig::state("sound.dark");
+    rig.refuse_write(Setting::EqBands([0; 6]), busy);
+    let lines: Vec<_> = rig
+        .painted_texts()
+        .into_iter()
+        .filter(|(t, ..)| *t == text)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].2.y < rig.rect_of("Enhancements").top());
+    // A refusal of the listening mode is not a sub page's.
+    let mut rig = Rig::state("sound.dark");
+    rig.refuse_write(
+        Setting::Listening(dc_api::NcAsmSetting {
+            mode: dc_api::ListeningMode::Off,
+            focus_on_voice: true,
+            ambient_level: 12,
+        }),
+        ApiError::ControlChannelBusy,
+    );
+    assert!(rig.painted_texts().iter().all(|(t, ..)| *t != text));
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    /// A sub page of the checklist in both themes, against `tests/snapshots/sub_<name>_<theme>.png`.
+    fn pair(name: &str, id: &str) {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for theme in ["dark", "light"] {
+            let (screen, variant) = id.split_once('.').map_or((id, ""), |(s, v)| (s, v));
+            let state = if variant.is_empty() {
+                format!("{screen}.{theme}")
+            } else {
+                format!("{screen}.{theme}.{variant}")
+            };
+            let mut rig = Rig::state(&state);
+            rig.snapshot(&format!("sub_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    #[test]
+    fn sound() {
+        pair("sound", "sound");
+    }
+
+    #[test]
+    fn sound_stale() {
+        pair("sound_stale", "sound.stale");
+    }
+
+    #[test]
+    fn controls() {
+        pair("controls", "controls");
+    }
+
+    #[test]
+    fn battery() {
+        pair("battery", "battery");
+    }
+
+    #[test]
+    fn about() {
+        pair("about", "about");
+    }
+}

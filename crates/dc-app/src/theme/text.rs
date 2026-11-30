@@ -72,6 +72,10 @@ pub const MODE_LABEL: TextSpec = spec(13.0, 600, 0.0, Some(1.15));
 pub const MODE_STATUS: TextSpec = spec(12.0, 400, 0.0, None);
 /// `.slider-row .lbl`: design/mock/index.html:274.
 pub const SLIDER_LABEL: TextSpec = spec(12.5, 400, 0.0, None);
+/// `.eq-band span`, a band's frequency: design/mock/index.html:313.
+pub const EQ_FREQ: TextSpec = spec(11.0, 400, 0.0, None);
+/// `.eq-band b`, a band's value: design/mock/index.html:314.
+pub const EQ_VALUE: TextSpec = spec(12.0, 600, 0.0, None);
 /// `.home-head h1`: design/mock/index.html:279.
 pub const HOME_TITLE: TextSpec = spec(34.0, 700, -0.03, None);
 /// `.home-head p`: design/mock/index.html:280.

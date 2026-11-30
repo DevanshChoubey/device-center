@@ -17,12 +17,11 @@ use dc_app::widgets::switch::{SwitchState, switch};
 use dc_core::LinkState;
 use rig::{Rig, Screen, ThemeMode};
 
-/// The mode block the page is built from, for the status line (a painted line has no label).
+/// The status line the page drew (a painted line has no label), read from the page itself and not
+/// rebuilt from the snapshot, so a screen that drew another line shows.
 fn status(rig: &Rig) -> ModeStatus {
-    mode_block(rig.device(), None)
-        .into_block()
-        .expect("the XM4 has listening modes")
-        .status
+    rig.drawn_mode_status()
+        .expect("the headphones page drew its mode line")
 }
 
 /// The mode line the page drew in its last frame, read from the page itself (not rebuilt here),

@@ -384,6 +384,8 @@ fn text_specs_match_mock_css() {
     spec_matches(text::MODE_LABEL, ".mode span", 400);
     spec_matches(text::MODE_STATUS, ".mode-status", 400);
     spec_matches(text::SLIDER_LABEL, ".slider-row .lbl", 400);
+    spec_matches(text::EQ_FREQ, ".eq-band span", 400);
+    spec_matches(text::EQ_VALUE, ".eq-band b", 400);
     spec_matches(text::HOME_TITLE, ".home-head h1", 400);
     spec_matches(text::HOME_SUB, ".home-head p", 400);
     spec_matches(text::CARD_NAME, ".card-name", 400);
@@ -765,6 +767,14 @@ fn widget_kit_ii_sizes_match_mock_css() {
         size::MODE_STATUS_MIN_HEIGHT,
         px(".mode-status", "min-height")
     );
+    assert_eq!(size::EQ_HEIGHT, px(".eq", "height"));
+    assert_eq!(
+        nums(".eq", "padding"),
+        [size::EQ_PAD_TOP, size::EQ_PAD_X, 10.0],
+        "the bottom padding (10) is not a token: the block has a fixed height"
+    );
+    assert_eq!(size::EQ_GAP, px(".eq", "gap"));
+    assert_eq!(size::EQ_BAND_GAP, px(".eq-band", "gap"));
     assert_eq!(size::SLIDER_ROW_GAP, px(".slider-row", "gap"));
     assert_eq!(
         nums(".slider-row", "padding"),

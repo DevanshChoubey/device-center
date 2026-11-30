@@ -263,12 +263,25 @@ fn boot_error_banner() {
     assert_eq!(harness.query_all_by_label("Needs attention").count(), 0);
 }
 
+#[test]
+fn a_change_the_device_did_not_confirm_is_listed() {
+    // derived-doc: design/mock/index.html:595, commit 2428585 ("<name> did not confirm a change",
+    // "Still on <mode>"). The write is made on the headphones page (Task 17).
+    let rig = Rig::state("home.dark.failed");
+    assert_eq!(rig.count("Studio Cans did not confirm a change"), 1);
+    assert_eq!(
+        rig.count("Needs attention"),
+        2,
+        "the group title and the badge"
+    );
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
 
     /// The Home states of Task 1 that do not need a write, in both themes, against
-    /// `tests/snapshots/`. `home.*.failed` needs Task 17's mode buttons and is added with it.
+    /// `tests/snapshots/`.
     #[test]
     fn home_states() {
         let mut results = egui_kittest::SnapshotResults::new();
@@ -276,6 +289,7 @@ mod snapshots {
             (".stale", "stale"),
             (".reconnecting", "reconnecting"),
             (".batt-low", "batt_low"),
+            (".failed", "failed"),
         ] {
             for theme in ["dark", "light"] {
                 let mut rig = Rig::state(&format!("home.{theme}{variant}"));

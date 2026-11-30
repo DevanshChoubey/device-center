@@ -257,6 +257,9 @@ fn listening(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
+    // A line drawn in an earlier frame is not this frame's (test seam).
+    #[cfg(feature = "test-seams")]
+    crate::testing::clear_mode_status(ui.ctx());
     let refusal = core
         .write_refusal(device.id)
         .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
