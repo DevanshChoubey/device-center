@@ -31,7 +31,7 @@ pub struct RingView {
     pub percent: Option<u8>,
     /// Its colour.
     pub color: RingColor,
-    /// No part is known: the track is dashed and has no arc (design/mock/index.html:770).
+    /// No part is known: the track is dashed and has no arc (design/mock/index.html:772, :774, commit 2428585).
     pub dashed: bool,
 }
 
@@ -51,7 +51,7 @@ pub enum NavSub {
     Seen(String),
 }
 
-/// The unknown charge in a sidebar row (design/mock/index.html:785).
+/// The unknown charge in a sidebar row (design/mock/index.html:782, commit 2428585).
 const UNKNOWN_PERCENT: &str = "—";
 
 impl NavSub {
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn a_polled_value_is_still_live() {
-        // derived-doc: design/mock/index.html:765, commit 2428585 `isLiveish` includes `snapshot`.
+        // derived-doc: design/mock/index.html:548, commit 2428585 `isLiveish` includes `snapshot`.
         let mut s = studio_cans(72);
         s.battery[0].reading = Reading::Value {
             value: percent(72, Some(false)),
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn dim_and_tones_by_position() {
-        // derived-doc: design/mock/index.html:790, commit 2428585 (`dim` and the inline `--tone`), plan call 7:
+        // derived-doc: design/mock/index.html:788, commit 2428585 (`dim` and the inline `--tone`; `.nav-item.dim` :122), plan call 7:
         // the tone is the position among listed devices; grey when not live.
         let n = nav(
             &[studio_cans(72), commute_buds(), gym_buds(), phone()],

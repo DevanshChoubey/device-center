@@ -580,6 +580,32 @@ mod tests {
         assert!(b.buttons.iter().all(|x| !x.pending));
     }
 
+    // The same for the switch alone and for both parts (mock :575-577 keys `pending` on the field).
+    #[test]
+    fn ambient_voice_and_both_changes_are_pending_on_their_parts() {
+        for (level, voice, want) in [
+            (7, true, AmbientPending::Voice),
+            (12, true, AmbientPending::Both),
+            (7, false, AmbientPending::Idle),
+        ] {
+            let mut was = setting(ListeningMode::Ambient);
+            was.ambient_level = 7;
+            was.focus_on_voice = false;
+            let mut asked = was;
+            asked.ambient_level = level;
+            asked.focus_on_voice = voice;
+            let s = with(WriteState::Pending {
+                requested: asked,
+                last_confirmed: was,
+                since: at("2026-11-25T14:32:00Z"),
+            });
+            let v = block(&s).ambient.unwrap();
+            assert_eq!(v.pending, want);
+            assert_eq!(v.pending.voice(), voice);
+            assert_eq!(v.pending.any(), want != AmbientPending::Idle);
+        }
+    }
+
     // derived-doc: docs/m2-mock-gaps.md G8 ("a reading in error: '—' with the ReadError message").
     // Unsupported (the model has no listening mode) draws nothing; an error or a mode not read
     // yet is a different thing and carries its reason. Never a guessed mode.

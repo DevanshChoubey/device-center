@@ -167,8 +167,8 @@ pub fn palette(mode: ThemeMode, material: Material) -> Palette {
     }
 }
 
-/// The device tones, in the mock's device order (design/mock/index.html:444, :453, :460, :466,
-/// :473): indigo, violet, amber, teal, steel.
+/// The device tones, in the mock's device order (design/mock/index.html:445, :454, :461, :467,
+/// :474, commit 2428585): indigo, violet, amber, teal, steel.
 pub const TONES: [Color32; 5] = [
     Color32::from_rgb(0x6c, 0x7b, 0xff),
     Color32::from_rgb(0xb6, 0x7c, 0xff),

@@ -237,7 +237,7 @@ fn mix_premultiplies_alpha() {
 
 #[test]
 fn tone_order() {
-    // derived-doc: the device tones in mock order, design/mock/index.html:444, :453, :460, :466, :473.
+    // derived-doc: the device tones in mock order, design/mock/index.html:445, :454, :461, :467, :474, commit 2428585.
     let want = ["#6c7bff", "#b67cff", "#ff9a3d", "#2fc9b4", "#93a0b8"];
     let in_mock: Vec<&str> = MOCK
         .lines()

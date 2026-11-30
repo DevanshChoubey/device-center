@@ -452,7 +452,7 @@ fn spec(title: &str) -> RowSpec<'_> {
     }
 }
 
-// derived-doc: design/mock/index.html:657, commit 2428585 (a `link` row: title "Controls & Gestures", sub, chevron).
+// derived-doc: design/mock/index.html:659, commit 2428585 (a `link` row: title "Controls & Gestures", sub, chevron).
 #[test]
 fn row_with_chevron_is_clickable() {
     let pal = dark();
@@ -696,7 +696,7 @@ fn banner_colours() {
     }
 }
 
-// derived-doc: design/mock/index.html:628, commit 2428585 (`<b>Not connected.</b> Last seen ...`): the bold part,
+// derived-doc: design/mock/index.html:630, commit 2428585 (`<b>Not connected.</b> Last seen ...`): the bold part,
 // a space, then the rest, in one block; :243 (margin-top 14), :246 (icon 18).
 #[test]
 fn banner_text_and_margin() {
@@ -1192,7 +1192,7 @@ mod snapshots {
         });
     }
 
-    // The real tray pill. derived-doc: design/mock/index.html:347 (`.tray` is 330 wide with 8 px padding),
+    // The real tray pill. derived-doc: design/mock/index.html:347, commit 2428585 (`.tray` is 330 wide with 8 px padding),
     // :348 (`.tray-dev` 10 px sides), :356 (`.tray .modes` margin-left 44): 330 - 2 x 8 - 2 x 10 = 294 px of
     // content, so the pill is 250 px wide. Three modes and four, a pending "Ambient" in each (G24).
     #[test]
@@ -1785,7 +1785,7 @@ fn modes_tray_with_four_modes_is_text_only_and_says_wind() {
     assert_eq!(icons, 3);
 }
 
-// derived-doc: design/mock/index.html CSS `.mode span { min-width: 0; line-height: 1.15;
+// derived-doc: design/mock/index.html:265, commit 2428585 (`.mode span { min-width: 0; line-height: 1.15;
 // text-align: center }`: a label that does not fit its segment wraps instead of overflowing.
 #[test]
 fn modes_label_wraps_inside_a_narrow_segment() {
@@ -2140,7 +2140,7 @@ fn modes_pending_segment_has_a_dashed_outline_and_a_spinner() {
     assert_eq!(outline(&h), 0, "nothing pending draws neither");
 }
 
-// derived-doc: design/mock/index.html:609, commit 2428585 (compact labels "Cancel" and "Ambient"), :610 (compact
+// derived-doc: design/mock/index.html:609, commit 2428585 (compact labels "Cancel" and "Ambient"), :611 (compact
 // returns the buttons only), :356-358 (`.tray .modes`: margin 8 0 6 44, padding 3; `.mode` 30 high).
 #[test]
 fn compact_modes_are_the_tray_size_with_short_labels_and_no_status() {
@@ -2582,8 +2582,8 @@ fn ring_colours_follow_the_view() {
     }
 }
 
-// derived-doc: design/mock/index.html:770, commit 2428585 (`stroke-dasharray="2.5 3.5"` on the track when nothing
-// is known) and :771 (no arc then).
+// derived-doc: design/mock/index.html:772, commit 2428585 (`stroke-dasharray="2.5 3.5"` on the track when nothing
+// is known) and :774 (no arc then).
 #[test]
 fn ring_with_nothing_known_is_a_dashed_track_without_an_arc() {
     let pal = dark();
@@ -2718,7 +2718,7 @@ fn dim_nav_item_is_grey_and_lighter() {
     assert_eq!((ink, weight), (pal.text_2, 500.0));
 }
 
-// derived-doc: design/mock/index.html:785, commit 2428585 (the unknown percent is "—" in the `b`).
+// derived-doc: design/mock/index.html:782, commit 2428585 (the unknown percent is "—" in the `b`).
 #[test]
 fn nav_item_unknown_percent_is_a_dash() {
     let h = nav_harness(
@@ -2900,7 +2900,7 @@ fn dialog_harness<'a>(body: &'a [(&'a str, bool)], pal: Palette) -> Harness<'a, 
     )
 }
 
-// derived-doc: design/mock/index.html:873, commit 2428585 / :888 (a dialog is closed by its buttons), and the
+// derived-doc: design/mock/index.html:831, commit 2428585 (the dialog's buttons carry `data-close`) / :895 (only they close it), and the
 // platform habit that Escape cancels a dialog (the plan, Task 13: `dialog_escape_cancels`).
 #[test]
 fn dialog_escape_cancels() {

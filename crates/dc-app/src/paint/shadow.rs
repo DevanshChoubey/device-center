@@ -69,8 +69,9 @@ pub fn css_shadow_shapes(
         let cumulative = (full * scale * (1.0 - cdf(d / sigma))).clamp(0.0, full);
         let alpha = (1.0 - (1.0 - cumulative) / (1.0 - before).max(f32::EPSILON)).clamp(0.0, 1.0);
         before = cumulative;
-        let layer =
-            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), to_alpha(alpha));
+        // `r()/g()/b()` are premultiplied: take the straight channels, then apply this layer's alpha.
+        let [cr, cg, cb, _] = color.to_srgba_unmultiplied();
+        let layer = Color32::from_rgba_unmultiplied(cr, cg, cb, to_alpha(alpha));
         // The shadow's corners follow the caster's (uniform) radius, grown or shrunk with `d`.
         let radius = CornerRadius::same(to_radius(f32::from(corner.nw) + d));
         shapes.push(Shape::rect_filled(cast.expand(d), radius, layer));
@@ -118,6 +119,41 @@ mod tests {
         assert_eq!(s.blur, 60);
         assert_eq!(s.spread, 0);
         assert_eq!(s.color, c);
+    }
+
+    // I5: egui's `r()/g()/b()` are premultiplied by alpha, so a layer drawn in the tone at alpha `a`
+    // has premultiplied channels tone x a / 255. (Applying alpha twice drew a dark halo.)
+    #[test]
+    fn fallback_layers_keep_the_colour_of_the_shadow() {
+        let tone = Color32::from_rgb(108, 123, 255);
+        let color = tone.gamma_multiply(0.45);
+        let layers = css_shadow_shapes(
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 30.0)),
+            15,
+            0.0,
+            6.0,
+            20.0,
+            color,
+        );
+        assert!(layers.len() > 1, "the fallback was not taken");
+        for shape in layers {
+            let Shape::Rect(r) = shape else {
+                panic!("a layer is a rect")
+            };
+            let a = f32::from(r.fill.a()) / 255.0;
+            for (got, tone) in [
+                (r.fill.r(), tone.r()),
+                (r.fill.g(), tone.g()),
+                (r.fill.b(), tone.b()),
+            ] {
+                let want = f32::from(tone) * a;
+                assert!(
+                    (f32::from(got) - want).abs() <= 1.0,
+                    "{:?} is not the tone at {a}",
+                    r.fill
+                );
+            }
+        }
     }
 
     #[test]

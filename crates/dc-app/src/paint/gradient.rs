@@ -235,7 +235,7 @@ mod tests {
     }
 
     // The centre is `at_x_pct`/`at_y_pct` of the box: 100% 100% is the bottom right corner.
-    // derived-doc: design/mock/index.html:213, commit 2428585 (`at 100% 100%`), commit 3c2d043
+    // derived-doc: design/mock/index.html:213 (`at 100% 100%`), commit 3c2d043
     #[test]
     fn centre_follows_at_percentages() {
         let r = RECT();

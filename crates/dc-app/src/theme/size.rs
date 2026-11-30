@@ -275,13 +275,13 @@ pub const NAV_BOLT_OFFSET: f32 = -1.0;
 pub const NAV_BOLT_GLYPH: f32 = 10.0;
 /// `.nav-chip svg width and height` (design/mock/index.html:114).
 pub const NAV_CHIP_GLYPH: f32 = 17.0;
-/// The ring's radius: `r` of the `navRing` circle in a 40 px box (design/mock/index.html:768).
+/// The ring's radius: `r` of the `navRing` circle in a 40 px box (design/mock/index.html:771, commit 2428585).
 pub const RING_RADIUS: f32 = 18.5;
-/// The ring's `stroke-width` (design/mock/index.html:770).
+/// The ring's `stroke-width` (design/mock/index.html:772, commit 2428585).
 pub const RING_STROKE: f32 = 2.5;
-/// The dashed track's dash, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:770).
+/// The dashed track's dash, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:772, commit 2428585).
 pub const RING_DASH: f32 = 2.5;
-/// The dashed track's gap, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:770).
+/// The dashed track's gap, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:772, commit 2428585).
 pub const RING_GAP: f32 = 3.5;
 /// `.nav-badge min-width` (design/mock/index.html:128).
 pub const NAV_BADGE_MIN_WIDTH: f32 = 20.0;
