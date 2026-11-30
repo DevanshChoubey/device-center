@@ -330,10 +330,11 @@ fn is_dotted_version(part: &str) -> bool {
             .all(|g| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn version(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
-    let rest = after_status(command, payload)?;
-    let [_, text @ ..] = rest else {
-        return Err(MessageError::TooShort { command });
+/// The version text of a `0x8105` payload after its status byte: the bytes after one more byte,
+/// trailing NULs removed, split on `,`, the first dotted part, else the first part.
+pub(crate) fn version_text(after_status: &[u8]) -> Option<String> {
+    let [_, text @ ..] = after_status else {
+        return None;
     };
     let text = String::from_utf8_lossy(text);
     let text = text.trim_end_matches('\0');
@@ -344,16 +345,21 @@ fn version(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
         .or_else(|| parts.first())
         .copied()
         .unwrap_or("");
-    if chosen.is_empty() {
-        return Err(MessageError::Invalid {
+    (!chosen.is_empty()).then(|| chosen.to_owned())
+}
+
+fn version(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
+    let rest = after_status(command, payload)?;
+    if rest.is_empty() {
+        return Err(MessageError::TooShort { command });
+    }
+    version_text(rest)
+        .map(|text| Message::Version { text })
+        .ok_or(MessageError::Invalid {
             command,
             what: "firmware version",
             raw: 0,
-        });
-    }
-    Ok(Message::Version {
-        text: chosen.to_owned(),
-    })
+        })
 }
 
 fn battery(command: u16, bytes: &[u8]) -> Result<Message, MessageError> {

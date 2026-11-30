@@ -82,7 +82,29 @@ pub const fn next_seq(seq: u8) -> u8 {
     if seq >= 250 { 1 } else { seq.saturating_add(1) }
 }
 
+/// The length of the frame that starts at `buf[0]`, which must be [`SOF`]: `Ok(None)` while the
+/// length byte has not arrived.
+///
+/// # Errors
+/// [`FrameError::TooShort`] when `totalLen` is below 7, or `buf` does not start with [`SOF`].
+pub fn frame_len(buf: &[u8]) -> Result<Option<usize>, FrameError> {
+    match buf {
+        [first, ..] if *first != SOF => Err(FrameError::TooShort),
+        [] | [_] => Ok(None),
+        [_, total, ..] if usize::from(*total) < MIN_TOTAL => Err(FrameError::TooShort),
+        [_, total, ..] => Ok(Some(usize::from(*total).saturating_add(OUTSIDE_TOTAL))),
+    }
+}
+
 /// Decodes one whole frame (`raw` is exactly `totalLen + 2` bytes, starting at [`SOF`]).
+///
+/// # Errors
+/// [`FrameError::TooShort`] when `raw` is shorter than the header, [`FrameError::LengthMismatch`]
+/// when the two length fields disagree.
+pub fn decode_frame(raw: &[u8]) -> Result<Frame, FrameError> {
+    decode_one(raw)
+}
+
 fn decode_one(raw: &[u8]) -> Result<Frame, FrameError> {
     let [
         _sof,
