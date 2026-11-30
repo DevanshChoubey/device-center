@@ -1252,6 +1252,16 @@ pub fn painted_screen(
     Painted { texts, fills, pal }
 }
 
+impl Rig {
+    /// What one frame of the sub `page` painted on a bare context, for `device` (a rig's device,
+    /// changed), in the dark theme. A new helper: it does not touch the rig's own `painted_texts`.
+    pub fn painted_page(&self, device: &DeviceSnapshot, page: SubPage) -> Painted {
+        painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+            dc_app::screens::sub::show(ui, self.core(), device, page, svgs, pal);
+        })
+    }
+}
+
 /// `now` less `minutes` minutes.
 fn before(now: Timestamp, minutes: i64) -> Timestamp {
     Timestamp::from_millis(
@@ -1321,8 +1331,14 @@ pub fn snapshot_screen(
             .with_pixels_per_point(1.0)
             .wgpu()
             .build_ui(|ui| {
-                ui.painter()
-                    .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, pal.window);
+                // The whole frame, not just the panel inside its margin.
+                ui.ctx()
+                    .layer_painter(egui::LayerId::background())
+                    .rect_filled(
+                        ui.ctx().content_rect(),
+                        egui::CornerRadius::ZERO,
+                        pal.window,
+                    );
                 draw(ui, &mut svgs, &pal);
             });
         dc_app::theme::fonts::install(&h.ctx);

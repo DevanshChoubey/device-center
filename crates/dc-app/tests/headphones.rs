@@ -740,7 +740,7 @@ mod connecting_snapshots {
         let rig = Rig::state("headphones.dark.stale");
         let mut device = rig.device().clone();
         device.link = LinkState::Connecting;
-        rig::snapshot_screen("connecting_headphones", 900.0, |ui, svgs, pal| {
+        rig::snapshot_screen("connecting_headphones", 960.0, |ui, svgs, pal| {
             dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
         });
     }

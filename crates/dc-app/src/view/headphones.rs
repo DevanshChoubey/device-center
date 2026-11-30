@@ -54,10 +54,10 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now, scope: Scope) -> Option
                 .to_owned(),
         )),
         // design/mock/index.html:629
-        LinkView::Reconnecting { lost_at } => Some(banner(
+        LinkView::Reconnecting { values_from } => Some(banner(
             BannerTone::Warn,
             "Reconnecting…".to_owned(),
-            format!("Values below are from {}.", day_time(lost_at, now)),
+            format!("Values below are from {}.", day_time(values_from, now)),
         )),
         // design/mock/index.html:629, G41: a connection attempt over values kept from an earlier
         // link is the mock's Reconnecting: the values below are old.

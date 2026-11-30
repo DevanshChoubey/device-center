@@ -6,7 +6,8 @@ use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    BatteryView, FreshLine, LinkView, batteries, display_name, fresh_line, link_view,
+    BatteryView, FreshLine, LinkView, Scope, batteries, display_name, fresh_line, link_view,
+    link_view_for,
 };
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
@@ -255,7 +256,7 @@ pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
 
 /// The card of one device at `position`.
 pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Card {
-    let link = link_view(snapshot);
+    let link = link_view_for(snapshot, Scope::Summary);
     let live = is_live(&link);
     Card {
         id: snapshot.id,
@@ -721,6 +722,44 @@ mod tests {
             "{:?}",
             card.batteries
         );
+    }
+
+    // I1 on the card: it draws the batteries and the mode, so its "values from" time is theirs,
+    // never that of a reading only a page draws (here Speak-to-Chat, 2 minutes newer).
+    #[test]
+    fn a_card_dates_its_line_by_the_batteries_and_mode_it_draws() {
+        let newer = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: Freshness::Stale {
+                since: at("2026-11-25T14:31:00Z"),
+            },
+        };
+        let card_line = |link: LinkState| {
+            let mut s = lost(studio_cans(72));
+            s.speak_to_chat = newer.clone();
+            s.link = link;
+            let h = home(&[s], &now());
+            h.not_connected
+                .iter()
+                .chain(&h.connected)
+                .map(|c| c.fresh.text.clone())
+                .next()
+                .unwrap()
+        };
+        assert_eq!(
+            card_line(LinkState::Connecting),
+            "Reconnecting… · values from 14:29"
+        );
+        assert_eq!(
+            card_line(LinkState::Reconnecting {
+                lost_at: at("2026-11-25T14:31:00Z")
+            }),
+            "Reconnecting… · values from 14:29"
+        );
+        let connected = card_line(LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        });
+        assert_eq!(connected, "Connected · values from 14:29");
     }
 
     #[test]

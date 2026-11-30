@@ -7,7 +7,10 @@ use egui::Color32;
 use crate::paint::svg::Art;
 
 use super::device::LinkView;
-use super::device::{BatteryView, Level, art_for, batteries, display_name, fresh_line, link_view};
+use super::device::{
+    BatteryView, Level, Scope, art_for, batteries, display_name, fresh_line, link_view,
+    link_view_for,
+};
 use super::home::{alerts, in_connected_group, is_live, mode_line, recognised, tone};
 use super::time::{Now, at_phrase};
 
@@ -184,7 +187,7 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
 }
 
 fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
-    let link = link_view(snapshot);
+    let link = link_view_for(snapshot, Scope::Summary);
     let live = is_live(&link);
     let parts = batteries(snapshot);
     NavItem {
@@ -364,6 +367,26 @@ mod tests {
             DeviceSnapshot::not_connected(studio_cans(72).id, None, Some("WH-1000XM4"), None);
         empty.link = LinkState::Connecting;
         assert_eq!(first(&[empty]).sub, NavSub::Seen("Connecting…".to_owned()));
+    }
+
+    // I1 on the sidebar row: it draws the battery and the mode, so the time of its line is theirs,
+    // never that of a reading only a page draws (here Speak-to-Chat, 2 minutes newer).
+    #[test]
+    fn a_row_dates_its_line_by_the_batteries_and_mode_it_draws() {
+        let mut s = lost(studio_cans(72));
+        s.speak_to_chat = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:31:00Z"),
+            },
+        };
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        assert_eq!(
+            first(&[s]).sub,
+            NavSub::Warn("Connected · values from 14:29".to_owned())
+        );
     }
 
     #[test]
