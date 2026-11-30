@@ -845,7 +845,7 @@ fn fresh_capsule_is_a_28_high_glass_pill() {
 // ---- Glass ----
 
 // derived-doc: design/mock/index.html:146-149, commit 2428585 (`.back, .main-title`: height 36, pill,
-// `blur(24px) saturate(1.8)`; CSS `blur(r)` is a standard deviation), :222-225 (`.hero .fresh`:
+// `blur(24px) saturate(1.8)`; CSS `blur(r)` is a standard deviation), :223-225 (`.hero .fresh`:
 // height 28, `blur(20px)`).
 #[test]
 fn glass_specs_carry_the_mocks_values() {
