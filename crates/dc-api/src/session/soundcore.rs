@@ -6,8 +6,10 @@
 //! Behaviour ported from upstream:
 //! - After the connect delay the session asks for the state (`01 01`). Once it arrives it asks
 //!   for the LDAC setting (`01 7f`, models that have it) and then for the host list (`0b 01`,
-//!   models with dual connection), 100 ms after the LDAC reply or 1500 ms after the state when
-//!   the model has no LDAC. Requests are at least one TX gap (250 ms) apart.
+//!   models with dual connection): 100 ms after the LDAC reply, or 1500 ms after the state when
+//!   LDAC has not answered by then (`_scheduleInitialDualRequest`, `soundcoreSocket.js:155-157`
+//!   and `:125`), at once for a model without LDAC. Requests are at least one TX gap (250 ms)
+//!   apart.
 //! - Pushes: the sound modes (`06 01`), and a state or LDAC reply nobody asked for.
 //! - Host list pages count from 1; the list is published when its last page arrives.
 //!
@@ -16,6 +18,9 @@
 //!   request, is `Live`.
 //! - With no state within the reply wait every reading is `Error(NoReply)`, except what a push
 //!   already delivered; the session goes on listening, and a late state is read as any other.
+//!   An LDAC or host list request that is not answered within the reply wait sets that reading to
+//!   `Error(NoReply)`; a host list that is discarded sets a typed `InvalidValue`. No reading
+//!   stays "not read yet" for the whole link.
 //! - A frame that does not decode sets a typed `InvalidValue` on what it carried; a state of
 //!   another length is `Unsupported` with the length. Nothing from a payload reaches a log.
 //! - A refresh runs the init requests again, without the connect delay.
@@ -23,6 +28,12 @@
 //! - A write is sent once; 250 ms later the state is requested once, and the write is confirmed only
 //!   when the state (or a sound-modes push) shows the value. No reply is `NotConfirmed`, never a retry.
 //!   One write at a time; others wait in a short queue or are refused with `WritePending`.
+//! - A write waits out the TX gap and takes in every frame that is waiting before it is built,
+//!   marked pending and sent, with no await between the three. A state that may be the late
+//!   reply to an earlier request whose wait expired is not counted as the reply to the write's
+//!   own request: the write waits for a second one.
+//! - Once the device reports a state layout that is not ported, a sound modes push does not make
+//!   its readings writable again.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -42,8 +53,9 @@ mod values;
 mod write;
 
 use self::values::{
-    NoReply, NotBusy, apply_hosts, apply_layout_not_ported, apply_ldac, apply_sound_modes,
-    apply_state, apply_undecodable, visit,
+    NoReply, NotBusy, apply_hosts, apply_hosts_discarded, apply_hosts_no_reply,
+    apply_layout_not_ported, apply_ldac, apply_ldac_no_reply, apply_sound_modes, apply_state,
+    apply_undecodable, visit,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -88,6 +100,16 @@ struct PartialHosts {
     hosts: Vec<SoundcoreHost>,
 }
 
+/// What a host list page makes of the list being assembled.
+enum Page {
+    /// The list goes on.
+    Partial,
+    /// The last page is in.
+    Complete(Vec<SoundcoreHost>),
+    /// The list is dropped.
+    Discarded,
+}
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -112,6 +134,8 @@ struct Session {
     next_send_at: Instant,
     /// A state arrived on this link at least once.
     initialised: bool,
+    /// The last state had a layout that is not ported: a push does not make it readable.
+    layout_not_ported: bool,
     /// The equalizer block of the last state that decoded, which an equalizer write is built on.
     equalizer: Option<EqBlock>,
     /// The write in flight, if any.
@@ -146,6 +170,7 @@ impl Session {
             partial_hosts: None,
             next_send_at: Instant::now(),
             initialised: false,
+            layout_not_ported: false,
             equalizer: None,
             write: None,
             deferred: VecDeque::new(),
@@ -200,8 +225,12 @@ impl Session {
 
     /// Asks for the state, then (once it came) for the LDAC setting and the host list, in the
     /// order and at the times upstream does. With no state within the reply wait every reading
-    /// says so; the session listens on either way.
+    /// says so; the session listens on either way. An LDAC or host list request that is not
+    /// answered in its reply wait ends as `NoReply`.
     async fn init(&mut self) -> Result<(), Stop> {
+        self.ldac_due = None;
+        self.hosts_due = None;
+        self.partial_hosts = None;
         let before = self.state_count;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
@@ -216,19 +245,45 @@ impl Session {
             let before = self.ldac_count;
             let due = self.request(&Request::GetLdac).await?;
             self.ldac_due = Some(due);
-            if self.pump_until(due, |s| s.ldac_count != before).await? {
+            // upstream asks for the host list 1500 ms after the state, and 100 ms after the LDAC
+            // reply when that comes first
+            let fallback = state_at
+                .checked_add(Duration::from_millis(timing.devices_without_ldac_ms))
+                .unwrap_or(state_at);
+            if self
+                .pump_until(due.min(fallback), |s| s.ldac_count != before)
+                .await?
+            {
                 self.wait(Duration::from_millis(timing.devices_after_ldac_ms))
                     .await?;
             }
-        } else {
-            let at = state_at
-                .checked_add(Duration::from_millis(timing.devices_without_ldac_ms))
-                .unwrap_or(state_at);
-            self.pump_until(at, |_| false).await?;
         }
         if self.model.dual_connection {
             let due = self.request(&Request::GetHosts).await?;
             self.hosts_due = Some(due);
+        }
+        self.await_replies().await
+    }
+
+    /// Waits for the LDAC reply and the host list asked for, each up to its reply wait, and says
+    /// `NoReply` on what did not come.
+    async fn await_replies(&mut self) -> Result<(), Stop> {
+        if let Some(deadline) = self.ldac_due.into_iter().chain(self.hosts_due).max() {
+            self.pump_until(deadline, |s| s.ldac_due.is_none() && s.hosts_due.is_none())
+                .await?;
+        }
+        let ldac = self.ldac_due.is_some();
+        let hosts = self.hosts_due.is_some();
+        if ldac || hosts {
+            debug!(ldac, hosts, "no reply within the reply wait");
+            self.state.send_modify(|s| {
+                if ldac {
+                    apply_ldac_no_reply(s);
+                }
+                if hosts {
+                    apply_hosts_no_reply(s);
+                }
+            });
         }
         Ok(())
     }
@@ -332,15 +387,21 @@ impl Session {
         }
     }
 
-    /// Sends one request, no sooner than the TX gap after the last one, with every frame that
-    /// is waiting handled first. Returns when a reply stops counting as the reply to it.
-    async fn request(&mut self, request: &Request) -> Result<Instant, Stop> {
+    /// Waits out the TX gap and takes in every frame that is waiting, so what comes next is built
+    /// on the newest readings.
+    async fn ready(&mut self) -> Result<(), Stop> {
         let gap_ends = self.next_send_at;
         self.pump_until(gap_ends, |_| false).await?;
         self.drain()?;
         while let Some(frame) = self.inbox.pop_front() {
             self.handle_frame(&frame);
         }
+        Ok(())
+    }
+
+    /// Sends one request now: [`Self::ready`] has just run. Returns when a reply stops counting
+    /// as the reply to it.
+    async fn send_now(&mut self, request: &Request) -> Result<Instant, Stop> {
         let sent_at = Instant::now();
         let gap = Duration::from_millis(self.model.timing.tx_gap_ms);
         self.next_send_at = sent_at.checked_add(gap).unwrap_or(sent_at);
@@ -366,6 +427,13 @@ impl Session {
         }
     }
 
+    /// Sends one request, no sooner than the TX gap after the last one, with every frame that
+    /// is waiting handled first. Returns when a reply stops counting as the reply to it.
+    async fn request(&mut self, request: &Request) -> Result<Instant, Stop> {
+        self.ready().await?;
+        self.send_now(request).await
+    }
+
     /// Whether a reply due at `due` still counts as the reply to our request.
     fn in_flight(due: Option<Instant>) -> bool {
         due.is_some_and(|due| Instant::now() < due)
@@ -388,6 +456,7 @@ impl Session {
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
                 self.initialised = true;
+                self.layout_not_ported = false;
                 self.state
                     .send_modify(|s| apply_state(s, model, &state, freshness));
                 // an equalizer that does not decode is not a base for a write
@@ -397,6 +466,7 @@ impl Session {
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
                 self.initialised = true;
+                self.layout_not_ported = true;
                 self.equalizer = None;
                 self.state
                     .send_modify(|s| apply_layout_not_ported(s, model, len));
@@ -406,6 +476,11 @@ impl Session {
                 self.ldac_due = None;
                 self.ldac_count = self.ldac_count.wrapping_add(1);
                 self.state.send_modify(|s| apply_ldac(s, raw, freshness));
+            }
+            Ok(Message::SoundModes(_)) if self.layout_not_ported => {
+                // the readings were never decoded on this layout: a push cannot make them a
+                // base for a write
+                debug!("sound modes push ignored: the state layout is not ported");
             }
             Ok(Message::SoundModes(pushed)) => {
                 let freshness = Freshness::Live {
@@ -418,51 +493,68 @@ impl Session {
                 total,
                 index,
                 hosts,
-            }) => {
-                if let Some(list) = self.hosts_page(total, index, hosts) {
+            }) => match self.hosts_page(total, index, hosts) {
+                Page::Partial => {}
+                Page::Complete(list) => {
                     let freshness = self.freshness(self.hosts_due);
                     self.hosts_due = None;
                     self.state.send_modify(|s| apply_hosts(s, list, freshness));
                 }
-            }
+                Page::Discarded => {
+                    self.hosts_due = None;
+                    self.state.send_modify(|s| apply_hosts_discarded(s, index));
+                }
+            },
             // Only the command: nothing from the payload goes to a log.
             Ok(Message::Unknown { command, len }) => debug!(command, len, "message not handled"),
             Err(_) => {
                 debug!(command = frame.command, "message did not decode");
-                self.state
-                    .send_modify(|s| apply_undecodable(s, frame.command));
+                self.undecodable(frame.command);
             }
         }
     }
 
-    /// Adds a page to the list being assembled; the whole list once its last page is in. A page
-    /// that is not the next one expected discards what was assembled.
-    fn hosts_page(
-        &mut self,
-        total: u8,
-        index: u8,
-        hosts: Vec<SoundcoreHost>,
-    ) -> Option<Vec<SoundcoreHost>> {
-        let mut partial = if index == 1 {
-            PartialHosts {
+    /// A frame that did not decode: what it carried says so.
+    fn undecodable(&mut self, command: u16) {
+        match command {
+            // an equalizer block that did not decode is not a base for a write either
+            0x0101 => self.equalizer = None,
+            0x017F => self.ldac_due = None,
+            0x0B01 => {
+                self.hosts_due = None;
+                self.partial_hosts = None;
+            }
+            _ => {}
+        }
+        self.state.send_modify(|s| apply_undecodable(s, command));
+    }
+
+    /// Adds a page to the list being assembled: the whole list once its last page is in, a
+    /// discard when the page is not the next one expected, or when the list has no pages.
+    fn hosts_page(&mut self, total: u8, index: u8, hosts: Vec<SoundcoreHost>) -> Page {
+        let partial = if index == 1 {
+            Some(PartialHosts {
                 total,
                 next: 1,
                 hosts: Vec::new(),
-            }
+            })
         } else {
-            self.partial_hosts.take()?
+            self.partial_hosts.take()
         };
-        if partial.total != total || partial.next != index {
+        let Some(mut partial) =
+            partial.filter(|p| total != 0 && p.total == total && p.next == index)
+        else {
             debug!(total, index, "host page out of order; list discarded");
-            return None;
-        }
+            self.partial_hosts = None;
+            return Page::Discarded;
+        };
         partial.hosts.extend(hosts);
         partial.next = partial.next.saturating_add(1);
         if index == total {
-            return Some(partial.hosts);
+            return Page::Complete(partial.hosts);
         }
         self.partial_hosts = Some(partial);
-        None
+        Page::Partial
     }
 
     /// The session ends: every value turns stale, queued writes are refused.

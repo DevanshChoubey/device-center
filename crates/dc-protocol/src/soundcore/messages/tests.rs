@@ -432,3 +432,32 @@ fn no_sensitive_request_exists() {
         assert!(!forbidden.contains(&frame.command), "{request:?}");
     }
 }
+
+// derived-upstream: `_toggle1ButtonClicked` (`soundcoreDevice.js:325-334`) sends the stored
+// modes back with one field changed, so a level or a byte the device reported goes back as
+// reported; the 1 to 5 range is the configure window's (`configureWindow.js:171`), c7d169b. The
+// expected bytes are the reported bytes with the one edit, worked by hand.
+#[test]
+fn reported_bytes_are_carried_back_and_only_new_values_are_checked() {
+    // manual level 0 (high nibble), adaptive 2, wind noise byte 2, environment byte 0
+    let reported = [0u8, 0x02, 0, 0, 2, 0, 0];
+    let modes = SoundModes::decode(&reported).expect("modes");
+    assert_eq!(modes.encode(), Ok(reported));
+    let mut changed = modes;
+    changed.ambient = AmbientMode::Transparency;
+    assert_eq!(changed.encode(), Ok([1, 0x02, 0, 0, 2, 0, 0]));
+    // a new manual level is checked
+    let mut level = modes;
+    level.manual_level = 6;
+    assert!(level.encode().is_err());
+    level.manual_level = 0x20 >> 4;
+    assert_eq!(level.encode(), Ok([0, 0x22, 0, 0, 2, 0, 0]));
+    // wind noise turned off by the user: the reported byte is replaced
+    let mut off = modes;
+    off.raw[4] = 0;
+    assert_eq!(off.encode(), Ok([0, 0x02, 0, 0, 0, 0, 0]));
+    // turned on: 1
+    let mut on = modes;
+    on.wind_noise = true;
+    assert_eq!(on.encode(), Ok([0, 0x02, 0, 0, 1, 0, 0]));
+}

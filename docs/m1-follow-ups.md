@@ -212,3 +212,6 @@ models stay Untested.
   settings are in `dc`.
 - Windows and macOS transport (neither has a Bluetooth backend yet).
 - A battery level of 0 shows "not reported" until a capture shows what a bud in its case reports.
+- A fuzz target for `soundcore::messages::decode` (the host list walk and the state offsets) and
+  `SoundcoreScrubber::push`; `fuzz_targets/soundcore_frame.rs` covers only the frame decoder, as
+  the Sony and Galaxy targets do (review M5).

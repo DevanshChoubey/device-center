@@ -421,3 +421,234 @@ async fn refresh_asks_again_without_the_connect_delay() {
     h.at(2_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+/// How many readings of `s` still say "not read yet".
+fn not_read_yet(s: &mut DeviceSnapshot) -> usize {
+    use super::super::values::{Visitor, visit};
+    struct Count(usize);
+    impl Visitor for Count {
+        fn reading<T>(&mut self, reading: &mut Reading<T>) {
+            if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
+                self.0 = self.0.saturating_add(1);
+            }
+        }
+    }
+    let mut count = Count(0);
+    visit(s, &mut count);
+    count.0
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_ldac_request_ends_as_no_reply_and_the_host_list_follows_at_1500() {
+    // derived-upstream: soundcoreSocket.js _handleState :155-157 (GET_LDAC, then the host list
+    // is scheduled 1500 ms after the state when LDAC has not answered), c7d169b. The state came
+    // at 140, so the host list is asked for at 1640; the LDAC wait (5000 ms) ends at 5350.
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {STATE}\n350 out {OUT_LDAC}\n\
+         1640 out {OUT_HOSTS}\n1690 in {HOSTS}\n"
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    let mut s = h
+        .until("the LDAC wait is over", |s| {
+            s.soundcore
+                .as_ref()
+                .is_some_and(|r| r.ldac == Reading::Error(ReadError::NoReply))
+        })
+        .await;
+    assert_eq!(not_read_yet(&mut s), 0);
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_host_list_request_ends_as_no_reply() {
+    // the state, LDAC and host list requests of upstream's init; the host list never comes
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {STATE}\n350 out {OUT_LDAC}\n\
+         400 in {LDAC_OFF}\n600 out {OUT_HOSTS}\n"
+    );
+    let mut h = start(&text, None).await;
+    let mut s = h
+        .until("the host wait is over", |s| {
+            s.soundcore
+                .as_ref()
+                .is_some_and(|r| r.hosts == Reading::Error(ReadError::NoReply))
+        })
+        .await;
+    assert_eq!(not_read_yet(&mut s), 0);
+    assert_eq!(
+        s.soundcore.unwrap().ldac,
+        Reading::Value {
+            value: false,
+            freshness: snapshot_at(400)
+        }
+    );
+}
+
+/// A host list page with one host, as the decoder test builds it.
+fn host_page(total: u8, index: u8) -> String {
+    let mut body = vec![total, index, 9, 1, 0, 0, 0, 0, 0, 0];
+    body.push(b'A');
+    frame_hex(0x0b01, body)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_discarded_first_host_list_is_typed() {
+    // page 1 of 3, then page 3: page 2 is missing, so nothing is published (soundcoreSocket.js
+    // _handleDualDevices :173-181 publishes only at index == total), and the reading says why
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {STATE}\n350 out {OUT_LDAC}\n400 in {LDAC_OFF}\n600 out {OUT_HOSTS}\n\
+         650 in {}\n700 in {}\n",
+        host_page(3, 1),
+        host_page(3, 3)
+    );
+    let mut h = start(&text, None).await;
+    let mut s = h
+        .until("the list is discarded", |s| {
+            s.soundcore
+                .as_ref()
+                .is_some_and(|r| matches!(r.hosts, Reading::Error(ReadError::InvalidValue { .. })))
+        })
+        .await;
+    assert_eq!(
+        s.soundcore.as_ref().unwrap().hosts,
+        Reading::Error(ReadError::InvalidValue {
+            what: "host list",
+            raw: 3
+        })
+    );
+    assert_eq!(not_read_yet(&mut s), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_list_of_no_pages_is_typed() {
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {STATE}\n350 out {OUT_LDAC}\n400 in {LDAC_OFF}\n600 out {OUT_HOSTS}\n\
+         650 in {}\n",
+        host_page(0, 1)
+    );
+    let mut h = start(&text, None).await;
+    let s = h
+        .until("the list is discarded", |s| {
+            s.soundcore
+                .as_ref()
+                .is_some_and(|r| matches!(r.hosts, Reading::Error(ReadError::InvalidValue { .. })))
+        })
+        .await;
+    assert_eq!(
+        s.soundcore.unwrap().hosts,
+        Reading::Error(ReadError::InvalidValue {
+            what: "host list",
+            raw: 1
+        })
+    );
+}
+
+/// The init exchange with `edit` applied to the state's body.
+fn init_with(edit: impl FnOnce(&mut Vec<u8>)) -> String {
+    let mut body = state_body();
+    edit(&mut body);
+    init().replace(STATE, &frame_hex(0x0101, body))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_manual_level_above_five_is_invalid() {
+    // derived-doc: the plan's call 8 and configureWindow.js:171 (upstream's own range of the
+    // manual level is 1 to 5), 2026-11-30: a nibble of 9 is not a level. The adaptive level has
+    // no range upstream beyond its nibble, so it is shown as reported.
+    let mut h = start(&init_with(|b| b[127] = 0x92), None).await;
+    let s = h.init_done().await;
+    let r = s.soundcore.unwrap();
+    assert_eq!(
+        r.manual_level,
+        Reading::Error(ReadError::InvalidValue {
+            what: "noise cancelling level",
+            raw: 9
+        })
+    );
+    assert_eq!(r.adaptive_level, confirmed(2, snapshot_at(140)));
+    // the level is level 0 to 5 as upstream stores it: 0 is shown as it is
+    assert_eq!(
+        r.ambient,
+        confirmed(AmbientMode::NoiseCancelling, snapshot_at(140))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wind_or_environment_byte_other_than_0_or_1_is_invalid() {
+    // derived-doc: the plan's call 8 (a flag byte other than 0 or 1 is an `InvalidValue`),
+    // 2026-11-30; the sound modes block starts at 126, wind is its fifth byte, environment its
+    // sixth.
+    let mut h = start(
+        &init_with(|b| {
+            b[130] = 2;
+            b[131] = 7;
+        }),
+        None,
+    )
+    .await;
+    let s = h.init_done().await;
+    let r = s.soundcore.unwrap();
+    assert_eq!(
+        r.wind_noise,
+        Reading::Error(ReadError::InvalidValue {
+            what: "wind noise",
+            raw: 2
+        })
+    );
+    assert_eq!(
+        r.environment_detection,
+        Reading::Error(ReadError::InvalidValue {
+            what: "environment detection",
+            raw: 7
+        })
+    );
+    // the neighbours are read as usual
+    assert_eq!(
+        r.transport,
+        confirmed(TransportMode::Plane, snapshot_at(140))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_push_does_not_unlock_a_layout_that_is_not_ported() {
+    let state = frame_hex(0x0101, vec![0; 158]);
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {state}\n350 out {OUT_LDAC}\n700 in {MODES_PUSH}\n"
+    );
+    let h = start(&text, None).await;
+    h.at(2_000).await;
+    let r = h.state.borrow().soundcore.clone().unwrap();
+    assert!(matches!(r.ambient, Reading::Unsupported { .. }));
+    assert!(matches!(r.transparency, Reading::Unsupported { .. }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_undecodable_sound_modes_push_is_a_typed_error() {
+    // a `06 01` body of three bytes, shorter than the seven the sound modes need
+    let short = frame_hex(0x0601, vec![1, 2, 3]);
+    let text = format!("{}700 in {short}\n", init());
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    let s = h
+        .until("the push", |s| {
+            s.soundcore.as_ref().is_some_and(|r| {
+                matches!(r.ambient, Reading::Error(ReadError::InvalidValue { .. }))
+            })
+        })
+        .await;
+    let r = s.soundcore.unwrap();
+    assert_eq!(
+        r.nc_mode,
+        Reading::Error(ReadError::InvalidValue {
+            what: "sound modes push",
+            raw: 1
+        })
+    );
+    // what the push does not carry is untouched
+    assert_eq!(
+        r.equalizer,
+        confirmed(EqState::Preset(EqPreset::BassBooster), snapshot_at(140))
+    );
+}

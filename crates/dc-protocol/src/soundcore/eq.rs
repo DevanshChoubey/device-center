@@ -397,7 +397,7 @@ pub fn apply(block: &EqBlock, change: EqChange) -> Result<EqBlock, EqError> {
     Ok(next)
 }
 
-/// The DRC coefficients scaled by 10^5 (`DRC_COEFFICIENTS`, `:296-304`). The products are worked
+/// The DRC coefficients scaled by 10^5 (`DRC_COEFFICIENTS`, `:293`). The products are worked
 /// out exactly: `0.71 x 0.85 = 0.6035`, `1.73 x 0.95 = 1.6435`, `0.81 x 0.85 = 0.6885`,
 /// `0.82 x 0.85 = 0.697`, `1.83 x 0.95 = 1.7385`. The four `-68850` entries at (1,2), (3,2),
 /// (4,5) and (6,5) are upstream's `lows` and `highs` substitutions (`:313-322`), which replace a

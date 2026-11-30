@@ -108,14 +108,30 @@ fn firmware(
     }
 }
 
+/// The highest manual noise-cancelling level the earbuds report (`configureWindow.js:171` offers
+/// 1 to 5; a reported 0 is carried back as it is, see `SoundModes::encode`).
+const MAX_LEVEL: u8 = 5;
+
 /// Applies a sound modes field, from the state or from a `06 01` push.
+///
+/// A manual level above 5 and a wind noise or environment detection byte other than 0 or 1 are
+/// typed `InvalidValue`, never shown. The adaptive level has no range upstream beyond its
+/// nibble, so it is shown as reported.
 pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, freshness: Freshness) {
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
+    let [_, _, _, _, wind, environment, _] = modes.raw;
     observe(&mut readings.ambient, modes.ambient, freshness);
     observe(&mut readings.nc_mode, modes.nc_mode, freshness);
-    observe(&mut readings.manual_level, modes.manual_level, freshness);
+    if modes.manual_level > MAX_LEVEL {
+        readings.manual_level = Reading::Error(ReadError::InvalidValue {
+            what: "noise cancelling level",
+            raw: u32::from(modes.manual_level),
+        });
+    } else {
+        observe(&mut readings.manual_level, modes.manual_level, freshness);
+    }
     observe(
         &mut readings.adaptive_level,
         modes.adaptive_level,
@@ -123,11 +139,11 @@ pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, fres
     );
     observe(&mut readings.transparency, modes.transparency, freshness);
     observe(&mut readings.transport, modes.transport, freshness);
-    // upstream reads these as `byte == 1`; the reading keeps the decoded bool
-    observe(&mut readings.wind_noise, modes.wind_noise, freshness);
-    observe(
+    setting_bool(&mut readings.wind_noise, wind, "wind noise", freshness);
+    setting_bool(
         &mut readings.environment_detection,
-        modes.environment_detection,
+        environment,
+        "environment detection",
         freshness,
     );
 }
@@ -288,6 +304,60 @@ pub(super) fn apply_hosts(s: &mut DeviceSnapshot, hosts: Vec<SoundcoreHost>, fre
     };
 }
 
+/// The host list assembled from pages was dropped (a page out of order, a changed total, a list of
+/// no pages): with no list from this link the reading says so. A list this link read earlier
+/// keeps its own freshness.
+pub(super) fn apply_hosts_discarded(s: &mut DeviceSnapshot, index: u8) {
+    let Some(r) = s.soundcore.as_mut() else {
+        return;
+    };
+    let keep = match &r.hosts {
+        Reading::Unsupported { .. } => true,
+        Reading::Value { freshness, .. } => !matches!(freshness, Freshness::Stale { .. }),
+        Reading::Error(_) => false,
+    };
+    if !keep {
+        r.hosts = invalid("host list", index);
+    }
+}
+
+/// The reading did not get its reply: a value of an earlier link or no value becomes `NoReply`;
+/// a current value and a reason that is not about the link stay.
+fn no_reply<T>(reading: &mut Reading<T>) {
+    let unanswered = match reading {
+        Reading::Value { freshness, .. } => matches!(freshness, Freshness::Stale { .. }),
+        Reading::Error(error) => match error {
+            ReadError::NotConnected
+            | ReadError::ControlChannelBusy
+            | ReadError::NotReadYet
+            | ReadError::LinkDropped
+            | ReadError::NoReply => true,
+            ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::NotReported
+            | ReadError::InvalidValue { .. } => false,
+        },
+        Reading::Unsupported { .. } => false,
+    };
+    if unanswered {
+        *reading = Reading::Error(ReadError::NoReply);
+    }
+}
+
+/// The LDAC request was not answered in its reply wait.
+pub(super) fn apply_ldac_no_reply(s: &mut DeviceSnapshot) {
+    if let Some(r) = s.soundcore.as_mut() {
+        no_reply(&mut r.ldac);
+    }
+}
+
+/// The host list request was not answered in its reply wait.
+pub(super) fn apply_hosts_no_reply(s: &mut DeviceSnapshot) {
+    if let Some(r) = s.soundcore.as_mut() {
+        no_reply(&mut r.hosts);
+    }
+}
+
 /// A reply that did not decode: the reading says so, with the command's low byte as the raw
 /// value (nothing from the payload).
 pub(super) fn apply_undecodable(s: &mut DeviceSnapshot, command: u16) {
@@ -298,11 +368,42 @@ pub(super) fn apply_undecodable(s: &mut DeviceSnapshot, command: u16) {
     match command {
         0x017F => r.ldac = invalid("LDAC reply", raw),
         0x0B01 => r.hosts = invalid("host list reply", raw),
+        0x0601 => {
+            r.ambient = invalid("sound modes push", raw);
+            r.nc_mode = invalid("sound modes push", raw);
+            r.manual_level = invalid("sound modes push", raw);
+            r.adaptive_level = invalid("sound modes push", raw);
+            r.transparency = invalid("sound modes push", raw);
+            r.transport = invalid("sound modes push", raw);
+            r.wind_noise = invalid("sound modes push", raw);
+            r.environment_detection = invalid("sound modes push", raw);
+        }
         0x0101 => {
             for part in &mut s.battery {
                 part.reading = invalid("status reply", raw);
             }
             s.firmware = invalid("status reply", raw);
+            r.ambient = invalid("status reply", raw);
+            r.nc_mode = invalid("status reply", raw);
+            r.manual_level = invalid("status reply", raw);
+            r.adaptive_level = invalid("status reply", raw);
+            r.transparency = invalid("status reply", raw);
+            r.transport = invalid("status reply", raw);
+            r.wind_noise = invalid("status reply", raw);
+            r.environment_detection = invalid("status reply", raw);
+            r.equalizer = invalid("status reply", raw);
+            for g in &mut r.gestures {
+                g.reading = invalid("status reply", raw);
+            }
+            r.cycle = invalid("status reply", raw);
+            for f in &mut r.flags {
+                f.reading = invalid("status reply", raw);
+            }
+            r.auto_power_off = invalid("status reply", raw);
+            r.volume_limit = invalid("status reply", raw);
+            if matches!(r.multipoint, Reading::Value { .. } | Reading::Error(_)) {
+                r.multipoint = invalid("status reply", raw);
+            }
         }
         _ => {}
     }
@@ -393,23 +494,6 @@ pub(super) struct NoReply;
 
 impl Visitor for NoReply {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
-        let unanswered = match reading {
-            Reading::Value { freshness, .. } => matches!(freshness, Freshness::Stale { .. }),
-            Reading::Error(error) => match error {
-                ReadError::NotConnected
-                | ReadError::ControlChannelBusy
-                | ReadError::NotReadYet
-                | ReadError::LinkDropped
-                | ReadError::NoReply => true,
-                ReadError::ModelNotRecognised
-                | ReadError::FeatureNotOnModel
-                | ReadError::NotReported
-                | ReadError::InvalidValue { .. } => false,
-            },
-            Reading::Unsupported { .. } => false,
-        };
-        if unanswered {
-            *reading = Reading::Error(ReadError::NoReply);
-        }
+        no_reply(reading);
     }
 }

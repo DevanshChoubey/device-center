@@ -11,6 +11,12 @@
 //! time, and none starts while a state request is unanswered: its reply might predate the SET
 //! and could not be told from the confirmation.
 //!
+//! A write waits out the TX gap and takes in every frame that is waiting before it is built, so
+//! it is built on the newest readings and no frame older than the SET can count as its
+//! confirmation; it is marked pending and its SET goes out with no await in between. A state
+//! that arrives while an earlier state request is still unanswered after its wait may be the
+//! late reply to that request, so it does not count: the write waits for a second one.
+//!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
 
@@ -43,6 +49,9 @@ const GESTURE: &str = "touch control";
 const CYCLE: &str = "noise control cycle";
 const FLAG: &str = "setting";
 const AUTO_POWER_OFF: &str = "auto power off";
+
+/// The highest manual noise-cancelling level a user can ask for (`configureWindow.js:171`).
+const MAX_USER_LEVEL: u8 = 5;
 
 /// What the device must report to confirm the write in flight.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,10 +104,7 @@ pub(super) fn request_for(
     let (request, want) = match setting {
         SoundcoreSetting::Ambient(v) => (modes(readings, |m| m.ambient = v)?, Want::Ambient(v)),
         SoundcoreSetting::NcMode(v) => (modes(readings, |m| m.nc_mode = v)?, Want::NcMode(v)),
-        SoundcoreSetting::ManualLevel(v) => (
-            modes(readings, |m| m.manual_level = v)?,
-            Want::ManualLevel(v),
-        ),
+        SoundcoreSetting::ManualLevel(v) => (manual_level(readings, v)?, Want::ManualLevel(v)),
         SoundcoreSetting::Transparency(v) => (
             modes(readings, |m| m.transparency = v)?,
             Want::Transparency(v),
@@ -172,21 +178,47 @@ pub(super) fn request_for(
 }
 
 /// A sound modes request: the device's current seven fields with `change` applied. Every field
-/// must be one the device reported on this link, with no write waiting.
+/// must be one the device reported on this link, with no write waiting. The levels and switches
+/// come back as the device reported them (`raw`): only a field `change` sets is a new value. A
+/// wind noise or environment detection byte other than 0 or 1 is an `InvalidValue` reading, so
+/// the write is refused before it gets here.
 fn modes(r: &SoundcoreReadings, change: impl FnOnce(&mut SoundModes)) -> Result<Request, ApiError> {
+    let manual_level = *usable(&r.manual_level, SOUND_MODES)?.shown();
+    let adaptive_level = *usable(&r.adaptive_level, SOUND_MODES)?.shown();
+    let wind_noise = *usable(&r.wind_noise, SOUND_MODES)?.shown();
+    let environment_detection = *usable(&r.environment_detection, SOUND_MODES)?.shown();
     let mut current = SoundModes {
         ambient: *usable(&r.ambient, SOUND_MODES)?.shown(),
         nc_mode: *usable(&r.nc_mode, SOUND_MODES)?.shown(),
-        manual_level: *usable(&r.manual_level, SOUND_MODES)?.shown(),
-        adaptive_level: *usable(&r.adaptive_level, SOUND_MODES)?.shown(),
+        manual_level,
+        adaptive_level,
         transparency: *usable(&r.transparency, SOUND_MODES)?.shown(),
         transport: *usable(&r.transport, SOUND_MODES)?.shown(),
-        wind_noise: *usable(&r.wind_noise, SOUND_MODES)?.shown(),
-        environment_detection: *usable(&r.environment_detection, SOUND_MODES)?.shown(),
-        raw: [0; 7],
+        wind_noise,
+        environment_detection,
+        raw: [
+            0,
+            manual_level.wrapping_shl(4) | adaptive_level,
+            0,
+            0,
+            u8::from(wind_noise),
+            u8::from(environment_detection),
+            0,
+        ],
     };
     change(&mut current);
     Ok(Request::SetSoundModes(current))
+}
+
+/// A manual level request. Upstream offers 1 to 5 (`configureWindow.js:171`); a level the device
+/// reported is carried back as reported, whatever it is, but a level the user types is checked.
+fn manual_level(r: &SoundcoreReadings, level: u8) -> Result<Request, ApiError> {
+    if !(1..=MAX_USER_LEVEL).contains(&level) {
+        return Err(ApiError::InvalidValue {
+            what: "manual noise cancelling level",
+        });
+    }
+    modes(r, |m| m.manual_level = level)
 }
 
 /// An equalizer request built on the block the state carried.
@@ -359,6 +391,15 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        // The write is not in flight while it waits, so `finish` cannot answer it: say why it
+        // will never run (a lost link is not a shutdown).
+        let refuse = |reply: oneshot::Sender<Result<WriteOutcome, ApiError>>, stop: Stop| {
+            let _ = reply.send(Err(match stop {
+                Stop::LinkLost => ApiError::NotConnected,
+                Stop::Closed => ApiError::Shutdown,
+            }));
+            stop
+        };
         // A state asked for earlier (a refresh, or the one of the write before) may be answered
         // with values that predate this SET, and two replies cannot be told apart: wait for it,
         // up to its reply wait, before the SET goes out. Other settings asked for meanwhile are
@@ -366,14 +407,18 @@ impl Session {
         if let Some(due) = self.state_due.filter(|due| Self::in_flight(Some(*due)))
             && let Err(stop) = self.pump_until(due, |s| s.state_due.is_none()).await
         {
-            // The write is not in flight yet, so `finish` cannot answer it: say why it will
-            // never run (a lost link is not a shutdown).
-            let _ = reply.send(Err(match stop {
-                Stop::LinkLost => ApiError::NotConnected,
-                Stop::Closed => ApiError::Shutdown,
-            }));
-            return Err(stop);
+            return Err(refuse(reply, stop));
         }
+        // Wait out the gap and take in what has arrived first: the SET is built on the newest
+        // readings, and no frame older than it can count as its confirmation.
+        if let Err(stop) = self.ready().await {
+            return Err(refuse(reply, stop));
+        }
+        // A request whose wait expired may still be answered: its late reply cannot be told
+        // from the reply to ours, so the first state after this point does not count.
+        let late_reply_possible = self.state_due.is_some();
+        let states_before = self.state_count;
+        // `begin` and the send are one step: no await, so no frame is handled in between.
         let (request, want) = match self.begin(setting) {
             Ok(planned) => planned,
             Err(error) => {
@@ -382,13 +427,17 @@ impl Session {
             }
         };
         self.write = Some(PendingWrite { want, reply });
-        self.request(&request).await?;
+        self.send_now(&request).await?;
         let before = self.state_count;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
-        let reported = self
-            .pump_until(due, move |s| s.state_count != before || s.settled())
-            .await?;
+        let reported = if late_reply_possible {
+            self.pump_until(due, move |s| s.state_count.wrapping_sub(states_before) >= 2)
+                .await?
+        } else {
+            self.pump_until(due, move |s| s.state_count != before || s.settled())
+                .await?
+        };
         self.conclude(reported);
         Ok(())
     }

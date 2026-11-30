@@ -242,7 +242,15 @@ impl SoundcoreScrubber {
 
     /// The serial bytes of the state become `*` (the layout's `serial`).
     fn mask_serial(body: &mut [u8]) {
+        // The layout whose body length matches; a body of another length may be a layout we do
+        // not have, so every serial range is masked then (the cautious side).
+        let known = SOUNDCORE_MODELS
+            .iter()
+            .any(|model| model.layout.body_len == body.len());
         for model in &SOUNDCORE_MODELS {
+            if known && model.layout.body_len != body.len() {
+                continue;
+            }
             let (offset, len) = model.layout.serial;
             if let Some(serial) = body.get_mut(offset..offset.saturating_add(len)) {
                 fill(serial, SERIAL_MASK);

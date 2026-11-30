@@ -198,11 +198,26 @@ impl SoundModes {
 
     /// The set body (`encodeSoundModes`, `soundcoreConfig.js:102-113`).
     ///
+    /// A field the device reported is carried back as reported: a manual level equal to the
+    /// reported nibble is sent whatever it is (upstream sends its stored modes back unchanged,
+    /// `_toggle1ButtonClicked`, `soundcoreDevice.js:325-334`), and a wind noise or environment
+    /// detection byte the device reported as neither 0 nor 1 is sent as it was while its flag
+    /// still agrees with it. A level that differs from the reported one is a new value and must
+    /// be 1 to 5.
+    ///
     /// # Errors
-    /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a manual
-    /// level outside 1 to 5 or an adaptive level above 15 (it must fit its nibble).
+    /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a new
+    /// manual level outside 1 to 5 or a level that does not fit its nibble.
     pub fn encode(&self) -> Result<[u8; SOUND_MODES_LENGTH], MessageError> {
-        if !(1..=5).contains(&self.manual_level) {
+        let carried = |index: usize| self.raw.get(index).copied().unwrap_or(0);
+        let reported_level = carried(1) >> 4;
+        if self.manual_level != reported_level && !(1..=5).contains(&self.manual_level) {
+            return Err(MessageError::OutOfRange {
+                what: "manual noise cancelling level",
+                raw: self.manual_level,
+            });
+        }
+        if self.manual_level > 0x0F {
             return Err(MessageError::OutOfRange {
                 what: "manual noise cancelling level",
                 raw: self.manual_level,
@@ -214,13 +229,21 @@ impl SoundModes {
                 raw: self.adaptive_level,
             });
         }
+        let flag = |on: bool, index: usize| {
+            let reported = carried(index);
+            if (reported == 1) == on {
+                reported
+            } else {
+                u8::from(on)
+            }
+        };
         Ok([
             self.ambient.wire()?,
             (self.manual_level << 4) | self.adaptive_level,
             self.transparency.wire()?,
             self.nc_mode.wire()?,
-            u8::from(self.wind_noise),
-            u8::from(self.environment_detection),
+            flag(self.wind_noise, 4),
+            flag(self.environment_detection, 5),
             self.transport.wire()?,
         ])
     }

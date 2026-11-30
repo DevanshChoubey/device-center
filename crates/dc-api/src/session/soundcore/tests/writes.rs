@@ -393,8 +393,10 @@ async fn nothing_can_be_written_before_the_device_has_reported() {
 #[tokio::test(start_paused = true)]
 async fn another_layout_cannot_be_written() {
     let state = frame_hex(0x0101, vec![0; 158]);
+    // LDAC does not answer, so the host list is asked for 1500 ms after the state
+    // (soundcoreSocket.js :155-157, c7d169b)
     let text = format!(
-        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {state}\n350 out {OUT_LDAC}\n"
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {state}\n350 out {OUT_LDAC}\n1640 out {OUT_HOSTS}\n"
     );
     let mut h = start(&text, None).await;
     h.until("the state", |s| {
@@ -425,6 +427,17 @@ async fn a_second_setting_during_a_write_is_refused() {
             false,
         )))
         .await;
+    // the write is in flight (its SET went out) once its reading is pending; a setting asked
+    // for before that is held until the session is free instead
+    h.until("pending", |s| {
+        s.soundcore.as_ref().is_some_and(|r| {
+            r.flags.iter().any(|f| {
+                f.flag == Flag::TouchTone
+                    && matches!(f.reading.value(), Some(WriteState::Pending { .. }))
+            })
+        })
+    })
+    .await;
     let second = h
         .set(Setting::Soundcore(SoundcoreSetting::Flag(
             Flag::GamingMode,
@@ -457,4 +470,191 @@ async fn a_link_drop_during_a_write_is_not_confirmed() {
             freshness: Freshness::Stale { .. }
         }
     ));
+}
+
+// derived-upstream: soundcoreConfig.js encodeSoundModes :102-113, c7d169b: the modes of
+// `MODES_PUSH` (transparency mode vocal, adaptive level 2, manual level 3) with the ambient mode
+// set to noise cancelling. Same byte sum as `SET_TRANSPARENCY` (one byte lower, one higher), so
+// the same checksum.
+const SET_NC_AFTER_PUSH: &str = "08 ee 00 00 00 06 81 11 00 00 32 01 01 00 01 00 c3";
+// the same with the manual level the device reported as 0 (byte 1 is 0x02) and ambient
+// transparency: checksum 0xc3 less the 0x30 of the level
+const SET_TRANSPARENCY_LEVEL_0: &str = "08 ee 00 00 00 06 81 11 00 01 02 00 01 00 01 00 93";
+
+fn touch_tone_off() -> Setting {
+    Setting::Soundcore(SoundcoreSetting::Flag(Flag::TouchTone, false))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_before_the_set_cannot_confirm_it() {
+    // review C1: init ends with the host list request at 600, so the SET waits until 850. A
+    // state that shows the value arrives at 800, before the SET; the device sends nothing after
+    // it, so the write is not confirmed.
+    let report = state_with(body_write(144, 0));
+    let text = format!(
+        "{}800 in {report}\n850 out {SET_TOUCH_TONE_OFF}\n1100 out {OUT_STATE}\n",
+        init()
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(700).await;
+    let answer = h.set(touch_tone_off()).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_before_the_set_cannot_end_the_write_early() {
+    // review C1: a state of the old value arrives at 800; the answer must wait for the reply to
+    // our own state request, which shows the value applied
+    let report = state_with(body_write(144, 0));
+    let text = format!(
+        "{}800 in {STATE}\n850 out {SET_TOUCH_TONE_OFF}\n1100 out {OUT_STATE}\n1150 in {report}\n",
+        init()
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(700).await;
+    let answer = h.set(touch_tone_off()).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let r = h.state.borrow().soundcore.clone().unwrap();
+    let tone = r.flags.iter().find(|f| f.flag == Flag::TouchTone).unwrap();
+    assert_eq!(tone.reading, confirmed(false, snapshot_at(1_150)));
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_push_in_the_gap_is_carried_into_the_set() {
+    // review C1: the push at 800 (transparency mode vocal) is newer than the readings the
+    // write was asked on; the SET must carry it, not revert it
+    let report = state_with(|body| body[126..133].copy_from_slice(&[0, 0x32, 1, 1, 0, 1, 0]));
+    let text = format!(
+        "{}800 in {MODES_PUSH}\n850 out {SET_NC_AFTER_PUSH}\n1100 out {OUT_STATE}\n1150 in {report}\n",
+        init()
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(700).await;
+    let answer = h
+        .set(Setting::Soundcore(SoundcoreSetting::Ambient(
+            AmbientMode::NoiseCancelling,
+        )))
+        .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reported_level_of_0_is_carried_back_as_reported() {
+    // review I2: upstream sends its stored modes back unchanged (`_toggle1ButtonClicked`,
+    // soundcoreDevice.js:325-334), so a level of 0 the device reported is not refused
+    let level0 = |body: &mut Vec<u8>| body[127] = 0x02;
+    let mut after = state_body();
+    level0(&mut after);
+    after[126] = 1;
+    let report = frame_hex(0x0101, after);
+    let text = format!(
+        "{}1000 out {SET_TRANSPARENCY_LEVEL_0}\n1250 out {OUT_STATE}\n1300 in {report}\n",
+        init().replace(STATE, &{
+            let mut body = state_body();
+            level0(&mut body);
+            frame_hex(0x0101, body)
+        })
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let answer = h
+        .set(Setting::Soundcore(SoundcoreSetting::Ambient(
+            AmbientMode::Transparency,
+        )))
+        .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let r = h.state.borrow().soundcore.clone().unwrap();
+    assert_eq!(r.manual_level, confirmed(0, snapshot_at(1_300)));
+    // a level the user types is still 1 to 5
+    let answer = h
+        .set(Setting::Soundcore(SoundcoreSetting::ManualLevel(0)))
+        .await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::InvalidValue {
+            what: "manual noise cancelling level"
+        })
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sound_mode_write_is_refused_while_a_byte_of_the_block_is_invalid() {
+    // review I3: wind noise 2 is an `InvalidValue`; the write would have to guess the byte
+    let mut body = state_body();
+    body[130] = 2;
+    let text = init().replace(STATE, &frame_hex(0x0101, body));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let answer = h
+        .set(Setting::Soundcore(SoundcoreSetting::Ambient(
+            AmbientMode::Transparency,
+        )))
+        .await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::StateUnknown {
+            feature: "noise control"
+        })
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// The fixture of two touch-tone writes: the first gets no reply and ends at 6250; the second
+/// is asked for at 6300.
+fn two_writes(rest: &str) -> String {
+    format!(
+        "{}1000 out {SET_TOUCH_TONE_OFF}\n1250 out {OUT_STATE}\n6300 out {SET_TOUCH_TONE_OFF}\n{rest}",
+        init()
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_to_an_expired_request_does_not_confirm_a_later_write() {
+    // review M1: the reply to the first write's state request (asked at 1250) comes at 6400,
+    // after its wait, while the second write is in flight. It may predate the second SET, so it
+    // cannot confirm it.
+    let late = state_with(body_write(144, 0));
+    let text = two_writes(&format!("6400 in {late}\n6550 out {OUT_STATE}\n"));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_300).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_reply_to_its_own_request_confirms_after_a_late_reply() {
+    let late = state_with(body_write(144, 0));
+    let text = two_writes(&format!(
+        "6400 in {late}\n6550 out {OUT_STATE}\n6600 in {late}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_300).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
