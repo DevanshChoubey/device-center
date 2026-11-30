@@ -1214,6 +1214,28 @@ mod snapshots {
         });
     }
 
+    // derived-doc: design/mock/index.html:816-820 (the find dialog: speaker icon in --orange, "Play a
+    // sound on <name>?", four facts, Cancel and the primary "Play Sound").
+    const FIND_FACTS: [(&str, &str); 4] = [
+        ("Device", "Studio Cans"),
+        ("Model", "WH-1000XM4"),
+        ("Plays on", "Left and right bud"),
+        ("Stops", "When you press Stop"),
+    ];
+
+    fn find_spec<'a>(pal: &Palette) -> DialogSpec<'a> {
+        DialogSpec {
+            icon: Icon::Speaker,
+            icon_color: pal.orange,
+            title: "Play a sound on Studio Cans?",
+            body: &FIND_BODY,
+            facts: &FIND_FACTS,
+            cancel: "Cancel",
+            confirm: "Play Sound",
+            confirm_kind: BtnKind::Primary,
+        }
+    }
+
     fn dialog_shot(name: &str, make: fn(&Palette) -> DialogSpec<'static>) {
         let mut results = egui_kittest::SnapshotResults::new();
         for (theme, pal) in [("dark", dark()), ("light", light())] {
@@ -2504,28 +2526,6 @@ const FIND_BODY: [(&str, bool); 2] = [
     ("Take them out of your ears first.", true),
 ];
 const FACTS: [(&str, &str); 2] = [("Device", "Studio Cans"), ("Model", "WH-1000XM4")];
-
-// derived-doc: design/mock/index.html:816-820 (the find dialog: speaker icon in --orange, "Play a
-// sound on <name>?", four facts, Cancel and the primary "Play Sound").
-const FIND_FACTS: [(&str, &str); 4] = [
-    ("Device", "Studio Cans"),
-    ("Model", "WH-1000XM4"),
-    ("Plays on", "Left and right bud"),
-    ("Stops", "When you press Stop"),
-];
-
-fn find_spec<'a>(pal: &Palette) -> DialogSpec<'a> {
-    DialogSpec {
-        icon: Icon::Speaker,
-        icon_color: pal.orange,
-        title: "Play a sound on Studio Cans?",
-        body: &FIND_BODY,
-        facts: &FIND_FACTS,
-        cancel: "Cancel",
-        confirm: "Play Sound",
-        confirm_kind: BtnKind::Primary,
-    }
-}
 
 fn forget_spec<'a>(pal: &Palette) -> DialogSpec<'a> {
     DialogSpec {

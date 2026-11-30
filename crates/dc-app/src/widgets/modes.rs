@@ -126,7 +126,7 @@ struct Form {
 }
 
 /// Draws the control and reports what was clicked. `name` is the device's name (the status line
-/// says "Waiting for <name> to confirm ..."); `tone` is the device's colour. `compact` is the
+/// says "Waiting for `name` to confirm ..."); `tone` is the device's colour. `compact` is the
 /// tray's form: the buttons only, shorter labels, smaller.
 pub fn modes(
     ui: &mut Ui,
