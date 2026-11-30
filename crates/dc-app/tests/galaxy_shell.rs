@@ -49,16 +49,18 @@ fn shell_routes_galaxy_pages() {
 #[test]
 fn every_galaxy_sub_page_has_its_title_capsule_and_the_notice() {
     // derived-doc: design/mock/index.html:1060-1063, commit ad7aa27 (the More rows' titles).
-    for (page, title) in [
-        (SubPage::GalaxyNoise, "Noise Control"),
-        (SubPage::GalaxySound, "Sound"),
-        (SubPage::GalaxyAmbient, "Ambient Sound"),
-        (SubPage::GalaxyControls, "Controls & Gestures"),
+    // The Noise Control and Ambient Sound pages draw their settings (the last bool), so they
+    // have no notice: design/mock/index.html:1078-1087, commit ad7aa27, replaces it.
+    for (page, title, interim) in [
+        (SubPage::GalaxyNoise, "Noise Control", false),
+        (SubPage::GalaxySound, "Sound", true),
+        (SubPage::GalaxyAmbient, "Ambient Sound", false),
+        (SubPage::GalaxyControls, "Controls & Gestures", true),
     ] {
         let mut rig = galaxy();
         rig.show(Screen::Sub(page));
         assert!(rig.has(&format!("Page title: {title}")), "{page:?}");
-        assert!(rig.has(NOTICE), "{page:?}");
+        assert_eq!(rig.has(NOTICE), interim, "{page:?}");
     }
 }
 
