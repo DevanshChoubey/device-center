@@ -307,8 +307,9 @@ struct Entry {
     supervised: bool,
     /// Why the OS refused to open the control channel, while that refusal stands. While it is
     /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
-    /// by a listing that reports the device disconnected, and by a listing that succeeds after
-    /// one that failed. `Changed` does not clear it: the OS sends it for any property update.
+    /// by a listing that reports the device disconnected, by a listing that succeeds after one that
+    /// failed, and when its model match changes (the snapshot is rebuilt then).
+    /// `Changed` does not clear it: the OS sends it for any property update.
     refused: Option<&'static str>,
 }
 
@@ -672,7 +673,7 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 () = shared.relist.notified() => {}
                 event = events.recv(), if events_open => match event {
                     // A new connection allows one more open of a refused device.
-                    Some(TransportEvent::Connected(addr)) => clear_refusals(&shared, Some(addr)),
+                    Some(TransportEvent::Connected(addr)) => clear_refusals(&shared, addr),
                     Some(TransportEvent::Disconnected(_) | TransportEvent::Changed(_)) => {}
                     None => {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
@@ -887,10 +888,10 @@ impl Entry {
     }
 }
 
-/// Clears the refusal of the device with this address, or of every device.
-fn clear_refusals(shared: &Shared, addr: Option<BtAddr>) {
+/// Clears the refusal of the device with this address.
+fn clear_refusals(shared: &Shared, addr: BtAddr) {
     for entry in shared.devices().values_mut() {
-        if addr.is_none_or(|a| a == entry.addr) {
+        if entry.addr == addr {
             entry.clear_refusal();
         }
     }
@@ -937,7 +938,10 @@ fn follow_refused(
     listing: Listing,
 ) {
     let now = listing.now;
-    if !connected {
+    if !listing.events_open {
+        // Nothing would list this device again, so a `Connected` link would outlive the truth.
+        entry.mark_events_closed(session, now);
+    } else if !connected {
         // A later `connected: true` is a new connection.
         entry.clear_refusal();
         entry.state.send_if_modified(|s| {
@@ -946,12 +950,10 @@ fn follow_refused(
             session.unreadable(s, &ReadError::NotConnected);
             *s != before
         });
-    } else if listing.events_open {
+    } else {
         entry
             .state
             .send_if_modified(|s| os_link(&mut s.link, true, now));
-    } else {
-        entry.mark_events_closed(session, now);
     }
 }
 

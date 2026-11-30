@@ -441,3 +441,32 @@ async fn a_closed_event_stream_shows_a_refused_device_as_not_connected() {
     assert!(shows_reason(s, &why), "{s:?}");
     assert_eq!(scripted.opens(), vec![0]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_that_arrives_after_the_event_stream_closed_shows_not_connected() {
+    // The `upsert` half of the closed-stream rule: the stream ends while the open is still in
+    // flight, so no refusal exists yet for the stream's end to mark; the listing that follows the
+    // refusal must.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    scripted.open_delay_ms.store(500, Ordering::SeqCst);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(100)).await.unwrap();
+    scripted.close_events();
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(
+            s.link,
+            dc_core::LinkState::NotConnected { last_seen: Some(_) }
+        ),
+        "{s:?}"
+    );
+    let why = format!(
+        "{} {}",
+        dc_transport::PERMISSION_DENIED,
+        dc_api::EVENTS_CLOSED_HINT
+    );
+    assert!(shows_reason(s, &why), "{s:?}");
+    assert_eq!(scripted.opens(), vec![0]);
+}

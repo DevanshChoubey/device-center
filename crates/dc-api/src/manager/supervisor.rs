@@ -273,7 +273,8 @@ impl Supervisor {
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
                 // `refusal` is `Some` for exactly these two variants; the `None` arm only keeps
-                // the match total without a wildcard.
+                // the match total without a wildcard, and backs off rather than ending, so a
+                // drift between the two can never become a tight respawn loop.
                 match refusal(&error) {
                     Some(reason) => {
                         debug!(
@@ -282,7 +283,7 @@ impl Supervisor {
                         );
                         Err(Exit::Refused(reason))
                     }
-                    None => Err(Exit::Gone),
+                    None => Ok(()),
                 }
             }
             TransportError::NotConnected
