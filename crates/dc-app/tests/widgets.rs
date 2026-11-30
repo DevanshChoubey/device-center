@@ -14,7 +14,7 @@
               pick one kind of shape and skip the rest"
 )]
 
-use dc_app::paint::glass::{GlassSpec, glass, glass_shape};
+use dc_app::paint::glass::{GlassSpec, glass, glass_shapes};
 use dc_app::paint::svg::{Icon, Svgs};
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::tokens::{Material, Palette, ThemeMode, palette};
@@ -824,14 +824,19 @@ fn fresh_capsule_is_a_28_high_glass_pill() {
             .height(),
         28.0
     );
-    let pill = rect_shapes(&h)
+    let pills: Vec<_> = rect_shapes(&h)
         .into_iter()
-        .find(|r| r.rect.height() == 28.0)
-        .unwrap();
-    assert_eq!(pill.fill, pal.glass);
-    assert_eq!(pill.stroke.color, pal.line);
-    assert_eq!(pill.stroke.width, 1.0);
-    assert!(pill.corner_radius.nw >= 14, "{:?}", pill.corner_radius);
+        .filter(|r| r.rect.height() == 28.0)
+        .collect();
+    assert_eq!(pills.len(), 2, "tint, then border");
+    assert_eq!(pills[0].fill, pal.glass);
+    assert_eq!(pills[1].stroke.color, pal.line);
+    assert_eq!(pills[1].stroke.width, 1.0);
+    assert!(
+        pills[0].corner_radius.nw >= 14,
+        "{:?}",
+        pills[0].corner_radius
+    );
     // Not a capsule: no pill.
     let h = fresh_harness(FreshKind::Live, "Connected", false, pal);
     assert!(rect_shapes(&h).iter().all(|r| r.rect.height() != 28.0));
@@ -839,7 +844,7 @@ fn fresh_capsule_is_a_28_high_glass_pill() {
 
 // ---- Glass ----
 
-// derived-doc: design/mock/index.html:145-149, commit 2428585 (`.back, .main-title`: height 36, pill,
+// derived-doc: design/mock/index.html:146-149, commit 2428585 (`.back, .main-title`: height 36, pill,
 // `blur(24px) saturate(1.8)`; CSS `blur(r)` is a standard deviation), :222-225 (`.hero .fresh`:
 // height 28, `blur(20px)`).
 #[test]
@@ -860,8 +865,11 @@ fn glass_specs_carry_the_mocks_values() {
     }
 }
 
-// The fallback (gap G16): the panel is one tint rect with a 1 px inside border, no callback, so it
-// draws the same on every renderer.
+// The fallback (gap G35): the panel is a tint over the whole rect with the 1 px border inside it as a
+// separate shape (the CSS background runs under the border), and no callback, so it draws the same on
+// every renderer.
+// derived-doc: design/mock/index.html:146-148, commit 2428585 (`.back, .main-title`: height 36, pill,
+// `background: var(--glass)`, `border: 1px solid var(--line)`).
 #[test]
 fn glass_is_a_tint_and_a_border_with_no_callback() {
     let pal = dark();
@@ -870,13 +878,20 @@ fn glass_is_a_tint_and_a_border_with_no_callback() {
         glass(ui, rect, &GlassSpec::main_bar(&pal));
     });
     assert!(shapes(&h).iter().all(|s| !matches!(s, Shape::Callback(_))));
-    let pill = rect_shapes(&h).into_iter().next().unwrap();
-    assert_eq!((pill.rect, pill.fill), (rect, pal.glass));
-    assert_eq!((pill.stroke.width, pill.stroke.color), (1.0, pal.line));
-    assert_eq!(pill.corner_radius, egui::CornerRadius::same(18));
+    let rects = rect_shapes(&h);
+    assert_eq!(rects.len(), 2, "a fill and a border");
+    let (fill, border) = (&rects[0], &rects[1]);
+    assert_eq!((fill.rect, fill.fill), (rect, pal.glass));
+    assert_eq!(fill.stroke.width, 0.0, "the fill carries no stroke");
+    assert_eq!(border.rect, rect);
+    assert_eq!(border.fill, Color32::TRANSPARENT);
+    assert_eq!((border.stroke.width, border.stroke.color), (1.0, pal.line));
+    assert_eq!(border.stroke_kind, egui::StrokeKind::Inside);
+    assert_eq!(fill.corner_radius, egui::CornerRadius::same(18));
+    assert_eq!(border.corner_radius, egui::CornerRadius::same(18));
     assert!(matches!(
-        glass_shape(rect, &GlassSpec::hero(&pal)),
-        Shape::Rect(_)
+        glass_shapes(rect, &GlassSpec::hero(&pal)),
+        [Shape::Rect(_), Shape::Rect(_)]
     ));
 }
 
@@ -928,10 +943,11 @@ mod snapshots {
         }
     }
 
-    // The glass capsules over striped content (gap G16: tint and border, no blur, so the stripes
+    // The glass capsules over striped content (gap G35: tint and border, no blur, so the stripes
     // read through the tint).
     #[test]
     fn glass_capsules() {
+        // Drawn on the stripes with no shell window base under the capsules, unlike the shell's bar.
         shot("glass", vec2(300.0, 120.0), |ui, _, pal| {
             let area = ui.max_rect();
             for i in 0..15_u8 {

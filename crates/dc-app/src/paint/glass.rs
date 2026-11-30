@@ -1,7 +1,7 @@
 //! Glass panels: the fill and border of the mock's `backdrop-filter` surfaces (the main-bar
-//! capsules, design/mock/index.html:145-149, and the hero freshness capsule, :222-225).
+//! capsules, design/mock/index.html:146-149, and the hero freshness capsule, /:223-225).
 //!
-//! # No backdrop blur (spike, gap G16)
+//! # No backdrop blur (spike, gap G35)
 //!
 //! The brief asked for a real blur of what lies under the panel, through an egui-wgpu paint
 //! callback. egui-wgpu 0.36.2 cannot give a callback those pixels:
@@ -18,13 +18,12 @@
 //! every renderer (the kittest renderer and lavapipe included) and costs two shapes. The blur and
 //! saturate values stay in [`GlassSpec`] as the mock's values, so a real backdrop path can use
 //! them if egui gains one; they are not applied today. What differs from the mock: the two
-//! main-bar capsules show the page scrolling under them sharper than the mock's blur would
-//! (the shell draws the window colour under the tint, so the page does not read through); the
-//! hero capsule sits on the page background, which is flat, so it differs not at all in
-//! `Solid`.
+//! main-bar capsules keep the shell's opaque window-colour base under the tint, so the page
+//! scrolling under them is hidden, not blurred; the hero capsule sits on the hero card's
+//! gradients, which show through it unblurred.
 
 use egui::epaint::RectShape;
-use egui::{Color32, CornerRadius, Rect, Shape, Stroke, StrokeKind, Ui};
+use egui::{Color32, Rect, Shape, Stroke, StrokeKind, Ui};
 
 use crate::theme::size::{
     BACK_HEIGHT, FRESH_CAPSULE_HEIGHT, GLASS_BLUR_HERO, GLASS_BLUR_MAIN_BAR, GLASS_BORDER_WIDTH,
@@ -50,7 +49,7 @@ pub struct GlassSpec {
 }
 
 impl GlassSpec {
-    /// `.back, .main-title` (mock :145-149): blur 24, saturate 1.8.
+    /// `.back, .main-title` (mock :146-149): blur 24, saturate 1.8.
     pub fn main_bar(pal: &Palette) -> Self {
         Self {
             radius: BACK_HEIGHT / 2.0,
@@ -61,7 +60,7 @@ impl GlassSpec {
         }
     }
 
-    /// `.hero .fresh` (mock :222-225): blur 20, no saturate.
+    /// `.hero .fresh` (mock /:223-225): blur 20, no saturate.
     pub fn hero(pal: &Palette) -> Self {
         Self {
             radius: FRESH_CAPSULE_HEIGHT / 2.0,
@@ -85,23 +84,25 @@ impl GlassSpec {
     }
 }
 
-/// The shape [`glass`] paints: the tint with the border inside the rect.
-pub fn glass_shape(rect: Rect, spec: &GlassSpec) -> Shape {
-    Shape::Rect(RectShape::new(
-        rect,
-        radius_of(spec),
-        spec.tint,
-        Stroke::new(GLASS_BORDER_WIDTH, spec.border),
-        StrokeKind::Inside,
-    ))
-}
-
-fn radius_of(spec: &GlassSpec) -> CornerRadius {
-    radius(spec.radius)
+/// The two shapes [`glass`] paints: the tint over the whole rect (CSS `background` runs under the
+/// border, `background-clip: border-box`), then the border inside the rect.
+pub fn glass_shapes(rect: Rect, spec: &GlassSpec) -> [Shape; 2] {
+    let corner = radius(spec.radius);
+    [
+        Shape::Rect(RectShape::filled(rect, corner, spec.tint)),
+        Shape::Rect(RectShape::stroke(
+            rect,
+            corner,
+            Stroke::new(GLASS_BORDER_WIDTH, spec.border),
+            StrokeKind::Inside,
+        )),
+    ]
 }
 
 /// Paints a glass panel over `rect`: the tint and the border. See the module documentation for
 /// why there is no blur.
 pub fn glass(ui: &Ui, rect: Rect, spec: &GlassSpec) {
-    ui.painter().add(glass_shape(rect, spec));
+    for shape in glass_shapes(rect, spec) {
+        ui.painter().add(shape);
+    }
 }
