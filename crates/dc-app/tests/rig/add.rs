@@ -137,6 +137,19 @@ pub fn script_tv_only() -> RadioScript {
     }
 }
 
+/// A scan that reports the Galaxy Buds Pro, then ends 5 s later (its event channel closes).
+pub fn script_scan_ends() -> RadioScript {
+    RadioScript {
+        adapter: vec![(0, AdapterState::Ready)],
+        scan: vec![
+            (0, ScanEvent::Found(nearby(GBP, false))),
+            (5_000, ScanEvent::Changed(nearby(GBP, false))),
+        ],
+        pairs: Vec::new(),
+        paired: Vec::new(),
+    }
+}
+
 /// A script whose adapter is in `state` from the start.
 pub fn adapter_script(state: AdapterState) -> RadioScript {
     RadioScript {
@@ -437,6 +450,18 @@ impl Rig {
         self.add_settle();
     }
 
+    /// After a wait that crossed a timeout, gives the runtime's worker threads real time to
+    /// deliver the failure: on a loaded machine they can lag the paused clock by seconds.
+    pub fn add_until_failed(&mut self) {
+        for _ in 0..200 {
+            if matches!(add_view(&self.core().add), AddView::Failed { .. }) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+            self.add_run_ms(100);
+        }
+    }
+
     /// Draws frames until idle, or, on a page that shows a spinner, until it is clear that the
     /// only thing that keeps asking is the spinner.
     ///
@@ -530,6 +555,7 @@ impl Rig {
         match step {
             AddStep::Click(label) => self.add_click(label),
             AddStep::Wait(ms) => self.add_run_ms(ms),
+            AddStep::UntilFailed => self.add_until_failed(),
         }
     }
 
@@ -550,9 +576,10 @@ impl Rig {
 enum AddStep {
     Click(&'static str),
     Wait(i64),
+    UntilFailed,
 }
 
-use AddStep::{Click, Wait};
+use AddStep::{Click, UntilFailed, Wait};
 
 /// The states of the checklist, in its order.
 const STATES: [&str; 27] = [
@@ -661,7 +688,7 @@ fn plan_of(state: &str) -> Option<(RadioScript, Vec<AddStep>)> {
         ),
         "fail-timeout" => (
             script(false, vec![(GBP, pairs_after(100_000))]),
-            vec![pair_gbp, confirm, Wait(61_000)],
+            vec![pair_gbp, confirm, Wait(61_000), UntilFailed],
         ),
         "fail-rejected" => (
             script(false, vec![(GBP, fails(PairError::Rejected))]),

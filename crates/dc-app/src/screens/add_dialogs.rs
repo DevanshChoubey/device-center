@@ -90,12 +90,12 @@ fn confirm(
     };
     match dialog(ctx, &spec, svgs, pal) {
         DialogOutcome::Open => None,
-        DialogOutcome::Cancel => Some(AddIntent::CancelConfirm),
+        DialogOutcome::Cancel | DialogOutcome::Escape => Some(AddIntent::CancelConfirm),
         DialogOutcome::Confirm => Some(AddIntent::ConfirmPair),
     }
 }
 
-/// "Does this code match?" (mock :1202-1205). Escape is "They don't match": the safe answer.
+/// "Does this code match?" (mock :1202-1205). Escape cancels the pairing; only the button says the codes differ.
 fn compare(
     ctx: &Context,
     name: &str,
@@ -120,6 +120,8 @@ fn compare(
     }) {
         DialogOutcome::Open => None,
         DialogOutcome::Cancel => Some(AddIntent::Answer(AddAnswer::No)),
+        // Escape is not an answer: the user did not say the codes differ.
+        DialogOutcome::Escape => Some(AddIntent::CancelPairing),
         DialogOutcome::Confirm => Some(AddIntent::Answer(AddAnswer::Yes)),
     }
 }
@@ -157,7 +159,7 @@ fn enter(
     });
     let intent = match outcome {
         DialogOutcome::Open => None,
-        DialogOutcome::Cancel => Some(AddIntent::CancelPairing),
+        DialogOutcome::Cancel | DialogOutcome::Escape => Some(AddIntent::CancelPairing),
         DialogOutcome::Confirm => Some(AddIntent::Code(std::mem::take(&mut typed))),
     };
     ctx.data_mut(|d| d.insert_temp(key, typed));
@@ -191,6 +193,6 @@ fn show_code(
         passkey(ui, code, pal);
     }) {
         DialogOutcome::Open | DialogOutcome::Confirm => None,
-        DialogOutcome::Cancel => Some(AddIntent::CancelPairing),
+        DialogOutcome::Cancel | DialogOutcome::Escape => Some(AddIntent::CancelPairing),
     }
 }

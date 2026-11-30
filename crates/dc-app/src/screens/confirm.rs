@@ -55,7 +55,7 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     };
     match dialog(ctx, &spec, svgs, pal) {
         DialogOutcome::Open => None,
-        DialogOutcome::Cancel => Some(Intent::CancelDialog),
+        DialogOutcome::Cancel | DialogOutcome::Escape => Some(Intent::CancelDialog),
         DialogOutcome::Confirm => Some(Intent::ConfirmDialog),
     }
 }

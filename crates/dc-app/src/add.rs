@@ -39,6 +39,8 @@ pub enum AddIntent {
     AudioOnly,
     /// Open the page of this paired device.
     Open(DeviceId),
+    /// Start a new scan after the last one ended.
+    ScanAgain,
     /// The user's answer to a numeric comparison.
     Answer(AddAnswer),
     /// The user typed this code.
@@ -59,6 +61,7 @@ impl fmt::Debug for AddIntent {
             Self::ShowAll => f.write_str("ShowAll"),
             Self::AudioOnly => f.write_str("AudioOnly"),
             Self::Open(id) => f.debug_tuple("Open").field(id).finish(),
+            Self::ScanAgain => f.write_str("ScanAgain"),
             Self::Answer(a) => f.debug_tuple("Answer").field(a).finish(),
             Self::Code(_) => f.write_str("Code(***)"),
         }
@@ -161,6 +164,12 @@ pub struct AddFlow {
     phase: Phase,
     /// A line over the list.
     notice: Option<Notice>,
+    /// The ids the device manager lists, as of the last refresh. A scanned row's bond flag is the
+    /// OS's; only this list says a device is in the sidebar.
+    listed: Vec<DeviceId>,
+    /// Whether the running scan has reported an adapter state. A scan that has reported and then
+    /// shows none has ended; one that has not reported yet is only starting.
+    reported: bool,
 }
 
 impl AddFlow {
@@ -179,9 +188,31 @@ impl AddFlow {
         self.wake_at = None;
         // Dropping the scan stops discovery; dropping a pairing before the bond cancels it.
         self.scan = None;
+        self.reported = false;
         self.phase = Phase::List;
         self.notice = None;
         self.all = false;
+    }
+
+    /// Takes in the ids the device manager lists now (the app calls this on every refresh).
+    pub fn set_listed(&mut self, ids: Vec<DeviceId>) {
+        self.listed = ids;
+    }
+
+    /// Whether the device manager lists this device (it is in the sidebar).
+    #[must_use]
+    pub fn is_listed(&self, id: DeviceId) -> bool {
+        self.listed.contains(&id)
+    }
+
+    /// Whether the scan has ended: it reported an adapter state once and now reports none. The
+    /// transport closed it, it was replaced or the manager shut down; nothing is scanning.
+    #[must_use]
+    pub fn scan_ended(&self) -> bool {
+        self.reported
+            && self
+                .scan_view()
+                .is_some_and(|v| v.adapter == dc_api::AdapterView::Unknown)
     }
 
     /// Whether the page is open: `enter` was called and `leave` was not, since.
@@ -234,6 +265,9 @@ impl AddFlow {
     /// or `None` if nothing is timed. The app folds it into its repaint schedule.
     pub fn poll(&mut self, now: Timestamp) -> Option<Duration> {
         self.settle_cancel();
+        if let Some(view) = self.scan_view() {
+            self.reported |= view.adapter != dc_api::AdapterView::Unknown;
+        }
         self.watch_model(now);
         let at = self.wake_at?;
         let ms = at.as_millis().saturating_sub(now.as_millis()).max(0);
@@ -318,6 +352,7 @@ impl AddFlow {
             AddIntent::ShowAll => self.all = true,
             AddIntent::AudioOnly => self.all = false,
             AddIntent::Open(id) => return Some(Route::Device(id)),
+            AddIntent::ScanAgain => self.scan_again(m),
             AddIntent::Answer(a) => self.answer(match a {
                 AddAnswer::Yes => Answer::Yes,
                 AddAnswer::No => Answer::No,
@@ -380,6 +415,17 @@ impl AddFlow {
         self.enter_scan(m);
     }
 
+    /// A new scan in place of the one that ended (the old one is dropped first, so discovery stops
+    /// before it starts again).
+    fn scan_again(&mut self, m: Option<&DeviceManager>) {
+        if !self.scan_ended() {
+            return;
+        }
+        self.scan = None;
+        self.reported = false;
+        self.enter_scan(m);
+    }
+
     fn enter_scan(&mut self, m: Option<&DeviceManager>) {
         if self.active && self.scan.is_none() {
             self.scan = m.map(DeviceManager::scan);
@@ -428,7 +474,12 @@ impl AddFlow {
     }
 }
 
+/// The sentence of a refused `pair` call (interim copy, gap G75).
+const REFUSED_PAIR: &str = "This device can't be paired from here.";
+
 /// The sentence of a refused `pair` call.
+///
+/// App copy (gap G75): dc-api's own text hints at the command-line tool, which the app must not.
 fn refusal_sentence(e: &ApiError) -> String {
     match e {
         ApiError::DeviceUnknown
@@ -443,7 +494,7 @@ fn refusal_sentence(e: &ApiError) -> String {
         | ApiError::NotSupported { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)
-        | ApiError::Shutdown => e.to_string(),
+        | ApiError::Shutdown => REFUSED_PAIR.to_owned(),
     }
 }
 

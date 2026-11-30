@@ -182,8 +182,10 @@ pub enum RowButton {
     Pair,
     /// "Pair as audio".
     PairAsAudio,
-    /// "Open", for a device already paired.
+    /// "Open", for a device already paired and listed in the sidebar.
     Open,
+    /// No button: the device is bonded with the OS but the manager does not list it (gap G74).
+    None,
 }
 
 impl RowButton {
@@ -194,6 +196,7 @@ impl RowButton {
             Self::Pair => "Pair",
             Self::PairAsAudio => "Pair as audio",
             Self::Open => "Open",
+            Self::None => "",
         }
     }
 }
@@ -283,6 +286,8 @@ pub enum AddView {
         cancelled: Option<String>,
         /// The sentence of a refused `pair` call (ruling 20).
         refused: Option<String>,
+        /// The scan ended: nothing is scanning, and "Scan again" starts a new one (G76).
+        ended: bool,
     },
     /// Scanning, nothing to list yet.
     ScanEmpty,
@@ -421,11 +426,15 @@ pub fn spaced(code: &str) -> String {
 pub const NOT_ON_THIS_PLATFORM: &str = "Adding devices is not available on this system yet. Pair it in the system Bluetooth settings; it then appears in the sidebar.";
 
 /// The sentence of a failure that is not one of the mock's four (G62, G63).
-fn other_sentence(failure: &PairFailure, name: &str) -> String {
+fn other_sentence(failure: &PairFailure, name: &str, listed: bool) -> String {
     match failure {
         PairFailure::Busy => "Another pairing is in progress. Nothing was paired.".to_owned(),
-        PairFailure::AlreadyPaired => {
+        // The OS says it is bonded; only the manager's list says it is in the sidebar (G74).
+        PairFailure::AlreadyPaired if listed => {
             format!("{name} is already paired with this computer. It is in the sidebar.")
+        }
+        PairFailure::AlreadyPaired => {
+            format!("{name} is already paired with this computer. It is not in the sidebar yet.")
         }
         PairFailure::NotOnThisPlatform => NOT_ON_THIS_PLATFORM.to_owned(),
         PairFailure::Bluetooth { error } => {
@@ -453,11 +462,20 @@ pub fn add_view(flow: &AddFlow) -> AddView {
             view,
             cancelling,
             not_reported,
-        } => pairing_view(&row, &view, cancelling, not_reported),
+        } => {
+            let listed = flow.is_listed(row.id);
+            pairing_view(&row, &view, cancelling, not_reported, listed)
+        }
     }
 }
 
-fn pairing_view(row: &NearbyRow, view: &PairView, cancelling: bool, not_reported: bool) -> AddView {
+fn pairing_view(
+    row: &NearbyRow,
+    view: &PairView,
+    cancelling: bool,
+    not_reported: bool,
+    listed: bool,
+) -> AddView {
     let target = Target::of(row);
     let sony = row.hint.is_some_and(|h| h.brand == Brand::Sony);
     let pairing = |waiting, cancellable: bool| AddView::Pairing {
@@ -480,7 +498,7 @@ fn pairing_view(row: &NearbyRow, view: &PairView, cancelling: bool, not_reported
             pairing(waiting, true)
         }
         PairView::Done(Ok(done)) => done_view(target, done, not_reported),
-        PairView::Done(Err(failure)) => failed_view(target, failure),
+        PairView::Done(Err(failure)) => failed_view(target, failure, listed),
     }
 }
 
@@ -518,7 +536,7 @@ fn done_view(target: Target, done: &PairDone, not_reported: bool) -> AddView {
     }
 }
 
-fn failed_view(target: Target, failure: &PairFailure) -> AddView {
+fn failed_view(target: Target, failure: &PairFailure, listed: bool) -> AddView {
     let why = match failure {
         PairFailure::TimedOut => FailWhy::TimedOut,
         PairFailure::Rejected => FailWhy::Rejected,
@@ -534,7 +552,9 @@ fn failed_view(target: Target, failure: &PairFailure) -> AddView {
         PairFailure::Busy
         | PairFailure::AlreadyPaired
         | PairFailure::NotOnThisPlatform
-        | PairFailure::Bluetooth { .. } => FailWhy::Other(other_sentence(failure, &target.name)),
+        | PairFailure::Bluetooth { .. } => {
+            FailWhy::Other(other_sentence(failure, &target.name, listed))
+        }
     };
     AddView::Failed { target, why }
 }
@@ -561,7 +581,8 @@ fn list_view(flow: &AddFlow) -> AddView {
         // `Unknown` has no state in the mock: the plain scan, with no adapter notice.
         AdapterView::Ready | AdapterView::Unknown => {}
     }
-    let rows = rows_of(&scan, flow.all());
+    let rows = rows_of(&scan, flow.all(), flow);
+    let ended = flow.scan_ended();
     let (cancelled, refused) = match flow.notice() {
         Some(Notice::Cancelled(name)) => (Some(name.clone()), None),
         Some(Notice::Refused(sentence)) => (None, Some(sentence.clone())),
@@ -569,7 +590,7 @@ fn list_view(flow: &AddFlow) -> AddView {
     };
     // "No devices found yet" is true only when the scan listed nothing. Devices the audio filter
     // hides are still found: the list stays, with its "Show all nearby" line (gap G72).
-    if scan.rows.is_empty() && cancelled.is_none() && refused.is_none() {
+    if scan.rows.is_empty() && cancelled.is_none() && refused.is_none() && !ended {
         return AddView::ScanEmpty;
     }
     AddView::Scanning {
@@ -577,26 +598,35 @@ fn list_view(flow: &AddFlow) -> AddView {
         all: flow.all(),
         cancelled,
         refused,
+        ended,
     }
 }
 
-fn rows_of(scan: &ScanView, all: bool) -> Vec<RowView> {
+fn rows_of(scan: &ScanView, all: bool, flow: &AddFlow) -> Vec<RowView> {
     scan.rows
         .iter()
         .filter(|r| r.audio_looking || all)
-        .map(row_view)
+        .map(|r| row_view(r, flow.is_listed(r.id)))
         .collect()
 }
 
-fn row_view(row: &NearbyRow) -> RowView {
+fn row_view(row: &NearbyRow, listed: bool) -> RowView {
     let target = Target::of(row);
     let (tag, tag_kind, sub, button) = if row.paired {
-        (
-            "Paired".to_owned(),
-            TagKind::Ok,
-            "Already paired with this computer. It is in the sidebar.".to_owned(),
-            RowButton::Open,
-        )
+        // The bond flag is the OS's. Only the manager's own list puts a device in the sidebar,
+        // so only that list may say so, and only a listed device can be opened (gap G74).
+        let (sub, button) = if listed {
+            (
+                "Already paired with this computer. It is in the sidebar.",
+                RowButton::Open,
+            )
+        } else {
+            (
+                "Already paired with this computer. It is not in the sidebar yet.",
+                RowButton::None,
+            )
+        };
+        ("Paired".to_owned(), TagKind::Ok, sub.to_owned(), button)
     } else {
         match row.hint {
             Some(h) => match h.support {

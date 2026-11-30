@@ -51,8 +51,10 @@ pub struct DialogSpec<'a> {
 pub enum DialogOutcome {
     /// Still open.
     Open,
-    /// Cancelled.
+    /// The cancel button was pressed.
     Cancel,
+    /// Escape was pressed: the dialog is dismissed without any button having been chosen.
+    Escape,
     /// Confirmed.
     Confirm,
 }
@@ -76,7 +78,7 @@ fn shadow_of(spec: RgbaShadow) -> Shadow {
 
 /// Shows the dialog over everything, with a scrim that takes every click, and reports a button.
 ///
-/// Escape cancels. Enter and a click on the scrim do nothing, and no widget under the card takes
+/// Escape dismisses it ([`DialogOutcome::Escape`], which is not a button). Enter and a click on the scrim do nothing, and no widget under the card takes
 /// the keyboard (`Memory::set_modal_layer`): a sensitive action is confirmed
 /// with the confirm button only (rule A4). The scrim has no blur: the window is solid
 /// ([`Material::Solid`](crate::theme::tokens::Material::Solid), design/mock/index.html:368-371).
@@ -151,7 +153,7 @@ pub fn dialog_with(
     // stray Enter or Space cannot act on a widget behind a confirmation (rule A4).
     ctx.memory_mut(|m| m.set_modal_layer(card.response.layer_id));
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-        outcome = DialogOutcome::Cancel;
+        outcome = DialogOutcome::Escape;
     }
     outcome
 }

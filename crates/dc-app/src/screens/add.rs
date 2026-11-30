@@ -43,6 +43,8 @@ const LEAD: &str = "Put the device in pairing mode. Only devices you choose are 
 const NOTE: &str = "Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Only devices seen in this scan are listed. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.";
 /// The list's title (design/mock/index.html:1186).
 const NEARBY: &str = "Nearby \u{b7} scanning";
+/// The list's title once the scan has ended (G76).
+const NEARBY_ENDED: &str = "Nearby";
 /// The title of the tip group (design/mock/index.html:1140).
 const TIP_TITLE: &str = "Put it in pairing mode";
 /// The title of the progress group (design/mock/index.html:1162).
@@ -135,6 +137,16 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     intent.map(Intent::Add)
 }
 
+/// What the list page draws (see [`AddView::Scanning`]).
+#[derive(Clone, Copy)]
+struct ScanPage<'a> {
+    rows: &'a [RowView],
+    all: bool,
+    cancelled: Option<&'a str>,
+    refused: Option<&'a str>,
+    ended: bool,
+}
+
 /// One state of the page.
 fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<AddIntent> {
     match view {
@@ -194,12 +206,16 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
             all,
             cancelled,
             refused,
+            ended,
         } => scanning(
             ui,
-            rows,
-            *all,
-            cancelled.as_deref(),
-            refused.as_deref(),
+            &ScanPage {
+                rows,
+                all: *all,
+                cancelled: cancelled.as_deref(),
+                refused: refused.as_deref(),
+                ended: *ended,
+            },
             svgs,
             pal,
         ),
@@ -263,15 +279,14 @@ fn scan_empty(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
 }
 
 /// The list of devices, the "show all" line and the note (mock :1186-1188).
-fn scanning(
-    ui: &mut Ui,
-    rows: &[RowView],
-    all: bool,
-    cancelled: Option<&str>,
-    refused: Option<&str>,
-    svgs: &mut Svgs,
-    pal: &Palette,
-) -> Option<AddIntent> {
+fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) -> Option<AddIntent> {
+    let ScanPage {
+        rows,
+        all,
+        cancelled,
+        refused,
+        ended,
+    } = *page;
     if let Some(name) = cancelled {
         banner(
             ui,
@@ -285,8 +300,37 @@ fn scanning(
     if let Some(sentence) = refused {
         banner(ui, BannerKind::Err, sentence, "", svgs, pal);
     }
-    nearby_title(ui, pal);
+    if ended {
+        // Nothing is scanning: no spinner and no "scanning" (G76).
+        group_title(ui, NEARBY_ENDED, pal);
+    } else {
+        nearby_title(ui, pal);
+    }
     let mut intent = None;
+    if ended {
+        group(ui, pal, |ui| {
+            row_with(
+                ui,
+                svgs,
+                &RowSpec {
+                    icon: None,
+                    title: "The scan has ended",
+                    sub: Some(
+                        "Nothing is scanning, so no devices are listed. Scan again to look for devices nearby.",
+                    ),
+                    value: None,
+                    chevron: false,
+                    danger: false,
+                },
+                pal,
+                |ui| {
+                    if btn(ui, "Scan again", BtnKind::Primary, true, true, pal).clicked() {
+                        intent = Some(AddIntent::ScanAgain);
+                    }
+                },
+            );
+        });
+    }
     // Everything the scan found is hidden by the audio filter: no rows, but the line below still
     // offers them (gap row for the filtered-empty list).
     if !rows.is_empty() {
@@ -298,7 +342,7 @@ fn scanning(
             }
         });
     }
-    if let Some(i) = more_line(ui, all, pal) {
+    if let Some(i) = (!ended).then(|| more_line(ui, all, pal)).flatten() {
         intent = Some(i);
     }
     footnote_of(ui, NOTE, pal);
@@ -325,17 +369,23 @@ fn scan_row(ui: &mut Ui, r: &RowView, svgs: &mut Svgs, pal: &Palette) -> Option<
             // Right to left: the button, then the tag before it.
             let kind = match r.button {
                 RowButton::Pair => BtnKind::Primary,
-                RowButton::PairAsAudio | RowButton::Open => BtnKind::Plain,
+                RowButton::PairAsAudio | RowButton::Open | RowButton::None => BtnKind::Plain,
             };
-            let response = btn(ui, r.button.text(), kind, true, true, pal);
-            // Several rows share one button text: the accessible name says which device.
-            let named = format!("{} {}", r.button.text(), r.target.name);
-            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &named));
-            if response.clicked() {
-                intent = Some(match r.button {
-                    RowButton::Pair | RowButton::PairAsAudio => AddIntent::Pick(r.target.id),
-                    RowButton::Open => AddIntent::Open(r.target.id),
-                });
+            // A bonded device the manager does not list has no button (G74).
+            if r.button != RowButton::None {
+                let response = btn(ui, r.button.text(), kind, true, true, pal);
+                // Several rows share one button text: the accessible name says which device.
+                let named = format!("{} {}", r.button.text(), r.target.name);
+                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &named));
+                if response.clicked() {
+                    intent = match r.button {
+                        RowButton::Pair | RowButton::PairAsAudio => {
+                            Some(AddIntent::Pick(r.target.id))
+                        }
+                        RowButton::Open => Some(AddIntent::Open(r.target.id)),
+                        RowButton::None => None,
+                    };
+                }
             }
             tag(ui, &r.tag, r.tag_kind, pal);
         },

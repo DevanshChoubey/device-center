@@ -387,6 +387,8 @@ impl AppCore {
         if let Some(manager) = &self.manager {
             self.devices = manager.devices();
         }
+        self.add
+            .set_listed(self.devices.iter().map(|d| d.id).collect());
         // After a shutdown, or while one runs, no device is live (its manager is gone). The
         // manager is not read again, so the readings are made stale here: a link that is not
         // connected never has a reading shown as current (rule A2).

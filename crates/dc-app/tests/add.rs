@@ -2,7 +2,7 @@
 //!
 //! Provenance: every expected string is the approved mock's (`design/mock/index.html:<line>`,
 //! commit ad7aa27, :1099-1230, cited per test) or a coordinator ruling recorded in
-//! `docs/m2-mock-gaps.md` (G51, G52, G61-G64, G68); the radio scripts are ours (`tests/rig/add.rs`). No
+//! `docs/m2-mock-gaps.md` (G51, G52, G61-G64, G68, G72-G76); the radio scripts are ours (`tests/rig/add.rs`). No
 //! expectation is read back from the app's own constants or output.
 
 mod rig;
@@ -13,7 +13,7 @@ use dc_api::testing::{AdapterState, FakeRadio, PairError, RadioScript, RelayOpts
 use rig::add::{
     adapter_script, addr_of, asks_for, compares, empty_script, fails, galaxy_pairs, names,
     pairs_after, pairs_not_connected, pairs_to_no_match, pairs_unresolved, script,
-    script_gbp_leaves, script_tv_only, shows_code, sony_pairs,
+    script_gbp_leaves, script_scan_ends, script_tv_only, shows_code, sony_pairs,
 };
 use rig::{Rig, ThemeMode};
 
@@ -886,6 +886,7 @@ fn timeout_closes_the_passkey_dialog() {
     rig.add_run_ms(58_000);
     shows(&rig, &["Does this code match?"]);
     rig.add_run_ms(4_000);
+    rig.add_until_failed();
     hides(&rig, &["Does this code match?", "482 915"]);
     assert!(rig.says(
         "Pairing timed out. WH-1000XM5 did not finish pairing within 60 seconds. Nothing was paired."
@@ -901,9 +902,11 @@ fn busy_already_paired_and_bluetooth_copy() {
 
     let (mut rig, _) = on(script(false, vec![(GBP, fails(PairError::AlreadyPaired))]));
     pair(&mut rig, "Pair Galaxy Buds Pro");
-    assert!(
-        rig.says("Galaxy Buds Pro is already paired with this computer. It is in the sidebar.")
-    );
+    // The manager does not list it: the bond flag is the OS's, so the sidebar is not claimed (G74).
+    assert!(rig.says(
+        "Galaxy Buds Pro is already paired with this computer. It is not in the sidebar yet."
+    ));
+    hides(&rig, &["It is in the sidebar."]);
 
     let (mut rig, _) = on(script(
         false,
@@ -929,9 +932,11 @@ fn pairing_on_a_platform_without_a_backend() {
     ));
 }
 
-// Brief: an Err(ApiError) from `pair` returns to the list with its sentence (ruling 20).
+// Round 2, M11 (coordinator ruling): an Err(ApiError) from `pair` returns to the list with app
+// copy, never dc-api's Display text, which hints at the CLI (`dc list`). The sentence is interim
+// (gap G75; the mock draws no such state).
 #[test]
-fn pair_refused_shows_the_api_sentence() {
+fn a_refused_pair_shows_app_copy_not_the_cli_hint() {
     let (mut rig, radio) = on(script_gbp_leaves(2_000));
     rig.add_click("Pair Galaxy Buds Pro");
     rig.add_run_ms(3_000);
@@ -942,12 +947,81 @@ fn pair_refused_shows_the_api_sentence() {
         0,
         "the manager refused before the radio"
     );
-    shows(
-        &rig,
-        &["no paired device matches; check the name or id with `dc list`"],
-    );
+    shows(&rig, &["This device can't be paired from here."]);
+    hides(&rig, &["dc list", "no paired device matches"]);
     assert!(!matches!(rig.add_view(), AddView::Failed { .. }));
     hides(&rig, &["Pair Galaxy Buds Pro with this computer?"]);
+}
+
+// Round 2, M8: Escape is not an answer. On "Does this code match?" it cancels the pairing (the
+// Cancelled banner); only the "They don't match" button says the codes did not match.
+#[test]
+fn escape_on_the_compare_dialog_cancels_the_pairing() {
+    let (mut rig, _) = on(script(false, vec![(XM5, compares(sony_pairs(0)))]));
+    pair(&mut rig, "Pair WH-1000XM5");
+    shows(&rig, &["Does this code match?"]);
+    rig.add_escape();
+    rig.add_run_ms(1000);
+    hides(
+        &rig,
+        &["You said the codes did not match.", "Does this code match?"],
+    );
+    assert!(rig.says("Pairing cancelled."));
+    assert!(rig.says("WH-1000XM5 was not paired."));
+}
+
+// Round 2, M8: the same on the dialogs that wait for a code.
+#[test]
+fn escape_on_a_code_dialog_cancels_the_pairing() {
+    let (mut rig, _) = on(script(false, vec![(XM5, asks_for("0000", sony_pairs(0)))]));
+    pair(&mut rig, "Pair WH-1000XM5");
+    shows(&rig, &["Enter the code for WH-1000XM5"]);
+    rig.add_escape();
+    rig.add_run_ms(1000);
+    hides(&rig, &["Enter the code for WH-1000XM5"]);
+    assert!(rig.says("Pairing cancelled."));
+}
+
+// Round 2, M10: `NearbyRow.paired` is the OS bond flag. A bonded device the manager does not list
+// does not claim the sidebar, and has no Open button (gap G74).
+#[test]
+fn a_bonded_row_the_manager_does_not_list_does_not_claim_the_sidebar() {
+    let (mut rig, _) = hidden_gbp(script(true, vec![]), RelayOpts::default());
+    rig.add_run_ms(1000);
+    shows(
+        &rig,
+        &["Already paired with this computer. It is not in the sidebar yet."],
+    );
+    hides(&rig, &["It is in the sidebar.", "Open Galaxy Buds Pro"]);
+}
+
+// Round 2, M12: a scan whose event channel closed is not "scanning". The page says nothing is
+// happening and offers "Scan again", which starts a new scan (gap G76).
+#[test]
+fn an_ended_scan_is_not_shown_as_scanning_and_can_be_started_again() {
+    let (mut rig, radio) = on(script_scan_ends());
+    rig.add_run_ms(1000);
+    shows(&rig, &["Galaxy Buds Pro"]);
+    assert!(rig.says("Nearby \u{b7} scanning"));
+    rig.add_run_ms(6_000);
+    hides(
+        &rig,
+        &[
+            "Nearby \u{b7} scanning",
+            "No devices found yet",
+            "Galaxy Buds Pro",
+        ],
+    );
+    shows(&rig, &["Nearby", "Scan again"]);
+    assert!(!radio.scanning());
+    #[cfg(feature = "snapshots")]
+    rig.add_snapshot("add_scan_ended_dark");
+    rig.add_click("Scan again");
+    rig.add_run_ms(1000);
+    assert!(radio.scanning(), "a new scan runs");
+    assert!(rig.says("Nearby \u{b7} scanning"));
+    shows(&rig, &["Galaxy Buds Pro"]);
+    hides(&rig, &["Scan again"]);
 }
 
 // mock :1226 (`cancelled`).
