@@ -12,3 +12,4 @@
 pub mod frame;
 pub mod messages;
 pub mod recognise;
+pub mod scrub;

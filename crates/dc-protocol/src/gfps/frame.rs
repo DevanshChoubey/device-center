@@ -78,6 +78,11 @@ impl Decoder {
         self.dropped
     }
 
+    /// How many bytes of an unfinished frame are buffered.
+    pub fn buffered(&self) -> usize {
+        self.pending.len()
+    }
+
     /// The payload length the buffered header announces, once four bytes are in.
     fn announced(&self) -> Option<usize> {
         match self.pending.as_slice() {
