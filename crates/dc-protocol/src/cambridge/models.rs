@@ -41,7 +41,7 @@ pub struct EqSpec {
 
 impl EqSpec {
     /// The preset whose gains equal `gains` exactly, else `None` (shown as Custom;
-    /// `cambridgeBudsDevice.js:400-411`).
+    /// `cambridgeBudsDevice.js:400-406`).
     pub fn preset_of(&self, gains: &EqGains) -> Option<EqPreset> {
         self.presets
             .iter()
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(get(EqPreset::Voice), [-360, -276, -60, 24, 180, 228, -282]);
     }
 
-    // derived-upstream: cambridgeBudsDevice.js:400-411 (exact match, else 'custom'), c7d169b.
+    // derived-upstream: cambridgeBudsDevice.js:400-406 (exact match, else 'custom'), c7d169b.
     #[test]
     fn preset_of_matches_exactly_or_none() {
         let eq = a100().caps.eq.unwrap();

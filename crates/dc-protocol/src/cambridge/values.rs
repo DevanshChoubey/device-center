@@ -108,12 +108,12 @@ impl VoicePrompt {
     }
 }
 
-/// Minutes until the buds power off by themselves; 0 means never (`AutoPowerOff`, :454-458).
+/// Minutes until the buds power off by themselves; 0 means never (`AutoPowerOff`, :122-126).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PowerOffMinutes(pub u16);
 
 impl PowerOffMinutes {
-    /// The three wire bytes `[hours, minutes, 0]` (`autoPowerOffToBytes`, :460-462). Hours above
+    /// The three wire bytes `[hours, minutes, 0]` (`autoPowerOffToBytes`, :128-130). Hours above
     /// 255 cannot occur for a `u16` of minutes below 15300 and saturate beyond it.
     pub fn to_bytes(self) -> [u8; 3] {
         let hours = u8::try_from(self.0 / 60).unwrap_or(u8::MAX);
@@ -122,7 +122,7 @@ impl PowerOffMinutes {
     }
 
     /// The minutes in a reply: `h * 60 + m + round(s / 60)` in integers (`bytesToAutoPowerOff`,
-    /// :464-469). `None` when fewer than three bytes are present.
+    /// :132-137). `None` when fewer than three bytes are present.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let [hours, minutes, seconds, ..] = *bytes else {
             return None;
@@ -141,7 +141,7 @@ impl PowerOffMinutes {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EqGains(pub [i16; 7]);
 
-/// Which EQ the buds are using (`QcUserEqPreset`, :390).
+/// Which EQ the buds are using (`QcUserEqPreset`, :58).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqSlot {
     /// The user EQ bands (0x3F).
@@ -245,7 +245,7 @@ impl Side {
     }
 }
 
-/// What a touch gesture does (`TouchActions`, :486-495).
+/// What a touch gesture does (`TouchActions`, :154-163).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TouchAction {
     /// Nothing.
@@ -268,7 +268,7 @@ pub enum TouchAction {
     Custom,
 }
 
-/// Which battery a level in a battery reply belongs to (`QcBatteryId`, :383-388).
+/// Which battery a level in a battery reply belongs to (`QcBatteryId`, :51-56).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatteryId {
     /// A single battery (0x00).
@@ -385,8 +385,8 @@ mod tests {
         assert_eq!(BatteryId::Unknown(9).raw(), 9);
     }
 
-    // derived-upstream: cambridgeBudsConfig.js:128-137 (`bytesToAutoPowerOff`: h*60 + m +
-    // Math.round(s/60)) and :124-126 (`autoPowerOffToBytes`), c7d169b. Values worked by hand.
+    // derived-upstream: cambridgeBudsConfig.js:132-137 (`bytesToAutoPowerOff`: h*60 + m +
+    // Math.round(s/60)) and :128-130 (`autoPowerOffToBytes`), c7d169b. Values worked by hand.
     #[test]
     fn power_off_bytes() {
         assert_eq!(PowerOffMinutes(30).to_bytes(), [0, 30, 0]);

@@ -4,5 +4,6 @@
 //! Cambridge Audio (Melomania) protocol, ported from BudsLink: GAIA frames over the serial
 //! profile, with Qualcomm and Cambridge vendor commands.
 
+pub mod frame;
 pub mod models;
 pub mod values;
