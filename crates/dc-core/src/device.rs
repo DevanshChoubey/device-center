@@ -28,6 +28,8 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Xiaomi and Redmi.
+    Xiaomi,
 }
 
 /// A stable 16-byte device identifier.

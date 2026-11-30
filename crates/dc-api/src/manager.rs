@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
+use dc_protocol::model::XIAOMI_UUID;
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
@@ -45,6 +46,7 @@ use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::ticket::{Completer, Repaint, Ticket};
+use crate::xiaomi_snapshot::xiaomi_unreadable;
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod start;
@@ -63,6 +65,25 @@ const NOT_RECOGNISED: &str = "this device's model is not recognised";
 /// Refusal for a Galaxy Buds model whose protocol layout is not ported.
 const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
+/// Where the 16-byte challenge a Xiaomi or Redmi link opens with comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChallengeSource {
+    /// Fresh random bytes for every link (the only choice outside tests and replays).
+    Random,
+    /// These bytes on every link, so a recorded fixture's handshake can be replayed.
+    Fixed([u8; 16]),
+}
+
+impl fmt::Debug for ChallengeSource {
+    /// The bytes are never printed.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Random => f.write_str("Random"),
+            Self::Fixed(_) => f.write_str("Fixed"),
+        }
+    }
+}
+
 /// How the manager runs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ManagerConfig {
@@ -78,6 +99,8 @@ pub struct ManagerConfig {
     /// `dc --trace-frames` and `dc record`; see [`frames`](crate::frames)). `None` by default:
     /// raw frames are never logged unless asked for (rule D8).
     pub frames: Option<FrameSink>,
+    /// The challenge a Xiaomi or Redmi link opens with. [`ChallengeSource::Random`] by default.
+    pub challenge: ChallengeSource,
 }
 
 impl ManagerConfig {
@@ -87,6 +110,7 @@ impl ManagerConfig {
             id_key,
             reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
             frames: None,
+            challenge: ChallengeSource::Random,
         }
     }
 
@@ -112,6 +136,7 @@ impl fmt::Debug for ManagerConfig {
             .field("id_key", &"<hidden>")
             .field("reconnect_backoff_ms", &self.reconnect_backoff_ms)
             .field("frames", &self.frames)
+            .field("challenge", &self.challenge)
             .finish()
     }
 }
@@ -136,6 +161,9 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Xiaomi or Redmi earbud, recognised by its service UUID. Its model comes from the
+    /// earbuds' own VID/PID once the session runs, never from the OS.
+    Xiaomi(Uuid128),
 }
 
 impl Kind {
@@ -146,6 +174,10 @@ impl Kind {
         // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
+        }
+        // Xiaomi next: its UUID wins over Fast Pair and the like, and no Sony device lists it.
+        if device.uuids.contains(&XIAOMI_UUID) {
+            return Self::Xiaomi(XIAOMI_UUID);
         }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
@@ -183,6 +215,10 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Xiaomi(_) => {
+                let model = crate::xiaomi_snapshot::known_model(s);
+                xiaomi_unreadable(s, model, &ReadError::NotConnected);
+            }
         }
     }
 
@@ -230,6 +266,14 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Xiaomi(_) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, None, Some(DeviceClass::Earbuds));
+                s.brand = Some(Brand::Xiaomi);
+                xiaomi_unreadable(&mut s, None, &ReadError::NotConnected);
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
@@ -548,7 +592,27 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::Xiaomi(_)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
+            )
+            | None => None,
+        }
+    }
+
+    /// The fixture `brand` header value a recording of this device needs: `Some("xiaomi")` for a
+    /// Xiaomi or Redmi device, `None` for every other one.
+    pub fn brand_header(&self, id: &DeviceId) -> Option<&'static str> {
+        match self.shared.devices().get(id).map(|e| e.kind) {
+            Some(Kind::Xiaomi(_)) => Some("xiaomi"),
+            Some(
+                Kind::SonyV1 { .. }
+                | Kind::SonyV2 { .. }
+                | Kind::Galaxy(..)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -676,11 +740,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Xiaomi(_) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -927,6 +993,13 @@ fn upsert(
             } else {
                 None
             }
+        }
+        Kind::Xiaomi(profile) => {
+            let kind = supervisor::SessionKind::Xiaomi {
+                profile,
+                challenge: shared.config.challenge,
+            };
+            start_when_connected(id, entry, device.connected, kind)
         }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };

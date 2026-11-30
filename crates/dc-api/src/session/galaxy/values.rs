@@ -519,7 +519,7 @@ impl Visitor for Stale {
 /// is not connected, or that another app holds the control channel, is about an earlier state
 /// and is false now: it goes back to "not read on this link yet" (rule A1). Any other reading is
 /// left alone.
-pub(super) struct NotBusy;
+pub(crate) struct NotBusy;
 
 impl Visitor for NotBusy {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
@@ -535,7 +535,7 @@ impl Visitor for NotBusy {
 /// The device did not answer the extended status request: every reading that has no current
 /// value of this link becomes `Error(NoReply)`. A value a push already delivered stays, and so
 /// does a reason that is not about the link (not reported, invalid value, unsupported).
-pub(super) struct NoReply;
+pub(crate) struct NoReply;
 
 impl Visitor for NoReply {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {

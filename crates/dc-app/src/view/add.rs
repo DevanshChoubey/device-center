@@ -119,7 +119,7 @@ impl Target {
         match self.hint {
             None => ArtKind::Mic,
             Some(h) => match h.brand {
-                Brand::Samsung => ArtKind::Earbuds,
+                Brand::Samsung | Brand::Xiaomi => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -135,6 +135,8 @@ impl Target {
             Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
+                // The mock has no Xiaomi tone.
+                Brand::Xiaomi => ToneKind::Neutral,
                 Brand::Sony => ToneKind::Sony,
             },
             None => ToneKind::Neutral,

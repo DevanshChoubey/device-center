@@ -484,6 +484,22 @@ async fn unknown_touch_action_is_refused() {
     .await;
 }
 
+// our rule A3 and the brand plan (Xiaomi, task 6): a Galaxy session has no Xiaomi settings;
+// refused with nothing sent
+#[tokio::test(start_paused = true)]
+async fn galaxy_session_refuses_xiaomi_setting() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Xiaomi(crate::xiaomi::XiaomiSetting::AdaptiveNc(true)),
+        ApiError::FeatureNotOnModel {
+            feature: "Xiaomi and Redmi settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
+}
+
 // plan call 11 and the session's own rule: a Galaxy session has no Sony settings; refused with
 // nothing sent
 #[tokio::test(start_paused = true)]

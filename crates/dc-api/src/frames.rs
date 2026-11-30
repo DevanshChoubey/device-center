@@ -23,8 +23,9 @@ use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID, XIAOMI_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
+use dc_protocol::xiaomi::scrub::XiaomiScrubber;
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
     TransportError, TransportEvent, render,
@@ -153,6 +154,17 @@ pub fn recording_header_with(
     from: RecordedFrom,
     protocol: Option<&str>,
 ) -> String {
+    recording_header_branded(model, from, protocol, None)
+}
+
+/// [`recording_header_with`] with a `brand` line after the `protocol` line when `brand` is given
+/// (for example `xiaomi`, so the recording replays on the Xiaomi service).
+pub fn recording_header_branded(
+    model: Option<&str>,
+    from: RecordedFrom,
+    protocol: Option<&str>,
+    brand: Option<&str>,
+) -> String {
     let mut header = match from {
         RecordedFrom::Device => vec![("provenance".to_owned(), "observed".to_owned())],
         RecordedFrom::Replay => vec![
@@ -170,6 +182,9 @@ pub fn recording_header_with(
     }
     if let Some(protocol) = protocol {
         header.push((PROTOCOL_HEADER.to_owned(), protocol.to_owned()));
+    }
+    if let Some(brand) = brand {
+        header.push(("brand".to_owned(), brand.to_owned()));
     }
     header.extend([
         ("address".to_owned(), RECORDING_ADDRESS.to_owned()),
@@ -347,6 +362,9 @@ impl Transport for Tap {
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    None if service == XIAOMI_UUID => {
+                        TapScrubber::Xiaomi(XiaomiScrubber::new(rules))
+                    }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -392,6 +410,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Xiaomi and Redmi frames.
+    Xiaomi(XiaomiScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +419,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Xiaomi(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +427,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Xiaomi(s) => s.finish(),
         }
     }
 }
@@ -516,6 +538,24 @@ mod tests {
     use super::*;
 
     const OWN: &str = "02:00:00:00:00:01";
+
+    // our rule: a recording of a Xiaomi device says `brand: xiaomi` right after the model, so it
+    // replays on the Xiaomi service; any other recording has no brand line.
+    #[test]
+    fn xiaomi_recording_header_has_a_brand_line() {
+        let with = recording_header_branded(
+            Some("Redmi Buds 6 Pro"),
+            RecordedFrom::Replay,
+            None,
+            Some("xiaomi"),
+        );
+        assert!(
+            with.contains("# model: Redmi Buds 6 Pro\n# brand: xiaomi\n# address:"),
+            "{with}"
+        );
+        let without = recording_header_with(None, RecordedFrom::Device, None);
+        assert!(!without.contains("brand"), "{without}");
+    }
 
     /// A Sony frame by the upstream algorithm (sonySocketBase.js `_encodeSonyMessage`, c7d169b),
     /// transcribed here rather than taken from our encoder.

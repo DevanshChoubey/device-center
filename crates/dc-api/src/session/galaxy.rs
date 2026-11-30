@@ -52,11 +52,11 @@ use tracing::{Instrument as _, debug, info, info_span, trace};
 mod values;
 mod write;
 
-pub(crate) use self::values::{Stale, visit_galaxy};
+pub(crate) use self::values::{NoReply, NotBusy, Stale, Visitor, visit_galaxy};
 
 use self::values::{
-    NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
-    apply_status_update, apply_touch, apply_touch_lock, visit,
+    apply_ambient_level, apply_extended, apply_firmware, apply_noise_control, apply_status_update,
+    apply_touch, apply_touch_lock, visit,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;

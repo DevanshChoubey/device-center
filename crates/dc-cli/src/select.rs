@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && xiaomi_settled(s)
         }
     }
 }
@@ -133,7 +134,8 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.dsee)
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
-        || pending(&s.voice_notifications);
+        || pending(&s.voice_notifications)
+        || xiaomi_pending(s);
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)
@@ -149,6 +151,54 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             || pending(&g.one_earbud)
             || pending(&g.outside_double_tap)
             || pending(&g.ambient_custom)
+    })
+}
+
+/// Whether every Xiaomi or Redmi reading has this link's answer (a device without them has none
+/// to wait for).
+fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
+    let Some(x) = &s.xiaomi else {
+        return true;
+    };
+    !(waiting(&x.noise_control)
+        || waiting(&x.adaptive_nc)
+        || waiting(&x.auto_answer)
+        || waiting(&x.dual_connection)
+        || waiting(&x.adaptive_sound)
+        || waiting(&x.low_latency)
+        || waiting(&x.eq_preset)
+        || waiting(&x.custom_eq)
+        || waiting(&x.gestures)
+        || waiting(&x.noise_cycle)
+        || waiting(&x.immersive)
+        || waiting(&x.spatial_scene)
+        || waiting(&x.in_ear))
+}
+
+/// Whether a write to a Xiaomi or Redmi setting waits for the device.
+fn xiaomi_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.xiaomi.as_ref().is_some_and(|x| {
+        pending(&x.noise_control)
+            || pending(&x.adaptive_nc)
+            || pending(&x.auto_answer)
+            || pending(&x.dual_connection)
+            || pending(&x.adaptive_sound)
+            || pending(&x.low_latency)
+            || pending(&x.eq_preset)
+            || pending(&x.custom_eq)
+            || pending(&x.gestures)
+            || pending(&x.noise_cycle)
+            || pending(&x.immersive)
+            || pending(&x.spatial_scene)
     })
 }
 

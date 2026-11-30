@@ -255,6 +255,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(xiaomi) = &s.xiaomi {
+        return crate::render_xiaomi::lines(s, xiaomi);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -333,7 +336,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     }
     // A Galaxy device has none of the Sony noise control and equalizer lines: its own come
     // with `settings_lines`.
-    if s.galaxy.is_none() {
+    if s.galaxy.is_none() && s.xiaomi.is_none() {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -380,7 +383,11 @@ pub(crate) fn device(s: &DeviceSnapshot) -> String {
     format!(
         "{} ({})",
         name(s),
-        s.model.unwrap_or("model not recognised")
+        s.model.unwrap_or(if s.xiaomi.is_some() {
+            "model not identified yet"
+        } else {
+            "model not recognised"
+        })
     )
 }
 
@@ -402,11 +409,11 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
 /// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
 /// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    match &s.galaxy {
-        Some(_) => {
+    match (&s.galaxy, &s.xiaomi) {
+        (Some(_), _) | (_, Some(_)) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
         }
-        None => format!(
+        (None, None) => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
              --user stop sonyd) and try again.",
             device(s)

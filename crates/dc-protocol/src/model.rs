@@ -63,6 +63,11 @@ pub const GALAXY_MEP_UUID: Uuid128 = Uuid128([
 pub const GALAXY_LEGACY_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x02, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfd,
 ]);
+/// Xiaomi and Redmi earbuds service UUID (`redmiBudsDevice.js:20`,
+/// `0000fd2d-0000-1000-8000-00805f9b34fb`).
+pub const XIAOMI_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0xfd, 0x2d, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
+]);
 
 /// What the OS tells us about a paired device before any connection.
 #[derive(Debug, Clone, Copy)]
@@ -250,6 +255,15 @@ mod tests {
 
     const V1: &str = "96cc203e-5068-46ad-b32d-e316f5e069ba";
     const V2: &str = "956c7b26-d49a-4ba8-b03f-b17d393cb6e2";
+
+    // derived-upstream: redmiBudsDevice.js:20 (`0000fd2d-0000-1000-8000-00805f9b34fb`), c7d169b
+    #[test]
+    fn xiaomi_uuid_parses_from_upstream_text() {
+        assert_eq!(
+            Uuid128::parse("0000fd2d-0000-1000-8000-00805f9b34fb"),
+            Some(XIAOMI_UUID)
+        );
+    }
 
     fn uuid(s: &str) -> Uuid128 {
         Uuid128::parse(s).unwrap()

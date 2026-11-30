@@ -43,7 +43,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
 | OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |
 | Realme | Planned | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models |
-| Xiaomi and Redmi | Planned | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models |
+| Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` at `c7d169b` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 recognised by VID/PID; settings on Redmi Buds 3 Pro, 5 Pro, 6 Play, 6 Pro, 8 Lite and 8 Pro; the other 26 battery and firmware only; settings in `dc` only |
 | Sennheiser | Planned | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 8 models |
 | Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
 | Cambridge Audio | Planned | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | 1 model |

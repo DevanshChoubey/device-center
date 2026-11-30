@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
 #[cfg(feature = "replay")]
 use dc_api::testing::{self, ReplayOptions};
-use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint, load_or_create_id_key};
+use dc_api::{
+    ChallengeSource, DeviceManager, DeviceSnapshot, ManagerConfig, Repaint, load_or_create_id_key,
+};
 use dc_core::{Clock, DeviceId};
 
 use crate::Failure;
@@ -193,9 +195,13 @@ fn start_replay(
     paths: &[PathBuf],
     clock: Clock,
     repaint: Repaint,
-    config: ManagerConfig,
+    mut config: ManagerConfig,
 ) -> Result<DeviceManager, Failure> {
-    DeviceManager::start(replayed(paths)?, clock, repaint, config).map_err(|e| start_failure(&e))
+    let (transport, challenge) = replayed(paths)?;
+    if let Some(challenge) = challenge {
+        config.challenge = ChallengeSource::Fixed(challenge);
+    }
+    DeviceManager::start(transport, clock, repaint, config).map_err(|e| start_failure(&e))
 }
 
 /// Unreachable: without the `replay` feature there is no `--replay` option to fill `paths`.
@@ -210,7 +216,7 @@ fn start_replay(
 }
 
 #[cfg(feature = "replay")]
-fn replayed(paths: &[PathBuf]) -> Result<testing::ReplayTransport, Failure> {
+fn replayed(paths: &[PathBuf]) -> Result<(testing::ReplayTransport, Option<[u8; 16]>), Failure> {
     let mut texts = Vec::new();
     for path in paths {
         let text = std::fs::read_to_string(path).map_err(|e| {
@@ -225,8 +231,19 @@ fn replayed(paths: &[PathBuf]) -> Result<testing::ReplayTransport, Failure> {
         .iter()
         .map(|t| (t.as_str(), ReplayOptions::default()))
         .collect();
-    testing::recorded_many(&devices)
-        .map_err(|e| Failure::new(1, format!("Cannot replay the fixtures: {e}")))
+    // A replayed Xiaomi or Redmi session opens with the challenge its fixture was written with;
+    // every link of one run draws the same one, so the fixtures must agree on it.
+    let mut challenges = texts.iter().filter_map(|t| testing::replay_challenge(t));
+    let challenge = challenges.next();
+    if challenges.any(|c| Some(c) != challenge) {
+        return Err(Failure::new(
+            2,
+            "The replayed Xiaomi fixtures must use the same challenge.",
+        ));
+    }
+    let transport = testing::recorded_many(&devices)
+        .map_err(|e| Failure::new(1, format!("Cannot replay the fixtures: {e}")))?;
+    Ok((transport, challenge))
 }
 
 /// Where the device-id key lives: the user's data directory, `device-center` inside it.

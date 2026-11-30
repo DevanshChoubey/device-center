@@ -43,8 +43,60 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Xiaomi | Xiaomi FlipBuds Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi AirDots 3 Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 3 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 3 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (the app lists the battery) |
+| Earbuds | Xiaomi | Redmi Buds 4 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 4 Active | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 4 Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 5 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 5 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (the app lists the battery) |
+| Earbuds | Xiaomi | Redmi Buds 6 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 6 Active | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 6 Lite | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (the app lists the battery) |
+| Earbuds | Xiaomi | Redmi Buds 6 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (the app lists the battery) |
+| Earbuds | Xiaomi | Redmi Buds 6s | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 7s | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 8 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 8 Active | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Redmi Buds 8 Lite | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (the app lists the battery) |
+| Earbuds | Xiaomi | Redmi Buds 8 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (the app lists the battery) |
+| Earbuds | Xiaomi | Redmi Buds SE | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Air SE | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 3 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 3 Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 3T Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 4 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 4 Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 5 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 5 Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Buds 6 | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Open Wear | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
+| Earbuds | Xiaomi | Xiaomi Open Wear Pro | 🟡 | — | — | | | not tested on hardware; battery and firmware only (upstream runs no settings for this model) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
+
+Notes on the Xiaomi and Redmi rows (nothing in them has been checked on hardware yet, so the last
+three columns are empty):
+
+- All 32 models upstream lists are recognised, by the VID and PID the earbuds report after the
+  handshake (not by the OS, so a model shows as "not identified yet" until the session has run).
+  Settings run on six: Redmi Buds 3 Pro, 5 Pro, 6 Play, 6 Pro, 8 Lite and 8 Pro. The other 26
+  show battery and firmware only, because upstream comments out their feature blocks.
+- Settings are in `dc` only (`dc set <device> xiaomi …`); the app lists the device with its
+  battery and says so. Ring / find my buds and the serial number are not ported.
+- Ported from BudsLink `redmiBuds/` at `c7d169b`, run against derived fixtures; **derived, not
+  verified on hardware**. They stay Untested until an observed fixture exists.
+- Hardware checklist for the first Xiaomi or Redmi owner (record firmware, OS and date; then
+  `dc record` a session and commit it as an observed fixture):
+  - Does the handshake pass, and in what order do the earbuds send their challenge and confirm?
+  - Do replies echo our sequence number (plan call 2)? Is byte 0 of a GET reply a length (call 12)?
+  - Does `GET 0x25` return adaptive NC (call 8)? Does the Redmi Buds 8 Lite answer `GET 0x0B`?
+  - Does every write confirm by read-back, and does the device send an `F2` response?
+  - What modalias does BlueZ report (could the model be known before connecting)?
+  - Does the device also advertise the Fast Pair UUID?
 
 Notes on the Sony rows (nothing in them has been checked on hardware yet, so the last three
 columns are empty):

@@ -1461,3 +1461,220 @@ fn pair_refuses_without_a_terminal() {
     );
     assert_eq!(stdout(&output), "");
 }
+
+// ---- Xiaomi and Redmi earbuds ----------------------------------------------------------------
+
+const SIX_PRO: &str = include_str!("../../dc-api/tests/fixtures/redmi_buds_6_pro_init_derived.txt");
+
+// derived-upstream: redmiBudsSocket.js _setConfig/_getConfig framing (a SET `F2` carrying
+// `[len-1, 00, type, value]` after our next sequence number 0x10, acknowledged by the earbuds, then
+// our read-back `F3` 250 ms later at 0x11 and its answer), c7d169b, computed by hand like the
+// fixture it extends; config 2f is low latency (setLowLatency), value 01 is on. The read-back is
+// our deviation (rule A5), not upstream.
+const SET_LOW_LATENCY_ON: &str = "500 out fe dc ba c4 f2 00 05 10 03 00 2f 01 ef\n\
+510 in fe dc ba 04 f2 00 02 00 10 ef\n\
+750 out fe dc ba c4 f3 00 03 11 00 2f ef\n\
+760 in fe dc ba 04 f3 00 06 00 11 03 00 2f 01 ef\n";
+
+/// The six-Pro fixture with the low-latency exchange before its last push: lines are matched in
+/// file order, and `dc set` starts as soon as the first reads have settled.
+fn six_pro_with_low_latency_set() -> String {
+    SIX_PRO.replace("1390 in", &format!("{SET_LOW_LATENCY_ON}1390 in"))
+}
+
+/// The text of the status line `label`, after its padding.
+fn xiaomi_line<'a>(text: &'a str, label: &str) -> &'a str {
+    let prefix = format!("  {label:<26} ");
+    text.lines()
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
+        .unwrap_or_else(|| panic!("no {label} line in {text}"))
+}
+
+#[test]
+fn status_on_a_xiaomi_replay() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", SIX_PRO);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Buds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Studio Buds (Redmi Buds 6 Pro)"), "{text}");
+    // derived-upstream: the fixture's replies (battery push 4b 4b, info reply firmware 1.2.3.4,
+    // GET 0b `01 0a`, GET 07 `05`, GET 1d `0b`), c7d169b; the words are ours
+    assert!(
+        xiaomi_line(&text, "Battery, left").starts_with("75%  live, "),
+        "{text}"
+    );
+    assert!(
+        xiaomi_line(&text, "Firmware").starts_with("1.2.3.4  read "),
+        "{text}"
+    );
+    assert!(
+        xiaomi_line(&text, "Noise control").starts_with("noise cancelling, level 10  read "),
+        "{text}"
+    );
+    assert!(
+        xiaomi_line(&text, "Equalizer").starts_with("bass  read "),
+        "{text}"
+    );
+    assert!(
+        xiaomi_line(&text, "Immersive").starts_with("on, head tracking  read "),
+        "{text}"
+    );
+    assert!(
+        xiaomi_line(&text, "Low latency").starts_with("Off  read "),
+        "{text}"
+    );
+    // none of the Sony lines is shown for a Xiaomi device
+    assert!(!text.contains("Listening mode"), "{text}");
+    assert!(!text.contains("Speak-to-chat"), "{text}");
+    // the earbuds push this only when worn or taken off: not a missing reply
+    assert!(
+        xiaomi_line(&text, "In ear").starts_with("—  not reported yet"),
+        "{text}"
+    );
+}
+
+#[test]
+fn set_low_latency_on_xiaomi_confirmed() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", &six_pro_with_low_latency_set());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Buds",
+        "xiaomi",
+        "low-latency",
+        "on",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Studio Buds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn xiaomi_settings_are_not_flat_under_set() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", SIX_PRO);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Buds",
+        "low-latency",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn set_transparency_without_strength_explains() {
+    let env = Env::new();
+    // the stream holds no SET frame: the write is refused before anything is sent, because the
+    // device never reported a transparency strength to keep
+    let fixture = env.fixture("buds.txt", SIX_PRO);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Buds",
+        "xiaomi",
+        "noise-control",
+        "transparency",
+    ]);
+    assert_ne!(out.status.code(), Some(0));
+    let err = stderr(&out);
+    assert!(err.contains("transparency strength"), "{err}");
+    assert!(err.contains("--strength"), "{err}");
+}
+
+#[test]
+fn custom_eq_out_of_range_rejected_by_clap() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", SIX_PRO);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Buds",
+        "xiaomi",
+        "custom-eq",
+        "0,0,0,0,0,0,0,0,0,7",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("not in"), "{}", stderr(&out));
+}
+
+#[cfg(unix)]
+#[test]
+fn record_of_a_xiaomi_replay_replays() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", SIX_PRO);
+    let out_path = env.dir.path().join("recorded.txt");
+    let expected_lines = SIX_PRO.lines().filter(|l| !l.starts_with('#')).count();
+    let child = spawn(
+        &env,
+        &[
+            "--replay",
+            path(&fixture),
+            "record",
+            "Studio Buds",
+            "--out",
+            path(&out_path),
+        ],
+    );
+    wait_until("every chunk recorded", || {
+        std::fs::read_to_string(&out_path)
+            .is_ok_and(|t| t.lines().filter(|l| !l.starts_with('#')).count() >= expected_lines)
+    });
+    interrupt(&child);
+    let (code, _out, _err) = finish(child);
+    assert_eq!(code, Some(0));
+    let recorded = std::fs::read_to_string(&out_path).unwrap();
+    assert!(recorded.contains("# brand: xiaomi\n"), "{recorded}");
+    // the recording starts before the earbuds are identified, so it has no model header; the
+    // `brand` header is what makes it replay
+    assert!(!recorded.contains("# model:"), "{recorded}");
+    // the challenge is in the first frame, so the recording needs no header for it
+    assert!(!recorded.contains("challenge"), "{recorded}");
+    let direct = env.run(&["--replay", path(&fixture), "status", "Studio Buds"]);
+    let again = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);
+    assert_eq!(again.status.code(), Some(0));
+    // the same readings and values; only the times (the clock of each run) differ
+    let values = |text: String| -> Vec<String> {
+        text.lines()
+            .skip(1)
+            .map(|l| l.split("  ").take(2).collect::<Vec<_>>().join("  "))
+            .collect()
+    };
+    assert_eq!(values(stdout(&again)), values(stdout(&direct)));
+}
+
+#[test]
+fn replayed_xiaomi_fixtures_with_different_challenges_are_refused() {
+    let env = Env::new();
+    let first = env.fixture("one.txt", SIX_PRO);
+    // a second device whose fixture opens with another challenge (the first out frame's payload)
+    let other = SIX_PRO
+        .replace(
+            "# address: 02:00:00:00:00:01",
+            "# address: 02:00:00:00:00:02",
+        )
+        .replace(
+            "01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f ef\n10 in",
+            "01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0e ef\n10 in",
+        );
+    assert_ne!(other, SIX_PRO);
+    let second = env.fixture("two.txt", &other);
+    let out = env.run(&["--replay", path(&first), "--replay", path(&second), "list"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("must use the same challenge"),
+        "{}",
+        stderr(&out)
+    );
+}

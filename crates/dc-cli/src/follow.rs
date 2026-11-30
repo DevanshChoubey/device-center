@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use dc_api::DeviceSnapshot;
 use dc_api::frames::{
-    FrameRecord, RecordedFrom, recording_header_with, recording_line, with_unmasked_warning,
+    FrameRecord, RecordedFrom, recording_header_branded, recording_line, with_unmasked_warning,
 };
 use dc_core::DeviceId;
 
@@ -43,11 +43,12 @@ impl Recording {
         s: &DeviceSnapshot,
         from: RecordedFrom,
         protocol: Option<&str>,
+        brand: Option<&str>,
     ) -> Result<Self, Failure> {
         let file = File::create(path)
             .map_err(|e| Failure::new(1, format!("Cannot create {}: {e}", path.display())))?;
         let mut out = BufWriter::new(file);
-        out.write_all(recording_header_with(s.model, from, protocol).as_bytes())?;
+        out.write_all(recording_header_branded(s.model, from, protocol, brand).as_bytes())?;
         out.flush()?;
         Ok(Self {
             out,
@@ -167,7 +168,8 @@ fn follow(
     let mut recording = record
         .map(|p| {
             let protocol = app.manager.protocol_header(&s.id);
-            Recording::create(p, &s, app.recorded_from, protocol)
+            let brand = app.manager.brand_header(&s.id);
+            Recording::create(p, &s, app.recorded_from, protocol, brand)
         })
         .transpose()?;
     let verb = if recording.is_some() {

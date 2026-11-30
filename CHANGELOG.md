@@ -3,6 +3,18 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Xiaomi and Redmi earbuds in `dc` (all 32 models upstream lists are recognised by VID and PID;
+  settings on six: Redmi Buds 3 Pro, 5 Pro, 6 Play, 6 Pro, 8 Lite and 8 Pro; the rest show battery
+  and firmware only). `dc set <device> xiaomi …` changes noise control and its strength, adaptive
+  NC, the equalizer and custom EQ, gestures, the noise cycle, auto answer, dual connection,
+  adaptive sound, low latency and immersive sound; `dc status` shows each with its freshness. The
+  app lists these devices with their battery. Untested on hardware.
+- `dc record` writes a `# brand: xiaomi` line for a Xiaomi or Redmi device, so a recording replays.
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

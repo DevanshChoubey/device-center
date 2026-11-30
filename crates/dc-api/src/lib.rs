@@ -22,12 +22,24 @@ mod snapshot;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
+mod xiaomi_snapshot;
+
+/// Xiaomi and Redmi earbud types: the readings, the settings and their value types.
+pub mod xiaomi {
+    pub use crate::xiaomi_snapshot::{
+        GestureAction, GestureKind, GestureTable, ModeStrength, NcLevel, NoiseMode, Side, SidePair,
+        Spatial, SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoise, XiaomiNoiseCycle,
+        XiaomiReadings, XiaomiSetting,
+    };
+}
 
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
-pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
+pub use manager::{
+    ChallengeSource, DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT,
+};
 pub use pairing::{
     Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,
     Pairing, Prompt, Recognition,
