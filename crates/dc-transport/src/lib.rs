@@ -33,7 +33,8 @@ pub use link::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
 };
 pub use radio::{
-    ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_EVENTS,
-    PairError, PairEvent, PairSession, Paired, Prompt, SCAN_EVENTS, ScanEvent, ScanSession,
+    ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_ANSWERS,
+    PAIR_EVENTS, PairError, PairEvent, PairSession, Paired, Prompt, SCAN_EVENTS, ScanEvent,
+    ScanSession,
 };
 pub use recorded::RecordedTransport;

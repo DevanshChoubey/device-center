@@ -441,7 +441,7 @@ pub(super) fn apply_firmware(s: &mut DeviceSnapshot, version: String, freshness:
 /// A pass over every reading the session owns: the batteries, the firmware, the wear states and
 /// the settings. The Sony-only fields of a Galaxy device are `Unsupported` for good and are not
 /// visited.
-pub(super) trait Visitor {
+pub(crate) trait Visitor {
     /// A reading that cannot be written.
     fn reading<T>(&mut self, reading: &mut Reading<T>);
 
@@ -458,46 +458,51 @@ pub(super) fn visit(s: &mut DeviceSnapshot, v: &mut impl Visitor) {
     }
     v.reading(&mut s.firmware);
     if let Some(g) = s.galaxy.as_mut() {
-        // Every field is named, so a reading added to `GalaxyReadings` cannot be missed.
-        let GalaxyReadings {
-            wear,
-            noise_control,
-            ambient_level,
-            anc_level,
-            noise_cycle,
-            detect_conversations,
-            conversation_timeout,
-            eq,
-            stereo_balance,
-            touch_lock,
-            touch_and_hold,
-            sidetone,
-            one_earbud,
-            outside_double_tap,
-            ambient_custom,
-        } = g;
-        for part in wear {
-            v.reading(&mut part.reading);
-        }
-        v.write(noise_control);
-        v.write(ambient_level);
-        v.write(anc_level);
-        v.write(noise_cycle);
-        v.write(detect_conversations);
-        v.write(conversation_timeout);
-        v.write(eq);
-        v.write(stereo_balance);
-        v.write(touch_lock);
-        v.write(touch_and_hold);
-        v.write(sidetone);
-        v.write(one_earbud);
-        v.write(outside_double_tap);
-        v.write(ambient_custom);
+        visit_galaxy(g, v);
     }
 }
 
+/// Runs `v` over every Galaxy-specific reading: the wear states and the settings.
+pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
+    // Every field is named, so a reading added to `GalaxyReadings` cannot be missed.
+    let GalaxyReadings {
+        wear,
+        noise_control,
+        ambient_level,
+        anc_level,
+        noise_cycle,
+        detect_conversations,
+        conversation_timeout,
+        eq,
+        stereo_balance,
+        touch_lock,
+        touch_and_hold,
+        sidetone,
+        one_earbud,
+        outside_double_tap,
+        ambient_custom,
+    } = g;
+    for part in wear {
+        v.reading(&mut part.reading);
+    }
+    v.write(noise_control);
+    v.write(ambient_level);
+    v.write(anc_level);
+    v.write(noise_cycle);
+    v.write(detect_conversations);
+    v.write(conversation_timeout);
+    v.write(eq);
+    v.write(stereo_balance);
+    v.write(touch_lock);
+    v.write(touch_and_hold);
+    v.write(sidetone);
+    v.write(one_earbud);
+    v.write(outside_double_tap);
+    v.write(ambient_custom);
+}
+
 /// The link dropped at `.0`: a pending write is not confirmed and every value is stale.
-pub(super) struct Stale(pub(super) Timestamp);
+pub(crate) struct Stale(pub(crate) Timestamp);
 
 impl Visitor for Stale {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {

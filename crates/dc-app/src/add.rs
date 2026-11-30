@@ -6,9 +6,10 @@
 //! nothing.
 
 use std::fmt;
+use std::time::Duration;
 
 use dc_api::DeviceManager;
-use dc_core::DeviceId;
+use dc_core::{DeviceId, Timestamp};
 
 use crate::route::Route;
 
@@ -73,7 +74,13 @@ pub enum AddAnswer {
 
 /// The Add a device flow. A stub until Task 12.
 #[derive(Debug, Default)]
-pub struct AddFlow {}
+pub struct AddFlow {
+    /// Whether the page is open (between `enter` and `leave`).
+    active: bool,
+    /// When a timed state of the flow next needs a frame (a timeout, a delay). Task 12 sets it
+    /// from its rules; it is read on the app clock, never a wall clock of its own.
+    wake_at: Option<Timestamp>,
+}
 
 #[allow(
     clippy::unused_self,
@@ -85,17 +92,68 @@ impl AddFlow {
     /// the manager (the app calls this again when boot finishes).
     pub fn enter(&mut self, m: Option<&DeviceManager>) {
         let _ = m;
+        self.active = true;
     }
 
     /// The page was left: stop scanning and cancel anything unconfirmed.
-    pub fn leave(&mut self) {}
+    pub fn leave(&mut self) {
+        self.active = false;
+        self.wake_at = None;
+    }
 
-    /// Takes in what happened since the last frame. Never blocks.
-    pub fn poll(&mut self) {}
+    /// Whether the page is open: `enter` was called and `leave` was not, since.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// Takes in what happened since the last frame, on the app clock (`now`). Never blocks.
+    /// Answers when the flow next needs a frame with no event to wake it (a timed state is live),
+    /// or `None` if nothing is timed. The app folds it into its repaint schedule.
+    pub fn poll(&mut self, now: Timestamp) -> Option<Duration> {
+        let at = self.wake_at?;
+        let ms = at.as_millis().saturating_sub(now.as_millis()).max(0);
+        Some(Duration::from_millis(u64::try_from(ms).unwrap_or(0)))
+    }
+
+    /// Arms a timed state that needs a frame at `at`. For tests; Task 12 sets `wake_at` itself.
+    #[cfg(test)]
+    pub(crate) fn arm_for_test(&mut self, at: Timestamp) {
+        self.wake_at = Some(at);
+    }
 
     /// Applies an intent of the page. A page to go to, if the intent asks for one.
     pub fn apply(&mut self, i: AddIntent, m: Option<&DeviceManager>) -> Option<Route> {
         let _ = (i, m);
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poll_answers_the_time_to_the_next_timed_state() {
+        let mut flow = AddFlow::default();
+        let now = Timestamp::from_millis(1_000_000);
+        assert_eq!(flow.poll(now), None, "nothing is timed yet");
+        flow.arm_for_test(Timestamp::from_millis(1_015_000));
+        assert_eq!(flow.poll(now), Some(Duration::from_secs(15)));
+        let later = Timestamp::from_millis(1_010_000);
+        assert_eq!(flow.poll(later), Some(Duration::from_secs(5)));
+        // Due or overdue: ask for a frame at once.
+        let due = Timestamp::from_millis(1_020_000);
+        assert_eq!(flow.poll(due), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn leaving_ends_the_timed_state() {
+        let mut flow = AddFlow::default();
+        flow.enter(None);
+        flow.arm_for_test(Timestamp::from_millis(5_000));
+        flow.leave();
+        assert!(!flow.is_active());
+        assert_eq!(flow.poll(Timestamp::from_millis(0)), None);
     }
 }

@@ -545,10 +545,11 @@ pub fn art_for(class: Option<DeviceClass>) -> Art {
     }
 }
 
-/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:445).
-fn brand_label(brand: Brand) -> &'static str {
+/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:445; Samsung, :516).
+pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
+        Brand::Samsung => "Samsung",
     }
 }
 
