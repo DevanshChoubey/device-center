@@ -108,7 +108,7 @@ pub struct BatteryRecord {
     pub level: u8,
 }
 
-/// The charging byte (`_parseBatteryStatus` :552-571; call 2).
+/// The charging byte (`_parseBatteryStatus` :557-571; call 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChargeState {
     /// `01`.
@@ -1150,7 +1150,7 @@ mod tests {
     }
 
     // derived-upstream: the set* functions of boseBudsSocket.js and the payloads in
-    // boseBudsDevice.js (:1012-1142), c7d169b, computed by hand.
+    // boseBudsDevice.js (:1137-1142), c7d169b, computed by hand.
     #[test]
     fn set_requests_match_upstream() {
         let b = |r, m| req(r, m).unwrap();
@@ -1264,7 +1264,7 @@ mod tests {
         ));
     }
 
-    // derived-upstream: _parseBatteryLevel (:505-550), c7d169b, computed by hand.
+    // derived-upstream: _parseBatteryLevel (:510-550), c7d169b, computed by hand.
     #[test]
     fn battery_records() {
         let rec = |bud, level| BatteryRecord { bud, level };
@@ -1298,7 +1298,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: _parseBatteryStatus (:552-571) with plan call 2, c7d169b.
+    // derived-upstream: _parseBatteryStatus (:557-571) with plan call 2, c7d169b.
     #[test]
     fn charging_bytes() {
         let c = |b| dec(&status(0x0205, &[b]), qcue());
@@ -1307,7 +1307,7 @@ mod tests {
         assert_eq!(c(2), Ok(Message::Charging(ChargeState::Unknown(2))));
     }
 
-    // derived-upstream: _parseInEarState (:573-588), c7d169b: left bit 0, right bit 1.
+    // derived-upstream: _parseInEarState (:578-588), c7d169b: left bit 0, right bit 1.
     #[test]
     fn in_ear_bits() {
         let c = |b| dec(&status(0x0209, &[b]), qcue());
@@ -1334,7 +1334,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: _parseEq (:590-639), c7d169b: records [min max gain id].
+    // derived-upstream: _parseEq (:595-633), c7d169b: records [min max gain id].
     #[test]
     fn eq_layout() {
         let p = [0xf8, 8, 0, 0, 0xf8, 8, 2, 1, 0xf8, 8, 0xfe, 2];
@@ -1364,7 +1364,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: _parseCnc (:835-855), c7d169b: level = max - p1, enabled = p2 & 1.
+    // derived-upstream: _parseCnc (:840-849), c7d169b: level = max - p1, enabled = p2 & 1.
     #[test]
     fn cnc_layout() {
         let c = |p: &[u8]| dec(&status(0x0105, p), qcue());
@@ -1426,7 +1426,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: _parseSideTone (:897-915) and _parseAnr (:641-659), c7d169b.
+    // derived-upstream: _parseSideTone (:902-909) and _parseAnr (:646-653), c7d169b.
     #[test]
     fn sidetone_and_anr_values() {
         let s = |p: &[u8]| dec(&status(0x010b, p), qcue());
@@ -1438,7 +1438,7 @@ mod tests {
         assert_eq!(a(&[1, 0x0b]), Ok(Message::Anr(AnrMode::High)));
     }
 
-    // derived-upstream: _parseAutoPause (:972-990), _parseAutoAnswer (:952-970) with call 2.
+    // derived-upstream: _parseAutoPause (:977-984), _parseAutoAnswer (:957-964) with call 2.
     #[test]
     fn auto_pause_out_of_set_is_an_error() {
         assert!(matches!(
@@ -1455,7 +1455,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: _parseSpatialAudio (:857-874), c7d169b, with call 2.
+    // derived-upstream: _parseSpatialAudio (:861-868), c7d169b, with call 2.
     #[test]
     fn spatial_values() {
         let s = |b| dec(&status(0x050f, &[b]), qcue());
@@ -1482,7 +1482,7 @@ mod tests {
         ));
     }
 
-    // derived-upstream: _handleMessage (:158-358) gating; deviations in plan call 3, c7d169b.
+    // derived-upstream: _handleMessage (:158-359) gating; deviations in plan call 3, c7d169b.
     #[test]
     fn operators_and_gating() {
         assert!(matches!(
@@ -1525,7 +1525,7 @@ mod tests {
         ));
     }
 
-    // derived-upstream: _parseFirmware (:475-489), c7d169b; call 2 (not UTF-8 is an error).
+    // derived-upstream: _parseFirmware (:480-489), c7d169b; call 2 (not UTF-8 is an error).
     #[test]
     fn firmware_text() {
         assert_eq!(

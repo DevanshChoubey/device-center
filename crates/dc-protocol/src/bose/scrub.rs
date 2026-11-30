@@ -208,8 +208,8 @@ mod tests {
         }
     }
 
-    // derived-upstream: the Task 4 frames (battery _parseBatteryLevel :505-550, firmware
-    // _parseFirmware :475-489), c7d169b, computed by hand.
+    // derived-upstream: the Task 4 frames (battery _parseBatteryLevel :510-550, firmware
+    // _parseFirmware :480-489), c7d169b, computed by hand.
     #[test]
     fn battery_and_firmware_are_kept() {
         let battery = frame(0x0202, 3, &[0x46, 0, 0, 2, 0x41, 0, 0, 1, 0x32, 0, 0, 3]);

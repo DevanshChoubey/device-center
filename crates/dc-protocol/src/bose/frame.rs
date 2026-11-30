@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(Decoder::new().push(&two).len(), 2);
     }
 
-    // derived-upstream: _encodeBose :108 (`payload.length & 0xFF` truncates; we refuse), c7d169b.
+    // derived-upstream: _encodeBose :109 (`payload.length & 0xFF` truncates; we refuse), c7d169b.
     #[test]
     fn payload_too_long_is_an_error() {
         assert_eq!(

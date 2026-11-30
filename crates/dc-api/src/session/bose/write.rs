@@ -1,5 +1,5 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), boseBuds/boseBudsDevice.js (the
-// setters :602-775, :1137-1142 `_setCustomEq`), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), boseBuds/boseBudsSocket.js (the
+// setters :635-1067) and boseBudsDevice.js (`_setCustomEq` :1137-1142), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Writes in the Bose session: refuse, mark pending, send once, confirm by what the device

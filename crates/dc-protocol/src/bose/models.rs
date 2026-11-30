@@ -39,7 +39,7 @@ pub struct AnrValues {
     pub high: u8,
 }
 
-/// The raw sidetone codes of a model (`sideTone`, `QC35SE.js:41-46`).
+/// The raw sidetone codes of a model (`sideTone`, `QC35SE.js:16-21`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SidetoneValues {
     /// Code for off.
@@ -539,8 +539,8 @@ mod tests {
         assert!(c.anr.is_none() && c.auto_power_off.is_none());
     }
 
-    // derived-upstream: deviceConfigs/QC35.js (:11-15 anr, :21 automaticPowerOffTimer),
-    // QC35SE.js (:11-15, :17-22 sideTone, :24), c7d169b.
+    // derived-upstream: deviceConfigs/QC35.js (:11-15 anr, :20 automaticPowerOffTimer),
+    // QC35SE.js (:10-14 anr, :16-21 sideTone, :23 automaticPowerOffTimer), c7d169b.
     #[test]
     fn qc35_family_caps_are_translated() {
         for id in [BoseModelId::Qc35, BoseModelId::Qc35Ii] {
@@ -553,7 +553,7 @@ mod tests {
         assert!(model_by_id(BoseModelId::Qc35Ii).caps.sidetone.is_some());
     }
 
-    // derived-upstream: boseBudsDevice.js isBoseBuds (:21-44), regex :36, c7d169b.
+    // derived-upstream: boseBudsDevice.js isBoseBuds (:21-44), regex :34, c7d169b.
     #[test]
     fn modalias_picks_the_model() {
         assert_eq!(
@@ -566,31 +566,31 @@ mod tests {
         );
     }
 
-    // derived-upstream: boseBudsDevice.js:36 regex `/v009Ep([0-9A-Fa-f]{4})d/`, c7d169b.
+    // derived-upstream: boseBudsDevice.js:34 regex `/v009Ep([0-9A-Fa-f]{4})d/`, c7d169b.
     #[test]
     fn modalias_needs_the_d() {
         assert_eq!(detect("bluetooth:v009Ep4072"), None);
     }
 
-    // derived-upstream: boseBudsDevice.js:36 (the regex has no `i` flag), c7d169b.
+    // derived-upstream: boseBudsDevice.js:34 (the regex has no `i` flag), c7d169b.
     #[test]
     fn vendor_literal_is_case_sensitive() {
         assert_eq!(detect("bluetooth:V009EP4072D0100"), None);
     }
 
-    // derived-upstream: boseBudsDevice.js:36, c7d169b (another vendor id does not match).
+    // derived-upstream: boseBudsDevice.js:34, c7d169b (another vendor id does not match).
     #[test]
     fn other_vendor_is_none() {
         assert_eq!(detect("bluetooth:v054Cp4072d0100"), None);
     }
 
-    // derived-upstream: boseBudsDevice.js:41-42 (id must be in the list), c7d169b.
+    // derived-upstream: boseBudsDevice.js:40-41 (id must be in the list), c7d169b.
     #[test]
     fn unknown_product_is_none() {
         assert_eq!(detect("bluetooth:v009Ep9999d0100"), None);
     }
 
-    // derived-upstream: boseBudsDevice.js:30-34 (`pending` for no modalias), c7d169b.
+    // derived-upstream: boseBudsDevice.js:28-32 (`pending` for no modalias), c7d169b.
     #[test]
     fn missing_modalias_needs_modalias() {
         for m in [None, Some("")] {
@@ -598,7 +598,7 @@ mod tests {
         }
     }
 
-    // derived-upstream: boseBudsDevice.js:26-28, c7d169b.
+    // derived-upstream: boseBudsDevice.js:25-26, c7d169b.
     #[test]
     fn needs_both_uuids() {
         let m = Some("bluetooth:v009Ep4072d0100");

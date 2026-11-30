@@ -1,7 +1,7 @@
 //! Writes: confirmed only by what the device reports, never re-sent, one at a time.
 //!
 //! Every fixture here is an init exchange plus the write lines after it (times from 1000). The
-//! SET bytes are derived-upstream from the setters of boseBudsDevice.js (the layouts of the
+//! SET bytes are derived-upstream from the setters of boseBudsSocket.js (the layouts of the
 //! plan's Task 4 table); the replies are the STATUS layouts the parse functions read. The
 //! confirmation rule itself is ours (plan call 6, rule A5): upstream confirms nothing.
 
@@ -47,7 +47,7 @@ fn bands(gains: [i8; 3]) -> Vec<EqBand> {
         .collect()
 }
 
-// derived-upstream: boseBudsDevice.js setCnc (SETGET `01 05`, payload [cncMax - level, on]: level
+// derived-upstream: boseBudsSocket.js setCnc :851-855 (SETGET `01 05`, payload [cncMax - level, on]: level
 // 7 of 10 is 3) and the STATUS layout of _parseCnc, c7d169b; the confirmation is ours.
 #[tokio::test(start_paused = true)]
 async fn cnc_write_confirmed() {
@@ -79,7 +79,7 @@ async fn cnc_write_confirmed() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: boseBudsDevice.js audio mode selection (START `1f 03`, payload [index, 0]) and
+// derived-upstream: boseBudsSocket.js setCurrentAudioMode :706-710 (START `1f 03`, payload [index, 0]) and
 // its RESULT reply (`1f 03 06`), c7d169b; the QCUE presets name index 1 "Aware".
 #[tokio::test(start_paused = true)]
 async fn audio_mode_write_confirmed_by_result() {

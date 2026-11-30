@@ -34,9 +34,9 @@ async fn qc_ultra_earbuds_init_reads_every_value() {
             freshness: snapshot_at(41)
         }
     );
-    // derived-upstream: boseBudsSocket.js _parseBattery :505-540 (records level, 0, 0, id; ids
+    // derived-upstream: boseBudsSocket.js _parseBatteryLevel :510-550 (records level, 0, 0, id; ids
     // 2 left, 1 right, 3 case: 0x46 = 70, 0x41 = 65, 0x32 = 50), c7d169b; charging goes to the
-    // case (boseBudsDevice.js :557-571) and arrives at 83, so the case carries that time
+    // case (boseBudsSocket.js _parseBatteryStatus :557-571) and arrives at 83, so the case carries that time
     assert_eq!(
         part_battery(&s, Part::Left),
         Some(&Reading::Value {
@@ -248,7 +248,7 @@ async fn qc_ultra_headphones_reads_battery_and_firmware_only() {
 }
 
 // derived-upstream: boseBudsSocket.js _processQueue :60-87 (250 ms release) and
-// _handleMessage :116-127 (every frame is handled), c7d169b; our deviation (plan call 4): the
+// processData :116-127 (every frame is handled), c7d169b; our deviation (plan call 4): the
 // reading of a GET nobody answered is NoReply, not blank. The sidetone reply (fixture time 230)
 // is removed; its GET goes out at 209, so the auto-answer GET goes out at 459 and its reply
 // (due at 251, already past) arrives at once.
@@ -263,7 +263,7 @@ async fn unanswered_get_is_no_reply_and_next_is_sent() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: _handleMessage :116-127 handles every frame, whether or not a request waits
+// derived-upstream: processData :116-127 handles every frame, whether or not a request waits
 // for it, c7d169b. The sidetone GET goes out at 209 and its reply arrives at 610: the request
 // no longer holds the queue, so it is a Live reading.
 #[tokio::test(start_paused = true)]
@@ -302,7 +302,7 @@ async fn push_is_live() {
             live_at(400)
         )
     );
-    // derived-upstream: _parseInEarState (:573-588), c7d169b: left is bit 0, right is bit 1, so
+    // derived-upstream: _parseInEarState (:578-588), c7d169b: left is bit 0, right is bit 1, so
     // 0x01 is the left bud in and the right out
     assert_eq!(
         in_ear(&s),

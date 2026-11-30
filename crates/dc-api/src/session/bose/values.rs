@@ -1,5 +1,5 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), boseBuds/boseBudsSocket.js
-// (`_handleMessage` :169-358, battery and charging :505-571) and boseBudsDevice.js (battery and
+// (`_handleMessage` :158-359, battery and charging :510-571) and boseBudsDevice.js (battery and
 // charging use :776-784, :827-829), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
