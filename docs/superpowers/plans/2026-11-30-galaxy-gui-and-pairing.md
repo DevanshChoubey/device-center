@@ -26,7 +26,7 @@ point, except the gaps the owner accepts in `docs/m2-mock-gaps.md`.
 only for the fixture generator.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md` at commit
-`ad7aa27` (PR #25, the newest commit on `m2-mock-galaxy` on 2026-11-30): §3 (changes to approved screens), §4.1 (Galaxy page, value table, states,
+`ad7aa27` (PR #25; the newest commit on `m2-mock-galaxy` on 2026-11-30 is `a3b71d1`, which only renumbers the gap row to G48, so the spec and mock are unchanged since `ad7aa27`): §3 (changes to approved screens), §4.1 (Galaxy page, value table, states,
 writes), §4.2 (Add flow, ten steps, tips table), §5 (interface requests), §6 (tests), §7 (open
 questions). Section 4.2 step 7b at `ad7aa27` decides the model check: "Checking the model…"
 lasts until BlueZ reports `ServicesResolved`, and "Model information not reported" comes from a
@@ -46,7 +46,7 @@ means `design/mock/index.html:N, commit ad7aa27`. Notes:
 
 **Not in this plan:**
 - The tray (M4). The mock draws Galaxy tray rows (mock :869-876), but `dc-app` has no tray.
-  Gap row G48.
+  Gap row G49.
 - Windows and macOS scan and pair. Their `Transport` impls inherit the default methods, which
   report `NotOnThisPlatform` (M3 fills them).
 - A "Turn on Bluetooth" button (spec §7 q4, not drawn).
@@ -83,7 +83,7 @@ means `design/mock/index.html:N, commit ad7aa27`. Notes:
    hinted correctly) shows the success state with interim copy. The step reads "Recognised as
    Samsung Galaxy Buds2" with the sub line "Controls for this model are not ported yet.". The sub
    line reuses the copy at mock :1111, the mock draws no such success, and it is recorded as gap
-   G49.
+   G50.
 7. **The passkey-enter dialog shows the 0000 sentence only when the hint's brand is Sony**
    (spec §4.2 step 6).
 8. **The CLI prompt (rule A4 parity):**
@@ -95,7 +95,7 @@ means `design/mock/index.html:N, commit ad7aa27`. Notes:
    - There is no `--yes` flag. Passkey prompts are asked on the terminal with the dialogs' words.
 9. **The Galaxy `snapshot` link variant is built only if the Galaxy session can produce
    `Freshness::Snapshot`.** Task 3 checks `session/galaxy/values.rs`. If it cannot, the id is not
-   in the checklist and gap G50 says the state is unreachable.
+   in the checklist and gap G51 says the state is unreachable.
 10. **Unported layouts are marked by a typed reason, not a new field.** Every reading of a Galaxy
     model without a session is `Unsupported { reason: NOT_PORTED }`, with
     `pub const NOT_PORTED: &str = "not ported yet"` in `dc-api` (spec §4.1: "every reading
@@ -201,7 +201,9 @@ means `design/mock/index.html:N, commit ad7aa27`. Notes:
 | 14 | Mock comparison, checklist, owner hardware check | final | all | — |
 
 File ownership is exclusive. A file is written only by the task that lists it. When a later
-task needs a hook in a shared file, the earlier task creates that hook.
+task needs a hook in a shared file, the earlier task creates that hook. There is one exception,
+`docs/m2-mock-gaps.md`. Task 1 writes a placeholder row for every reserved number ("reserved:
+Task N"), and each task edits only its own rows.
 
 ---
 
@@ -209,16 +211,16 @@ task needs a hook in a shared file, the earlier task creates that hook.
 
 **Files:**
 - Modify: `docs/interface-requests.md` (append rows)
-- Modify: `docs/m2-mock-gaps.md` (append G48–G50, and reserve G51–G63 by task, as below; G47 is
-  already the "last seen yesterday" row from PR #25)
+- Modify: `docs/m2-mock-gaps.md` (append G49–G51, and reserve G52–G64 by task, as below; G48 is
+  already the "last seen yesterday" row from PR #25, renumbered at `a3b71d1`)
 - Modify: `docs/brands.md` (Samsung row: Galaxy Buds Pro "in app, untested")
 - Create: `docs/galaxy-mock-checklist.md`
 
 **Interfaces:**
 - Produces the checklist's state ids, which Task 3 (`all_galaxy_state_ids`) and Task 12
   (`all_add_state_ids`) build exactly.
-- Gap numbers each task may use: Task 3 G51–G52, Task 4 G53–G54, Task 5 G55, Task 6 G56, Task 7
-  G57, Task 8 G58, Task 12 G59–G62, Task 13 G63.
+- Placeholder gap rows, which Task 1 writes now. The numbers each task may use: Task 3 G52–G53, Task 4 G54–G55, Task 5 G56, Task 6 G57, Task 7
+  G58, Task 8 G59, Task 12 G60–G63, Task 13 G64.
 
 - [ ] **Step 1: File the interface requests.** One row each, in the format `| Date | From task |
   Crate | Request | Decision |`, date 2026-11-30, decision "accepted (spec §5, PR #25)":
@@ -233,9 +235,9 @@ task needs a hook in a shared file, the earlier task creates that hook.
     `PAIR_EFFECT`, `PAIR_TIMEOUT`, `Pairing`, `PairView`, `PairDone`, `Recognition` and
     `PairFailure`; `testing::radio`. Signatures are in Task 11.
 - [ ] **Step 2: Add the gap rows** in the existing column format:
-  - G48, the tray (M4): mock :869-876 draws Galaxy rows.
-  - G49, the recognised-but-unported success: ruling 6.
-  - G50, the Galaxy `snapshot` variant, filled or dropped by Task 3 (ruling 9).
+  - G49, the tray (M4): mock :869-876 draws Galaxy rows.
+  - G50, the recognised-but-unported success: ruling 6.
+  - G51, the Galaxy `snapshot` variant, filled or dropped by Task 3 (ruling 9).
   - Add a line to G6: the Galaxy banners follow it (ruling 13). Mark G38c "closed by Task 15".
   - Mark G41 (the interim "not in the app yet" notice) "superseded by Task 4 of this plan" and
     G12 (Add device) "closed by Task 12". Delete neither row.
@@ -243,20 +245,22 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - Grammar: `galaxy-<page>.<theme>[.<variant>]` and `add-<state>.<theme>`.
   - Each id is one matrix row: `` | `id` | mock anchor | panel settings | result | ``. Result is
     left empty for Task 14.
-  - The ids are exactly the tables below, each in `dark` and `light`. That is 166 ids if G50
-    keeps `snapshot` (164 if not): 59 Galaxy and 24 Add states, times two themes.
+  - The ids are exactly the tables below, each in `dark` and `light`. That is 190 ids if G51
+    keeps `snapshot` (188 if not): 71 Galaxy and 24 Add states, times two themes.
+  - Each anchor names the mock lines and, where one exists, the review screenshot
+    `design/mock/review/<name>.<theme>.png` at `ad7aa27` (for example `galaxy.anc-failed`).
 
   **Galaxy ids**. Each id's panel setting is the mock control (`m-glink`, `m-gwear`, `m-gread`,
   `m-gmodel`, `pend`) that reproduces it.
 
   | page | variants (beyond the default) | anchor |
   | --- | --- | --- |
-  | `galaxy-device` | `snapshot`, `stale`, `reconnecting`, `unread`, `connecting`, `busy`, `unported`, `one-case`, `both-closed`, `bud-off`, `case-nr`, `low-bud`, `firmware`, `noreply`, `noreply2`, `unrec`, `invalid`, `ambient`, `off`, `mode-pending`, `mode-failed`, `anc-pending`, `anc-failed`, `amb-pending` | mock :962-987, :997-1003, :1040-1067 |
+  | `galaxy-device` | `snapshot`, `stale`, `reconnecting`, `unread`, `connecting`, `busy`, `unported`, `one-case`, `both-closed`, `bud-off`, `case-nr`, `low-bud`, `firmware`, `noreply`, `noreply2`, `unrec`, `invalid`, `ambient`, `off`, `mode-pending`, `mode-failed`, `anc-pending`, `anc-failed`, `amb-pending`, `amb-failed`, `nofw`, `forget` | mock :962-987, :997-1003, :1040-1067 |
   | `galaxy-home` | `busy`, `stale`, `low-bud`, `failed`, `unrec`, `noreply2` | mock :600, :662-663, :840, :988-996 |
-  | `galaxy-noise` | `firmware`, `noreply`, `unrec`, `detect-pending`, `tmo-failed` | mock :1078-1081 |
-  | `galaxy-ambient` | `firmware`, `custom-pending`, `sidetone-failed` | mock :1084-1087 |
-  | `galaxy-sound` | `noreply`, `unrec`, `invalid`, `eq-pending`, `bal-failed` | mock :1082-1083 |
-  | `galaxy-controls` | `noreply`, `noreply2`, `unrec`, `touch-pending`, `cycle-pending`, `cycle-refused`, `lock-failed` | mock :1088-1090 |
+  | `galaxy-noise` | `firmware`, `noreply`, `unrec`, `stale`, `detect-pending`, `tmo-failed` | mock :1078-1081 |
+  | `galaxy-ambient` | `firmware`, `custom-pending`, `custom-failed`, `sidetone-failed` | mock :1084-1087 |
+  | `galaxy-sound` | `noreply`, `unrec`, `invalid`, `stale`, `eq-pending`, `eq-failed`, `bal-pending`, `bal-failed` | mock :1082-1083 |
+  | `galaxy-controls` | `noreply`, `noreply2`, `unrec`, `stale`, `touch-pending`, `touch-failed`, `cycle-pending`, `cycle-failed`, `cycle-refused`, `lock-pending`, `lock-failed` | mock :1088-1090 |
   | `galaxy-about` | `nofw`, `busy` | mock :1041, :1091 |
 
   **Add ids**: `add-scan` (Galaxy Buds Pro already paired: "Paired" and Open), `add-scan-unpaired`,
@@ -336,7 +340,7 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - The sidebar "Add device" button goes to `Route::AddDevice` (active style there).
   - `Intent::Add` is forwarded to `core.add`.
 - Modify: `crates/dc-app/src/view/labels.rs` (`sub_title` for the new sub pages: "Noise Control",
-  "Sound", "Ambient Sound", "Controls & Gestures", mock :1051-1055)
+  "Sound", "Ambient Sound", "Controls & Gestures", the More row titles at mock :1060-1063)
 - Modify: `crates/dc-app/src/view/sub.rs` (`stale_since` arms)
 - Modify: `crates/dc-app/src/core.rs`:
   - `pub add: crate::add::AddFlow`.
@@ -344,6 +348,10 @@ task needs a hook in a shared file, the earlier task creates that hook.
     `AddDevice`.
   - `AddFlow::poll()` runs each frame.
 - Modify: `crates/dc-app/src/lib.rs` (`mod add;`)
+- Modify: `crates/dc-app/src/view/mod.rs` (`pub mod galaxy; pub mod add;`)
+- Modify: `crates/dc-app/src/screens/mod.rs`, in addition to the above: `pub mod add_dialogs;`.
+  `shell.rs` calls `add_dialogs::show(ui, core, svgs, pal)` over the page on `Route::AddDevice`,
+  in the same place `confirm::show` is called.
 - Modify: `crates/dc-app/src/widgets/seg.rs` (a `galaxy` style flag: disabled segments at 0.4
   opacity, mock :372; a pending segment gets a 2 px dashed tone outline, mock :371, and stays at
   full opacity while disabled, mock :373; a `wrap` flag, mock :381)
@@ -355,6 +363,8 @@ task needs a hook in a shared file, the earlier task creates that hook.
     afterwards.
   - `crates/dc-app/src/screens/add.rs`: draws only the head, "Add a device" / "Put the device in
     pairing mode. Only devices you choose are paired." (mock :1154). Task 12 owns it afterwards.
+  - `crates/dc-app/src/screens/add_dialogs.rs` (draws nothing) and `crates/dc-app/src/view/add.rs`
+    (an empty module). Task 12 owns both afterwards.
   - `crates/dc-app/src/view/galaxy/mod.rs`: the shared view core, below.
   - `crates/dc-app/src/view/galaxy/{page,home,noise,ambient,sound,about,controls}.rs`: empty
     module stubs. Each is owned by the task named in its doc line.
@@ -362,7 +372,7 @@ task needs a hook in a shared file, the earlier task creates that hook.
     fallback of mock :1041-1044. Task 4 owns it afterwards.
   - `crates/dc-app/src/screens/galaxy_sub/mod.rs`: the frame (banner, group helper `grp`, write
     line under a group, footnote); dispatch to `noise`, `ambient`, `sound`, `about` and
-    `controls`. For a `gs` state, every sub page draws the device page's About group (mock :1075).
+    `controls`. For a `gs` state, every sub page draws the device page's About group (mock :1076).
   - `crates/dc-app/src/screens/galaxy_sub/{noise,ambient,sound,about,controls}.rs`: stubs that
     draw the frame only.
   - `crates/dc-app/src/widgets/chips.rs`: toggle chips (mock :375-380): 28 px tall, radius 999,
@@ -382,9 +392,12 @@ task needs a hook in a shared file, the earlier task creates that hook.
     `pub fn status(s: &DeviceSnapshot) -> Option<GalaxyStatus>`. `None` means the device is not
     Galaxy. The rules, from the `gs` logic at mock :976-986:
     - `Unported`: any reading is `Unsupported { NOT_PORTED }`.
-    - `Busy`: `link == ControlChannelBusy`, or the readings are `Error(ControlChannelBusy)`.
-    - `Connecting`: `link == Connecting` and nothing has been read.
-    - `Unread`: not connected and no value was read this run.
+    - `Busy`: the readings are `Error(ControlChannelBusy)`. `LinkState` has no busy variant
+      (`crates/dc-core/src/link.rs`: `Connecting`, `Connected`, `Reconnecting`, `Lost`,
+      `NotConnected`).
+    - `Connecting`: `link == LinkState::Connecting` and nothing has been read.
+    - `Unread`: `link == LinkState::NotConnected { last_seen: None }` and no reading is a
+      `Value`.
     - Otherwise `Ready`.
   - `pub struct StatusCopy { pub part_note, pub fresh_text, pub fresh_short, pub nav_note:
     &'static str }` and `pub fn status_copy(GalaxyStatus) -> StatusCopy`. The four rows are
@@ -509,7 +522,7 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - mode;
   - an `anc` segment shown only while `NoiseReduction`, an `amb` slider shown only while
     `Ambient`;
-  - five More rows with their sub lines, mock :1056-1062.
+  - five More rows with their sub lines, mock :1058-1065.
 
 - [ ] **Step 1: Failing tests:**
   - `wear_rows_use_mock_words`: the default reads "In ear" twice. `one-case` gives right "In the
@@ -522,7 +535,7 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - `invalid_anc_is_out_of_range_and_no_option_on`: "Out of range (4)", with neither level on.
   - `unknown_mode_note`: `unrec` gives the mode status "Noise control: unrecognised value (7).
     Device Center does not know this mode." with no segment on (mock :974, :685).
-  - `more_rows_sub_lines` (default, mock :1057-1061):
+  - `more_rows_sub_lines` (default, mock :1060-1064):
     - "Voice detection: off · One earbud: on";
     - "Equalizer: Dynamic · Balance 16 of 32";
     - "Custom: off · Sidetone: off";
@@ -551,6 +564,11 @@ task needs a hook in a shared file, the earlier task creates that hook.
     shows what the earbuds last confirmed. Changes are off while not connected.").
   - `galaxy_values_after_shutdown_are_old` (Review Focus 1): after the manager shuts down, wear
     reads "· as of" and no control is enabled.
+  - `amb_failed_still_current`: after 5 s with no confirming report, the line reads "Galaxy Buds
+    Pro did not confirm ambient level. Still 2 of 3." with Try again.
+  - `nofw_about_dash`: `nofw` gives About firmware "—" with the sub line of mock :1042.
+  - `forget_opens_the_confirm_dialog`: clicking Forget opens the dialog naming Galaxy Buds Pro
+    (mock :888-893); nothing is sent until it is confirmed.
   - Snapshot `galaxy_device_states` over every `galaxy-device.*` id.
 - [ ] **Step 2: Run** `cargo nextest run -p dc-app galaxy_device`. Expected: FAIL.
 - [ ] **Step 3: Implement** `page()` and `screens::galaxy::show`. The mode segment reuses the
@@ -625,6 +643,8 @@ task needs a hook in a shared file, the earlier task creates that hook.
     wait and one earbud.
   - `firmware_one_earbud_not_reported`.
   - `detect_pending_line`.
+  - `noise_stale_says_as_of_and_disabled`: `stale` gives "as of 14:29" values and every control
+    disabled.
   - `tmo_failed_still_10_seconds`: "… did not confirm voice detection wait. Still 10 seconds.".
   - `custom_written_as_one_set`: moving "Right volume" to 3 sends
     `AmbientCustom{enabled: false, left: 2, right: 3, tone: 2}`. The footnote is "Custom ambient
@@ -632,6 +652,8 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - `firmware_hides_custom_sliders`: only the switch row is drawn, reading "Not reported by this
     firmware".
   - `sidetone_failed_line`.
+  - `custom_failed_still_the_set`: "… did not confirm custom ambient sound." with Try again, and
+    the sliders show the last confirmed set {off, 2, 2, 2}.
   - Snapshot `galaxy_noise_ambient_states` over `galaxy-noise.*` and `galaxy-ambient.*`.
 - [ ] **Step 2: Run** FAIL. **Step 3: Implement.** **Step 4: Run** PASS.
 - [ ] **Step 5: Commit** `dc-app: Galaxy Noise Control and Ambient Sound`.
@@ -661,6 +683,10 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - `balance_shows_n_of_32_no_centre`.
   - `eq_pending_dashed_outline` (a drawn-state assertion through `testing`).
   - `bal_failed_still`.
+  - `bal_pending_slider_disabled`: with the ack held, the slider is disabled and the line reads
+    "Waiting for Galaxy Buds Pro to confirm balance…".
+  - `eq_failed_still_dynamic`: "… did not confirm equalizer. Still Dynamic." with Try again.
+  - `sound_stale_presets_disabled`: `stale` disables every preset and the slider.
   - `about_firmware_not_reported_yet`: `nofw` gives "—" with "Not reported yet. The earbuds send
     it a moment after connecting." (mock :1091).
   - `about_in_gs_state_is_device_about`: `busy` shows the device page's About group.
@@ -680,7 +706,7 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - Touch panel: two switches.
   - Touch and hold: one wrap segment per side, five options each. Left offers "Assistant",
     "Noise control", "Volume", "Spotify", "Other (left action)"; right offers the same, ending
-    "Other (right action)" (mock :934, :1074).
+    "Other (right action)" (mock :933, :1074).
   - Noise control cycle: chips per side (Off, Ambient Sound, Noise Cancelling).
 - Writes:
   - `TouchAndHold{left: Some(a), right: None}` for a left click (and the mirror for the right).
@@ -706,6 +732,11 @@ task needs a hook in a shared file, the earlier task creates that hook.
   - `every_control_disabled_while_a_write_waits`: with a touch write held, both touch segments,
     the switches and every chip are disabled.
   - `lock_failed_still_off`.
+  - `lock_pending_switch_disabled`: with the ack held, the lock switch keeps full opacity and every
+    other control is disabled.
+  - `touch_failed_still_noise_control`: "… did not confirm touch and hold. Still noise control."
+  - `cycle_failed_still_the_shown_cycle`: the chips show the last confirmed cycle, with Try again.
+  - `controls_stale_disabled`: `stale` disables both segments, the switches and every chip.
   - The footnotes "Other is an action the Samsung app defines for that earbud. Device Center
     cannot show what it does." and "Touch and hold steps through the modes you tick. Each earbud
     needs at least one." (mock :1089-1090).
@@ -745,7 +776,8 @@ pub struct Paired { pub connected: bool }
 pub enum PairEvent { Prompt(Prompt), PromptEnded, BondedAfterCancel, Done(Result<Paired, PairError>),
                      ServicesResolved }   // after Done(Ok): BlueZ ServicesResolved turned true
 pub struct PairSession { pub events: mpsc::Receiver<PairEvent> }
-impl PairSession { pub fn answer(&self, a: Answer); pub fn cancel(&self); }       // Drop = cancel
+impl PairSession { pub fn answer(&self, a: Answer); pub fn cancel(&self); }
+// Drop = cancel before Done; after Done(Ok), cancel and Drop only stop the model watch
 // Transport (link.rs), additive:
 fn scan(&self) -> BoxFuture<'_, ScanSession>;            // default: one Adapter(NotOnThisPlatform)
 fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>>; // default: Err(NotOnThisPlatform)
@@ -805,7 +837,10 @@ fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>>; /
 - Consumes (Task 9): `Prompt`, `Answer`, `PairEvent`, `PairError`, `PairSession`.
 - Produces:
   - `fn map_pair_error(e: &bluer::Error, we_cancelled: bool, we_said_no: bool) -> PairError`.
-  - `fn prompt_of(req: AgentRequest) -> Option<Prompt>` (pure).
+  - `fn prompt_of(req: AgentRequest) -> Option<Prompt>` (pure), with a private `enum
+    AgentRequest { Confirmation { passkey: u32 }, Passkey, PinCode, DisplayPasskey { passkey: u32 },
+    DisplayPinCode { code: String }, Authorization, AuthorizeService }` built from the bluer
+    agent callbacks.
   - `BluezTransport::pair`, as follows:
     - It registers an `Agent` for the session, with `request_default: false`.
     - It calls `Device::pair()`. Dropping that future sends `CancelPairing`.
@@ -882,14 +917,16 @@ impl DeviceManager { pub fn scan(&self) -> Scan; pub fn pair(&self, c: PairConfi
 pub const PAIR_EFFECT: &str = "Pairs it with this computer, marks it trusted and connects it. You can unpair it later.";
 pub const PAIR_TIMEOUT: Duration = Duration::from_secs(60);
 pub struct PairConfirmation { .. } impl PairConfirmation { pub fn shown(row: &NearbyRow, effect: &'static str) -> Self; }
-pub enum Recognition { Checking, Model { name: &'static str, ported: bool }, NoMatch }
+pub enum Recognition { Checking, Model { name: &'static str, brand: Brand, ported: bool }, NoMatch }
+// "Recognised as <brand label> <name>": the view's brand_label (Samsung, Sony) plus the table name
 pub struct PairDone { pub device: DeviceId, pub recognised: Recognition }
 pub enum PairFailure { TimedOut, Rejected, NotReached, AlreadyPaired, Cancelled { reason: CancelReason },
                        Busy, NotOnThisPlatform, Bluetooth { error: String } }
 pub enum PairView { Starting, Pairing, Prompt(Prompt), Done(Result<PairDone, PairFailure>) }
 pub struct Pairing { .. }
 impl Pairing { pub fn view(&self) -> PairView; pub async fn changed(&mut self) -> PairView;
-               pub fn answer(&self, a: Answer); pub fn cancel(&self); }  // Drop = cancel
+               pub fn answer(&self, a: Answer); pub fn cancel(&self); }
+// Drop = cancel before Done; after Done(Ok), cancel and Drop only stop the model watch
 pub use dc_transport::{Prompt, Answer, CodeKind, CancelReason};
 // testing feature:
 pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript, PairScript, PairStep
@@ -905,11 +942,14 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     `Pairing` task keeps running after `Done(Ok)` until the handle is dropped.
     - It stays `Checking` until the transport has sent `ServicesResolved` **and** `Kind::of` on
       the listed `PairedDevice` is no longer `NeedsModalias` (spec §4.2 7b at `ad7aa27`).
-    - It then decides once: a `Galaxy` or `Sony*` kind gives `Model { name, ported }`, and
+    - It then decides once: a `Galaxy` or `Sony*` kind gives `Model { name, brand, ported }`
+      (`Brand::Samsung` or `Brand::Sony`), and
       `NotRecognised` gives `NoMatch`.
     - It re-checks on every `TransportEvent` for the device. It has no timer of its own: "not
       reported" belongs to the app (ruling 12).
-  - The timer covers the whole attempt, prompts included.
+  - The timer covers the whole attempt, prompts included, and stops at `Done`.
+  - After `Done(Ok)`, nothing can unpair the device. `cancel()` and dropping the handle only
+    stop the model watch. Only Forget removes the device.
   - Every `Repaint` fires on each view change.
 - `PairFailure::Bluetooth.error` carries only the error kind, never OS text.
 
@@ -940,8 +980,8 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     `Model{"Galaxy Buds Pro", ported: true}`. A speaker's UUIDs (A2DP only), then
     `ServicesResolved`, give `NoMatch`.
   - `sony_waits_for_the_modalias`: a Sony UUID plus `ServicesResolved` with no modalias stays
-    `Checking`. A later `Modalias("…v054Cp0D58…")` gives `Model{"WH-1000XM5", ..}`. Use the
-    `modalias_prefix` of the XM5 entry, derived-upstream.
+    `Checking`. A later `Modalias("…v054Cp0DF0…")` gives `Model{"WH-1000XM5", ..}`. That prefix is
+    the XM5 entry's `modalias_prefix` (derived-upstream `deviceConfigs/WH-1000XM5.js`, c7d169b).
   - `no_timer_in_dc_api`: 120 s with no `ServicesResolved` is still `Checking`.
   - `compare_no_is_codes_did_not_match`.
   - `times_out_after_60_s`: advance 59.9 s and the view is still `Pairing`. At 60 s it is
@@ -951,7 +991,9 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     `forget_calls() == 1` and the result is `Cancelled{ByUser}`.
   - `an_already_paired_device_is_never_removed` (Review Focus 2): cancel on a `paired: true` row
     gives `forget_calls() == 0`.
-  - `dropping_pairing_cancels`.
+  - `dropping_pairing_cancels` (before `Done`).
+  - `dropping_after_success_keeps_the_bond`: `Done(Ok)` then drop gives `forget_calls() == 0`, and
+    the device stays listed. The same holds for `cancel()` after `Done(Ok)`.
   - `not_on_this_platform`: a `RecordedTransport` manager scan gives `AdapterView::NotOnThisPlatform`.
 - [ ] **Step 3: Run** `cargo nextest run -p dc-protocol hint` and
   `cargo nextest run -p dc-api --features testing pairing`. Expected: FAIL.
@@ -965,9 +1007,9 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
 
 **Files:**
 - Modify (owns): `crates/dc-app/src/add.rs` and `crates/dc-app/src/screens/add.rs`
+- Modify (owns, after Task 3's stubs): `crates/dc-app/src/view/add.rs` (pure) and
+  `crates/dc-app/src/screens/add_dialogs.rs` (the confirm and three passkey dialogs)
 - Create:
-  - `crates/dc-app/src/view/add.rs` (pure).
-  - `crates/dc-app/src/screens/add_dialogs.rs` (the confirm and three passkey dialogs).
   - `crates/dc-app/src/widgets/{tag,step_row,empty_state,passkey}.rs`.
   - `crates/dc-app/tests/rig/add.rs` (`all_add_state_ids`, radio scripts per state).
 - Modify: `crates/dc-app/src/widgets/mod.rs` (`pub mod` lines for the four widgets only)
@@ -992,7 +1034,7 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     - or the "Paired" tag (`ok`) with Open and the sub line "Already paired with this computer.
       It is in the sidebar."
   - `FailWhy { CodesDidNotMatch, TimedOut, Rejected, NotReached, Other(String) }`. `Busy`,
-    `AlreadyPaired` and `Bluetooth` go to `Other`, with interim copy in gap G59.
+    `AlreadyPaired` and `Bluetooth` go to `Other`, with interim copy in gap G60.
   - `Tip` is keyed by the hint's model: Galaxy Buds Pro, WH-1000XM5, WH-1000XM4 (spec §4.2 tips
     table, derived-doc, read 2026-11-30), or other (mock :1116-1122).
 - `AddFlow` rules:
@@ -1055,6 +1097,8 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     Back / Try again.
   - `cancel_returns_with_banner`: "Pairing cancelled. Galaxy Buds Pro was not paired."
   - `leaving_the_page_cancels`: route Home during Pairing makes the radio see a cancel.
+  - `open_after_success_keeps_the_device`: "Open Galaxy Buds Pro" or leaving the success page
+    gives `forget_calls() == 0`, and the device stays in the sidebar.
   - `timeout_closes_the_passkey_dialog` (Review Focus 5).
   - `the_rig_knows_exactly_the_add_states` (the checklist's `add-` rows == `all_add_state_ids()`).
   - Snapshot `add_states` over every `add-*` id. The tag pill follows mock :367-374 and the step
@@ -1110,7 +1154,7 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
   - `timeout_message`: "Pairing timed out. Galaxy Buds Pro did not finish pairing within 60
     seconds. Nothing was paired."
   - Use the existing pseudo-TTY test helper if there is one; otherwise a `--stdin-is-tty` hidden
-    test flag under `cfg(feature = "replay")` (gap G63 if added).
+    test flag under `cfg(feature = "replay")` (gap G64 if added).
 - [ ] **Step 2: Run** `cargo nextest run -p dc-cli --features replay pair`. Expected: FAIL.
 - [ ] **Step 3: Implement.** **Step 4: Run** PASS.
 - [ ] **Step 5: Commit** `dc-cli: dc scan and dc pair, confirmed as in the app`.
@@ -1119,7 +1163,7 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
 
 **Files:**
 - Modify: `docs/galaxy-mock-checklist.md` (fill each Result), `docs/m2-mock-gaps.md` (the final
-  wording of G48–G63), `docs/devices.md` (Galaxy Buds Pro stays "Untested" until the owner's
+  wording of G49–G64), `docs/devices.md` (Galaxy Buds Pro stays "Untested" until the owner's
   run), `CHANGELOG.md`
 - Create: `docs/hardware-checks/2026-12-galaxy-pairing.md` (the owner's checklist)
 
