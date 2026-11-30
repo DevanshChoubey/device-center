@@ -580,3 +580,34 @@ fn a_galaxy_device_takes_the_galaxy_tone_at_any_position() {
     }
     assert!(nav.connected.iter().any(|i| i.tone == GALAXY_TONE));
 }
+
+// derived-doc: design/mock/index.html:1042 (the About group's Firmware line in each state that
+// replaces the settings, commit ad7aa27).
+#[test]
+fn the_about_firmware_line_of_each_state_is_the_mocks() {
+    use dc_app::view::galaxy::about_firmware_sub;
+    let mut unported = device("galaxy_mock_unported_derived.txt");
+    assert_eq!(unported.model, Some("Galaxy Buds2"));
+    assert_eq!(
+        about_firmware_sub(&unported, GalaxyStatus::Unported).as_deref(),
+        Some("Galaxy Buds2 support is not ported yet")
+    );
+    unported.model = None;
+    assert_eq!(
+        about_firmware_sub(&unported, GalaxyStatus::Unported).as_deref(),
+        Some("This model support is not ported yet"),
+        "a model that is not known is not named"
+    );
+    let base = base();
+    assert_eq!(
+        about_firmware_sub(&base, GalaxyStatus::Busy).as_deref(),
+        Some("Another app has the control channel")
+    );
+    for st in [GalaxyStatus::Connecting, GalaxyStatus::Unread] {
+        assert_eq!(
+            about_firmware_sub(&base, st).as_deref(),
+            Some("Not read yet")
+        );
+    }
+    assert_eq!(about_firmware_sub(&base, GalaxyStatus::Ready), None);
+}

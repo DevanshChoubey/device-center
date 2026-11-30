@@ -180,6 +180,20 @@ pub fn status_copy(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> {
     }
 }
 
+/// The line under the Firmware row of the About group of a state that replaces the settings
+/// (mock :1042). The value is "—" in each of them. `None` for [`GalaxyStatus::Ready`].
+pub fn about_firmware_sub(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<String> {
+    match st {
+        GalaxyStatus::Ready => None,
+        GalaxyStatus::Unported => Some(format!(
+            "{} support is not ported yet",
+            s.model.unwrap_or("This model")
+        )),
+        GalaxyStatus::Busy => Some("Another app has the control channel".to_owned()),
+        GalaxyStatus::Connecting | GalaxyStatus::Unread => Some("Not read yet".to_owned()),
+    }
+}
+
 /// One setting of the Galaxy pages (the keys of the mock's `GN`, :943-945).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {

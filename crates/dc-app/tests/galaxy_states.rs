@@ -7,6 +7,12 @@
 //! upstream setters and the state names of `docs/galaxy-mock-checklist.md`, never output of the
 //! app.
 
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a missing fixture or reading must stop the test"
+)]
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -236,7 +242,7 @@ fn a_report_of_another_balance_ends_the_write_not_confirmed_and_shows_that_balan
 // ---- the rig ----
 
 mod rig;
-use rig::{Rig, ThemeMode};
+use rig::Rig;
 
 /// The `galaxy-` ids of the checklist, in its order.
 fn checklist_ids() -> Vec<String> {

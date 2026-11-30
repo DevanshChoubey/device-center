@@ -99,7 +99,7 @@ fn write_in_flight(block: &ModeBlock) -> bool {
 }
 
 /// The points of a rounded rectangle's outline, clockwise from the top of its left edge.
-fn outline_points(rect: Rect, r: f32) -> Vec<Pos2> {
+pub(super) fn outline_points(rect: Rect, r: f32) -> Vec<Pos2> {
     const STEPS: u8 = 10;
     let r = r.min(rect.width() / 2.0).min(rect.height() / 2.0);
     let corners = [
@@ -134,6 +134,9 @@ struct Form {
     /// Whether a pending segment shows the spinner (not in the tray: controller ruling
     /// 2026-11-30, docs/m2-mock-gaps.md G24).
     spinner: bool,
+    /// The Galaxy form: a button that is not enabled but is pending keeps full opacity
+    /// (`.modes .mode.pending:disabled`, design/mock/index.html:373).
+    galaxy: bool,
 }
 
 /// Draws the control and reports what was clicked. `name` is the device's name (the status line
@@ -148,9 +151,34 @@ pub fn modes(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> ModesOutcome {
+    modes_in(ui, block, name, (tone, compact, false), svgs, pal)
+}
+
+/// As [`modes`] for a Galaxy page: while a write waits every button is disabled by the
+/// [`ModeBlock`], and the pending one keeps full opacity (design/mock/index.html:373, :677).
+pub fn modes_galaxy(
+    ui: &mut Ui,
+    block: &ModeBlock,
+    name: &str,
+    tone: Color32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> ModesOutcome {
+    modes_in(ui, block, name, (tone, false, true), svgs, pal)
+}
+
+/// [`modes`] and [`modes_galaxy`]: `(tone, compact, galaxy)`.
+fn modes_in(
+    ui: &mut Ui,
+    block: &ModeBlock,
+    name: &str,
+    (tone, compact, galaxy): (Color32, bool, bool),
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> ModesOutcome {
     let busy = write_in_flight(block);
     let mut outcome = ModesOutcome::None;
-    if let Some(mode) = segments(ui, block, tone, compact, busy, svgs, pal) {
+    if let Some(mode) = segments(ui, block, (tone, compact, galaxy), busy, svgs, pal) {
         outcome = ModesOutcome::Pick(mode);
     }
     if compact {
@@ -205,6 +233,7 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 pad_x: TRAY_MODE_PAD_X,
                 icons: true,
                 spinner: false,
+                galaxy: false,
             },
             TRAY_MODES_PAD,
             TRAY_MODES_GAP,
@@ -219,6 +248,7 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 pad_x: 0.0,
                 icons: true,
                 spinner: true,
+                galaxy: false,
             },
             MODES_PAD,
             MODES_GAP,
@@ -259,13 +289,13 @@ fn allocate_pill(ui: &mut Ui, height: f32, compact: bool, pal: &Palette) -> Rect
 fn segments(
     ui: &mut Ui,
     block: &ModeBlock,
-    tone: Color32,
-    compact: bool,
+    (tone, compact, galaxy): (Color32, bool, bool),
     busy: bool,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<ListeningMode> {
     let (mut form, pad, gap) = pill_form(compact);
+    form.galaxy = galaxy;
     // `.tray .modes.many .mode svg { display: none }`: four modes or more drop the icons.
     form.icons = !(compact && block.buttons.len() > 3);
     // `.modes`: padding and a 1 px border around the segments.
@@ -319,7 +349,7 @@ fn paint_segment(
     hovered: bool,
     pal: &Palette,
 ) {
-    let opacity = if button.enabled {
+    let opacity = if button.enabled || (form.galaxy && button.pending) {
         1.0
     } else {
         MODE_DISABLED_OPACITY

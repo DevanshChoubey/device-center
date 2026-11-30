@@ -437,10 +437,15 @@ pub(crate) fn footnote(ui: &mut Ui, device: &DeviceSnapshot, pal: &Palette) {
     let Some(text) = footnote_text(device) else {
         return;
     };
+    footnote_of(ui, &text, pal);
+}
+
+/// The footnote with `text` (`.footnote`, margin 9px 16px 0): the Galaxy pages' notes use it too.
+pub(crate) fn footnote_of(ui: &mut Ui, text: &str, pal: &Palette) {
     let (top, side) = FOOTNOTE_MARGIN;
     ui.add_space(top);
     let wrap = ui.available_width() - 2.0 * side;
-    let galley = galley(ui, &text, FOOTNOTE, pal.text_2, wrap);
+    let galley = galley(ui, text, FOOTNOTE, pal.text_2, wrap);
     let (outer, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, galley.text()));

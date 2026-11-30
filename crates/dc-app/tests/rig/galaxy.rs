@@ -302,6 +302,35 @@ fn data_fixture(variant: &str) -> Option<&'static str> {
     })
 }
 
+/// `home.failed`: a mode write that never confirms, then back to the list.
+fn failed_home(plan: &mut Plan) -> Option<()> {
+    let write = write_of("mode")?;
+    plan.fixture = write.fixture;
+    plan.steps = vec![
+        Step::At("14:28:01"),
+        Step::Show(Screen::Device),
+        Step::Click(label::AMBIENT),
+        Step::At("14:28:07"),
+    ];
+    Some(())
+}
+
+/// `ambient` and `off`: the mode button clicked and the device's report taken in.
+fn confirmed_mode(plan: &mut Plan, variant: &str) {
+    let ambient = variant == "ambient";
+    plan.fixture = if ambient {
+        "galaxy_mock_ambient_derived.txt"
+    } else {
+        "galaxy_mock_off_derived.txt"
+    };
+    plan.steps = vec![
+        Step::At("14:28:01"),
+        Step::Show(Screen::Device),
+        Step::Click(if ambient { label::AMBIENT } else { label::OFF }),
+        Step::At("14:28:02"),
+    ];
+}
+
 /// The plan of a Galaxy state id, or `None` when the id is not a Galaxy one.
 pub fn plan_of(id: &str) -> Option<Plan> {
     let mut parts = id.split('.');
@@ -343,35 +372,8 @@ pub fn plan_of(id: &str) -> Option<Plan> {
         return Some(finish(plan, screen));
     }
     match variant {
-        "failed" => {
-            // `home.failed`: a mode write that never confirms, then back to the list.
-            let write = write_of("mode")?;
-            plan.fixture = write.fixture;
-            plan.steps = vec![
-                Step::At("14:28:01"),
-                Step::Show(Screen::Device),
-                Step::Click(label::AMBIENT),
-                Step::At("14:28:07"),
-            ];
-        }
-        "ambient" | "off" => {
-            plan.fixture = if variant == "ambient" {
-                "galaxy_mock_ambient_derived.txt"
-            } else {
-                "galaxy_mock_off_derived.txt"
-            };
-            let button = if variant == "ambient" {
-                label::AMBIENT
-            } else {
-                label::OFF
-            };
-            plan.steps = vec![
-                Step::At("14:28:01"),
-                Step::Show(Screen::Device),
-                Step::Click(button),
-                Step::At("14:28:02"),
-            ];
-        }
+        "failed" => failed_home(&mut plan)?,
+        "ambient" | "off" => confirmed_mode(&mut plan, variant),
         "snapshot" => {
             plan.fixture = "galaxy_mock_snapshot_derived.txt";
             plan.steps = vec![Step::At("14:30:00")];

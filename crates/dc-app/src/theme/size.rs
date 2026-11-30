@@ -420,3 +420,28 @@ pub const GLASS_SATURATE_MAIN_BAR: f32 = 1.8;
 pub const GLASS_BLUR_HERO: f32 = 20.0;
 /// The glass border, `1px solid var(--line)` (design/mock/index.html:148, :225).
 pub const GLASS_BORDER_WIDTH: f32 = 1.0;
+
+/// `.chip height` (design/mock/index.html:376, commit ad7aa27).
+pub const CHIP_HEIGHT: f32 = 28.0;
+/// `.chip padding`, left and right (design/mock/index.html:376).
+pub const CHIP_PAD_X: f32 = 12.0;
+/// `.chip gap`, between the "✓" and the label (design/mock/index.html:376).
+pub const CHIP_CHECK_GAP: f32 = 6.0;
+/// `.chips gap`, between chips and between lines of chips (design/mock/index.html:375).
+pub const CHIPS_GAP: f32 = 6.0;
+/// `.chip.pending outline-offset`: the dashed outline lies this far outside the border
+/// (design/mock/index.html:379).
+pub const CHIP_OUTLINE_OFFSET: f32 = 1.0;
+/// `.seg button.pending outline-offset`: -2 px, so the outline lies inside the button
+/// (design/mock/index.html:371).
+pub const SEG_OUTLINE_OFFSET: f32 = -2.0;
+/// `.seg.wrap border-radius` (design/mock/index.html:381).
+pub const SEG_WRAP_RADIUS: f32 = 18.0;
+/// `.status-line padding`, top (design/mock/index.html:385).
+pub const STATUS_LINE_PAD_TOP: f32 = 10.0;
+/// `.status-line padding`, left and right (design/mock/index.html:385).
+pub const STATUS_LINE_PAD_X: f32 = 20.0;
+/// `.status-line gap` (design/mock/index.html:385).
+pub const STATUS_LINE_GAP: f32 = 8.0;
+/// `.spin-s width and height` (design/mock/index.html:386).
+pub const STATUS_LINE_SPIN: f32 = 14.0;
