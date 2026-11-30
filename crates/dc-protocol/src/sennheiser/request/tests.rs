@@ -282,3 +282,37 @@ fn read_for_maps_replies_and_notifications_back() {
     assert_eq!(Request::read_for(0x1b04), None);
     assert_eq!(Request::read_for(0x1100), None);
 }
+
+#[test]
+fn every_write_reads_back_its_own_setting() {
+    // derived-upstream: senhBudsConfig.js:31-209 (each `*_SET` command and the `*_GET` that
+    // reads the same value), c7d169b
+    let cases = [
+        (Write::Anc(true), 0x1a05),
+        (Write::Adaptive(true), 0x1a01),
+        (Write::AntiWind(AntiWind::Max), 0x1a01),
+        (Write::NoiseLevel(1), 0x1a03),
+        (Write::AudioMode(AudioMode::Eq), 0x0804),
+        (
+            Write::EqBand {
+                index: 0,
+                gain_tenths: 0,
+            },
+            0x1002,
+        ),
+        (Write::BassBoost(true), 0x1009),
+        (Write::Crossfeed(Crossfeed::Off), 0x2e01),
+        (Write::Sidetone(1), 0x0806),
+        (Write::ComfortCall(true), 0x0815),
+        (Write::PauseOnTransparency(true), 0x1801),
+        (Write::OnHeadDetection(true), 0x0401),
+        (Write::SmartPause(true), 0x080d),
+        (Write::AutoAnswer(true), 0x080b),
+        (Write::AutoPowerOff(AutoPowerOff::Never), 0x0601),
+    ];
+    for (write, get) in cases {
+        let read = write.read_back();
+        assert_eq!(read.command(), get, "{write:?}");
+        assert!(Request::READS.contains(&read), "{write:?}");
+    }
+}

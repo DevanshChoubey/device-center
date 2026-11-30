@@ -137,6 +137,28 @@ impl Write {
         }
     }
 
+    /// The read that shows what this write set: the GET the app sends to confirm it. The anti-wind
+    /// and adaptive writes share one read (`senhBudsConfig.js:31-209`, each `*_SET` and its `*_GET`).
+    #[must_use]
+    pub const fn read_back(self) -> Request {
+        match self {
+            Self::Anc(_) => Request::AncStatus,
+            Self::Adaptive(_) | Self::AntiWind(_) => Request::AncMode,
+            Self::NoiseLevel(_) => Request::NoiseLevel,
+            Self::AudioMode(_) => Request::AudioMode,
+            Self::EqBand { .. } => Request::EqBands,
+            Self::BassBoost(_) => Request::BassBoost,
+            Self::Crossfeed(_) => Request::Crossfeed,
+            Self::Sidetone(_) => Request::Sidetone,
+            Self::ComfortCall(_) => Request::ComfortCall,
+            Self::PauseOnTransparency(_) => Request::PauseOnTransparency,
+            Self::OnHeadDetection(_) => Request::OnHeadDetection,
+            Self::SmartPause(_) => Request::SmartPause,
+            Self::AutoAnswer(_) => Request::AutoAnswer,
+            Self::AutoPowerOff(_) => Request::AutoPowerOff,
+        }
+    }
+
     fn payload(self) -> Result<Vec<u8>, MessageError> {
         let command = self.command();
         Ok(match self {

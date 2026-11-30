@@ -24,6 +24,9 @@
 //! - A refresh re-reads (never the model id once known, never the registration) and does not
 //!   wait: the replies are handled like any frame. An unanswered refresh leaves every value as
 //!   it was, each with the time it was read (rule A2).
+//! - Writes are in `write`: one at a time, `Pending` until the device reports the value, one SET
+//!   and one read-back GET, never re-sent. Frames already received are handled before any request
+//!   goes out.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -40,10 +43,12 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
 mod values;
+mod write;
 
 use self::values::{
     Charge, NoReply, NotBusy, apply, read_of_request, rejected, undecodable, visit,
 };
+use self::write::ActiveWrite;
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::sennheiser::{Has, class, parts, sennheiser_unreadable};
@@ -53,9 +58,6 @@ use crate::{ApiError, DeviceSnapshot, SettingsSupport};
 const REPLY_WAIT: Duration = Duration::from_secs(5);
 /// The longest the next request waits for the reply to the last (`senhBudsSocket.js:77`).
 const PACE: Duration = Duration::from_millis(250);
-
-/// Why a Sennheiser setting cannot be written yet.
-const NOT_YET: &str = "Sennheiser settings are not ported yet";
 
 /// Drives one Sennheiser device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -111,6 +113,12 @@ struct Session {
     reply_due: Option<Instant>,
     /// What the device last said about charging.
     charge: Charge,
+    /// The write in progress, if any.
+    write: Option<ActiveWrite>,
+    /// Reads sent and not answered yet, with when they went out.
+    unanswered: Vec<(Request, Instant)>,
+    /// The device named a model no table entry knows.
+    unrecognised: bool,
 }
 
 impl Session {
@@ -133,6 +141,9 @@ impl Session {
             flight: None,
             reply_due: None,
             charge: Charge::default(),
+            write: None,
+            unanswered: Vec::new(),
+            unrecognised: false,
         }
     }
 
@@ -165,9 +176,18 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         loop {
+            // Frames the device already sent are handled before the next request goes out.
+            loop {
+                match self.rx.try_recv() {
+                    Ok(chunk) => self.receive(Some(chunk))?,
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                    Err(mpsc::error::TryRecvError::Disconnected) => return Err(Stop::LinkLost),
+                }
+            }
             while let Some(frame) = self.inbox.pop_front() {
                 self.handle_frame(&frame);
             }
+            self.release_held();
             self.pace();
             self.send_next().await?;
             if self.flight.is_none() && !self.queue.is_empty() {
@@ -191,8 +211,12 @@ impl Session {
         if self
             .flight
             .is_some_and(|f| f.sent_at.checked_add(PACE).is_none_or(|due| now >= due))
+            && let Some(Flight {
+                request: Request::Set(write),
+                ..
+            }) = self.flight.take()
         {
-            self.flight = None;
+            self.paced(write);
         }
     }
 
@@ -213,6 +237,7 @@ impl Session {
         };
         let sent_at = Instant::now();
         self.flight = Some(Flight { request, sent_at });
+        self.sent(request, sent_at);
         self.reply_due = Some(sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at));
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
@@ -220,10 +245,11 @@ impl Session {
     /// When the session next needs to wake without input.
     fn wake(&self) -> Option<Instant> {
         let pace = self.flight.and_then(|f| f.sent_at.checked_add(PACE));
-        match (pace, self.reply_due) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        let [deadline, held] = self.write_wakes();
+        [pace, self.reply_due, deadline, held]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn timer(&mut self) {
@@ -233,13 +259,12 @@ impl Session {
             debug!("readings not answered within 5 s");
             self.state.send_modify(|s| visit(s, &mut NoReply));
         }
+        self.write_timer();
     }
 
     fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            SessionCommand::Set(_, reply) => {
-                let _ = reply.send(Err(ApiError::NotSupported { reason: NOT_YET }));
-            }
+            SessionCommand::Set(setting, reply) => self.set(setting, reply),
             SessionCommand::Refresh => self.refresh(),
             SessionCommand::Close => return Err(Stop::Closed),
         }
@@ -292,6 +317,7 @@ impl Session {
                 {
                     self.state
                         .send_modify(|s| undecodable(s, model, request, error));
+                    self.settle();
                 }
             }
         }
@@ -299,6 +325,8 @@ impl Session {
 
     /// The reply to the request in flight arrived (or its error reply): the next one may go.
     fn release(&mut self, command: u16) {
+        self.unanswered
+            .retain(|(r, _)| r.reply_command() != command && (r.command() | 0x0180) != command);
         if let Some(flight) = self.flight {
             let answered = command == flight.request.reply_command()
                 || command == (flight.request.command() | 0x0180);
@@ -312,7 +340,10 @@ impl Session {
         match message {
             Message::ModelId(id) => self.model_id(id),
             Message::ErrorReply { request, .. } => self.error_reply(*request),
-            Message::SetAck { request } => trace!(request, "acknowledgement"),
+            Message::SetAck { request } => {
+                trace!(request, "acknowledgement");
+                self.acked(*request);
+            }
             Message::Unknown { vendor, command } => {
                 debug!(vendor, command, "message not handled");
             }
@@ -343,6 +374,7 @@ impl Session {
                 self.state
                     .send_modify(|s| apply(s, model, &mut charge, message, freshness));
                 self.charge = charge;
+                self.settle();
             }
         }
     }
@@ -357,6 +389,7 @@ impl Session {
         } else {
             debug!(request, "the device rejected a request");
         }
+        self.refused(request);
     }
 
     /// The model id reply: it names the model (first on this link) and starts the init.
@@ -373,6 +406,7 @@ impl Session {
             self.queue.extend(reads_for(model));
         } else {
             debug!("model id names no ported model");
+            self.unrecognised = true;
             self.queue.clear();
             self.reply_due = None;
             self.state.send_modify(|s| adopt(s, None));
@@ -388,6 +422,7 @@ impl Session {
                 last_seen: Some(now),
             },
         };
+        self.abandon_write();
         self.state.send_modify(|s| {
             s.link = link;
             s.make_stale(now);
