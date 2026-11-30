@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{ApiError, DeviceSnapshot, Setting};
-use dc_api::{GalaxyReadings, GalaxySetting, NoiseControl, WearState};
+use dc_api::{GalaxyReadings, GalaxySetting, NoiseControl, SettingsSupport, WearState};
 use dc_core::DeviceClass;
 use dc_core::{Freshness, LinkState, Part, ReadError, Reading, WriteState};
 use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
@@ -93,6 +93,8 @@ async fn galaxy_without_modalias_is_galaxy() {
     let mut h = start(galaxy_transport(galaxy_device(0x012A, "Pocket Buds")));
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Pro"));
+    // our rule A1: only a model with a session can be reached with the CLI
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
     assert_eq!(s.class, Some(DeviceClass::Earbuds));
     assert_eq!(s.name.as_deref(), Some("Pocket Buds"));
     // derived-upstream: deviceConfigs/GalaxyBudsPro.js caseBattery, c7d169b
@@ -111,6 +113,7 @@ async fn sony_devices_have_no_galaxy_readings() {
     let mut h = start(Arc::new(xm4(INIT)));
     let s = h.first("init", init_done).await;
     assert_eq!(s.galaxy, None);
+    assert_eq!(s.settings, SettingsSupport::Full);
     // every Sony field is as lists_and_runs_xm4 reads it
     assert_eq!(s.model, Some("WH-1000XM4"));
     assert_eq!(
@@ -155,6 +158,8 @@ async fn unported_layout_is_unsupported_and_opens_no_link() {
     let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Live"));
+    // our rule A1: no session, so neither the app nor the CLI can read or set it
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
     let copy = Some("Galaxy Buds Live support is not ported yet");
     // derived-upstream: deviceConfigs/GalaxyBudsLive.js caseBattery, c7d169b
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);

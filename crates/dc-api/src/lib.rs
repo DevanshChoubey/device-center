@@ -29,7 +29,7 @@ pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START
 pub use snapshot::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
-    NoiseCycle, PairedHost, PowerOffTime, Setting, Speak2ChatSensitivity, Speak2ChatTimeout,
-    SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
+    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Speak2ChatSensitivity,
+    Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

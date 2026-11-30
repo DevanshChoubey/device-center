@@ -1,0 +1,6 @@
+# provenance: derived-upstream
+# upstream: galaxyBudsConfig.js :78-80 (MEP and SPP UUIDs, colour-id UUID), deviceConfigs/GalaxyBudsLive.js, c7d169b
+# model: Galaxy Buds Live
+# address: 02:00:00:00:00:01
+# name: Pocket Buds
+# note: a connected Galaxy Buds Live, whose model has no session in dc-api yet: nothing is exchanged on the link

@@ -41,7 +41,7 @@ use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::session::SessionCommand;
-use crate::snapshot::listening_modes_of;
+use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
@@ -208,13 +208,14 @@ impl Kind {
                 s.listening_modes = listening_modes_of(&model.caps);
                 s
             }
-            // The brand only: the app has no listening-mode control for a v2 model yet, so its
-            // mode list stays empty (the readings and writes are in `dc-api`).
+            // The brand and parts only: the session reads a v2 device, but dc-api has no v2 write
+            // path or mode list yet, so a front end draws its readings and no control.
             Self::SonyV2 { model, .. } => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::ReadingsOnly;
                 s
             }
             Self::Galaxy(model, _) => {
@@ -225,6 +226,11 @@ impl Kind {
                     Some(DeviceClass::Earbuds),
                 );
                 galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = if has_session(model) {
+                    SettingsSupport::CliOnly
+                } else {
+                    SettingsSupport::NotSupported
+                };
                 // Without a session nothing else follows the link; with one, the supervisor does.
                 if !has_session(model) {
                     s.link = link;

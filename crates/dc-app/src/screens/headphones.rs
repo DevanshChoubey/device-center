@@ -22,8 +22,8 @@ use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADI
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    NOT_IN_APP_YET, art_for, batteries as battery_views, can_write, display_name, fresh_line,
-    link_view, model_label, settings_in_app,
+    art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    model_label, settings_notice,
 };
 use crate::view::headphones::{
     BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
@@ -97,8 +97,8 @@ pub fn show(
             };
             banner(ui, kind, &note.bold, &note.rest, svgs, pal);
         }
-        if !settings_in_app(device) {
-            banner(ui, BannerKind::Info, NOT_IN_APP_YET, "", svgs, pal);
+        if let Some(notice) = settings_notice(device) {
+            banner(ui, BannerKind::Info, notice, "", svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
             return forget;

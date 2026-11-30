@@ -51,6 +51,24 @@ impl fmt::Debug for PairedHost {
     }
 }
 
+/// What a front end can do with a device's settings through dc-api today. The device manager
+/// sets it from the model's family; a front end draws a control only where the answer is
+/// [`SettingsSupport::Full`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSupport {
+    /// The settings can be read and written (Sony protocol v1), or the device has none to draw
+    /// (a model that is not recognised).
+    Full,
+    /// The session reads the device but dc-api has no write path for it yet (Sony protocol v2):
+    /// a front end draws the readings and no control.
+    ReadingsOnly,
+    /// A Galaxy model with a session: its readings and settings are reached with the `dc` CLI;
+    /// a front end has no screens for them yet.
+    CliOnly,
+    /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
+    NotSupported,
+}
+
 /// Everything known about one device, as of the moment it was published.
 ///
 /// Every reading carries its freshness or a typed reason it has none (rules A1, A2). A setting
@@ -104,6 +122,8 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// What a front end can do with the device's settings; see [`SettingsSupport`].
+    pub settings: SettingsSupport,
 }
 
 impl DeviceSnapshot {
@@ -162,6 +182,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            settings: SettingsSupport::Full,
         }
     }
 }

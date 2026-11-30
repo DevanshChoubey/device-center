@@ -23,7 +23,7 @@ use crate::theme::size::{
 use crate::theme::text::{EQ_FREQ, EQ_VALUE, FOOTNOTE, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    LinkView, NOT_IN_APP_YET, can_write, fresh_line, link_view, model_label, settings_in_app,
+    LinkView, can_write, fresh_line, link_view, model_label, settings_notice,
 };
 use crate::view::headphones::{BannerTone, eq_preset_label, link_banner};
 use crate::view::sub::{
@@ -86,8 +86,8 @@ pub fn show(
         }
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).
-        if !settings_in_app(device) {
-            banner(ui, BannerKind::Info, NOT_IN_APP_YET, "", svgs, pal);
+        if let Some(notice) = settings_notice(device) {
+            banner(ui, BannerKind::Info, notice, "", svgs, pal);
             return None;
         }
         // G8: on a live link whose values are from an earlier one, the device page's capsule says

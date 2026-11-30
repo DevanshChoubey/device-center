@@ -123,6 +123,8 @@ async fn sony_v2_device_runs_a_v2_session() {
             |s| matches!(s.battery.first(), Some(p) if matches!(p.reading, Reading::Value { .. })),
         )
         .await;
+    // our rule B1: dc-api has no v2 write path, so a front end gets readings and no control
+    assert_eq!(s.settings, dc_api::SettingsSupport::ReadingsOnly);
     // derived-upstream: sonyDevice.js _initialize picks v2 when the v2 UUID is advertised
     assert_eq!(
         *transport.profiles.lock().unwrap(),
