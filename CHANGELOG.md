@@ -3,6 +3,13 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC in `dc`
+  (`dc set <device> oppo ...`; untested on hardware); the app lists them.
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

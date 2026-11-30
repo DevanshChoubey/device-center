@@ -30,6 +30,12 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
+| Earbuds | OnePlus | Buds 4 | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
+| Earbuds | Realme | Buds Air 7 | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
+| Earbuds | Realme | Buds Air 7 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
+| Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
+| Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
+| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dc` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
 | Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dc` |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -164,6 +170,21 @@ Galaxy Buds plan, and the owner does it.
      `provenance: observed`, model, firmware, OS and date.
    - Add one replay test against it.
    - Mark the Buds Pro Verified on Linux in the table above.
+
+## Hardware checklist: OPPO-family earbuds (OnePlus and Realme, Linux)
+
+Manual checks for the first owner of any model in the table above. Record firmware, OS, BlueZ
+version and date, run `dc record <id> --out <scratch>/oppo.txt`, and commit it as an observed
+fixture.
+
+- Does the product id match the table (`dc status` shows "Realme Buds Air 7" and not the family
+  label)?
+- Are bytes 2 and 3 of every frame `00 00`?
+- Is battery level 0 ever sent for a part that is present?
+- Does a push carry only the parts that changed?
+- Does each write confirm by read-back within 5 s (`dc set <id> oppo game-mode on` prints
+  `Confirmed`)?
+- What does the `0x84xx` write response carry?
 
 ## Hardware checklist: Linux transport (BlueZ)
 
