@@ -1,5 +1,5 @@
 //! The macOS (IOBluetooth) backend's entry point. The backend itself lives in
-//! `dc-transport-macos`; [`MacTransport`] adapts it to [`Transport`].
+//! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
 //! Listing and forgetting work; `open` and `events` come with the RFCOMM and notification tracks
 //! (M4a, M4b). `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
