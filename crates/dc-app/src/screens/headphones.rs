@@ -22,7 +22,7 @@ use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADI
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
     model_label, settings_notice,
 };
 use crate::view::headphones::{
@@ -93,7 +93,7 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         hero(ui, core, device, &now, svgs, pal);
-        if let Some(note) = link_banner(device, &now) {
+        if let Some(note) = link_banner(device, &now, Scope::Device) {
             let kind = match note.tone {
                 BannerTone::Warn => BannerKind::Warn,
                 BannerTone::Info => BannerKind::Info,

@@ -7,6 +7,7 @@ use dc_core::{
 
 use super::time::{Now, ago, at_phrase, day_time};
 use crate::paint::svg::Art;
+use crate::route::SubPage;
 
 /// Where a device's link and values stand, as one state a screen can name. Worked out from the
 /// link and the newest value (plan, call 10).
@@ -32,7 +33,12 @@ pub enum LinkView {
     /// Connected and nothing read yet.
     NoValues,
     /// A connection attempt is in progress.
-    Connecting,
+    Connecting {
+        /// When the newest value kept from an earlier link is from, if any value is kept (dc-api
+        /// keeps the values of a lost link while the user connects again). G41: those values are
+        /// old, never current.
+        earlier: Option<Timestamp>,
+    },
     /// Connected, but another app holds the control channel, so nothing can be read (G8).
     Busy,
     /// The link dropped and nothing is reconnecting it.
@@ -42,8 +48,9 @@ pub enum LinkView {
     },
     /// The link dropped and a reconnect is running.
     Reconnecting {
-        /// When the link dropped.
-        lost_at: Timestamp,
+        /// When the values the page draws are from: the newest of them, but never later than the
+        /// drop (a value kept from a link before is older than the drop). Not the drop time.
+        values_from: Timestamp,
     },
     /// Not connected.
     NotConnected {
@@ -52,20 +59,115 @@ pub enum LinkView {
     },
 }
 
-/// The link and values of `snapshot` as one [`LinkView`].
-pub fn link_view(snapshot: &DeviceSnapshot) -> LinkView {
+/// Which page's readings a time is worked out from. A time that says "values from ..." must not be
+/// newer than the newest value the page draws, so each page names the readings it draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The device page: the batteries, the listening mode and the readings behind the "More"
+    /// rows.
+    Device,
+    /// A Home card and a sidebar row: the batteries, and the listening mode on a link that is not
+    /// connected (on a connected link neither draws an old mode).
+    Summary,
+    /// A sub page: the readings it draws.
+    Sub(SubPage),
+}
+
+/// The freshness of every reading `scope` draws that has a value. Readings no page draws as a
+/// value (`paired_hosts`, `pause_when_taken_off`, `voice_notifications`, the Speak-to-Chat
+/// configuration) are not among them.
+pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness> {
+    let batteries = snapshot.battery.iter().map(|p| freshness_of(&p.reading));
+    let readings: Vec<Option<Freshness>> = match scope {
+        Scope::Device => batteries
+            .chain([
+                freshness_of(&snapshot.listening),
+                freshness_of(&snapshot.equalizer),
+                freshness_of(&snapshot.dsee),
+                freshness_of(&snapshot.speak_to_chat),
+                freshness_of(&snapshot.auto_power_off),
+                freshness_of(&snapshot.firmware),
+            ])
+            .collect(),
+        // A card and a row draw the mode only while no link is connected; on a connected link a
+        // stale mode is "not read yet" (card) or absent (row), so it does not date the line.
+        Scope::Summary if link_is_connected(snapshot) => batteries.collect(),
+        Scope::Summary => batteries
+            .chain([freshness_of(&snapshot.listening)])
+            .collect(),
+        Scope::Sub(SubPage::Sound) => vec![
+            freshness_of(&snapshot.equalizer),
+            freshness_of(&snapshot.dsee),
+        ],
+        Scope::Sub(SubPage::Controls) => vec![freshness_of(&snapshot.speak_to_chat)],
+        Scope::Sub(SubPage::Battery) => vec![freshness_of(&snapshot.auto_power_off)],
+        Scope::Sub(SubPage::About) => vec![freshness_of(&snapshot.firmware)],
+        // The Galaxy pages date their own readings (Task 16); none of the Sony readings above is
+        // drawn on them.
+        Scope::Sub(
+            SubPage::GalaxyNoise
+            | SubPage::GalaxySound
+            | SubPage::GalaxyAmbient
+            | SubPage::GalaxyControls,
+        ) => Vec::new(),
+    };
+    readings.into_iter().flatten().collect()
+}
+
+/// When the newest value `scope` draws is from, whatever its freshness: a value kept from an
+/// earlier link says when its link dropped. `None` when the page draws no value. This is the one
+/// time a "values from ..." line may name (never newer than every value drawn).
+pub fn drawn_since(snapshot: &DeviceSnapshot, scope: Scope) -> Option<Timestamp> {
+    drawn_freshness(snapshot, scope)
+        .iter()
+        .map(|f| match f {
+            Freshness::Live { received_at } => *received_at,
+            Freshness::Snapshot { read_at } => *read_at,
+            Freshness::Stale { since } => *since,
+        })
+        .max()
+}
+
+/// Whether the link is connected.
+pub(super) fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.link {
-        LinkState::Connecting => LinkView::Connecting,
-        LinkState::Reconnecting { lost_at } => LinkView::Reconnecting { lost_at },
+        LinkState::Connected { .. } => true,
+        LinkState::Connecting
+        | LinkState::Reconnecting { .. }
+        | LinkState::Lost { .. }
+        | LinkState::NotConnected { .. } => false,
+    }
+}
+
+/// The link and values of `snapshot` as one [`LinkView`] dated by what the device page draws.
+/// Home and the sidebar use [`link_view_for`] with [`Scope::Summary`] for their lines; they call
+/// this one only to group devices, where the scope makes no difference.
+pub fn link_view(snapshot: &DeviceSnapshot) -> LinkView {
+    link_view_for(snapshot, Scope::Device)
+}
+
+/// The link and values of `snapshot` as one [`LinkView`], with the times of "values from ..."
+/// worked out from the readings `scope` draws ([`drawn_since`]).
+pub fn link_view_for(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
+    match snapshot.link {
+        // G41: the values kept from an earlier link, as the page draws them.
+        LinkState::Connecting => LinkView::Connecting {
+            earlier: drawn_since(snapshot, scope),
+        },
+        // The drop is when the link was lost; a drawn value older than that (kept from a link
+        // before) is older than the line may say.
+        LinkState::Reconnecting { lost_at } => LinkView::Reconnecting {
+            values_from: drawn_since(snapshot, scope).map_or(lost_at, |t| t.min(lost_at)),
+        },
         LinkState::Lost { at } => LinkView::Lost { at },
         LinkState::NotConnected { last_seen } => LinkView::NotConnected { last_seen },
-        LinkState::Connected { .. } => connected_view(snapshot),
+        LinkState::Connected { .. } => connected_view(snapshot, scope),
     }
 }
 
 /// What a connected link shows: its newest current value, else values from an earlier link,
 /// else nothing (or a busy control channel).
-fn connected_view(snapshot: &DeviceSnapshot) -> LinkView {
+fn connected_view(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
     let freshness = value_freshness(snapshot);
     // The newest push or poll. Values from an earlier link never stand in for it.
     let current = freshness
@@ -90,7 +192,9 @@ fn connected_view(snapshot: &DeviceSnapshot) -> LinkView {
             Freshness::Live { .. } | Freshness::Snapshot { .. } => None,
         })
         .max();
-    if let Some(at) = earlier {
+    // The time of the values the page draws. Values only no page draws (the paired hosts, say)
+    // date nothing, so a page that draws none has no time to name (G41).
+    if let (Some(_), Some(at)) = (earlier, drawn_since(snapshot, scope)) {
         return LinkView::Earlier { at };
     }
     if any_busy(snapshot) {
@@ -202,7 +306,15 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
         // G8 has no freshness copy for these: the mock's plain "Connected". Each value says
         // for itself that it is not read; a busy channel is a banner (`busy_note`).
         LinkView::NoValues | LinkView::Busy => fresh(FreshKind::Plain, "Connected".to_owned()),
-        LinkView::Connecting => fresh(FreshKind::Plain, "Connecting…".to_owned()),
+        // G41: over values from an earlier link the capsule is the mock's Reconnecting one.
+        LinkView::Connecting { earlier: None } => fresh(FreshKind::Plain, "Connecting…".to_owned()),
+        // design/mock/index.html:543
+        LinkView::Connecting {
+            earlier: Some(from),
+        } => fresh(
+            FreshKind::Stale,
+            format!("Reconnecting… · values from {}", day_time(from, now)),
+        ),
         // design/mock/index.html:542
         LinkView::Lost { at } if short => {
             fresh(FreshKind::Stale, format!("Link lost {}", day_time(at, now)))
@@ -215,9 +327,9 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
             ),
         ),
         // design/mock/index.html:543
-        LinkView::Reconnecting { lost_at } => fresh(
+        LinkView::Reconnecting { values_from } => fresh(
             FreshKind::Stale,
-            format!("Reconnecting… · values from {}", day_time(lost_at, now)),
+            format!("Reconnecting… · values from {}", day_time(values_from, now)),
         ),
         // design/mock/index.html:544
         LinkView::NotConnected { last_seen: None } => {
@@ -516,7 +628,7 @@ mod tests {
         );
         assert_eq!(line(lost, true), "Link lost 14:29");
         let reconnecting = LinkView::Reconnecting {
-            lost_at: at("2026-11-25T14:29:00Z"),
+            values_from: at("2026-11-25T14:29:00Z"),
         };
         assert_eq!(
             line(reconnecting, false),
@@ -536,6 +648,95 @@ mod tests {
         assert_eq!(line(off, true), "Last seen yesterday, 19:05");
     }
 
+    // derived-doc: design/mock/index.html:543 (`Reconnecting… · values from 14:29`, `.fresh.stale`),
+    // commit 2428585; G41: a connection attempt over kept values draws it, the card's short form
+    // included (the mock's capsule has no short form), styled as stale; with none kept, G8's
+    // "Connecting…" plain.
+    #[test]
+    fn connecting_over_kept_values_is_the_reconnecting_line_in_stale_style() {
+        let t = at("2026-11-25T14:29:00Z");
+        let kept = LinkView::Connecting { earlier: Some(t) };
+        for short in [false, true] {
+            let l = fresh_line(&kept, &now(), short);
+            assert_eq!(l.text, "Reconnecting… · values from 14:29");
+            assert_eq!(l.kind, FreshKind::Stale);
+        }
+        assert_eq!(
+            fresh_line(&LinkView::Connecting { earlier: None }, &now(), true).kind,
+            FreshKind::Plain
+        );
+    }
+
+    // derived-doc: docs/m2-mock-gaps.md G41. A time that says "values from" is the newest of the
+    // readings the scope draws; paired_hosts, pause_when_taken_off and voice_notifications are
+    // drawn by no page, so a newer time on them is not the page's.
+    #[test]
+    fn drawn_since_counts_only_the_readings_a_scope_draws() {
+        let old = |h: &str| Freshness::Stale {
+            since: at(&format!("2026-11-25T{h}:00Z")),
+        };
+        let mut s = studio_cans(72);
+        s.listening = Reading::Error(ReadError::NotReadYet);
+        s.equalizer = Reading::Error(ReadError::NotReadYet);
+        s.dsee = Reading::Error(ReadError::NotReadYet);
+        s.auto_power_off = Reading::Error(ReadError::NotReadYet);
+        s.battery = vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Value {
+                value: percent(72, Some(false)),
+                freshness: old("14:00"),
+            },
+        }];
+        s.firmware = Reading::Value {
+            value: "2.5.0".to_owned(),
+            freshness: old("14:05"),
+        };
+        s.speak_to_chat = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: old("14:20"),
+        };
+        s.paired_hosts = Reading::Value {
+            value: Vec::new(),
+            freshness: old("14:29"),
+        };
+        let time = |s: &DeviceSnapshot, scope| drawn_since(s, scope);
+        assert_eq!(time(&s, Scope::Device), Some(at("2026-11-25T14:20:00Z")));
+        assert_eq!(
+            time(&s, Scope::Sub(SubPage::About)),
+            Some(at("2026-11-25T14:05:00Z"))
+        );
+        assert_eq!(
+            time(&s, Scope::Sub(SubPage::Controls)),
+            Some(at("2026-11-25T14:20:00Z"))
+        );
+        // Nothing a page draws has a value: no time, however new the undrawn reading is.
+        s.firmware = Reading::Error(ReadError::NotReadYet);
+        assert_eq!(time(&s, Scope::Sub(SubPage::About)), None);
+    }
+
+    // N5: a scope that draws no value has no time. The values of an earlier link that only
+    // undrawn readings hold must not date its "Earlier" line (G41).
+    #[test]
+    fn earlier_values_no_page_draws_date_nothing() {
+        let mut s = studio_cans(72);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::NotReadYet);
+        s.equalizer = Reading::Error(ReadError::NotReadYet);
+        s.dsee = Reading::Error(ReadError::NotReadYet);
+        s.auto_power_off = Reading::Error(ReadError::NotReadYet);
+        s.speak_to_chat = Reading::Error(ReadError::NotReadYet);
+        s.firmware = Reading::Error(ReadError::NotReadYet);
+        s.paired_hosts = Reading::Value {
+            value: Vec::new(),
+            freshness: Freshness::Stale {
+                since: at("2026-11-25T14:29:00Z"),
+            },
+        };
+        for scope in [Scope::Device, Scope::Summary, Scope::Sub(SubPage::Sound)] {
+            assert_eq!(link_view_for(&s, scope), LinkView::NoValues, "{scope:?}");
+        }
+    }
+
     // derived-doc: design/mock/index.html:539-544 (the style class of each line), commit 2428585.
     #[test]
     fn fresh_kinds_match_mock() {
@@ -545,7 +746,7 @@ mod tests {
         assert_eq!(kind(LinkView::Snapshot { at: t }), FreshKind::Plain);
         assert_eq!(kind(LinkView::Lost { at: t }), FreshKind::Stale);
         assert_eq!(
-            kind(LinkView::Reconnecting { lost_at: t }),
+            kind(LinkView::Reconnecting { values_from: t }),
             FreshKind::Stale
         );
         assert_eq!(
@@ -559,8 +760,9 @@ mod tests {
     #[test]
     fn fresh_lines_for_undrawn_states_follow_g8() {
         let t = at("2026-11-25T14:29:00Z");
-        assert_eq!(line(LinkView::Connecting, false), "Connecting…");
-        assert_eq!(line(LinkView::Connecting, true), "Connecting…");
+        let none = LinkView::Connecting { earlier: None };
+        assert_eq!(line(none, false), "Connecting…");
+        assert_eq!(line(none, true), "Connecting…");
         assert_eq!(
             line(LinkView::Earlier { at: t }, false),
             "Connected · values from 14:29"
@@ -632,11 +834,17 @@ mod tests {
         let t = at("2026-11-25T14:29:00Z");
         let mut s = studio_cans(72);
         s.link = LinkState::Connecting;
-        assert_eq!(link_view(&s), LinkView::Connecting);
+        // The XM4's values are from the link that was live at 14:32 (the fixture), kept.
+        assert_eq!(
+            link_view(&s),
+            LinkView::Connecting {
+                earlier: Some(at("2026-11-25T14:32:00Z"))
+            }
+        );
         s.link = LinkState::Lost { at: t };
         assert_eq!(link_view(&s), LinkView::Lost { at: t });
         s.link = LinkState::Reconnecting { lost_at: t };
-        assert_eq!(link_view(&s), LinkView::Reconnecting { lost_at: t });
+        assert_eq!(link_view(&s), LinkView::Reconnecting { values_from: t });
         s.link = LinkState::NotConnected { last_seen: Some(t) };
         assert_eq!(link_view(&s), LinkView::NotConnected { last_seen: Some(t) });
     }
