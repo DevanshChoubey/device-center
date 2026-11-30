@@ -34,9 +34,14 @@
 //!   while one is running gives `Err(Busy)`.
 //! - Scanning behaves as BlueZ does: while discovery is not wanted (`set_discovering(false)`),
 //!   while the last scripted adapter state is not `Ready`, and after a scripted `Stopped`,
-//!   `scanning()` is false and the scripted `Found`, `Changed` and `Gone` events are dropped, not
-//!   delayed. `Adapter` and `Stopped` events are always delivered. `Adapter(Ready)` or
-//!   `set_discovering(true)` after a pause restarts discovery. Before the adapter script's first
+//!   `scanning()` is false and no scripted `Found`, `Changed` or `Gone` is delivered. `Adapter` and
+//!   `Stopped` events are always delivered. `Adapter(Ready)` or `set_discovering(true)` restarts
+//!   discovery, and the fake then replays the difference between what the script says is present
+//!   and what it has told the consumer: `Gone` for told devices that left, `Found` for present
+//!   ones not told, `Changed` for told ones whose values changed. A scripted `Changed` for a
+//!   device never told of goes out as `Found` and a `Gone` for one is dropped, so the consumer
+//!   never sees a `Changed` or `Gone` for a device it was not told of. When the script ends the
+//!   events channel closes and `scanning()` becomes false. Before the adapter script's first
 //!   step with a delay, the adapter is `Ready`, unless a step with no delay says otherwise.
 
 use std::fmt;
@@ -50,7 +55,7 @@ use tokio::time::{Instant, sleep};
 
 use crate::radio::{PairBackend, PairSession, ScanSession, pair_session};
 use crate::{
-    AdapterState, Answer, BOND_WATCH, BoxFuture, BtAddr, CancelReason, Link, LinkProfile,
+    AdapterState, Answer, BOND_WATCH, BoxFuture, BtAddr, CancelReason, Link, LinkProfile, Nearby,
     PairError, PairEvent, Paired, PairedDevice, Prompt, SCAN_EVENTS, ScanEvent, Transport,
     TransportError, TransportEvent,
 };
@@ -423,16 +428,11 @@ impl Drop for Counted {
     }
 }
 
-/// Sends the adapter and scan lists, merged by time, until the session is dropped. Device events
-/// (`Found`, `Changed`, `Gone`) are dropped, as BlueZ sends none, while discovery is not running:
-/// paused, adapter not `Ready`, or after `Stopped`. `Adapter` and `Stopped` always come through.
-/// `Adapter(Ready)` restarts discovery after a `Stopped`.
-async fn run_scan(
-    mut state: ScanState,
+/// The adapter and scan lists on one timeline of absolute milliseconds.
+fn merged_timeline(
     adapter: Vec<(u64, AdapterState)>,
     scan: Vec<(u64, ScanEvent)>,
-    events: mpsc::Sender<ScanEvent>,
-) {
+) -> Vec<(u64, ScanEvent)> {
     let mut timeline: Vec<(u64, ScanEvent)> = Vec::new();
     let mut at = 0u64;
     for (delay, adapter_state) in adapter {
@@ -446,7 +446,24 @@ async fn run_scan(
     }
     // Stable: at the same instant the adapter steps, pushed first, stay first.
     timeline.sort_by_key(|(at, _)| *at);
+    timeline
+}
+
+/// Sends the adapter and scan lists, merged by time, until the session is dropped. No device event
+/// is sent, as BlueZ sends none, while discovery is not running: paused, adapter not `Ready`, or
+/// after `Stopped`; `Adapter` and `Stopped` always come through. When discovery runs again (the
+/// wish, `Adapter(Ready)`) the [`Shadow`] replays what changed meanwhile.
+async fn run_scan(
+    mut state: ScanState,
+    adapter: Vec<(u64, AdapterState)>,
+    scan: Vec<(u64, ScanEvent)>,
+    events: mpsc::Sender<ScanEvent>,
+) {
+    let timeline = merged_timeline(adapter, scan);
     let start = Instant::now();
+    let mut shadow = Shadow::default();
+    // Whether delivery was open at the last look; a closed-to-open change replays the difference.
+    let mut open = state.active();
     for (at, event) in timeline {
         let timer = sleep(Duration::from_millis(at).saturating_sub(start.elapsed()));
         tokio::pin!(timer);
@@ -459,33 +476,163 @@ async fn run_scan(
                         return;
                     }
                     state.sync();
+                    if !shadow.settle(&state, &mut open, &events).await {
+                        return;
+                    }
                 }
             }
         }
         state.sync();
-        match &event {
+        if !shadow.settle(&state, &mut open, &events).await {
+            return;
+        }
+        match event {
             ScanEvent::Adapter(adapter_state) => {
-                state.ready = *adapter_state == AdapterState::Ready;
+                state.ready = adapter_state == AdapterState::Ready;
                 if state.ready {
                     state.stopped = false;
                 }
+                state.sync();
+                // The adapter's word first, then whatever discovery finds again.
+                if events
+                    .send(ScanEvent::Adapter(adapter_state))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
             }
-            ScanEvent::Stopped => state.stopped = true,
-            ScanEvent::Found(_) | ScanEvent::Changed(_) | ScanEvent::Gone(_) => {
-                if !state.active() {
-                    continue;
+            ScanEvent::Stopped => {
+                state.stopped = true;
+                state.sync();
+                if events.send(ScanEvent::Stopped).await.is_err() {
+                    return;
+                }
+            }
+            ScanEvent::Found(n) => {
+                shadow.present_set(n.clone());
+                if state.active() && !shadow.deliver_present(n, true, &events).await {
+                    return;
+                }
+            }
+            ScanEvent::Changed(n) => {
+                shadow.present_set(n.clone());
+                if state.active() && !shadow.deliver_present(n, false, &events).await {
+                    return;
+                }
+            }
+            ScanEvent::Gone(addr) => {
+                shadow.present_remove(addr);
+                if state.active() && !shadow.deliver_gone(addr, &events).await {
+                    return;
                 }
             }
         }
-        state.sync();
-        if events.send(event).await.is_err() {
+        if !shadow.settle(&state, &mut open, &events).await {
             return;
         }
     }
-    // The script is over; keep the count right until the session is dropped.
+    // The script is over and the channel closes: discovery is no longer running, so `scanning()`
+    // says so. Wait for the session to be dropped.
     drop(events);
-    while state.wish.changed().await.is_ok() {
-        state.sync();
+    state.counted = None;
+    while state.wish.changed().await.is_ok() {}
+}
+
+/// The devices the script says are present, and the ones the consumer has been told about. While
+/// delivery is closed (paused, adapter not `Ready`, after `Stopped`) scripted device events only
+/// change `present`; when it opens again the difference is replayed, so the consumer never gets a
+/// `Changed` or `Gone` for a device it was not told of.
+#[derive(Default)]
+struct Shadow {
+    present: Vec<Nearby>,
+    told: Vec<Nearby>,
+}
+
+impl Shadow {
+    fn present_set(&mut self, n: Nearby) {
+        match self.present.iter_mut().find(|p| p.addr == n.addr) {
+            Some(slot) => *slot = n,
+            None => self.present.push(n),
+        }
+    }
+
+    fn present_remove(&mut self, addr: BtAddr) {
+        self.present.retain(|p| p.addr != addr);
+    }
+
+    fn told_set(&mut self, n: &Nearby) {
+        match self.told.iter_mut().find(|t| t.addr == n.addr) {
+            Some(slot) => slot.clone_from(n),
+            None => self.told.push(n.clone()),
+        }
+    }
+
+    /// Delivers a scripted `Found` (`found`) or `Changed` while open, as scripted, except that a
+    /// `Changed` for a device the consumer was never told of goes out as `Found`.
+    async fn deliver_present(
+        &mut self,
+        n: Nearby,
+        found: bool,
+        events: &mpsc::Sender<ScanEvent>,
+    ) -> bool {
+        let was_told = self.told.iter().any(|t| t.addr == n.addr);
+        let out = if found || !was_told {
+            ScanEvent::Found(n.clone())
+        } else {
+            ScanEvent::Changed(n.clone())
+        };
+        self.told_set(&n);
+        events.send(out).await.is_ok()
+    }
+
+    /// Delivers a scripted `Gone` while open; one for an untold device is dropped.
+    async fn deliver_gone(&mut self, addr: BtAddr, events: &mpsc::Sender<ScanEvent>) -> bool {
+        let was_told = self.told.iter().any(|t| t.addr == addr);
+        self.told.retain(|t| t.addr != addr);
+        !was_told || events.send(ScanEvent::Gone(addr)).await.is_ok()
+    }
+
+    /// When delivery has just opened, replays the difference: `Gone` for told devices no longer
+    /// present, `Found` for present ones not told, `Changed` for told ones whose values changed.
+    /// Returns false when the consumer is gone.
+    async fn settle(
+        &mut self,
+        state: &ScanState,
+        open: &mut bool,
+        events: &mpsc::Sender<ScanEvent>,
+    ) -> bool {
+        let now = state.active();
+        let opened = now && !*open;
+        *open = now;
+        if !opened {
+            return true;
+        }
+        let gone: Vec<BtAddr> = self
+            .told
+            .iter()
+            .filter(|t| !self.present.iter().any(|p| p.addr == t.addr))
+            .map(|t| t.addr)
+            .collect();
+        for addr in gone {
+            if !self.deliver_gone(addr, events).await {
+                return false;
+            }
+        }
+        let present = self.present.clone();
+        for n in present {
+            let told = self.told.iter().find(|t| t.addr == n.addr);
+            let out = match told {
+                None => ScanEvent::Found(n.clone()),
+                Some(t) if *t != n => ScanEvent::Changed(n.clone()),
+                Some(_) => continue,
+            };
+            self.told_set(&n);
+            if events.send(out).await.is_err() {
+                return false;
+            }
+        }
+        true
     }
 }
 

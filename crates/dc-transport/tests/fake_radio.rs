@@ -320,6 +320,7 @@ async fn fake_radio_paired_elsewhere_lists_before_pair() {
 async fn dropping_the_scan_stops_it() {
     let radio = FakeRadio::new(RadioScript {
         adapter: vec![(0, AdapterState::Ready)],
+        scan: vec![(60_000, ScanEvent::Stopped)],
         ..RadioScript::default()
     });
     let scan = radio.scan().await;
@@ -331,7 +332,10 @@ async fn dropping_the_scan_stops_it() {
 
 #[tokio::test(start_paused = true)]
 async fn set_discovering_false_pauses_and_true_resumes() {
-    let radio = FakeRadio::new(RadioScript::default());
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![(60_000, ScanEvent::Changed(nearby(false)))],
+        ..RadioScript::default()
+    });
     let scan = radio.scan().await;
     assert!(radio.scanning());
     scan.set_discovering(false);
@@ -446,9 +450,15 @@ async fn no_device_events_while_discovery_is_paused() {
     sleep(Duration::from_millis(1)).await;
     assert!(radio.scanning());
     let late = collect(&mut scan, Duration::from_secs(1)).await;
+    // Found(100) happened during the pause, so the consumer is told of it on resume; a bare
+    // Changed would be for a device it never saw.
     assert_eq!(
         late,
-        vec![ScanEvent::Changed(nearby(false)), ScanEvent::Gone(BUDS)]
+        vec![
+            ScanEvent::Found(nearby(false)),
+            ScanEvent::Changed(nearby(false)),
+            ScanEvent::Gone(BUDS)
+        ]
     );
 }
 
@@ -459,6 +469,7 @@ async fn no_device_events_while_the_adapter_is_not_ready() {
         scan: vec![
             (100, ScanEvent::Found(nearby(false))),
             (200, ScanEvent::Changed(nearby(false))),
+            (60_000, ScanEvent::Gone(BtAddr([1; 6]))),
         ],
         ..RadioScript::default()
     });
@@ -472,6 +483,8 @@ async fn no_device_events_while_the_adapter_is_not_ready() {
         rest,
         vec![
             ScanEvent::Adapter(AdapterState::Ready),
+            // Found(100) came while the adapter was off; it is told of when discovery restarts.
+            ScanEvent::Found(nearby(false)),
             ScanEvent::Changed(nearby(false))
         ]
     );
@@ -487,6 +500,7 @@ async fn stopped_ends_discovery_until_the_adapter_is_ready_again() {
             (50, ScanEvent::Stopped),
             (25, ScanEvent::Changed(nearby(false))),
             (225, ScanEvent::Gone(BUDS)),
+            (60_000, ScanEvent::Gone(BtAddr([1; 6]))),
         ],
         ..RadioScript::default()
     });
@@ -643,4 +657,118 @@ fn debug_never_prints_a_code() {
         expect: Expect::Code("424242".into()),
     };
     assert!(!format!("{step:?}").contains("424242"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gone_during_the_pause_is_told_on_resume() {
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![
+            (100, ScanEvent::Found(nearby(false))),
+            (100, ScanEvent::Gone(BUDS)),
+            (60_000, ScanEvent::Gone(BtAddr([1; 6]))),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    assert_eq!(
+        collect(&mut scan, Duration::from_millis(150)).await,
+        vec![ScanEvent::Found(nearby(false))]
+    );
+    scan.set_discovering(false);
+    assert_eq!(
+        collect(&mut scan, Duration::from_millis(100)).await,
+        Vec::new()
+    );
+    scan.set_discovering(true);
+    assert_eq!(
+        collect(&mut scan, Duration::from_secs(1)).await,
+        vec![ScanEvent::Gone(BUDS)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_found_then_changed_during_the_pause_is_found_with_the_latest_values() {
+    let mut renamed = nearby(false);
+    renamed.name = Some("Renamed Buds".into());
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![
+            (100, ScanEvent::Found(nearby(false))),
+            (50, ScanEvent::Changed(renamed.clone())),
+            (60_000, ScanEvent::Gone(BtAddr([1; 6]))),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    scan.set_discovering(false);
+    assert_eq!(
+        collect(&mut scan, Duration::from_millis(200)).await,
+        Vec::new()
+    );
+    scan.set_discovering(true);
+    assert_eq!(
+        collect(&mut scan, Duration::from_secs(1)).await,
+        vec![ScanEvent::Found(renamed)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_for_a_told_device_during_the_pause_is_changed_on_resume() {
+    let mut renamed = nearby(false);
+    renamed.name = Some("Renamed Buds".into());
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![
+            (100, ScanEvent::Found(nearby(false))),
+            (100, ScanEvent::Changed(renamed.clone())),
+            (60_000, ScanEvent::Gone(BtAddr([1; 6]))),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    assert_eq!(
+        collect(&mut scan, Duration::from_millis(150)).await,
+        vec![ScanEvent::Found(nearby(false))]
+    );
+    scan.set_discovering(false);
+    assert_eq!(
+        collect(&mut scan, Duration::from_millis(100)).await,
+        Vec::new()
+    );
+    scan.set_discovering(true);
+    assert_eq!(
+        collect(&mut scan, Duration::from_secs(1)).await,
+        vec![ScanEvent::Changed(renamed)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gone_for_a_device_never_told_of_is_dropped() {
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![
+            (100, ScanEvent::Gone(BUDS)),
+            (100, ScanEvent::Changed(nearby(false))),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    // The untold Gone is dropped; the untold Changed goes out as Found.
+    assert_eq!(
+        collect(&mut scan, Duration::from_secs(1)).await,
+        vec![ScanEvent::Found(nearby(false))]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn scanning_is_false_once_the_script_has_ended() {
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![(100, ScanEvent::Found(nearby(false)))],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    assert!(radio.scanning());
+    assert_eq!(
+        next(&mut scan.events).await,
+        Some(ScanEvent::Found(nearby(false)))
+    );
+    assert_eq!(next(&mut scan.events).await, None);
+    assert!(!radio.scanning());
 }
