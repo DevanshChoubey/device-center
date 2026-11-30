@@ -29,9 +29,10 @@ fn ms(rfc3339: &str) -> Timestamp {
 
 #[test]
 fn the_rig_knows_exactly_the_checklists_states() {
-    // 50 states (48 pairs without Task 20): the ledger's ruling, and the checklist's own count.
+    // 52 states (50 without Task 20): the ledger's ruling plus the earlier-link pair of Task 18,
+    // and the checklist's own count.
     let mut from_checklist = checklist_ids();
-    assert_eq!(from_checklist.len(), 50, "{from_checklist:?}");
+    assert_eq!(from_checklist.len(), 52, "{from_checklist:?}");
     let mut from_rig = all_state_ids();
     from_checklist.sort();
     from_rig.sort();
@@ -98,6 +99,11 @@ fn every_state_id_builds() {
                     },
                     "{id}"
                 );
+                assert_stale(battery, &id);
+            }
+            Variant::Earlier => {
+                // Connected again, every value still from the link that dropped at 14:29:00.
+                assert!(matches!(device.link, LinkState::Connected { .. }), "{id}");
                 assert_stale(battery, &id);
             }
             Variant::Reconnecting => {
