@@ -28,6 +28,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
+const XM5_INIT: &str = include_str!("../../dc-api/tests/fixtures/xm5_init_derived.txt");
 const HOSTS_INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_settings_hosts_derived.txt");
 
 // derived-upstream: sonySocketV1.js:setAmbientSoundControl (WH-1000XM4 has wind noise reduction:
@@ -623,7 +624,7 @@ fn record_flags_the_file_when_an_address_cannot_be_masked() {
     let (code, _, err, recorded) = record_with(&env, &extra);
     assert_eq!(code, Some(0));
     assert!(recorded.contains("# warning:"), "{recorded}");
-    assert!(err.contains("could not be masked"), "{err}");
+    assert!(err.contains("could not be confirmed fully masked"), "{err}");
     // The warning is a header line: the file still parses and replays.
     let out_path = env.dir.path().join("recorded.txt");
     let out = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);
@@ -1209,4 +1210,118 @@ fn set_on_an_unported_model_is_refused_with_its_reason() {
         stderr(&out)
     );
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+// derived-upstream: sonySocketV2.js setPauseWhenTakenOff (`F8 01 d`, 01 = off), GET `F6 01`, reply
+// of _parsePauseWhenTakenOff `F7 01 01`; c7d169b (frames as in the dc-api v2 write tests)
+const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n\
+1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+#[test]
+fn status_on_a_v2_replay() {
+    let env = Env::new();
+    let fixture = env.fixture("xm5.txt", XM5_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = stdout(&out);
+    // synthetic: the values of xm5_init_derived.txt are hand-picked inputs, not observed and not
+    // copied from upstream (its note says so): firmware 1.2.3, battery 80 percent, Ambient voice
+    // on level 12, Bright, auto power off when taken off, empty paired-host list. Only the
+    // message layouts they are encoded in are derived-upstream (sonySocketV2.js, c7d169b).
+    for (label, value) in [
+        ("Battery", "80%"),
+        ("Listening mode", "Ambient Sound"),
+        ("Equalizer", "Bright, bands 0 +2 +3 0 -1 +1"),
+        ("Firmware", "1.2.3"),
+        ("Auto power off", "When taken off"),
+        ("Paired devices", "none connected"),
+    ] {
+        let line = status_line(&text, label);
+        let shown = line.trim_start()[label.len()..].trim_start();
+        assert!(
+            shown.starts_with(&format!("{value}  read ")),
+            "{label}: {line}"
+        );
+    }
+    assert!(!text.contains("not ported"), "{text}");
+}
+
+#[test]
+fn set_pause_on_v2_confirmed() {
+    let env = Env::new();
+    let fixture = env.fixture("set.txt", &format!("{XM5_INIT}{V2_SET_PAUSE_OFF}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "pause-when-taken-off",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn record_of_a_v1_replay_writes_no_protocol_line() {
+    // An absent `# protocol:` header means v1 (the rule v2 recordings are told apart by).
+    let env = Env::new();
+    let (code, _, _, recorded) = record_with(&env, "");
+    assert_eq!(code, Some(0));
+    assert!(recorded.contains("# model: "), "{recorded}");
+    assert!(
+        !recorded.lines().any(|l| l.starts_with("# protocol")),
+        "{recorded}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn record_of_a_v2_replay_writes_protocol_v2() {
+    let env = Env::new();
+    let fixture = env.fixture("xm5.txt", XM5_INIT);
+    let out_path = env.dir.path().join("recorded.txt");
+    let expected_lines = XM5_INIT.lines().filter(|l| !l.starts_with('#')).count();
+    let child = spawn(
+        &env,
+        &[
+            "--replay",
+            path(&fixture),
+            "record",
+            "Studio Cans",
+            "--out",
+            path(&out_path),
+        ],
+    );
+    wait_until("every chunk recorded", || {
+        std::fs::read_to_string(&out_path)
+            .is_ok_and(|t| t.lines().filter(|l| !l.starts_with('#')).count() >= expected_lines)
+    });
+    interrupt(&child);
+    let (code, _, _) = finish(child);
+    assert_eq!(code, Some(0));
+    let recorded = std::fs::read_to_string(&out_path).unwrap();
+    assert!(
+        recorded.contains("# model: WH-1000XM5\n# protocol: v2\n"),
+        "{recorded}"
+    );
+    let direct = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let again = env.run(&["--replay", path(&out_path), "status", "Studio Cans"]);
+    assert_eq!(again.status.code(), Some(0), "{}", stderr(&again));
+    // Wall-clock times differ between runs; everything else must match line for line.
+    let strip = |t: String| -> Vec<String> {
+        t.lines()
+            .map(|l| {
+                let cut = l.rfind(" read ").or_else(|| l.rfind(" since "));
+                cut.map_or(l, |i| &l[..i]).to_owned()
+            })
+            .collect()
+    };
+    assert_eq!(strip(stdout(&again)), strip(stdout(&direct)));
 }

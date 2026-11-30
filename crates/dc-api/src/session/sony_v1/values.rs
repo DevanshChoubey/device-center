@@ -1,17 +1,19 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketV2.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Reading bookkeeping for the Sony v1 session: what is awaited, and how readings change.
+//! Reading bookkeeping for the Sony session (v1 and v2): what is awaited, and how readings change.
 
 use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
 
 /// Something the session waits to hear from the device.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Want {
     Protocol,
     Support,
+    /// The v2 command-2 support list (`_requestDeviceInfoSupportFunctionsV2`).
+    Support2,
     Firmware,
     Battery(BatteryKind),
     Listening,
@@ -30,6 +32,7 @@ pub(super) enum Want {
 pub(super) struct Replies {
     protocol: u32,
     support: u32,
+    support2: u32,
     firmware: u32,
     battery_single: u32,
     battery_dual: u32,
@@ -50,6 +53,7 @@ impl Replies {
         match want {
             Want::Protocol => &mut self.protocol,
             Want::Support => &mut self.support,
+            Want::Support2 => &mut self.support2,
             Want::Firmware => &mut self.firmware,
             Want::Battery(BatteryKind::Single) => &mut self.battery_single,
             Want::Battery(BatteryKind::Dual) => &mut self.battery_dual,
@@ -70,6 +74,7 @@ impl Replies {
         match want {
             Want::Protocol => self.protocol,
             Want::Support => self.support,
+            Want::Support2 => self.support2,
             Want::Firmware => self.firmware,
             Want::Battery(BatteryKind::Single) => self.battery_single,
             Want::Battery(BatteryKind::Dual) => self.battery_dual,
@@ -166,7 +171,9 @@ pub(super) fn text_read_error(error: &MessageError, what: &'static str) -> ReadE
         | MessageError::TooShort { .. }
         | MessageError::OutOfRange { .. }
         | MessageError::UnknownMode { .. }
-        | MessageError::NotOnModel { .. } => read_error(error),
+        | MessageError::NotOnModel { .. }
+        | MessageError::NotListed { .. }
+        | MessageError::NotPorted { .. } => read_error(error),
     }
 }
 
@@ -192,6 +199,26 @@ pub(super) fn read_error(error: &MessageError) -> ReadError {
             what: "message",
             raw: 0,
         },
-        MessageError::NotOnModel { what } => ReadError::InvalidValue { what, raw: 0 },
+        MessageError::NotOnModel { what }
+        | MessageError::NotListed { what }
+        | MessageError::NotPorted { what } => ReadError::InvalidValue { what, raw: 0 },
+    }
+}
+
+/// The typed error for a support list (`07`) that did not decode: the device replied, so it is
+/// never `NoReply` (rules A1 and A3). A wrong length names the length received.
+pub(super) fn support_read_error(error: &MessageError) -> ReadError {
+    match error {
+        MessageError::TooShort { len, .. } => ReadError::InvalidValue {
+            what: "support list length",
+            raw: u32::try_from(*len).unwrap_or(u32::MAX),
+        },
+        MessageError::Empty
+        | MessageError::OutOfRange { .. }
+        | MessageError::UnknownMode { .. }
+        | MessageError::BadUtf8
+        | MessageError::NotOnModel { .. }
+        | MessageError::NotListed { .. }
+        | MessageError::NotPorted { .. } => read_error(error),
     }
 }

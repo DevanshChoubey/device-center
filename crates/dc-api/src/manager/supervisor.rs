@@ -1,4 +1,4 @@
-//! One Sony v1 device's control channel: open, run the session, reopen on the backoff schedule
+//! One Sony device's control channel: open, run the session, reopen on the backoff schedule
 //! while the OS reports the device connected, stop on shutdown.
 //!
 //! Open errors (exhaustive, rule A3):
@@ -28,7 +28,7 @@ use super::{Control, Shared, cancelled, error_kind};
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::session::galaxy::run_galaxy;
-use crate::session::sony_v1::{self, SessionEnd, run_sony_v1};
+use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
@@ -37,6 +37,13 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 pub(crate) enum SessionKind {
     /// A Sony protocol v1 model, reached over RFCOMM.
     SonyV1 {
+        /// The model's table entry.
+        model: &'static ModelEntry,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// A Sony protocol v2 model, reached over RFCOMM.
+    SonyV2 {
         /// The model's table entry.
         model: &'static ModelEntry,
         /// The RFCOMM service the control channel is on.
@@ -55,9 +62,9 @@ impl SessionKind {
     /// How to open this device's control channel.
     fn profile(&self) -> LinkProfile {
         match self {
-            Self::SonyV1 { profile, .. } | Self::Galaxy { profile, .. } => {
-                LinkProfile::Rfcomm { service: *profile }
-            }
+            Self::SonyV1 { profile, .. }
+            | Self::SonyV2 { profile, .. }
+            | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
         }
     }
 
@@ -71,6 +78,7 @@ impl SessionKind {
     ) -> SessionEnd {
         match self {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
+            Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
         }
     }
@@ -79,7 +87,9 @@ impl SessionKind {
     /// [`sony_v1::unreadable`]).
     fn unreadable(&self, s: &mut DeviceSnapshot, error: &ReadError) {
         match self {
-            Self::SonyV1 { model, .. } => sony_v1::unreadable(s, model, error),
+            Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
+                sony_v1::unreadable(s, model, error);
+            }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
         }
     }

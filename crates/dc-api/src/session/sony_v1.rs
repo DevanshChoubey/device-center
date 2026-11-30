@@ -1,7 +1,9 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketV2.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Sony protocol v1 session: init exchange, ACKs, reads, confirmed writes, stale on drop.
+//! The Sony session (protocol v1, and v2 through the same code): init exchange, ACKs, reads,
+//! confirmed writes, stale on drop. What differs per protocol goes through [`Protocol`]; see the
+//! v2 notes at the end.
 //!
 //! Behaviour ported from upstream:
 //! - Our commands carry seq 0, 1, 0, ... from 0 per link; the seq toggles on every command we
@@ -40,6 +42,28 @@
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
 //! - A bud or the case reporting level 0 becomes `Error(NotReported)` for that part (rules A1,
 //!   A2). Upstream skips a bud at 0, keeping its old level, and shows a case at 0 as 0%.
+//!
+//! Protocol v2 (`sonySocketV2.js`), as upstream:
+//! - Init (`sendInit` :1493-1497, `_requestDeviceInfoSupportFunctions` :1479-1485,
+//!   `_requestDeviceInfoSupportFunctionsV2` :1487-1491): protocol info, firmware, the T1 support
+//!   list, then the T2 list (Command 2), each list asked up to three times 5 s apart; init fails
+//!   if protocol info or either list goes unanswered.
+//! - The T1 list decides the battery type codes, the EQ inquiry type, the ambient-sound type and
+//!   the paired-host connection type (`_getCurrentState` :1383-1466; see [`v2::Context`]). An
+//!   empty T1 list reads nothing more (:1370-1371).
+//!
+//! Our v2 deviations (rule A1 and friends):
+//! - A reading the T1 list rules out is `Unsupported` with a reason naming the device's list: a
+//!   battery part with no listed function, noise control with no listed type, every reading but
+//!   the firmware for an empty list. Upstream leaves them unset.
+//! - The settings are read in the v1 order above, after the state. Upstream's
+//!   `_getCurrentState` (:1383-1474) reads auto power off before the equalizer, DSEE before noise
+//!   control, voice notifications after the speak-to-chat configuration, and the pairing mode
+//!   before the hosts; we read neither the pairing mode nor the ambient-sound button.
+//! - The ten-band equalizer is not ported: it is `Unsupported` and never read (upstream reads
+//!   it, :1414-1415).
+//!
+//! [`v2::Context`]: dc_protocol::sony::v2::Context
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -51,20 +75,22 @@ use dc_core::{
 };
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
-use dc_protocol::sony::v1::{
-    Message, MessageError, NcAsmSetting, Request, asm_type_for, auto_power_off_from, decode,
-};
+use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod protocol;
+mod reads;
 mod values;
 mod write;
 
+use self::protocol::{Failed, Protocol};
+use self::reads::forget_list_reasons;
 use self::values::{
-    Replies, Want, battery_kind, battery_kinds, freshness, gate, parts_of, read_error,
-    text_read_error, unsupported,
+    Replies, Want, freshness, gate, parts_of, read_error, support_read_error, text_read_error,
+    unsupported,
 };
 use self::write::PendingWrite;
 use super::reading::{observe, time_out, update};
@@ -100,31 +126,6 @@ const SETTING_READS: [Want; 7] = [
     Want::PairedHosts,
 ];
 
-// Reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T1`), used only to tell which
-// reading a message that failed to decode belonged to.
-const OP_RET_DEVICE_INFO: u8 = 0x05;
-const OP_RET_BATTERY: u8 = 0x11;
-const OP_NTFY_BATTERY: u8 = 0x13;
-const OP_RET_EQ: u8 = 0x57;
-const OP_NTFY_EQ: u8 = 0x59;
-const OP_RET_NC_ASM: u8 = 0x67;
-const OP_NTFY_NC_ASM: u8 = 0x69;
-const OP_RET_SYSTEM_PARAM: u8 = 0xF7;
-const OP_NTFY_SYSTEM_PARAM: u8 = 0xF9;
-const OP_RET_SYSTEM_EXT: u8 = 0xFB;
-const OP_NTFY_SYSTEM_EXT: u8 = 0xFD;
-const OP_RET_AUDIO_PARAM: u8 = 0xE7;
-const OP_NTFY_AUDIO_PARAM: u8 = 0xE9;
-// Parameter ids inside the system families (`sonyConfig.js`).
-const PARAM_PAUSE: u8 = 0x03;
-const PARAM_AUTO_POWER_OFF: u8 = 0x04;
-const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
-// Command-2 reply and notification opcodes (`sonyConfig.js` `PayloadTypeV1T2`).
-const OP2_RET_PAIRED_HOSTS: u8 = 0x37;
-const OP2_NTFY_PAIRED_HOSTS: u8 = 0x39;
-const OP2_RET_VOICE_NOTIFICATIONS: u8 = 0x47;
-const OP2_NTFY_VOICE_NOTIFICATIONS: u8 = 0x49;
-
 /// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
 ///
@@ -144,6 +145,20 @@ pub(crate) async fn run_sony_v1(
         .run()
         .instrument(span)
         .await
+}
+
+/// Drives one Sony v2 device over `link`, as [`run_sony_v1`] does a v1 device.
+pub(crate) async fn run_sony_v2(
+    link: Link,
+    model: &'static ModelEntry,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+) -> SessionEnd {
+    let span = info_span!("session", device = %state.borrow().id.short());
+    let mut session = Session::new(link, model, clock, state, commands);
+    session.protocol = Protocol::V2 { context: None };
+    session.run().instrument(span).await
 }
 
 /// How a session ended, for the device manager's reconnect policy.
@@ -172,6 +187,11 @@ pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &Rea
     };
     s.equalizer = if model.caps.equalizer_six_bands {
         Reading::Error(error.clone())
+    } else if model.caps.equalizer_ten_bands {
+        // The model has an equalizer we do not port; say so, as a running session does.
+        Reading::Unsupported {
+            reason: reads::TEN_BANDS.to_owned(),
+        }
     } else {
         unsupported(FEATURE_EQUALIZER, model)
     };
@@ -247,6 +267,7 @@ fn has_setting(model: &ModelEntry, want: Want) -> bool {
         Want::PairedHosts => caps.dual_connection.is_some(),
         Want::Protocol
         | Want::Support
+        | Want::Support2
         | Want::Firmware
         | Want::Battery(_)
         | Want::Listening
@@ -266,45 +287,11 @@ fn setting_request(want: Want) -> Option<Request> {
         Want::PairedHosts => Some(Request::PairedHosts),
         Want::Protocol
         | Want::Support
+        | Want::Support2
         | Want::Firmware
         | Want::Battery(_)
         | Want::Listening
         | Want::Equalizer => None,
-    }
-}
-
-/// The setting a command payload that did not decode belongs to, from its opcode and (for the
-/// system families) its parameter id.
-fn failed_setting(kind: MessageType, payload: &[u8]) -> Option<Want> {
-    let opcode = payload.first().copied()?;
-    let param = payload.get(1).copied();
-    match kind {
-        MessageType::Command1 => match (opcode, param) {
-            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_PAUSE)) => {
-                Some(Want::PauseWhenTakenOff)
-            }
-            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_AUTO_POWER_OFF)) => {
-                Some(Want::AutoPowerOff)
-            }
-            (OP_RET_SYSTEM_PARAM | OP_NTFY_SYSTEM_PARAM, Some(PARAM_SPEAK_TO_CHAT)) => {
-                Some(Want::SpeakToChat)
-            }
-            (OP_RET_SYSTEM_EXT | OP_NTFY_SYSTEM_EXT, Some(PARAM_SPEAK_TO_CHAT)) => {
-                Some(Want::SpeakToChatConfig)
-            }
-            // Upstream accepts only parameter type 01 for DSEE; accepting 02 too is a recorded local
-            // ruling, pending a hardware capture.
-            (OP_RET_AUDIO_PARAM | OP_NTFY_AUDIO_PARAM, _) => Some(Want::Dsee),
-            _ => None,
-        },
-        MessageType::Command2 => match opcode {
-            OP2_RET_VOICE_NOTIFICATIONS | OP2_NTFY_VOICE_NOTIFICATIONS => {
-                Some(Want::VoiceNotifications)
-            }
-            OP2_RET_PAIRED_HOSTS | OP2_NTFY_PAIRED_HOSTS => Some(Want::PairedHosts),
-            _ => None,
-        },
-        MessageType::Ack | MessageType::Unknown(_) => None,
     }
 }
 
@@ -373,6 +360,8 @@ struct Session {
     /// An ACK arrived since the last command was sent.
     acked: bool,
     model: &'static ModelEntry,
+    /// The wire dialect: every request is built, every payload decoded, through it.
+    protocol: Protocol,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
@@ -385,6 +374,9 @@ struct Session {
     write: Option<PendingWrite>,
     /// The init exchange completed on this link at least once.
     initialised: bool,
+    /// Set when a support list arrived that could not be read; init then ends with this error
+    /// on every reading it would have read (rule A1: the device did reply).
+    support_error: Option<ReadError>,
 }
 
 impl Session {
@@ -403,6 +395,7 @@ impl Session {
             seq: 0,
             acked: false,
             model,
+            protocol: Protocol::V1,
             clock,
             state,
             commands,
@@ -411,15 +404,8 @@ impl Session {
             replies: Replies::default(),
             write: None,
             initialised: false,
+            support_error: None,
         }
-    }
-
-    fn listening_on(&self) -> bool {
-        self.model.caps.ambient_sound_control
-    }
-
-    fn equalizer_on(&self) -> bool {
-        self.model.caps.equalizer_six_bands
     }
 
     async fn run(mut self) -> SessionEnd {
@@ -443,17 +429,19 @@ impl Session {
         let now = self.clock.now();
         let model = self.model;
         let (listening_on, equalizer_on) = (self.listening_on(), self.equalizer_on());
+        let equalizer_unsupported = self.equalizer_unsupported();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
             make_all_stale(s, now);
             clear_busy(s);
+            forget_list_reasons(s);
             if !listening_on {
                 s.listening = unsupported(FEATURE_LISTENING, model);
             }
             if !equalizer_on {
-                s.equalizer = unsupported(FEATURE_EQUALIZER, model);
+                s.equalizer = equalizer_unsupported;
             }
             let caps = &model.caps;
             gate(
@@ -509,22 +497,51 @@ impl Session {
     }
 
     async fn init(&mut self) -> Result<(), Stop> {
+        self.support_error = None;
         let firmware = (Want::Firmware, self.replies.get(Want::Firmware));
         if !self.ask(&Request::ProtocolInfo, Want::Protocol).await? {
             debug!("protocol info not answered; init failed");
-            self.init_failed(firmware.1);
+            self.init_failed(firmware.1, &ReadError::NoReply);
             return Ok(());
         }
         self.send_request(&Request::Firmware).await?;
         if !self.ask(&Request::SupportFunctions, Want::Support).await? {
             debug!("support functions not answered; init failed");
-            self.init_failed(firmware.1);
+            self.init_failed(firmware.1, &ReadError::NoReply);
             return Ok(());
         }
-        self.read_state(vec![firmware]).await?;
-        self.read_settings().await?;
+        if let Some(error) = self.support_error.take() {
+            debug!("support functions unreadable; init failed");
+            self.init_failed(firmware.1, &error);
+            return Ok(());
+        }
+        if self.protocol.asks_support2()
+            && !self
+                .ask(&Request::SupportFunctions2, Want::Support2)
+                .await?
+        {
+            debug!("command-2 support functions not answered; init failed");
+            self.init_failed(firmware.1, &ReadError::NoReply);
+            return Ok(());
+        }
+        if let Some(error) = self.support_error.take() {
+            debug!("command-2 support functions unreadable; init failed");
+            self.init_failed(firmware.1, &error);
+            return Ok(());
+        }
+        self.read_device(vec![firmware]).await?;
         self.initialised = true;
         Ok(())
+    }
+
+    /// Reads the state, then the settings, waiting for the replies already awaited in `wanted`
+    /// too. When the device listed nothing, only those are awaited.
+    async fn read_device(&mut self, wanted: Vec<(Want, u32)>) -> Result<(), Stop> {
+        if !self.listed() {
+            return self.read_all(Vec::new(), wanted).await;
+        }
+        self.read_state(wanted).await?;
+        self.read_settings().await
     }
 
     /// Sends `request` and waits 5 s for its reply, up to three times.
@@ -547,7 +564,7 @@ impl Session {
     /// replies, together with the replies already awaited in `wanted`.
     async fn read_state(&mut self, wanted: Vec<(Want, u32)>) -> Result<(), Stop> {
         let mut requests = Vec::new();
-        for kind in battery_kinds(self.model.parts) {
+        for kind in self.askable_kinds() {
             requests.push((Request::Battery(kind), Want::Battery(kind)));
         }
         if self.equalizer_on() {
@@ -592,7 +609,7 @@ impl Session {
         .await?;
         for (want, before) in wanted {
             if self.replies.get(want) == before {
-                self.no_reply(want);
+                self.unread(want, &ReadError::NoReply);
             }
         }
         Ok(())
@@ -629,10 +646,7 @@ impl Session {
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
-            SessionCommand::Refresh if self.asm_type.is_some() => {
-                self.read_state(Vec::new()).await?;
-                self.read_settings().await
-            }
+            SessionCommand::Refresh if self.learned() => self.read_device(Vec::new()).await,
             SessionCommand::Refresh => self.init().await,
             SessionCommand::Close => Err(Stop::Closed),
         }
@@ -710,8 +724,11 @@ impl Session {
 
     /// Sends a request; returns when its reply is due (5 s after sending).
     async fn send_request(&mut self, request: &Request) -> Result<Instant, Stop> {
-        match request.payload(&self.model.caps) {
-            Ok(payload) => self.send_payload(request.message_type(), payload).await,
+        match self.protocol.payload(request, &self.model.caps) {
+            Ok(payload) => {
+                let kind = self.protocol.message_type(request);
+                self.send_payload(kind, payload).await
+            }
             Err(error) => {
                 debug!(%error, "request not sent");
                 Ok(Instant::now())
@@ -764,7 +781,7 @@ impl Session {
     }
 
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
-        match decode(kind, payload) {
+        match self.protocol.decode(kind, payload) {
             Ok(message) => self.apply(message),
             Err(error) => self.apply_error(kind, payload, &error),
         }
@@ -787,8 +804,14 @@ impl Session {
                 self.replies.bump(Want::Firmware);
             }
             Message::SupportFunctions(ids) => {
-                self.asm_type = Some(asm_type_for(&ids));
+                self.learn_support(&ids);
                 self.replies.bump(Want::Support);
+            }
+            Message::SupportFunctions2(ids) => {
+                // Only its arrival counts: no reading depends on the T2 list (upstream tests
+                // PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT against the T1 list, :1461).
+                debug!(count = ids.len(), "command-2 support list");
+                self.replies.bump(Want::Support2);
             }
             Message::Battery {
                 kind,
@@ -854,7 +877,11 @@ impl Session {
                 state,
                 time,
                 pushed,
-            } => match auto_power_off_from(state, time, self.model.caps.auto_power_off_by_time) {
+            } => match self.protocol.auto_power_off(
+                state,
+                time,
+                self.model.caps.auto_power_off_by_time,
+            ) {
                 Ok(setting) => {
                     self.apply_setting(Want::AutoPowerOff, setting, pushed, now, |s| {
                         &mut s.auto_power_off
@@ -895,6 +922,7 @@ impl Session {
             Message::ProtocolInfo { .. }
             | Message::Firmware(_)
             | Message::SupportFunctions(_)
+            | Message::SupportFunctions2(_)
             | Message::Battery { .. }
             | Message::NcAsm { .. }
             | Message::Equalizer { .. }
@@ -946,18 +974,19 @@ impl Session {
         self.replies.bump(want);
     }
 
-    /// The setting `want` is unanswered: its reading becomes `Error(NoReply)`.
-    fn setting_no_reply(&mut self, want: Want) {
+    /// The setting `want` could not be read: its reading becomes `Error(error)`.
+    fn setting_unread(&mut self, want: Want, error: &ReadError) {
         self.state.send_modify(|s| match want {
-            Want::SpeakToChat => s.speak_to_chat = Reading::Error(ReadError::NoReply),
-            Want::SpeakToChatConfig => s.speak_to_chat_config = Reading::Error(ReadError::NoReply),
-            Want::Dsee => s.dsee = Reading::Error(ReadError::NoReply),
-            Want::PauseWhenTakenOff => s.pause_when_taken_off = Reading::Error(ReadError::NoReply),
-            Want::AutoPowerOff => s.auto_power_off = Reading::Error(ReadError::NoReply),
-            Want::VoiceNotifications => s.voice_notifications = Reading::Error(ReadError::NoReply),
-            Want::PairedHosts => s.paired_hosts = Reading::Error(ReadError::NoReply),
+            Want::SpeakToChat => s.speak_to_chat = Reading::Error(error.clone()),
+            Want::SpeakToChatConfig => s.speak_to_chat_config = Reading::Error(error.clone()),
+            Want::Dsee => s.dsee = Reading::Error(error.clone()),
+            Want::PauseWhenTakenOff => s.pause_when_taken_off = Reading::Error(error.clone()),
+            Want::AutoPowerOff => s.auto_power_off = Reading::Error(error.clone()),
+            Want::VoiceNotifications => s.voice_notifications = Reading::Error(error.clone()),
+            Want::PairedHosts => s.paired_hosts = Reading::Error(error.clone()),
             Want::Protocol
             | Want::Support
+            | Want::Support2
             | Want::Firmware
             | Want::Battery(_)
             | Want::Listening
@@ -991,6 +1020,7 @@ impl Session {
             }
             Want::Protocol
             | Want::Support
+            | Want::Support2
             | Want::Firmware
             | Want::Battery(_)
             | Want::Listening
@@ -1012,27 +1042,27 @@ impl Session {
     /// session goes on).
     fn apply_error(&mut self, kind: MessageType, payload: &[u8], error: &MessageError) {
         debug!(%error, "message did not decode");
-        if let Some(want) = failed_setting(kind, payload) {
-            self.setting_failed(want, error);
+        let Some(failed) = self.protocol.failed_reading(kind, payload) else {
+            // Opcodes that belong to no reading. An undecodable protocol info is not an answer
+            // either: the ask goes on (re-asked after 5 s, up to three times).
             return;
-        }
-        if kind != MessageType::Command1 {
-            // Only the settings above have command-2 readings.
-            return;
-        }
+        };
         let reading_error = read_error(error);
-        match payload.first().copied() {
-            // An undecodable protocol info is not an answer: the ask goes on (re-asked after
-            // 5 s, up to three times). Other opcodes belong to no reading.
-            Some(OP_RET_DEVICE_INFO) => {
+        match failed {
+            Failed::Support(want) => {
+                self.support_error = Some(support_read_error(error));
+                self.replies.bump(want);
+            }
+            Failed::Setting(want) => self.setting_failed(want, error),
+            Failed::Firmware => {
                 self.state
                     .send_modify(|s| s.firmware = Reading::Error(reading_error));
                 self.replies.bump(Want::Firmware);
             }
-            Some(OP_RET_BATTERY | OP_NTFY_BATTERY) => {
-                let kinds = match payload.get(1).copied().and_then(battery_kind) {
+            Failed::Battery(named) => {
+                let kinds = match named {
                     Some(kind) => vec![kind],
-                    None => battery_kinds(self.model.parts),
+                    None => self.askable_kinds(),
                 };
                 for kind in kinds {
                     for part in parts_of(kind) {
@@ -1043,21 +1073,20 @@ impl Session {
                     self.replies.bump(Want::Battery(kind));
                 }
             }
-            Some(OP_RET_NC_ASM | OP_NTFY_NC_ASM) => {
+            Failed::Listening => {
                 if self.listening_on() {
                     self.state
                         .send_modify(|s| s.listening = Reading::Error(reading_error));
                 }
                 self.replies.bump(Want::Listening);
             }
-            Some(OP_RET_EQ | OP_NTFY_EQ) => {
+            Failed::Equalizer => {
                 if self.equalizer_on() {
                     self.state
                         .send_modify(|s| s.equalizer = Reading::Error(reading_error));
                 }
                 self.replies.bump(Want::Equalizer);
             }
-            Some(_) | None => {}
         }
     }
 
@@ -1078,53 +1107,59 @@ impl Session {
         });
     }
 
-    fn no_reply(&mut self, want: Want) {
+    fn unread(&mut self, want: Want, error: &ReadError) {
         match want {
-            Want::Protocol | Want::Support => {}
+            Want::Protocol | Want::Support | Want::Support2 => {}
             Want::Firmware => self
                 .state
-                .send_modify(|s| s.firmware = Reading::Error(ReadError::NoReply)),
+                .send_modify(|s| s.firmware = Reading::Error(error.clone())),
             Want::Battery(kind) => {
                 for part in parts_of(kind) {
                     if self.model.parts.contains(part) {
-                        self.set_part(*part, Reading::Error(ReadError::NoReply));
+                        self.set_part(*part, Reading::Error(error.clone()));
                     }
                 }
             }
             Want::Listening => self
                 .state
-                .send_modify(|s| s.listening = Reading::Error(ReadError::NoReply)),
+                .send_modify(|s| s.listening = Reading::Error(error.clone())),
             Want::Equalizer => self
                 .state
-                .send_modify(|s| s.equalizer = Reading::Error(ReadError::NoReply)),
+                .send_modify(|s| s.equalizer = Reading::Error(error.clone())),
             Want::SpeakToChat
             | Want::SpeakToChatConfig
             | Want::Dsee
             | Want::PauseWhenTakenOff
             | Want::AutoPowerOff
             | Want::VoiceNotifications
-            | Want::PairedHosts => self.setting_no_reply(want),
+            | Want::PairedHosts => self.setting_unread(want, error),
         }
     }
 
-    /// Init gave up: every reading the init would have read becomes `NoReply`, except the
-    /// firmware if its reply already arrived (`firmware_before` is the reply count at init start).
-    fn init_failed(&mut self, firmware_before: u32) {
+    /// Init gave up: every reading the init would have read becomes `Error(error)` (`NoReply`
+    /// when the device did not answer, a typed error when it answered with a list we cannot
+    /// read), except the firmware, which is `NoReply` if its reply did not arrive (`firmware_before`
+    /// is the reply count at init start).
+    fn init_failed(&mut self, firmware_before: u32, error: &ReadError) {
         if self.replies.get(Want::Firmware) == firmware_before {
-            self.no_reply(Want::Firmware);
+            self.unread(Want::Firmware, &ReadError::NoReply);
         }
-        for kind in battery_kinds(self.model.parts) {
-            self.no_reply(Want::Battery(kind));
+        if !self.listed() {
+            // An empty v2 list: the other readings are unsupported, not unanswered.
+            return;
+        }
+        for kind in self.askable_kinds() {
+            self.unread(Want::Battery(kind), error);
         }
         if self.listening_on() {
-            self.no_reply(Want::Listening);
+            self.unread(Want::Listening, error);
         }
         if self.equalizer_on() {
-            self.no_reply(Want::Equalizer);
+            self.unread(Want::Equalizer, error);
         }
         for want in SETTING_READS {
             if has_setting(self.model, want) {
-                self.no_reply(want);
+                self.unread(want, error);
             }
         }
     }
