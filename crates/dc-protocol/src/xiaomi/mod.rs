@@ -4,4 +4,5 @@
 
 //! Xiaomi and Redmi earbuds protocol (ported from BudsLink).
 
+pub mod auth;
 pub mod frame;
