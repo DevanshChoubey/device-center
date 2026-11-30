@@ -1,9 +1,11 @@
 //! `dc`, the device-center command-line tool: list paired devices, show a device's state with
 //! the freshness of every value, change a setting and wait for the device to confirm it, watch
-//! changes, and record a device's frames as a fixture.
+//! changes, record a device's frames as a fixture, scan for nearby devices and pair one (`dc scan`,
+//! `dc pair`, which confirms on a terminal and never pairs without one).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
-//! command or the device it names is wrong (no match, or more than one), 3 the device did not
+//! command or the device it names is wrong (no match, or more than one; `dc pair` also uses it
+//! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device did not
 //! confirm a change.
 
 mod app;
@@ -74,7 +76,9 @@ fn main() -> ExitCode {
 fn run(cli: &Cli) -> Result<u8, Failure> {
     let record = matches!(cli.command, Command::Record { .. });
     // Refuse before anything starts: no scan, no Bluetooth, nothing paired (rule A4).
-    if matches!(cli.command, Command::Pair { .. }) && !pair::Terminal::is_tty(&pair::StdTerminal) {
+    if matches!(cli.command, Command::Pair { .. })
+        && !pair::Terminal::is_tty(&pair::StdTerminal::default())
+    {
         return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
     }
     let app = App::start(cli, record)?;

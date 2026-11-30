@@ -4,7 +4,7 @@ The approved mock (`design/mock/index.html`, notes in `design/mock/NOTES.md`) is
 `dc-app` (rule F7). Some parts of it the Sony WH-1000XM4 snapshot cannot back truthfully, and some
 reachable states it does not draw. Each is a row here with what M2 does in the meantime.
 
-- Rows whose interim is **new copy or behaviour the mock does not have** (G2, G8, G10, G11, G49, G66) are
+- Rows whose interim is **new copy or behaviour the mock does not have** (G2, G8, G10, G11, G49, G65, G66) are
   not approved. They follow the mock's patterns.
 - Every row except G15 stays open until the owner approves the interim or changes the mock to replace it
   (a mock change is its own approved change, rule F7). G15 was decided on the owner-approved CSS; the owner is asked to confirm. Task 22 re-checks the list.
@@ -78,4 +78,4 @@ reachable states it does not draw. Each is a row here with what M2 does in the m
 | G62 | reserved: Task 12 | — | open |
 | G63 | reserved: Task 12 | — | open |
 | G64 | reserved: Task 12 | — | open |
-| G65 | reserved: Task 13 | — | open |
+| G65 | `dc scan` with nothing nearby (CLI only; the mock draws the app empty state at :1160) | Prints "No devices found. Check that the device is on and in pairing mode, and close to this computer. Devices already paired are listed by `dc list`." This is interim copy, not approved. | open |
