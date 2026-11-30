@@ -5,6 +5,7 @@ pub mod addr;
 pub mod error;
 pub mod guid;
 pub mod raw;
+pub mod sdp;
 
 pub use addr::*;
 pub use error::*;
