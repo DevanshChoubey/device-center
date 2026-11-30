@@ -2,7 +2,7 @@
 //!
 //! Provenance: every expected string is the approved mock's (`design/mock/index.html:<line>`,
 //! commit ad7aa27, :1099-1230, cited per test) or a coordinator ruling recorded in
-//! `docs/m2-mock-gaps.md` (G51, G52, G61-G65); the radio scripts are ours (`tests/rig/add.rs`). No
+//! `docs/m2-mock-gaps.md` (G51, G52, G61-G64, G68); the radio scripts are ours (`tests/rig/add.rs`). No
 //! expectation is read back from the app's own constants or output.
 
 mod rig;

@@ -2,7 +2,7 @@
 //! flow's state with no egui type, so every line of copy can be tested without a window.
 //!
 //! Mock: `design/mock/index.html:1099-1200`, commit ad7aa27 (`ADD_STATES`, `TARGETS`, `TIPS`,
-//! `pageAdd`, `addDialog`). Where the mock is corrected (gaps G52, G61-G65) the copy is the plan's
+//! `pageAdd`, `addDialog`). Where the mock is corrected (gaps G52, G61-G64, G68) the copy is the plan's
 //! copy table. Nothing here keeps state: `add_view` asks the flow again each frame.
 
 use std::fmt;
@@ -315,7 +315,7 @@ pub enum AddView {
         /// Whether the manager lists it.
         listed: bool,
     },
-    /// Paired; the link did not come up, so nothing was read (interim copy, G65).
+    /// Paired; the link did not come up, so nothing was read (interim copy, G68).
     NotConnected {
         /// The device.
         target: Target,
@@ -803,7 +803,7 @@ pub const CANCEL_FOOTNOTE: &str = "Cancelling stops the attempt and removes anyt
 const IN_SIDEBAR: &str = "It is now in the sidebar";
 /// The sub line of a device the manager does not list yet (G64).
 const NOT_LISTED: &str = "Not in the sidebar yet. It appears when Bluetooth reports it.";
-/// The sub line of a device that is paired but not connected (G65).
+/// The sub line of a device that is paired but not connected (G68).
 const NOT_CONNECTED: &str = "Not connected yet. Connect it from its page in the sidebar.";
 /// The last step while the app reads the device (mock :1167).
 const CONNECTING: &str = "Connecting to read battery and settings";
