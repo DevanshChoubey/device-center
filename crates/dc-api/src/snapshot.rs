@@ -3,10 +3,11 @@
 use std::fmt;
 
 use dc_core::{
-    Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
-    WriteState,
+    Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
+    Timestamp, WriteState,
 };
 
+use dc_protocol::model::SonyCaps;
 pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
@@ -61,6 +62,12 @@ pub struct DeviceSnapshot {
     pub model: Option<&'static str>,
     /// Kind of device, if recognised.
     pub class: Option<DeviceClass>,
+    /// The maker, if the model is recognised.
+    pub brand: Option<Brand>,
+    /// The listening modes the model has, in the model's order. Empty when the model is not
+    /// recognised or its listening control is not ported. The mode last read is
+    /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
+    pub listening_modes: &'static [ListeningMode],
     /// Where the connection stands.
     pub link: LinkState,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
@@ -118,7 +125,8 @@ impl DeviceSnapshot {
 
     /// A device that is not connected and has never been read: no model parts known
     /// ([`DeviceSnapshot::parts`] empty; the device manager fills them from the model), no
-    /// battery parts read yet, every other reading [`ReadError::NotConnected`].
+    /// battery parts read yet, no brand or listening modes (the device manager fills them from
+    /// the model), every other reading [`ReadError::NotConnected`].
     pub fn not_connected(
         id: DeviceId,
         name: Option<String>,
@@ -130,6 +138,8 @@ impl DeviceSnapshot {
             name,
             model,
             class,
+            brand: None,
+            listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
             parts: &[],
             battery: Vec::new(),
@@ -144,6 +154,23 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
         }
+    }
+}
+
+/// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
+/// capabilities): noise cancelling unless `noNoiseCancelling`, wind noise reduction if
+/// `windNoiseReduction`, ambient sound, then off. A model without `ambientSoundControl` has no
+/// listening control at all (its session reports `Unsupported`), so it has no modes.
+pub(crate) fn listening_modes_of(caps: &SonyCaps) -> &'static [ListeningMode] {
+    use ListeningMode::{Ambient, NoiseCancelling, Off, Wind};
+    if !caps.ambient_sound_control {
+        return &[];
+    }
+    match (!caps.no_noise_cancelling, caps.wind_noise_reduction) {
+        (true, true) => &[NoiseCancelling, Wind, Ambient, Off],
+        (true, false) => &[NoiseCancelling, Ambient, Off],
+        (false, true) => &[Wind, Ambient, Off],
+        (false, false) => &[Ambient, Off],
     }
 }
 
@@ -182,6 +209,7 @@ pub enum WriteOutcome {
 #[cfg(test)]
 mod tests {
     use dc_core::{Freshness, Percent};
+    use dc_protocol::sony::models::SONY_MODELS;
 
     use super::*;
 
@@ -224,5 +252,49 @@ mod tests {
             } if since == t(1)
         ));
         assert_eq!(s.dsee, Reading::Error(ReadError::NotConnected));
+    }
+
+    fn modes_of(model: &str) -> &'static [ListeningMode] {
+        let entry = SONY_MODELS.iter().find(|m| m.name == model).unwrap();
+        listening_modes_of(&entry.caps)
+    }
+
+    // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (ambientSoundControl and
+    // windNoiseReduction on, no noNoiseCancelling); the same flags are `SONY_MODELS`' XM4 entry.
+    #[test]
+    fn xm4_modes_are_nc_wind_ambient_off() {
+        assert_eq!(
+            modes_of("WH-1000XM4"),
+            &[
+                ListeningMode::NoiseCancelling,
+                ListeningMode::Wind,
+                ListeningMode::Ambient,
+                ListeningMode::Off
+            ]
+        );
+    }
+
+    // derived-upstream: deviceConfigs/WF-C510.js, c7d169b (ambientSoundControl and
+    // noNoiseCancelling on, no windNoiseReduction).
+    #[test]
+    fn a_model_without_noise_cancelling_has_ambient_and_off() {
+        assert_eq!(
+            modes_of("WF-C510"),
+            &[ListeningMode::Ambient, ListeningMode::Off]
+        );
+    }
+
+    // derived-upstream: deviceConfigs/WF-C500.js, c7d169b (no ambientSoundControl, so no listening
+    // control at all; the `SONY_MODELS` entry has the same flags).
+    #[test]
+    fn a_model_without_a_listening_control_has_no_modes() {
+        assert_eq!(modes_of("WF-C500"), &[]);
+    }
+
+    #[test]
+    fn not_connected_has_no_brand_and_no_modes() {
+        let s = DeviceSnapshot::not_connected(DeviceId::from_bytes([1; 16]), None, None, None);
+        assert_eq!(s.brand, None);
+        assert_eq!(s.listening_modes, []);
     }
 }
