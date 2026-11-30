@@ -112,13 +112,6 @@ pub enum BoseSetting {
 const EARBUDS: [Part; 2] = [Part::Left, Part::Right];
 
 /// The audio mode for an index, named from the model's presets only (plan call 10).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the Bose session of Task 8 names the mode it reads"
-    )
-)]
 pub(crate) fn audio_mode(model: &BoseModel, index: u8) -> AudioMode {
     let name = model
         .caps

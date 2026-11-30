@@ -1,0 +1,437 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), boseBuds/boseBudsSocket.js
+// (`_handleMessage` :169-358, battery and charging :505-571) and boseBudsDevice.js (battery and
+// charging use :776-784, :827-829), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The pure mapping from Bose messages to snapshot readings, and the passes the session runs over
+//! them (stale, not-busy, no reply, unsupported). No I/O, no clock: the caller says when.
+//!
+//! Rules (plan calls 2, 4, 9, 10):
+//! - A battery of 0 is `Error(NotReported)`, above 100 `Error(InvalidValue)`.
+//! - A record for a part the model lacks, or with an unknown bud id, is ignored.
+//! - Charging goes to the single battery or the case; one that arrives before the level is held
+//!   and attached when the level arrives. The buds' charging stays unknown.
+//! - Every setting is observed as the confirmed value with the frame's freshness.
+
+use dc_core::{
+    Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState,
+};
+use dc_protocol::bose::messages::{BatteryRecord, BudId, ChargeState, Message, function as f};
+use dc_protocol::bose::models::BoseModel;
+use tracing::debug;
+
+use crate::DeviceSnapshot;
+use crate::bose_snapshot::{BoseReadings, Has, audio_mode};
+use crate::session::reading::{observe, time_out, update};
+
+/// Why a GET the device answered with an ERROR frame has no reading.
+pub(crate) const DEVICE_ERROR_REASON: &str = "the device reported an error for this request";
+
+/// A reading of the snapshot a pass can reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Field {
+    Firmware,
+    Battery,
+    InEar,
+    Eq,
+    Anr,
+    AudioMode,
+    Cnc,
+    Spatial,
+    Multipoint,
+    Sidetone,
+    AutoAnswer,
+    AutoPause,
+    AutoTransparency,
+    VoicePrompts,
+    AutoPowerOff,
+}
+
+/// The reading a function answers, if it is one of those.
+pub(crate) fn field_of(function: u16) -> Option<Field> {
+    Some(match function {
+        f::FIRMWARE => Field::Firmware,
+        f::BATTERY => Field::Battery,
+        f::IN_EAR => Field::InEar,
+        f::EQ => Field::Eq,
+        f::ANR => Field::Anr,
+        f::AUDIO_MODE_CURRENT => Field::AudioMode,
+        f::CNC => Field::Cnc,
+        f::SPATIAL => Field::Spatial,
+        f::DUAL_CONNECTION => Field::Multipoint,
+        f::SIDETONE => Field::Sidetone,
+        f::AUTO_ANSWER => Field::AutoAnswer,
+        f::AUTO_PAUSE => Field::AutoPause,
+        f::AUTO_TRANSPARENCY => Field::AutoTransparency,
+        f::VOICE_PROMPTS => Field::VoicePrompts,
+        f::AUTO_POWER_OFF => Field::AutoPowerOff,
+        _ => return None,
+    })
+}
+
+/// A pass over readings.
+pub(crate) trait Visitor {
+    /// A reading that cannot be written.
+    fn reading<T>(&mut self, reading: &mut Reading<T>);
+
+    /// A setting; by default as any other reading.
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        self.reading(reading);
+    }
+}
+
+/// Runs `v` over one field of `s`.
+pub(crate) fn visit_field(s: &mut DeviceSnapshot, field: Field, v: &mut impl Visitor) {
+    match field {
+        Field::Firmware => v.reading(&mut s.firmware),
+        Field::Battery => {
+            for part in &mut s.battery {
+                v.reading(&mut part.reading);
+            }
+        }
+        Field::InEar => {
+            if let Some(b) = s.bose.as_mut() {
+                for part in &mut b.in_ear {
+                    v.reading(&mut part.reading);
+                }
+            }
+        }
+        Field::Eq => with(s, |b| v.write(&mut b.eq)),
+        Field::Anr => with(s, |b| v.write(&mut b.anr)),
+        Field::AudioMode => with(s, |b| v.write(&mut b.audio_mode)),
+        Field::Cnc => with(s, |b| v.write(&mut b.noise_cancelling)),
+        Field::Spatial => with(s, |b| v.write(&mut b.spatial)),
+        Field::Multipoint => with(s, |b| v.write(&mut b.multipoint)),
+        Field::Sidetone => with(s, |b| v.write(&mut b.sidetone)),
+        Field::AutoAnswer => with(s, |b| v.write(&mut b.auto_answer)),
+        Field::AutoPause => with(s, |b| v.write(&mut b.auto_pause)),
+        Field::AutoTransparency => with(s, |b| v.write(&mut b.auto_transparency)),
+        Field::VoicePrompts => with(s, |b| v.write(&mut b.voice_prompts)),
+        Field::AutoPowerOff => with(s, |b| v.write(&mut b.auto_power_off)),
+    }
+}
+
+fn with(s: &mut DeviceSnapshot, f: impl FnOnce(&mut BoseReadings)) {
+    if let Some(b) = s.bose.as_mut() {
+        f(b);
+    }
+}
+
+/// Every field, in a fixed order.
+const FIELDS: [Field; 15] = [
+    Field::Firmware,
+    Field::Battery,
+    Field::InEar,
+    Field::Eq,
+    Field::Anr,
+    Field::AudioMode,
+    Field::Cnc,
+    Field::Spatial,
+    Field::Multipoint,
+    Field::Sidetone,
+    Field::AutoAnswer,
+    Field::AutoPause,
+    Field::AutoTransparency,
+    Field::VoicePrompts,
+    Field::AutoPowerOff,
+];
+
+/// Runs `v` over every reading of `s` the session owns.
+pub(crate) fn visit(s: &mut DeviceSnapshot, v: &mut impl Visitor) {
+    for field in FIELDS {
+        visit_field(s, field, v);
+    }
+}
+
+/// The link dropped at `.0`: a pending write is not confirmed and every value is stale.
+pub(crate) struct Stale(pub(crate) Timestamp);
+
+impl Visitor for Stale {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        update(reading, |r| r.make_stale(self.0));
+    }
+
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        update(reading, time_out);
+        self.reading(reading);
+    }
+}
+
+/// The link is up and this session has not been answered yet, so a reading that says the device
+/// is not connected, or that another app holds the control channel, is about an earlier state
+/// and is false now: it goes back to "not read on this link yet" (rule A1).
+pub(crate) struct NotBusy;
+
+impl Visitor for NotBusy {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        if matches!(
+            reading,
+            Reading::Error(ReadError::ControlChannelBusy | ReadError::NotConnected)
+        ) {
+            *reading = Reading::Error(ReadError::NotReadYet);
+        }
+    }
+}
+
+/// The device did not answer: a reading with no current value of this link becomes
+/// `Error(NoReply)`. A reason that is not about the link (not reported, invalid value,
+/// unsupported) stays.
+pub(crate) struct NoReply;
+
+impl Visitor for NoReply {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        let unanswered = match reading {
+            Reading::Value { freshness, .. } => matches!(freshness, Freshness::Stale { .. }),
+            Reading::Error(error) => match error {
+                ReadError::NotConnected
+                | ReadError::ControlChannelBusy
+                | ReadError::NotReadYet
+                | ReadError::LinkDropped
+                | ReadError::NoReply => true,
+                ReadError::ModelNotRecognised
+                | ReadError::FeatureNotOnModel
+                | ReadError::NotReported
+                | ReadError::InvalidValue { .. } => false,
+            },
+            Reading::Unsupported { .. } => false,
+        };
+        if unanswered {
+            *reading = Reading::Error(ReadError::NoReply);
+        }
+    }
+}
+
+/// The device answered a GET with an ERROR frame: it does not have this reading.
+pub(crate) struct Unavailable;
+
+impl Visitor for Unavailable {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        *reading = Reading::Unsupported {
+            reason: DEVICE_ERROR_REASON.to_owned(),
+        };
+    }
+}
+
+/// Which part carries the charging state: the single battery, or the case.
+fn charge_part(model: &BoseModel) -> Part {
+    if model.parts.len() == 1 {
+        Part::Single
+    } else {
+        Part::Case
+    }
+}
+
+fn part_of(model: &BoseModel, bud: BudId) -> Option<Part> {
+    let part = match bud {
+        BudId::Single => Part::Single,
+        BudId::Right => Part::Right,
+        BudId::Left => Part::Left,
+        BudId::Case => Part::Case,
+        BudId::Unknown(_) => return None,
+    };
+    model.parts.contains(&part).then_some(part)
+}
+
+/// A battery level: 0 is "no reading", above 100 is not a percentage.
+fn level(level: u8, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
+    if level == 0 {
+        return Reading::Error(ReadError::NotReported);
+    }
+    match Percent::new(level) {
+        Some(percent) => Reading::Value {
+            value: Battery { percent, charging },
+            freshness,
+        },
+        None => Reading::Error(ReadError::InvalidValue {
+            what: "battery level",
+            raw: u32::from(level),
+        }),
+    }
+}
+
+fn set_part(
+    battery: &mut Vec<PartReading<Battery>>,
+    order: &[Part],
+    part: Part,
+    reading: Reading<Battery>,
+) {
+    match battery.iter_mut().find(|p| p.part == part) {
+        Some(entry) => entry.reading = reading,
+        None => battery.push(PartReading { part, reading }),
+    }
+    battery.sort_by_key(|p| order.iter().position(|q| *q == p.part));
+}
+
+fn apply_record(
+    s: &mut DeviceSnapshot,
+    model: &BoseModel,
+    record: BatteryRecord,
+    charging: Option<bool>,
+    freshness: Freshness,
+) {
+    let Some(part) = part_of(model, record.bud) else {
+        debug!(
+            level = record.level,
+            "battery record for a part this model lacks ignored"
+        );
+        return;
+    };
+    let held = if part == charge_part(model) {
+        charging
+    } else {
+        None
+    };
+    set_part(
+        &mut s.battery,
+        model.parts,
+        part,
+        level(record.level, held, freshness),
+    );
+}
+
+/// Attaches a charging report to the single battery or the case, if it has a level.
+fn attach_charging(
+    s: &mut DeviceSnapshot,
+    model: &BoseModel,
+    charging: Option<bool>,
+    freshness: Freshness,
+) {
+    let part = charge_part(model);
+    if let Some(entry) = s.battery.iter_mut().find(|p| p.part == part)
+        && let Reading::Value {
+            value,
+            freshness: kept,
+        } = &mut entry.reading
+    {
+        value.charging = charging;
+        *kept = freshness;
+    }
+}
+
+/// Applies `message` to the snapshot. `charging` is the last charging report, held until the
+/// level it belongs to arrives.
+pub(crate) fn apply(
+    s: &mut DeviceSnapshot,
+    model: &BoseModel,
+    message: &Message,
+    freshness: Freshness,
+    charging: &mut Option<bool>,
+) {
+    match message {
+        Message::Firmware(version) => {
+            s.firmware = Reading::Value {
+                value: version.clone(),
+                freshness,
+            };
+        }
+        Message::Battery(records) => {
+            for record in records {
+                apply_record(s, model, *record, *charging, freshness);
+            }
+        }
+        Message::Charging(state) => {
+            *charging = match state {
+                ChargeState::Charging => Some(true),
+                ChargeState::NotCharging => Some(false),
+                ChargeState::Unknown(_) => None,
+            };
+            attach_charging(s, model, *charging, freshness);
+        }
+        Message::InEar { .. }
+        | Message::Eq(_)
+        | Message::Anr(_)
+        | Message::AudioMode(_)
+        | Message::Cnc(_)
+        | Message::Spatial(_)
+        | Message::DualConnection(_)
+        | Message::Sidetone(_)
+        | Message::AutoAnswer(_)
+        | Message::AutoPause(_)
+        | Message::AutoTransparency(_)
+        | Message::VoicePrompts(_)
+        | Message::AutoPowerOff(_) => apply_setting(s, model, message, freshness),
+        // Logged by the session; they carry no reading.
+        Message::Notifications(_)
+        | Message::DeviceError { .. }
+        | Message::Ignored { .. }
+        | Message::Unknown { .. } => {}
+    }
+}
+
+/// Applies a message about a setting or the in-ear state.
+fn apply_setting(
+    s: &mut DeviceSnapshot,
+    model: &BoseModel,
+    message: &Message,
+    freshness: Freshness,
+) {
+    let has = Has::of(model);
+    match message {
+        Message::InEar { left, right } => with(s, |b| {
+            for part in &mut b.in_ear {
+                let inside = match part.part {
+                    Part::Left => *left,
+                    Part::Right => *right,
+                    Part::Single | Part::Case => continue,
+                };
+                part.reading = Reading::Value {
+                    value: inside,
+                    freshness,
+                };
+            }
+        }),
+        Message::Eq(bands) if has.eq => with(s, |b| observe(&mut b.eq, bands.clone(), freshness)),
+        Message::Anr(mode) if has.anr => with(s, |b| observe(&mut b.anr, *mode, freshness)),
+        Message::AudioMode(index) if has.audio_mode => with(s, |b| {
+            observe(&mut b.audio_mode, audio_mode(model, *index), freshness);
+        }),
+        Message::Cnc(cnc) if has.noise_cancelling => {
+            with(s, |b| observe(&mut b.noise_cancelling, *cnc, freshness));
+        }
+        Message::Spatial(mode) if has.spatial => {
+            with(s, |b| observe(&mut b.spatial, *mode, freshness));
+        }
+        Message::DualConnection(on) if has.multipoint => {
+            with(s, |b| observe(&mut b.multipoint, *on, freshness));
+        }
+        Message::Sidetone(v) if has.sidetone => {
+            with(s, |b| observe(&mut b.sidetone, *v, freshness));
+        }
+        Message::AutoAnswer(on) if has.auto_answer => {
+            with(s, |b| observe(&mut b.auto_answer, *on, freshness));
+        }
+        Message::AutoPause(on) if has.auto_pause => {
+            with(s, |b| observe(&mut b.auto_pause, *on, freshness));
+        }
+        Message::AutoTransparency(on) if has.auto_transparency => {
+            with(s, |b| observe(&mut b.auto_transparency, *on, freshness));
+        }
+        Message::VoicePrompts(v) if has.voice_prompts => {
+            with(s, |b| observe(&mut b.voice_prompts, *v, freshness));
+        }
+        Message::AutoPowerOff(m) if has.auto_power_off => {
+            with(s, |b| observe(&mut b.auto_power_off, *m, freshness));
+        }
+        // A model without the feature never has it applied (the decoder gates on the same table).
+        Message::Eq(_)
+        | Message::Anr(_)
+        | Message::AudioMode(_)
+        | Message::Cnc(_)
+        | Message::Spatial(_)
+        | Message::DualConnection(_)
+        | Message::Sidetone(_)
+        | Message::AutoAnswer(_)
+        | Message::AutoPause(_)
+        | Message::AutoTransparency(_)
+        | Message::VoicePrompts(_)
+        | Message::AutoPowerOff(_) => debug!("report for a feature this model lacks ignored"),
+        // Handled by `apply`, or logged by the session; they carry no setting.
+        Message::Firmware(_)
+        | Message::Battery(_)
+        | Message::Charging(_)
+        | Message::Notifications(_)
+        | Message::DeviceError { .. }
+        | Message::Ignored { .. }
+        | Message::Unknown { .. } => {}
+    }
+}
