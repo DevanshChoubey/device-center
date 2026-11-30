@@ -1,5 +1,5 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), redmiBudsSocket.js (processData
-// :195-232, _handleAuthentication :236-282, _getInfo :284-316, _sendInitializationRequests
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), redmiBudsSocket.js (_handleMessage
+// :195-232, _handleAuthentication :236-282, _getInfo :284-309, _sendInitializationRequests
 // :323-364, _nextSeq :51-55), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -55,7 +55,7 @@ use crate::{ApiError, DeviceSnapshot};
 
 /// How long to wait for the handshake and device info before the readings say no reply.
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(5);
-/// The gap between device info requests (`_getInfo` :284-316).
+/// The gap between device info requests (`_getInfo` :284-309).
 const INFO_GAP: Duration = Duration::from_millis(300);
 /// How many times the device info is asked for.
 const INFO_ASKS: u8 = 5;
@@ -63,7 +63,7 @@ const INFO_ASKS: u8 = 5;
 const READ_WAIT: Duration = Duration::from_secs(1);
 /// The `REPORT_STATUS` opcode (`redmiBudsConfig.js:84`).
 const OP_REPORT: u8 = 0x0E;
-/// The `NOTIFY_CONFIG` opcode (`redmiBudsConfig.js:90`).
+/// The `NOTIFY_CONFIG` opcode (`redmiBudsConfig.js:89`).
 const OP_NOTIFY: u8 = 0xF4;
 /// Why every reading but the firmware is missing for a model not in the table.
 const NOT_IN_TABLE: &str = "this Xiaomi or Redmi model is not in device-center's model table";

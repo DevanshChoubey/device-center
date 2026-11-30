@@ -120,7 +120,7 @@ fn device_info_partial_entry_is_too_short() {
     ));
 }
 
-// derived-upstream: redmiBudsSocket.js _parseBatteryInfo (:370-390), c7d169b, computed by hand from the algorithm; the level cap is plan call 7
+// derived-upstream: redmiBudsSocket.js _parseBatteryInfo (:366-392), c7d169b, computed by hand from the algorithm; the level cap is plan call 7
 #[test]
 fn battery_bytes() {
     assert_eq!(battery_byte(0x50), Ok(Some((80, false))));
@@ -182,7 +182,7 @@ fn notify_entries() {
     );
 }
 
-// derived-upstream: redmiBudsSocket.js _getConfig/_setConfig (:640-652), setNoiseControl (:684-687), setSpatialAudioScene (:899-905), setGesture (:1002-1008), setLongPressMode (:1027-1033), setAdaptiveNC (:702-705), c7d169b, computed by hand from the algorithm
+// derived-upstream: redmiBudsSocket.js _getConfig/_setConfig (:642-652), setNoiseControl (:684-687), setSpatialAudioScene (:921-924), setGesture (:992-1009), setLongPressMode (:1025-1034), setAdaptiveNC (:702-705), c7d169b, computed by hand from the algorithm
 #[test]
 fn get_and_set_frames() {
     assert_eq!(
@@ -370,7 +370,7 @@ fn short_config_reply() {
     ));
 }
 
-// derived-upstream: redmiBudsSocket.js _handleMessage default branch (:220-224), c7d169b
+// derived-upstream: redmiBudsSocket.js _handleMessage default branch (:230-231), c7d169b
 #[test]
 fn unknown_opcode_is_unknown() {
     assert_eq!(

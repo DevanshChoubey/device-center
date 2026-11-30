@@ -87,8 +87,8 @@ fn check_settings(x: &XiaomiReadings) {
     );
 }
 
-// derived-upstream: redmiBudsSocket.js _parseVidPID :419-420, _parseBatteryInfo :370-390,
-// _parseFirmware :398, _parseNoiseControl :658-682, _parseGestures :943-988, the config parsers
+// derived-upstream: redmiBudsSocket.js _parseVidPID :419-420, _parseBatteryInfo :366-392,
+// _parseFirmware :398, _parseNoiseControl :658-682, _parseGestures :931-990, the config parsers
 // :566-640 and _parseSpatialAudioState :890-897, c7d169b. The bytes are the fixture's synthetic
 // inputs; the meanings are the parsers'.
 #[tokio::test(start_paused = true)]
@@ -145,7 +145,7 @@ async fn six_pro_init_reads_every_value() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: redmiBudsSocket.js REPORT_STATUS :208-214, _decodeDeviceUpdate and
+// derived-upstream: redmiBudsSocket.js REPORT_STATUS :209-215, _decodeDeviceUpdate and
 // _decodeNotifyConfig :528-560, `_allowStatusNotifyConfigRsp` :92-95, c7d169b: a report and a
 // notify are applied at once (`Live`) and answered with an empty response once init is done.
 #[tokio::test(start_paused = true)]
@@ -391,7 +391,7 @@ async fn no_handshake_reply_is_no_reply() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: redmiBudsSocket.js _getInfo :284-316, c7d169b: the device info is asked for
+// derived-upstream: redmiBudsSocket.js _getInfo :284-309, c7d169b: the device info is asked for
 // up to five times, 300 ms apart (seq 2..6), then given up on.
 #[tokio::test(start_paused = true)]
 async fn device_info_asked_five_times() {

@@ -1,5 +1,5 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), redmiBudsSocket.js (_parseVidPID
-// :419-420, _parseBatteryInfo :370-390, _parseNoiseControl :658-682, _parseGestures :943-988,
+// :419-420, _parseBatteryInfo :366-392, _parseNoiseControl :658-682, _parseGestures :931-990,
 // _parseSpatialAudioState :890-897, config replies :566-640), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
@@ -201,7 +201,7 @@ fn spatial(model: &XiaomiModel, raw: u8) -> Option<Result<Spatial, ReadError>> {
 }
 
 /// The gestures of a reply, in the model's kind order. Kinds the model lacks are skipped
-/// (upstream logs them, :943-988); kinds it has that the reply lacks keep their previous value.
+/// (upstream logs them, :986); kinds it has that the reply lacks keep their previous value.
 fn gestures(
     model: &XiaomiModel,
     reply: &[(u8, u8, u8)],

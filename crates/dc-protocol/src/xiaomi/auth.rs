@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(keys[0], want);
     }
 
-    // derived-upstream: redmiBudsAuthenticator.js EXP_TAB :34, :49, LOG_TAB :53, BIAS_MATRIX :87, c7d169b, read by hand
+    // derived-upstream: redmiBudsAuthenticator.js EXP_TAB :33-50, LOG_TAB :52-69, BIAS_MATRIX :71-88, c7d169b, read by hand
     #[test]
     fn tables_match_upstream_spot_checks() {
         assert_eq!(EXP_TAB[0], 0x01);

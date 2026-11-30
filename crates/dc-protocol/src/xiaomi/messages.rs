@@ -699,7 +699,7 @@ pub fn firmware_text(fw: [u8; 4]) -> String {
 }
 
 /// A battery byte: `None` for `FF` (not reported), else `(level, charging)`
-/// (`_parseBatteryInfo` :370-390).
+/// (`_parseBatteryInfo` :366-392).
 ///
 /// # Errors
 /// [`MessageError::OutOfRange`] for a level above 100.
