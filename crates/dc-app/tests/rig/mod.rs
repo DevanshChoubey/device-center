@@ -20,7 +20,7 @@
 )]
 // Task 3 is the only writer of this file. `galaxy` is Task 16's (`plan_of` for the Galaxy state ids)
 // and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
-mod add;
+pub mod add;
 mod galaxy;
 
 use std::sync::{Arc, Mutex, PoisonError};
