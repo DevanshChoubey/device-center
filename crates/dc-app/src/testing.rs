@@ -112,6 +112,22 @@ pub(crate) fn take_intent(ctx: &egui::Context) -> Option<crate::screens::Intent>
     })
 }
 
+/// Where a test leaves the time the spinner turns by.
+const SPINNER_CLOCK: &str = "dc-spinner-clock";
+
+/// Freezes the pending spinner at `seconds` on the frame clock, so a snapshot does not depend on
+/// how many frames ran before it was taken (the harness advances the clock 0.25 s a frame, and a
+/// loaded machine runs more of them). The spinner still asks for the next frame; only its angle
+/// stands still.
+pub fn freeze_spinner(ctx: &egui::Context, seconds: f64) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SPINNER_CLOCK), seconds));
+}
+
+/// The frozen spinner time, when a test set one.
+pub(crate) fn spinner_clock(ctx: &egui::Context) -> Option<f64> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SPINNER_CLOCK)))
+}
+
 /// A switch a sub page drew in the last frame, as the screen gave it to the widget.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DrawnSwitch {

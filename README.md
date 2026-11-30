@@ -95,6 +95,26 @@ addresses and paired-device names it finds inside Sony frames; anything it finds
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
 
+## Running `dc-app` (desktop app)
+
+`dc-app` is the egui desktop app. It is in development on the `m2-app` branch.
+
+```bash
+cargo run -p dc-app
+```
+
+On Linux it talks to the headphones over BlueZ, so BlueZ must be running. If another app holds
+the headphones' control channel, stop it first (for example `systemctl --user stop sonyd`) and
+start it again afterwards (`systemctl --user start sonyd`). Closing the window is meant to release the
+channel, so a phone can connect again (not yet checked on hardware).
+
+To try it without a device, replay recorded sessions (dev builds only; a release is built with
+`--no-default-features` and has no `--replay`):
+
+```bash
+cargo run -p dc-app -- --replay <FIXTURE>...
+```
+
 ## Contributing
 
 Bug reports, device reports and pull requests are welcome. Read

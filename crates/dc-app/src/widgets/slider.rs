@@ -1,5 +1,5 @@
 //! The slider (mock `input[type=range]`, design/mock/index.html:193-196; the vertical form is
-//! the EQ band, :313).
+//! the EQ band, :312).
 
 use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
 
