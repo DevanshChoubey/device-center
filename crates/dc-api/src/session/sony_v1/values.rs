@@ -96,12 +96,14 @@ impl Replies {
         }
     }
 
-    /// A reply (or an undecodable report, which may be one) arrived: counted, and the GET it
-    /// answers is no longer owed. Every owed GET of `want` is cleared, so that one the device
-    /// dropped cannot hold writes for the whole link.
+    /// A reply (or an undecodable report, which may be one) arrived: counted, and it pays off
+    /// one owed GET of `want`, the oldest. An expired GET stays owed until a reply pays it, and
+    /// one reply never pays off several.
     pub(super) fn bump(&mut self, want: Want) {
         self.bump_push(want);
-        self.owed.retain(|(owed, _)| *owed != want);
+        if let Some(at) = self.owed.iter().position(|(owed, _)| *owed == want) {
+            self.owed.remove(at);
+        }
     }
 
     /// A push arrived: counted, and no GET is answered by it.
@@ -122,17 +124,17 @@ impl Replies {
     /// A GET of `want` is about to go out; its reply is owed until `due`. Call before sending,
     /// as the reply can come before the send returns.
     pub(super) fn expect(&mut self, want: Want, due: Instant) {
-        self.owed.retain(|(owed, _)| *owed != want);
         self.owed.push((want, due));
     }
 
-    /// When the reply of the GET of `want` still owed is due (it may have passed); `None` when
+    /// When the last reply still owed for `want` is due (it may have passed); `None` when
     /// nothing is owed.
     pub(super) fn owed_until(&self, want: Want) -> Option<Instant> {
         self.owed
             .iter()
-            .find(|(owed, _)| *owed == want)
+            .filter(|(owed, _)| *owed == want)
             .map(|(_, due)| *due)
+            .max()
     }
 }
 

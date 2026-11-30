@@ -163,3 +163,46 @@ async fn a_notification_unread_in_the_channel_is_applied_before_the_set_is_built
     h.at(30_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Two GETs of one setting owed, then a write. W1's read-back GET is never answered (NotConfirmed
+// at 6010); a refresh (6100) asks for the noise control again and is not answered either, so two
+// replies are owed. One late reply (30000) pays off one: a write asked for then (30050) is still
+// refused. The second (30500) pays off the other, and only then does the retry go out and be
+// decided by its own read-back reply (30540). Frames: W1's, the refresh's own GETs (the `out`
+// lines of `REFRESH`, whose seq starts at 1 as here), then replies as above.
+#[tokio::test(start_paused = true)]
+async fn one_late_reply_does_not_pay_off_two_owed_reads() {
+    let refresh_outs: Vec<&str> = REFRESH
+        .lines()
+        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
+        .collect();
+    let refresh_outs = refresh_outs.join("\n") + "\n";
+    let text = format!(
+        "{INIT}{SET_AMBIENT_12}{refresh_outs}\
+         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
+         30500 in {RET_AMBIENT_12_SEQ_0}\n30500 out {ACK_OUT_1}\n\
+         30510 out {SET_AMBIENT_10}\n30520 in {ACK_IN_0}\n30520 out {GET_AMBIENT}\n\
+         30530 in {ACK_IN_1}\n30540 in {RET_AMBIENT_10_SEQ_1}\n30540 out {ACK_OUT_0}\n"
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let first = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6100).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(30_050).await;
+    let refused = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(
+        refused.await.unwrap(),
+        Err(ApiError::StateUnknown {
+            feature: "noise control"
+        })
+    );
+    h.at(30_501).await;
+    let second = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, confirmed_listening(10, 30_540));
+    h.at(50_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

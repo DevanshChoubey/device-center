@@ -1092,3 +1092,34 @@ async fn a_push_unread_in_the_channel_is_applied_before_the_set_is_built() {
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
     nothing_else_sent(&h, 10_000).await;
 }
+
+// Two 0x61 owed, then a write. derived-upstream: setAmbientVolume :715-719, ambient level at
+// status byte 23 (:621), c7d169b. A refresh (1000) is unanswered; a second one (6100) is too.
+// One late reply (6200) pays off one request: the write asked for at 6300 still waits, and goes
+// out only when the second reply (7000) pays off the other; its own 0x61 is answered at 7200.
+#[tokio::test(start_paused = true)]
+async fn one_late_status_does_not_pay_off_two_owed_requests() {
+    let mut new = status_payload();
+    new[23] = 3;
+    let old = frame_hex(0x61, &status_payload());
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n6100 out {OUT_STATUS}\n6200 in {old}\n7000 in {old}\n\
+         7000 out {SET_AMBIENT_LEVEL_3}\n7000 out {OUT_STATUS}\n7200 in {}\n",
+        frame_hex(0x61, &new)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(6_050).await;
+    h.refresh().await;
+    h.at(6_300).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    h.at(6_900).await;
+    // still waiting: the first late reply did not release the write
+    assert!(!is_pending(&g(&h.state.borrow()).ambient_level));
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        g(&h.state.borrow()).ambient_level,
+        confirmed(3, snapshot_at(7200))
+    );
+    nothing_else_sent(&h, 20_000).await;
+}

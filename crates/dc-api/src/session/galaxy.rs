@@ -35,9 +35,9 @@
 //! - Write ordering (rule A5): a write waits for a 0x61 still in flight, then handles every frame
 //!   already received (the channel and the decoded frames), and only then builds the SET from the
 //!   readings, marks it pending and sends it. A 0x61 has no identity on the wire, so while one
-//!   is owed (sent, 5 s passed, no extended status since) a write is refused as `StateUnknown`;
-//!   any extended status clears it, so a request the device dropped does not block writes for
-//!   the link. Residual: two 0x61 both answered late, the second after a write started.
+//!   is owed (sent, no extended status paid it off) a write is refused as `StateUnknown`;
+//!   each extended status pays off one request, never several. Residual: a 0x61 the device
+//!   dropped keeps writes refused until the link restarts.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -116,10 +116,11 @@ struct Session {
     commands: mpsc::Receiver<SessionCommand>,
     /// When the reply to our last 0x61 stops counting as a reply; `None` once it arrived.
     status_due: Option<Instant>,
-    /// How many 0x61 we sent that no extended status has answered yet, however long ago. A 0x61
+    /// How many 0x61 we sent that no extended status has paid off yet, however long ago. A 0x61
     /// has no identity on the wire, so a reply that comes after its 5 s cannot be told from the
-    /// answer to a later one: a write is not started while this is not 0. Any extended status
-    /// clears it (a request the device dropped must not block writes for the whole link).
+    /// answer to a later one: each extended status pays off one, and a write is not started
+    /// while this is not 0. An expired request stays owed until a status pays it (a 0x61 the
+    /// device pushed unasked pays one too: the wire cannot tell).
     status_owed: u32,
     /// How many extended statuses arrived on this link.
     status_count: u32,
@@ -372,8 +373,10 @@ impl Session {
         } else {
             Freshness::Live { received_at: now }
         };
-        self.status_due = None;
-        self.status_owed = 0;
+        self.status_owed = self.status_owed.saturating_sub(1);
+        if self.status_owed == 0 {
+            self.status_due = None;
+        }
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
         let model = self.model;

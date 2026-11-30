@@ -42,9 +42,9 @@
 //!   the SET is then built from the readings and sent with nothing handled in between. A write
 //!   waits for a GET of its setting that is still owed, and is refused as `StateUnknown` when
 //!   that GET's 5 s passed unanswered: its late reply could not be told from the read-back's
-//!   (the protocol has no request identity). Any reply of the setting clears that, so a GET the
-//!   device dropped does not block writes for the link. Residual: two GETs of one setting both
-//!   answered late, the second after a write started; and a notification that the device sent
+//!   (the protocol has no request identity). Each reply pays off one owed GET, never several, and
+//!   an expired GET stays owed. Residual: a GET the device dropped keeps writes of that setting
+//!   refused until the link restarts; and a notification that the device sent
 //!   after the read-back GET but before it handled our SET.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
