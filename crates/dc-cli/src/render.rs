@@ -360,11 +360,19 @@ pub(crate) fn value_line(label: &str, text: &str) -> String {
     format!("  {label:<26} {text}")
 }
 
+/// `text` with every control character replaced, for a name that came from the air (rule D5):
+/// a line break or an escape sequence in a name cannot start a line of its own or draw over one.
+pub(crate) fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
 /// The device as messages name it: its name, or its short id.
 pub(crate) fn name(s: &DeviceSnapshot) -> String {
     s.name
-        .clone()
-        .unwrap_or_else(|| format!("device {}", s.id.short()))
+        .as_deref()
+        .map_or_else(|| format!("device {}", s.id.short()), printable)
 }
 
 /// The device and its model, as messages name them: "Studio Cans (WH-1000XM4)".

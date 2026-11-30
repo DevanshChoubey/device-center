@@ -10,13 +10,13 @@
 use dc_api::{DeviceSnapshot, GalaxySetting, Setting};
 use egui::{Id, Ui};
 
-use super::grp;
+use super::grp_gated;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
 use crate::theme::size::ROW_GAP;
 use crate::theme::text::ROW_TITLE;
-use crate::theme::tokens::{GALAXY_TONE, OFF_TONE, Palette};
+use crate::theme::tokens::Palette;
 use crate::view::galaxy::controls::{
     CYCLE_NOTE, CYCLE_ROW, Chip, ControlsPage, CycleBody, DASH, NOISE_CYCLE, SwitchRow,
     TOUCH_AND_HOLD, TOUCH_NOTE, TOUCH_PANEL, TouchBody, TouchSide, page, why,
@@ -27,7 +27,7 @@ use crate::widgets::chips::{ChipSpec, chips};
 use crate::widgets::galley;
 use crate::widgets::row::{RowSpec, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
-use crate::widgets::status_line::{StatusLine, status_line};
+use crate::widgets::status_line::{Retry, StatusLine, status_line};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// Where the page remembers that it refused a cycle, per device.
@@ -73,7 +73,7 @@ pub fn show(
     }
     let refused = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
     let model = page(device, &core.writes).with_cycle_refused(refused);
-    let tone = if model.live { GALAXY_TONE } else { OFF_TONE };
+    let tone = super::page_tone(core, device);
     let click = panel_group(ui, svgs, &model, &now, pal)
         .or_else(|| touch_group(ui, svgs, &model, &now, tone, pal))
         .or_else(|| cycle_group(ui, svgs, &model, &now, tone, pal));
@@ -100,7 +100,7 @@ fn panel_group(
     pal: &Palette,
 ) -> Option<Click> {
     let mut click = None;
-    let retry = grp(
+    let retry = grp_gated(
         ui,
         TOUCH_PANEL,
         pal,
@@ -111,7 +111,7 @@ fn panel_group(
                 }
             }
         },
-        &model.panel_line,
+        (&model.panel_line, model.panel_retry.is_some()),
         None,
     );
     if retry && let Some(write) = model.panel_retry {
@@ -130,7 +130,7 @@ fn touch_group(
     pal: &Palette,
 ) -> Option<Click> {
     let mut click = None;
-    let retry = grp(
+    let retry = grp_gated(
         ui,
         TOUCH_AND_HOLD,
         pal,
@@ -143,7 +143,7 @@ fn touch_group(
                 }
             }
         },
-        &model.touch.line,
+        (&model.touch.line, model.touch.retry.is_some()),
         Some(TOUCH_NOTE),
     );
     if retry && let Some(write) = model.touch.retry {
@@ -162,7 +162,7 @@ fn cycle_group(
     pal: &Palette,
 ) -> Option<Click> {
     let mut click = None;
-    let retry = grp(
+    let retry = grp_gated(
         ui,
         NOISE_CYCLE,
         pal,
@@ -193,7 +193,7 @@ fn cycle_group(
                 row_with(ui, svgs, &spec, pal, |_| {});
             }
         },
-        &model.cycle.line,
+        (&model.cycle.line, model.cycle.retry.is_some()),
         Some(CYCLE_NOTE),
     );
     if retry && let Some(write) = model.cycle.retry {
@@ -295,7 +295,7 @@ fn touch_row(
                     text: note,
                     error: false,
                     spinning: false,
-                    retry: false,
+                    retry: Retry::None,
                 };
                 status_line(ui, &line, pal);
             }

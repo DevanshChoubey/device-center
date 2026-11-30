@@ -10,14 +10,16 @@ use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::tokens::Palette;
-use crate::view::device::{Scope, model_label};
+use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
+use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
-use crate::view::headphones::{BannerTone, link_banner};
-use crate::view::time::Now;
+use crate::view::headphones::{BannerTone, hero_tone, link_banner};
+use crate::view::sub::stale_since;
+use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
-use crate::widgets::status_line::{StatusLine, status_line};
+use crate::widgets::status_line::{Retry, StatusLine, status_line};
 
 pub mod about;
 pub mod ambient;
@@ -35,8 +37,12 @@ pub fn show(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    // A state that replaces the settings (the mock's `gs`) shows only the About group on every
-    // page (mock :1076), so no page can forget it.
+    // A state that replaces the settings (the mock's `gs`) opens every page with its banner
+    // (mock :913 `gBanner(d) + pageGSub(d)`, :997-1001) and then shows only the About group
+    // (mock :1076), so no page can forget either.
+    if let Some(note) = status(device).and_then(|st| gs_banner(device, st)) {
+        draw_banner(ui, note.tone, &note.bold, &note.rest, svgs, pal);
+    }
     if gs_about(ui, device, svgs, pal) {
         return None;
     }
@@ -55,8 +61,15 @@ pub fn show(
     }
 }
 
-/// The banner of the device's link (mock `linkBanner`) over the values the page draws, if the
-/// link has one.
+/// The tone of a Galaxy sub page: the device's, grey while it is not live (mock :911, `--tone`
+/// is `#7d8293` when `!isLiveish(d)`, on every page). The rule of the device page's hero
+/// ([`hero_tone`]), so every Galaxy page turns grey in the same states.
+pub(crate) fn page_tone(core: &AppCore, device: &DeviceSnapshot) -> egui::Color32 {
+    hero_tone(core.devices(), device)
+}
+
+/// The banners of the device's link (mock `linkBanner`, and the old-values line of G8, G40) over
+/// the values the page draws, if the link has them.
 fn link_banner_of(
     ui: &mut Ui,
     core: &AppCore,
@@ -68,18 +81,54 @@ fn link_banner_of(
     let (at, tz) = core.now();
     let now = Now { at, tz };
     if let Some(note) = link_banner(device, &now, Scope::Sub(page)) {
-        let kind = match note.tone {
-            BannerTone::Warn => BannerKind::Warn,
-            BannerTone::Info => BannerKind::Info,
-            BannerTone::Err => BannerKind::Err,
-        };
-        banner(ui, kind, &note.bold, &note.rest, svgs, pal);
+        draw_banner(ui, note.tone, &note.bold, &note.rest, svgs, pal);
+    }
+    // G8, G40, as a Sony sub page draws them (`screens::sub`): a sub page has no capsule, so on a
+    // live link over values from an earlier one it draws the device page's line, and on a current
+    // link a reading it draws that is still from an earlier link is marked the same way. A
+    // connection attempt over old values is marked by `link_banner` above (G41).
+    let link = link_view_for(device, Scope::Sub(page));
+    match link {
+        LinkView::Earlier { .. } => {
+            let text = fresh_line(&link, &now, false);
+            banner(ui, BannerKind::Warn, &text.text, "", svgs, pal);
+        }
+        LinkView::Live { .. } | LinkView::Snapshot { .. } => {
+            if let Some(since) = stale_since(page, device) {
+                let text = format!("Values from {}", day_time(since, &now));
+                banner(ui, BannerKind::Warn, &text, "", svgs, pal);
+            }
+        }
+        LinkView::Lost { .. }
+        | LinkView::Reconnecting { .. }
+        | LinkView::NotConnected { .. }
+        | LinkView::Busy
+        | LinkView::NoValues
+        | LinkView::Connecting { .. } => {}
     }
 }
 
+/// Draws a banner of `tone`.
+fn draw_banner(
+    ui: &mut Ui,
+    tone: BannerTone,
+    bold: &str,
+    rest: &str,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
+    let kind = match tone {
+        BannerTone::Warn => BannerKind::Warn,
+        BannerTone::Info => BannerKind::Info,
+        BannerTone::Err => BannerKind::Err,
+    };
+    banner(ui, kind, bold, rest, svgs, pal);
+}
+
 /// The line under a group about the write of one of its fields (mock `gMsg`, :1019-1027). Returns
-/// whether "Try again" was clicked.
-pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
+/// whether "Try again" was clicked. `can_change` is [`crate::view::galaxy::can_change`] for the
+/// field: while it is false "Try again" is drawn disabled and is never clicked (plan :727).
+pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, can_change: bool, pal: &Palette) -> bool {
     let (text, error, spinning, retry) = match line {
         WriteLine::None => return false,
         WriteLine::Waiting(text) => (text, false, true, false),
@@ -90,13 +139,18 @@ pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
         text,
         error,
         spinning,
-        retry,
+        retry: match (retry, can_change) {
+            (false, _) => Retry::None,
+            (true, false) => Retry::Off,
+            (true, true) => Retry::On,
+        },
     };
     status_line(ui, &line, pal)
 }
 
-/// A titled group with its write line and footnote (mock `grp`, :1070). `rows` draws the rows.
-/// Returns whether "Try again" was clicked.
+/// A titled group with its write line and footnote (mock `grp`, :1070), for a group whose
+/// controls write nothing (About): any "Try again" of `line` is drawn disabled. A group with
+/// writes uses [`grp_gated`].
 pub(crate) fn grp(
     ui: &mut Ui,
     title: &str,
@@ -105,9 +159,23 @@ pub(crate) fn grp(
     line: &WriteLine,
     note: Option<&str>,
 ) -> bool {
+    grp_gated(ui, title, pal, rows, (line, false), note)
+}
+
+/// A titled group with its write line and footnote (mock `grp`, :1070). `rows` draws the rows.
+/// `can_change` gates the line's "Try again" (see [`write_line`]). Returns whether "Try again"
+/// was clicked.
+pub(crate) fn grp_gated(
+    ui: &mut Ui,
+    title: &str,
+    pal: &Palette,
+    rows: impl FnOnce(&mut Ui),
+    (line, can_change): (&WriteLine, bool),
+    note: Option<&str>,
+) -> bool {
     group_title(ui, title, pal);
     group(ui, pal, rows);
-    let retry = write_line(ui, line, pal);
+    let retry = write_line(ui, line, can_change, pal);
     if let Some(note) = note {
         footnote_of(ui, note, pal);
     }

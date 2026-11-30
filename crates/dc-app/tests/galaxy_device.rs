@@ -676,3 +676,255 @@ mod snapshots {
         }
     }
 }
+
+/// The five Galaxy sub pages.
+const SUB_PAGES: [SubPage; 5] = [
+    SubPage::GalaxyNoise,
+    SubPage::GalaxySound,
+    SubPage::GalaxyAmbient,
+    SubPage::GalaxyControls,
+    SubPage::About,
+];
+
+#[test]
+fn gs_banner_opens_every_galaxy_sub_page() {
+    // design/mock/index.html:913 (`gBanner(d) + pageGSub(d)` on every Galaxy sub page),
+    // :998-1001 (the banners). Review wb-app I1.
+    for (variant, bold, rest) in [
+        (
+            "busy",
+            "Another app is using the control channel.",
+            "The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.",
+        ),
+        (
+            "connecting",
+            "Connecting\u{2026}",
+            "Battery and settings appear when the earbuds answer.",
+        ),
+        (
+            "unported",
+            "Galaxy Buds2 support is not ported yet.",
+            "Device Center sees the earbuds but cannot read or change them.",
+        ),
+    ] {
+        let mut rig = state(variant);
+        for sub in SUB_PAGES {
+            rig.show(Screen::Sub(sub));
+            assert_eq!(
+                rig.count(&format!("{bold} {rest}")),
+                1,
+                "{variant} on {sub:?}"
+            );
+            assert!(rig.has("Firmware"), "{variant} on {sub:?}: the About group");
+        }
+    }
+}
+
+#[test]
+fn gs_banner_of_a_device_never_read() {
+    // design/mock/index.html:999 (the unread banner, without its Connect button: G56). The replay
+    // cannot build `unread` (interface request pending), so the never-read snapshot is a
+    // first-read one with the link off; the sub pages draw this same `gs_banner`.
+    let rig = state("first-read");
+    let mut device = rig.device().clone();
+    device.link = LinkState::NotConnected { last_seen: None };
+    let banner = dc_app::view::galaxy::page::gs_banner(&device, GalaxyStatus::Unread)
+        .expect("the unread banner");
+    assert_eq!(banner.bold, "Not connected.");
+    assert_eq!(
+        banner.rest,
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+    );
+}
+
+/// `device` with every Galaxy reading that has a value made stale at `since`, the link and the
+/// batteries untouched: what dc-api keeps after a drop until the 0x61 answer comes.
+fn galaxy_stale(device: &mut DeviceSnapshot, since: Timestamp) {
+    fn old<T>(r: &mut Reading<T>, since: Timestamp) {
+        if let Reading::Value { freshness, .. } = r {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    for p in &mut g.wear {
+        old(&mut p.reading, since);
+    }
+    old(&mut g.detect_conversations, since);
+    old(&mut g.one_earbud, since);
+    old(&mut g.eq, since);
+    old(&mut g.stereo_balance, since);
+    old(&mut g.ambient_custom, since);
+    old(&mut g.sidetone, since);
+    old(&mut g.touch_and_hold, since);
+    old(&mut g.touch_lock, since);
+    old(&mut device.firmware, since);
+}
+
+#[test]
+fn stale_galaxy_values_are_marked_on_a_live_link() {
+    // Rule A2 and design/mock/index.html:1045 (" · as of 14:29"). Review wb-app I2: the link is
+    // up and the battery was read again, but the wear and the More values are from before the
+    // drop at 14:29, so each says so.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Connected { .. }));
+    // The state stands at 14:32:00 (`NOW` in tests/rig/galaxy.rs); a minute before is 14:31 on
+    // the 24-hour clock of mock :542.
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    galaxy_stale(&mut device, since);
+    let p = page_of(&rig, &device);
+    let suffix = " \u{b7} as of 14:31";
+    for row in &p.earbuds {
+        assert_eq!(row.value, format!("In ear{suffix}"), "{}", row.title);
+    }
+    for row in &p.more {
+        assert!(row.sub.ends_with(suffix), "{}: {}", row.title, row.sub);
+    }
+    // A current value is not marked.
+    let fresh = page_of(&rig, rig.device());
+    assert!(fresh.earbuds.iter().all(|r| r.value == "In ear"));
+    assert!(fresh.more.iter().all(|r| !r.sub.contains("as of")));
+}
+
+#[test]
+fn each_galaxy_mark_follows_its_own_reading() {
+    // Rule A2; review wb-app I2 (on a link that is up, the mark comes from each reading, not from
+    // the link) and design/mock/index.html:1045 (" · as of HH:MM"). The link is connected, and
+    // only the left earbud's wear and the equalizer are from before a drop at 14:31: the right
+    // earbud's wear and the other rows are not marked.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Connected { .. }));
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    if let Reading::Value { freshness, .. } = &mut g.wear[0].reading {
+        *freshness = Freshness::Stale { since };
+    }
+    if let Reading::Value { freshness, .. } = &mut g.eq {
+        *freshness = Freshness::Stale { since };
+    }
+    let p = page_of(&rig, &device);
+    let as_of = " \u{b7} as of 14:31";
+    assert_eq!(p.earbuds[0].value, format!("In ear{as_of}"));
+    assert_eq!(
+        p.earbuds[1].value, "In ear",
+        "a current wear reading is not marked"
+    );
+    for row in &p.more {
+        let marked = row.sub.ends_with(as_of);
+        assert_eq!(marked, row.title == "Sound", "{}: {}", row.title, row.sub);
+    }
+}
+
+#[test]
+fn wear_from_before_a_reconnect_is_marked_while_other_values_are_live() {
+    // Rule A2; review of #60 on wb-app I2 and design/mock/index.html:1045 (" · as of 14:29").
+    // After a reconnect the noise control is already read again (live), so the page counts as
+    // current (view/device.rs counts Galaxy readings), but the batteries and the wear are still
+    // from before the drop: each wear row says so.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Connected { .. }));
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    for p in &mut device.battery {
+        if let Reading::Value { freshness, .. } = &mut p.reading {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    for p in &mut g.wear {
+        if let Reading::Value { freshness, .. } = &mut p.reading {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    assert!(
+        matches!(
+            g.noise_control,
+            Reading::Value {
+                freshness: Freshness::Live { .. },
+                ..
+            }
+        ),
+        "the noise control is live"
+    );
+    let p = page_of(&rig, &device);
+    for row in &p.earbuds {
+        assert_eq!(row.value, "In ear \u{b7} as of 14:31", "{}", row.title);
+    }
+}
+
+#[test]
+fn polled_settings_are_not_drawn_live() {
+    // design/mock/index.html:607 ("Connected · last read …", grey dot) for the snapshot state:
+    // the settings answer our 0x61 once and are never pushed, so a battery push does not make
+    // the page live (rule A2). Task 14 mismatch 1. The fixture reads them at 14:28:00.1; the rig
+    // stands at 14:30:00, so the capsule's minutes are floored to 1.
+    let rig = state("snapshot");
+    let p = page_of(&rig, rig.device());
+    assert_eq!(p.hero.fresh.kind, dc_app::view::device::FreshKind::Plain);
+    assert_eq!(p.hero.fresh.text, "Connected \u{b7} last read 1 min ago");
+    assert!(!rig.has("live, updated"));
+    // A page whose values are all pushed stays live (mock :606).
+    let base = state("");
+    let live = page_of(&base, base.device());
+    assert_eq!(live.hero.fresh.kind, dc_app::view::device::FreshKind::Live);
+}
+
+#[test]
+fn level_try_again_is_off_while_not_live() {
+    // Plan :727 ("While any write waits, every control on every Galaxy page is disabled"),
+    // mock :1012. Review wb-app I3 (a): the level write was not confirmed, then the link dropped.
+    let rig = state("anc-failed");
+    let mut device = rig.device().clone();
+    let at = Timestamp::from_millis(rig.now().as_millis());
+    device.link = LinkState::Lost { at };
+    device.make_stale(at);
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert!(matches!(mode.line, WriteLine::NotConfirmed { .. }));
+    assert!(!mode.line_enabled);
+    assert_eq!(mode.line_retry, None, "nothing to send");
+    // While connected it is offered.
+    let mode = page_of(&rig, rig.device()).mode.expect("the mode group");
+    assert!(mode.line_enabled && mode.line_retry.is_some());
+}
+
+#[test]
+fn try_again_is_off_while_another_write_waits() {
+    // Plan :727, mock :1012, :1236. Review wb-app I3 (b): a not-confirmed level and a mode write
+    // that waits. The "Try again" is drawn disabled and a click sends nothing.
+    let mut rig = state("anc-failed");
+    assert!(!rig.disabled("Try again"));
+    rig.click("Off");
+    let id = rig.device().id;
+    assert!(rig.core().write_pending(id), "the mode write waits");
+    assert!(rig.disabled("Try again"));
+    let before = rig.written_chunks().len();
+    rig.click("Try again");
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
+#[test]
+fn mode_try_again_sends_nothing_while_another_write_waits() {
+    // Plan :727. Review wb-app I3: the mode was not confirmed and another write waits, so its
+    // "Try again" has nothing to send.
+    let rig = state("mode-failed");
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    assert!(matches!(
+        g.noise_control.value(),
+        Some(WriteState::NotConfirmed { .. })
+    ));
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert!(mode.mode_retry.is_some(), "offered while nothing waits");
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    if let Reading::Value { value, .. } = &mut g.eq {
+        let shown = *value.shown();
+        *value = WriteState::Pending {
+            requested: shown,
+            last_confirmed: shown,
+            since: Timestamp::from_millis(0),
+        };
+    }
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert_eq!(mode.mode_retry, None);
+}

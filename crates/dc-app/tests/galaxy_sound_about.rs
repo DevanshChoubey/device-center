@@ -339,6 +339,80 @@ fn about_in_gs_state_is_device_about() {
     ));
 }
 
+/// A rig on the write `fixture`, whose `click` on `page` at 14:28:01 is given up at 14:28:07
+/// (the session's 5 s wait), checked to offer "Try again" while connected; then the link drops
+/// at 14:28:20 and the device stays away (rig at 14:28:30).
+fn failed_then_dropped(fixture: &str, page: dc_app::route::SubPage, click: &str) -> Rig {
+    let opts = ReplayOptions {
+        disconnect_at_ms: Some(20_000),
+        gone_at_ms: Some(20_000),
+        ..ReplayOptions::default()
+    };
+    let mut rig = Rig::new(fixture, opts, ThemeMode::Dark);
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(page));
+    rig.click(click);
+    rig.at("14:28:07");
+    assert!(!rig.disabled("Try again"), "offered while connected");
+    rig.at("14:28:30");
+    rig
+}
+
+/// "Try again" is drawn disabled and a click on it sends nothing.
+fn try_again_is_off(rig: &mut Rig) {
+    // Every line's "Try again" is off, not only the first one's.
+    assert!(rig.all_disabled("Try again"));
+    // What an earlier write still sends is sent first.
+    rig.advance_ms(1_000);
+    let before = rig.written_chunks().len();
+    assert!(rig.click_each("Try again") > 0);
+    rig.advance_ms(1_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
+// Plan :727 ("While any write waits, every control on every Galaxy page is disabled"), mock
+// :1012, :1024. Review wb-app I3 (a): the equalizer write was not confirmed, then the link
+// dropped; the line stays, its "Try again" is off.
+#[test]
+fn eq_try_again_is_off_after_the_link_drops() {
+    let mut rig = failed_then_dropped(
+        "galaxy_mock_write_eq_never_derived.txt",
+        SubPage::GalaxySound,
+        "Bass boost",
+    );
+    assert!(shows(&rig, "did not confirm equalizer"));
+    try_again_is_off(&mut rig);
+}
+
+// Plan :727, mock :1236. Review wb-app I3 (b): the equalizer was not confirmed and a balance
+// write waits.
+#[test]
+fn eq_try_again_is_off_while_another_write_waits() {
+    let mut rig = sound(".eq-failed");
+    assert!(!rig.disabled("Try again"));
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    let id = rig.device().id;
+    assert!(rig.core().write_pending(id), "the balance write waits");
+    assert!(rig.all_disabled("Try again"));
+    // The equalizer's SET frame (id 0x56, derived-upstream: the eq-never fixture's out frame).
+    let eq_sets = |rig: &Rig| {
+        rig.written_chunks()
+            .iter()
+            .filter(|c| c.get(3) == Some(&0x56))
+            .count()
+    };
+    let before = eq_sets(&rig);
+    // Clicked while the balance write still waits: time does not move between the two.
+    assert!(rig.click_each("Try again") > 0);
+    assert!(
+        rig.core().write_pending(id),
+        "the balance write still waits"
+    );
+    rig.advance_ms(1_000);
+    assert_eq!(eq_sets(&rig), before, "no equalizer request was sent");
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;

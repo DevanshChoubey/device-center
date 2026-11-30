@@ -23,14 +23,45 @@ pub struct StatusLine<'a> {
     pub error: bool,
     /// A spinner before the words (a write that waits).
     pub spinning: bool,
-    /// A "Try again" button after the words.
-    pub retry: bool,
+    /// The "Try again" button after the words, if any.
+    pub retry: Retry,
 }
 
-/// Draws the line and returns whether "Try again" was clicked.
+/// The "Try again" button of a [`StatusLine`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retry {
+    /// No button.
+    None,
+    /// The button, drawn disabled: it reports no click. While the link is not live or any write
+    /// waits, every control on every Galaxy page is off (plan :727).
+    Off,
+    /// The button, usable.
+    On,
+}
+
+impl Retry {
+    /// Whether the button is drawn at all.
+    fn shown(self) -> bool {
+        match self {
+            Retry::None => false,
+            Retry::Off | Retry::On => true,
+        }
+    }
+
+    /// Whether the button can be clicked.
+    fn enabled(self) -> bool {
+        match self {
+            Retry::None | Retry::Off => false,
+            Retry::On => true,
+        }
+    }
+}
+
+/// Draws the line and returns whether "Try again" was clicked. A disabled "Try again" is never
+/// clicked.
 pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
     let ink = if line.error { pal.red } else { pal.text_2 };
-    let retry_width = if line.retry {
+    let retry_width = if line.retry.shown() {
         galley(ui, "Try again", BTN_SMALL, pal.text, f32::INFINITY)
             .size()
             .x
@@ -43,7 +74,7 @@ pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
     if line.spinning {
         taken += STATUS_LINE_SPIN + STATUS_LINE_GAP;
     }
-    if line.retry {
+    if line.retry.shown() {
         taken += retry_width + STATUS_LINE_GAP;
     }
     let text = galley(
@@ -57,7 +88,11 @@ pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
         .size()
         .y
         .max(if line.spinning { STATUS_LINE_SPIN } else { 0.0 })
-        .max(if line.retry { BTN_SMALL_HEIGHT } else { 0.0 });
+        .max(if line.retry.shown() {
+            BTN_SMALL_HEIGHT
+        } else {
+            0.0
+        });
     let (rect, response) =
         ui.allocate_exact_size(vec2(width, STATUS_LINE_PAD_TOP + content), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, line.text));
@@ -74,7 +109,7 @@ pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
     let text_width = text.size().x;
     ui.painter()
         .galley(pos2(x, middle - text.size().y / 2.0), text, ink);
-    if !line.retry {
+    if !line.retry.shown() {
         return false;
     }
     let button = Rect::from_min_size(
@@ -85,7 +120,16 @@ pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
         vec2(retry_width, BTN_SMALL_HEIGHT),
     );
     ui.scope_builder(UiBuilder::new().max_rect(button), |ui| {
-        btn(ui, "Try again", BtnKind::Plain, true, true, pal).clicked()
+        btn(
+            ui,
+            "Try again",
+            BtnKind::Plain,
+            true,
+            line.retry.enabled(),
+            pal,
+        )
+        .clicked()
     })
     .inner
+        && line.retry.enabled()
 }
