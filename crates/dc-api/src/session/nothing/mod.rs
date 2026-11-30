@@ -3,7 +3,7 @@
 // commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Nothing and CMF session: init, reads, pushes, stale on drop.
+//! The Nothing and CMF session: init, reads, pushes, confirmed writes, stale on drop.
 //!
 //! Behaviour ported from upstream:
 //! - At connect: protocol get (`C001`), protocol set (`F001`), model id (`C01C`). The model is
@@ -42,8 +42,10 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 mod read;
+mod write;
 
 use self::read::Feature;
+use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::nothing::{apply as unreadable, link_up, set_identity};
@@ -114,6 +116,8 @@ struct Session {
     unanswered: Vec<u16>,
     /// The model reply, while the init waits for it.
     reported: Option<Reported>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
@@ -142,6 +146,7 @@ impl Session {
             initialised: false,
             unanswered: Vec::new(),
             reported: None,
+            write: None,
             deferred: VecDeque::new(),
         }
     }
@@ -287,13 +292,7 @@ impl Session {
 
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            SessionCommand::Set(_, reply) => {
-                // Confirmed writes come with task 8.
-                let _ = reply.send(Err(ApiError::NotSupported {
-                    reason: "changing Nothing settings is not available yet",
-                }));
-                Ok(())
-            }
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh if self.model.is_none() => self.init().await,
             SessionCommand::Refresh => self.read_all().await,
             SessionCommand::Close => Err(Stop::Closed),
@@ -323,11 +322,16 @@ impl Session {
         }
     }
 
-    /// A command that arrived while waiting on the device. A setting is held until the session is
-    /// idle (the queue is bounded, rule D2); a refresh is moot: a read is under way.
+    /// A command that arrived while waiting on the device. A setting is refused at once while a
+    /// write waits (one at a time, never queued behind another write); otherwise it is held until
+    /// the session is idle (the queue is bounded, rule D2). A refresh is moot: a read is under way.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
             Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
                 let _ = reply.send(Err(ApiError::TooManyRequests));
                 Ok(())
@@ -459,6 +463,7 @@ impl Session {
             s.link = link;
             s.make_stale(now);
         });
+        self.abandon_write();
         self.commands.close();
         let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
         while let Ok(command) = self.commands.try_recv() {

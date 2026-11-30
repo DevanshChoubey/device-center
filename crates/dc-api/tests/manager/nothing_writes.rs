@@ -1,0 +1,319 @@
+//! Confirmed writes on a Nothing Ear through the device manager, over recorded exchanges.
+//!
+//! Provenance of every frame: derived-upstream, nothingBudsSocket.js (the setters and parsers for
+//! noise control, enhanced bass and multipoint), c7d169b; CRCs from an independent script; control
+//! bytes copied from the host encoder, not observed on a device. The init exchange is
+//! `fixtures/nothing_ear_init_derived.txt`; the sequence numbers continue from its 12 requests.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use crate::helpers::*;
+
+use std::sync::Arc;
+
+use dc_api::nothing::{EnhancedBass, NothingNoise, NothingSetting};
+use dc_api::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
+use dc_core::{Freshness, ReadError, Reading, WriteState};
+use dc_protocol::nothing::models::NOTHING_UUID;
+use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
+
+const INIT: &str = include_str!("../fixtures/nothing_ear_init_derived.txt");
+const WRITES: &str = include_str!("../fixtures/nothing_ear_writes_derived.txt");
+
+const ANC_SET_HIGH: &str = "55 60 01 0f f0 03 00 0d 01 01 00 fa 87";
+const ANC_GET: &str = "55 60 01 1e c0 00 00 0e f1 19";
+const ANC_RET_HIGH: &str = "55 60 01 1e 40 03 00 0e 01 01 00 8b c8";
+const ANC_RET_OLD: &str = "55 60 01 1e 40 03 00 0e 01 07 00 88 68";
+const BASS_SET_4: &str = "55 60 01 51 f0 02 00 0d 01 08 b6 f8";
+const BASS_GET: &str = "55 60 01 4e c0 00 00 0e 31 15";
+const BASS_STATE_4: &str = "55 60 01 51 70 02 00 0d 01 08 a9 38";
+
+fn transport(text: &str) -> RecordedTransport {
+    let device = PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 0x21]),
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![NOTHING_UUID],
+        connected: true,
+    };
+    RecordedTransport::new(device, parse(text).unwrap())
+}
+
+fn with(extra: &[&str]) -> String {
+    let mut text = INIT.to_owned();
+    for line in extra {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
+
+fn ok<T>(value: T, freshness: Freshness) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::Confirmed(value),
+        freshness,
+    }
+}
+
+fn snapshot_at(t: i64) -> Freshness {
+    Freshness::Snapshot { read_at: ms(t) }
+}
+
+fn live_at(t: i64) -> Freshness {
+    Freshness::Live { received_at: ms(t) }
+}
+
+struct Rig {
+    h: Harness,
+    transport: RecordedTransport,
+}
+
+async fn rig(text: &str) -> (Rig, DeviceSnapshot) {
+    let transport = transport(text);
+    let mut h = start(Arc::new(transport.clone()));
+    // the init (and its two pushes) is done by 600 ms
+    let s = h
+        .first("init", |s| {
+            s.nothing.as_ref().is_some_and(|n| {
+                matches!(
+                    n.noise_control.value(),
+                    Some(WriteState::Confirmed(NothingNoise::AncLow))
+                )
+            })
+        })
+        .await;
+    (Rig { h, transport }, s)
+}
+
+impl Rig {
+    async fn set(
+        &self,
+        id: &dc_core::DeviceId,
+        setting: NothingSetting,
+    ) -> Result<WriteOutcome, ApiError> {
+        let ticket = self.h.manager().set(id, Setting::Nothing(setting));
+        answer(&ticket).await
+    }
+
+    fn now(&self) -> DeviceSnapshot {
+        self.h.devices().remove(0)
+    }
+}
+
+const HIGH: NothingSetting = NothingSetting::NoiseControl(NothingNoise::AncHigh);
+
+#[tokio::test(start_paused = true)]
+async fn anc_write_confirmed_by_reply() {
+    let text = with(&[
+        &format!("1000 out {ANC_SET_HIGH}"),
+        &format!("1000 out {ANC_GET}"),
+        &format!("1020 in {ANC_RET_HIGH}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, HIGH).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        rig.now().nothing.unwrap().noise_control,
+        ok(NothingNoise::AncHigh, snapshot_at(1_020))
+    );
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn bass_write_confirmed_by_state() {
+    let text = with(&[
+        &format!("1000 out {BASS_SET_4}"),
+        &format!("1000 out {BASS_GET}"),
+        &format!("1020 in {BASS_STATE_4}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    let bass = NothingSetting::EnhancedBass(EnhancedBass {
+        enabled: true,
+        level: 4,
+    });
+    assert_eq!(rig.set(&s.id, bass).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        rig.now().nothing.unwrap().enhanced_bass,
+        ok(
+            EnhancedBass {
+                enabled: true,
+                level: 4
+            },
+            live_at(1_020)
+        )
+    );
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// The recorded file holds both exchanges in a row (sequence numbers 13-16).
+#[tokio::test(start_paused = true)]
+async fn recorded_writes_in_sequence() {
+    let (rig, s) = rig(WRITES).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, HIGH).await, Ok(WriteOutcome::Confirmed));
+    rig.h.at(2_000).await;
+    let bass = NothingSetting::EnhancedBass(EnhancedBass {
+        enabled: true,
+        level: 4,
+    });
+    assert_eq!(rig.set(&s.id, bass).await, Ok(WriteOutcome::Confirmed));
+    rig.h.at(2_100).await;
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+    let n = rig.now().nothing.unwrap();
+    assert_eq!(
+        n.noise_control,
+        ok(NothingNoise::AncHigh, snapshot_at(1_020))
+    );
+    // the reply after the state push is only a read of the same value
+    assert_eq!(
+        n.enhanced_bass,
+        ok(
+            EnhancedBass {
+                enabled: true,
+                level: 4
+            },
+            snapshot_at(2_040)
+        )
+    );
+}
+
+// The reply still shows the old value: not confirmed, the device's value is shown, and the SET
+// is not sent again.
+#[tokio::test(start_paused = true)]
+async fn old_value_in_reply_is_not_confirmed() {
+    let text = with(&[
+        &format!("1000 out {ANC_SET_HIGH}"),
+        &format!("1000 out {ANC_GET}"),
+        &format!("1020 in {ANC_RET_OLD}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, HIGH).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        rig.now().nothing.unwrap().noise_control,
+        ok(NothingNoise::Transparency, snapshot_at(1_020))
+    );
+    rig.h.at(8_000).await;
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// No reply: not confirmed after 5 s, exactly one SET out. A second write is refused while the
+// read is unanswered, and the reply that comes late shows the device's value without confirming
+// anything.
+#[tokio::test(start_paused = true)]
+async fn no_reply_is_not_confirmed_and_not_resent() {
+    let text = with(&[
+        &format!("1000 out {ANC_SET_HIGH}"),
+        &format!("1000 out {ANC_GET}"),
+        &format!("6500 in {ANC_RET_HIGH}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, HIGH).await, Ok(WriteOutcome::NotConfirmed));
+    assert!(rig.h.now_ms() >= 6_000);
+    // the reading shows the last value the device confirmed, with the write marked unconfirmed
+    assert_eq!(
+        rig.now().nothing.unwrap().noise_control,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: NothingNoise::AncHigh,
+                last_confirmed: NothingNoise::AncLow
+            },
+            freshness: live_at(500)
+        }
+    );
+    // the late reply to the earlier request is not a later write's confirmation: the next write
+    // is refused (nothing sent) until the read is answered
+    assert_eq!(
+        rig.set(&s.id, HIGH).await,
+        Err(ApiError::StateUnknown {
+            feature: "noise control"
+        })
+    );
+    rig.h.at(6_600).await;
+    assert_eq!(
+        rig.now().nothing.unwrap().noise_control,
+        ok(NothingNoise::AncHigh, snapshot_at(6_500))
+    );
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// One write at a time: a second one while the first waits is refused at once.
+#[tokio::test(start_paused = true)]
+async fn second_write_while_pending_is_refused() {
+    let text = with(&[
+        &format!("1000 out {ANC_SET_HIGH}"),
+        &format!("1000 out {ANC_GET}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    let first = rig.h.manager().set(&s.id, Setting::Nothing(HIGH));
+    rig.h.at(2_000).await;
+    let bass = NothingSetting::LowLatency(true);
+    assert_eq!(rig.set(&s.id, bass).await, Err(ApiError::WritePending));
+    assert_eq!(answer(&first).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+    let _ = ReadError::NoReply;
+}
+
+// Refusals that depend on the session: a setting of another family, and a feature the model
+// lacks, send nothing.
+#[tokio::test(start_paused = true)]
+async fn refusals_send_nothing() {
+    let (rig, s) = rig(INIT).await;
+    rig.h.at(1_000).await;
+    assert_eq!(
+        rig.set(&s.id, NothingSetting::SpatialAudio(true)).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "spatial audio",
+            model: "Nothing Ear"
+        })
+    );
+    assert_eq!(
+        rig.set(
+            &s.id,
+            NothingSetting::NoiseControl(NothingNoise::NoiseCancelling)
+        )
+        .await,
+        Err(ApiError::InvalidValue {
+            what: "noise control mode"
+        })
+    );
+    rig.h.at(2_000).await;
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// A frame already waiting when a held write runs is handled first, and the SET is built from what
+// it says. The write is asked for during the init, so it waits; the bass state push (level 2)
+// arrives with the last init reply, so it is still unread when the write starts. "Off" carries
+// back level 2, not the level 3 the init read. derived-upstream as above; frames from the same
+// script.
+#[tokio::test(start_paused = true)]
+async fn waiting_frames_are_handled_before_the_set_is_built() {
+    let mut lines: Vec<String> = INIT.lines().map(str::to_owned).collect();
+    let after = lines.iter().position(|l| l.starts_with("200 in ")).unwrap() + 1;
+    let write = [
+        "200 in 55 60 01 51 70 02 00 30 01 04 38 f1".to_owned(),
+        "200 out 55 60 01 51 f0 02 00 0d 00 04 b7 6d".to_owned(),
+        format!("200 out {BASS_GET}"),
+        "220 in 55 60 01 51 70 02 00 31 00 04 68 a1".to_owned(),
+    ];
+    lines.splice(after..after, write);
+    let text = lines.join("\n");
+    let transport = transport(&text);
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h.first("listing", |_| true).await;
+    h.at(150).await;
+    let off = NothingSetting::EnhancedBass(EnhancedBass {
+        enabled: false,
+        level: 0,
+    });
+    let ticket = h.manager().set(&s.id, Setting::Nothing(off));
+    assert_eq!(answer(&ticket).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
