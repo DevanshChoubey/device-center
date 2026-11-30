@@ -1,8 +1,11 @@
 name: release
-# A pushed tag v* builds both Linux targets and creates a DRAFT GitHub release. Nothing here ever
+# A pushed tag v* builds five targets and creates a DRAFT GitHub release. Nothing here ever
 # publishes a release: the owner reviews the draft and publishes it by hand.
-# Pull requests that touch this file, the scripts or the manifests, and manual runs, do the same
-# build and packaging and keep the results as workflow artifacts only.
+# Each target gets an archive (.tar.gz; .zip on Windows) and an installer: a .deb on Linux, a .dmg
+# on macOS, an Inno Setup .exe on Windows (packaging/). Nothing is code-signed with a certificate
+# or notarized, and no secrets are used; the macOS app is signed ad hoc.
+# Pull requests that touch this file, the scripts, packaging/ or the manifests, and manual runs, do
+# the same build and packaging and keep the results as workflow artifacts only.
 # No build cache is used anywhere in this workflow: a pull request run is as cold as a tag run, so
 # it proves the tag path (a cache could only hide a missing download).
 on:
@@ -12,6 +15,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/**
+      - packaging/**
       - Cargo.toml
       - "**/Cargo.toml"
       - Cargo.lock
@@ -56,6 +60,7 @@ jobs:
           fi
           # The release notes come from CHANGELOG.md; fail early if the entry is missing.
           scripts/changelog-section.sh "$version" > /dev/null
+          scripts/release-notes.sh "$version" "v$version" "$GITHUB_REPOSITORY" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
@@ -65,47 +70,127 @@ jobs:
       matrix:
         include:
           # ubuntu-22.04 images have an older glibc than ubuntu-latest, so the binaries run on more
-          # systems. The glibc floor of each build is printed in the job summary.
+          # systems. The glibc floor of each build is printed in the job summary, and the .deb
+          # depends on it (packaging/linux/package.sh reads it from the binaries).
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
+            native: true
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
+            native: true
+          # macos-latest is Apple silicon; the x86_64 build is cross-compiled there and not run.
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            native: false
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            native: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            native: true
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
       RUNNER_OS_NAME: ${{ matrix.os }}
       VERSION: ${{ needs.version.outputs.version }}
+      BIN_DIR: target/${{ matrix.target }}/release
+      # Windows: `python3` can be the Microsoft Store stub; UTF-8 for the licence texts.
+      PYTHON: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
-      # No replay or test seams: the shipped binaries talk to BlueZ only. Warnings are gated by
-      # ci.yml's lint job, not here.
-      - run: cargo build --release --locked --no-default-features -p dc-app -p dc-cli
+        with:
+          targets: ${{ matrix.target }}
+      # rust-toolchain.toml pins "1.100", a different toolchain name from the "1.100.0" the
+      # action installs, so cargo runs the pinned one: add the target there too (in the checkout,
+      # where rustup reads the pin).
+      - name: Add the target to the pinned toolchain
+        run: rustup target add "$TARGET"
+      # No replay or test seams: the shipped binaries carry only the system Bluetooth backend
+      # (BlueZ on Linux; none yet on Windows and macOS). Warnings are gated by ci.yml's lint job.
+      - run: cargo build --release --locked --no-default-features --target "$TARGET" -p dc-app -p dc-cli
       - name: Smoke test (needs no device)
+        if: matrix.native
         run: |
-          ./target/release/device-center --help
-          ./target/release/dc --help
-          ./target/release/device-center --version
-          ./target/release/dc --version
+          exe=""
+          [ "$RUNNER_OS" = Windows ] && exe=.exe
+          "$BIN_DIR/device-center$exe" --help
+          "$BIN_DIR/dc$exe" --help
+          "$BIN_DIR/device-center$exe" --version
+          "$BIN_DIR/dc$exe" --version
+      - name: Check the cross-compiled binaries' architecture
+        if: ${{ !matrix.native }}
+        run: lipo -archs "$BIN_DIR/device-center" "$BIN_DIR/dc" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record the glibc floor
+        if: runner.os == 'Linux'
         run: |
           for bin in device-center dc; do
             # grep exits 1 when nothing matches; that case is handled below, not guessed.
-            floor=$(objdump -T "target/release/$bin" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -uV | tail -n 1)
+            floor=$(objdump -T "$BIN_DIR/$bin" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -uV | tail -n 1)
             if [ -z "$floor" ]; then
               echo "::error::$bin ($TARGET) has no GLIBC_ symbols; the glibc floor cannot be recorded"
               exit 1
             fi
             echo "$bin ($TARGET) needs $floor on $RUNNER_OS_NAME" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-      - name: Package (fetches crates itself, so it works on a cold registry)
-        run: scripts/package-release.sh "$VERSION" "$TARGET" target/release dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: GNU tar (macOS)
+        if: runner.os == 'macOS'
+        run: command -v gtar || brew install gnu-tar
+      # The staged directory (binaries, licences, SOURCE) goes to $RUNNER_TEMP/stage for the
+      # installer step, so every installer ships the same files as the archive.
+      - name: Package the archive (fetches crates itself, so it works on a cold registry)
+        run: |
+          scripts/package-release.sh "$VERSION" "$TARGET" "$BIN_DIR" dist "$RUNNER_TEMP/stage" 2>&1 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Package the .deb (Linux)
+        if: runner.os == 'Linux'
+        run: packaging/linux/package.sh "$VERSION" "$TARGET" "$RUNNER_TEMP/stage" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install the .deb and run it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends desktop-file-utils ./dist/device-center_*.deb
+          desktop-file-validate /usr/share/applications/device-center.desktop
+          /usr/bin/device-center --version
+          /usr/bin/dc --version
+          sudo apt-get remove -y device-center
+      - name: Package the .dmg (macOS)
+        if: runner.os == 'macOS'
+        run: packaging/macos/package.sh "$VERSION" "$TARGET" "$RUNNER_TEMP/stage" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        run: choco install innosetup --no-progress -y
+      - name: Package the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "$(Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6');$env:PATH"
+          ./packaging/windows/package.ps1 -Version $env:VERSION -StageDir (Join-Path $env:RUNNER_TEMP 'stage') -OutDir dist
+      - name: Install silently and run it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log; throw "setup exited with $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Device Center'
+          foreach ($f in 'device-center.exe', 'dc.exe', 'SOURCE.txt', 'THIRD-PARTY-LICENSES.md', 'LICENSE.txt') {
+            if (-not (Test-Path (Join-Path $dir $f))) { Get-Content install.log; throw "installed folder has no $f" }
+          }
+          & (Join-Path $dir 'dc.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "dc.exe --version exited with $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-center-${{ needs.version.outputs.version }}-${{ matrix.target }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.deb
+            dist/*.dmg
+            dist/*-setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -143,8 +228,9 @@ jobs:
           path: dist
           pattern: device-center-*
           merge-multiple: true
-      # Two binary tarballs and the vendor tarball.
-      - run: scripts/write-checksums.sh dist 3
+      # Four tarballs (Linux and macOS, two each), the Windows .zip, two .deb, two .dmg, the
+      # Windows setup .exe and the vendor tarball.
+      - run: scripts/write-checksums.sh dist 11
       - run: cat dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -182,18 +268,10 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
-          {
-            scripts/changelog-section.sh "$VERSION"
-            echo
-            echo "### Source"
-            echo
-            echo "These binaries are GPL-3.0-or-later. Their corresponding source is tag \`$TAG\`"
-            echo "(https://github.com/$REPO/tree/$TAG), with every dependency at the version pinned"
-            echo "in its \`Cargo.lock\` (crates.io, including \`libdbus-sys\`, which holds the libdbus"
-            echo "C sources). \`device-center-$VERSION-vendor.tar.gz\`, attached here, holds the project"
-            echo "source and all crate sources, so it resolves offline. Check files with \`SHA256SUMS\`."
-          } > notes.md
-          gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
+          scripts/release-notes.sh "$VERSION" "$TAG" "$REPO" > notes.md
+          # Exactly the files SHA256SUMS lists, plus SHA256SUMS itself.
+          mapfile -t files < <(awk '{ print "dist/" $2 }' dist/SHA256SUMS)
+          gh release create "$TAG" "${files[@]}" dist/SHA256SUMS \
             --draft --verify-tag \
             --title "device-center $VERSION" \
             --notes-file notes.md

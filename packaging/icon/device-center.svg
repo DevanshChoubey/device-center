@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- device-center app icon: a flat headphone glyph on the app accent (#4f5dff, design/mock).
+       Our own art, covered by LICENSE. Thick shapes so it still reads at 16 px. -->
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#4f5dff"/>
+  <path d="M60 148 V128 a68 68 0 0 1 136 0 V148" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
+  <rect x="44" y="132" width="52" height="80" rx="20" fill="#ffffff"/>
+  <rect x="160" y="132" width="52" height="80" rx="20" fill="#ffffff"/>
+</svg>

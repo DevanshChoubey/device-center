@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Device Center
+GenericName=Bluetooth headphones
+Comment=Battery, noise control and settings of your Bluetooth headphones
+Exec=device-center
+Icon=device-center
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+Keywords=bluetooth;headphones;earbuds;battery;noise cancelling;equalizer;
+StartupWMClass=device-center
