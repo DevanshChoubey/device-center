@@ -248,13 +248,13 @@ async fn dropped_reply_costs_one_write_then_heals() {
     r.receive(notify(0xe8, TRANSPARENCY)).await;
     r.wait(5_001).await;
     assert_eq!(w1.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(r.session.owed, 0);
+    assert_eq!(r.session.owed.len(), 0);
     for (target, bit) in [(AncState::Off, OFF), (AncState::Transparency, TRANSPARENCY)] {
         let w = r.set(target).await;
         assert_eq!(r.sent(), Some(set_frame(0xe8, bit)));
         r.receive(notify(0xe8, bit)).await;
         assert_eq!(w.await.unwrap(), Ok(WriteOutcome::Confirmed));
-        assert_eq!(r.session.owed, 0);
+        assert_eq!(r.session.owed.len(), 0);
     }
 }
 
@@ -267,13 +267,13 @@ async fn ignored_set_costs_one_write_then_heals() {
     assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
     r.wait(5_001).await;
     assert_eq!(w1.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(r.session.owed, 1);
+    assert_eq!(r.session.owed.len(), 1);
     let w2 = r.set(AncState::Off).await;
     assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
     r.receive(notify(0xe8, OFF)).await;
     r.wait(5_001).await;
     assert_eq!(w2.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(r.session.owed, 0);
+    assert_eq!(r.session.owed.len(), 0);
     let w3 = r.set(AncState::Transparency).await;
     assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
     r.receive(notify(0xe8, TRANSPARENCY)).await;
@@ -315,4 +315,21 @@ async fn closed_link_found_by_the_drain_answers_not_connected() {
         .await;
     assert!(matches!(end, Err(Stop::LinkLost)));
     assert_eq!(rx.await.unwrap(), Err(ApiError::NotConnected));
+}
+
+// Amendment 2: a reply owed for 30 s is forgotten (a quiet device), so a later write is decided
+// by its own reply
+#[tokio::test(start_paused = true)]
+async fn owed_reply_is_forgotten_after_thirty_seconds() {
+    let mut r = rig().await;
+    r.session.refresh().await.unwrap();
+    assert_eq!(r.sent(), Some(get_frame()));
+    r.wait(5_001).await;
+    assert_eq!(r.session.owed.len(), 1);
+    advance(Duration::from_secs(31)).await;
+    let w = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert_eq!(w.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.session.owed.len(), 0);
 }

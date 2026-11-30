@@ -64,6 +64,9 @@ use crate::{ApiError, DeviceSnapshot};
 /// our GET.
 pub(crate) const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How long a reply stays owed after its request's wait ran out.
+const OWED_FORGET: Duration = Duration::from_secs(30);
+
 /// The parts of a device whose battery message has one byte.
 const PARTS_SINGLE: &[Part] = &[Part::Single];
 /// The parts of a device whose battery message has three bytes.
@@ -127,7 +130,7 @@ struct Session {
     /// taken as the oldest owed reply: it updates the readings and settles no write. A push the
     /// device sends on its own (a button press) carries no request identity either and can be
     /// taken as an owed reply; the cost is one spurious `NotConfirmed`, never a `Confirmed`.
-    owed: u32,
+    owed: Vec<Instant>,
 }
 
 impl Session {
@@ -152,7 +155,7 @@ impl Session {
             last_anc: None,
             write: None,
             held: None,
-            owed: 0,
+            owed: Vec::new(),
         }
     }
 
@@ -257,7 +260,19 @@ impl Session {
     /// One more reply is owed. At most two requests can be outstanding (a GET and a write), so
     /// no more than two are counted.
     fn add_owed(&mut self) {
-        self.owed = self.owed.saturating_add(1).min(2);
+        self.prune_owed();
+        if self.owed.len() >= 2 {
+            self.owed.remove(0);
+        }
+        self.owed.push(Instant::now());
+    }
+
+    /// A reply owed for more than [`OWED_FORGET`] is not coming: without request ids a dropped
+    /// reply cannot be told from a late one, so it is forgotten (accepted residual risk).
+    fn prune_owed(&mut self) {
+        let now = Instant::now();
+        self.owed
+            .retain(|since| now.saturating_duration_since(*since) < OWED_FORGET);
     }
 
     /// Whether a GET we sent has not been answered and its wait has not run out.
@@ -410,10 +425,11 @@ impl Session {
         };
         // Whose reply this is: the open GET's, else the oldest request whose wait ran out.
         // Neither can settle a write (no write starts while a GET is open).
+        self.prune_owed();
         let late = if self.get_open() {
             true
-        } else if self.owed > 0 {
-            self.owed = self.owed.saturating_sub(1);
+        } else if !self.owed.is_empty() {
+            self.owed.remove(0);
             if let Some(write) = self.write.as_mut() {
                 write.paid = true;
             }
