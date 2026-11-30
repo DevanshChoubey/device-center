@@ -148,7 +148,9 @@ fn alert_icon(kind: AlertKind, pal: &Palette) -> (Icon, Color32) {
     match kind {
         AlertKind::BatteryLow => (Icon::Battery, pal.red),
         AlertKind::LinkLost => (Icon::Link, pal.orange),
-        AlertKind::NotConfirmed => (Icon::Warn, pal.red),
+        // The mock draws a busy channel (`galaxyAlerts`) and a change not confirmed (the
+        // failed `S.pending` row) with the same `I.warn` in `var(--red)`.
+        AlertKind::ChannelBusy | AlertKind::NotConfirmed => (Icon::Warn, pal.red),
         AlertKind::PartNotReported => (Icon::Battery, pal.orange),
     }
 }
