@@ -649,6 +649,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::Bose => "Bose",
     }
 }
 
@@ -984,6 +985,25 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1 (a factual label, rule F5).
+    #[test]
+    fn brand_label_bose() {
+        assert_eq!(brand_label(Brand::Bose), "Bose");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1; the page uses the
+    // existing CliOnly path.
+    #[test]
+    fn bose_cli_only_device_shows_not_in_app_yet() {
+        let mut s = commute_buds();
+        s.brand = Some(Brand::Bose);
+        s.model = Some("QuietComfort Ultra Earbuds");
+        s.settings = dc_api::SettingsSupport::CliOnly;
+        assert!(!settings_in_app(&s));
+        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert_eq!(model_label(&s), "Bose QuietComfort Ultra Earbuds");
     }
 
     #[test]
