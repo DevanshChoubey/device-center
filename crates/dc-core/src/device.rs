@@ -28,6 +28,8 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Sennheiser (Momentum, Accentum, HDB).
+    Sennheiser,
 }
 
 /// A stable 16-byte device identifier.

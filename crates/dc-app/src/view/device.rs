@@ -649,6 +649,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::Sennheiser => "Sennheiser",
     }
 }
 
@@ -984,6 +985,13 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // The maker's name as printed on the product. The mock has no Sennheiser device; this is a
+    // label only, so no screen is added (mock first, screen later).
+    #[test]
+    fn brand_label_sennheiser() {
+        assert_eq!(brand_label(Brand::Sennheiser), "Sennheiser");
     }
 
     #[test]
