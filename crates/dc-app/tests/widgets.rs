@@ -1590,6 +1590,7 @@ fn mode_block(
     ModeBlock {
         buttons,
         status,
+        retry_enabled: enabled,
         ambient,
     }
 }
@@ -1607,6 +1608,7 @@ fn four_segments(on: ListeningMode) -> ModeBlock {
     ModeBlock {
         buttons,
         status: confirmed(on),
+        retry_enabled: true,
         ambient: None,
     }
 }
@@ -1790,6 +1792,29 @@ fn modes_try_again_only_when_failed() {
             "no Try again outside a failed write"
         );
     }
+}
+
+// derived-doc: plan :727 ("every control ... disabled"), review wf4 N1: while the mode cannot be
+// changed, the status line's own "Try again" is drawn disabled like the write lines' and a click
+// reports nothing.
+#[test]
+fn modes_try_again_is_disabled_when_the_mode_cannot_change() {
+    let failed = ModeStatus::Failed {
+        requested: ListeningMode::Ambient,
+        still: ListeningMode::NoiseCancelling,
+    };
+    let block = ModeBlock {
+        retry_enabled: false,
+        ..mode_block(ListeningMode::NoiseCancelling, None, true, failed, None)
+    };
+    let mut h = modes_harness(block, false, dark());
+    assert!(
+        egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Try again")).is_disabled(),
+        "the gated Try again is drawn disabled"
+    );
+    h.get_by_label("Try again").click();
+    h.run_steps(4);
+    assert_eq!(h.state(), &[], "a disabled Try again reports nothing");
 }
 
 // derived-doc: design/mock/index.html:613-616, commit 2428585 (the status line's copy), :272 (`.mode-status.err`

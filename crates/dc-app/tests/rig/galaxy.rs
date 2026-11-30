@@ -405,7 +405,10 @@ pub fn plan_of(id: &str) -> Option<Plan> {
         "ambient" | "off" => confirmed_mode(&mut plan, variant),
         "snapshot" => {
             plan.fixture = "galaxy_mock_snapshot_derived.txt";
-            plan.steps = vec![Step::At("14:30:00")];
+            // The replay delivers the 0x61 reply on its first 100 ms tick, so the settings are
+            // read at 14:28:00.1 whatever the fixture's time. One second on, the capsule's
+            // floored minutes read 2, as the mock's snapshot state does (design/mock/index.html:972).
+            plan.steps = vec![Step::At("14:30:01")];
         }
         "stale" => {
             plan.opts.disconnect_at_ms = Some(DROP_MS);

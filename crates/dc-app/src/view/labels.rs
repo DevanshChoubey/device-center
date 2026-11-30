@@ -120,6 +120,10 @@ pub struct ModeBlock {
     pub buttons: Vec<ModeButton>,
     /// The line under them.
     pub status: ModeStatus,
+    /// Whether the status line's "Try again" (drawn for [`ModeStatus::Failed`]) can be clicked.
+    /// It is drawn disabled, as the Galaxy write lines draw theirs, while the mode cannot be
+    /// changed (another write waits on the page).
+    pub retry_enabled: bool,
     /// The ambient level and voice controls, when Ambient Sound is the confirmed mode.
     pub ambient: Option<AmbientView>,
 }
@@ -219,6 +223,7 @@ fn build(
     ModeBlock {
         buttons,
         status: status(write, can, refusal),
+        retry_enabled: can,
         ambient: ambient(shown, requested, can),
     }
 }
