@@ -238,6 +238,50 @@ fn sound_stale_presets_disabled() {
     assert!(sliders[0].1, "the slider is disabled");
 }
 
+// derived-doc: design/mock/index.html:1032 (`isLiveish`) and :1045 (" · as of 14:29" for a lost
+// link), the same marking as the Noise and Controls pages (`galaxy_controls.rs`): a value from
+// before the link dropped says when it was last read, and a live page says nothing of the kind.
+#[test]
+fn sound_stale_values_say_as_of() {
+    let rig = sound(".stale");
+    assert!(shows(&rig, "as of 14:29"), "{:?}", rig.painted_texts());
+    // The equalizer's line and the balance's line each carry it.
+    let n = rig
+        .painted_texts()
+        .iter()
+        .filter(|(t, ..)| t.contains("as of 14:29"))
+        .count();
+    assert_eq!(n, 2, "{:?}", rig.painted_texts());
+    let live = sound("");
+    assert!(!shows(&live, "as of"), "{:?}", live.painted_texts());
+}
+
+// derived-upstream: fixtures/galaxy_mock_write_eq_never_derived.txt line `1000 out fd 04 00 56 01
+// 38 b4 dd` (BudsLink galaxyBudsSocket.js at c7d169b; `gen_galaxy.py` `eq` write of "Bass boost"):
+// a click on a preset is an `Intent::Write` that reaches the wire as that frame, and the preset
+// is not on until the device says so (rule A5).
+#[test]
+fn a_preset_click_writes_that_preset_and_is_not_on_until_confirmed() {
+    let mut rig = Rig::new(
+        "galaxy_mock_write_eq_never_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(SubPage::GalaxySound));
+    let before = rig.written_chunks().len();
+    rig.click("Bass boost");
+    rig.advance_ms(10);
+    let sent = rig.written_chunks();
+    assert!(
+        sent[before..].contains(&vec![0xfd, 0x04, 0x00, 0x56, 0x01, 0x38, 0xb4, 0xdd]),
+        "{:02x?}",
+        &sent[before..]
+    );
+    assert_eq!(rig.selected("Bass boost"), Some(false), "no optimistic UI");
+    assert_eq!(rig.selected("Dynamic"), Some(true));
+}
+
 /// The texts the Galaxy About page paints for the rig's device. The page is drawn through
 /// `galaxy_sub::show` itself: the shell sends About to it only once `galaxy::owns` is true (the
 /// device page task), so a rig state would still show the Sony page.
@@ -328,6 +372,12 @@ mod snapshots {
             pair(&mut results, "sound", v);
         }
     }
-    // No About snapshot: until the device page task makes `galaxy::owns` true the shell draws the
-    // Sony About page for a Galaxy device, so a picture of `galaxy-about.*` would not be this page.
+
+    #[test]
+    fn about_states() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for v in ["", "nofw", "busy"] {
+            pair(&mut results, "about", v);
+        }
+    }
 }

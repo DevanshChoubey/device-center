@@ -8,7 +8,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use dc_api::{DeviceSnapshot, GalaxyEq, GalaxySetting, Setting};
-use dc_core::LinkState;
+use dc_core::{LinkState, Timestamp};
 use egui::{
     Align, Color32, CursorIcon, Layout, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder,
     WidgetInfo, WidgetType, pos2, text::LayoutJob, vec2,
@@ -33,6 +33,7 @@ use crate::view::galaxy::sound::{
     BALANCE_MAX, Balance, EQ_NOTE, Equalizer, balance, equalizer, retry_balance, retry_eq,
 };
 use crate::view::galaxy::{Field, field_of, write_line};
+use crate::view::time::{Now, clock_time};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::slider::{RangeOutcome, range};
 use crate::widgets::{count, faded, galley, radius};
@@ -86,6 +87,20 @@ pub fn drawn_presets(ctx: &egui::Context) -> Vec<DrawnPreset> {
     }
 }
 
+/// "as of 14:29" for a value that went stale (the link dropped), or `None` (as the Noise page).
+fn as_of(stale: Option<Timestamp>, now: &Now) -> Option<String> {
+    stale.map(|at| format!("as of {}", clock_time(at, &now.tz)))
+}
+
+/// `a` and `b` on one line, with the mock's separator, whichever of them there is.
+fn joined(a: Option<&str>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(format!("{a} \u{b7} {b}")),
+        (Some(a), None) => Some(a.to_owned()),
+        (None, b) => b,
+    }
+}
+
 /// Draws the page into the page's column (see [`super::super`]).
 pub fn show(
     ui: &mut Ui,
@@ -114,6 +129,8 @@ pub fn show(
     } else {
         OFF_TONE
     };
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
     let eq = equalizer(device, g, &core.writes);
     let bal = balance(device, g, &core.writes);
 
@@ -125,7 +142,9 @@ pub fn show(
         pal,
         |ui| {
             picked = presets(ui, &eq, tone, pal).map(GalaxySetting::Eq);
-            if let Some(text) = &eq.status {
+            // The line under the presets: why there is no preset, and when a stale value is from.
+            let line = joined(eq.status.as_deref(), as_of(eq.stale, &now));
+            if let Some(text) = &line {
                 mode_status(ui, text, pal);
             }
         },
@@ -142,24 +161,7 @@ pub fn show(
         ui,
         "Balance",
         pal,
-        |ui| match &bal {
-            Balance::Slider {
-                value,
-                text,
-                usable,
-            } => released = balance_row(ui, *value, text, *usable, pal),
-            Balance::NoValue(why) => {
-                let spec = RowSpec {
-                    icon: None,
-                    title: "Left to right",
-                    sub: Some(why),
-                    value: Some("\u{2014}"),
-                    chevron: false,
-                    danger: false,
-                };
-                row(ui, svgs, &spec, pal);
-            }
-        },
+        |ui| released = balance_group(ui, svgs, &bal, &now, pal),
         &bal_line,
         None,
     );
@@ -167,6 +169,44 @@ pub fn show(
         picked = released.or_else(|| if retry { retry_balance(g) } else { None });
     }
     picked.map(|s| Intent::Write(device.id, Setting::Galaxy(s)))
+}
+
+/// The balance group's row: the slider (with the line saying when a stale value is from), or "\u{2014}"
+/// and why there is no value. Returns the balance a slider let go chose.
+fn balance_group(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    bal: &Balance,
+    now: &Now,
+    pal: &Palette,
+) -> Option<GalaxySetting> {
+    match bal {
+        Balance::Slider {
+            value,
+            text,
+            usable,
+            stale,
+        } => {
+            let released = balance_row(ui, *value, text, *usable, pal);
+            if let Some(text) = as_of(*stale, now) {
+                mode_status(ui, &text, pal);
+            }
+            released
+        }
+        Balance::NoValue { why, stale } => {
+            let sub = joined(Some(why), as_of(*stale, now));
+            let spec = RowSpec {
+                icon: None,
+                title: "Left to right",
+                sub: sub.as_deref(),
+                value: Some("\u{2014}"),
+                chevron: false,
+                danger: false,
+            };
+            row(ui, svgs, &spec, pal);
+            None
+        }
+    }
 }
 
 /// The six presets in one pill (`.modes.six`, mock :382-383, :1082). Returns the preset clicked

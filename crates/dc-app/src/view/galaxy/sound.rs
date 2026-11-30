@@ -3,8 +3,9 @@
 //! (`design/mock/index.html:1082-1083`, commit ad7aa27).
 
 use dc_api::{DeviceSnapshot, GalaxyEq, GalaxyReadings, GalaxySetting};
-use dc_core::WriteState;
+use dc_core::{Timestamp, WriteState};
 
+use super::noise::stale_of;
 use super::{Cell, can_change, cell, cell_enum, out_of_range, unrecognised, value_label};
 use crate::writes::Writes;
 
@@ -46,6 +47,8 @@ pub struct Equalizer {
     pub usable: bool,
     /// The line under the buttons when the reading has no preset to show (mock :1082).
     pub status: Option<String>,
+    /// When the value went stale (the link dropped), if it did: the line says "as of" it.
+    pub stale: Option<Timestamp>,
 }
 
 /// The preset of a write that waits for the device, if one does.
@@ -105,6 +108,7 @@ pub fn equalizer(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -
         presets,
         usable: has_value && can_change(device, &g.eq, writes),
         status,
+        stale: stale_of(&g.eq),
     }
 }
 
@@ -119,24 +123,34 @@ pub enum Balance {
         text: String,
         /// Whether the slider may send a write.
         usable: bool,
+        /// When the value went stale, if it did.
+        stale: Option<Timestamp>,
     },
     /// No slider: "—" and this reason under "Left to right".
-    NoValue(String),
+    NoValue {
+        /// Why there is no value.
+        why: String,
+        /// When the value went stale, if it did.
+        stale: Option<Timestamp>,
+    },
 }
 
 /// What the balance row draws.
 pub fn balance(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Balance {
+    let stale = stale_of(&g.stereo_balance);
+    let no_value = |why: String| Balance::NoValue { why, stale };
     match cell(&g.stereo_balance) {
         Cell::Value(n) if n <= BALANCE_MAX => Balance::Slider {
             value: n,
             text: value_label(&GalaxySetting::StereoBalance(n)),
             usable: can_change(device, &g.stereo_balance, writes),
+            stale,
         },
-        Cell::Value(n) => Balance::NoValue(out_of_range(u32::from(n))),
-        Cell::Unrecognised(n) => Balance::NoValue(unrecognised(n)),
-        Cell::OutOfRange(n) => Balance::NoValue(out_of_range(n)),
-        Cell::Missing(why) => Balance::NoValue(why.to_owned()),
-        Cell::Unsupported(why) | Cell::Error(why) => Balance::NoValue(why),
+        Cell::Value(n) => no_value(out_of_range(u32::from(n))),
+        Cell::Unrecognised(n) => no_value(unrecognised(n)),
+        Cell::OutOfRange(n) => no_value(out_of_range(n)),
+        Cell::Missing(why) => no_value(why.to_owned()),
+        Cell::Unsupported(why) | Cell::Error(why) => no_value(why),
     }
 }
 
