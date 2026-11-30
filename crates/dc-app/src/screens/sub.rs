@@ -3,7 +3,7 @@
 //!
 //! Every value comes from the snapshot it is given, and a change is an [`Intent::Write`] built from
 //! the value the device last confirmed, only while the reading can be written
-//! (`view::device::can_write`) and no request is outstanding (docs/m2-mock-gaps.md G8, G22, G38).
+//! (`view::device::can_write`) and no request is outstanding (docs/m2-mock-gaps.md G8, G22, G40).
 //! A switch whose write is waiting is drawn as pending; a setting the model does not have has no
 //! row; a reading in error has a row with "—" and the reason.
 
@@ -27,8 +27,9 @@ use crate::view::headphones::{BannerTone, eq_preset_label, link_banner};
 use crate::view::sub::{
     BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PRESET_SEGMENTS, PowerOffView, bands_after,
     gain_text, power_off_sub, power_off_toggle, power_off_view, preset_after, preset_segment,
+    stale_since,
 };
-use crate::view::time::Now;
+use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
@@ -83,17 +84,26 @@ pub fn show(
         }
         // G8: on a live link whose values are from an earlier one, the device page's capsule says
         // so. A sub page has no capsule: it draws the same line, from the same view data, as a
-        // note, so no old value (About's firmware included) reads as current.
-        if let LinkView::Earlier { .. } = link_view(device) {
-            let line = fresh_line(&link_view(device), &now, false);
-            banner(
-                ui,
-                BannerKind::Warn,
-                &line.text,
-                "Controls are off until the headphones answer.",
-                svgs,
-                pal,
-            );
+        // note, so no old value (About's firmware included) reads as current. On a link that is
+        // current, a single reading still from an earlier link is marked the same way (G40).
+        let link = link_view(device);
+        match link {
+            LinkView::Earlier { .. } => {
+                let text = fresh_line(&link, &now, false);
+                banner(ui, BannerKind::Warn, &text.text, "", svgs, pal);
+            }
+            LinkView::Live { .. } | LinkView::Snapshot { .. } => {
+                if let Some(since) = stale_since(page, device) {
+                    let text = format!("Values from {}", day_time(since, &now));
+                    banner(ui, BannerKind::Warn, &text, "", svgs, pal);
+                }
+            }
+            LinkView::Lost { .. }
+            | LinkView::Reconnecting { .. }
+            | LinkView::NotConnected { .. }
+            | LinkView::Busy
+            | LinkView::NoValues
+            | LinkView::Connecting => {}
         }
         let page_ctx = Page { core, device, pal };
         match page {
@@ -181,7 +191,7 @@ fn equalizer(
     let shown = state.shown();
     let mut intent = None;
 
-    // The preset. A preset the mock's control has no segment for is named, never left unsaid (G3, G38).
+    // The preset. A preset the mock's control has no segment for is named, never left unsaid (G3, G40).
     let current = preset_segment(shown.preset)
         .is_none()
         .then(|| format!("Currently {}", eq_preset_label(shown.preset)));
@@ -404,7 +414,7 @@ fn battery(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
             let confirmed = *value.shown();
             let view = power_off_view(confirmed);
             let toggle = power_off_toggle(confirmed);
-            // A timer is shown as it is and cannot be changed from a switch (G38).
+            // A timer is shown as it is and cannot be changed from a switch (G40).
             let usable = can_write(device, &device.auto_power_off) && toggle.is_some();
             let sub = power_off_sub(view);
             group_title(ui, "Battery", pal);
@@ -556,7 +566,7 @@ fn note(ui: &mut Ui, text: &str, pal: &Palette) {
 }
 
 /// The line a refused request shows, under the group of the setting it was for, in the error ink
-/// (G8, G38). It stays until the link changes or the next request replaces it, which the app
+/// (G8, G40). It stays until the link changes or the next request replaces it, which the app
 /// handles (`AppCore::write_refusal`).
 fn refusal(ui: &mut Ui, page: &Page<'_>, mine: impl Fn(&Setting) -> bool) {
     if let Some((setting, error)) = page.core.write_refusal(page.device.id)

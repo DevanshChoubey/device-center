@@ -12,7 +12,7 @@ use egui::{
     StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, scroll_area, vec2,
 };
 
-use super::{Intent, headphones, home, settings, sub};
+use super::{Intent, confirm, headphones, home, settings, sub};
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
@@ -78,6 +78,8 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
     // What was clicked is applied once both halves are drawn, so one frame shows one page.
     let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal);
     let (back, intent) = main_area(ui, main_rect, core, svgs, pal);
+    // An open dialog is over everything, so only it can be clicked this frame.
+    let intent = confirm::show(ui.ctx(), core, svgs, pal).or(intent);
     let screen = match intent {
         Some(Intent::Go(route)) => Some(route),
         Some(Intent::Back) => Some(back_of(route)),
@@ -85,6 +87,21 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
             // The device's answer comes through the snapshot; a refusal is not woken by one, so
             // draw again to show it.
             core.request_write(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::OpenForget(id)) => {
+            core.open_forget(id);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::ConfirmDialog) => {
+            core.confirm_forget();
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::CancelDialog) => {
+            core.cancel_dialog();
             ui.ctx().request_repaint();
             None
         }
@@ -631,10 +648,7 @@ fn content(
                             }
                         });
                         #[cfg(feature = "test-seams")]
-                        {
-                            ui.add_space(core.extra_content());
-                            crate::testing::record_screen(ui.ctx(), given, ui.min_rect());
-                        }
+                        crate::testing::record_screen(ui.ctx(), given, ui.min_rect());
                     });
                 });
             });

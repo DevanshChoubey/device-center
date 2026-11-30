@@ -355,7 +355,7 @@ fn a_reconnecting_link_shows_its_banner_on_a_sub_page() {
 }
 
 // derived-doc: docs/m2-mock-gaps.md G8 (a refused write shows on the control of that setting) and
-// G38 (under its group).
+// G40 (under its group).
 #[test]
 fn a_refusal_shows_only_under_the_group_of_its_setting() {
     let mut rig = Rig::state("sound.dark");
@@ -444,6 +444,11 @@ mod snapshots {
     fn about() {
         pair("about", "about");
     }
+
+    #[test]
+    fn about_earlier() {
+        pair("about_earlier", "about.earlier");
+    }
 }
 
 // derived-upstream: the SET is sonySocketV1.js:setEqualizerPreset, c7d169b, bytes in
@@ -498,10 +503,11 @@ fn values_from_an_earlier_link_are_marked_old_on_every_sub_page() {
             rig.has("Connected · values from 14:29"),
             "{page:?} marks its values as old"
         );
-        // The sidebar row has the first line too; only the page's own note has this one.
-        assert!(
-            rig.has("Controls are off until the headphones answer."),
-            "{page:?} draws its own note"
+        // The sidebar row's label is longer; the page's own note is exactly the shared line.
+        assert_eq!(
+            rig.count("Connected · values from 14:29"),
+            1,
+            "{page:?} draws the freshness line of the device page, and no other copy"
         );
         let drawn = rig.drawn_switches();
         assert!(drawn.iter().all(|s| !s.enabled), "{drawn:?}");
@@ -512,4 +518,95 @@ fn values_from_an_earlier_link_are_marked_old_on_every_sub_page() {
 fn current_values_are_not_marked_old() {
     let rig = Rig::state("sound.dark");
     assert!(!rig.has("values from"));
+}
+
+/// The texts a frame of `page` painted on a bare context, for `device` (a rig's device, changed).
+fn painted_page(rig: &Rig, device: &dc_api::DeviceSnapshot, page: SubPage) -> Vec<String> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_) => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal = palette(Mode::Dark, Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 900.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        dc_app::screens::sub::show(ui, rig.core(), device, page, &mut svgs, &pal);
+    });
+    output.textures_delta.clear();
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+// derived-doc: docs/m2-mock-gaps.md G8 and G40 (a value still from an earlier link is never drawn
+// as current, even when other readings of the link are). The XM4 answers its init requests one by
+// one, so for a moment a link is current while one reading is not.
+#[test]
+fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
+    let rig = Rig::state("sound.dark");
+    let since = rig.core().now().0;
+    let stale = dc_core::Freshness::Stale { since };
+    let marked = |texts: &[String]| texts.iter().any(|t| t.starts_with("Values from "));
+    let mut cases = Vec::new();
+    for page in [
+        SubPage::Sound,
+        SubPage::Controls,
+        SubPage::Battery,
+        SubPage::About,
+    ] {
+        let mut device = rig.device().clone();
+        match page {
+            SubPage::Sound => set_stale(&mut device.dsee, stale),
+            SubPage::Controls => set_stale(&mut device.speak_to_chat, stale),
+            SubPage::Battery => set_stale(&mut device.auto_power_off, stale),
+            SubPage::About => set_stale(&mut device.firmware, stale),
+        }
+        cases.push((page, device));
+    }
+    for (page, device) in &cases {
+        assert!(
+            matches!(
+                dc_app::view::device::link_view(device),
+                dc_app::view::device::LinkView::Live { .. }
+                    | dc_app::view::device::LinkView::Snapshot { .. }
+            ),
+            "the link is current while one reading is not"
+        );
+        assert!(
+            marked(&painted_page(&rig, device, *page)),
+            "{page:?} marks the old reading"
+        );
+        assert!(
+            !marked(&painted_page(&rig, rig.device(), *page)),
+            "{page:?} marks nothing when every reading is current"
+        );
+    }
+}
+
+fn set_stale<T>(reading: &mut Reading<T>, stale: dc_core::Freshness) {
+    if let Reading::Value { freshness, .. } = reading {
+        *freshness = stale;
+    }
 }

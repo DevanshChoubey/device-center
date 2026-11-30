@@ -287,6 +287,10 @@ impl Transport for Tap {
         })
     }
 
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(addr)
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
     }

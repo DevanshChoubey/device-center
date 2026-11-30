@@ -22,14 +22,15 @@ blurred" material is not verified in M2).
 
 ## Covering set
 
-50 states (48 if Task 20 is skipped: `forget.*` then does not exist):
+52 states (50 if Task 20 is skipped: `forget.*` then does not exist):
 
 - every screen x both themes in the default state (live, known battery): 18;
 - `headphones` x each of the 11 variants x both themes: 22;
 - `home` x {`stale`, `reconnecting`, `batt-low`, `failed`} x both themes: 8;
-- `sound` x `stale` x both themes: 2.
+- `sound` x `stale` x both themes: 2;
+- `about` x `earlier` x both themes: 2 (Task 18 round 2: the page marks values from an earlier link).
 
-Total 18 + 22 + 8 + 2 = 50. The mode variants make every XM4-reachable layout of the headphones page
+Total 18 + 22 + 8 + 2 + 2 = 52. The mode variants make every XM4-reachable layout of the headphones page
 have an id (the spec's M2 exit criterion).
 
 ## Who captures what
@@ -113,3 +114,5 @@ on the rig clock (fixed 14:28:00Z at start, UTC).
 | `home.light.failed` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Never confirms; Watch: Synced; Show tray popover: No. View: Home (sidebar). Click Ambient Sound on Studio Cans, wait 2.5 s, go to Home. | `xm4_mock_write_never_derived.txt`; Ambient Sound clicked on the headphones page, then 2.5 s or later, then Home; theme light. |  |  |  |  |  |  |  |  |
 | `sound.dark.stale` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Stale (link dropped); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > Sound. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` and `gone_at_ms` at 14:29; at 14:32:00; theme dark. |  |  |  |  |  |  |  |  |
 | `sound.light.stale` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Stale (link dropped); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > Sound. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` and `gone_at_ms` at 14:29; at 14:32:00; theme light. |  |  |  |  |  |  |  |  |
+| `about.dark.earlier` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Connected, values from the earlier link (not read again yet); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > About. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` at 14:29, reconnect backoff 1 s; at 14:29:01; theme dark. |  |  |  |  |  |  |  |  |
+| `about.light.earlier` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Connected, values from the earlier link (not read again yet); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > About. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` at 14:29, reconnect backoff 1 s; at 14:29:01; theme light. |  |  |  |  |  |  |  |  |

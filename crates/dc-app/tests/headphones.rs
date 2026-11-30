@@ -44,7 +44,7 @@ fn connected(rig: &Rig) -> bool {
 }
 
 // derived-doc: design/mock/index.html:634-648 (`pageHeadphones`), commit 2428585; the rows
-// without Connection (G4) and Forget (G7, Task 20).
+// without Connection (G4), and with "Forget This Device…" alone in a group after "More" (:646-647).
 #[test]
 fn headphones_dark_copy() {
     let rig = Rig::state("headphones.dark");
@@ -60,6 +60,7 @@ fn headphones_dark_copy() {
         "Controls & Gestures",
         "Battery",
         "About",
+        "Forget This Device\u{2026}",
         "Every setting shows what the headphones last confirmed.",
     ] {
         assert!(rig.has(text), "{text} is not on the page");
@@ -75,10 +76,10 @@ fn headphones_dark_copy() {
             Some("Firmware 2.5.0".to_owned()),
         ]
     );
-    // Not drawn: the Connection row (G4), Forget (G7), the banner of a live link, the footnote's
-    // "Changes are off" (the link is live).
+    // Not drawn: the Connection row (G4), the banner of a live link, the footnote's
+    // "Changes are off" (the link is live). No dialog until the row is clicked.
     assert!(!rig.has("Connection"));
-    assert!(!rig.has("Forget"));
+    assert!(!rig.has("Forget Studio Cans?"));
     assert!(!rig.has("Changes are off"));
     assert!(!rig.has("Reconnecting"));
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
@@ -481,16 +482,16 @@ fn the_busy_channel_is_a_banner_only_while_busy() {
 
 #[test]
 fn the_title_capsule_shows_after_150_px_on_the_real_page() {
-    // derived-doc: design/mock/index.html:852, :899-900 (`scrollTop > 150`).
-    let mut rig = Rig::state("headphones.dark");
+    // derived-doc: design/mock/index.html:852, :899-900 (`scrollTop > 150`), commit 2428585.
+    // The page is scrolled as it is, with no room added: with Ambient Sound confirmed it draws
+    // the level and voice rows, and at 1140 x 780 the content (916) is 206 px more than the
+    // column (710) takes plus its padding. The default page (Connection is omitted, G4) can
+    // scroll 122 px only, short of 150, so it never shows the capsule (G39).
+    let mut rig = Rig::state("headphones.dark.ambient");
     let title = "Page title: Studio Cans";
     assert_eq!(rig.count(title), 0);
-    // The page without Connection (G4) and Forget (G7, Task 20) is 36 px longer than the window
-    // at 1140 x 780 (measured: the column is 710 high, the content 746): too short to scroll 150
-    // px until Task 20 adds its rows, so the page is given the room a full one has.
     let (column, content) = rig.screen_probe().expect("the page was drawn");
     assert!(content.height() > column.height(), "{column:?} {content:?}");
-    rig.set_extra_content(1200.0);
     rig.scroll(100.0);
     assert_eq!(rig.count(title), 0, "100 px is not past 150");
     rig.scroll(51.0);
@@ -528,6 +529,17 @@ fn a_frame_without_a_mode_line_leaves_none_of_an_earlier_frame() {
             "a frame whose page draws a mode line: {drew}"
         );
     }
+}
+
+#[test]
+fn the_default_page_cannot_scroll_as_far_as_the_capsule_without_the_connection_row() {
+    // G39: the page with Forget and without Connection (G4) is 122 px past the window at
+    // 1140 x 780; the mock's has the Connection row, 54 px more, and reaches 176.
+    let mut rig = Rig::state("headphones.dark");
+    rig.scroll(500.0);
+    assert_eq!(rig.count("Page title: Studio Cans"), 0);
+    let (_, content) = rig.screen_probe().expect("the page was drawn");
+    assert_eq!(content.bottom(), 780.0 - 48.0, "scrolled to the end");
 }
 
 #[cfg(feature = "snapshots")]

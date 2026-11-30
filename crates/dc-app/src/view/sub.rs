@@ -7,8 +7,10 @@
 
 use std::ops::RangeInclusive;
 
-use dc_api::{AutoPowerOff, EqPreset, Equalizer, PowerOffTime};
-use dc_core::WriteState;
+use dc_api::{AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, PowerOffTime};
+use dc_core::{Freshness, Reading, Timestamp, WriteState};
+
+use crate::route::SubPage;
 
 /// The preset control's segments and the preset each one selects (design/mock/index.html:710;
 /// "Custom" is the first custom slot, G3).
@@ -79,7 +81,7 @@ pub fn bands_after(state: &WriteState<Equalizer>, index: usize, level: i8) -> Op
 
 /// A gain as the mock writes it over a band: "+2", "0", "-1" (design/mock/index.html:711). The
 /// mock writes Clear Bass with a plus whatever its sign (:712, "+0" and "+-3"); it is written
-/// the same way as the bands here (G38). `None` for a gain the sliders cannot hold: no number is
+/// the same way as the bands here (G40). `None` for a gain the sliders cannot hold: no number is
 /// drawn for it.
 pub fn gain_text(gain: i8) -> Option<String> {
     if !BAND_RANGE.contains(&gain) {
@@ -113,7 +115,7 @@ pub fn power_off_view(setting: AutoPowerOff) -> PowerOffView {
 }
 
 /// What a click on the switch writes, from the confirmed setting: the other of "when taken off"
-/// and off. A timed setting is not written from a switch (G38): it would replace the time.
+/// and off. A timed setting is not written from a switch (G40): it would replace the time.
 pub fn power_off_toggle(confirmed: AutoPowerOff) -> Option<AutoPowerOff> {
     match confirmed {
         AutoPowerOff::WhenTakenOff => Some(AutoPowerOff::Off),
@@ -144,6 +146,33 @@ fn time_text(time: PowerOffTime) -> String {
         PowerOffTime::Hour1 => "1 hour".to_owned(),
         PowerOffTime::Hour3 => "3 hours".to_owned(),
         PowerOffTime::Unknown(_) => "a time this version does not know".to_owned(),
+    }
+}
+
+/// When the newest value of `page` that is still from an earlier link is from, if any (G40).
+///
+/// Only readings the page draws count: Sound reads the equalizer and DSEE, Controls Speak-to-Chat,
+/// Battery auto power off, About the firmware.
+pub fn stale_since(page: SubPage, device: &DeviceSnapshot) -> Option<Timestamp> {
+    fn of<T>(reading: &Reading<T>) -> Option<Timestamp> {
+        match reading {
+            Reading::Value {
+                freshness: Freshness::Stale { since },
+                ..
+            } => Some(*since),
+            Reading::Value {
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => None,
+        }
+    }
+    match page {
+        SubPage::Sound => of(&device.equalizer).max(of(&device.dsee)),
+        SubPage::Controls => of(&device.speak_to_chat),
+        SubPage::Battery => of(&device.auto_power_off),
+        SubPage::About => of(&device.firmware),
     }
 }
 
@@ -236,7 +265,7 @@ mod tests {
     }
 
     // derived-doc: design/mock/index.html:711 (the sign rule of the bands), :712 (Clear Bass
-    // writes "+" whatever the sign: not reproduced, G38).
+    // writes "+" whatever the sign: not reproduced, G40).
     #[test]
     fn gains_are_signed_like_the_bands() {
         assert_eq!(gain_text(2).as_deref(), Some("+2"));

@@ -34,6 +34,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::confirm::{Confirmation, FORGET_EFFECT};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, Tap};
@@ -288,6 +289,10 @@ pub(crate) struct Shared {
     config: ManagerConfig,
     cancel: watch::Sender<bool>,
     listed: watch::Sender<Option<Result<(), ApiError>>>,
+    /// Set when something the transport's own events may not report has changed the paired
+    /// devices (a forget): the manager task lists them again. A permit is kept, so a request made
+    /// before the task waits is not lost.
+    relist: tokio::sync::Notify,
 }
 
 impl Shared {
@@ -385,6 +390,7 @@ impl DeviceManager {
             config,
             cancel: watch::Sender::new(false),
             listed: watch::Sender::new(None),
+            relist: tokio::sync::Notify::new(),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -484,6 +490,60 @@ impl DeviceManager {
         Ticket::ready(result)
     }
 
+    /// Forgets (unpairs) a device from this computer. A sensitive action (rule A4): it needs a
+    /// [`Confirmation`] made by [`Confirmation::shown`] once the user has seen a dialog naming
+    /// the device, model and effect. The token is used up by the call.
+    ///
+    /// The ticket answers `Ok` once the OS has removed the pairing. The manager then lists the
+    /// paired devices again (it does not wait for the OS's own change event, which can be lost),
+    /// and the device leaves [`DeviceManager::devices`] only when that listing no longer has it;
+    /// until then its snapshot is the device's, not a guess. Nothing is
+    /// retried: a failure answers with its error and the device stays paired.
+    ///
+    /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
+    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`], and [`ApiError::Transport`] if the OS refused.
+    /// A mismatched confirmation is refused before the transport is touched.
+    pub fn forget(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<()> {
+        // The token is for this effect only: a dialog that named another sentence (a ring, a
+        // reset) never confirms an unpair.
+        let effect_is_forget = confirmation.effect() == FORGET_EFFECT;
+        if confirmation.consume() != *id || !effect_is_forget {
+            return Ticket::ready(Err(ApiError::InvalidValue {
+                what: "confirmation",
+            }));
+        }
+        let Some(addr) = self.shared.devices().get(id).map(|e| e.addr) else {
+            return Ticket::ready(Err(ApiError::DeviceUnknown));
+        };
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let shared = Arc::clone(&self.shared);
+        let device = id.short();
+        self.shared.runtime.spawn(async move {
+            let mut cancel = shared.cancel.subscribe();
+            let result = match or_cancelled(&mut cancel, shared.transport.forget(addr)).await {
+                Some(Ok(())) => {
+                    // The device leaves the list because the manager lists again and the OS no
+                    // longer has it, whether or not the OS's own event arrives.
+                    shared.relist.notify_one();
+                    Ok(())
+                }
+                Some(Err(TransportError::NotPaired)) => {
+                    // The OS does not have the device: it was dropped and its removal event
+                    // was lost, or the list is out of date. List again so it leaves.
+                    shared.relist.notify_one();
+                    Err(ApiError::DeviceUnknown)
+                }
+                Some(Err(error)) => {
+                    debug!(device = %device, error = error_kind(&error), "forget failed");
+                    Err(ApiError::Transport(error.to_string()))
+                }
+                None => Err(ApiError::Shutdown),
+            };
+            completer.complete(result);
+        });
+        ticket
+    }
+
     /// Closes every link and stops the manager, cancelling any listing of paired devices in
     /// flight. The ticket answers once every session has ended (each device then shows
     /// `NotConnected` with its values stale); every event stream then ends.
@@ -555,6 +615,9 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                         entry.control = Control::Idle;
                     }
                 }
+                // The OS unpaired a device on our request: list again without waiting for its
+                // own event, which a lost one would never deliver.
+                () = shared.relist.notified() => {}
                 event = events.recv(), if events_open => match event {
                     Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
                         | TransportEvent::Changed(_)) => {}

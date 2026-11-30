@@ -7,7 +7,7 @@
 # frames: frames computed by hand from the upstream framing algorithm (sonySocketBase.js _encodeSonyMessage: 3e, type, seq, length as 4 bytes, payload, checksum = sum of type to payload mod 256, 3c; _encodeAck: seq = 1 - seq) with a small independent script that does not use our encoder; every changed frame's checksum is recomputed; the script first reproduced all frames of xm4_settings_hosts_derived.txt exactly. Device and host sequence numbers alternate 0/1 over their data frames in line order; an ack carries 1 - the sequence of the frame it acks.
 # source: starts from crates/dc-api/tests/fixtures/xm4_settings_hosts_derived.txt (the init exchange; DSEE off there, auto power off when taken off, speak-to-chat off, two paired hosts with made-up addresses 02:00:00:aa:00:01 and :02), with the equalizer reply, the noise-control reply, the DSEE reply and the host list changed to the mock's values
 # note: times are milliseconds from the link's open; the init exchange ends at 260 ms. The rig clock starts at 14:28:00Z when the link opens, so t = 1000 ms is 14:28:01. Battery pushes are NTFY frames (opcode 0x13).
-# variant: write_eq_preset: the preset Bright (10) is chosen at t = 1000 ms; the device confirms in the read-back 450 ms later (the reply shape, preset then six bands, follows _parseEqualizer)
+# variant: write_eq_preset: the preset Bright (10) is chosen at t = 1000 ms; the device confirms in the read-back 450 ms later (the reply shape, preset then six bands, follows _parseEqualizer; its bands are the base's, a test choice)
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 03 01 00 40 50 3c

@@ -567,6 +567,19 @@ impl Transport for BluezTransport {
         })
     }
 
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            let adapter = self.adapter().await?;
+            // BlueZ `Adapter1.RemoveDevice` removes the pairing and disconnects the device
+            // (bluer 0.17.4 src/adapter.rs `remove_device`); it answers `DoesNotExist` for an
+            // unknown device, which `Stage::Device` maps to `NotPaired`.
+            adapter
+                .remove_device(Address(addr.0))
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        })
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         let (tx, rx) = mpsc::channel(EVENT_CAPACITY);
         let session = self.session.clone();

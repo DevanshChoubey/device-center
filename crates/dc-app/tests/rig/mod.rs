@@ -21,7 +21,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dc_api::testing::{self, ReplayOptions};
+use dc_api::testing::{self, ForgetProbe, ReplayOptions};
 use dc_api::{DeviceSnapshot, ManagerConfig, Repaint};
 use dc_app::DcApp;
 use dc_app::boot::{Boot, REPLAY_ID_KEY, Source};
@@ -86,6 +86,8 @@ pub enum Variant {
     Stale,
     /// The link dropped and the app is reconnecting.
     Reconnecting,
+    /// The link is up again and no value has been read on it yet.
+    Earlier,
     /// The battery has not been reported.
     BattUnknown,
     /// The battery is charging.
@@ -170,6 +172,7 @@ impl Plan {
             Some("snapshot") => Variant::Snapshot,
             Some("stale") => Variant::Stale,
             Some("reconnecting") => Variant::Reconnecting,
+            Some("earlier") => Variant::Earlier,
             Some("batt-unknown") => Variant::BattUnknown,
             Some("batt-charging") => Variant::BattCharging,
             Some("batt-low") => Variant::BattLow,
@@ -212,6 +215,13 @@ impl Plan {
                 plan.opts.disconnect_at_ms = Some(DROP_MS);
                 plan.backoff_ms = Some(vec![BACKOFF_MS]);
             }
+            Variant::Earlier => {
+                // Dropped at 14:29, connected again a second later: the values are from the
+                // earlier link until the device answers (G8).
+                plan.opts.disconnect_at_ms = Some(DROP_MS);
+                plan.backoff_ms = Some(vec![1_000]);
+                plan.steps = vec![Step::At("14:29:01")];
+            }
             Variant::BattUnknown => plan.fixture = "xm4_mock_batt_unknown_derived.txt",
             Variant::BattCharging => plan.fixture = "xm4_mock_batt_charging_derived.txt",
             Variant::BattLow => plan.fixture = "xm4_mock_batt_low_derived.txt",
@@ -243,9 +253,13 @@ impl Plan {
         // The page: `home.*.failed` goes back to Home after the failed write.
         match screen {
             "headphones-scrolled" => plan.steps.extend([Step::Show(page), Step::Scroll(160.0)]),
-            "forget" => plan
-                .steps
-                .extend([Step::Show(page), Step::Click("Forget This Device\u{2026}")]),
+            // The row is below the fold at the window's size: the page is scrolled to its end
+            // first, as a user's would be.
+            "forget" => plan.steps.extend([
+                Step::Show(page),
+                Step::Scroll(500.0),
+                Step::Click("Forget This Device\u{2026}"),
+            ]),
             _ => plan.steps.push(Step::Show(page)),
         }
         Ok(plan)
@@ -284,6 +298,8 @@ pub struct Rig {
     clock: Clock,
     /// The Unix time of 00:00:00 UTC on the day of the session, to turn `hh:mm:ss` into a time.
     midnight_ms: i64,
+    /// What the transport saw of forgets, in a rig made by [`Rig::state_probed`].
+    probe: ForgetProbe,
 }
 
 impl Rig {
@@ -294,17 +310,30 @@ impl Rig {
     }
 
     /// As [`Rig::new`], with a reconnect backoff schedule in milliseconds (`None`: the default).
-    #[expect(
-        clippy::unwrap_used,
-        clippy::arithmetic_side_effects,
-        reason = "test support: a rig that cannot start must stop the test; millisecond counters are bounded"
-    )]
     pub fn with_backoff(
         fixture: &str,
         opts: ReplayOptions,
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
+        Rig::probed(fixture, opts, backoff_ms, theme, false, None)
+    }
+
+    #[expect(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test support: a rig that cannot start must stop the test; millisecond counters are bounded"
+    )]
+    fn probed(
+        fixture: &str,
+        opts: ReplayOptions,
+        backoff_ms: Option<Vec<u64>>,
+        theme: ThemeMode,
+        watch_forgets: bool,
+        second: Option<String>,
+    ) -> Rig {
+        let probe = ForgetProbe::default();
+        let probe_of_transport = probe.clone();
         let text = fixture_text(fixture);
         let rt = Builder::new_current_thread()
             .enable_time()
@@ -329,7 +358,14 @@ impl Rig {
             let manager_clock = app_clock.clone();
             let manager_repaint = Arc::clone(&repaint);
             let source = Source::Built(Box::new(move || {
-                let transport = testing::recorded(&text, opts).map_err(|e| e.to_string())?;
+                let transport = if let Some(second) = &second {
+                    testing::recorded_many(&[(&text, opts), (second, opts)])
+                } else if watch_forgets {
+                    testing::recorded_probed(&text, opts, &probe_of_transport)
+                } else {
+                    testing::recorded(&text, opts)
+                }
+                .map_err(|e| e.to_string())?;
                 let mut config = ManagerConfig::new(REPLAY_ID_KEY);
                 if let Some(backoff) = backoff_ms {
                     config.reconnect_backoff_ms = backoff;
@@ -350,9 +386,52 @@ impl Rig {
             rt,
             clock,
             midnight_ms,
+            probe,
         };
         rig.wait_for_boot();
         rig
+    }
+
+    /// As [`Rig::new`], with the transport's forgets counted and refusable ([`Rig::forget_calls`],
+    /// [`Rig::refuse_forgets`]).
+    pub fn new_probed(
+        fixture: &str,
+        opts: ReplayOptions,
+        backoff_ms: Option<Vec<u64>>,
+        theme: ThemeMode,
+    ) -> Rig {
+        Rig::probed(fixture, opts, backoff_ms, theme, true, None)
+    }
+
+    /// A rig with two paired devices: the fixture's device ("Studio Cans") and a second one made
+    /// from the same fixture with another address (02:00:00:00:00:02) and name ("Desk Buds"), a
+    /// change of two header lines only. No forget probe (the transport is the pair).
+    pub fn new_two_devices(fixture: &str, theme: ThemeMode) -> Rig {
+        let second = fixture_text(fixture)
+            .replace(
+                "# address: 02:00:00:00:00:01",
+                "# address: 02:00:00:00:00:02",
+            )
+            .replace("# name: Studio Cans", "# name: Desk Buds");
+        Rig::probed(
+            fixture,
+            ReplayOptions::default(),
+            None,
+            theme,
+            false,
+            Some(second),
+        )
+    }
+
+    /// The description of the widget with this exact label (a row's second line).
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn description_of(&self, label: &str) -> Option<String> {
+        self.harness
+            .get_by_label(label)
+            .accesskit_node()
+            .description()
     }
 
     /// The rig for a state id of `docs/m2-mock-checklist.md`, with every step done.
@@ -361,23 +440,54 @@ impl Rig {
     /// On an id that is not a state, and when a click or scroll step finds no widget: the screen
     /// it needs is not built yet.
     pub fn state(id: &str) -> Rig {
-        Rig::build(id, true)
+        Rig::build(id, true, false)
     }
 
     /// The rig for a state id with the steps done up to the first click or scroll: the session
     /// is at the time the state needs and on its page, and no widget has been used. Until the
     /// screens exist (Task 12 on) this is as far as a state with a click can be built.
     pub fn state_before_ui(id: &str) -> Rig {
-        Rig::build(id, false)
+        Rig::build(id, false, false)
+    }
+
+    /// As [`Rig::state`], with the transport's forgets counted ([`Rig::forget_calls`]) and
+    /// refusable ([`Rig::refuse_forgets`]).
+    pub fn state_probed(id: &str) -> Rig {
+        Rig::build(id, true, true)
+    }
+
+    /// How many times the manager asked the transport to forget a device (a rig of
+    /// [`Rig::state_probed`]).
+    pub fn forget_calls(&self) -> usize {
+        self.probe.calls()
+    }
+
+    /// Makes the transport answer every later forget Ok while the device stays listed (a rig of
+    /// [`Rig::state_probed`]): the time between the answer and the device leaving the list.
+    pub fn keep_listed_after_forget(&self) {
+        self.probe.keep_listed(true);
+    }
+
+    /// Makes the transport refuse every later forget, as the OS would (a rig of
+    /// [`Rig::state_probed`]).
+    pub fn refuse_forgets(&self) {
+        self.probe.refuse(true);
     }
 
     #[expect(
         clippy::panic,
         reason = "test support: an unknown state id must stop the test"
     )]
-    fn build(id: &str, with_ui_steps: bool) -> Rig {
+    fn build(id: &str, with_ui_steps: bool, watch_forgets: bool) -> Rig {
         let plan = Plan::of(id).unwrap_or_else(|e| panic!("`{}` is not a state id", e.0));
-        let mut rig = Rig::with_backoff(plan.fixture, plan.opts, plan.backoff_ms, plan.theme);
+        let mut rig = Rig::probed(
+            plan.fixture,
+            plan.opts,
+            plan.backoff_ms,
+            plan.theme,
+            watch_forgets,
+            None,
+        );
         for step in plan.steps {
             match step {
                 Step::At(time) => rig.at(time),
@@ -462,6 +572,28 @@ impl Rig {
         } else {
             self.harness.get_by_label(label).click();
         }
+        self.settle_spinning();
+    }
+
+    /// Scrolls the page to its end and clicks "Forget This Device…", as a user does.
+    pub fn open_forget(&mut self) {
+        self.scroll(500.0);
+        self.click("Forget This Device\u{2026}");
+    }
+
+    /// Presses Escape, then draws frames until the app is idle.
+    pub fn press_escape(&mut self) {
+        self.harness.key_press(egui::Key::Escape);
+        self.settle_spinning();
+    }
+
+    /// Clicks at this point of the window, then draws frames until the app is idle.
+    pub fn click_at(&mut self, at: egui::Pos2) {
+        self.harness.hover_at(at);
+        self.settle_spinning();
+        self.harness.drag_at(at);
+        self.settle_spinning();
+        self.harness.drop_at(at);
         self.settle_spinning();
     }
 
@@ -640,15 +772,6 @@ impl Rig {
     pub fn go(&mut self, route: Route) {
         self.harness.state_mut().core_mut().go(route);
         self.settle_spinning();
-    }
-
-    /// Adds `height` points below the page's content, so that a page that draws little scrolls.
-    pub fn set_extra_content(&mut self, height: f32) {
-        self.harness
-            .state_mut()
-            .core_mut()
-            .set_extra_content(height);
-        self.settle();
     }
 
     /// Makes the app ask for another frame after every frame (a page that never rests), then
@@ -1001,6 +1124,7 @@ pub fn all_state_ids() -> Vec<String> {
             ids.push(format!("home.{theme}.{variant}"));
         }
         ids.push(format!("sound.{theme}.stale"));
+        ids.push(format!("about.{theme}.earlier"));
     }
     ids
 }
