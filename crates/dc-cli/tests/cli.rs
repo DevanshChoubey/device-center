@@ -885,9 +885,9 @@ fn last_line_for<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     text.lines().rfind(|l| without_stamp(l).starts_with(label))
 }
 
-// observed: `dc watch` output of this test on a macos-latest GitHub runner (2026-11-30,
-// PR #22 CI run 46366506742 attempt 1): the first block was printed while the link was still
-// connecting; the readings after the link came up carry a time stamp.
+// derived-doc: the stamp format is `dc watch`'s own: follow.rs prints `{time}` before
+// `render::value_line` (render.rs:352, two spaces then the label), `time` being `HH:MM:SS`
+// (2026-11-30). The transcript is made up in that format.
 #[cfg(unix)]
 #[test]
 fn last_line_for_sees_stamped_lines() {
@@ -946,9 +946,13 @@ fn status_during_init_says_not_read_yet() {
         .join("\n");
     assert!(after_link_up.contains("connected since"), "{text}");
     let before = after_link_up.split("72%  read ").next().unwrap_or_default();
-    let line = last_line_for(before, "Listening mode")
-        .unwrap_or_else(|| panic!("no Listening mode line before the battery answered: {text}"));
-    assert!(line.contains("—  not read yet"), "{line}");
+    // The split cuts the battery's own answer line in two; drop that partial line.
+    let before = before.rsplit_once('\n').map_or("", |(lines, _)| lines);
+    for label in ["Listening mode", "Battery"] {
+        let line = last_line_for(before, label)
+            .unwrap_or_else(|| panic!("no {label} line before the battery answered: {text}"));
+        assert!(line.contains("—  not read yet"), "{line}");
+    }
     // Once the session's link is up, nothing says the device is not connected.
     assert!(
         !after_link_up.contains("the device is not connected"),
