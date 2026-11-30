@@ -1,8 +1,8 @@
 //! The scan and pairing types of the radio seam: privacy of `Debug` (rule D7) and the trait
 //! defaults on platforms with no radio backend.
 //!
-//! Provenance: observed-by-construction values here are made up for the test (no device is
-//! involved); the rule under test is spec §5.5 / D7 of the Galaxy GUI and pairing design.
+//! Provenance: the inputs are constructed test values and make no provenance claim (no device
+//! output is involved); the expected values are the rule's (D7, spec §5.5), applied to them.
 
 use dc_transport::{
     AdapterState, Answer, BtAddr, Nearby, PairError, PairEvent, PairedDevice, Prompt,

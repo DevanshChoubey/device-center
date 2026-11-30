@@ -135,13 +135,13 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         changed |= !self.writes.poll().is_empty();
         changed |= !self.forgets.poll().is_empty();
-        self.add.poll();
+        let add_wake = self.add.poll(self.clock.now());
         if changed {
             self.refresh();
         }
         TickOutcome {
             changed,
-            repaint_after: Some(self.repaint_after()),
+            repaint_after: Some(self.repaint_after(add_wake)),
         }
     }
 
@@ -316,6 +316,11 @@ impl AppCore {
                 CloseStep::Wait
             };
         }
+        // Closing the window leaves the Add page too: scanning stops, an unconfirmed pairing is
+        // cancelled (q12).
+        if self.route == Route::AddDevice {
+            self.add.leave();
+        }
         // A manager that came up a moment ago must be shut down too, not dropped unseen.
         if self.poll_boot() {
             self.refresh();
@@ -423,12 +428,15 @@ impl AppCore {
     }
 
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise
-    /// at the next minute boundary (so "N min ago" moves on), never sooner than a second.
-    fn repaint_after(&self) -> Duration {
+    /// at the next minute boundary (so "N min ago" moves on), never sooner than a second. The
+    /// Add flow's own wake (`add_wake`, from [`AddFlow::poll`]) comes earlier when a timed state
+    /// is live, and is likewise never sooner than a second.
+    fn repaint_after(&self, add_wake: Option<Duration>) -> Duration {
         if let Some(closing) = &self.closing {
             return closing.give_up_at.saturating_duration_since(Instant::now());
         }
-        until_next_minute(self.clock.now())
+        let minute = until_next_minute(self.clock.now());
+        add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
     }
 }
 
@@ -755,6 +763,30 @@ mod tests {
         assert_eq!(*core.route(), Route::Home);
         core.go(Route::Settings);
         assert_eq!(*core.route(), Route::Settings);
+    }
+
+    // I3 (Task 3 review): the Add flow's timed states wake the frame, and closing leaves the page.
+    #[test]
+    fn a_live_timed_state_of_the_add_flow_sets_the_repaint() {
+        let clock = at("2026-11-25T14:32:00Z");
+        let mut core = failing_core(clock.clone());
+        let idle = core.tick().repaint_after;
+        assert_eq!(idle, Some(Duration::from_secs(60)));
+        let due = Timestamp::from_millis(clock.now().as_millis() + 3_000);
+        core.add.arm_for_test(due);
+        assert_eq!(core.tick().repaint_after, Some(Duration::from_secs(3)));
+        clock.advance(2_500);
+        // Less than a second to go: not sooner than the idle floor, and never later than due.
+        assert_eq!(core.tick().repaint_after, Some(MIN_IDLE));
+    }
+
+    #[test]
+    fn closing_the_window_leaves_the_add_page() {
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        core.go(Route::AddDevice);
+        assert!(core.add.is_active());
+        assert_eq!(core.begin_close(), CloseStep::Close);
+        assert!(!core.add.is_active(), "the Add flow was not told to leave");
     }
 
     #[test]
