@@ -151,7 +151,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 
 /// A page that does not belong to its device goes to the device's own page. A relist can change
 /// a device's family under an open page (`manager::upsert`): a Galaxy page of a device that is
-/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `galaxy::owns`.
+/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `is_galaxy`.
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
@@ -165,7 +165,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls => !is_galaxy(device),
-        SubPage::Sound | SubPage::Controls | SubPage::Battery => galaxy::owns(device),
+        SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
         // Shared: the screen is chosen by family when it is drawn.
         SubPage::About => false,
     };
@@ -751,7 +751,7 @@ fn screen(
         // A device that is not listed has no page (`leave_a_device_that_is_gone` sends the
         // window Home); nothing is drawn rather than a guess.
         Route::Device(id) => device(core, id).and_then(|d| {
-            if galaxy::owns(d) {
+            if is_galaxy(d) {
                 galaxy::show(ui, core, d, svgs, pal)
             } else {
                 headphones::show(ui, core, d, svgs, pal)
@@ -765,9 +765,9 @@ fn screen(
     }
 }
 
-/// The screen of a sub page, by family: a Galaxy device's four own pages, and its About once
-/// `galaxy::owns` it, are `galaxy_sub`'s; the rest are `sub`'s (a Galaxy device keeps those
-/// interim pages, with the `settings_notice` banner, until then).
+/// The screen of a sub page, by family: a Galaxy device's four own pages and its About are
+/// `galaxy_sub`'s; the rest are `sub`'s (a Sony page on a Galaxy device is redirected to the
+/// device page before it gets here).
 fn sub_screen(
     ui: &mut Ui,
     core: &AppCore,
@@ -781,9 +781,7 @@ fn sub_screen(
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::About if galaxy::owns(device) => {
-            galaxy_sub::show(ui, core, device, page, svgs, pal)
-        }
+        SubPage::About if is_galaxy(device) => galaxy_sub::show(ui, core, device, page, svgs, pal),
         SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::About => {
             sub::show(ui, core, device, page, svgs, pal)
         }
