@@ -185,6 +185,8 @@ pub(crate) struct Scripted {
     pub injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
     /// Whether the device is in the paired-device listing (it is by default).
     pub listed: AtomicBool,
+    /// When set, every listing fails with this error (as BlueZ does while the adapter is off).
+    pub listing_error: Mutex<Option<TransportError>>,
     /// When set, every listing from then on never answers.
     pub listing_hangs: AtomicBool,
     /// How long each open takes before it answers, in milliseconds.
@@ -204,6 +206,7 @@ impl Scripted {
             forget_calls: AtomicUsize::new(0),
             injected: Mutex::new(Vec::new()),
             listed: AtomicBool::new(true),
+            listing_error: Mutex::new(None),
             listing_hangs: AtomicBool::new(false),
             open_delay_ms: AtomicU64::new(0),
         }
@@ -226,6 +229,10 @@ impl Transport for Scripted {
         Box::pin(async move {
             if self.listing_hangs.load(Ordering::SeqCst) {
                 std::future::pending::<()>().await;
+            }
+            let failure = self.listing_error.lock().unwrap().clone();
+            if let Some(error) = failure {
+                return Err(error);
             }
             if !self.listed.load(Ordering::SeqCst) {
                 return Ok(Vec::new());

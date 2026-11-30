@@ -2,6 +2,8 @@
 
 use super::*;
 
+use dc_transport::TransportEvent;
+
 #[test]
 fn backoff_repeats_the_last_delay() {
     let config = ManagerConfig::new([0; 32]);
@@ -110,4 +112,147 @@ async fn xm4_snapshot_brand_and_modes() {
 fn config_debug_hides_the_key() {
     let text = format!("{:?}", ManagerConfig::new([0xab; 32]));
     assert!(!text.contains("171") && !text.contains("ab"), "{text}");
+}
+
+/// A recorded device whose listing fails on demand, as `bluez.rs` does while the adapter is
+/// unpowered or missing.
+struct FailingList {
+    inner: dc_transport::RecordedTransport,
+    error: Mutex<Option<TransportError>>,
+}
+
+impl Transport for FailingList {
+    fn paired_devices(
+        &self,
+    ) -> dc_transport::BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move {
+            let failure = self.error.lock().unwrap().clone();
+            match failure {
+                Some(error) => Err(error),
+                None => self.inner.paired_devices().await,
+            }
+        })
+    }
+
+    fn open(
+        &self,
+        addr: BtAddr,
+        profile: dc_transport::LinkProfile,
+    ) -> dc_transport::BoxFuture<'_, Result<dc_transport::Link, TransportError>> {
+        self.inner.open(addr, profile)
+    }
+
+    fn forget(&self, addr: BtAddr) -> dc_transport::BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(addr)
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
+}
+
+/// A connected device with a Sony UUID and no modalias: `Kind::NeedsModalias`, which gets no
+/// supervisor, so its link follows the listing alone.
+fn unsupervised() -> PairedDevice {
+    PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 1]),
+        name: Some("Studio Cans".to_owned()),
+        modalias: None,
+        uuids: vec![dc_protocol::model::SONY_V1_UUID],
+        connected: true,
+    }
+}
+
+struct Listed {
+    manager: DeviceManager,
+    transport: Arc<FailingList>,
+    supervisors: Supervisors,
+}
+
+/// A manager that has listed `unsupervised()` once: shown connected.
+async fn listed_connected() -> Listed {
+    let transport = Arc::new(FailingList {
+        inner: dc_transport::RecordedTransport::new(
+            unsupervised(),
+            dc_transport::parse("").unwrap(),
+        ),
+        error: Mutex::new(None),
+    });
+    let (manager, _task) = DeviceManager::build(
+        Handle::current(),
+        Arc::clone(&transport) as Arc<dyn Transport>,
+        Clock::system(),
+        Arc::new(|| {}),
+        ManagerConfig::new([0; 32]),
+    );
+    let mut supervisors = JoinSet::new();
+    relist(&manager.shared, &mut supervisors).await.unwrap();
+    let devices = manager.devices();
+    assert_eq!(devices.len(), 1);
+    assert!(matches!(devices[0].link, LinkState::Connected { .. }));
+    Listed {
+        manager,
+        transport,
+        supervisors,
+    }
+}
+
+async fn fails_with(error: TransportError, expect_not_connected: bool) {
+    let mut l = listed_connected().await;
+    let mut events = l.manager.subscribe();
+    *l.transport.error.lock().unwrap() = Some(error.clone());
+    let result = relist(&l.manager.shared, &mut l.supervisors).await;
+    // the error still reaches the caller
+    assert_eq!(result, Err(ApiError::Transport(error.to_string())));
+    let devices = l.manager.devices();
+    assert_eq!(devices.len(), 1, "the device stays listed");
+    if expect_not_connected {
+        assert!(
+            matches!(
+                devices[0].link,
+                LinkState::NotConnected { last_seen: Some(_) }
+            ),
+            "{:?}",
+            devices[0].link
+        );
+        assert_eq!(
+            devices[0].listening,
+            Reading::Error(ReadError::ModelNotRecognised)
+        );
+        // announced like any other change
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await;
+        assert!(matches!(event, Ok(Some(DeviceEvent::Changed(id))) if id == devices[0].id));
+    } else {
+        assert!(
+            matches!(devices[0].link, LinkState::Connected { .. }),
+            "a listing error that is not an adapter error is no evidence of a disconnect: {:?}",
+            devices[0].link
+        );
+        tokio::task::yield_now().await;
+        assert!(events.try_recv().is_err(), "no change is announced");
+    }
+    l.supervisors.abort_all();
+}
+
+#[tokio::test]
+async fn adapter_off_marks_unsupervised_connected_devices_not_connected() {
+    fails_with(TransportError::AdapterOff, true).await;
+}
+
+#[tokio::test]
+async fn adapter_missing_marks_unsupervised_connected_devices_not_connected() {
+    fails_with(TransportError::AdapterMissing, true).await;
+}
+
+#[tokio::test]
+async fn other_listing_errors_touch_no_entry() {
+    for error in [
+        TransportError::NotPaired,
+        TransportError::NotConnected,
+        TransportError::ProfileBusy,
+        TransportError::Timeout,
+        TransportError::Os("D-Bus hiccup".to_owned()),
+    ] {
+        fails_with(error, false).await;
+    }
 }
