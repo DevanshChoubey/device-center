@@ -1262,3 +1262,176 @@ pub fn all_state_ids() -> Vec<String> {
     }
     ids
 }
+
+// ---- Pages drawn on a bare context (G41) ----
+
+/// What one frame of a page painted on a bare context: its texts, and the fills of its rectangles.
+pub struct Painted {
+    /// Every text, in paint order (a banner is one text: its bold lead, a space, the rest).
+    pub texts: Vec<String>,
+    /// The fill of every rectangle.
+    pub fills: Vec<egui::Color32>,
+    /// The palette the page was drawn with.
+    pub pal: dc_app::theme::tokens::Palette,
+}
+
+impl Painted {
+    /// Whether some text equals `want`.
+    pub fn has(&self, want: &str) -> bool {
+        self.texts.iter().any(|t| t == want)
+    }
+
+    /// Whether a `.banner.warn` is on the page: a rectangle with its fill
+    /// (design/mock/index.html:248, the orange tint over the surface).
+    pub fn has_warn_banner(&self) -> bool {
+        let fill = dc_app::theme::color::mix(
+            self.pal.orange,
+            12,
+            dc_app::theme::color::Mix::Color(self.pal.surface),
+        );
+        self.fills.contains(&fill)
+    }
+}
+
+/// Draws one frame of `draw` on a bare context at 700 x 1200 points, in `theme`, and returns what
+/// it painted. A new helper: it does not touch the rig's own `painted_texts`.
+pub fn painted_screen(
+    theme: ThemeMode,
+    draw: impl FnOnce(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
+) -> Painted {
+    fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fills)),
+            egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+            egui::Shape::Rect(r) => fills.push(r.fill),
+            egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_) => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal = dc_app::theme::tokens::palette(theme, dc_app::theme::tokens::Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(700.0, 1200.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let mut draw = Some(draw);
+    let mut output = ctx.run_ui(input, |ui| {
+        if let Some(draw) = draw.take() {
+            draw(ui, &mut svgs, &pal);
+        }
+    });
+    output.textures_delta.clear();
+    let (mut texts, mut fills) = (Vec::new(), Vec::new());
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut texts, &mut fills);
+    }
+    Painted { texts, fills, pal }
+}
+
+impl Rig {
+    /// What one frame of the sub `page` painted on a bare context, for `device` (a rig's device,
+    /// changed), in the dark theme. A new helper: it does not touch the rig's own `painted_texts`.
+    pub fn painted_page(&self, device: &DeviceSnapshot, page: SubPage) -> Painted {
+        painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+            dc_app::screens::sub::show(ui, self.core(), device, page, svgs, pal);
+        })
+    }
+}
+
+/// `now` less `minutes` minutes.
+fn before(now: Timestamp, minutes: i64) -> Timestamp {
+    Timestamp::from_millis(
+        now.as_millis()
+            .saturating_sub(minutes.saturating_mul(60_000)),
+    )
+}
+
+/// `base` as a snapshot whose drawn readings come from different drops, and whose undrawn readings
+/// (`paired_hosts`, `pause_when_taken_off`, `voice_notifications`) are newer than all of them.
+/// Every value is stale. The times, before `now`: batteries, listening mode and firmware 32 min
+/// (14:00 at the rig's 14:32), equalizer 27 (14:05), DSEE 22 (14:10), auto power off 17 (14:15),
+/// Speak-to-Chat 12 (14:20), the undrawn readings 3 (14:29).
+pub fn mixed_drops(base: &DeviceSnapshot, now: Timestamp) -> DeviceSnapshot {
+    fn stale<T>(reading: &mut Reading<T>, now: Timestamp, minutes: i64) {
+        if let Reading::Value { freshness, .. } = reading {
+            *freshness = dc_core::Freshness::Stale {
+                since: before(now, minutes),
+            };
+        }
+    }
+    let mut d = base.clone();
+    for part in &mut d.battery {
+        stale(&mut part.reading, now, 32);
+    }
+    stale(&mut d.listening, now, 32);
+    stale(&mut d.firmware, now, 32);
+    stale(&mut d.equalizer, now, 27);
+    stale(&mut d.dsee, now, 22);
+    stale(&mut d.auto_power_off, now, 17);
+    stale(&mut d.speak_to_chat, now, 12);
+    d.paired_hosts = Reading::Value {
+        value: Vec::new(),
+        freshness: dc_core::Freshness::Stale {
+            since: before(now, 3),
+        },
+    };
+    d.pause_when_taken_off = Reading::Value {
+        value: WriteState::Confirmed(true),
+        freshness: dc_core::Freshness::Stale {
+            since: before(now, 3),
+        },
+    };
+    d.voice_notifications = Reading::Value {
+        value: WriteState::Confirmed(true),
+        freshness: dc_core::Freshness::Stale {
+            since: before(now, 3),
+        },
+    };
+    d
+}
+
+/// Checks the frame of `draw` in both themes against `tests/snapshots/<name>_<theme>.png`, on a
+/// bare `Harness::new_ui`-style harness (the replay rig cannot hold some links).
+#[cfg(feature = "snapshots")]
+pub fn snapshot_screen(
+    name: &str,
+    height: f32,
+    draw: impl Fn(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
+) {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let pal = dc_app::theme::tokens::palette(mode, dc_app::theme::tokens::Material::Solid);
+        let mut svgs = dc_app::paint::svg::Svgs::default();
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(700.0, height))
+            .with_pixels_per_point(1.0)
+            .wgpu()
+            .build_ui(|ui| {
+                // The whole frame, not just the panel inside its margin.
+                ui.ctx()
+                    .layer_painter(egui::LayerId::background())
+                    .rect_filled(
+                        ui.ctx().content_rect(),
+                        egui::CornerRadius::ZERO,
+                        pal.window,
+                    );
+                draw(ui, &mut svgs, &pal);
+            });
+        dc_app::theme::fonts::install(&h.ctx);
+        h.run();
+        h.snapshot(format!("{name}_{theme}"));
+        results.extend_harness(&mut h);
+    }
+}
