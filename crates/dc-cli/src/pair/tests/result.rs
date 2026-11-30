@@ -166,7 +166,18 @@ async fn bond_then_connect_failure_says_not_connected() {
         (0, PairStep::Fail(PairError::Rejected)),
     ]));
     let mut t = Fake::answering(&["y"]);
+    let begun = Instant::now();
     assert_eq!(pair(&m, "Galaxy Buds Pro", &mut t).await, 0, "{}", t.all());
+    // I1 (delta review 5/13): never connected, so no model was reported and none is awaited.
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "waited {:?} for a model",
+        begun.elapsed()
+    );
+    assert!(!t.out.contains("Checking the model"), "{}", t.out);
+    assert!(!t.out.contains("did not report its model"), "{}", t.out);
+    assert!(!t.out.contains("Recognised as"), "{}", t.out);
+    assert!(!t.out.contains("matches no model"), "{}", t.out);
     assert!(t.out.contains("Paired with this computer."), "{}", t.out);
     assert!(
         t.out
