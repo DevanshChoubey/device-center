@@ -66,14 +66,28 @@ pub(crate) fn is_get(request: Request) -> bool {
     }
 }
 
+/// How long an owed reply is expected after its request expired. Without request ids a dropped
+/// reply cannot be told from a late one, so a debt older than this is forgotten (a reply more than
+/// 30 s late on an ordered, reliable RFCOMM link is not a realistic event: accepted residual risk).
+pub(crate) const OWED_FORGET: Duration = Duration::from_secs(30);
+
+/// A reply a request expired without, still owed by the device.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Owed {
+    /// The function of the request.
+    pub(crate) function: u16,
+    /// When the debt is forgotten.
+    pub(crate) forget_at: Instant,
+}
+
 /// Requests waiting to go out, and the one in flight.
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
     waiting: VecDeque<Request>,
     flight: Option<Flight>,
-    /// Functions of GETs (and of writes whose 5 s ran out) that got no reply at all, until any frame for the function
-    /// arrives.
-    unanswered: Vec<u16>,
+    /// Replies owed for requests that expired, oldest first. Each frame of the function pays off
+    /// exactly one, until the debt is forgotten.
+    owed: Vec<Owed>,
 }
 
 impl Queue {
@@ -114,8 +128,8 @@ impl Queue {
         }
     }
 
-    /// The request in flight, if its time is up at `now`. A GET that timed out stays
-    /// unanswered until a frame for its function arrives.
+    /// The request in flight, if its time is up at `now`. A GET that timed out leaves a reply
+    /// owed.
     pub(crate) fn expire(&mut self, now: Instant) -> Option<Flight> {
         let expired = match self.flight {
             Some(flight) if flight.until <= now => self.flight.take(),
@@ -123,38 +137,46 @@ impl Queue {
         };
         if let Some(flight) = expired
             && flight.is_get
-            && !self.unanswered.contains(&flight.function)
         {
-            self.unanswered.push(flight.function);
+            self.owe(Owed {
+                function: flight.function,
+                forget_at: now.checked_add(OWED_FORGET).unwrap_or(now),
+            });
         }
         expired
     }
 
-    /// A write to `function` ran out of time with no report: a late report of it could still
-    /// arrive and would be taken for the next write's, so the function stays unanswered until a
-    /// frame for it arrives.
-    pub(crate) fn mark_unanswered(&mut self, function: u16) {
-        if !self.unanswered.contains(&function) {
-            self.unanswered.push(function);
+    /// A reply is owed for a request of `owed.function`.
+    pub(crate) fn owe(&mut self, owed: Owed) {
+        self.owed.push(owed);
+    }
+
+    /// Drops the debts forgotten by `now`.
+    fn forget(&mut self, now: Instant) {
+        self.owed.retain(|o| o.forget_at > now);
+    }
+
+    /// A frame for `function` arrived: if a reply is owed for it, the oldest debt is paid off and
+    /// the frame is a late reply.
+    pub(crate) fn pay(&mut self, function: u16, now: Instant) -> bool {
+        self.forget(now);
+        match self.owed.iter().position(|o| o.function == function) {
+            Some(index) => {
+                self.owed.remove(index);
+                true
+            }
+            None => false,
         }
     }
 
-    /// A frame for `function` arrived, so a timed-out request of it of it is no longer unanswered.
-    pub(crate) fn heard(&mut self, function: u16) {
-        self.unanswered.retain(|f| *f != function);
-    }
-
-    /// Whether a read of `function` is still waiting for its reply: in flight, queued, or timed
-    /// out and not heard from since.
-    pub(crate) fn get_unanswered(&self, function: u16) -> bool {
-        self.unanswered.contains(&function)
-            || self
-                .flight
-                .is_some_and(|f| f.is_get && f.function == function)
-            || self
-                .waiting
-                .iter()
-                .any(|r| is_get(*r) && request_function(r) == function)
+    /// Hands the debts for `function` to a write that is about to go out, oldest first.
+    pub(crate) fn take_owed(&mut self, function: u16, now: Instant) -> Vec<Owed> {
+        self.forget(now);
+        let (taken, kept) = std::mem::take(&mut self.owed)
+            .into_iter()
+            .partition(|o| o.function == function);
+        self.owed = kept;
+        taken
     }
 
     /// When the request in flight stops holding the queue.

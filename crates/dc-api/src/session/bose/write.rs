@@ -31,6 +31,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::queue::{OWED_FORGET, Owed};
 use super::values::function_of;
 use super::{Session, Stop};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
@@ -100,6 +101,14 @@ pub(super) struct PendingWrite {
     rest: VecDeque<Request>,
     /// `current` has not gone out yet.
     awaiting: bool,
+    /// Replies owed for the write's function when it was sent, oldest first. Bose replies carry no
+    /// request id, so these frames are taken for the old requests' replies (applied as `Live`) and
+    /// only a frame after them can decide the write; if the window closes first it is not
+    /// confirmed (amendments of 2026-12-01).
+    debts: Vec<Owed>,
+    /// When the oldest of those debts is forgotten: the write's own reply, if it never comes,
+    /// is forgotten then too.
+    first_forget: Option<Instant>,
     /// When the report stops counting; set once `current` is out.
     due: Option<Instant>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -482,7 +491,8 @@ impl Session {
         });
     }
 
-    /// Checks `setting` against the readings now, and the replies still owed: nothing is changed.
+    /// Checks `setting` against the readings now: nothing is changed. Replies still owed never
+    /// refuse a write; they only keep it from being decided (see `PendingWrite::debts`).
     fn check_write(&self, setting: BoseSetting) -> Result<Plan, ApiError> {
         let snapshot = self.state.borrow();
         let Some(b) = snapshot.bose.as_ref() else {
@@ -491,16 +501,6 @@ impl Session {
             });
         };
         let plan = plan_write(setting, b, self.model)?;
-        // A reply to an earlier read (or to an earlier write that ran out of time) of this
-        // function could still arrive and would be taken for the write's report (review M1,
-        // audit B2): wait for it.
-        if plan
-            .requests
-            .first()
-            .is_some_and(|r| self.queue.get_unanswered(request_function(r)))
-        {
-            return Err(ApiError::TooManyRequests);
-        }
         Ok(plan)
     }
 
@@ -564,8 +564,14 @@ impl Session {
             let _ = reply.send(Err(ApiError::InvalidValue { what: "setting" }));
             return Ok(());
         };
+        // Replies still owed for this function are paid off before a reply can decide the write.
+        let debts = self
+            .queue
+            .take_owed(request_function(&current), Instant::now());
         self.queue.push(current);
         self.write = Some(PendingWrite {
+            first_forget: debts.first().map(|d| d.forget_at),
+            debts,
             target: plan.target,
             current,
             rest,
@@ -607,8 +613,13 @@ impl Session {
     }
 
     /// Applies a report of a reading, and settles the write if it was about it.
-    pub(super) fn apply_report(&mut self, message: &Message, freshness: Freshness) {
-        let report = self.report_of(message);
+    pub(super) fn apply_report(&mut self, message: &Message, freshness: Freshness, late: bool) {
+        let report = if late {
+            // A late reply to an earlier request: applied, never a report on the write.
+            Report::Other
+        } else {
+            self.report_of(message)
+        };
         match report {
             Report::Other => self.apply_reading(message, freshness),
             Report::Final => {
@@ -647,6 +658,25 @@ impl Session {
         }
     }
 
+    /// A frame of `function` arrived: if the write in flight was sent with replies still owed for
+    /// it, this frame pays the oldest off and is not the write's report.
+    pub(super) fn pays_write_debt(&mut self, function: u16, now: Instant) -> bool {
+        let Some(write) = self
+            .write
+            .as_mut()
+            .filter(|w| !w.awaiting && request_function(&w.current) == function)
+        else {
+            return false;
+        };
+        write.debts.retain(|d| d.forget_at > now);
+        if write.debts.is_empty() {
+            false
+        } else {
+            write.debts.remove(0);
+            true
+        }
+    }
+
     /// The device answered the write's function with an error: not confirmed.
     pub(super) fn write_error(&mut self, function: u16) {
         let waits = self
@@ -667,10 +697,21 @@ impl Session {
             .is_some_and(|due| due <= now)
         {
             debug!("write not confirmed within 5 s");
-            // Its report may still come: until a frame of the function arrives, a later write to
-            // it is refused, so that report cannot settle it (audit B2).
-            if let Some(write) = self.write.as_ref() {
-                self.queue.mark_unanswered(request_function(&write.current));
+            // Its report may still come: it is owed, and pays off before it can settle a later
+            // write (audit B2). It is forgotten with the oldest debt it ran into.
+            if let Some(write) = self.write.as_mut() {
+                let function = request_function(&write.current);
+                let forget_at = write
+                    .first_forget
+                    .or_else(|| now.checked_add(OWED_FORGET))
+                    .unwrap_or(now);
+                for owed in write.debts.drain(..) {
+                    self.queue.owe(owed);
+                }
+                self.queue.owe(Owed {
+                    function,
+                    forget_at,
+                });
             }
             self.conclude(false);
         }

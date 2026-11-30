@@ -71,6 +71,15 @@ pub(crate) async fn run_bose(
         .await
 }
 
+/// How a frame relates to the requests sent.
+#[derive(Debug, Clone, Copy)]
+struct Arrival {
+    /// It answered the GET in flight.
+    was_get: bool,
+    /// It pays off a reply owed for an expired request: applied as `Live`, decides nothing.
+    late: bool,
+}
+
 /// Why the session ends.
 #[derive(Debug, Clone, Copy)]
 enum Stop {
@@ -291,8 +300,15 @@ impl Session {
     /// One frame: it releases the request in flight if it answers it, then it is applied
     /// whether or not anything waited for it.
     fn handle_frame(&mut self, frame: &Frame) {
-        self.queue.heard(frame.function);
-        let flight = self.queue.release(frame.function);
+        // A reply still owed for an expired request is paid off first, oldest first; such a frame
+        // is applied as a `Live` reading and decides nothing (no request id to tell it apart).
+        let at = Instant::now();
+        let late = self.pays_write_debt(frame.function, at) || self.queue.pay(frame.function, at);
+        let flight = if late {
+            None
+        } else {
+            self.queue.release(frame.function)
+        };
         let answered = matches!(frame.operator, Operator::Status | Operator::Result);
         let now = self.clock.now();
         let freshness = if flight.is_some() && answered {
@@ -315,14 +331,26 @@ impl Session {
                 return;
             }
         };
-        self.dispatch(frame.function, &message, freshness, was_get);
+        self.dispatch(
+            frame.function,
+            &message,
+            freshness,
+            Arrival { was_get, late },
+        );
     }
 
     /// Acts on a decoded message: an error or a reading is applied, anything else is logged.
-    fn dispatch(&mut self, function: u16, message: &Message, freshness: Freshness, was_get: bool) {
+    fn dispatch(
+        &mut self,
+        function: u16,
+        message: &Message,
+        freshness: Freshness,
+        arrival: Arrival,
+    ) {
+        let Arrival { was_get, late } = arrival;
         match message {
             Message::DeviceError { function, code } => {
-                self.device_error(*function, *code, was_get);
+                self.device_error(*function, *code, was_get, late);
             }
             Message::Notifications(blocks) => debug!(?blocks, "notification blocks"),
             Message::Ignored {
@@ -359,7 +387,7 @@ impl Session {
             | Message::AutoPowerOff(_) => {
                 trace!(function, "reading applied");
                 self.initialised = true;
-                self.apply_report(message, freshness);
+                self.apply_report(message, freshness, late);
                 self.battery_answered(message, freshness, was_get);
             }
         }
@@ -395,9 +423,11 @@ impl Session {
 
     /// The device answered a function with an error: a pending write for it is not confirmed,
     /// and a GET it answered reads as unsupported.
-    fn device_error(&mut self, function: u16, code: Option<u8>, was_get: bool) {
+    fn device_error(&mut self, function: u16, code: Option<u8>, was_get: bool, late: bool) {
         debug!(function, ?code, "the device reported an error");
-        self.write_error(function);
+        if !late {
+            self.write_error(function);
+        }
         if was_get && let Some(field) = field_of(function) {
             self.state
                 .send_modify(|s| visit_field(s, field, &mut Unavailable));

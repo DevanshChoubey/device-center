@@ -11,6 +11,7 @@ use dc_protocol::bose::messages::{
 };
 use dc_protocol::bose::models::BoseModelId;
 
+use super::reads::hex_line;
 use super::*;
 use crate::GalaxySetting;
 use crate::bose_snapshot::BoseSetting;
@@ -461,16 +462,75 @@ async fn a_second_write_while_one_is_pending_is_refused() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// ours (plan call 6, review M1): while a read of the same function waits for its reply (here a
-// refresh queued behind nothing but not yet answered), a write is refused, so that read's reply
-// cannot be taken for the write's report. The sidetone reading itself is usable.
+// ours (amendment of 2026-12-01, replaces review M1's refusal): a write queued behind a refresh is
+// not refused; it goes out after the refresh's GETs and its own STATUS confirms it. This test
+// first expected TooManyRequests; the amendment forbids refusing a write for a read in flight.
 #[tokio::test(start_paused = true)]
-async fn a_write_waits_for_a_pending_read_of_its_function() {
-    let (h, _) = qcue_init(QCUE).await;
+async fn a_write_queued_behind_a_refresh_is_not_refused() {
+    let gets: Vec<_> = parse(QCUE).unwrap().lines.into_iter().skip(2).collect();
+    let extra = gets
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(0_u64..)
+        .map(|([out, reply], k)| {
+            let at = 1000 + 21 * k;
+            format!(
+                "{at} out {}\n{} in {}\n",
+                hex_line(&out.bytes),
+                at + 20,
+                hex_line(&reply.bytes)
+            )
+        })
+        .collect::<String>();
+    let text = format!("{QCUE}{extra}2000 out 01 0b 02 02 01 01\n2020 in 01 0b 03 02 01 01\n");
+    let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
     h.refresh().await;
     let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
-    assert_eq!(outcome(rx).await, Err(ApiError::TooManyRequests));
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Amendment 2 (a dropped GET, then two writes): a refresh's spatial GET never gets its reply, so
+// one reply stays owed. The write inside 30 s of the expiry sends and is never decided: the
+// device's reply to it pays off the debt, so it ends NotConfirmed (never Confirmed); the write
+// after 30 s finds the debt forgotten and is Confirmed by its own STATUS.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_get_then_two_writes() {
+    let gets: Vec<_> = parse(QCUE).unwrap().lines.into_iter().skip(2).collect();
+    let extra = gets
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(0_u64..)
+        .map(|([out, reply], k)| {
+            let at = 1000 + 21 * k;
+            let bytes = hex_line(&out.bytes);
+            if bytes.starts_with("05 0f") {
+                format!("{at} out {bytes}\n")
+            } else {
+                format!(
+                    "{at} out {bytes}\n{} in {}\n",
+                    at + 20,
+                    hex_line(&reply.bytes)
+                )
+            }
+        })
+        .collect::<String>();
+    let text = format!(
+        "{QCUE}{extra}2000 out 05 0f 02 01 01\n2020 in 05 0f 03 01 01\n40000 out 05 0f 02 01 00\n40020 in 05 0f 03 01 00\n"
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(2000).await;
+    let inside = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(inside).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(40_000).await;
+    let after = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
+    assert_eq!(outcome(after).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 // ours (plan call 8): a reading the device never answered cannot be built on.
@@ -540,8 +600,10 @@ async fn cnc_push_while_the_write_waits_behind_init_gets() {
 }
 
 // Audit B2 (late_status_of_a_timed_out_set_cannot_decide_the_next_write): W1 gets no STATUS
-// within 5 s. A retry while W1's reply is still outstanding is refused; once the late STATUS has
-// arrived (and applied as Live) the retry goes out and only its own STATUS confirms it.
+// within 5 s. The retry W2 goes out at once (an owed reply never refuses a write, amendment of
+// 2026-12-01); W1's late STATUS pays off the debt and is applied as Live; only W2's own STATUS
+// confirms it. Changed from the first version of this test, which expected W2 refused with
+// TooManyRequests while W1's reply was outstanding: the amendment forbids that refusal.
 // derived-upstream: setSpatial (`05 0f`), c7d169b; the timing is ours.
 #[tokio::test(start_paused = true)]
 async fn late_status_of_a_timed_out_set_cannot_decide_the_next_write() {
@@ -554,9 +616,6 @@ async fn late_status_of_a_timed_out_set_cannot_decide_the_next_write() {
     let first = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
     assert_eq!(outcome(first).await, Ok(WriteOutcome::NotConfirmed));
     h.at(6100).await;
-    let early = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
-    assert_eq!(outcome(early).await, Err(ApiError::TooManyRequests));
-    h.at(6250).await;
     let retry = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
     assert_eq!(outcome(retry).await, Ok(WriteOutcome::Confirmed));
     let s = h.state.borrow().clone();

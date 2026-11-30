@@ -554,7 +554,7 @@ async fn refresh_rereads_without_init() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-fn hex_line(bytes: &[u8]) -> String {
+pub(super) fn hex_line(bytes: &[u8]) -> String {
     bytes
         .iter()
         .map(|b| format!("{b:02x}"))
