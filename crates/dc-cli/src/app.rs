@@ -301,6 +301,10 @@ fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
 }
 
 #[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the Unix version, whose handler install can fail"
+)]
 fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
     Ok(async {
         let _ = tokio::signal::ctrl_c().await;

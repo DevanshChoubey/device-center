@@ -20,7 +20,7 @@
 //!   default adapter's devices and reports connection and identity changes of paired devices.
 //!   A full queue drops events rather than blocking. The task ends when the receiver is dropped,
 //!   and the receiver yields `None` if BlueZ stops reporting (no adapter, adapter removed).
-//! - Error messages never contain a device address (see [`sanitize`]).
+//! - Error messages never contain a device address (see [`crate::redact::sanitize`]).
 //!
 //! Deviations from upstream: the profile is registered per `open` with `AutoConnect` off (so
 //! BlueZ never hands us a connection we did not ask for) and `ConnectProfile` is tried once;
@@ -43,6 +43,8 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
+use crate::modalias::modalias_from_pnp;
+use crate::redact::sanitize;
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
 };
@@ -76,56 +78,25 @@ pub(crate) enum Stage {
 }
 
 /// The BlueZ `Modalias` form, `{source}:v{vendor}p{product}d{device}` in upper-case hex.
+///
+/// `bluetooth` and `usb` go through [`modalias_from_pnp`], the form shared with the other
+/// backends; any other source, or a value over 0xFFFF, keeps this plain formatting.
 pub(crate) fn modalias_string(source: &str, vendor: u32, product: u32, device: u32) -> String {
-    format!("{source}:v{vendor:04X}p{product:04X}d{device:04X}")
-}
-
-/// Whether `window` is an address `XX?XX?XX?XX?XX?XX` with `?` one of `:` or `_` throughout.
-fn is_address(window: &[u8]) -> bool {
-    let Some(&sep) = window.get(2) else {
-        return false;
+    let id = match source {
+        "bluetooth" => Some(1u16),
+        "usb" => Some(2u16),
+        _ => None,
     };
-    window.len() == 17
-        && (sep == b':' || sep == b'_')
-        && window.iter().enumerate().all(|(i, &b)| {
-            if i % 3 == 2 {
-                b == sep
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        })
-}
-
-/// Replaces every Bluetooth address in `message` (`AA:BB:..` or the D-Bus path form
-/// `AA_BB_..`) with `**:**:..` / `**_**_..`, so errors can be shown and logged (rule D7).
-pub(crate) fn sanitize(message: &str) -> String {
-    let bytes = message.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0usize;
-    while let Some(&b) = bytes.get(i) {
-        let end = i.saturating_add(17);
-        let window = bytes.get(i..end).unwrap_or_default();
-        let before_ok = i
-            .checked_sub(1)
-            .and_then(|p| bytes.get(p))
-            .is_none_or(|c| !c.is_ascii_alphanumeric());
-        let after_ok = bytes.get(end).is_none_or(|c| !c.is_ascii_alphanumeric());
-        if before_ok && after_ok && is_address(window) {
-            let sep = window.get(2).copied().unwrap_or(b':');
-            for part in 0..6 {
-                if part > 0 {
-                    out.push(sep);
-                }
-                out.extend_from_slice(b"**");
-            }
-            i = end;
-        } else {
-            out.push(b);
-            i = i.saturating_add(1);
-        }
+    if let (Some(id), Ok(v), Ok(p), Ok(d)) = (
+        id,
+        u16::try_from(vendor),
+        u16::try_from(product),
+        u16::try_from(device),
+    ) && let Some(text) = modalias_from_pnp(id, v, p, d)
+    {
+        return text;
     }
-    // Only ASCII ranges were replaced, so the bytes are still UTF-8.
-    String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+    format!("{source}:v{vendor:04X}p{product:04X}d{device:04X}")
 }
 
 /// Whether `kind` at `stage` means another connection holds the profile.
@@ -888,22 +859,5 @@ mod tests {
             seen += 1;
         }
         assert_eq!(seen, 1);
-    }
-
-    #[test]
-    fn sanitize_masks_both_address_forms() {
-        assert_eq!(
-            sanitize("/org/bluez/hci0/dev_02_00_00_00_0A_ff/x and 02:00:00:00:0a:FF."),
-            "/org/bluez/hci0/dev_**_**_**_**_**_**/x and **:**:**:**:**:**."
-        );
-        // Not addresses: too short, mixed separators, part of a longer hex run.
-        for keep in [
-            "02:00:00:00:00",
-            "02:00_00:00:00:01",
-            "002:00:00:00:00:01x",
-            "ab",
-        ] {
-            assert_eq!(sanitize(keep), keep);
-        }
     }
 }

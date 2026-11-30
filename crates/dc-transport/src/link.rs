@@ -144,6 +144,11 @@ pub const PERMISSION_DENIED: &str =
 /// The one seam to the OS Bluetooth stack.
 pub trait Transport: Send + Sync {
     /// Lists paired devices.
+    ///
+    /// Backend contract: while the adapter is off, this must either fail (for example with
+    /// [`TransportError::AdapterOff`]) or list every device as disconnected. Callers expire a
+    /// refused open on an adapter change only through that; a backend that keeps listing devices
+    /// as connected with the adapter off would leave a refusal standing.
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>>;
     /// Opens a link to a paired, connected device.
     fn open(

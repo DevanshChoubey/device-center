@@ -22,6 +22,8 @@ exceptions = [
   { allow = ["GPL-3.0-or-later"], crate = "dc-core" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-protocol" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-transport" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-transport-windows" },
+  { allow = ["GPL-3.0-or-later"], crate = "dc-transport-macos" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-api" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-cli" },
   { allow = ["GPL-3.0-or-later"], crate = "dc-app" },
