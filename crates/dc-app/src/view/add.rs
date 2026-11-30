@@ -119,7 +119,7 @@ impl Target {
         match self.hint {
             None => ArtKind::Mic,
             Some(h) => match h.brand {
-                Brand::Samsung => ArtKind::Earbuds,
+                Brand::Samsung | Brand::CambridgeAudio => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -136,6 +136,8 @@ impl Target {
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
                 Brand::Sony => ToneKind::Sony,
+                // The mock has no Cambridge tone; a model with no brand tone is Neutral (:1111).
+                Brand::CambridgeAudio => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
@@ -1276,6 +1278,28 @@ impl std::fmt::Debug for AddView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Plan call 11: earbuds with the neutral tone (the mock gives a model with no brand tone
+    // Neutral, :1111); the label is the factual maker name (rule F5).
+    #[test]
+    fn cambridge_hint_draws_earbuds_with_neutral_tone() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Melomania A100 Desk".to_owned(),
+            hint: Some(dc_api::Hint {
+                model: "Melomania A100",
+                brand: Brand::CambridgeAudio,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(target.art(), ArtKind::Earbuds);
+        assert_eq!(target.tone(), ToneKind::Neutral);
+        assert_eq!(
+            target.hinted_model().as_deref(),
+            Some("Cambridge Audio Melomania A100")
+        );
+    }
 
     #[test]
     fn six_digit_codes_are_spaced_in_the_middle() {
