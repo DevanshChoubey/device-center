@@ -216,6 +216,27 @@ async fn push_within_window_confirms() {
     );
 }
 
+// The write is decided once, after its read-back, by the value the earbuds report last (the
+// read-back is matched to the SET by its sequence number and comes after it): an old value pushed
+// while the SET waits for its acknowledgement does not end the write. Our deviation, recorded in
+// the report (review M1).
+#[tokio::test(start_paused = true)]
+async fn an_old_value_pushed_before_the_read_back_does_not_end_the_write() {
+    let mut script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    // the earbuds still report noise cancelling high (event 08) 5 ms after the SET
+    script.pushes.push((1005, raw(0x0204, 0, &[3, 1, 1, 0x08])));
+    let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).noise_control,
+        confirmed(transparency(), snapshot_at(1030))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 fn air7_ids_with(game: u8, spatial: u8) -> Step {
     let (request, reply) = air7_features(game, spatial);
     step(0x010D, &request, &reply)
@@ -577,4 +598,77 @@ async fn a_frame_waiting_before_the_write_does_not_confirm_it() {
             freshness: live_at(0)
         }
     );
+}
+
+// Cross-brand ruling (Amendment 2 (b), (c); review M2): a setting that has to wait for the
+// session has a 5 s deadline and ends in a typed result, even when the work ahead of it takes
+// longer. Two settings are asked for before the init is over. The first runs and waits its 5 s
+// window out (no read-back reply); the second, held since the start, is refused when its own
+// 5 s are over, not after the first has finished.
+#[tokio::test(start_paused = true)]
+async fn a_held_setting_is_refused_when_its_deadline_passes() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], None))
+        .push_step(noise_get(None));
+    let h = start(&script.text(), None).await;
+    let begun = tokio::time::Instant::now();
+    let mut first = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    let second = h
+        .set(Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::Vocal)))
+        .await;
+    assert_eq!(second.await.unwrap(), Err(ApiError::WritePending));
+    let waited = begun.elapsed();
+    assert!(
+        waited >= Duration::from_secs(5) && waited < Duration::from_millis(5500),
+        "{waited:?}"
+    );
+    // the first write was still running when the second was refused
+    assert!(first.try_recv().is_err());
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+}
+
+// Review M2: a refresh asked for while a write is under way is not dropped: it runs when the
+// write is over.
+#[tokio::test(start_paused = true)]
+async fn a_refresh_asked_during_a_write_runs_after_it() {
+    let mut script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    let again: Vec<Step> = script
+        .steps
+        .iter()
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .cloned()
+        .collect();
+    for mut s in again {
+        if s.command == 0x0106 {
+            s.reply = Some(vec![0x00, 3, 1, 0x47, 2, 0xC1, 3, 0x28]);
+        }
+        if s.command == 0x010C {
+            s.reply = Some(vec![0x00, 1, 1, 2]);
+        }
+        script = script.push_step(s);
+    }
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let rx = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    h.refresh().await;
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let s = h
+        .until("the refreshed battery", |s| {
+            matches!(
+                part_battery(s, Part::Left),
+                Reading::Value { value, .. } if value.percent.get() == 71
+                    && matches!(part_battery(s, Part::Left), Reading::Value { freshness: Freshness::Snapshot { .. }, .. })
+            )
+        })
+        .await;
+    assert!(matches!(s.link, dc_core::LinkState::Connected { .. }));
+    h.at(5000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

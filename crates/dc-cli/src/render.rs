@@ -309,7 +309,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     };
     if s.parts.is_empty() && s.battery.is_empty() {
         let why = match s.link {
-            LinkState::Connected { .. } if s.model.is_none() => {
+            LinkState::Connected { .. } if s.model.is_none() || s.oppo.is_some() => {
                 ReadError::ModelNotRecognised.to_string()
             }
             LinkState::Connected { .. }

@@ -7,12 +7,14 @@
 //! the device reports.
 //!
 //! A write sends its SET once (spatial audio sends two, `0x0403` then `0x041E`), waits up to
-//! 500 ms for each acknowledgement, then asks for the setting (the read-back GET). It is
-//! `Confirmed` by the first report of that setting, the read-back reply or a push, when the
-//! report equals the request. A report that differs ends it as `NotConfirmed` and the reported
-//! value is shown; 5 s without a report ends it the same way. A SET is never re-sent. The
-//! acknowledgement carries no value and settles nothing, and an empty one still lets the read-back
-//! follow.
+//! 500 ms for each acknowledgement, then asks for the setting (the read-back GET), then listens
+//! for up to 5 s until the setting reports what was asked for. The write is decided once, by
+//! `conclude`, on the value the setting shows when that wait ends: `Confirmed` when the earbuds
+//! last reported exactly the request (read-back reply or push), `NotConfirmed` when they last
+//! reported another value (which is shown) or nothing came in 5 s. A value reported earlier, for
+//! example a push of the old value while the SET waits for its acknowledgement, does not decide
+//! it. A SET is never re-sent. The acknowledgement carries no value and settles nothing, and an
+//! empty one still lets the read-back follow.
 //!
 //! Order matters: frames waiting on the link are handled BEFORE the write is marked pending, and
 //! the first SET goes out with no `.await` between the two, so nothing that arrived earlier can

@@ -84,6 +84,12 @@ fn eq_preset(p: OppoEqPreset) -> String {
 mod tests {
     use super::*;
 
+    fn unsupported<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: "not in the model table".to_owned(),
+        }
+    }
+
     fn all_not_connected() -> OppoReadings {
         fn e<T>() -> Reading<T> {
             Reading::Error(dc_core::ReadError::NotConnected)
@@ -157,6 +163,49 @@ mod tests {
         s.oppo = Some(all_not_connected());
         assert_eq!(crate::render::device(&s), "Studio Cans (Realme Buds Air 7)");
         assert!(crate::render::busy(&s).starts_with("Another app is using the earbuds"));
+    }
+
+    // An OPPO-family device whose model is not known (not in the table, or the product id was
+    // never answered) has no battery parts to wait for: `status` must settle on it.
+    #[test]
+    fn a_connected_oppo_device_with_no_model_settles() {
+        use dc_core::{DeviceId, LinkState, Timestamp};
+        let mut s = dc_api::DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0xab; 16]),
+            Some("Studio Cans".to_owned()),
+            Some(dc_api::oppo::FAMILY_LABEL),
+            None,
+        );
+        s.link = LinkState::Connected {
+            since: Timestamp::from_millis(1),
+        };
+        // as the session leaves them: the Sony readings unsupported, the firmware answered
+        s.listening = unsupported();
+        s.equalizer = unsupported();
+        s.firmware = Reading::Error(dc_core::ReadError::NoReply);
+        s.oppo = Some(OppoReadings {
+            noise_control: unsupported(),
+            eq_preset: unsupported(),
+            bass_level: unsupported(),
+            in_ear_detection: unsupported(),
+            game_mode: unsupported(),
+            dual_connection: unsupported(),
+            wind_noise: unsupported(),
+            volume_enhancer: unsupported(),
+            spatial_audio: unsupported(),
+            high_res: unsupported(),
+            dynamic_bass: unsupported(),
+            auto_answer: unsupported(),
+        });
+        assert!(crate::select::settled(&s));
+        let lines = crate::render::status_lines(&s);
+        assert_eq!(
+            lines.first(),
+            Some(&(
+                "Battery".to_owned(),
+                "—  this device's model is not recognised".to_owned()
+            ))
+        );
     }
 
     #[test]

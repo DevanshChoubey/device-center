@@ -59,6 +59,15 @@ use crate::{ApiError, DeviceSnapshot};
 const REPLY_WAIT: Duration = Duration::from_millis(500);
 /// How long after the first product id request a second one is sent while the model is unknown.
 const PRODUCT_ID_REASK: Duration = Duration::from_secs(2);
+/// How long a setting may wait for the session to be free before it is refused (cross-brand
+/// ruling: a hold is at most 5 s and ends in a typed result).
+const HOLD_LIMIT: Duration = Duration::from_secs(5);
+
+/// A setting asked for while the session was busy, and when it gives up waiting.
+struct Held {
+    command: SessionCommand,
+    deadline: Instant,
+}
 
 /// Drives one OPPO-family device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -133,7 +142,9 @@ struct Session {
     initialised: bool,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
-    deferred: VecDeque<SessionCommand>,
+    deferred: VecDeque<Held>,
+    /// A refresh was asked for while the session was busy; it runs once the held settings have.
+    refresh_due: bool,
 }
 
 impl Session {
@@ -159,6 +170,7 @@ impl Session {
             write: None,
             initialised: false,
             deferred: VecDeque::new(),
+            refresh_due: false,
         }
     }
 
@@ -238,8 +250,14 @@ impl Session {
                 self.handle_frame(&frame);
                 continue;
             }
-            if let Some(command) = self.deferred.pop_front() {
-                self.command(command).await?;
+            self.expire_held();
+            if let Some(held) = self.deferred.pop_front() {
+                self.command(held.command).await?;
+                continue;
+            }
+            if self.refresh_due {
+                self.refresh_due = false;
+                self.command(SessionCommand::Refresh).await?;
                 continue;
             }
             tokio::select! {
@@ -279,16 +297,25 @@ impl Session {
                 self.handle_frame(&frame);
                 continue;
             }
+            self.expire_held();
+            let wake = self
+                .next_hold_deadline()
+                .map_or(deadline, |d| d.min(deadline));
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => self.hold(command)?,
-                () = sleep_until(deadline) => return Ok(false),
+                () = sleep_until(wake) => {
+                    if Instant::now() >= deadline {
+                        return Ok(false);
+                    }
+                }
             }
         }
     }
 
     /// A command that arrived while waiting on the device: a setting is refused at once while a
-    /// write waits, else held until the session is idle (the held queue is bounded, rule D2); a refresh is moot, a read is under way.
+    /// write waits, else held for up to [`HOLD_LIMIT`] until the session is idle (the held queue
+    /// is bounded, rule D2); a refresh is remembered and runs when the session is idle.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
@@ -302,10 +329,36 @@ impl Session {
                 Ok(())
             }
             Some(command @ SessionCommand::Set(..)) => {
-                self.deferred.push_back(command);
+                let deadline = Instant::now()
+                    .checked_add(HOLD_LIMIT)
+                    .unwrap_or_else(Instant::now);
+                self.deferred.push_back(Held { command, deadline });
                 Ok(())
             }
-            Some(SessionCommand::Refresh) => Ok(()),
+            // Not dropped: it runs when the session is idle again.
+            Some(SessionCommand::Refresh) => {
+                self.refresh_due = true;
+                Ok(())
+            }
+        }
+    }
+
+    /// The first moment a held setting gives up.
+    fn next_hold_deadline(&self) -> Option<Instant> {
+        self.deferred.iter().map(|h| h.deadline).min()
+    }
+
+    /// Refuses the held settings whose 5 s are over (`WritePending`: an earlier request still
+    /// has the session).
+    fn expire_held(&mut self) {
+        let now = Instant::now();
+        let (late, waiting): (VecDeque<Held>, VecDeque<Held>) =
+            self.deferred.drain(..).partition(|h| h.deadline <= now);
+        self.deferred = waiting;
+        for held in late {
+            if let SessionCommand::Set(_, reply) = held.command {
+                let _ = reply.send(Err(ApiError::WritePending));
+            }
         }
     }
 
@@ -472,7 +525,7 @@ impl Session {
         });
         self.abandon_write();
         self.commands.close();
-        let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
+        let mut left: Vec<SessionCommand> = self.deferred.drain(..).map(|h| h.command).collect();
         while let Ok(command) = self.commands.try_recv() {
             left.push(command);
         }

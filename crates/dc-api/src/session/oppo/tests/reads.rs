@@ -521,3 +521,130 @@ fn restart_turns_failures_into_not_read_yet_and_values_stale() {
     );
     assert!(unsupported(&o.bass_level, "not on Buds Air 7"));
 }
+
+/// The snapshot a first link of `Script::air7()` leaves behind when it drops at 2 s.
+async fn after_first_link() -> DeviceSnapshot {
+    let mut h = start(AIR7, Some(2000)).await;
+    h.init_done().await;
+    let (s, _transport, _end) = h.ended().await;
+    s
+}
+
+// Cross-brand ruling (recurring defect, reviewer probe I1): a value an earlier link left stale
+// whose re-read is never answered ends as NoReply when the re-read's wait is over; it is not
+// stale for the whole link, and `dc status` can settle.
+#[tokio::test(start_paused = true)]
+async fn stale_value_with_an_unanswered_reread_becomes_no_reply() {
+    let earlier = after_first_link().await;
+    assert!(matches!(
+        oppo(&earlier).noise_control,
+        Reading::Value { .. }
+    ));
+    let mut script = Script::air7();
+    script.no_reply(0x010C);
+    script.no_reply(0x0106);
+    script.no_reply(0x0105);
+    script.pushes.clear();
+    let mut h = start_after(earlier, &script.text(), None).await;
+    let s = h
+        .until("no stale reading is left", |s| {
+            s.oppo.as_ref().is_some_and(|o| {
+                !matches!(
+                    o.noise_control,
+                    Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    }
+                ) && !matches!(
+                    o.eq_preset,
+                    Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    }
+                )
+            }) && s.battery.iter().all(|p| {
+                !matches!(
+                    p.reading,
+                    Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    }
+                )
+            })
+        })
+        .await;
+    assert_eq!(oppo(&s).noise_control, Reading::Error(ReadError::NoReply));
+    assert_eq!(s.firmware, Reading::Error(ReadError::NoReply));
+    for part in &s.battery {
+        assert_eq!(part.reading, Reading::Error(ReadError::NoReply));
+    }
+    // what was answered on this link is a value, not stale
+    assert_eq!(
+        oppo(&s).eq_preset.value().map(|v| *v.shown()),
+        Some(OppoEqPreset::DeepBass)
+    );
+    // a write on the unanswered setting is refused with a reason, not as "stale for good"
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Reviewer probe I1, variant: the earbuds now report a product id outside the table. Battery and
+// firmware must not stay stale for the link.
+#[tokio::test(start_paused = true)]
+async fn reconnect_with_an_unlisted_product_id_leaves_nothing_stale() {
+    let earlier = after_first_link().await;
+    let mut h = start_after(earlier, &Script::unlisted().text(), None).await;
+    let s = h
+        .until("the model is unrecognised", |s| {
+            s.oppo
+                .as_ref()
+                .is_some_and(|o| matches!(o.noise_control, Reading::Unsupported { .. }))
+                && !matches!(
+                    s.firmware,
+                    Reading::Error(ReadError::NotReadYet)
+                        | Reading::Value {
+                            freshness: Freshness::Stale { .. },
+                            ..
+                        }
+                )
+        })
+        .await;
+    for part in &s.battery {
+        assert!(
+            !matches!(
+                part.reading,
+                Reading::Value {
+                    freshness: Freshness::Stale { .. },
+                    ..
+                }
+            ),
+            "{part:?}"
+        );
+    }
+    assert!(!matches!(
+        s.firmware,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    ));
+    assert_eq!(s.model, Some(FAMILY_LABEL));
+    assert_eq!(brand_of(&s), None);
+}
+
+// Reviewer probe I2: a reply to the noise GET whose action byte is not 1 ends as an invalid
+// value with the raw byte kept, never "not read yet".
+#[tokio::test(start_paused = true)]
+async fn noise_reply_with_an_unknown_action_is_invalid_value() {
+    let mut script = Script::air7();
+    script.reply(0x010C, &[0x00, 0x02, 0x01, 0x05]);
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Error(ReadError::InvalidValue {
+            what: "noise control action",
+            raw: 2
+        })
+    );
+}

@@ -292,6 +292,23 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
+    start_from(text, disconnect_ms, None).await
+}
+
+/// A later link of the same device: the session starts on the snapshot an earlier link left.
+pub(super) async fn start_after(
+    earlier: DeviceSnapshot,
+    text: &str,
+    disconnect_ms: Option<u64>,
+) -> Harness {
+    start_from(text, disconnect_ms, Some(earlier)).await
+}
+
+async fn start_from(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    earlier: Option<DeviceSnapshot>,
+) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Studio Cans".to_owned()),
@@ -312,13 +329,16 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
         .await
         .unwrap();
     // seeded as the manager seeds an OPPO-family device before its first link
-    let mut seed = DeviceSnapshot::not_connected(
-        DeviceId::from_bytes(ID),
-        Some("Studio Cans".to_owned()),
-        Some(FAMILY_LABEL),
-        Some(dc_core::DeviceClass::Earbuds),
-    );
-    oppo_unreadable(&mut seed, &ReadError::NotConnected);
+    let seed = earlier.unwrap_or_else(|| {
+        let mut seed = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes(ID),
+            Some("Studio Cans".to_owned()),
+            Some(FAMILY_LABEL),
+            Some(dc_core::DeviceClass::Earbuds),
+        );
+        oppo_unreadable(&mut seed, &ReadError::NotConnected);
+        seed
+    });
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let task = tokio::spawn(run_oppo(link, clock, state_tx, rx));

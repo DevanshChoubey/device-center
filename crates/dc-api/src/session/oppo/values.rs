@@ -7,7 +7,7 @@ use dc_core::{
 };
 use dc_protocol::oppo::frame::Frame;
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
-use dc_protocol::oppo::models::{Feature, OppoEqPreset, OppoModel};
+use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoEqPreset, OppoModel};
 
 use crate::DeviceSnapshot;
 use crate::oppo::{OppoReadings, fill_sony_fields, oppo_unreadable, parts};
@@ -162,6 +162,13 @@ pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
 /// The product id is not in the table: nothing of the model can be read.
 pub(super) fn unrecognised(s: &mut DeviceSnapshot, id: u32) {
     let reason = format!("this OPPO-family model (product id {id:#08x}) is not in the model table");
+    // Nothing of a model that was known on an earlier link applies any more: the snapshot is what
+    // a first link to an unlisted model shows, so no battery or name stays stale.
+    s.model = Some(FAMILY_LABEL);
+    s.brand = None;
+    s.parts = parts(None);
+    s.battery = Vec::new();
+    fill_sony_fields(s, None);
     s.oppo = Some(OppoReadings::unrecognised(&reason));
 }
 
@@ -174,8 +181,19 @@ fn put<T>(reading: &mut Reading<T>, error: &ReadError) {
 
 fn put_no_reply<T>(reading: &mut Reading<T>) {
     update(reading, |old| match old {
-        Reading::Error(ReadError::NotReadYet) => Reading::Error(ReadError::NoReply),
-        other @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => other,
+        // "Not read yet", or a value an earlier link left (stale) whose re-read nobody answered:
+        // neither may stay for the whole link (rule A2, cross-brand ruling).
+        Reading::Error(ReadError::NotReadYet)
+        | Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        } => Reading::Error(ReadError::NoReply),
+        other @ (Reading::Value {
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            ..
+        }
+        | Reading::Unsupported { .. }
+        | Reading::Error(_)) => other,
     });
 }
 
@@ -256,8 +274,8 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
     }
 }
 
-/// The device did not answer: what was "not read yet" says so. A value read earlier stays as it
-/// was, with the time it was read (rule A2).
+/// The device did not answer: what was "not read yet", or a value an earlier link left (stale),
+/// says so. A value read on this link stays as it was, with the time it was read (rule A2).
 pub(super) fn no_reply(s: &mut DeviceSnapshot, target: Target) {
     visit(s, target, &mut NoReply);
 }

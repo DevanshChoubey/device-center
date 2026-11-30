@@ -80,7 +80,9 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 .parts
                 .iter()
                 .any(|part| !s.battery.iter().any(|p| p.part == *part));
-            let battery_waiting = (s.model.is_some() && s.battery.is_empty())
+            // An OPPO-family device whose model is not identified has no parts to wait for.
+            let no_parts_expected = s.oppo.is_some() && s.parts.is_empty();
+            let battery_waiting = (s.model.is_some() && s.battery.is_empty() && !no_parts_expected)
                 || part_missing
                 || s.battery.iter().any(|p| waiting(&p.reading));
             !(battery_waiting
