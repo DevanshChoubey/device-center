@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::session::galaxy::{Stale, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
     Timestamp, WriteState,
@@ -147,6 +148,9 @@ impl DeviceSnapshot {
         stale(&mut self.auto_power_off, since);
         stale(&mut self.voice_notifications, since);
         stale(&mut self.paired_hosts, since);
+        if let Some(g) = self.galaxy.as_mut() {
+            visit_galaxy(g, &mut Stale(since));
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -282,6 +286,91 @@ mod tests {
             } if since == t(1)
         ));
         assert_eq!(s.dsee, Reading::Error(ReadError::NotConnected));
+    }
+
+    fn galaxy_with(f: impl FnOnce(&mut crate::GalaxyReadings)) -> DeviceSnapshot {
+        use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModelId};
+        let model = GALAXY_MODELS
+            .iter()
+            .find(|m| m.id == GalaxyModelId::BudsPro)
+            .unwrap();
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([2; 16]),
+            None,
+            Some(model.name),
+            Some(DeviceClass::Earbuds),
+        );
+        crate::galaxy_snapshot::galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+        f(s.galaxy.as_mut().unwrap());
+        s
+    }
+
+    #[test]
+    fn make_stale_marks_galaxy_readings() {
+        use crate::{NoiseControl, WearState};
+        let live = Freshness::Live { received_at: t(5) };
+        let mut s = galaxy_with(|g| {
+            g.noise_control = Reading::Value {
+                value: WriteState::Confirmed(NoiseControl::NoiseReduction),
+                freshness: live,
+            };
+            g.wear[0].reading = Reading::Value {
+                value: WearState::Wearing,
+                freshness: live,
+            };
+            g.ambient_custom = Reading::Unsupported {
+                reason: "not reported by this firmware".to_owned(),
+            };
+        });
+        s.make_stale(t(9));
+        let g = s.galaxy.unwrap();
+        assert_eq!(
+            g.noise_control,
+            Reading::Value {
+                value: WriteState::Confirmed(NoiseControl::NoiseReduction),
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert_eq!(
+            g.wear[0].reading,
+            Reading::Value {
+                value: WearState::Wearing,
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert_eq!(
+            g.ambient_custom,
+            Reading::Unsupported {
+                reason: "not reported by this firmware".to_owned(),
+            }
+        );
+    }
+
+    // Rule A5: a write is never shown as applied; a dropped link times a pending write out.
+    #[test]
+    fn make_stale_times_out_a_pending_galaxy_write() {
+        use crate::GalaxyEq;
+        let mut s = galaxy_with(|g| {
+            g.eq = Reading::Value {
+                value: WriteState::Pending {
+                    requested: GalaxyEq::Clear,
+                    last_confirmed: GalaxyEq::Dynamic,
+                    since: t(4),
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            };
+        });
+        s.make_stale(t(9));
+        assert_eq!(
+            s.galaxy.unwrap().eq,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: GalaxyEq::Clear,
+                    last_confirmed: GalaxyEq::Dynamic,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
     }
 
     fn modes_of(model: &str) -> &'static [ListeningMode] {
