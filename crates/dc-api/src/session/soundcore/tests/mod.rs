@@ -19,17 +19,18 @@ use dc_protocol::model::{SPP_UUID, Uuid128};
 use dc_protocol::soundcore::frame::{Direction, Frame, decode_frame, encode};
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, SoundcoreModel, vendor_uuid};
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::run_soundcore;
-use crate::DeviceSnapshot;
 use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod writes;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 7]);
 const ID: [u8; 16] = [0xab; 16];
@@ -214,6 +215,18 @@ impl Harness {
 
     pub(super) async fn at(&self, t: u64) {
         sleep_until(self.start.checked_add(Duration::from_millis(t)).unwrap()).await;
+    }
+
+    pub(super) async fn set(
+        &self,
+        setting: Setting,
+    ) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(SessionCommand::Set(setting, tx))
+            .await
+            .unwrap();
+        rx
     }
 
     pub(super) async fn refresh(&self) {

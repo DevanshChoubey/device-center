@@ -1,7 +1,7 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), soundcoreSocket.js (connect and first requests, _handleFrame :120-131, _handleState :133-171, _handleDualDevices :173-181), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Soundcore session: init, reads, pushes, stale on drop.
+//! The Soundcore session: init, reads, pushes, confirmed writes, stale on drop.
 //!
 //! Behaviour ported from upstream:
 //! - After the connect delay the session asks for the state (`01 01`). Once it arrives it asks
@@ -20,12 +20,16 @@
 //!   another length is `Unsupported` with the length. Nothing from a payload reaches a log.
 //! - A refresh runs the init requests again, without the connect delay.
 //! - A page of the host list that is not the next one expected discards the partial list.
+//! - A write is sent once; 250 ms later the state is requested once, and the write is confirmed only
+//!   when the state (or a sound-modes push) shows the value. No reply is `NotConfirmed`, never a retry.
+//!   One write at a time; others wait in a short queue or are refused with `WritePending`.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
+use dc_protocol::soundcore::eq::EqBlock;
 use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
 use dc_protocol::soundcore::messages::{Message, Request, SoundcoreHost, decode};
 use dc_protocol::soundcore::models::SoundcoreModel;
@@ -35,11 +39,13 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 mod values;
+mod write;
 
 use self::values::{
     NoReply, NotBusy, apply_hosts, apply_layout_not_ported, apply_ldac, apply_sound_modes,
     apply_state, apply_undecodable, visit,
 };
+use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
@@ -106,6 +112,13 @@ struct Session {
     next_send_at: Instant,
     /// A state arrived on this link at least once.
     initialised: bool,
+    /// The equalizer block of the last state that decoded, which an equalizer write is built on.
+    equalizer: Option<EqBlock>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
+    /// Settings asked for while the session waited on the device, in order (bounded by
+    /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
+    deferred: VecDeque<SessionCommand>,
 }
 
 impl Session {
@@ -133,6 +146,9 @@ impl Session {
             partial_hosts: None,
             next_send_at: Instant::now(),
             initialised: false,
+            equalizer: None,
+            write: None,
+            deferred: VecDeque::new(),
         }
     }
 
@@ -224,6 +240,10 @@ impl Session {
                 self.handle_frame(&frame);
                 continue;
             }
+            if let Some(command) = self.deferred.pop_front() {
+                self.command(command).await?;
+                continue;
+            }
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -236,12 +256,7 @@ impl Session {
 
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            SessionCommand::Set(_, reply) => {
-                let _ = reply.send(Err(ApiError::NotSupported {
-                    reason: "this build does not write Soundcore settings yet",
-                }));
-                Ok(())
-            }
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh => self.init().await,
             SessionCommand::Close => Err(Stop::Closed),
         }
@@ -264,21 +279,29 @@ impl Session {
             }
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
-                command = self.commands.recv() => Self::hold(command)?,
+                command = self.commands.recv() => self.hold(command)?,
                 () = sleep_until(deadline) => return Ok(false),
             }
         }
     }
 
-    /// A command that arrived while waiting on the device. A refresh is moot: a read is under
-    /// way.
-    fn hold(command: Option<SessionCommand>) -> Result<(), Stop> {
+    /// A command that arrived while waiting on the device. A setting is refused at once while a
+    /// write waits (one at a time, never queued behind another write); otherwise it is held
+    /// until the session is idle. A refresh is moot: a read is under way.
+    fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
-            Some(SessionCommand::Set(_, reply)) => {
-                let _ = reply.send(Err(ApiError::NotSupported {
-                    reason: "this build does not write Soundcore settings yet",
-                }));
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
+            Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
+                // The held-back queue is full (bounded, rule D2).
+                let _ = reply.send(Err(ApiError::TooManyRequests));
+                Ok(())
+            }
+            Some(command @ SessionCommand::Set(..)) => {
+                self.deferred.push_back(command);
                 Ok(())
             }
             Some(SessionCommand::Refresh) => Ok(()),
@@ -367,11 +390,14 @@ impl Session {
                 self.initialised = true;
                 self.state
                     .send_modify(|s| apply_state(s, model, &state, freshness));
+                // an equalizer that does not decode is not a base for a write
+                self.equalizer = state.equalizer.state().ok().map(|_| state.equalizer);
             }
             Ok(Message::StateLayoutNotPorted { len }) => {
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
                 self.initialised = true;
+                self.equalizer = None;
                 self.state
                     .send_modify(|s| apply_layout_not_ported(s, model, len));
             }
@@ -452,12 +478,13 @@ impl Session {
             s.link = link;
             s.make_stale(now);
         });
+        self.abandon_write();
         self.commands.close();
-        let mut left = Vec::new();
+        let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
         while let Ok(command) = self.commands.try_recv() {
             left.push(command);
         }
-        for command in left.into_iter().take(COMMAND_CAPACITY) {
+        for command in left {
             match command {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));

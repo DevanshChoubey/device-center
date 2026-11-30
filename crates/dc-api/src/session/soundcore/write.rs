@@ -1,0 +1,486 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), soundcoreSocket.js (the setters setFlag :255-259, setAutoPowerOff :261-266, setGesture :291-306, setAmbientCycle :308-310; the state that confirms them, _handleState :133-171), soundcoreConfig.js (encodeSoundModes :102-113, encodeEqualizer :334-365, equalizerForMode :372-404), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Writes in the Soundcore session: refuse, mark pending, send once, confirm by asking again.
+//!
+//! The earbuds acknowledge a setter with nothing we can read, so a write sends its SET once,
+//! waits one TX gap (250 ms), sends one `01 01` (owner ruling 2) and counts as applied only when
+//! the device's report shows the requested value. A sound modes push (`06 01`) settles the
+//! sound-mode readings the same way. A report that differs, or no report within the reply wait,
+//! ends it as `NotConfirmed`. The SET and the GET are never re-sent. There is one write at a
+//! time, and none starts while a state request is unanswered: its reply might predate the SET
+//! and could not be told from the confirmation.
+//!
+//! Every refusal happens before a byte is sent, on the readings the device last reported on this
+//! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
+
+use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqState, apply};
+use dc_protocol::soundcore::messages::{
+    AmbientMode, CycleSet, Gesture, MessageError, NcMode, Request, SoundModes,
+    SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
+};
+use dc_protocol::soundcore::models::{Button, Flag, SoundcoreModel};
+use tokio::sync::oneshot;
+use tracing::debug;
+
+use super::{Session, Stop};
+use crate::session::reading::{time_out, update};
+use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
+use crate::{ApiError, Setting, WriteOutcome};
+
+/// The feature named when a Soundcore session is asked for a Sony or Galaxy setting.
+const FEATURE_OTHER: &str = "settings of another brand";
+
+/// Why a reading whose layout is not ported cannot be written.
+const NOT_REPORTED: &str =
+    "this firmware does not report this setting, so a change could not be confirmed";
+
+/// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
+const SOUND_MODES: &str = "noise control";
+const EQUALIZER: &str = "equalizer";
+const GESTURE: &str = "touch control";
+const CYCLE: &str = "noise control cycle";
+const FLAG: &str = "setting";
+const AUTO_POWER_OFF: &str = "auto power off";
+
+/// What the device must report to confirm the write in flight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Want {
+    Ambient(AmbientMode),
+    NcMode(NcMode),
+    ManualLevel(u8),
+    Transparency(TransparencyMode),
+    Transport(TransportMode),
+    WindNoise(bool),
+    EnvironmentDetection(bool),
+    Equalizer(EqState),
+    Gesture(Button, Gesture),
+    Cycle(CycleSet),
+    Flag(Flag, bool),
+    AutoPowerOff(SoundcoreAutoPowerOff),
+}
+
+/// The write in flight.
+#[derive(Debug)]
+pub(super) struct PendingWrite {
+    want: Want,
+    reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// The bytes a write is built on that the readings do not keep.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Carry<'a> {
+    /// The equalizer block as the state reported it.
+    pub(super) equalizer: Option<&'a EqBlock>,
+}
+
+/// Checks `setting` against the model and the readings and builds its request and the value the
+/// device must report. Nothing is sent and nothing is changed.
+///
+/// # Errors
+/// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
+/// - [`ApiError::InvalidValue`] for a value outside the model's range, a cycle of fewer than two
+///   modes, or a value we cannot name.
+/// - [`ApiError::NotSupported`] when the firmware does not report the setting or the earbuds
+///   report no equalizer channel.
+/// - [`ApiError::StateUnknown`] when a reading the write is built on is stale or has no value.
+/// - [`ApiError::WritePending`] when a write to a reading it is built on waits for the device.
+pub(super) fn request_for(
+    setting: SoundcoreSetting,
+    readings: &SoundcoreReadings,
+    carry: Carry<'_>,
+    model: &SoundcoreModel,
+) -> Result<(Request, Want), ApiError> {
+    let (request, want) = match setting {
+        SoundcoreSetting::Ambient(v) => (modes(readings, |m| m.ambient = v)?, Want::Ambient(v)),
+        SoundcoreSetting::NcMode(v) => (modes(readings, |m| m.nc_mode = v)?, Want::NcMode(v)),
+        SoundcoreSetting::ManualLevel(v) => (
+            modes(readings, |m| m.manual_level = v)?,
+            Want::ManualLevel(v),
+        ),
+        SoundcoreSetting::Transparency(v) => (
+            modes(readings, |m| m.transparency = v)?,
+            Want::Transparency(v),
+        ),
+        SoundcoreSetting::Transport(v) => {
+            (modes(readings, |m| m.transport = v)?, Want::Transport(v))
+        }
+        SoundcoreSetting::WindNoise(v) => {
+            (modes(readings, |m| m.wind_noise = v)?, Want::WindNoise(v))
+        }
+        SoundcoreSetting::EnvironmentDetection(v) => (
+            modes(readings, |m| m.environment_detection = v)?,
+            Want::EnvironmentDetection(v),
+        ),
+        SoundcoreSetting::EqPreset(preset) => equalizer(readings, carry, EqChange::Preset(preset))?,
+        SoundcoreSetting::EqCustom(bands) => equalizer(readings, carry, EqChange::Custom(bands))?,
+        SoundcoreSetting::Gesture { button, action } => {
+            let current = usable(
+                &readings
+                    .gestures
+                    .iter()
+                    .find(|g| g.button == button)
+                    .ok_or(ApiError::FeatureNotOnModel {
+                        feature: GESTURE,
+                        model: model.name,
+                    })?
+                    .reading,
+                GESTURE,
+            )?;
+            let raw = current.shown().raw;
+            let id = action.wire().map_err(|e| refusal(&e, model.name))?;
+            (
+                Request::SetGesture {
+                    button,
+                    action,
+                    current_raw: raw,
+                },
+                Want::Gesture(
+                    button,
+                    Gesture {
+                        action,
+                        raw: (raw & 0xF0) | id,
+                    },
+                ),
+            )
+        }
+        SoundcoreSetting::NoiseCycle(set) => {
+            usable(&readings.cycle, CYCLE)?;
+            (Request::SetCycle(set), Want::Cycle(set))
+        }
+        SoundcoreSetting::Flag(flag, on) => {
+            let slot = readings.flags.iter().find(|f| f.flag == flag).ok_or(
+                ApiError::FeatureNotOnModel {
+                    feature: FLAG,
+                    model: model.name,
+                },
+            )?;
+            usable(&slot.reading, FLAG)?;
+            (Request::SetFlag(flag, on), Want::Flag(flag, on))
+        }
+        SoundcoreSetting::AutoPowerOff(v) => {
+            usable(&readings.auto_power_off, AUTO_POWER_OFF)?;
+            (Request::SetAutoPowerOff(v), Want::AutoPowerOff(v))
+        }
+    };
+    // The model's table and ranges are the protocol's to judge; the frame is not kept.
+    request
+        .frame(model)
+        .map_err(|error| refusal(&error, model.name))?;
+    Ok((request, want))
+}
+
+/// A sound modes request: the device's current seven fields with `change` applied. Every field
+/// must be one the device reported on this link, with no write waiting.
+fn modes(r: &SoundcoreReadings, change: impl FnOnce(&mut SoundModes)) -> Result<Request, ApiError> {
+    let mut current = SoundModes {
+        ambient: *usable(&r.ambient, SOUND_MODES)?.shown(),
+        nc_mode: *usable(&r.nc_mode, SOUND_MODES)?.shown(),
+        manual_level: *usable(&r.manual_level, SOUND_MODES)?.shown(),
+        adaptive_level: *usable(&r.adaptive_level, SOUND_MODES)?.shown(),
+        transparency: *usable(&r.transparency, SOUND_MODES)?.shown(),
+        transport: *usable(&r.transport, SOUND_MODES)?.shown(),
+        wind_noise: *usable(&r.wind_noise, SOUND_MODES)?.shown(),
+        environment_detection: *usable(&r.environment_detection, SOUND_MODES)?.shown(),
+        raw: [0; 7],
+    };
+    change(&mut current);
+    Ok(Request::SetSoundModes(current))
+}
+
+/// An equalizer request built on the block the state carried.
+fn equalizer(
+    r: &SoundcoreReadings,
+    carry: Carry<'_>,
+    change: EqChange,
+) -> Result<(Request, Want), ApiError> {
+    usable(&r.equalizer, EQUALIZER)?;
+    let block = carry
+        .equalizer
+        .ok_or(ApiError::StateUnknown { feature: EQUALIZER })?;
+    let applied = apply(block, change).map_err(|e| refusal(&MessageError::Equalizer(e), ""))?;
+    let want = applied
+        .state()
+        .map_err(|_| ApiError::InvalidValue { what: "equalizer" })?;
+    Ok((
+        Request::SetEqualizer(Box::new(applied)),
+        Want::Equalizer(want),
+    ))
+}
+
+/// A write the protocol refuses to encode.
+pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
+    match error {
+        MessageError::NotOnModel { what } => ApiError::FeatureNotOnModel {
+            feature: what,
+            model,
+        },
+        MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
+            ApiError::InvalidValue { what }
+        }
+        MessageError::Equalizer(EqError::NoChannel) => ApiError::NotSupported {
+            reason: "these earbuds report no equalizer channel to carry the change",
+        },
+        MessageError::Equalizer(EqError::OutOfRange) => ApiError::InvalidValue {
+            what: "equalizer band",
+        },
+        MessageError::Equalizer(EqError::Unknown) => ApiError::InvalidValue {
+            what: "equalizer preset",
+        },
+        // Decoding errors never come from a request this module builds.
+        MessageError::TooShort { .. } => ApiError::InvalidValue {
+            what: "setting (message too short)",
+        },
+    }
+}
+
+/// The confirmed state of a reading a write can be built on: a value the device reported on this
+/// link, with no write waiting.
+fn usable<'a, T>(
+    reading: &'a Reading<WriteState<T>>,
+    feature: &'static str,
+) -> Result<&'a WriteState<T>, ApiError> {
+    match reading {
+        Reading::Value { value, freshness } => match freshness {
+            Freshness::Stale { .. } => Err(ApiError::StateUnknown { feature }),
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => match value {
+                WriteState::Pending { .. } => Err(ApiError::WritePending),
+                WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => Ok(value),
+            },
+        },
+        Reading::Unsupported { .. } => Err(ApiError::NotSupported {
+            reason: NOT_REPORTED,
+        }),
+        Reading::Error(_) => Err(ApiError::StateUnknown { feature }),
+    }
+}
+
+/// The reading a write targets, with the value a report must show to confirm it.
+trait Slot {
+    /// Marks the write pending (`WriteState::request`).
+    fn start(&mut self, now: Timestamp) -> Result<(), ApiError>;
+    /// Whether the write still waits for the device.
+    fn is_pending(&self) -> bool;
+    /// Whether the device confirmed exactly the requested value.
+    fn is_confirmed(&self) -> bool;
+    /// No report came in time: a pending write becomes not confirmed.
+    fn time_out(&mut self);
+}
+
+struct Target<'a, T> {
+    reading: &'a mut Reading<WriteState<T>>,
+    want: T,
+    feature: &'static str,
+}
+
+impl<T: Clone + PartialEq> Slot for Target<'_, T> {
+    fn start(&mut self, now: Timestamp) -> Result<(), ApiError> {
+        let feature = self.feature;
+        match &mut *self.reading {
+            Reading::Value { value, .. } => {
+                *value = value
+                    .clone()
+                    .request(self.want.clone(), now)
+                    .map_err(|_| ApiError::WritePending)?;
+                Ok(())
+            }
+            Reading::Unsupported { .. } | Reading::Error(_) => {
+                Err(ApiError::StateUnknown { feature })
+            }
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        matches!(
+            &*self.reading,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+
+    fn is_confirmed(&self) -> bool {
+        matches!(
+            &*self.reading,
+            Reading::Value { value: WriteState::Confirmed(reported), .. }
+                if *reported == self.want
+        )
+    }
+
+    fn time_out(&mut self) {
+        update(self.reading, time_out);
+    }
+}
+
+fn target<'a, T: Clone + PartialEq + 'a>(
+    reading: &'a mut Reading<WriteState<T>>,
+    want: T,
+    feature: &'static str,
+) -> Box<dyn Slot + 'a> {
+    Box::new(Target {
+        reading,
+        want,
+        feature,
+    })
+}
+
+/// The reading `want` is about. `None` when the model has no such gesture or flag.
+fn slot<'a>(r: &'a mut SoundcoreReadings, want: &Want) -> Option<Box<dyn Slot + 'a>> {
+    let slot = match want {
+        Want::Ambient(v) => target(&mut r.ambient, *v, SOUND_MODES),
+        Want::NcMode(v) => target(&mut r.nc_mode, *v, SOUND_MODES),
+        Want::ManualLevel(v) => target(&mut r.manual_level, *v, SOUND_MODES),
+        Want::Transparency(v) => target(&mut r.transparency, *v, SOUND_MODES),
+        Want::Transport(v) => target(&mut r.transport, *v, SOUND_MODES),
+        Want::WindNoise(v) => target(&mut r.wind_noise, *v, SOUND_MODES),
+        Want::EnvironmentDetection(v) => target(&mut r.environment_detection, *v, SOUND_MODES),
+        Want::Equalizer(v) => target(&mut r.equalizer, *v, EQUALIZER),
+        Want::Gesture(button, v) => {
+            let g = r.gestures.iter_mut().find(|g| g.button == *button)?;
+            target(&mut g.reading, *v, GESTURE)
+        }
+        Want::Cycle(v) => target(&mut r.cycle, *v, CYCLE),
+        Want::Flag(flag, v) => {
+            let f = r.flags.iter_mut().find(|f| f.flag == *flag)?;
+            target(&mut f.reading, *v, FLAG)
+        }
+        Want::AutoPowerOff(v) => target(&mut r.auto_power_off, *v, AUTO_POWER_OFF),
+    };
+    Some(slot)
+}
+
+impl Session {
+    /// One write: refuse it, or mark it pending, send the SET once, wait the TX gap, send one
+    /// `01 01` and answer when the device reports or the reply wait is over.
+    pub(super) async fn set(
+        &mut self,
+        setting: Setting,
+        reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    ) -> Result<(), Stop> {
+        // A state asked for earlier (a refresh, or the one of the write before) may be answered
+        // with values that predate this SET, and two replies cannot be told apart: wait for it,
+        // up to its reply wait, before the SET goes out. Other settings asked for meanwhile are
+        // held.
+        if let Some(due) = self.state_due.filter(|due| Self::in_flight(Some(*due)))
+            && let Err(stop) = self.pump_until(due, |s| s.state_due.is_none()).await
+        {
+            // The write is not in flight yet, so `finish` cannot answer it: say why it will
+            // never run (a lost link is not a shutdown).
+            let _ = reply.send(Err(match stop {
+                Stop::LinkLost => ApiError::NotConnected,
+                Stop::Closed => ApiError::Shutdown,
+            }));
+            return Err(stop);
+        }
+        let (request, want) = match self.begin(setting) {
+            Ok(planned) => planned,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        self.write = Some(PendingWrite { want, reply });
+        self.request(&request).await?;
+        let before = self.state_count;
+        let due = self.request(&Request::GetState).await?;
+        self.state_due = Some(due);
+        let reported = self
+            .pump_until(due, move |s| s.state_count != before || s.settled())
+            .await?;
+        self.conclude(reported);
+        Ok(())
+    }
+
+    /// Checks the setting and, if it can be written, marks it pending, in one step.
+    fn begin(&self, setting: Setting) -> Result<(Request, Want), ApiError> {
+        let setting = match setting {
+            Setting::Soundcore(setting) => setting,
+            // A Soundcore session has no settings of another brand.
+            Setting::Galaxy(_)
+            | Setting::Listening(_)
+            | Setting::EqPreset(_)
+            | Setting::EqBands(_)
+            | Setting::SpeakToChat(_)
+            | Setting::SpeakToChatConfig(_)
+            | Setting::Dsee(_)
+            | Setting::PauseWhenTakenOff(_)
+            | Setting::AutoPowerOff(_)
+            | Setting::VoiceNotifications(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_OTHER,
+                    model: self.model.name,
+                });
+            }
+        };
+        let now = self.clock.now();
+        let model = self.model;
+        let carry = Carry {
+            equalizer: self.equalizer.as_ref(),
+        };
+        let mut result = Err(ApiError::StateUnknown {
+            feature: "settings",
+        });
+        self.state.send_if_modified(|s| {
+            let Some(r) = s.soundcore.as_mut() else {
+                return false;
+            };
+            result = request_for(setting, r, carry, model).and_then(|(request, want)| {
+                let mut slot = slot(r, &want).ok_or(ApiError::InvalidValue { what: "setting" })?;
+                slot.start(now)?;
+                Ok((request, want))
+            });
+            result.is_ok()
+        });
+        debug!(ok = result.is_ok(), "write requested");
+        result
+    }
+
+    /// Whether the write in flight no longer waits: the device reported on its reading.
+    pub(super) fn settled(&self) -> bool {
+        let Some(write) = &self.write else {
+            return true;
+        };
+        let mut settled = true;
+        // Read-only: nothing is changed, so nobody is woken.
+        self.state.send_if_modified(|s| {
+            if let Some(slot) = s.soundcore.as_mut().and_then(|r| slot(r, &write.want)) {
+                settled = !slot.is_pending();
+            }
+            false
+        });
+        settled
+    }
+
+    /// Answers the write in flight: `reported` says whether the device reported in time.
+    fn conclude(&mut self, reported: bool) {
+        let Some(write) = self.write.take() else {
+            return;
+        };
+        let mut confirmed = false;
+        self.state.send_modify(|s| {
+            if let Some(mut slot) = s.soundcore.as_mut().and_then(|r| slot(r, &write.want)) {
+                if reported {
+                    confirmed = slot.is_confirmed();
+                } else {
+                    slot.time_out();
+                }
+            }
+        });
+        let outcome = if confirmed {
+            WriteOutcome::Confirmed
+        } else {
+            WriteOutcome::NotConfirmed
+        };
+        debug!(?outcome, "write finished");
+        let _ = write.reply.send(Ok(outcome));
+    }
+
+    /// The write in flight is not confirmed: the session ends.
+    pub(super) fn abandon_write(&mut self) {
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
+        }
+    }
+}
