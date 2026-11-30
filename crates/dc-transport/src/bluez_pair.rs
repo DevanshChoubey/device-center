@@ -2070,21 +2070,61 @@ mod tests {
         assert_eq!(rig.handle.events.recv().await, None);
     }
 
+    /// Fills the attempt's event channel up to `room` free places, so its next send past them
+    /// parks: what was released before that send is released before the event can be seen.
+    fn fill_events(rig: &Rig, room: usize) {
+        let tx = rig.shared.events.lock().unwrap().clone().unwrap();
+        for _ in room..crate::radio::PAIR_EVENTS {
+            tx.try_send(PairEvent::PromptEnded).unwrap();
+        }
+    }
+
+    async fn drain_fill(events: &mut mpsc::Receiver<PairEvent>, room: usize) {
+        for _ in room..crate::radio::PAIR_EVENTS {
+            assert_eq!(events.recv().await, Some(PairEvent::PromptEnded));
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_failed_pairing_frees_the_slot_before_done_is_seen() {
         let mut rig = rig(false, false);
+        fill_events(&rig, 0);
         rig.pair_tx
             .send(Err(bluer::Error {
                 kind: ErrorKind::AuthenticationRejected,
                 message: String::new(),
             }))
             .unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        // The attempt is parked on sending Done(Err): nobody has seen it yet.
+        assert!(rig.slot.acquire().is_ok(), "a Retry on Done would be Busy");
+        assert!(flag(&rig.agent_dropped), "the agent outlives Done");
+        drain_fill(&mut rig.handle.events, 0).await;
         assert_eq!(
             rig.handle.events.recv().await,
             Some(PairEvent::Done(Err(PairError::Rejected)))
         );
-        assert!(rig.slot.acquire().is_ok(), "a Retry would be Busy");
-        assert!(flag(&rig.agent_dropped));
+        drop(rig.dev_tx);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bonded_pairing_frees_the_slot_before_done_is_seen() {
+        let mut rig = rig_with(true, false, None, false);
+        // Room for Bonded only: the attempt parks on sending Done(Ok).
+        fill_events(&rig, 1);
+        rig.pair_tx.send(Ok(())).unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(
+            rig.slot.acquire().is_ok(),
+            "a second pairing on Done would be Busy"
+        );
+        assert!(flag(&rig.agent_dropped), "the agent outlives Done");
+        drain_fill(&mut rig.handle.events, 1).await;
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert!(matches!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(_)))
+        ));
         drop(rig.dev_tx);
     }
 
@@ -2261,10 +2301,8 @@ mod tests {
         rig.handle.answer(Answer::Code(String::new()));
         let replied = tokio::time::timeout(Duration::from_secs(1), asking).await;
         let reply = replied.expect("the agent call still waits").unwrap();
-        assert!(
-            !matches!(reply, Ok(Resolution::Pin(_))),
-            "a malformed PIN was sent"
-        );
+        // The PIN handler answers `Malformed` with `Rejected` (`build_agent`).
+        assert!(matches!(reply, Ok(Resolution::Malformed)), "{reply:?}");
         drop(rig.dev_tx);
     }
 
