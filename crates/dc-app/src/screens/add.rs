@@ -144,7 +144,26 @@ struct ScanPage<'a> {
     all: bool,
     cancelled: Option<&'a str>,
     refused: Option<&'a str>,
+    not_seen: Option<&'a (String, String)>,
     ended: bool,
+}
+
+/// "The Bluetooth service is not running", or, for stuck discovery, its own sentence (G91).
+fn bt_unavailable(ui: &mut Ui, error: &str, stuck: bool, svgs: &mut Svgs, pal: &Palette) {
+    let (title, body, line) = if stuck {
+        (
+            "Bluetooth discovery is stuck",
+            "Restart Device Center, then try again.",
+            None,
+        )
+    } else {
+        (
+            "The Bluetooth service is not running",
+            "Start it from your system, then come back.",
+            Some(error),
+        )
+    };
+    empty_state(ui, svgs, Icon::Warn, title, body, line, pal);
 }
 
 /// One state of the page.
@@ -174,16 +193,8 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
             );
             None
         }
-        AddView::BtUnavailable { error } => {
-            empty_state(
-                ui,
-                svgs,
-                Icon::Warn,
-                "The Bluetooth service is not running",
-                "Start it from your system, then come back.",
-                Some(error),
-                pal,
-            );
+        AddView::BtUnavailable { error, stuck } => {
+            bt_unavailable(ui, error, *stuck, svgs, pal);
             None
         }
         AddView::NotOnThisPlatform => {
@@ -206,6 +217,7 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
             all,
             cancelled,
             refused,
+            not_seen,
             ended,
         } => scanning(
             ui,
@@ -214,6 +226,7 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
                 all: *all,
                 cancelled: cancelled.as_deref(),
                 refused: refused.as_deref(),
+                not_seen: not_seen.as_ref(),
                 ended: *ended,
             },
             svgs,
@@ -285,6 +298,7 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
         all,
         cancelled,
         refused,
+        not_seen,
         ended,
     } = *page;
     if let Some(name) = cancelled {
@@ -296,6 +310,9 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
             svgs,
             pal,
         );
+    }
+    if let Some((bold, rest)) = not_seen {
+        banner(ui, BannerKind::Info, bold, rest, svgs, pal);
     }
     if let Some(sentence) = refused {
         banner(ui, BannerKind::Err, sentence, "", svgs, pal);

@@ -8,8 +8,8 @@ use std::fmt;
 use std::time::Duration;
 
 use dc_api::{
-    Answer, ApiError, CancelReason, DeviceManager, NearbyRow, PAIR_EFFECT, PairConfirmation,
-    PairFailure, PairView, Pairing, Recognition, Scan, ScanView,
+    Answer, ApiError, CancelReason, CodeKind, DeviceManager, NearbyRow, PAIR_EFFECT,
+    PairConfirmation, PairFailure, PairView, Pairing, Prompt, Recognition, Scan, ScanView,
 };
 use dc_core::{DeviceId, Timestamp};
 
@@ -88,6 +88,8 @@ pub enum Notice {
     Cancelled(String),
     /// The manager refused to start a pairing; its sentence.
     Refused(String),
+    /// "Try again" found the device no longer in the scan (gap G90); the device's name.
+    NotSeen(String),
 }
 
 impl fmt::Debug for Notice {
@@ -96,6 +98,7 @@ impl fmt::Debug for Notice {
         match self {
             Self::Cancelled(_) => f.write_str("Cancelled(***)"),
             Self::Refused(_) => f.write_str("Refused(***)"),
+            Self::NotSeen(_) => f.write_str("NotSeen(***)"),
         }
     }
 }
@@ -348,7 +351,7 @@ impl AddFlow {
                 self.back_to_list(m);
             }
             AddIntent::CancelPairing => self.cancel_pairing(),
-            AddIntent::TryAgain => self.try_again(),
+            AddIntent::TryAgain => self.try_again(m),
             AddIntent::ShowAll => self.all = true,
             AddIntent::AudioOnly => self.all = false,
             AddIntent::Open(id) => return Some(Route::Device(id)),
@@ -357,7 +360,7 @@ impl AddFlow {
                 AddAnswer::Yes => Answer::Yes,
                 AddAnswer::No => Answer::No,
             }),
-            AddIntent::Code(code) => self.answer(Answer::Code(code)),
+            AddIntent::Code(code) => self.answer_code(code),
         }
         None
     }
@@ -452,17 +455,55 @@ impl AddFlow {
         }
     }
 
-    fn try_again(&mut self) {
+    /// Pairs again only a device the running scan lists now (D12 I1): the row kept from the first
+    /// attempt may be gone, because a device that left pairing mode stops advertising. Otherwise
+    /// back to the list, with a line saying so.
+    fn try_again(&mut self, m: Option<&DeviceManager>) {
         let Phase::Pairing { row, pairing, .. } = &self.phase else {
             return;
         };
         if !matches!(pairing.view(), PairView::Done(Err(_))) {
             return;
         }
-        let row = row.clone();
-        self.notice = None;
+        let id = row.id;
+        let name = crate::view::add::Target::of(row).name;
+        // The row of the scan as it is now, never the clone from pick time.
+        let fresh = if self.scan_ended() {
+            None
+        } else {
+            self.scan_view()
+                .and_then(|v| v.rows.into_iter().find(|r| r.id == id))
+                .filter(|r| !r.paired)
+        };
         self.wake_at = None;
-        self.open_confirm(row);
+        if let Some(row) = fresh {
+            self.notice = None;
+            self.open_confirm(row);
+        } else {
+            self.phase = Phase::List;
+            self.enter_scan(m);
+            self.notice = Some(Notice::NotSeen(name));
+        }
+    }
+
+    /// A typed code. A passkey is shown as "482 915", so the user may type it that way: ASCII
+    /// spaces are dropped before it is sent (M1). What is still not digits is sent as typed and
+    /// the transport rejects it. A PIN is sent as typed.
+    fn answer_code(&mut self, code: String) {
+        let passkey = matches!(
+            &self.phase,
+            Phase::Pairing { pairing, .. }
+                if matches!(
+                    pairing.view(),
+                    PairView::Prompt(Prompt::EnterCode { kind: CodeKind::Passkey })
+                )
+        );
+        let code = if passkey {
+            code.chars().filter(|c| *c != ' ').collect()
+        } else {
+            code
+        };
+        self.answer(Answer::Code(code));
     }
 
     fn answer(&mut self, a: Answer) {
