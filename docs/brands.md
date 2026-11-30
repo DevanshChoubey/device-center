@@ -28,8 +28,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Brand | Status | Protocol source | Transport | Milestone | Models |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
-| Sony (protocol v2) | In progress (branch `sony-v2`) | upstream `sony/` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`) | [devices.md](devices.md) |
-| Samsung Galaxy Buds | In progress (branch `galaxy-buds`) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models; the owner has a Buds Pro |
+| Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N; ten-band EQ and noise-adaptation noise-control writes are not ported |
+| Samsung Galaxy Buds | Supported (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models; the owner has a Buds Pro. Reads, writes and the CLI are on main for the Buds Pro, Untested (nothing is Verified until the owner's hardware check); the other 12 models are detection only. The GUI lists a Galaxy device (battery, connection) but shows no settings for it yet: its pages say to use the `dc` CLI until a mock is approved (gap G41) |
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
 | Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
 | Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |

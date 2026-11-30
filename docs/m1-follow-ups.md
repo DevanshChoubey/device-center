@@ -129,3 +129,64 @@ settled.
 - Task 2: a DSEE reply whose parameter type is neither 01 nor 02 decodes to `Unknown`, untested.
 - Task 2: the four private `PARAM_*` consts in `v1.rs` share one doc comment.
 - Task 2: with timed power off, a reply whose state and time bytes differ uses the time byte (as upstream does), untested.
+
+## Sony v2 (plan `2026-11-30-sony-v2`)
+
+Not in that plan, each still to do:
+
+- Ten-band equalizer (WF-1000XM6, WH-1000XM6).
+- Writing noise control on the noise-adaptation ASM type `0x19` (LinkBuds Fit, both XM6).
+- Listening mode / BGM.
+- Button modes and the ambient sound button (`68 30`).
+- Voice-notification volume.
+- The codec and upscaling indicators (`12 02`, `12 03`).
+- Pairing mode.
+- M2 screen brief: offer no noise-control mode change on a device whose list names the `0x19`
+  type (the CLI already answers `NotSupported` before any byte).
+- Owner decision: whether the T2 support list must be exactly `3 + 2n` bytes while nothing reads
+  its contents (`docs/upstream-sync.md`).
+- Code shape: v1 keeps its noise-control type in `Session::asm_type`, v2 in `Protocol::V2`;
+  folding v1's into `Protocol::V1 { asm_type }` would finish the seam.
+- Connect, disconnect and unpair of hosts; source switch.
+- Speak-to-chat focus on voice; quick access; power off from phone.
+- App screens.
+
+Owner: run the v2 hardware checklist in `docs/devices.md`, then observed v2 fixtures replace the
+derived ones (record with `dc record`, fill in firmware, OS and date, and swap the synthetic
+support lists in the tests for the observed ones, marked `// observed: …`). Until then the v2
+models stay Untested.
+
+## Galaxy Buds (plan `2026-11-30-galaxy-buds`)
+
+- Owner check: Task 10, the Buds Pro hardware checklist in `docs/devices.md`. It also decides
+  whether the write confirmation of plan call 1 works at all (does the Pro answer a second 0x61).
+- Find my buds / ring (0xA0, 0xA1, 0xA6) behind a sensitive-action confirmation (rule A4: hearing
+  risk, the confirmation says to take the buds out first, naming device, model and part). No ring
+  encoder exists.
+- Each unported extended-status layout, each with its own derived-upstream fixture before it is
+  ported: the original Buds (legacy header and layout), Buds+, Buds Live, Buds Core, Buds FE,
+  Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro. Their rows in `docs/devices.md`
+  say "detection only" until then.
+- Advanced touch controls on the pinch models (Buds3 Pro, Buds4, Buds4 Pro): the touch lock of
+  every model with `advanced_touch_lock` reads and writes as "not ported".
+- The noise cycle on models with `noiseTouchAndHoldNewVersion` (FE, Buds3 Pro, Buds3 FE, Buds4
+  Pro) is refused as not ported; see the FE row in `docs/upstream-sync.md` for the read and write
+  encodings that disagree.
+- Charging state for models with `chargingState`: the 0x60 charging mask is not decoded, so their
+  batteries show charging as unknown.
+- Debug serial (0x29, cradle serial 0xCD): never asked (plan call 6). A later plan may show it
+  behind an opt-in, with the scrubber already masking it in recordings.
+- Windows and macOS transport (neither has a Bluetooth backend yet, so Galaxy is Linux only).
+- Owner-approved interim copy (2026-11-30); revisit after the Buds Pro hardware check:
+  - wear phrases "not connected", "out of the case, not worn", "in closed case";
+  - "Off (flat)" (equalizer), "none" (an empty cycle set), "other" (a touch action),
+    "N of 32" (stereo balance) and the noise-cycle sentence "Left ...; right ...".
+- Galaxy label overflow: "Noise control with one earbud" is 29 characters, past the 26-column
+  label width, so its value is pushed right of the others. Owner-approved interim (2026-11-30);
+  revisit with the copy above.
+- Busy channel: a Galaxy session now says "Another app is using the earbuds' control channel; close
+  it and try again" (owner-approved copy, 2026-11-30); Sony keeps the `sonyd` text. The choice is
+  by `DeviceSnapshot::galaxy`, not by a brand type (dc-core `Brand` has Sony only).
+- Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
+  not part of that: `firmware()` accepts only printable ASCII.
+- No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).

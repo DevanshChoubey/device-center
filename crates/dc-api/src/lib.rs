@@ -13,6 +13,7 @@ mod device_id;
 mod error;
 mod events;
 pub mod frames;
+mod galaxy_snapshot;
 mod manager;
 mod session;
 mod snapshot;
@@ -26,8 +27,9 @@ pub use error::ApiError;
 pub use events::DeviceEvent;
 pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
 pub use snapshot::{
-    AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
-    PowerOffTime, Setting, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    WriteOutcome,
+    AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
+    NoiseCycle, PairedHost, PowerOffTime, Setting, Speak2ChatSensitivity, Speak2ChatTimeout,
+    SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

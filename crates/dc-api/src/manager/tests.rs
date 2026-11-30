@@ -1,4 +1,4 @@
-//! Unit tests of the manager's backoff, configuration and first listing.
+//! Unit tests of the device manager's private parts: backoff, configuration and first listing.
 
 use super::*;
 

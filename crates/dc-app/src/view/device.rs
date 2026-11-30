@@ -393,6 +393,17 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
+/// What a device page says for a device whose settings the app has no screens for yet (a Galaxy
+/// device: its settings differ from a Sony model's and wait for an approved mock).
+pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+
+/// Whether the app has screens for the device's settings. A Galaxy device carries
+/// `DeviceSnapshot::galaxy`; its settings are not a Sony model's and have no mock yet, so its
+/// pages show [`NOT_IN_APP_YET`] and no Sony control.
+pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
+    snapshot.galaxy.is_none()
+}
+
 /// The drawing of a device class. The mock has four drawings (headphones, earbuds, watch, mic;
 /// design/mock/index.html `ART`). A band is drawn as the watch; a ring, another class and a
 /// device whose class is not known are drawn as the mic, the mock's drawing for a device without
