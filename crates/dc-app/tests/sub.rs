@@ -660,7 +660,7 @@ mod ink {
         assert!(label.0.abs_diff(419) <= 1, "{label:?}");
         assert!(thumb.abs_diff(774) <= 1, "{thumb}");
         // Two text boxes above it (the page title and the footnote) are rounded to whole pixels by
-        // the browser and not by egui (gap G42): up to 1 px each. The row bug was 8 px.
+        // the browser and not by egui (gap G44): up to 1 px each. The row bug was 8 px.
         assert!(title.0.abs_diff(508) <= 2, "{title:?}");
     }
 }
