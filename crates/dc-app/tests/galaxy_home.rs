@@ -20,16 +20,16 @@ fn galaxy() -> Rig {
     rig
 }
 
-// our rule A10 and A1: the model's table decides which controls exist, and a reason written for
-// another place is not shown as a fact about the device.
+// design/mock/index.html:656, commit ad7aa27: the card draws the mode label; our rule A1: a
+// reason written for another place is not shown as a fact about the device.
 #[test]
-fn home_lists_the_device_and_says_nothing_of_a_mode() {
+fn home_card_says_the_galaxy_mode() {
     let mut rig = galaxy();
     rig.show(Screen::Home);
     assert!(rig.has("Pocket Buds"), "the device is listed");
     assert!(!rig.has("not available on"), "no Sony reason on the card");
-    assert!(!rig.has("Noise Cancelling"));
-    assert!(!rig.has("Ambient Sound"));
+    // The fixture reads the noise control as Noise Cancelling (the session's first mode byte).
+    assert!(rig.has("Pocket Buds card, Noise Cancelling"));
 }
 
 // ---- Galaxy Task 5: Galaxy on Home and in the sidebar ----
