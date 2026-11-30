@@ -411,6 +411,22 @@ fn curve_data(gains: &[i8; 10]) -> Result<Vec<u8>, MessageError> {
 }
 
 impl ConfigSet {
+    /// The config type this change writes, and so the one to GET to read it back.
+    #[must_use]
+    pub fn config(&self) -> ConfigType {
+        match self {
+            ConfigSet::NoiseControl { .. } => ConfigType::Anc,
+            ConfigSet::Bool(which, _) => which.config(),
+            ConfigSet::EqPreset(_) => ConfigType::EqPreset,
+            ConfigSet::CustomEq(_) => ConfigType::EqCurve,
+            ConfigSet::Gesture { .. } => ConfigType::Gestures,
+            ConfigSet::NoiseCycle { .. } => ConfigType::LongGestures,
+            ConfigSet::SpatialState(_) => ConfigType::SpatialState,
+            ConfigSet::PlainImmersive(_) => ConfigType::SpatialAudio,
+            ConfigSet::SpatialScene(_) => ConfigType::SpatialScene,
+        }
+    }
+
     /// The config type and data bytes of the SET payload.
     fn parts(&self) -> Result<(ConfigType, Vec<u8>), MessageError> {
         Ok(match self {

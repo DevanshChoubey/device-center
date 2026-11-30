@@ -9,7 +9,6 @@ use super::*;
 use crate::xiaomi_snapshot::{
     ModeStrength, SidePair, Spatial, XiaomiNoise, XiaomiNoiseCycle, XiaomiReadings,
 };
-use crate::{ApiError, Setting};
 
 const NO_REPLY: ReadError = ReadError::NoReply;
 
@@ -525,23 +524,4 @@ async fn link_drop_makes_values_stale() {
     // a setting asked for after the end is refused
     let (_, _, end) = h.ended().await;
     assert!(end.initialised);
-}
-
-// rule A5: a write is not ported in this task's session yet, and says so (no frame is written).
-#[tokio::test(start_paused = true)]
-async fn a_setting_is_refused_until_writes_exist() {
-    let mut h = start(SIX_PRO, None).await;
-    h.init_done().await;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    h.commands
-        .send(SessionCommand::Set(
-            Setting::Xiaomi(crate::XiaomiSetting::AutoAnswer(false)),
-            tx,
-        ))
-        .await
-        .unwrap();
-    assert!(matches!(
-        rx.await.unwrap(),
-        Err(ApiError::NotSupported { .. })
-    ));
 }

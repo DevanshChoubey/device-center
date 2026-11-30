@@ -425,3 +425,44 @@ fn encoded_requests_decode_as_frames() {
     assert_eq!(frames.len(), 1);
     let _ = (SRC, encode_frame);
 }
+
+// derived-upstream: the setters of redmiBudsSocket.js each write the config their getter reads
+// (`setNoiseControl` :684-687 and `_getNoiseControl` :654-656, `setAdaptiveNC` :702-705 and
+// `_getAdaptiveNC` :689-691, `setGesture` :992-1009 and `_getGestures` :927-929, `setLongPressMode`
+// :1025-1034 and `_getLongPressMode` :1011-1013), c7d169b: the type to GET to read a SET back.
+#[test]
+fn config_set_names_the_config_it_writes() {
+    assert_eq!(
+        ConfigSet::NoiseControl {
+            mode: 1,
+            strength: 5
+        }
+        .config(),
+        ConfigType::Anc
+    );
+    assert_eq!(
+        ConfigSet::Bool(BoolConfig::AdaptiveNc, true).config(),
+        ConfigType::AdaptiveAnc
+    );
+    assert_eq!(
+        ConfigSet::Gesture {
+            kind: GestureKind::Hold,
+            left: Some(8),
+            right: None
+        }
+        .config(),
+        ConfigType::Gestures
+    );
+    assert_eq!(
+        ConfigSet::NoiseCycle {
+            left: None,
+            right: Some(5)
+        }
+        .config(),
+        ConfigType::LongGestures
+    );
+    assert_eq!(
+        ConfigSet::SpatialScene(4).config(),
+        ConfigType::SpatialScene
+    );
+}

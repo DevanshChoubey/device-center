@@ -31,6 +31,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::xiaomi_snapshot::xiaomi_unreadable;
 
 mod reads;
+mod writes;
 
 pub(super) const SIX_PRO: &str =
     include_str!("../../../../tests/fixtures/redmi_buds_6_pro_init_derived.txt");

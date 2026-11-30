@@ -1,5 +1,5 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), redmiBudsSocket.js (_handleMessage
-// :195-232, _handleAuthentication :236-282, _getInfo :284-309, _sendInitializationRequests
+// :191-234, _handleAuthentication :236-282, _getInfo :284-309, _sendInitializationRequests
 // :323-364, _nextSeq :51-55), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -36,7 +36,7 @@ use dc_protocol::xiaomi::frame::{Decoder, Frame};
 use dc_protocol::xiaomi::messages::{
     ConfigType, DeviceInfo, Message, Request, decode, firmware_text,
 };
-use dc_protocol::xiaomi::models::{Immersive, XiaomiModel, model_for};
+use dc_protocol::xiaomi::models::{Immersive, NoiseMode, XiaomiModel, model_for};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -44,13 +44,15 @@ use tracing::{Instrument as _, debug, info, info_span};
 
 mod handshake;
 mod values;
+mod write;
 
 use self::handshake::{Handshake, Step};
 use self::values::{apply_battery, apply_config, apply_in_ear, apply_noise, visit};
+use self::write::{PendingWrite, Strengths};
 use super::SessionCommand;
 use super::galaxy::{NoReply, NotBusy, Stale};
 use super::sony_v1::SessionEnd;
-use crate::xiaomi_snapshot::{xiaomi_unreadable, xiaomi_unrecognised};
+use crate::xiaomi_snapshot::{XiaomiReadings, xiaomi_unreadable, xiaomi_unrecognised};
 use crate::{ApiError, DeviceSnapshot};
 
 /// How long to wait for the handshake and device info before the readings say no reply.
@@ -107,6 +109,10 @@ enum Due {
     Info,
     /// The init requests had their second.
     Reads,
+    /// Time for the read-back of the write in flight.
+    WriteGet,
+    /// The write in flight had its 3 s.
+    WriteSettle,
 }
 
 struct Session {
@@ -135,6 +141,10 @@ struct Session {
     info_due: Option<Instant>,
     handshake_due: Option<Instant>,
     reads_due: Option<Instant>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
+    /// The strengths the earbuds last confirmed per mode.
+    strengths: Strengths,
 }
 
 impl Session {
@@ -164,6 +174,8 @@ impl Session {
             info_due: None,
             handshake_due: None,
             reads_due: None,
+            write: None,
+            strengths: Strengths::default(),
         }
     }
 
@@ -225,6 +237,11 @@ impl Session {
             (self.handshake_due, Due::Handshake),
             (self.info_due, Due::Info),
             (self.reads_due, Due::Reads),
+            (self.write.as_ref().and_then(|w| w.get_due), Due::WriteGet),
+            (
+                self.write.as_ref().and_then(|w| w.settle_due),
+                Due::WriteSettle,
+            ),
         ]
         .into_iter()
         .filter_map(|(at, which)| at.map(|at| (at, which)))
@@ -251,6 +268,8 @@ impl Session {
                 self.reads_due = None;
                 self.state.send_modify(|s| visit(s, &mut NoReply));
             }
+            Due::WriteGet => self.read_back().await?,
+            Due::WriteSettle => self.conclude(false),
         }
         Ok(())
     }
@@ -264,13 +283,7 @@ impl Session {
 
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            // Writes are added by the confirmed-write task.
-            SessionCommand::Set(_, reply) => {
-                let _ = reply.send(Err(ApiError::NotSupported {
-                    reason: "changing Xiaomi and Redmi settings is not ported yet",
-                }));
-                Ok(())
-            }
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh => self.refresh().await,
             SessionCommand::Close => Err(Stop::Closed),
         }
@@ -344,7 +357,30 @@ impl Session {
                 }
             }
         }
-        self.apply(message).await
+        self.apply(message).await?;
+        self.remember_strengths();
+        self.settle_write();
+        Ok(())
+    }
+
+    /// Remembers the strength the earbuds confirmed for the mode they are in, so a later switch
+    /// back to that mode can keep it (plan call 6).
+    fn remember_strengths(&mut self) {
+        let shown = match &self.state.borrow().xiaomi {
+            Some(XiaomiReadings {
+                noise_control: Reading::Value { value, .. },
+                ..
+            }) => Some(*value.shown()),
+            Some(_) | None => None,
+        };
+        let Some(noise) = shown else {
+            return;
+        };
+        match noise.mode {
+            NoiseMode::NoiseCancelling => self.strengths.nc = Some(noise.strength),
+            NoiseMode::Transparency => self.strengths.transparency = Some(noise.strength),
+            NoiseMode::Off | NoiseMode::Unknown(_) => {}
+        }
     }
 
     /// The handshake response was wrong: every reading says so and nothing more is sent.
@@ -495,6 +531,8 @@ impl Session {
 
     /// The session ends: every value turns stale, queued writes are refused.
     fn finish(&mut self, stop: Stop) {
+        // A write still waiting is not confirmed: the link is gone.
+        self.conclude(false);
         let now = self.clock.now();
         let link = match stop {
             Stop::LinkLost => LinkState::Lost { at: now },
