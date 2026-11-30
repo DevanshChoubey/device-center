@@ -632,3 +632,32 @@ async fn undecodable_get_reply_is_an_invalid_value() {
     );
     assert_eq!(x(&s).dual_connection, confirmed(false, snapshot_at(100)));
 }
+
+// Audit X1: the Buds 3 stream with the PID changed to ff f1 (in no table entry), no run info, and
+// the device info cut to its VID/PID and battery entries (the firmware entry `05 01 10 00 00 00`
+// removed, its length 13 -> 0d). Nothing else is asked, so the firmware must say it was not
+// reported, not "not read yet" for the whole link.
+#[tokio::test(start_paused = true)]
+async fn unknown_model_without_a_firmware_entry_says_not_reported() {
+    let mut lines = body(BUDS_3);
+    lines.retain(|l| !l.contains(" c4 09 ") && !l.contains(" 04 09 "));
+    let text = fixture_of(&lines)
+        .replace("27 17 50 26", "27 17 ff f1")
+        .replace(
+            "fe dc ba 04 02 00 13 00 02 05 01 10 00 00 00 05 03",
+            "fe dc ba 04 02 00 0d 00 02 05 03",
+        );
+    let mut h = start(&text, None).await;
+    let s = h
+        .until("the firmware", |s| {
+            s.firmware == Reading::Error(ReadError::NotReported)
+        })
+        .await;
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReported));
+    h.at(3_000).await;
+    assert_eq!(
+        h.state.borrow().firmware,
+        Reading::Error(ReadError::NotReported)
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

@@ -16,12 +16,18 @@
 //!
 //! One write is in flight at a time: another is refused with [`ApiError::WritePending`].
 //!
+//! Ordering (the 2026-12-01 rulings): everything the earbuds already sent is read and handled
+//! first, then the SET is built, marked pending and sent with nothing in between. A write is
+//! refused while a read of the same setting is unanswered, and a reply is matched to the request
+//! it answers by the sequence number it echoes: the reply to the read-back of a write that is
+//! over never decides a later write.
+//!
 //! Every refusal happens before a byte is sent, on what the earbuds last reported on this link.
 
 use std::time::Duration;
 
 use dc_core::{Reading, WriteState};
-use dc_protocol::xiaomi::messages::{BoolConfig, ConfigSet, ConfigType, Message, Request};
+use dc_protocol::xiaomi::messages::{BoolConfig, ConfigSet, ConfigType, Request};
 use dc_protocol::xiaomi::models::{
     GestureAction, GestureKind, Immersive, NcStrength, NoiseMode, SpatialScene, XiaomiEq,
     XiaomiModel,
@@ -30,7 +36,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::{Session, Stop, after};
+use super::{Role, Session, Stop, after};
 use crate::session::reading::{Slot, Target, usable};
 use crate::xiaomi_snapshot::{
     GestureTable, ModeStrength, Side, SidePair, Spatial, XiaomiNoise, XiaomiNoiseCycle,
@@ -97,6 +103,8 @@ pub(super) struct PendingWrite {
     /// The config to GET.
     config: ConfigType,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    /// The sequence number of the read-back GET, once it went out.
+    readback: Option<u8>,
     /// When the GET goes out; `None` once it has.
     pub(super) get_due: Option<Instant>,
     /// When the wait for the answer ends; `None` until the GET has gone out.
@@ -129,6 +137,24 @@ fn slot<'a>(x: &'a mut XiaomiReadings, want: &Want) -> Box<dyn Slot + 'a> {
         Want::Cycle(v) => target(&mut x.noise_cycle, *v, NOISE_CYCLE),
         Want::Immersive(v) => target(&mut x.immersive, *v, IMMERSIVE),
         Want::Scene(v) => target(&mut x.spatial_scene, *v, SPATIAL_SCENE),
+    }
+}
+
+/// The feature a write is to, as [`ApiError`] names it.
+fn feature_of(want: &Want) -> &'static str {
+    match want {
+        Want::Noise(_) => NOISE_CONTROL,
+        Want::AdaptiveNc(_) => ADAPTIVE_NC,
+        Want::AutoAnswer(_) => AUTO_ANSWER,
+        Want::DualConnection(_) => DUAL_CONNECTION,
+        Want::AdaptiveSound(_) => ADAPTIVE_SOUND,
+        Want::LowLatency(_) => LOW_LATENCY,
+        Want::Eq(_) => EQ_PRESET,
+        Want::CustomEq(_) => CUSTOM_EQ,
+        Want::Gestures(_) => GESTURES,
+        Want::Cycle(_) => NOISE_CYCLE,
+        Want::Immersive(_) => IMMERSIVE,
+        Want::Scene(_) => SPATIAL_SCENE,
     }
 }
 
@@ -484,6 +510,9 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        // Whatever the earbuds already said comes first: the SET is built from it, and none of
+        // it can answer the SET.
+        self.drain().await?;
         let (want, config) = match self.begin(setting) {
             Ok(built) => built,
             Err(error) => {
@@ -495,6 +524,7 @@ impl Session {
             want,
             config: config.config(),
             reply,
+            readback: None,
             get_due: Some(after(GET_DELAY)),
             settle_due: None,
         };
@@ -529,12 +559,25 @@ impl Session {
         };
         let now = self.clock.now();
         let last = self.strengths;
+        // A read of the same setting that is unanswered: its reply would come after the SET and
+        // be taken for the device's word on it.
+        let unanswered: Vec<ConfigType> = self
+            .requests
+            .values()
+            .filter(|o| o.role == Role::Read)
+            .map(|o| o.awaited.config())
+            .collect();
         let mut result = Err(ApiError::StateUnknown { feature: SETTINGS });
         self.state.send_if_modified(|s| {
             let Some(x) = s.xiaomi.as_mut() else {
                 return false;
             };
             result = prepare(setting, model, x, last).and_then(|(want, config)| {
+                if unanswered.contains(&config.config()) {
+                    return Err(ApiError::StateUnknown {
+                        feature: feature_of(&want),
+                    });
+                }
                 slot(x, &want).start(now)?;
                 Ok((want, config))
             });
@@ -559,7 +602,20 @@ impl Session {
         write.get_due = None;
         write.settle_due = Some(after(SETTLE_WAIT));
         let config = write.config;
-        self.send(&Request::Get(config)).await
+        let seq = self.seq;
+        self.send(&Request::Get(config)).await?;
+        if let Some(o) = self.requests.get_mut(&seq) {
+            o.role = Role::ReadBack;
+        }
+        if let Some(write) = self.write.as_mut() {
+            write.readback = Some(seq);
+        }
+        Ok(())
+    }
+
+    /// Whether a write of `config` is in flight.
+    pub(super) fn is_writing(&self, config: ConfigType) -> bool {
+        self.write.as_ref().is_some_and(|w| w.config == config)
     }
 
     /// Whether the device showed exactly the requested value on the reading of the write in
@@ -579,31 +635,6 @@ impl Session {
         confirmed
     }
 
-    /// Whether `config` is the one the write in flight reads back, and its GET has gone out: the
-    /// reply to it decides the write whatever it shows (review I3).
-    pub(super) fn write_is_read_back_by(&self, config: ConfigType) -> bool {
-        self.write
-            .as_ref()
-            .is_some_and(|w| w.get_due.is_none() && w.config == config)
-    }
-
-    /// Whether `message` is the reply to the read-back of the write in flight.
-    pub(super) fn is_readback(&self, message: &Message) -> bool {
-        match message {
-            Message::Config(reply) => self.write_is_read_back_by(reply.config()),
-            Message::DeviceInfo(_)
-            | Message::RunInfo { .. }
-            | Message::Report { .. }
-            | Message::Notify { .. }
-            | Message::SetAck { .. }
-            | Message::AuthChallenge { .. }
-            | Message::AuthResponse(_)
-            | Message::AuthConfirmed
-            | Message::AuthConfirmRequest { .. }
-            | Message::Unknown { .. } => false,
-        }
-    }
-
     /// Answers the write in flight when the device showed the requested value, or when the
     /// reply to its read-back came (`readback`), whatever it showed. A push that shows another
     /// value settles nothing: the read-back is still to come (plan call 1).
@@ -618,6 +649,13 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        // A read-back still unanswered is over with the write: its reply is late from now on.
+        if let Some(seq) = write.readback
+            && let Some(o) = self.requests.get_mut(&seq)
+            && o.role == Role::ReadBack
+        {
+            o.role = Role::Abandoned;
+        }
         let mut confirmed = false;
         self.state.send_modify(|s| {
             if let Some(x) = s.xiaomi.as_mut() {
