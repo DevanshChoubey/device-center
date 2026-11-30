@@ -606,7 +606,7 @@ function modesBlock(d, compact) {
   const can = isLiveish(d);
   const buttons = d.modes.map(m => {
     const on = d.mode === m, pend = p && p.state === "pending" && p.value === m;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can ? "" : "disabled"}>${pend ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
   }).join("");
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";

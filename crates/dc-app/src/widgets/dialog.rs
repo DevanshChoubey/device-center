@@ -1,0 +1,279 @@
+//! The confirmation dialog (mock `.scrim`, `.dialog`, design/mock/index.html:327-340, :815-832).
+
+use egui::epaint::Shadow;
+use egui::text::LayoutJob;
+use egui::{
+    Align2, Color32, Context, Frame, Id, Key, Margin, Modifiers, Order, Rect, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, pos2, vec2,
+};
+
+use super::button::{BtnKind, btn_sized};
+use super::{galley, paint_icon, radius, square, to_u8};
+use crate::paint::shadow::css_shadow;
+use crate::paint::svg::{Icon, Svgs};
+use crate::theme::effect::{
+    DIALOG_SHADOW_DARK, DIALOG_SHADOW_LIGHT, RgbaShadow, SCRIM_ALPHA, SCRIM_RGB,
+};
+use crate::theme::size::{
+    DIALOG_ACTIONS_GAP, DIALOG_BODY_MARGIN_BOTTOM, DIALOG_BORDER_RADIUS, DIALOG_BTN_HEIGHT,
+    DIALOG_ICON_MARGIN_BOTTOM, DIALOG_ICON_SIZE, DIALOG_PAD_BOTTOM, DIALOG_PAD_TOP, DIALOG_PAD_X,
+    DIALOG_TITLE_MARGIN_BOTTOM, DIALOG_WIDTH, FACTS_BORDER_RADIUS, FACTS_GAP, FACTS_MARGIN_BOTTOM,
+    FACTS_MARGIN_TOP, FACTS_PAD_X, FACTS_PAD_Y,
+};
+use crate::theme::text::{
+    self, DIALOG_BODY, DIALOG_BODY_BOLD, DIALOG_TITLE, FACTS_ROW, FACTS_VALUE,
+};
+use crate::theme::tokens::Palette;
+
+/// What a dialog says.
+#[derive(Clone, Copy, Debug)]
+pub struct DialogSpec<'a> {
+    /// The icon.
+    pub icon: Icon,
+    /// Its colour.
+    pub icon_color: Color32,
+    /// The title.
+    pub title: &'a str,
+    /// The paragraph, in runs: text and whether it is bold.
+    pub body: &'a [(&'a str, bool)],
+    /// The facts: a name and its value.
+    pub facts: &'a [(&'a str, &'a str)],
+    /// The cancel button's text.
+    pub cancel: &'a str,
+    /// The confirm button's text.
+    pub confirm: &'a str,
+    /// The confirm button's fill.
+    pub confirm_kind: BtnKind,
+}
+
+/// What the dialog reports in one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogOutcome {
+    /// Still open.
+    Open,
+    /// Cancelled.
+    Cancel,
+    /// Confirmed.
+    Confirm,
+}
+
+/// The 1 px line of the frame, in points.
+const BORDER: f32 = 1.0;
+
+/// A CSS shadow with a colour and a spread, as egui's.
+fn shadow_of(spec: RgbaShadow) -> Shadow {
+    let [r, g, b] = spec.rgb;
+    let alpha = to_u8(spec.alpha * 255.0);
+    let mut shadow = css_shadow(
+        spec.x,
+        spec.y,
+        spec.blur,
+        Color32::from_rgba_unmultiplied(r, g, b, alpha),
+    );
+    shadow.spread = to_u8(spec.spread);
+    shadow
+}
+
+/// Shows the dialog over everything, with a scrim that takes every click, and reports a button.
+///
+/// Escape cancels. Enter and a click on the scrim do nothing, and no widget under the card takes
+/// the keyboard (`Memory::set_modal_layer`): a sensitive action is confirmed
+/// with the confirm button only (rule A4). The scrim has no blur: the window is solid
+/// ([`Material::Solid`](crate::theme::tokens::Material::Solid), design/mock/index.html:368-371).
+pub fn dialog(
+    ctx: &Context,
+    spec: &DialogSpec<'_>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> DialogOutcome {
+    let screen = ctx.content_rect();
+    let [r, g, b] = SCRIM_RGB;
+    let scrim = Color32::from_rgba_unmultiplied(r, g, b, to_u8(SCRIM_ALPHA * 255.0));
+    egui::Area::new(Id::new("dc-dialog-scrim"))
+        .order(Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            ui.painter().rect_filled(rect, 0.0, scrim);
+        });
+    let mut outcome = DialogOutcome::Open;
+    // The shadow layers: the first listed is on top, so the second goes in the slot before the
+    // frame's own shadow.
+    let layers = if pal.is_dark() {
+        DIALOG_SHADOW_DARK
+    } else {
+        DIALOG_SHADOW_LIGHT
+    };
+    let card = egui::Area::new(Id::new("dc-dialog"))
+        .order(Order::Tooltip)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            let under = ui.painter().add(Shape::Noop);
+            let corner = radius(DIALOG_BORDER_RADIUS);
+            let frame = Frame::new()
+                .fill(pal.window)
+                .stroke(Stroke::new(BORDER, pal.line))
+                .corner_radius(corner)
+                .inner_margin(Margin {
+                    left: DIALOG_PAD_X as i8,
+                    right: DIALOG_PAD_X as i8,
+                    top: DIALOG_PAD_TOP as i8,
+                    bottom: DIALOG_PAD_BOTTOM as i8,
+                })
+                .shadow(shadow_of(layers[0]));
+            let shown = frame.show(ui, |ui| {
+                outcome = contents(ui, spec, svgs, pal);
+            });
+            ui.painter().set(
+                under,
+                shadow_of(layers[1]).as_shape(shown.response.rect, corner),
+            );
+        });
+    // Modal for the keyboard as well as the pointer: nothing under the card takes focus, so a
+    // stray Enter or Space cannot act on a widget behind a confirmation (rule A4).
+    ctx.memory_mut(|m| m.set_modal_layer(card.response.layer_id));
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        outcome = DialogOutcome::Cancel;
+    }
+    outcome
+}
+
+/// What is inside the card: the icon, title, paragraph, facts and the two buttons, in the 330 px
+/// the 380 px card leaves.
+fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) -> DialogOutcome {
+    let width = DIALOG_WIDTH - 2.0 * (BORDER + DIALOG_PAD_X);
+    ui.set_width(width);
+    // The icon, centred.
+    let (area, _) = ui.allocate_exact_size(
+        vec2(width, DIALOG_ICON_SIZE + DIALOG_ICON_MARGIN_BOTTOM),
+        Sense::hover(),
+    );
+    let icon = Rect::from_center_size(
+        pos2(area.center().x, area.top() + DIALOG_ICON_SIZE / 2.0),
+        square(DIALOG_ICON_SIZE),
+    );
+    paint_icon(ui, svgs, spec.icon, spec.icon_color, icon);
+    // The title.
+    // Centred per line, like the body: `halign: Center` puts the galley's rect around its anchor.
+    let mut job =
+        LayoutJob::single_section(spec.title.to_owned(), text::format(DIALOG_TITLE, pal.text));
+    job.halign = egui::Align::Center;
+    job.wrap.max_width = width;
+    let title = ui.ctx().fonts_mut(|f| f.layout_job(job));
+    let (area, _) = ui.allocate_exact_size(
+        vec2(width, title.size().y + DIALOG_TITLE_MARGIN_BOTTOM),
+        Sense::hover(),
+    );
+    ui.painter()
+        .galley(pos2(area.center().x, area.top()), title, pal.text);
+    // The paragraph, centred, its runs in one text; the margin below it collapses into the
+    // facts' own (the larger of 10 and 14).
+    let mut job = LayoutJob::default();
+    for (run, bold) in spec.body {
+        let which = if *bold { DIALOG_BODY_BOLD } else { DIALOG_BODY };
+        job.append(run, 0.0, text::format(which, pal.text_2));
+    }
+    job.halign = egui::Align::Center;
+    job.wrap.max_width = width;
+    let body = ui.ctx().fonts_mut(|f| f.layout_job(job));
+    let gap = DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP);
+    let (area, _) = ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
+    ui.painter().galley(
+        // `halign: Center` already puts the galley's rect around its anchor x.
+        pos2(area.center().x, area.top()),
+        body,
+        pal.text_2,
+    );
+    facts(ui, spec, width, pal);
+    actions(ui, spec, width, pal)
+}
+
+/// The facts box: a name at the left and its value, bold, at the right, one row each.
+fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
+    if spec.facts.is_empty() {
+        ui.allocate_exact_size(vec2(width, FACTS_MARGIN_BOTTOM), Sense::hover());
+        return;
+    }
+    let inner = width - 2.0 * (BORDER + FACTS_PAD_X);
+    let rows: Vec<_> = spec
+        .facts
+        .iter()
+        .map(|(name, value)| {
+            let value = galley(ui, value, FACTS_VALUE, pal.text, inner - FACTS_GAP);
+            let name = galley(
+                ui,
+                name,
+                FACTS_ROW,
+                pal.text_2,
+                inner - FACTS_GAP - value.size().x,
+            );
+            let height = name.size().y.max(value.size().y) + 2.0 * FACTS_PAD_Y;
+            (name, value, height)
+        })
+        .collect();
+    let separators = super::count(rows.len() - 1);
+    let height = rows.iter().map(|r| r.2).sum::<f32>() + separators + 2.0 * BORDER;
+    let (area, _) =
+        ui.allocate_exact_size(vec2(width, height + FACTS_MARGIN_BOTTOM), Sense::hover());
+    let rect = Rect::from_min_size(area.min, vec2(width, height));
+    ui.painter().rect(
+        rect,
+        radius(FACTS_BORDER_RADIUS),
+        pal.surface,
+        Stroke::new(BORDER, pal.line),
+        StrokeKind::Inside,
+    );
+    let mut y = rect.top() + BORDER;
+    for (index, (name, value, row)) in rows.into_iter().enumerate() {
+        if index > 0 {
+            ui.painter().line_segment(
+                [
+                    pos2(rect.left() + BORDER, y + 0.5),
+                    pos2(rect.right() - BORDER, y + 0.5),
+                ],
+                Stroke::new(BORDER, pal.sep),
+            );
+            y += BORDER;
+        }
+        let middle = y + row / 2.0;
+        let left = rect.left() + BORDER + FACTS_PAD_X;
+        let right = rect.right() - BORDER - FACTS_PAD_X;
+        ui.painter()
+            .galley(pos2(left, middle - name.size().y / 2.0), name, pal.text_2);
+        ui.painter().galley(
+            pos2(right - value.size().x, middle - value.size().y / 2.0),
+            value,
+            pal.text,
+        );
+        y += row;
+    }
+}
+
+/// The two buttons, each half the width less half the gap.
+fn actions(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) -> DialogOutcome {
+    let (area, _) = ui.allocate_exact_size(vec2(width, DIALOG_BTN_HEIGHT), Sense::hover());
+    let each = (width - DIALOG_ACTIONS_GAP) / 2.0;
+    let size = vec2(each, DIALOG_BTN_HEIGHT);
+    let left = Rect::from_min_size(area.min, size);
+    let right = Rect::from_min_size(pos2(left.right() + DIALOG_ACTIONS_GAP, area.top()), size);
+    let cancel = ui
+        .scope_builder(UiBuilder::new().max_rect(left), |ui| {
+            btn_sized(ui, spec.cancel, BtnKind::Plain, size, true, pal).clicked()
+        })
+        .inner;
+    let confirm = ui
+        .scope_builder(UiBuilder::new().max_rect(right), |ui| {
+            btn_sized(ui, spec.confirm, spec.confirm_kind, size, true, pal).clicked()
+        })
+        .inner;
+    // A click on both in one frame is not possible; Cancel wins if it were.
+    if cancel {
+        DialogOutcome::Cancel
+    } else if confirm {
+        DialogOutcome::Confirm
+    } else {
+        DialogOutcome::Open
+    }
+}

@@ -23,6 +23,8 @@ pub enum Icon {
     Nc,
     /// `assets/icons/ambient.svg`.
     Ambient,
+    /// `assets/icons/wind.svg`.
+    Wind,
     /// `assets/icons/off.svg`.
     Off,
     /// `assets/icons/bolt.svg`.
@@ -69,12 +71,13 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Chev,
         Self::Back,
         Self::Home,
         Self::Nc,
         Self::Ambient,
+        Self::Wind,
         Self::Off,
         Self::Bolt,
         Self::Warn,
@@ -106,6 +109,7 @@ impl Icon {
             Self::Home => include_str!("../../assets/icons/home.svg"),
             Self::Nc => include_str!("../../assets/icons/nc.svg"),
             Self::Ambient => include_str!("../../assets/icons/ambient.svg"),
+            Self::Wind => include_str!("../../assets/icons/wind.svg"),
             Self::Off => include_str!("../../assets/icons/off.svg"),
             Self::Bolt => include_str!("../../assets/icons/bolt.svg"),
             Self::Warn => include_str!("../../assets/icons/warn.svg"),
@@ -175,7 +179,7 @@ pub enum ArtStyle {
         /// The shadow as `(dy, blur, alpha)`.
         drop_shadow: (f32, f32, f32),
     },
-    /// The sidebar chip: stroke 8, no fill (mock :786).
+    /// The sidebar chip: stroke 8, no fill (mock :789, commit 2428585).
     Chip,
 }
 
@@ -432,7 +436,7 @@ mod tests {
     use super::*;
     use egui::Color32;
 
-    // derived-doc: design/mock/index.html:786: the sidebar chip is the art with
+    // derived-doc: design/mock/index.html:789, commit 2428585: the sidebar chip is the art with
     // `stroke-width="3"` replaced by 8 and every `fill="var(--card)"` by `fill="none"`.
     #[test]
     fn chip_style_has_no_fill() {

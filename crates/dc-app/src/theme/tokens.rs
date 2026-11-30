@@ -47,6 +47,9 @@ impl Material {
 /// premultiplied, as egui draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
+    /// Whether this is the dark theme's palette, set by the theme (`[data-theme="dark"]`,
+    /// design/mock/index.html:41, commit 2428585), not worked out from a colour.
+    dark: bool,
     /// `--window`.
     pub window: Color32,
     /// `--glass`.
@@ -85,12 +88,22 @@ pub struct Palette {
     pub red: Color32,
 }
 
+impl Palette {
+    /// Whether this is the dark theme's palette (either material: they differ only in the window
+    /// background). For the few things that differ by theme beyond colour, such as the dialog's
+    /// shadow (design/mock/index.html:37, :60).
+    pub fn is_dark(&self) -> bool {
+        self.dark
+    }
+}
+
 const fn c(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied_const(r, g, b, a)
 }
 
-// derived-doc: design/mock/index.html:12-40 (`:root`, the light theme).
+// derived-doc: design/mock/index.html:12-40, commit 2428585 (`:root`, the light theme).
 const LIGHT: Palette = Palette {
+    dark: false,
     window: c(247, 248, 252, 214),
     glass: c(255, 255, 255, 140),
     glass_hi: c(255, 255, 255, 230),
@@ -111,8 +124,9 @@ const LIGHT: Palette = Palette {
     red: c(229, 55, 45, 255),
 };
 
-// derived-doc: design/mock/index.html:41-61 (`[data-theme="dark"]`).
+// derived-doc: design/mock/index.html:41-61, commit 2428585 (`[data-theme="dark"]`).
 const DARK: Palette = Palette {
+    dark: true,
     window: c(20, 22, 30, 209),
     glass: c(255, 255, 255, 18),
     glass_hi: c(255, 255, 255, 41),
@@ -153,8 +167,8 @@ pub fn palette(mode: ThemeMode, material: Material) -> Palette {
     }
 }
 
-/// The device tones, in the mock's device order (design/mock/index.html:444, :453, :460, :466,
-/// :473): indigo, violet, amber, teal, steel.
+/// The device tones, in the mock's device order (design/mock/index.html:445, :454, :461, :467,
+/// :474, commit 2428585): indigo, violet, amber, teal, steel.
 pub const TONES: [Color32; 5] = [
     Color32::from_rgb(0x6c, 0x7b, 0xff),
     Color32::from_rgb(0xb6, 0x7c, 0xff),

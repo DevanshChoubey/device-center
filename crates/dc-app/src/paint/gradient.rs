@@ -1,4 +1,5 @@
-//! CSS `radial-gradient()` for the mock's hero and card backgrounds, drawn as an egui mesh.
+//! CSS `radial-gradient()` and `linear-gradient()` for the mock's backgrounds, drawn as an egui
+//! mesh.
 
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Color32, Painter, Pos2, Rect, Shape};
@@ -52,38 +53,80 @@ impl Radial {
     /// A grid mesh whose vertices on the corners are pulled onto the corner arcs, so the fill
     /// ends on the rounded outline without a stencil or a texture.
     pub fn paint(&self, painter: &Painter, rect: Rect, radius: f32) {
-        if !(rect.width() > 0.0 && rect.height() > 0.0) {
-            return;
-        }
-        let mut mesh = Mesh::default();
-        let side = GRID + 1;
-        for j in 0..side {
-            for i in 0..side {
-                let fx = i as f32 / GRID as f32;
-                let fy = j as f32 / GRID as f32;
-                let raw = Pos2::new(
-                    rect.min.x + fx * rect.width(),
-                    rect.min.y + fy * rect.height(),
-                );
-                let pos = clamp_to_rounded(rect, radius, raw);
-                mesh.vertices.push(Vertex {
-                    pos,
-                    uv: WHITE_UV,
-                    color: self.color_at(rect, pos),
-                });
-            }
-        }
-        for j in 0..GRID {
-            for i in 0..GRID {
-                let a = j * side + i;
-                let b = a + 1;
-                let c = a + side;
-                let d = c + 1;
-                mesh.indices.extend_from_slice(&[a, b, c, b, d, c]);
-            }
-        }
-        painter.add(Shape::mesh(mesh));
+        paint_mesh(painter, rect, radius, |p| self.color_at(rect, p));
     }
+}
+
+/// A CSS linear gradient of two colours: `linear-gradient(<angle>deg, from, to)` (CSS Images 3,
+/// "Linear Gradients"), as the mock's active sidebar row (`100deg`, design/mock/index.html:104).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Linear {
+    /// The CSS angle in degrees: 0 points up, 90 points right.
+    pub angle_deg: f32,
+    /// The colour at the start of the gradient line.
+    pub from: Color32,
+    /// The colour at its end.
+    pub to: Color32,
+}
+
+impl Linear {
+    /// The colour at `p` for a gradient filling `rect`.
+    ///
+    /// The gradient line passes through the centre of the box at the angle, and is as long as
+    /// `|w sin a| + |h cos a|`, so its ends lie on the lines through the corners.
+    pub fn color_at(&self, rect: Rect, p: Pos2) -> Color32 {
+        let a = self.angle_deg.to_radians();
+        let (sin, cos) = (a.sin(), -a.cos());
+        let length = (rect.width() * sin).abs() + (rect.height() * cos).abs();
+        let t = if length > 0.0 {
+            let d = p - rect.center();
+            (d.x * sin + d.y * cos) / length + 0.5
+        } else {
+            1.0
+        };
+        stop_color(&[(0.0, self.from), (1.0, self.to)], t)
+    }
+
+    /// Draws the gradient over `rect`, clipped to its rounded corners of `radius`.
+    pub fn paint(&self, painter: &Painter, rect: Rect, radius: f32) {
+        paint_mesh(painter, rect, radius, |p| self.color_at(rect, p));
+    }
+}
+
+/// A grid mesh over `rect` whose vertices on the corners are pulled onto the corner arcs, so the
+/// fill ends on the rounded outline without a stencil or a texture; `color_at` colours each.
+fn paint_mesh(painter: &Painter, rect: Rect, radius: f32, color_at: impl Fn(Pos2) -> Color32) {
+    if !(rect.width() > 0.0 && rect.height() > 0.0) {
+        return;
+    }
+    let mut mesh = Mesh::default();
+    let side = GRID + 1;
+    for j in 0..side {
+        for i in 0..side {
+            let fx = i as f32 / GRID as f32;
+            let fy = j as f32 / GRID as f32;
+            let raw = Pos2::new(
+                rect.min.x + fx * rect.width(),
+                rect.min.y + fy * rect.height(),
+            );
+            let pos = clamp_to_rounded(rect, radius, raw);
+            mesh.vertices.push(Vertex {
+                pos,
+                uv: WHITE_UV,
+                color: color_at(pos),
+            });
+        }
+    }
+    for j in 0..GRID {
+        for i in 0..GRID {
+            let a = j * side + i;
+            let b = a + 1;
+            let c = a + side;
+            let d = c + 1;
+            mesh.indices.extend_from_slice(&[a, b, c, b, d, c]);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 /// The colour on the gradient ray at `t` (0 at the centre, 1 at the radius).
@@ -205,6 +248,57 @@ mod tests {
         };
         assert_eq!(g.color_at(r, r.max), Color32::WHITE);
         assert_eq!(g.color_at(r, r.min), Color32::TRANSPARENT);
+    }
+
+    // derived-doc: https://www.w3.org/TR/css-images-3/#linear-gradients, read 2026-11-30: at 90deg
+    // the line runs left to right across the width, so the first colour holds at the left edge
+    // and the last at the right edge; at 180deg it runs top to bottom.
+    #[test]
+    fn linear_runs_along_the_angle() {
+        let r = RECT();
+        let g = Linear {
+            angle_deg: 90.0,
+            from: Color32::WHITE,
+            to: Color32::TRANSPARENT,
+        };
+        assert_eq!(
+            g.color_at(r, Pos2::new(r.min.x, r.center().y)),
+            Color32::WHITE
+        );
+        assert_eq!(
+            g.color_at(r, Pos2::new(r.max.x, r.center().y)),
+            Color32::TRANSPARENT
+        );
+        let mid = g.color_at(r, r.center());
+        assert!(mid.a().abs_diff(128) <= 1, "{mid:?}");
+        let down = Linear {
+            angle_deg: 180.0,
+            ..g
+        };
+        assert_eq!(
+            down.color_at(r, Pos2::new(r.center().x, r.min.y)),
+            Color32::WHITE
+        );
+        assert_eq!(
+            down.color_at(r, Pos2::new(r.center().x, r.max.y)),
+            Color32::TRANSPARENT
+        );
+    }
+
+    // derived-doc: https://www.w3.org/TR/css-images-3/#linear-gradients, read 2026-11-30: "the
+    // gradient line's length is such that the 0% and 100% points lie on the lines through the
+    // corners": for 100deg, which points right and a little down, the top left corner is the 0%
+    // point and the bottom right corner the 100% one.
+    #[test]
+    fn linear_corners_are_the_ends_of_the_line() {
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 50.0));
+        let g = Linear {
+            angle_deg: 100.0,
+            from: Color32::WHITE,
+            to: Color32::TRANSPARENT,
+        };
+        assert_eq!(g.color_at(r, Pos2::ZERO), Color32::WHITE);
+        assert_eq!(g.color_at(r, Pos2::new(200.0, 50.0)), Color32::TRANSPARENT);
     }
 
     #[test]

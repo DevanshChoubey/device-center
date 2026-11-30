@@ -38,6 +38,8 @@ both materials.
 
 **Wind (WH-1000XM4).** Wind added to the XM4 listening control, owner, 2026-11-30. Four segments share the width evenly; the tray popover drops the segment icons when a device has four modes.
 
+Tray pending segment: dashed outline, no spinner, controller ruling 2026-11-30
+
 **Auto power off (WH-1000XM4).** The XM4 has pause / power off when taken off, an on/off switch
 with no duration (upstream BudsLink v1 never reads one). Shown on Battery as a switch and on the
 Headphones page as "Auto power off: On". No mock device has a timed power off, so the mock has no

@@ -6,6 +6,7 @@ use dc_core::{
 };
 
 use super::time::{Now, ago, at_phrase, day_time};
+use crate::paint::svg::Art;
 
 /// Where a device's link and values stand, as one state a screen can name. Worked out from the
 /// link and the newest value (plan, call 10).
@@ -392,6 +393,19 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
+/// The drawing of a device class. The mock has four drawings (headphones, earbuds, watch, mic;
+/// design/mock/index.html `ART`). A band is drawn as the watch; a ring, another class and a
+/// device whose class is not known are drawn as the mic, the mock's drawing for a device without
+/// controls. docs/m2-mock-gaps.md, G21.
+pub fn art_for(class: Option<DeviceClass>) -> Art {
+    match class {
+        Some(DeviceClass::Headphones) => Art::Headphones,
+        Some(DeviceClass::Earbuds) => Art::Earbuds,
+        Some(DeviceClass::Watch | DeviceClass::Band) => Art::Watch,
+        Some(DeviceClass::Mic | DeviceClass::Ring | DeviceClass::Other) | None => Art::Mic,
+    }
+}
+
 /// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:444).
 fn brand_label(brand: Brand) -> &'static str {
     match brand {
@@ -427,6 +441,24 @@ mod tests {
 
     use super::*;
     use crate::view::fixtures::{at, live_at, now, percent, read_at, studio_cans};
+
+    // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
+    #[test]
+    fn art_for_draws_the_mocks_art_for_each_class() {
+        let cases = [
+            (Some(DeviceClass::Headphones), Art::Headphones),
+            (Some(DeviceClass::Earbuds), Art::Earbuds),
+            (Some(DeviceClass::Watch), Art::Watch),
+            (Some(DeviceClass::Band), Art::Watch),
+            (Some(DeviceClass::Mic), Art::Mic),
+            (Some(DeviceClass::Ring), Art::Mic),
+            (Some(DeviceClass::Other), Art::Mic),
+            (None, Art::Mic),
+        ];
+        for (class, art) in cases {
+            assert_eq!(art_for(class), art, "{class:?}");
+        }
+    }
 
     /// `ReadError::NotReadYet`'s message (dc-core reading.rs).
     const NOT_READ_YET: &str = "not read from the device yet";
