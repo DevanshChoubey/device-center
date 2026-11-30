@@ -126,6 +126,15 @@ extern "C-unwind" fn perform(info: *mut c_void) {
     // SAFETY: `info` is the `State` pointer from `thread_main`, valid until the loop returns, and
     // only this thread dereferences it.
     let state = unsafe { &*info.cast::<State>() };
+    // M2b review m8: a nested run of the loop can swallow `CFRunLoopStop`, which ends only the
+    // innermost run. The outer run is then re-signalled (below) and arrives here again: stop it
+    // without running more jobs.
+    if state.stopped.load(Ordering::Acquire) {
+        if let Some(run_loop) = CFRunLoop::current() {
+            run_loop.stop();
+        }
+        return;
+    }
     match autoreleasepool(|_| state.queue.perform_step(DRAIN_CAP, |job| job())) {
         Step::Idle => {}
         Step::Resignal => {
@@ -139,6 +148,10 @@ extern "C-unwind" fn perform(info: *mut c_void) {
             state.stopped.store(true, Ordering::Release);
             if let Some(run_loop) = CFRunLoop::current() {
                 run_loop.stop();
+            }
+            // Re-signal so an outer run (see above) gets another turn to stop.
+            if let Some(waker) = state.waker.get() {
+                waker.wake();
             }
         }
     }

@@ -1,21 +1,79 @@
 //! The macOS (IOBluetooth) backend's entry point. The backend itself lives in
-//! `dc-transport-macos` and is wired in by the macOS track.
+//! `dc-transport-macos`; [`MacTransport`] adapts it to [`Transport`].
+//!
+//! Listing and forgetting work; `open` and `events` come with the RFCOMM and notification tracks
+//! (M4a, M4b). `scan` and `pair` keep the [`Transport`] defaults (`NotOnThisPlatform`) on macOS.
 
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
 
 use crate::TransportError;
 #[cfg(target_os = "macos")]
-use crate::{BoxFuture, Transport};
+use crate::{BoxFuture, Link, LinkProfile, Transport};
+#[cfg(target_os = "macos")]
+use dc_transport_macos::{EVENT_CAPACITY, MacBluetooth};
+#[cfg(target_os = "macos")]
+use tokio::sync::mpsc;
 
-/// Opens the IOBluetooth stack. Until the macOS track lands this answers
-/// [`TransportError::Unsupported`].
+/// The IOBluetooth transport: paired-device listing and forget (which macOS refuses).
+#[cfg(target_os = "macos")]
+#[derive(Clone)]
+pub struct MacTransport {
+    bluetooth: MacBluetooth,
+}
+
+#[cfg(target_os = "macos")]
+impl MacTransport {
+    /// Starts the IOBluetooth thread. It touches no Bluetooth API, so a denied permission or a
+    /// switched-off adapter shows up as the error of the first call that needs Bluetooth.
+    ///
+    /// # Errors
+    /// [`TransportError::Os`] when the IOBluetooth thread cannot start.
+    pub async fn new() -> Result<Self, TransportError> {
+        let bluetooth = MacBluetooth::start().await.map_err(map_error)?;
+        Ok(Self { bluetooth })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Transport for MacTransport {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<crate::PairedDevice>, TransportError>> {
+        Box::pin(async {
+            let devices = self.bluetooth.paired_devices().await.map_err(map_error)?;
+            Ok(devices.into_iter().map(to_paired).collect())
+        })
+    }
+
+    fn open(
+        &self,
+        addr: crate::BtAddr,
+        profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        let _ = (addr, profile);
+        Box::pin(async {
+            Err(TransportError::Unsupported {
+                reason: "device-center cannot open this device on macOS yet",
+            })
+        })
+    }
+
+    fn forget(&self, addr: crate::BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.bluetooth.forget(addr.0).await.map_err(map_error) })
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        // No notifications yet: the sender is dropped, so the receiver is closed.
+        let (_sender, receiver) = mpsc::channel(EVENT_CAPACITY);
+        receiver
+    }
+}
+
+/// Opens the IOBluetooth stack.
 #[cfg(target_os = "macos")]
 pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, TransportError>> {
     Box::pin(async {
-        Err(TransportError::Unsupported {
-            reason: "device-center reaches Bluetooth devices only on Linux so far",
-        })
+        let transport: Arc<dyn Transport> = Arc::new(MacTransport::new().await?);
+        Ok(transport)
     })
 }
 
@@ -27,8 +85,8 @@ use crate::{BtAddr, PairedDevice, TransportEvent};
 
 /// Maps a macOS error to the transport's error. Text is fixed English, never an OS string.
 #[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the IOBluetooth transport calls it once written")
+    not(any(test, target_os = "macos")),
+    expect(dead_code, reason = "only the macOS transport calls it")
 )]
 pub(crate) fn map_error(e: MacError) -> TransportError {
     match e {
@@ -56,8 +114,8 @@ pub(crate) fn map_error(e: MacError) -> TransportError {
 
 /// Maps an IOBluetooth device to a [`PairedDevice`], with sorted, deduplicated UUIDs.
 #[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the IOBluetooth transport calls it once written")
+    not(any(test, target_os = "macos")),
+    expect(dead_code, reason = "only the macOS transport calls it")
 )]
 pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
     let modalias = d.pnp.and_then(
@@ -83,7 +141,7 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
 /// Maps an IOBluetooth event to a [`TransportEvent`].
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the IOBluetooth transport calls it once written")
+    expect(dead_code, reason = "the IOBluetooth events come in M4b")
 )]
 pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
     match e {
