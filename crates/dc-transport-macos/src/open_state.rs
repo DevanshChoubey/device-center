@@ -83,6 +83,37 @@ pub fn writer_next(tx_closed: bool, host_dropped_rx: bool, channel_ended: bool) 
         WriterStep::Continue
     }
 }
+/// What to do with a delegate once its channel is released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DelegateFate {
+    /// The detach was confirmed: keep the delegate alive until a later run-loop turn, then free it.
+    Retire,
+    /// The detach failed, so the channel may still message the delegate: never free it.
+    Leak,
+}
+
+/// Decides a delegate's fate from the result of `setDelegate:` (review C1, controller ruling: a
+/// deliberate leak is safe, a use-after-free is not).
+#[must_use]
+pub fn delegate_fate(detached: bool) -> DelegateFate {
+    if detached {
+        DelegateFate::Retire
+    } else {
+        DelegateFate::Leak
+    }
+}
+
+/// The sweep: given `(channel id, host dropped its receiver)` per open channel, the ids to close.
+/// It recovers a close that could not be queued (review I3, rule D4).
+#[must_use]
+pub fn channels_to_close(channels: &[(u64, bool)]) -> Vec<u64> {
+    channels
+        .iter()
+        .filter(|(_, host_gone)| *host_gone)
+        .map(|(id, _)| *id)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +155,22 @@ mod tests {
         assert_eq!(writer_next(false, true, false), CloseChannel);
         assert_eq!(writer_next(false, false, true), End);
         assert_eq!(writer_next(true, true, true), End);
+    }
+
+    #[test]
+    fn a_delegate_is_freed_only_after_a_confirmed_detach() {
+        // Review C1 (ruling): a leak is safe, a use-after-free is not.
+        assert_eq!(delegate_fate(true), DelegateFate::Retire);
+        assert_eq!(delegate_fate(false), DelegateFate::Leak);
+    }
+
+    #[test]
+    fn the_sweep_closes_only_channels_whose_host_is_gone() {
+        // Review I3: a close that could not be queued is recovered on the next run-loop turn.
+        assert_eq!(channels_to_close(&[]), Vec::<u64>::new());
+        assert_eq!(
+            channels_to_close(&[(1, false), (2, true), (3, false), (4, true)]),
+            vec![2, 4]
+        );
     }
 }

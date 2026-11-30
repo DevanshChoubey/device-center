@@ -10,7 +10,10 @@ use super::runloop::Job;
 use crate::addr::address_string;
 use crate::bridge::Bridge;
 use crate::error::{MacError, from_ioreturn};
-use crate::open_state::{OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, sdp_next};
+use crate::open_state::{
+    DelegateFate, OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, channels_to_close, delegate_fate,
+    sdp_next,
+};
 use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, RawLink};
 use crate::sink::{LinkSink, write_chunks};
 use crate::writer::{WriterJob, run_writer};
@@ -36,6 +39,9 @@ struct OpenChannel {
 }
 
 thread_local! {
+    /// Released channels (with their delegates) kept alive until the next run-loop turn, so no
+    /// delegate is freed inside its own callback or IOBluetooth's dispatch frame (review I1).
+    static RETIRED: RefCell<Vec<OpenChannel>> = const { RefCell::new(Vec::new()) };
     /// The channels this thread has open, by id. Touched only by jobs and delegate callbacks,
     /// which all run on the `dc-iobluetooth` thread.
     static CHANNELS: RefCell<HashMap<u64, OpenChannel>> = RefCell::new(HashMap::new());
@@ -123,13 +129,20 @@ fn open_channel(
         )
     };
     io_result(status)?;
-    let channel = channel.ok_or(MacError::NotConnected)?;
+    let Some(channel) = channel else {
+        // The open started with our unretained delegate: never free it (review m2, C1 rule).
+        std::mem::forget(delegate);
+        return Err(MacError::NotConnected);
+    };
     let entry = OpenChannel { channel, delegate };
     let registered = CHANNELS.with(|channels| {
-        channels
-            .try_borrow_mut()
-            .map(|mut map| map.insert(id, entry))
-            .is_ok()
+        if let Ok(mut map) = channels.try_borrow_mut() {
+            map.insert(id, entry);
+            true
+        } else {
+            std::mem::forget(entry);
+            false
+        }
     });
     if registered {
         Ok(())
@@ -165,12 +178,14 @@ fn release_channel(id: u64, close: bool) {
     };
     entry.delegate.close_sink();
     // SAFETY: a plain call on a live channel; nil clears the delegate, so the delegate we are
-    // about to release is not messaged again. Our assumption, not stated by the header text
+    // about to retire is not messaged again. Our assumption, not stated by the header text
     // (objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, `setDelegate:`, read 2026-12-01):
-    // pending hardware check HW-M.
+    // pending hardware check HW-M. The channel may not retain its delegate (10.6+), so the
+    // fate below never frees one whose detach failed.
     let detached = unsafe { entry.channel.setDelegate(None) };
-    if let Err(error) = io_result(detached) {
-        tracing::debug!(kind = ?error, "detaching the RFCOMM delegate failed");
+    let detach_error = io_result(detached).err();
+    if let Some(error) = detach_error {
+        tracing::debug!(kind = ?error, "detaching the RFCOMM delegate failed; leaking it on purpose");
     }
     if close {
         // SAFETY: a plain call on a live channel; "Close the channel", returning an `IOReturn`
@@ -180,6 +195,40 @@ fn release_channel(id: u64, close: bool) {
         if let Err(error) = io_result(closed) {
             tracing::debug!(kind = ?error, "closing the RFCOMM channel failed");
         }
+    }
+    match delegate_fate(detach_error.is_none()) {
+        // Freed on a later turn, not here: we may be inside the delegate's own callback.
+        DelegateFate::Retire => RETIRED.with(|retired| {
+            if let Ok(mut list) = retired.try_borrow_mut() {
+                list.push(entry);
+            } else {
+                std::mem::forget(entry);
+            }
+        }),
+        // A leak is safe, a use-after-free is not (review C1).
+        DelegateFate::Leak => std::mem::forget(entry),
+    }
+}
+
+/// Runs at the start of every perform callback, a later run-loop turn than any delegate callback:
+/// frees the retired channels and closes every channel whose host dropped its `rx` (review I1,
+/// I3), which recovers a close job that could not be queued.
+pub(super) fn on_turn() {
+    let retired = RETIRED.with(|retired| {
+        retired
+            .try_borrow_mut()
+            .map_or_default(|mut list| std::mem::take(&mut *list))
+    });
+    drop(retired);
+    let states: Vec<(u64, bool)> = CHANNELS.with(|channels| {
+        channels.try_borrow().map_or_default(|map| {
+            map.iter()
+                .map(|(id, entry)| (*id, entry.delegate.host_closed()))
+                .collect()
+        })
+    });
+    for id in channels_to_close(&states) {
+        teardown(id);
     }
 }
 

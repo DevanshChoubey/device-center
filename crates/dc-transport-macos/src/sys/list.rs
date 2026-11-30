@@ -19,7 +19,7 @@ use crate::addr::parse_address_string;
 use crate::bridge::{Bridge, answer_within};
 use crate::error::{MacError, from_authorization, from_power_state};
 use crate::host::host_from_env;
-use crate::raw::{CALL_TIMEOUT, PnpId, RawDevice, device_name, pick_pnp, pnp_from_numbers};
+use crate::raw::{CALL_TIMEOUT, PnpId, RawDevice, device_name, pick_pnp, pnp_from_record};
 use crate::uuid::expand_uuid;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -191,33 +191,38 @@ fn service_uuids(device: &IOBluetoothDevice) -> Option<Vec<[u8; 16]>> {
     let services = unsafe { device.services() }?;
     let mut out = Vec::new();
     for object in &services {
-        let Some(record) = object.downcast_ref::<IOBluetoothSDPServiceRecord>() else {
-            continue;
-        };
-        // SAFETY: a lookup on a live service record.
-        let Some(list) = (unsafe { record.getAttributeDataElement(ATTR_SERVICE_CLASS_ID_LIST) })
-        else {
-            continue;
-        };
-        // SAFETY: a plain read on a live data element.
-        let Some(items) = (unsafe { list.getArrayValue() }) else {
-            continue;
-        };
-        for item in &items {
-            let Some(element) = item.downcast_ref::<IOBluetoothSDPDataElement>() else {
-                continue;
-            };
-            // SAFETY: a plain read on a live data element; `None` unless it is a UUID.
-            let Some(uuid) = (unsafe { element.getUUIDValue() }) else {
-                continue;
-            };
-            // `IOBluetoothSDPUUID` is an `NSData` subclass holding the UUID's 2, 4 or 16 bytes.
-            if let Some(full) = expand_uuid(&uuid.to_vec()) {
-                out.push(full);
-            }
+        if let Some(record) = object.downcast_ref::<IOBluetoothSDPServiceRecord>() {
+            out.extend(record_class_uuids(record));
         }
     }
     Some(out)
+}
+
+/// The UUIDs in one record's `ServiceClassIDList`.
+fn record_class_uuids(record: &IOBluetoothSDPServiceRecord) -> Vec<[u8; 16]> {
+    let mut out = Vec::new();
+    // SAFETY: a lookup on a live service record.
+    let Some(list) = (unsafe { record.getAttributeDataElement(ATTR_SERVICE_CLASS_ID_LIST) }) else {
+        return out;
+    };
+    // SAFETY: a plain read on a live data element.
+    let Some(items) = (unsafe { list.getArrayValue() }) else {
+        return out;
+    };
+    for item in &items {
+        let Some(element) = item.downcast_ref::<IOBluetoothSDPDataElement>() else {
+            continue;
+        };
+        // SAFETY: a plain read on a live data element; `None` unless it is a UUID.
+        let Some(uuid) = (unsafe { element.getUUIDValue() }) else {
+            continue;
+        };
+        // `IOBluetoothSDPUUID` is an `NSData` subclass holding the UUID's 2, 4 or 16 bytes.
+        if let Some(full) = expand_uuid(&uuid.to_vec()) {
+            out.push(full);
+        }
+    }
+    out
 }
 
 /// A numeric attribute of a service record, if present and numeric.
@@ -229,8 +234,8 @@ fn number_attribute(record: &IOBluetoothSDPServiceRecord, id: u16) -> Option<u64
     Some(number.unsignedLongLongValue())
 }
 
-/// The `PnP` ID of the cached Device ID records (every record that carries all four attributes;
-/// there may be several), picked by [`pick_pnp`].
+/// The `PnP` ID of the cached Device ID records (class 0x1200 only, review I2; there may be
+/// several), picked by [`pick_pnp`].
 fn pnp_id(device: &IOBluetoothDevice) -> Option<PnpId> {
     // SAFETY: a plain property read on a live device object; `None` when no SDP query ran.
     let services = unsafe { device.services() }?;
@@ -238,11 +243,14 @@ fn pnp_id(device: &IOBluetoothDevice) -> Option<PnpId> {
         .iter()
         .filter_map(|object| {
             let record = object.downcast_ref::<IOBluetoothSDPServiceRecord>()?;
-            pnp_from_numbers(
-                number_attribute(record, ATTR_VENDOR_ID_SOURCE),
-                number_attribute(record, ATTR_VENDOR_ID),
-                number_attribute(record, ATTR_PRODUCT_ID),
-                number_attribute(record, ATTR_VERSION),
+            pnp_from_record(
+                &record_class_uuids(record),
+                [
+                    number_attribute(record, ATTR_VENDOR_ID_SOURCE),
+                    number_attribute(record, ATTR_VENDOR_ID),
+                    number_attribute(record, ATTR_PRODUCT_ID),
+                    number_attribute(record, ATTR_VERSION),
+                ],
             )
         })
         .collect();

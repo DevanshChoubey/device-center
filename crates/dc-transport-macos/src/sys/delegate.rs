@@ -9,7 +9,7 @@ use crate::open_state::{OpenStep, open_complete};
 use crate::sink::{Delivery, LinkSink};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
-use objc2::{AllocAnyThread, DefinedClass, Message, define_class, msg_send};
+use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
 use objc2_foundation::NSObject;
 use objc2_io_bluetooth::{IOBluetoothRFCOMMChannel, IOBluetoothRFCOMMChannelDelegate};
 use std::cell::RefCell;
@@ -89,6 +89,14 @@ impl DcRfcommDelegate {
         }
     }
 
+    /// Whether the host dropped its receiver, or the sink is already closed.
+    pub(super) fn host_closed(&self) -> bool {
+        self.ivars()
+            .sink
+            .try_borrow()
+            .is_ok_and(|sink| sink.host_closed())
+    }
+
     /// Answers the pending open, once.
     fn answer(&self, step: OpenStep) {
         let pending = self
@@ -115,17 +123,18 @@ impl DcRfcommDelegate {
         // inside this callback: `deliver` copies it before the callback returns. The null and
         // zero-length cases returned above.
         let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>().cast_const(), length) };
-        let delivery = match self.ivars().sink.try_borrow_mut() {
-            Ok(mut sink) => sink.deliver(bytes),
-            Err(_) => return,
+        let Ok(mut sink) = self.ivars().sink.try_borrow_mut() else {
+            tracing::debug!("RFCOMM data arrived while the sink was borrowed; dropped");
+            return;
         };
+        let delivery = sink.deliver(bytes);
+        drop(sink);
         match delivery {
             Delivery::Delivered => {}
             Delivery::Overflow | Delivery::Closed => {
-                // The sink closed itself (or the host dropped `rx`): close the OS channel too. The
-                // extra retain keeps this object alive while teardown drops the registry's.
-                let keep: Retained<Self> = self.retain();
-                teardown(keep.ivars().id);
+                // The sink closed itself (or the host dropped `rx`): close the OS channel too.
+                // The delegate is retired, not freed, so it outlives this callback (review I1).
+                teardown(self.ivars().id);
             }
         }
     }
@@ -135,7 +144,6 @@ impl DcRfcommDelegate {
         // A close before the open completed is `OpenStep::Closed`; after it, there is no pending
         // answer and this is a no-op.
         self.answer(OpenStep::Closed);
-        let keep: Retained<Self> = self.retain();
-        forget_closed(keep.ivars().id);
+        forget_closed(self.ivars().id);
     }
 }

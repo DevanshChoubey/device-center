@@ -17,8 +17,10 @@ pub enum WriterJob {
 /// Serves one link's writes until either half of the link or the channel ends.
 ///
 /// `job` is `Bridge::send` in the real path. It owns `to_host` (a clone of the sink's sender) and
-/// `from_host`, and both drop when the loop ends: the host's `rx` yields `None` and its next
-/// `tx.send` fails, so dc-api sees the link end and reconnects.
+/// `from_host`, and both drop when the loop ends: its next `tx.send` fails, so dc-api sees the
+/// link end and reconnects. The host's `rx` ends once the channel's sink is closed too; if a
+/// close job could not be queued, the run-loop thread's sweep closes the channel later
+/// (review I3).
 ///
 /// The loop is `biased` with the channel's end first, so a host frame queued as the device
 /// closed the channel is never turned into a write (round-2 ruling R2-3).
@@ -49,9 +51,8 @@ pub async fn run_writer(
             (WriterStep::Continue, Some(chunk)) => {
                 if let Err(error) = job(WriterJob::Write(chunk)) {
                     // One close attempt; its own failure is logged, the write's error is returned.
-                    if let Err(close_error) = job(WriterJob::Close) {
-                        tracing::debug!(kind = ?close_error, "close after a failed write also failed");
-                    }
+                    let closed = job(WriterJob::Close);
+                    tracing::debug!(result = ?closed, "close after a failed write");
                     return Err(error);
                 }
             }
