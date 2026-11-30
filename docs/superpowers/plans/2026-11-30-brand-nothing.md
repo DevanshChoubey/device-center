@@ -811,3 +811,13 @@ every model stays "Untested".
 - [ ] **Step 7: Observed fixture** `crates/dc-api/tests/fixtures/<model>_observed.txt` with
   provenance (model, firmware, OS, date), one replay test, and the model marked Verified (Linux)
   in `docs/devices.md`. Commit `Observed <model> fixture; verified on Linux`.
+
+## Owner rulings (2026-11-30)
+
+These override anything above that disagrees.
+
+1. **Hardware:** no owner device; all models Supported (Untested); T12 is for a contributor.
+2. **EQ read request:** follow upstream's parser and setter; accepted risk, first item on the hardware checklist.
+3. **Device clock:** never send `UTC_TIME_SET` (an unrequested device change). Note the deviation in `docs/upstream-sync.md`.
+4. **Multipoint on the 5 rebooting models:** read-only. Accepted.
+5. **CLI:** `dc set <device> nothing …`. Nothing wins over Fast Pair. The left-out list is accepted.
