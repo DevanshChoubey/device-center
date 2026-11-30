@@ -16,8 +16,6 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use bluer::AddressType;
-
 use crate::radio::{AdapterState, Nearby, ScanEvent};
 use crate::{ADAPTER_POLL, BtAddr};
 
@@ -26,8 +24,6 @@ use crate::{ADAPTER_POLL, BtAddr};
 pub(crate) struct Facts {
     /// The device, with its address, name, class, UUIDs, modalias and paired state.
     pub(crate) nearby: Nearby,
-    /// BR/EDR or one of the LE address types.
-    pub(crate) address_type: AddressType,
     /// The RSSI BlueZ reports; `None` when the device is not in range (or the property is gone).
     pub(crate) rssi: Option<i16>,
 }
@@ -41,16 +37,11 @@ pub(crate) struct SeenFilter {
 impl SeenFilter {
     /// A device was added or one of its properties changed.
     pub(crate) fn update(&mut self, facts: Facts) -> Option<ScanEvent> {
-        let Facts {
-            nearby,
-            address_type,
-            rssi,
-        } = facts;
-        if address_type != AddressType::BrEdr {
-            return None;
-        }
+        let Facts { nearby, rssi } = facts;
         let key = nearby.addr.0;
-        if rssi.is_none() {
+        // In range (RSSI) and a Class of Device: BR/EDR inquiry reports Class, LE-only devices
+        // never have one (derived-doc: BlueZ doc/org.bluez.Device.rst `Class`, see the tests).
+        if rssi.is_none() || nearby.class.is_none() {
             return self
                 .listed
                 .remove(&key)
@@ -157,6 +148,8 @@ pub(crate) struct ScanSupervisor {
     last: Option<AdapterState>,
     wish: bool,
     discovering: bool,
+    /// Discovery ended by itself: no restart until the next poll tick (one per `ADAPTER_POLL`).
+    hold: bool,
 }
 
 impl ScanSupervisor {
@@ -166,7 +159,13 @@ impl ScanSupervisor {
             last: None,
             wish: true,
             discovering: false,
+            hold: false,
         }
+    }
+
+    /// Whether the supervisor believes discovery is running.
+    pub(crate) fn is_discovering(&self) -> bool {
+        self.discovering
     }
 
     /// Takes one input and says what to do.
@@ -180,7 +179,7 @@ impl ScanSupervisor {
                 }
                 self.last = Some(state);
                 if ready {
-                    if self.wish && !self.discovering {
+                    if self.wish && !self.discovering && !self.hold {
                         self.discovering = true;
                         out.push(SupAction::StartDiscovery);
                     }
@@ -194,11 +193,13 @@ impl ScanSupervisor {
             }
             SupInput::StreamEnded => {
                 self.discovering = false;
+                self.hold = true;
                 out.push(SupAction::Emit(ScanEvent::Stopped));
-                out.push(SupAction::CheckAdapter);
+                out.push(SupAction::PollIn(ADAPTER_POLL));
             }
             SupInput::Tick => {
-                if !self.last.as_ref().is_some_and(is_ready) {
+                let held = std::mem::take(&mut self.hold);
+                if held || !self.last.as_ref().is_some_and(is_ready) {
                     out.push(SupAction::CheckAdapter);
                 }
             }
@@ -207,7 +208,11 @@ impl ScanSupervisor {
                 if !on && self.discovering {
                     self.discovering = false;
                     out.push(SupAction::StopDiscovery);
-                } else if on && !self.discovering && self.last.as_ref().is_some_and(is_ready) {
+                } else if on
+                    && !self.discovering
+                    && !self.hold
+                    && self.last.as_ref().is_some_and(is_ready)
+                {
                     self.discovering = true;
                     out.push(SupAction::StartDiscovery);
                 }
@@ -218,7 +223,7 @@ impl ScanSupervisor {
 }
 
 use std::collections::{HashSet, VecDeque};
-use std::future::pending;
+use std::future::{Future, pending};
 use std::pin::Pin;
 
 use bluer::{
@@ -229,7 +234,7 @@ use dc_protocol::model::Uuid128;
 use futures_util::stream::{SelectAll, Stream, StreamExt};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{MissedTickBehavior, Sleep, interval, sleep};
+use tokio::time::{MissedTickBehavior, Sleep, interval, sleep, timeout};
 
 use crate::BoxFuture;
 use crate::bluez::{modalias_string, sanitize};
@@ -240,6 +245,14 @@ type Boxed<T> = Pin<Box<dyn Stream<Item = T> + Send>>;
 /// The D-Bus errors that mean `org.bluez` is not there or did not answer.
 const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
+
+/// How long one D-Bus call may take before the scan counts the Bluetooth service as not
+/// answering (bluer's own limit is 120 s, far too long for a screen that shows live rows).
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The most events held for a consumer that does not read. Past it the scan ends (its channel
+/// closes) rather than drop an event and leave a stale list.
+const OUTBOX_LIMIT: usize = 1024;
 
 /// Sorts a bluer error into what the adapter lookup can say about it.
 #[expect(
@@ -259,28 +272,52 @@ fn classify(e: &bluer::Error) -> LookupFailure {
     }
 }
 
-/// Reads what the filter needs about one device. `None` when BlueZ cannot answer for it any more
-/// (it was removed meanwhile): the caller treats that as removed, never as still nearby.
-async fn read_facts(adapter: &Adapter, address: Address) -> Option<Facts> {
-    let device = adapter.device(address).ok()?;
-    let address_type = device.address_type().await.ok()?;
-    let rssi = device.rssi().await.ok()?;
+/// Runs one D-Bus call with [`CALL_TIMEOUT`]: no answer in time is `ServiceUnknown`.
+async fn call<T>(fut: impl Future<Output = bluer::Result<T>>) -> Result<T, LookupFailure> {
+    match timeout(CALL_TIMEOUT, fut).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(e)) => Err(classify(&e)),
+        Err(_elapsed) => Err(LookupFailure::ServiceUnknown),
+    }
+}
+
+/// Whether a failed read of one device means the device is gone (not that BlueZ is).
+fn device_is_gone(failure: &LookupFailure) -> bool {
+    match failure {
+        LookupFailure::NoAdapter | LookupFailure::Other(_) => true,
+        LookupFailure::ServiceUnknown => false,
+    }
+}
+
+/// Reads what the filter needs about one device. `Ok(None)` when the device is gone (the caller
+/// unlists it, never keeps it as still nearby); `Err` when BlueZ did not answer.
+async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>, LookupFailure> {
+    let Ok(device) = adapter.device(address) else {
+        return Ok(None);
+    };
+    macro_rules! read {
+        ($e:expr) => {
+            match call($e).await {
+                Ok(v) => v,
+                Err(f) if device_is_gone(&f) => return Ok(None),
+                Err(f) => return Err(f),
+            }
+        };
+    }
+    let rssi = read!(device.rssi());
+    let class = read!(device.class());
     let mut nearby = Nearby {
         addr: BtAddr(address.0),
         name: None,
-        class: None,
+        class,
         uuids: Vec::new(),
         modalias: None,
         paired: false,
     };
-    // Rows the filter will not list need no more than these two reads.
-    if address_type == AddressType::BrEdr && rssi.is_some() {
-        nearby.name = device.name().await.ok()?;
-        nearby.class = device.class().await.ok()?;
-        let mut uuids: Vec<Uuid128> = device
-            .uuids()
-            .await
-            .ok()?
+    // A row the filter will not list needs no more than these two reads.
+    if rssi.is_some() && class.is_some() {
+        nearby.name = read!(device.name());
+        let mut uuids: Vec<Uuid128> = read!(device.uuids())
             .unwrap_or_default()
             .iter()
             .map(|u| Uuid128(*u.as_bytes()))
@@ -288,19 +325,14 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Option<Facts> {
         uuids.sort_by_key(|u| u.0);
         nearby.uuids = uuids;
         // A malformed modalias is an unknown one.
-        nearby.modalias = device
-            .modalias()
-            .await
-            .ok()
-            .flatten()
-            .map(|m| modalias_string(&m.source, m.vendor, m.product, m.device));
-        nearby.paired = device.is_paired().await.ok()?;
+        nearby.modalias = match call(device.modalias()).await {
+            Ok(m) => m.map(|m| modalias_string(&m.source, m.vendor, m.product, m.device)),
+            Err(LookupFailure::ServiceUnknown) => return Err(LookupFailure::ServiceUnknown),
+            Err(LookupFailure::NoAdapter | LookupFailure::Other(_)) => None,
+        };
+        nearby.paired = read!(device.is_paired());
     }
-    Some(Facts {
-        nearby,
-        address_type,
-        rssi,
-    })
+    Ok(Some(Facts { nearby, rssi }))
 }
 
 /// Starts a scan on `session`, its tasks running on `runtime`. Dropping the [`ScanSession`] (or
@@ -318,27 +350,41 @@ pub(crate) fn scan<'a>(session: &'a Session, runtime: &'a Handle) -> BoxFuture<'
 struct Run {
     session: Session,
     tx: mpsc::Sender<ScanEvent>,
+    /// Events not yet accepted by the channel. Queuing here, not awaiting the channel, keeps the
+    /// task answering the wish watch while the consumer is not reading.
+    outbox: VecDeque<ScanEvent>,
     adapter: Option<Adapter>,
     supervisor: ScanSupervisor,
     filter: SeenFilter,
     /// The discovery stream; dropping it stops discovery.
     discovery: Option<Boxed<AdapterEvent>>,
-    /// One stream of "this device's properties changed" per listed-or-candidate device.
+    /// One stream of "this device's properties changed" per candidate device.
     devices: SelectAll<Boxed<Address>>,
     tracked: HashSet<Address>,
     timer: Option<Pin<Box<Sleep>>>,
 }
 
+/// What the loop reacts to.
+enum Ev {
+    Wish(bool),
+    Adapter(Option<AdapterEvent>),
+    Device(Address),
+    Timer,
+    Sweep,
+}
+
 impl Run {
+    fn send(&mut self, event: ScanEvent) {
+        self.outbox.push_back(event);
+    }
+
     async fn lookup(&mut self) -> AdapterState {
-        let found = match self.session.default_adapter().await {
-            Ok(adapter) => adapter
-                .is_powered()
-                .await
-                .map(|on| (adapter, on))
-                .map_err(|e| classify(&e)),
-            Err(e) => Err(classify(&e)),
-        };
+        let found = async {
+            let adapter = call(self.session.default_adapter()).await?;
+            let on = call(adapter.is_powered()).await?;
+            Ok::<_, LookupFailure>((adapter, on))
+        }
+        .await;
         match found {
             Ok((adapter, on)) => {
                 self.adapter = Some(adapter);
@@ -351,23 +397,25 @@ impl Run {
         }
     }
 
-    /// Starts BR/EDR discovery. `Err` carries the state to report instead.
+    /// Starts BR/EDR discovery: inquiry results only (BlueZ `SetDiscoveryFilter`, Transport
+    /// "bredr"). `Err` carries the state to report instead.
     async fn start(&mut self) -> Result<(), AdapterState> {
         let adapter = self.adapter.clone().ok_or(AdapterState::NoAdapter)?;
-        let failed = |e: bluer::Error| adapter_from(Err(classify(&e)));
+        let failed = |f: LookupFailure| adapter_from(Err(f));
         let filter = DiscoveryFilter {
             transport: DiscoveryTransport::BrEdr,
             ..DiscoveryFilter::default()
         };
-        adapter.set_discovery_filter(filter).await.map_err(failed)?;
-        let stream = adapter.discover_devices().await.map_err(failed)?;
+        call(adapter.set_discovery_filter(filter))
+            .await
+            .map_err(failed)?;
+        let stream = call(adapter.discover_devices()).await.map_err(failed)?;
         self.discovery = Some(Box::pin(stream));
         Ok(())
     }
 
-    /// Feeds `input` to the supervisor and runs what it asks, and what that leads to. `false`
-    /// when the receiver is gone.
-    async fn feed(&mut self, input: SupInput) -> bool {
+    /// Feeds `input` to the supervisor and runs what it asks, and what that leads to.
+    async fn feed(&mut self, input: SupInput) {
         let mut queue = VecDeque::from([input]);
         while let Some(input) = queue.pop_front() {
             for action in self.supervisor.on(input) {
@@ -380,17 +428,13 @@ impl Run {
                             | ScanEvent::Gone(_)
                             | ScanEvent::Stopped => false,
                         };
-                        if !send(&self.tx, event).await {
-                            return false;
-                        }
+                        self.send(event);
                         if left_ready {
                             // Nothing is nearby while the adapter is off or gone.
                             self.devices = SelectAll::new();
                             self.tracked.clear();
                             for gone in self.filter.drain_gone() {
-                                if !send(&self.tx, gone).await {
-                                    return false;
-                                }
+                                self.send(gone);
                             }
                         }
                     }
@@ -408,28 +452,33 @@ impl Run {
                 }
             }
         }
-        true
     }
 
-    /// Re-reads one device and sends what the filter makes of it. `false` when the receiver is
-    /// gone.
-    async fn refresh(&mut self, address: Address) -> bool {
+    /// Re-reads one device and sends what the filter makes of it.
+    async fn refresh(&mut self, address: Address) {
         let Some(adapter) = self.adapter.clone() else {
-            return true;
+            return;
         };
-        let Some(facts) = read_facts(&adapter, address).await else {
+        let facts = match read_facts(&adapter, address).await {
+            Ok(facts) => facts,
+            Err(failure) => {
+                // BlueZ did not answer: say so, which also unlists every row.
+                self.feed(SupInput::Lookup(adapter_from(Err(failure))))
+                    .await;
+                return;
+            }
+        };
+        let event = if let Some(facts) = facts {
+            if facts.nearby.class.is_some() && self.tracked.insert(address) {
+                self.follow(&adapter, address).await;
+            }
+            self.filter.update(facts)
+        } else {
             self.tracked.remove(&address);
-            return match self.filter.removed(BtAddr(address.0)) {
-                Some(event) => send(&self.tx, event).await,
-                None => true,
-            };
+            self.filter.removed(BtAddr(address.0))
         };
-        if facts.address_type == AddressType::BrEdr && self.tracked.insert(address) {
-            self.follow(&adapter, address).await;
-        }
-        match self.filter.update(facts) {
-            Some(event) => send(&self.tx, event).await,
-            None => true,
+        if let Some(event) = event {
+            self.send(event);
         }
     }
 
@@ -439,34 +488,66 @@ impl Run {
         let Ok(device) = adapter.device(address) else {
             return;
         };
-        let Ok(events) = device.events().await else {
+        let Ok(Ok(events)) = timeout(CALL_TIMEOUT, device.events()).await else {
             return;
         };
         self.devices.push(Box::pin(events.map(move |_| address)));
     }
 
-    async fn adapter_event(&mut self, event: AdapterEvent) -> bool {
-        match event {
-            AdapterEvent::DeviceAdded(address) => self.refresh(address).await,
-            AdapterEvent::DeviceRemoved(address) => {
+    async fn handle(&mut self, ev: Ev) {
+        match ev {
+            Ev::Wish(on) => self.feed(SupInput::SetDiscovering(on)).await,
+            Ev::Adapter(Some(AdapterEvent::DeviceAdded(address))) | Ev::Device(address) => {
+                self.refresh(address).await;
+            }
+            Ev::Adapter(Some(AdapterEvent::DeviceRemoved(address))) => {
                 self.tracked.remove(&address);
-                match self.filter.removed(BtAddr(address.0)) {
-                    Some(event) => send(&self.tx, event).await,
-                    None => true,
+                if let Some(event) = self.filter.removed(BtAddr(address.0)) {
+                    self.send(event);
                 }
             }
             // The stream ends by itself on `Discovering(false)`; nothing else matters here.
-            AdapterEvent::PropertyChanged(_) => true,
+            Ev::Adapter(Some(AdapterEvent::PropertyChanged(_))) => {}
+            Ev::Adapter(None) => {
+                self.discovery = None;
+                self.feed(SupInput::StreamEnded).await;
+            }
+            Ev::Timer => self.feed(SupInput::Tick).await,
+            Ev::Sweep => self.sweep().await,
+        }
+    }
+
+    /// Confirms the adapter is still there and ready (the discovery stream can end silently when
+    /// bluetoothd restarts), that BlueZ still says it is discovering when we think it is, and that
+    /// each listed device still has an RSSI (bluer does not report a property BlueZ invalidates).
+    /// None of these may leave a stale row or a dead scan.
+    async fn sweep(&mut self) {
+        let state = self.lookup().await;
+        let ready = is_ready(&state);
+        self.feed(SupInput::Lookup(state)).await;
+        if !ready {
+            return;
+        }
+        if self.supervisor.is_discovering() {
+            let discovering = match &self.adapter {
+                Some(adapter) => call(adapter.is_discovering()).await.unwrap_or(false),
+                None => false,
+            };
+            if self.discovery.is_none() || !discovering {
+                self.discovery = None;
+                self.feed(SupInput::StreamEnded).await;
+            }
+        }
+        for addr in self.filter.listed() {
+            // An earlier refresh may have unlisted everything (BlueZ did not answer).
+            if self.filter.listed().contains(&addr) {
+                self.refresh(Address::new(addr.0)).await;
+            }
         }
     }
 }
 
-/// Sends `event`. `false` when the receiver is gone, which ends the scan.
-async fn send(tx: &mpsc::Sender<ScanEvent>, event: ScanEvent) -> bool {
-    tx.send(event).await.is_ok()
-}
-
-/// The next event of the discovery stream; waits forever while there is none. `None` when it ended.
+/// The next event of the discovery stream; waits forever while there is none.
 async fn next_adapter_event(stream: &mut Option<Boxed<AdapterEvent>>) -> Option<AdapterEvent> {
     match stream {
         Some(stream) => stream.next().await,
@@ -490,6 +571,7 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
     let mut run = Run {
         session,
         tx,
+        outbox: VecDeque::new(),
         adapter: None,
         supervisor: ScanSupervisor::new(),
         filter: SeenFilter::default(),
@@ -498,64 +580,67 @@ async fn run(session: Session, tx: mpsc::Sender<ScanEvent>, mut wish: watch::Rec
         tracked: HashSet::new(),
         timer: None,
     };
-    // Every ADAPTER_POLL: confirm the adapter is still there and ready (the discovery stream can
-    // end silently when bluetoothd restarts) and that each listed device still has an RSSI (bluer
-    // does not report a property BlueZ invalidates). Neither may leave a stale row.
     let mut sweep = interval(ADAPTER_POLL);
     sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    if !run.feed(SupInput::Tick).await {
-        return;
-    }
+    sweep.reset();
+    let mut next = Some(Ev::Timer);
     loop {
-        let alive = tokio::select! {
-            changed = wish.changed() => {
-                if changed.is_err() {
-                    return;
-                }
-                let on = *wish.borrow_and_update();
-                run.feed(SupInput::SetDiscovering(on)).await
-            }
-            event = next_adapter_event(&mut run.discovery) => {
-                if let Some(event) = event {
-                    run.adapter_event(event).await
-                } else {
-                    run.discovery = None;
-                    run.feed(SupInput::StreamEnded).await
-                }
-            }
-            Some(address) = run.devices.next(), if !run.devices.is_empty() => {
-                run.refresh(address).await
-            }
-            () = timer_fired(&mut run.timer) => run.feed(SupInput::Tick).await,
-            _ = sweep.tick() => {
-                let state = run.lookup().await;
-                let mut alive = run.feed(SupInput::Lookup(state.clone())).await;
-                if alive && is_ready(&state) {
-                    for addr in run.filter.listed() {
-                        alive = run.refresh(Address::new(addr.0)).await;
-                        if !alive {
-                            break;
-                        }
+        if run.outbox.len() > OUTBOX_LIMIT {
+            return;
+        }
+        let ev = if let Some(ev) = next.take() {
+            ev
+        } else {
+            tokio::select! {
+                changed = wish.changed() => {
+                    if changed.is_err() {
+                        return;
                     }
+                    Ev::Wish(*wish.borrow_and_update())
                 }
-                alive
+                () = run.tx.closed() => return,
+                Ok(permit) = run.tx.reserve(), if !run.outbox.is_empty() => {
+                    if let Some(event) = run.outbox.pop_front() {
+                        permit.send(event);
+                    }
+                    continue;
+                }
+                event = next_adapter_event(&mut run.discovery) => Ev::Adapter(event),
+                Some(address) = run.devices.next(), if !run.devices.is_empty() => {
+                    Ev::Device(address)
+                }
+                () = timer_fired(&mut run.timer) => Ev::Timer,
+                _ = sweep.tick() => Ev::Sweep,
             }
         };
-        if !alive {
-            return;
+        // A change of the wish (or the session closing) is acted on while a call is in flight:
+        // the work is dropped and the newest wish handled at once.
+        let wish_seen = {
+            let work = run.handle(ev);
+            tokio::select! {
+                () = work => None,
+                changed = wish.changed() => Some(changed.is_ok()),
+            }
+        };
+        match wish_seen {
+            None => {}
+            Some(false) => return,
+            Some(true) => next = Some(Ev::Wish(*wish.borrow_and_update())),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bluer::{ErrorKind, InternalErrorKind};
+    use bluer::{AddressType, ErrorKind, InternalErrorKind};
 
     use super::*;
 
     const ADDR: BtAddr = BtAddr([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
 
-    fn facts(address_type: AddressType, rssi: Option<i16>) -> Facts {
+    /// `_address_type` is what bluer reads from BlueZ ("public" is `LePublic`, "random" is
+    /// `LeRandom`; `BrEdr` is never produced for a `Device1`): the filter must not depend on it.
+    fn facts(_address_type: AddressType, rssi: Option<i16>) -> Facts {
         Facts {
             nearby: Nearby {
                 addr: ADDR,
@@ -565,7 +650,6 @@ mod tests {
                 modalias: None,
                 paired: false,
             },
-            address_type,
             rssi,
         }
     }
@@ -575,11 +659,11 @@ mod tests {
     #[test]
     fn remembered_devices_are_not_listed_until_seen() {
         let mut f = SeenFilter::default();
-        assert_eq!(f.update(facts(AddressType::BrEdr, None)), None);
-        let found = f.update(facts(AddressType::BrEdr, Some(-60)));
+        assert_eq!(f.update(facts(AddressType::LePublic, None)), None);
+        let found = f.update(facts(AddressType::LePublic, Some(-60)));
         assert_eq!(
             found,
-            Some(ScanEvent::Found(facts(AddressType::BrEdr, None).nearby))
+            Some(ScanEvent::Found(facts(AddressType::LePublic, None).nearby))
         );
         assert_eq!(f.listed(), vec![ADDR]);
     }
@@ -587,33 +671,62 @@ mod tests {
     #[test]
     fn gone_removes_the_row() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::BrEdr, Some(-60)));
+        f.update(facts(AddressType::LePublic, Some(-60)));
         assert_eq!(f.removed(ADDR), Some(ScanEvent::Gone(ADDR)));
         assert_eq!(f.removed(ADDR), None);
 
-        f.update(facts(AddressType::BrEdr, Some(-60)));
+        f.update(facts(AddressType::LePublic, Some(-60)));
         assert_eq!(
-            f.update(facts(AddressType::BrEdr, None)),
+            f.update(facts(AddressType::LePublic, None)),
             Some(ScanEvent::Gone(ADDR))
         );
         assert_eq!(f.listed(), Vec::new());
     }
 
+    // derived-doc: BlueZ doc/org.bluez.Device.rst, `AddressType` ("public" for BR/EDR and
+    // dual-mode devices; bluer parses "public" as `LePublic`, "random" as `LeRandom`) and
+    // `Class` ("only present for BR/EDR devices"); doc/org.bluez.Adapter.rst `SetDiscoveryFilter`
+    // `Transport` "bredr". https://git.kernel.org/pub/scm/bluetooth/bluez.git/tree/doc, read
+    // 2026-12-01. This replaces `le_only_entries_are_ignored`, whose `LePublic` assertion
+    // encoded a misreading (review C1): a real BR/EDR headphone reports AddressType "public".
     #[test]
-    fn le_only_entries_are_ignored() {
+    fn a_public_address_device_with_a_class_and_rssi_is_listed() {
         let mut f = SeenFilter::default();
-        assert_eq!(f.update(facts(AddressType::LeRandom, Some(-40))), None);
-        assert_eq!(f.update(facts(AddressType::LePublic, Some(-40))), None);
+        let found = f.update(facts(AddressType::LePublic, Some(-45)));
+        assert_eq!(
+            found,
+            Some(ScanEvent::Found(facts(AddressType::LePublic, None).nearby))
+        );
+        assert_eq!(f.listed(), vec![ADDR]);
+    }
+
+    #[test]
+    fn le_devices_without_a_class_are_not_listed() {
+        let mut f = SeenFilter::default();
+        for ty in [AddressType::LeRandom, AddressType::LePublic] {
+            let mut le = facts(ty, Some(-40));
+            le.nearby.class = None;
+            assert_eq!(f.update(le), None);
+        }
         assert_eq!(f.listed(), Vec::new());
+    }
+
+    #[test]
+    fn a_listed_device_that_loses_its_class_is_gone() {
+        let mut f = SeenFilter::default();
+        f.update(facts(AddressType::LePublic, Some(-45)));
+        let mut lost = facts(AddressType::LePublic, Some(-45));
+        lost.nearby.class = None;
+        assert_eq!(f.update(lost), Some(ScanEvent::Gone(ADDR)));
     }
 
     #[test]
     fn a_changed_listed_device_is_changed_once() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::BrEdr, Some(-60)));
+        f.update(facts(AddressType::LePublic, Some(-60)));
         // an RSSI-only change is not a change of the row
-        assert_eq!(f.update(facts(AddressType::BrEdr, Some(-50))), None);
-        let mut renamed = facts(AddressType::BrEdr, Some(-50));
+        assert_eq!(f.update(facts(AddressType::LePublic, Some(-50))), None);
+        let mut renamed = facts(AddressType::LePublic, Some(-50));
         renamed.nearby.name = Some("Buds Pro".to_owned());
         assert_eq!(
             f.update(renamed.clone()),
@@ -624,7 +737,7 @@ mod tests {
     #[test]
     fn leaving_ready_unlists_every_row() {
         let mut f = SeenFilter::default();
-        f.update(facts(AddressType::BrEdr, Some(-60)));
+        f.update(facts(AddressType::LePublic, Some(-60)));
         assert_eq!(f.drain_gone(), vec![ScanEvent::Gone(ADDR)]);
         assert_eq!(f.listed(), Vec::new());
         assert_eq!(f.drain_gone(), Vec::new());
@@ -727,11 +840,15 @@ mod tests {
     fn stream_end_is_stopped_not_empty() {
         let mut s = ScanSupervisor::new();
         s.on(SupInput::Lookup(AdapterState::Ready));
-        let actions = s.on(SupInput::StreamEnded);
+        // I3: the re-check comes after ADAPTER_POLL, never at once
         assert_eq!(
-            actions,
-            vec![SupAction::Emit(ScanEvent::Stopped), SupAction::CheckAdapter]
+            s.on(SupInput::StreamEnded),
+            vec![
+                SupAction::Emit(ScanEvent::Stopped),
+                SupAction::PollIn(ADAPTER_POLL)
+            ]
         );
+        assert_eq!(s.on(SupInput::Tick), vec![SupAction::CheckAdapter]);
         // still ready after the re-check: discovery restarts, the state is not repeated
         assert_eq!(
             s.on(SupInput::Lookup(AdapterState::Ready)),
@@ -746,6 +863,42 @@ mod tests {
                 SupAction::PollIn(ADAPTER_POLL)
             ]
         );
+    }
+
+    // I3 (review): a sweep lookup or a wish change between a stream end and the poll must not
+    // restart discovery early, and two stream ends in a row restart once per poll.
+    #[test]
+    fn restarts_after_stopped_are_throttled_to_one_per_poll() {
+        let mut s = ScanSupervisor::new();
+        s.on(SupInput::Lookup(AdapterState::Ready));
+        s.on(SupInput::StreamEnded);
+        assert_eq!(s.on(SupInput::Lookup(AdapterState::Ready)), Vec::new());
+        assert_eq!(s.on(SupInput::SetDiscovering(true)), Vec::new());
+        assert_eq!(s.on(SupInput::Tick), vec![SupAction::CheckAdapter]);
+        assert_eq!(
+            s.on(SupInput::Lookup(AdapterState::Ready)),
+            vec![SupAction::StartDiscovery]
+        );
+        // it ends at once again: held again until the next poll
+        assert_eq!(
+            s.on(SupInput::StreamEnded),
+            vec![
+                SupAction::Emit(ScanEvent::Stopped),
+                SupAction::PollIn(ADAPTER_POLL)
+            ]
+        );
+        assert_eq!(s.on(SupInput::Lookup(AdapterState::Ready)), Vec::new());
+    }
+
+    // I4 (review): the glue asks whether the supervisor believes discovery is on.
+    #[test]
+    fn the_supervisor_knows_whether_discovery_is_on() {
+        let mut s = ScanSupervisor::new();
+        assert!(!s.is_discovering());
+        s.on(SupInput::Lookup(AdapterState::Ready));
+        assert!(s.is_discovering());
+        s.on(SupInput::StreamEnded);
+        assert!(!s.is_discovering());
     }
 
     #[test]
