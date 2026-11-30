@@ -307,9 +307,11 @@ struct Entry {
     supervised: bool,
     /// Why the OS refused to open the control channel, while that refusal stands. While it is
     /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
-    /// by a listing that reports the device disconnected, by a listing that succeeds after one that
-    /// failed, and when its model match changes (the snapshot is rebuilt then).
-    /// `Changed` does not clear it: the OS sends it for any property update.
+    /// by a listing that reports the device disconnected, and by a listing that succeeds after
+    /// one that failed. `Changed` does not clear it: the OS sends it for any property update, and
+    /// neither does a model-match change. A `Connected` event that arrives after the supervisor
+    /// ended but before the manager has stored its refusal is lost; it most likely belongs to the
+    /// connection just refused.
     refused: Option<&'static str>,
 }
 
@@ -747,7 +749,7 @@ async fn relist(
         });
         if recovering {
             for entry in devices.values_mut() {
-                entry.clear_refusal();
+                entry.clear_refusal(now);
             }
         }
         for (device, id) in list.iter().zip(seen) {
@@ -837,10 +839,15 @@ fn upsert(
     if entry.kind != kind && !entry.supervised {
         debug!(device = %id.short(), ?kind, "model match changed");
         entry.kind = kind;
-        entry.clear_refusal();
         entry
             .state
             .send_replace(kind.snapshot(id, device.name.clone(), since));
+        // The refusal describes the OS or adapter, not the model, so it stands; the rebuilt
+        // snapshot shows it again.
+        if let (Some(reason), Kind::SonyV1 { model, profile }) = (entry.refused, kind) {
+            let session = supervisor::SessionKind::SonyV1 { model, profile };
+            entry.state.send_modify(|s| session.refused(s, reason));
+        }
     }
     let name = device.name.clone();
     entry.state.send_if_modified(|s| {
@@ -879,20 +886,39 @@ fn upsert(
 }
 
 impl Entry {
-    /// Allows the next listing to spawn a supervisor again.
-    fn clear_refusal(&mut self) {
-        self.refused = None;
+    /// Allows the next listing to spawn a supervisor again, and takes the refusal off the
+    /// snapshot: the device shows as not connected, every reading `NotConnected`, until the next
+    /// listing says otherwise (a supervisor then moves it to `Connecting`). Without a refusal it
+    /// changes nothing.
+    fn clear_refusal(&mut self, now: Timestamp) {
+        if self.refused.take().is_none() {
+            return;
+        }
         if matches!(self.control, Control::Refused(_)) {
             self.control = Control::Idle;
+        }
+        if let Kind::SonyV1 { model, profile } = self.kind {
+            let session = supervisor::SessionKind::SonyV1 { model, profile };
+            self.state.send_if_modified(|s| {
+                let before = s.clone();
+                if !matches!(s.link, LinkState::NotConnected { .. }) {
+                    s.link = LinkState::NotConnected {
+                        last_seen: Some(now),
+                    };
+                }
+                session.unreadable(s, &ReadError::NotConnected);
+                *s != before
+            });
         }
     }
 }
 
 /// Clears the refusal of the device with this address.
 fn clear_refusals(shared: &Shared, addr: BtAddr) {
+    let now = shared.clock.now();
     for entry in shared.devices().values_mut() {
         if entry.addr == addr {
-            entry.clear_refusal();
+            entry.clear_refusal(now);
         }
     }
 }
@@ -943,13 +969,7 @@ fn follow_refused(
         entry.mark_events_closed(session, now);
     } else if !connected {
         // A later `connected: true` is a new connection.
-        entry.clear_refusal();
-        entry.state.send_if_modified(|s| {
-            let before = s.clone();
-            os_link(&mut s.link, false, now);
-            session.unreadable(s, &ReadError::NotConnected);
-            *s != before
-        });
+        entry.clear_refusal(now);
     } else {
         entry
             .state

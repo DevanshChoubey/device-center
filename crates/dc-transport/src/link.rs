@@ -132,9 +132,7 @@ pub enum TransportError {
         reason: &'static str,
     },
     /// The OS does not let device-center use Bluetooth until the user allows it.
-    #[error(
-        "device-center is not allowed to use Bluetooth; allow it in the system's privacy settings"
-    )]
+    #[error("{}", PERMISSION_DENIED)]
     PermissionDenied,
 }
 

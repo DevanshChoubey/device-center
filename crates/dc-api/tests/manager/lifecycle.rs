@@ -470,3 +470,106 @@ async fn a_refusal_that_arrives_after_the_event_stream_closed_shows_not_connecte
     assert!(shows_reason(s, &why), "{s:?}");
     assert_eq!(scripted.opens(), vec![0]);
 }
+
+// Review round 1. A refusal that is cleared must not leave the snapshot describing it.
+fn shows_no_refusal(s: &DeviceSnapshot) -> bool {
+    !s.battery
+        .iter()
+        .any(|p| matches!(p.reading, Reading::Unsupported { .. }))
+        && !matches!(s.listening, Reading::Unsupported { .. })
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connected_event_racing_a_disconnect_leaves_the_device_not_connected() {
+    // review probe 1
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    scripted.inner.set_connected(false);
+    scripted.inject(TransportEvent::Connected(ADDR)).await;
+    scripted.inject(TransportEvent::Disconnected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(5_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(s.link, dc_core::LinkState::NotConnected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+    assert_eq!(scripted.opens(), vec![0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_switched_off_before_access_is_granted_is_not_connected() {
+    // review probe 2: the macOS path, the listing recovers while the headphones are off
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.list_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    scripted.inner.set_connected(false);
+    *scripted.list_error.lock().unwrap() = None;
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(5_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(s.link, dc_core::LinkState::NotConnected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_retry_after_a_cleared_refusal_does_not_show_the_old_refusal() {
+    // review probe 3
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.open_error.lock().unwrap() = Some(TransportError::NotPaired);
+    scripted.inject(TransportEvent::Connected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(3_000)).await.unwrap();
+    assert!(scripted.opens().len() >= 2, "{:?}", scripted.opens());
+    let s = &h.devices()[0];
+    assert!(
+        !matches!(s.link, dc_core::LinkState::Connected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+    // the device goes away: it ends not connected, still without the refusal
+    scripted.inner.set_connected(false);
+    scripted.inject(TransportEvent::Disconnected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(s.link, dc_core::LinkState::NotConnected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_match_change_keeps_the_refusal() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.modalias.lock().unwrap() = None; // the OS withholds the modalias for a moment
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    *scripted.modalias.lock().unwrap() = Some(XM4_MODALIAS.to_owned());
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    assert_eq!(scripted.opens(), vec![0]);
+    assert!(
+        shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED),
+        "{:?}",
+        h.devices()
+    );
+}
