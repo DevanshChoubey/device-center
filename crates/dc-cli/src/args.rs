@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::args_galaxy::GalaxyChange;
+use crate::args_pixel::PixelChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -140,6 +141,12 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Pixel Buds settings: `dc set <device> pixel <setting>`.
+    Pixel {
+        /// The setting.
+        #[command(subcommand)]
+        change: PixelChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.

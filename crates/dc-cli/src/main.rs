@@ -11,10 +11,12 @@
 mod app;
 mod args;
 mod args_galaxy;
+mod args_pixel;
 mod follow;
 mod pair;
 mod render;
 mod render_galaxy;
+mod render_pixel;
 mod select;
 
 use std::fmt::Write as _;
@@ -301,6 +303,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Pixel { change } => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -367,8 +370,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
-        // Task 10 words the Pixel readings; until then the current value is simply not shown.
-        Setting::Pixel(_) => Err("the CLI does not show Pixel Buds readings yet".to_owned()),
+        Setting::Pixel(pixel) => match &s.pixel {
+            Some(readings) => render_pixel::confirmed_value(readings, pixel),
+            None => Err("the device has no Pixel Buds readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && pixel_settled(s)
         }
     }
 }
@@ -115,6 +116,20 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.ambient_custom))
 }
 
+/// Whether every Pixel Buds reading has this link's answer (a device without them has none to
+/// wait for).
+fn pixel_settled(s: &DeviceSnapshot) -> bool {
+    let Some(p) = &s.pixel else {
+        return true;
+    };
+    !(waiting(&p.noise_control)
+        || waiting(&p.noise_modes)
+        || waiting(&p.volume_eq)
+        || waiting(&p.eq)
+        || waiting(&p.eq_preset)
+        || waiting(&p.last_saved_eq))
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
@@ -134,22 +149,27 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications);
-    sony || s.galaxy.as_ref().is_some_and(|g| {
-        pending(&g.noise_control)
-            || pending(&g.ambient_level)
-            || pending(&g.anc_level)
-            || pending(&g.noise_cycle)
-            || pending(&g.detect_conversations)
-            || pending(&g.conversation_timeout)
-            || pending(&g.eq)
-            || pending(&g.stereo_balance)
-            || pending(&g.touch_lock)
-            || pending(&g.touch_and_hold)
-            || pending(&g.sidetone)
-            || pending(&g.one_earbud)
-            || pending(&g.outside_double_tap)
-            || pending(&g.ambient_custom)
-    })
+    let pixel = s
+        .pixel
+        .as_ref()
+        .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq));
+    sony || pixel
+        || s.galaxy.as_ref().is_some_and(|g| {
+            pending(&g.noise_control)
+                || pending(&g.ambient_level)
+                || pending(&g.anc_level)
+                || pending(&g.noise_cycle)
+                || pending(&g.detect_conversations)
+                || pending(&g.conversation_timeout)
+                || pending(&g.eq)
+                || pending(&g.stereo_balance)
+                || pending(&g.touch_lock)
+                || pending(&g.touch_and_hold)
+                || pending(&g.sidetone)
+                || pending(&g.one_earbud)
+                || pending(&g.outside_double_tap)
+                || pending(&g.ambient_custom)
+        })
 }
 
 /// Whether another app holds the device's control channel.
