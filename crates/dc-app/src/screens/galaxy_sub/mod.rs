@@ -13,7 +13,7 @@ use crate::theme::tokens::Palette;
 use crate::view::device::{Scope, model_label};
 use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
-use crate::view::headphones::{BannerTone, link_banner};
+use crate::view::headphones::{BannerTone, hero_tone, link_banner};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
@@ -58,6 +58,13 @@ pub fn show(
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
         SubPage::Sound | SubPage::Controls | SubPage::Battery => None,
     }
+}
+
+/// The tone of a Galaxy sub page: the device's, grey while it is not live (mock :911, `--tone`
+/// is `#7d8293` when `!isLiveish(d)`, on every page). The rule of the device page's hero
+/// ([`hero_tone`]), so every Galaxy page turns grey in the same states.
+pub(crate) fn page_tone(core: &AppCore, device: &DeviceSnapshot) -> egui::Color32 {
+    hero_tone(core.devices(), device)
 }
 
 /// The banner of the device's link (mock `linkBanner`) over the values the page draws, if the
@@ -117,8 +124,9 @@ pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, can_change: bool, pal: &
     status_line(ui, &line, pal)
 }
 
-/// A titled group with its write line and footnote (mock `grp`, :1070), its "Try again" not
-/// gated. A group that gates it uses [`grp_gated`].
+/// A titled group with its write line and footnote (mock `grp`, :1070), for a group whose
+/// controls write nothing (About): any "Try again" of `line` is drawn disabled. A group with
+/// writes uses [`grp_gated`].
 pub(crate) fn grp(
     ui: &mut Ui,
     title: &str,
@@ -127,7 +135,7 @@ pub(crate) fn grp(
     line: &WriteLine,
     note: Option<&str>,
 ) -> bool {
-    grp_gated(ui, title, pal, rows, (line, true), note)
+    grp_gated(ui, title, pal, rows, (line, false), note)
 }
 
 /// A titled group with its write line and footnote (mock `grp`, :1070). `rows` draws the rows.
