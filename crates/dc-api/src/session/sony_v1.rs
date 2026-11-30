@@ -47,7 +47,7 @@
 //!   earlier replies and notifications are held, not applied. A write not decided in its window
 //!   ends `NotConfirmed`. Residual: a GET the device dropped costs one spurious `NotConfirmed`
 //!   (the next write's reply pays the dropped one off and the write's own request is forgiven),
-//!   then writes work normally; a slow device whose own reply arrives after that forgiveness
+//!   then writes work normally (an owed GET is forgotten 30 s after its window closed); a slow device whose own reply arrives after that forgiveness
 //!   can settle the write after it; owed counts start at 0 on every link. A notification the
 //!   device sent after the read-back GET but before it handled our SET is not told apart.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).

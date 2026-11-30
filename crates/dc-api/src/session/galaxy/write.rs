@@ -366,9 +366,10 @@ impl Session {
                 return Ok(());
             }
         };
+        self.forget_expired_statuses();
         self.write = Some(PendingWrite {
             request: request.clone(),
-            remaining: self.status_owed,
+            remaining: u32::try_from(self.status_owed.len()).unwrap_or(u32::MAX),
             paid: false,
             reply,
         });
@@ -450,7 +451,7 @@ impl Session {
             // A status was paid off but none answered this write: the device dropped one of the
             // requests. This write's own 0x61 is given up so that it does not stay owed for the
             // link: one write ended `NotConfirmed`, the next works normally.
-            self.status_owed = self.status_owed.saturating_sub(1);
+            self.status_owed.pop();
         }
         let model = self.model;
         let mut confirmed = false;

@@ -40,7 +40,8 @@
 //!   until then the owed statuses and the update pushes are held, not applied. A write the
 //!   device does not answer in time ends `NotConfirmed`. Residual: a device that drops one reply
 //!   costs one spurious `NotConfirmed` (the next write's reply pays the dropped one off), then
-//!   works normally; owed counts start at 0 on every link.
+//!   works normally; an owed 0x61 is forgotten 30 s after its window closed; owed counts start
+//!   at 0 on every link.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -74,6 +75,8 @@ use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::{ApiError, DeviceSnapshot};
 
+/// How long after its window closed an owed 0x61 is forgotten (RFCOMM is ordered and reliable).
+const OWED_FORGET: Duration = Duration::from_secs(30);
 /// How long to wait for the extended status after asking (the wait Sony's session uses).
 const REPLY_WAIT: Duration = Duration::from_secs(5);
 
@@ -124,7 +127,7 @@ struct Session {
     /// answer to a later one: each extended status pays off one, oldest first, and a write
     /// carries the count it found as its gate. An expired request stays owed until a status
     /// pays it (a 0x61 the device pushed unasked pays one too: the wire cannot tell).
-    status_owed: u32,
+    status_owed: Vec<Instant>,
     /// How many extended statuses arrived on this link.
     status_count: u32,
     /// The manager info went out on this link.
@@ -158,7 +161,7 @@ impl Session {
             state,
             commands,
             status_due: None,
-            status_owed: 0,
+            status_owed: Vec::new(),
             status_count: 0,
             manager_info_sent: false,
             initialised: false,
@@ -220,9 +223,17 @@ impl Session {
         let sent_at = Instant::now();
         let due = sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at);
         self.status_due = Some(due);
-        self.status_owed = self.status_owed.saturating_add(1);
+        self.forget_expired_statuses();
+        let forget = due.checked_add(OWED_FORGET).unwrap_or(due);
+        self.status_owed.push(forget);
         self.send(&Request::ExtendedStatus).await?;
         Ok(due)
+    }
+
+    /// Owed 0x61 older than their forget time are dropped (a reply that late is not realistic).
+    pub(super) fn forget_expired_statuses(&mut self) {
+        let now = Instant::now();
+        self.status_owed.retain(|forget| *forget > now);
     }
 
     /// Whether a 0x61 we sent may still be answered.
@@ -376,8 +387,11 @@ impl Session {
         } else {
             Freshness::Live { received_at: now }
         };
-        self.status_owed = self.status_owed.saturating_sub(1);
-        if self.status_owed == 0 {
+        self.forget_expired_statuses();
+        if !self.status_owed.is_empty() {
+            self.status_owed.remove(0);
+        }
+        if self.status_owed.is_empty() {
             self.status_due = None;
         }
         self.status_count = self.status_count.wrapping_add(1);

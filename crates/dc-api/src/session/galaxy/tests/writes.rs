@@ -763,3 +763,24 @@ async fn owed_replies_do_not_survive_a_reconnect() {
         .await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
 }
+
+// Amendment 2: an owed reply is forgotten 30 s after its request expired. A refresh at 1000 is
+// dropped (expired 6000, forgotten 36000). A write at 40000 is decided by its one reply, so it is
+// Confirmed at once; inside the 30 s it would have been NotConfirmed (see
+// `a_dropped_reply_costs_one_not_confirmed_then_writes_work`).
+#[tokio::test(start_paused = true)]
+async fn an_owed_reply_is_forgotten_30_s_after_it_expired() {
+    let mut reply = status_payload();
+    reply[23] = 3;
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n40000 out {SET_AMBIENT_LEVEL_3}\n40000 out {OUT_STATUS}\n\
+         40100 in {}\n",
+        frame_hex(0x61, &reply)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(40_000).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    nothing_else_sent(&h, 60_000).await;
+}

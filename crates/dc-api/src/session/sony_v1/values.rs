@@ -6,6 +6,8 @@
 use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// Something the session waits to hear from the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,8 +52,15 @@ pub(super) struct Replies {
     /// identity on the wire, so a reply after its 5 s cannot be told from the answer to a later
     /// GET or to a write's read-back: a write is decided only by the reply that comes after every
     /// reply owed when it was sent (rule A5). Owed GETs never block a write.
-    owed: Vec<Want>,
+    /// Each entry carries the instant it is forgotten (its 5 s window plus [`OWED_FORGET`]): a
+    /// reply later than that is not a realistic event, so a dropped reply heals.
+    owed: Vec<(Want, Instant)>,
 }
+
+/// How long after its window closed an owed reply is forgotten (RFCOMM is ordered and reliable).
+pub(super) const OWED_FORGET: Duration = Duration::from_secs(30);
+/// How long a GET is waited for before it counts as expired.
+const GET_WINDOW: Duration = Duration::from_secs(5);
 
 impl Replies {
     fn slot(&mut self, want: Want) -> &mut u32 {
@@ -101,9 +110,16 @@ impl Replies {
     /// reply never pays off several.
     pub(super) fn bump(&mut self, want: Want) {
         self.bump_push(want);
-        if let Some(at) = self.owed.iter().position(|owed| *owed == want) {
+        self.forget_expired();
+        if let Some(at) = self.owed.iter().position(|(owed, _)| *owed == want) {
             self.owed.remove(at);
         }
+    }
+
+    /// Owed GETs older than their forget time are dropped.
+    fn forget_expired(&mut self) {
+        let now = Instant::now();
+        self.owed.retain(|(_, forget)| *forget > now);
     }
 
     /// A push arrived: counted, and no GET is answered by it.
@@ -124,19 +140,26 @@ impl Replies {
     /// A GET of `want` is about to go out; its reply is owed. Call before sending, as the reply
     /// can come before the send returns.
     pub(super) fn expect(&mut self, want: Want) {
-        self.owed.push(want);
+        self.forget_expired();
+        let now = Instant::now();
+        let forget = now
+            .checked_add(GET_WINDOW)
+            .and_then(|t| t.checked_add(OWED_FORGET))
+            .unwrap_or(now);
+        self.owed.push((want, forget));
     }
 
     /// How many replies of `want` are owed.
-    pub(super) fn owed(&self, want: Want) -> u32 {
-        let count = self.owed.iter().filter(|owed| **owed == want).count();
+    pub(super) fn owed(&mut self, want: Want) -> u32 {
+        self.forget_expired();
+        let count = self.owed.iter().filter(|(owed, _)| *owed == want).count();
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
     /// The newest owed GET of `want` is given up: a write's own read-back whose window closed
     /// while an older reply was paid, which means the device dropped one request of the two.
     pub(super) fn forgive_newest(&mut self, want: Want) {
-        if let Some(at) = self.owed.iter().rposition(|owed| *owed == want) {
+        if let Some(at) = self.owed.iter().rposition(|(owed, _)| *owed == want) {
             self.owed.remove(at);
         }
     }

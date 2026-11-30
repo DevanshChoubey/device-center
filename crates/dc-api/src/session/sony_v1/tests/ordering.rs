@@ -252,3 +252,24 @@ async fn owed_replies_do_not_survive_a_reconnect() {
     let write = second.set(Setting::Listening(ambient_12())).await;
     assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
 }
+
+// Amendment 2: an owed reply is forgotten 30 s after its request expired. W1's GET (sent 1010)
+// is dropped: expired 6010, forgotten 36010. A write inside the 30 s ends NotConfirmed (the
+// dropped-reply test above); W2 at 40000 is decided by its one reply, Confirmed.
+#[tokio::test(start_paused = true)]
+async fn an_owed_reply_is_forgotten_30_s_after_it_expired() {
+    let text = format!(
+        "{INIT}{SET_AMBIENT_12}40000 out {SET_AMBIENT_10_BODY}\n40010 in {ACK_IN_0}\n\
+         40010 out {GET_AMBIENT}\n40020 in {ACK_IN_1}\n40100 in {RET_AMBIENT_10_SEQ_1}\n\
+         40100 out {ACK_OUT_0}\n"
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let first = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(40_000).await;
+    let second = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, confirmed_listening(10, 40_100));
+}
