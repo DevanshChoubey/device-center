@@ -905,3 +905,53 @@ fn a_stale_firmware_from_the_last_link_is_not_reported_after_a_status() {
     apply_extended(&mut s, model, &status, snapshot_at(3060));
     assert_eq!(s.firmware.value().map(String::as_str), Some("R190XXU0AUA1"));
 }
+
+// our rule A1 and A2: the link is up and the device has not answered yet, so no reading is "not
+// connected" (that is false on a connected link); each is "not read yet", and a part keeps its
+// place. The harness seeds the snapshot as the manager does before a first link.
+#[tokio::test(start_paused = true)]
+async fn a_session_start_says_not_read_yet_not_not_connected() {
+    let mut h = start(INIT, None).await;
+    let s = h
+        .until("link up", |s| matches!(s.link, LinkState::Connected { .. }))
+        .await;
+    assert!(
+        s.galaxy
+            .as_ref()
+            .is_some_and(|g| g.noise_control.value().is_none()),
+        "the status has not been read yet"
+    );
+    let g = s.galaxy.as_ref().unwrap();
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
+    assert!(!s.battery.is_empty(), "the parts keep their place");
+    for part in &s.battery {
+        assert_eq!(
+            part.reading,
+            Reading::Error(ReadError::NotReadYet),
+            "{:?}",
+            part.part
+        );
+    }
+    assert_eq!(g.noise_control, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(g.eq, Reading::Error(ReadError::NotReadYet));
+}
+
+// our rule A1: a reading that said another app holds the channel is no longer true once this
+// session holds it, and it is not "not connected" either: it has not been read on this link yet.
+#[test]
+fn a_busy_reading_goes_back_to_not_read_yet() {
+    use super::super::values::{NotBusy, visit};
+
+    let model = pro();
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(model.name),
+        Some(DeviceClass::Earbuds),
+    );
+    galaxy_unreadable(&mut s, model, &ReadError::ControlChannelBusy);
+    visit(&mut s, &mut NotBusy);
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
+    let g = s.galaxy.as_ref().unwrap();
+    assert_eq!(g.noise_control, Reading::Error(ReadError::NotReadYet));
+}

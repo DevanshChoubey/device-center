@@ -448,6 +448,13 @@ impl dc_transport::Transport for OneChunk {
         })
     }
 
+    fn forget(
+        &self,
+        _addr: dc_transport::BtAddr,
+    ) -> dc_transport::BoxFuture<'_, Result<(), dc_transport::TransportError>> {
+        Box::pin(async { Err(dc_transport::TransportError::NotPaired) })
+    }
+
     fn events(&self) -> tokio::sync::mpsc::Receiver<dc_transport::TransportEvent> {
         tokio::sync::mpsc::channel(1).1
     }
@@ -536,6 +543,13 @@ impl dc_transport::Transport for Relisted {
                 tx: out_tx,
             })
         })
+    }
+
+    fn forget(
+        &self,
+        _addr: dc_transport::BtAddr,
+    ) -> dc_transport::BoxFuture<'_, Result<(), dc_transport::TransportError>> {
+        Box::pin(async { Err(dc_transport::TransportError::NotPaired) })
     }
 
     fn events(&self) -> tokio::sync::mpsc::Receiver<dc_transport::TransportEvent> {

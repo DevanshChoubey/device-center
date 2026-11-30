@@ -94,7 +94,7 @@ pub enum NameRule {
 }
 
 impl NameRule {
-    fn matches(&self, name: &str) -> bool {
+    pub(crate) fn matches(&self, name: &str) -> bool {
         match self {
             Self::Contains(part) => name.contains(part),
             Self::OneOf(names) => names.contains(&name),

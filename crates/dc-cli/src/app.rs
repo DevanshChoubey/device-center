@@ -9,6 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
+#[cfg(feature = "replay")]
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint, load_or_create_id_key};
 use dc_core::{Clock, DeviceId};
@@ -86,17 +87,21 @@ impl App {
                  before sharing."
             );
         }
-        let manager = if cli.replay.is_empty() {
+        #[cfg(feature = "replay")]
+        let replay: &[PathBuf] = &cli.replay;
+        #[cfg(not(feature = "replay"))]
+        let replay: &[PathBuf] = &[];
+        let manager = if replay.is_empty() {
             DeviceManager::start_system(clock.clone(), repaint, config)
+                .map_err(|e| start_failure(&e))?
         } else {
-            DeviceManager::start(replayed(&cli.replay)?, clock.clone(), repaint, config)
-        }
-        .map_err(|e| Failure::new(1, format!("device-center could not start: {e}")))?;
+            start_replay(replay, clock.clone(), repaint, config)?
+        };
         manager
             .listed()
             .wait()
             .map_err(|e| Failure::new(1, format!("Cannot list paired Bluetooth devices: {e}")))?;
-        let recorded_from = if cli.replay.is_empty() {
+        let recorded_from = if replay.is_empty() {
             RecordedFrom::Device
         } else {
             RecordedFrom::Replay
@@ -179,6 +184,32 @@ fn frame_sink(
     }))
 }
 
+fn start_failure(e: &dc_api::ApiError) -> Failure {
+    Failure::new(1, format!("device-center could not start: {e}"))
+}
+
+#[cfg(feature = "replay")]
+fn start_replay(
+    paths: &[PathBuf],
+    clock: Clock,
+    repaint: Repaint,
+    config: ManagerConfig,
+) -> Result<DeviceManager, Failure> {
+    DeviceManager::start(replayed(paths)?, clock, repaint, config).map_err(|e| start_failure(&e))
+}
+
+/// Unreachable: without the `replay` feature there is no `--replay` option to fill `paths`.
+#[cfg(not(feature = "replay"))]
+fn start_replay(
+    _paths: &[PathBuf],
+    _clock: Clock,
+    _repaint: Repaint,
+    _config: ManagerConfig,
+) -> Result<DeviceManager, Failure> {
+    Err(Failure::new(1, "This build of dc cannot replay fixtures."))
+}
+
+#[cfg(feature = "replay")]
 fn replayed(paths: &[PathBuf]) -> Result<testing::ReplayTransport, Failure> {
     let mut texts = Vec::new();
     for path in paths {

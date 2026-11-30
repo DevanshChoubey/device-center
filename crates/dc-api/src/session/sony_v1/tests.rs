@@ -827,19 +827,20 @@ async fn busy_readings_stop_saying_busy_when_the_session_starts() {
         .await;
     // Mid-init (nothing answered yet): our rule A1, not upstream. "Another app is using the
     // control channel" is false while we hold it; the readings show what a session shows before
-    // its first reply on a fresh link (`DeviceSnapshot::not_connected`): no battery part read
-    // yet, every other reading not read on this link. No value is guessed.
+    // its first reply on a fresh link: every reading, and the battery part that was busy, is
+    // not read yet (`ReadError::NotReadYet`; before it existed this test saw the part dropped
+    // and `NotConnected`, which under a connected link was misleading). No value is guessed.
     assert_eq!(s.link, LinkState::Connected { since: ms(0) });
-    assert_eq!(s.battery, Vec::new());
-    assert_eq!(s.listening, Reading::Error(ReadError::NotConnected));
-    assert_eq!(s.equalizer, Reading::Error(ReadError::NotConnected));
-    assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
+    assert_eq!(s.battery, single(Reading::Error(ReadError::NotReadYet)));
+    assert_eq!(s.listening, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(s.equalizer, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
 }
 
 #[tokio::test(start_paused = true)]
 async fn busy_reset_keeps_unsupported_and_other_errors() {
-    // Only the busy readings change; a feature the model lacks stays Unsupported, and another
-    // error is left for the session to replace.
+    // Only the busy readings change (to not read yet); a feature the model lacks stays
+    // Unsupported, and another error is left for the session to replace.
     let seed = |mut s: DeviceSnapshot| {
         s.battery = single(Reading::Error(ReadError::NoReply));
         s.listening = Reading::Error(ReadError::ControlChannelBusy);
@@ -853,14 +854,14 @@ async fn busy_reset_keeps_unsupported_and_other_errors() {
         })
         .await;
     assert_eq!(s.battery, single(Reading::Error(ReadError::NoReply)));
-    assert_eq!(s.listening, Reading::Error(ReadError::NotConnected));
+    assert_eq!(s.listening, Reading::Error(ReadError::NotReadYet));
     assert_eq!(
         s.equalizer,
         Reading::Unsupported {
             reason: "Equalizer is not on Test Cans".to_owned(),
         }
     );
-    assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
 }
 
 mod protocol;

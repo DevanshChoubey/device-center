@@ -643,7 +643,7 @@ fn model_for_color_id(id: u16) -> Option<GalaxyModelId> {
 }
 
 /// The model for a name, by the detector's rules in its order (`galaxyBudsDetector.js:82-112`).
-fn model_for_name(name: &str) -> Option<GalaxyModelId> {
+pub(crate) fn model_for_name(name: &str) -> Option<GalaxyModelId> {
     let lower = name.to_lowercase();
     let has = |part: &str| lower.contains(part);
     if has("buds4 pro") {

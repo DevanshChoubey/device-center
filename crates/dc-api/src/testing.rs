@@ -15,24 +15,34 @@
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
+//! - `disconnect-at-ms` (optional): each link drops that many milliseconds after it opened and the
+//!   device stays connected, so the link shows `Reconnecting`; as [`ReplayOptions::disconnect_at_ms`].
+//! - `gone-at-ms` (optional): the device goes away that many milliseconds after its link first
+//!   opened, so the link stays `Lost`; as [`ReplayOptions::gone_at_ms`].
+//!
+//! A header and the matching [`ReplayOptions`] field set the same thing; when both are present the
+//! fixture's header wins and the option is ignored, so a recorded session replays the same way
+//! whatever the caller passes (`replay`: a header of `busy` makes every open busy; with no header
+//! the option decides).
 //!
 //! The device is reported connected; every `open` replays the fixture from its start (see
 //! `dc_transport::RecordedTransport`).
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{
-    DeviceFacts, GALAXY_MEP_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID, Uuid128,
-};
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
-    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
-    TransportError, TransportEvent, parse,
+    BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
+    parse,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 
 use crate::frames::{FrameSink, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
 use crate::{DeviceManager, ManagerConfig, Repaint};
@@ -41,12 +51,20 @@ use crate::{DeviceManager, ManagerConfig, Repaint};
 pub type ReplayTransport = Arc<dyn Transport>;
 
 /// How a replayed device behaves beyond its fixture.
+///
+/// Each field has a fixture header of the same meaning (`replay: busy`, `disconnect-at-ms`,
+/// `gone-at-ms`; see the module documentation). A header in the fixture takes precedence over the
+/// field: when the fixture sets it, the field is ignored. The field applies only to a fixture
+/// that does not say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReplayOptions {
     /// Every `open` fails as if another app held the control channel.
     pub busy: bool,
     /// Each link drops this many milliseconds after it opened (the device stays connected).
     pub disconnect_at_ms: Option<u64>,
+    /// The device goes away this many milliseconds after its link first opened (as
+    /// `RecordedTransport::set_connected(false)`), so the link stays `Lost`.
+    pub gone_at_ms: Option<u64>,
 }
 
 /// Why a fixture cannot be replayed.
@@ -70,6 +88,14 @@ pub enum ReplayError {
     /// The `replay` header is not `busy`.
     #[error("the fixture's replay header `{0}` is not `busy`")]
     BadReplayOption(String),
+    /// A timing header (`disconnect-at-ms`, `gone-at-ms`) is not a whole number of milliseconds.
+    #[error("the fixture's `{header}` header `{value}` is not a whole number of milliseconds")]
+    BadHeaderNumber {
+        /// The header's name.
+        header: &'static str,
+        /// What it said.
+        value: String,
+    },
 }
 
 /// A transport replaying one fixture as one paired device.
@@ -83,12 +109,55 @@ pub fn recorded(
     Ok(Arc::new(replayed_device(fixture_text, options)?))
 }
 
+/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`].
+#[derive(Debug, Clone, Default)]
+pub struct ForgetProbe {
+    calls: Arc<AtomicUsize>,
+    refuse: Arc<AtomicBool>,
+    keep_listed: Arc<AtomicBool>,
+}
+
+impl ForgetProbe {
+    /// How many times the manager asked the transport to forget a device (a call the OS then
+    /// refused counts too: it was sent).
+    #[must_use]
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Makes every later forget fail as if the OS refused it, unpairing nothing.
+    pub fn refuse(&self, on: bool) {
+        self.refuse.store(on, Ordering::SeqCst);
+    }
+
+    /// Makes every later forget answer Ok while the device stays in the paired-device listing:
+    /// the frame between the OS's answer and the listing that no longer has the device, kept
+    /// open for as long as a test wants to look at it.
+    pub fn keep_listed(&self, on: bool) {
+        self.keep_listed.store(on, Ordering::SeqCst);
+    }
+}
+
+/// As [`recorded`], with `probe` (a clone of the caller's) on the transport's forgets.
+///
+/// # Errors
+/// As [`recorded`].
+pub fn recorded_probed(
+    fixture_text: &str,
+    options: ReplayOptions,
+    probe: &ForgetProbe,
+) -> Result<ReplayTransport, ReplayError> {
+    let mut device = replayed_device(fixture_text, options)?;
+    device.probe = Some(probe.clone());
+    Ok(Arc::new(device))
+}
+
 /// A transport with one paired device per fixture.
 ///
 /// # Errors
 /// As [`recorded`], and [`ReplayError::DuplicateAddress`].
 pub fn recorded_many(devices: &[(&str, ReplayOptions)]) -> Result<ReplayTransport, ReplayError> {
-    let mut replayed: Vec<RecordedTransport> = Vec::new();
+    let mut replayed: Vec<Replayed> = Vec::new();
     for (text, options) in devices {
         let device = replayed_device(text, *options)?;
         let addr = first_addr(&device);
@@ -119,7 +188,7 @@ pub fn tapped(transport: ReplayTransport, sink: FrameSink, id_key: [u8; 32]) -> 
     Arc::new(Tap::new(transport, sink, id_key))
 }
 
-fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTransport, ReplayError> {
+fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, ReplayError> {
     let fixture = parse(text).map_err(|e| ReplayError::Fixture(e.to_string()))?;
     let addr = fixture
         .header_value("address")
@@ -165,14 +234,110 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
         Some("busy") => true,
         Some(other) => return Err(ReplayError::BadReplayOption(other.to_owned())),
     };
+    let disconnect_at_ms =
+        header_millis(&fixture, "disconnect-at-ms")?.or(options.disconnect_at_ms);
+    let gone_at_ms = header_millis(&fixture, "gone-at-ms")?.or(options.gone_at_ms);
     let mut transport = RecordedTransport::new(device, fixture);
     if busy {
         transport = transport.busy();
     }
-    if let Some(ms) = options.disconnect_at_ms {
+    if let Some(ms) = disconnect_at_ms {
         transport = transport.disconnect_at(ms);
     }
-    Ok(transport)
+    Ok(Replayed {
+        inner: transport,
+        gone_at_ms,
+        armed: AtomicBool::new(false),
+        timer: OnceLock::new(),
+        probe: None,
+    })
+}
+
+fn header_millis(
+    fixture: &dc_transport::Fixture,
+    header: &'static str,
+) -> Result<Option<u64>, ReplayError> {
+    fixture
+        .header_value(header)
+        .map(|value| {
+            value
+                .trim()
+                .parse()
+                .map_err(|_| ReplayError::BadHeaderNumber {
+                    header,
+                    value: value.to_owned(),
+                })
+        })
+        .transpose()
+}
+
+/// One replayed device. When `gone_at_ms` is set, the first `open` starts a timer after which the
+/// device goes away. The timer belongs to the device: dropping it (which the manager does when it
+/// has shut down and nothing else holds the transport) ends the timer.
+struct Replayed {
+    inner: RecordedTransport,
+    gone_at_ms: Option<u64>,
+    armed: AtomicBool,
+    /// Ends the timer; set once, when it starts.
+    timer: OnceLock<AbortHandle>,
+    /// What a test watches of the forgets.
+    probe: Option<ForgetProbe>,
+}
+
+impl Drop for Replayed {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.get() {
+            timer.abort();
+        }
+    }
+}
+
+impl Transport for Replayed {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        self.inner.paired_devices()
+    }
+
+    fn open(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        Box::pin(async move {
+            let link = self.inner.open(addr, profile).await;
+            if link.is_ok()
+                && let Some(ms) = self.gone_at_ms
+                && !self.armed.swap(true, Ordering::SeqCst)
+            {
+                let device = self.inner.clone();
+                // `open` runs on the manager's runtime.
+                let timer = tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    device.set_connected(false);
+                });
+                // Set once, behind `armed`; ended by `Drop`, so the timer does not outlive the
+                // manager.
+                let _ = self.timer.set(timer.abort_handle());
+            }
+            link
+        })
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        if let Some(probe) = &self.probe {
+            probe.calls.fetch_add(1, Ordering::SeqCst);
+            if probe.refuse.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(TransportError::AdapterOff) });
+            }
+            if probe.keep_listed.load(Ordering::SeqCst) {
+                return Box::pin(async { Ok(()) });
+            }
+        }
+        self.inner.forget(addr)
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
 }
 
 /// The UUIDs a Galaxy Buds model advertises: MEP, SPP and the first colour id the detector
@@ -196,7 +361,7 @@ fn galaxy_uuids(model: &str) -> Option<Vec<Uuid128>> {
     })
 }
 
-fn first_addr(device: &RecordedTransport) -> Option<BtAddr> {
+fn first_addr(device: &Replayed) -> Option<BtAddr> {
     // `paired_devices` of a recorded transport is ready at once and lists exactly its device.
     let listed = futures_ready(device.paired_devices());
     listed.and_then(|l| l.into_iter().next()).map(|d| d.addr)
@@ -216,7 +381,7 @@ fn futures_ready(
 
 /// Several replayed devices behind one transport.
 struct Many {
-    devices: Vec<RecordedTransport>,
+    devices: Vec<Replayed>,
 }
 
 impl Transport for Many {
@@ -244,6 +409,22 @@ impl Transport for Many {
                     .any(|d| d.addr == addr)
                 {
                     return device.open(addr, profile).await;
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                if device
+                    .paired_devices()
+                    .await?
+                    .iter()
+                    .any(|d| d.addr == addr)
+                {
+                    return device.forget(addr).await;
                 }
             }
             Err(TransportError::NotPaired)
@@ -303,5 +484,99 @@ mod tests {
                 "protocol must be v2 when present".to_owned()
             ))
         );
+    }
+}
+
+pub use dc_protocol::model::{GALAXY_MEP_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
+/// A 128-bit service UUID (`PairStep::Uuids`), and the Galaxy and serial-port UUIDs a script lists.
+/// A Bluetooth address, as a script names a device, and a device listed as paired from the start
+/// (`RadioScript::paired`).
+pub use dc_transport::{BtAddr, PairedDevice};
+
+#[cfg(feature = "fake-radio")]
+mod radio;
+#[cfg(feature = "fake-radio")]
+pub use radio::{
+    AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
+    ScanEvent, radio,
+};
+
+/// What a [`relay`] does to the pairing's events and to the paired-device list.
+#[cfg(feature = "fake-radio")]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RelayOpts {
+    /// Close the events right after `Bonded`, with no `Done`: the backend's channel ends early.
+    pub close_after_bonded: bool,
+    /// The paired-device list never shows this address, as if the manager could not list it.
+    pub hidden: Option<BtAddr>,
+}
+
+/// A transport that is `radio` with its pairing events passed through [`RelayOpts`]. A front end's
+/// tests use it for a pairing the radio script cannot end by itself (rule C1: no `dc-transport`
+/// import). It swaps the session's event receiver, the one public seam a wrapper has.
+#[cfg(feature = "fake-radio")]
+#[must_use]
+pub fn relay(radio: &Arc<FakeRadio>, opts: RelayOpts) -> Arc<dyn Transport> {
+    Arc::new(relay_impl::Relay {
+        inner: Arc::clone(radio),
+        opts,
+    })
+}
+
+#[cfg(feature = "fake-radio")]
+mod relay_impl {
+    use std::sync::Arc;
+
+    use dc_transport::{
+        BoxFuture, BtAddr, FakeRadio, Link, LinkProfile, PairError, PairEvent, PairSession,
+        PairedDevice, ScanSession, Transport, TransportError, TransportEvent,
+    };
+    use tokio::sync::mpsc;
+
+    use super::RelayOpts;
+
+    /// The wrapper behind [`super::relay`].
+    pub(super) struct Relay {
+        pub(super) inner: Arc<FakeRadio>,
+        pub(super) opts: RelayOpts,
+    }
+
+    impl Transport for Relay {
+        fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+            Box::pin(async move {
+                let mut list = self.inner.paired_devices().await?;
+                list.retain(|d| Some(d.addr) != self.opts.hidden);
+                Ok(list)
+            })
+        }
+        fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
+            self.inner.open(a, p)
+        }
+        fn forget(&self, a: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+            self.inner.forget(a)
+        }
+        fn events(&self) -> mpsc::Receiver<TransportEvent> {
+            self.inner.events()
+        }
+        fn scan(&self) -> BoxFuture<'_, ScanSession> {
+            self.inner.scan()
+        }
+        fn pair(&self, a: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+            Box::pin(async move {
+                let mut session = self.inner.pair(a).await?;
+                let (tx, rx) = mpsc::channel(16);
+                let mut source = std::mem::replace(&mut session.events, rx);
+                let close = self.opts.close_after_bonded;
+                tokio::spawn(async move {
+                    while let Some(event) = source.recv().await {
+                        let bonded = matches!(event, PairEvent::Bonded);
+                        if tx.send(event).await.is_err() || (bonded && close) {
+                            return;
+                        }
+                    }
+                });
+                Ok(session)
+            })
+        }
     }
 }

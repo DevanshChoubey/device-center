@@ -1,181 +1,24 @@
-//! Device manager tests over recorded transports, on tokio's paused clock.
-//!
-//! The manager runs on the test's runtime (`dc_api::testing::start_on`); the clock follows
-//! tokio's paused time from the moment the manager starts, so fixture times (milliseconds after
-//! each `open`) are reading times for the first link.
+use crate::helpers::*;
 
-// clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
-#![allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    clippy::arithmetic_side_effects,
-    reason = "integration-test helpers outside #[test] functions"
-)]
-
-use std::fmt::Write as _;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dc_api::testing::{self, ReplayError, ReplayOptions};
 use dc_api::{
-    ApiError, DeviceEvent, DeviceManager, DeviceSnapshot, ListeningMode, ManagerConfig,
-    NcAsmSetting, Repaint, Setting, WriteOutcome,
+    ApiError, DeviceManager, ListeningMode, ManagerConfig, NcAsmSetting, Setting, WriteOutcome,
 };
 use dc_core::{
     Battery, Clock, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
-    Timestamp, WriteState,
+    WriteState,
 };
 use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID};
 use dc_transport::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
     TransportError, TransportEvent, parse,
 };
-use tokio::runtime::Handle;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, sleep_until, timeout};
-
-const INIT: &str = include_str!("fixtures/xm4_init_derived.txt");
-const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
-// derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
-const XM4_MODALIAS: &str = "bluetooth:v054Cp0D58d0C00";
-
-// derived-upstream: sonySocketV1.js:setAmbientSoundControl + our read-back GET, and
-// _parseAmbientSoundControl for the reply; c7d169b, computed by hand (the same frames as the
-// session test `write_confirmed_by_read_back`).
-const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n\
-1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
-
-fn xm4_device() -> PairedDevice {
-    PairedDevice {
-        addr: ADDR,
-        name: Some("Studio Cans".to_owned()),
-        modalias: Some(XM4_MODALIAS.to_owned()),
-        uuids: vec![SONY_V1_UUID],
-        connected: true,
-    }
-}
-
-fn xm4(text: &str) -> RecordedTransport {
-    RecordedTransport::new(xm4_device(), parse(text).unwrap())
-}
-
-fn ms(t: i64) -> Timestamp {
-    Timestamp::from_millis(t)
-}
-
-fn battery_72(freshness: Freshness) -> Vec<PartReading<Battery>> {
-    // derived-upstream: sonySocketV1.js:_parseBatteryStatus (11 00 48 00: 72%, not charging)
-    vec![PartReading {
-        part: Part::Single,
-        reading: Reading::Value {
-            value: Battery {
-                percent: Percent::new(72).unwrap(),
-                charging: Some(false),
-            },
-            freshness,
-        },
-    }]
-}
-
-struct Harness {
-    manager: Option<DeviceManager>,
-    events: mpsc::Receiver<DeviceEvent>,
-    start: Instant,
-    repaints: Arc<AtomicUsize>,
-}
-
-fn start(transport: Arc<dyn Transport>) -> Harness {
-    start_with(transport, ManagerConfig::new([7; 32]))
-}
-
-fn start_with(transport: Arc<dyn Transport>, config: ManagerConfig) -> Harness {
-    let start = Instant::now();
-    let clock = Clock::from_source(Arc::new(move || {
-        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
-    }));
-    let repaints = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&repaints);
-    let repaint: Repaint = Arc::new(move || {
-        counter.fetch_add(1, Ordering::SeqCst);
-    });
-    let manager = testing::start_on(&Handle::current(), transport, clock, repaint, config);
-    let events = manager.subscribe();
-    Harness {
-        manager: Some(manager),
-        events,
-        start,
-        repaints,
-    }
-}
-
-impl Harness {
-    fn manager(&self) -> &DeviceManager {
-        self.manager.as_ref().unwrap()
-    }
-
-    fn devices(&self) -> Vec<DeviceSnapshot> {
-        self.manager().devices()
-    }
-
-    /// Waits (on change events) until `condition` holds for the device list.
-    async fn until(
-        &mut self,
-        what: &str,
-        mut condition: impl FnMut(&[DeviceSnapshot]) -> bool,
-    ) -> Vec<DeviceSnapshot> {
-        let deadline = Instant::now() + Duration::from_secs(600);
-        loop {
-            let devices = self.devices();
-            if condition(&devices) {
-                return devices;
-            }
-            match timeout(deadline - Instant::now(), self.events.recv()).await {
-                Ok(Some(DeviceEvent::Changed(_))) => {}
-                Ok(None) => panic!("event stream ended before {what}: {devices:?}"),
-                Err(elapsed) => panic!("{elapsed} waiting for {what}: {devices:?}"),
-            }
-        }
-    }
-
-    async fn first(
-        &mut self,
-        what: &str,
-        mut condition: impl FnMut(&DeviceSnapshot) -> bool,
-    ) -> DeviceSnapshot {
-        self.until(what, |d| d.first().is_some_and(&mut condition))
-            .await
-            .remove(0)
-    }
-
-    async fn at(&self, t: u64) {
-        sleep_until(self.start + Duration::from_millis(t)).await;
-    }
-
-    fn now_ms(&self) -> u128 {
-        self.start.elapsed().as_millis()
-    }
-}
-
-/// Polls a ticket on the paused clock until it is answered (`wait` would block the test's only
-/// thread).
-async fn answer<T: Clone>(ticket: &dc_api::Ticket<T>) -> Result<T, ApiError> {
-    for _ in 0..100_000 {
-        if let Some(answer) = ticket.poll() {
-            return answer;
-        }
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-    panic!("ticket not answered");
-}
-
-fn init_done(s: &DeviceSnapshot) -> bool {
-    matches!(s.listening, Reading::Value { .. })
-}
+use tokio::time::timeout;
 
 #[tokio::test(start_paused = true)]
 async fn lists_and_runs_xm4() {
@@ -224,7 +67,7 @@ async fn unknown_device_is_listed_not_recognised() {
     );
 }
 
-const XM5_INIT: &str = include_str!("fixtures/xm5_init_derived.txt");
+const XM5_INIT: &str = include_str!("../fixtures/xm5_init_derived.txt");
 
 /// Wraps a recorded transport and logs the profile of every open.
 struct Profiled {
@@ -244,6 +87,10 @@ impl Transport for Profiled {
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         self.profiles.lock().unwrap().push(profile);
         self.inner.open(addr, profile)
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(addr)
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
@@ -276,6 +123,9 @@ async fn sony_v2_device_runs_a_v2_session() {
             |s| matches!(s.battery.first(), Some(p) if matches!(p.reading, Reading::Value { .. })),
         )
         .await;
+    // our rule A5 and the mock-first rule: the CLI writes and confirms a v2 device, the mock has
+    // no v2 screens, so a front end gets the readings and points at the CLI
+    assert_eq!(s.settings, dc_api::SettingsSupport::CliOnly);
     // derived-upstream: sonyDevice.js _initialize picks v2 when the v2 UUID is advertised
     assert_eq!(
         *transport.profiles.lock().unwrap(),
@@ -352,87 +202,6 @@ async fn open_busy_reports_error_reading() {
         h.manager().refresh(&s.id).poll(),
         Some(Err(ApiError::ControlChannelBusy))
     );
-}
-
-/// Wraps a recorded transport: the first `busy_opens` opens fail with `ProfileBusy`, open times
-/// are logged, the modalias can be withheld, and events can be injected.
-struct Scripted {
-    inner: RecordedTransport,
-    start: Instant,
-    busy_opens: AtomicUsize,
-    opens: Mutex<Vec<u128>>,
-    modalias: Mutex<Option<String>>,
-    /// When set, every open fails with this error (after the busy ones).
-    open_error: Mutex<Option<TransportError>>,
-    injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
-}
-
-impl Scripted {
-    fn new(inner: RecordedTransport, busy_opens: usize) -> Self {
-        Self {
-            inner,
-            start: Instant::now(),
-            busy_opens: AtomicUsize::new(busy_opens),
-            opens: Mutex::new(Vec::new()),
-            modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
-            open_error: Mutex::new(None),
-            injected: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn opens(&self) -> Vec<u128> {
-        self.opens.lock().unwrap().clone()
-    }
-
-    async fn inject(&self, event: TransportEvent) {
-        let senders = self.injected.lock().unwrap().clone();
-        for tx in senders {
-            tx.send(event).await.unwrap();
-        }
-    }
-}
-
-impl Transport for Scripted {
-    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
-        Box::pin(async move {
-            let mut list = self.inner.paired_devices().await?;
-            for d in &mut list {
-                d.modalias.clone_from(&self.modalias.lock().unwrap());
-            }
-            Ok(list)
-        })
-    }
-
-    fn open(
-        &self,
-        addr: BtAddr,
-        profile: LinkProfile,
-    ) -> BoxFuture<'_, Result<Link, TransportError>> {
-        Box::pin(async move {
-            self.opens
-                .lock()
-                .unwrap()
-                .push(self.start.elapsed().as_millis());
-            let busy = self
-                .busy_opens
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                .is_ok();
-            if busy {
-                return Err(TransportError::ProfileBusy);
-            }
-            let failure = self.open_error.lock().unwrap().clone();
-            if let Some(error) = failure {
-                return Err(error);
-            }
-            self.inner.open(addr, profile).await
-        })
-    }
-
-    fn events(&self) -> mpsc::Receiver<TransportEvent> {
-        let (tx, rx) = mpsc::channel(16);
-        self.injected.lock().unwrap().push(tx);
-        rx
-    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -673,14 +442,6 @@ async fn shutdown_during_backoff_ends_promptly() {
     assert_eq!(scripted.opens(), vec![0]);
 }
 
-fn header_only(address: &str, name: Option<&str>) -> String {
-    let mut text = format!("# provenance: derived-upstream\n# address: {address}\n");
-    if let Some(name) = name {
-        writeln!(text, "# name: {name}").unwrap();
-    }
-    text
-}
-
 #[tokio::test(start_paused = true)]
 async fn devices_sorted_by_name_then_id_unnamed_last() {
     let fixtures = [
@@ -773,40 +534,113 @@ fn public_start_runs_and_shuts_down() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn open_not_connected_while_listed_connected_backs_off() {
-    // The listing and the open are separate OS reads and can disagree for a moment.
-    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
-    *scripted.open_error.lock().unwrap() = Some(TransportError::NotConnected);
-    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
-    timeout(Duration::from_secs(60), h.at(3500))
-        .await
-        .expect("the manager spun without yielding");
-    assert_eq!(scripted.opens(), vec![0, 1000, 3000]);
+async fn gone_at_keeps_link_lost() {
+    // The device goes away 3 s after its link opened, as `set_connected(false)` does.
+    let transport = testing::recorded(
+        INIT,
+        ReplayOptions {
+            gone_at_ms: Some(3000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    h.first("init", init_done).await;
+    let s = h
+        .first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
+    assert_eq!(s.link, LinkState::Lost { at: ms(3000) });
+    // Ten seconds later the link is still lost: no reconnect runs while the device is gone.
+    h.at(13_000).await;
+    let s = h.devices().remove(0);
+    assert_eq!(s.link, LinkState::Lost { at: ms(3000) });
+    assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
+}
+
+// The timer that takes the device away belongs to the replayed device, so it ends with the
+// manager that used it: a shut-down manager leaves no task behind, however long the timer.
+#[tokio::test(start_paused = true)]
+async fn gone_timer_ends_with_the_manager() {
+    let transport = testing::recorded(
+        INIT,
+        ReplayOptions {
+            gone_at_ms: Some(600_000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    h.first("init", init_done).await;
+    let metrics = tokio::runtime::Handle::current().metrics();
+    assert!(metrics.num_alive_tasks() > 0, "the manager runs tasks");
+    let ticket = h.manager.take().unwrap().shutdown();
+    assert_eq!(answer(&ticket).await, Ok(()));
+    // Ten seconds on, far short of the timer's 600 s.
+    h.at(10_000).await;
+    assert_eq!(
+        metrics.num_alive_tasks(),
+        0,
+        "the gone timer is still alive"
+    );
 }
 
 #[tokio::test(start_paused = true)]
-async fn shutdown_with_a_full_command_queue_still_ends() {
-    let transport = xm4(INIT);
-    let mut h = start(Arc::new(transport.clone()));
-    let s = h.first("init", init_done).await;
-    h.at(500).await;
-    // Fill the session's command channel without letting the session run.
-    let tickets: Vec<_> = (0..8)
-        .map(|_| h.manager().set(&s.id, Setting::EqBands([0; 6])))
-        .collect();
-    let ticket = h.manager.take().unwrap().shutdown();
-    let answer = timeout(
-        Duration::from_secs(60),
-        tokio::task::spawn_blocking(move || ticket.wait()),
-    )
-    .await
-    .expect("shutdown did not finish")
-    .unwrap();
-    assert_eq!(answer, Ok(()));
-    for ticket in &tickets {
-        assert!(ticket.poll().is_some(), "every write is answered");
-    }
+async fn gone_at_header_matches_the_option() {
+    let text = INIT.replace("# address:", "# gone-at-ms: 3000\n# address:");
+    let mut h = start(testing::recorded(&text, ReplayOptions::default()).unwrap());
+    h.first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
+    h.at(13_000).await;
+    assert_eq!(h.devices().remove(0).link, LinkState::Lost { at: ms(3000) });
 }
 
-#[path = "manager/galaxy.rs"]
-mod galaxy;
+// The fixture's header wins over the option (documented on `ReplayOptions`).
+#[tokio::test(start_paused = true)]
+async fn gone_at_header_wins_over_the_option() {
+    let text = INIT.replace("# address:", "# gone-at-ms: 3000\n# address:");
+    let options = ReplayOptions {
+        gone_at_ms: Some(9000),
+        ..ReplayOptions::default()
+    };
+    let mut h = start(testing::recorded(&text, options).unwrap());
+    h.first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
+    assert_eq!(h.devices().remove(0).link, LinkState::Lost { at: ms(3000) });
+}
+
+#[tokio::test(start_paused = true)]
+async fn disconnect_header_reconnects() {
+    // Held in `Reconnecting` by a backoff far longer than the test looks.
+    let text = INIT.replace("# address:", "# disconnect-at-ms: 3000\n# address:");
+    let config = ManagerConfig {
+        reconnect_backoff_ms: vec![600_000],
+        ..ManagerConfig::new([7; 32])
+    };
+    let mut h = start_with(
+        testing::recorded(&text, ReplayOptions::default()).unwrap(),
+        config,
+    );
+    h.first("init", init_done).await;
+    let s = h
+        .first("reconnecting", |s| {
+            matches!(s.link, LinkState::Reconnecting { .. })
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(3000) });
+    h.at(60_000).await;
+    let s = h.devices().remove(0);
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(3000) });
+    assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn timing_headers_must_be_numbers() {
+    let bad = INIT.replace("# address:", "# gone-at-ms: soon\n# address:");
+    assert_eq!(
+        testing::recorded(&bad, ReplayOptions::default()).err(),
+        Some(ReplayError::BadHeaderNumber {
+            header: "gone-at-ms",
+            value: "soon".to_owned()
+        })
+    );
+}

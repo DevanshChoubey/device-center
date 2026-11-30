@@ -7,7 +7,8 @@
 //!
 //! `assert_cmd` is not available offline here; the tests run the built binary with
 //! `std::process::Command` (`CARGO_BIN_EXE_dc`).
-
+// Every test drives `--replay`; the file is empty in a build without the `replay` feature.
+#![cfg(feature = "replay")]
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
 #![allow(
     clippy::unwrap_used,
@@ -864,6 +865,126 @@ fn paired_devices_line_has_no_address() {
     }
 }
 
+/// [`INIT`] with every frame from the battery reply on (80 ms) delayed by `by_ms`, so the first
+/// answers arrive and the battery's does not for a while. Only the times change: the frames and
+/// the header (`derived-upstream`, commit c7d169b) are the fixture's own.
+#[cfg(unix)]
+fn init_with_delayed_battery(by_ms: u64) -> String {
+    INIT.lines()
+        .map(|line| {
+            let (at, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match at.parse::<u64>() {
+                Ok(t) if t >= 80 => format!("{} {rest}\n", t + by_ms),
+                Ok(_) | Err(_) => format!("{line}\n"),
+            }
+        })
+        .collect()
+}
+
+/// `line` without the `HH:MM:SS  ` prefix `watch` puts on the lines it prints after the first
+/// block (the first block has none).
+#[cfg(unix)]
+fn without_stamp(line: &str) -> &str {
+    let line = line.trim_start();
+    let bytes = line.as_bytes();
+    let stamped = bytes.len() > 10
+        && bytes[..8].iter().enumerate().all(|(i, b)| {
+            if i % 3 == 2 {
+                *b == b':'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+        && &bytes[8..10] == b"  ";
+    if stamped {
+        line[10..].trim_start()
+    } else {
+        line
+    }
+}
+
+/// The last line of `text` that shows the reading `label`, stamped or not.
+#[cfg(unix)]
+fn last_line_for<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    text.lines().rfind(|l| without_stamp(l).starts_with(label))
+}
+
+// derived-doc: the stamp format is `dc watch`'s own: follow.rs prints `{time}` before
+// `render::value_line` (render.rs:352, two spaces then the label), `time` being `HH:MM:SS`
+// (2026-11-30). The transcript is made up in that format.
+#[cfg(unix)]
+#[test]
+fn last_line_for_sees_stamped_lines() {
+    let text = "  Listening mode             —  the device is not connected\n\
+                06:31:46  Studio Cans (WH-1000XM4), id df010f9c: connected since 06:31:46\n\
+                06:31:46  Listening mode             —  not read yet\n";
+    let line = last_line_for(text, "Listening mode");
+    assert_eq!(
+        line.map(without_stamp),
+        Some("Listening mode             —  not read yet")
+    );
+}
+
+// our rule A1 (specified behaviour): while the link is up and the battery has not answered, the
+// readings say "not read yet", never "not connected". The fixture's replies are
+// derived-upstream (xm4_init_derived.txt header, commit c7d169b); only the battery's time moves.
+#[cfg(unix)]
+#[test]
+fn status_during_init_says_not_read_yet() {
+    let env = Env::new();
+    let fixture = env.fixture("slow.txt", &init_with_delayed_battery(200));
+    let mut child = spawn(&env, &["--replay", path(&fixture), "watch", "Studio Cans"]);
+    let mut stdout = child.stdout.take().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = std::sync::Arc::clone(&seen);
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stdout.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            sink.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+    });
+    // The link comes up at once; the battery answers 200 ms later (the session waits 300 ms
+    // for an ack, so a longer delay would end the replayed link). Stop once it has answered.
+    wait_until("the battery answered", || {
+        seen.lock().unwrap().contains("72%  read ")
+    });
+    interrupt(&child);
+    let status = child.wait().unwrap();
+    reader.join().unwrap();
+    let text = seen.lock().unwrap().clone();
+    eprintln!("{text}");
+    assert_eq!(status.code(), Some(0));
+    // The first block is printed when `watch` starts, which may be before the link is up (then it
+    // truthfully says "connecting" and "not connected"). Only what follows "connected since" is
+    // about the link being up; there, up to the battery's answer, the part's last line is the
+    // stamped "not read yet".
+    let after_link_up = text
+        .lines()
+        .skip_while(|l| !l.contains("connected since"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(after_link_up.contains("connected since"), "{text}");
+    let before = after_link_up.split("72%  read ").next().unwrap_or_default();
+    // The split cuts the battery's own answer line in two; drop that partial line.
+    let before = before.rsplit_once('\n').map_or("", |(lines, _)| lines);
+    for label in ["Listening mode", "Battery"] {
+        let line = last_line_for(before, label)
+            .unwrap_or_else(|| panic!("no {label} line before the battery answered: {text}"));
+        assert!(line.contains("—  not read yet"), "{line}");
+    }
+    // Once the session's link is up, nothing says the device is not connected.
+    assert!(
+        !after_link_up.contains("the device is not connected"),
+        "{text}"
+    );
+    assert!(text.contains("72%  read "), "{text}");
+}
+
 // ---- Galaxy Buds Pro -------------------------------------------------------------------------
 
 const GALAXY_HEADER: &str = "# provenance: derived-upstream\n# model: Galaxy Buds Pro\n\
@@ -1324,4 +1445,19 @@ fn record_of_a_v2_replay_writes_protocol_v2() {
             .collect()
     };
     assert_eq!(strip(stdout(&again)), strip(stdout(&direct)));
+}
+
+// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dc pair` stops before
+// it starts a scan. Stdin is not a terminal here (`Stdio::null`). The message is the plan's Task 13
+// brief; no Bluetooth is touched, so the test needs no radio.
+#[test]
+fn pair_refuses_without_a_terminal() {
+    let env = Env::new();
+    let output = env.run(&["pair", "Galaxy Buds Pro"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output).trim_end(),
+        "dc pair needs a terminal to confirm; nothing was paired"
+    );
+    assert_eq!(stdout(&output), "");
 }

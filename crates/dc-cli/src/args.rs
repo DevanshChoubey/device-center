@@ -15,6 +15,7 @@ use dc_api::{
 #[command(name = "dc", version)]
 pub(crate) struct Cli {
     /// Replay a recorded fixture instead of using Bluetooth (repeat for several devices).
+    #[cfg(feature = "replay")]
     #[arg(long, global = true, value_name = "FIXTURE")]
     pub(crate) replay: Vec<PathBuf>,
     /// Print every raw frame to stderr. Frames can contain personal data.
@@ -45,6 +46,20 @@ pub(crate) enum Command {
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
+        device: String,
+    },
+    /// List the Bluetooth devices nearby that can be paired, for `--seconds` or until Ctrl-C.
+    Scan {
+        /// How long to scan, in seconds.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..=600))]
+        seconds: u64,
+        /// Also list devices that do not look like audio devices.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Pair a nearby device with this computer, after you confirm what pairing does.
+    Pair {
+        /// Id prefix (at least 4 hex characters, see `dc scan`) or exact name.
         device: String,
     },
     /// Like watch, and write every frame in both directions to a fixture file.

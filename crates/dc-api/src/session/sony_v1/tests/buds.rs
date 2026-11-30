@@ -9,7 +9,7 @@ use super::*;
 
 /// WF-SP800N (`deviceConfigs/WF-SP800N.js`, c7d169b: batteryDual, batteryCase, equalizer, ambient
 /// sound control, no wind noise reduction). A protocol v1 earbud model.
-fn sp800n() -> &'static ModelEntry {
+pub(super) fn sp800n() -> &'static ModelEntry {
     SONY_MODELS.iter().find(|m| m.name == "WF-SP800N").unwrap()
 }
 
@@ -24,7 +24,7 @@ fn sp800n() -> &'static ModelEntry {
 /// 1, `case` at 100 with device seq 0. Equalizer reply at 120: preset a1 (Custom1), flat
 /// bands. Noise control reply at 140: 67 02 01 00 01 01 00 00 (m0 01, m1 00, m2 01 = noise
 /// cancelling, voice off, level 0).
-fn buds_init(dual: &str, case: &str) -> String {
+pub(super) fn buds_init(dual: &str, case: &str) -> String {
     format!(
         "# provenance: derived-upstream\n\
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
@@ -75,14 +75,14 @@ fn buds_init(dual: &str, case: &str) -> String {
 /// Dual reply: left 0 (not reported), right 70% (0x46) not charging.
 const DUAL_LEFT_0_RIGHT_70: &str = "3e 0c 01 00 00 00 06 11 01 00 00 46 00 6b 3c";
 /// Dual reply: both buds 0 (neither reported).
-const DUAL_BOTH_0: &str = "3e 0c 01 00 00 00 06 11 01 00 00 00 00 25 3c";
+pub(super) const DUAL_BOTH_0: &str = "3e 0c 01 00 00 00 06 11 01 00 00 00 00 25 3c";
 /// Dual reply: left 40% (0x28), right 70% (0x46), neither charging.
 const DUAL_40_70: &str = "3e 0c 01 00 00 00 06 11 01 28 00 46 00 93 3c";
 // derived-upstream: _parseBatteryStatus layout 11 02 <level> <status>, device seq 0; c7d169b.
 /// Case reply: level 0 (upstream stores 0; we say not reported).
-const CASE_0: &str = "3e 0c 00 00 00 00 04 11 02 00 00 23 3c";
+pub(super) const CASE_0: &str = "3e 0c 00 00 00 00 04 11 02 00 00 23 3c";
 /// Case reply: 50% (0x32), not charging.
-const CASE_50: &str = "3e 0c 00 00 00 00 04 11 02 32 00 55 3c";
+pub(super) const CASE_50: &str = "3e 0c 00 00 00 00 04 11 02 32 00 55 3c";
 // derived-upstream: handleMessageType1 COMMON_NTFY_BATTERY_LEVEL 0x13, dual, left 0, right 65%
 // (0x41) charging (01), device seq 0 (10 replies came before), acknowledged with seq 1; c7d169b, checksum by hand.
 const NTFY_LEFT_0_RIGHT_65: &str = "2000 in 3e 0c 00 00 00 00 06 13 01 00 00 41 01 68 3c\n\

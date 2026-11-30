@@ -203,9 +203,28 @@ pub(crate) fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> String) -> String 
             freshness: f,
         } => format!("{}  {}", show(value), freshness(*f)),
         Reading::Unsupported { reason } => format!("—  {reason}"),
-        Reading::Error(e) => format!("—  {e}"),
+        Reading::Error(e) => format!("—  {}", read_error(e)),
     }
 }
+
+/// Why a reading has no value, in the words `dc` prints. Every error says what it is; one that
+/// only means "not answered on this link yet" says so shortly.
+fn read_error(e: &ReadError) -> String {
+    match e {
+        ReadError::NotReadYet => NOT_READ_YET.to_owned(),
+        ReadError::NotConnected
+        | ReadError::ModelNotRecognised
+        | ReadError::FeatureNotOnModel
+        | ReadError::NoReply
+        | ReadError::LinkDropped
+        | ReadError::ControlChannelBusy
+        | ReadError::NotReported
+        | ReadError::InvalidValue { .. } => e.to_string(),
+    }
+}
+
+/// The copy for a reading the device has not answered on this link yet.
+const NOT_READ_YET: &str = "not read yet";
 
 /// The value shown for a setting: the last one the device confirmed, and what is in flight.
 pub(crate) fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
@@ -278,7 +297,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     // Why a part has no reading in the snapshot.
     let not_read = || match s.link {
-        LinkState::Connected { .. } => "not read yet".to_owned(),
+        LinkState::Connected { .. } => NOT_READ_YET.to_owned(),
         LinkState::Connecting
         | LinkState::Reconnecting { .. }
         | LinkState::Lost { .. }
@@ -341,11 +360,19 @@ pub(crate) fn value_line(label: &str, text: &str) -> String {
     format!("  {label:<26} {text}")
 }
 
+/// `text` with every control character replaced, for a name that came from the air (rule D5):
+/// a line break or an escape sequence in a name cannot start a line of its own or draw over one.
+pub(crate) fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
 /// The device as messages name it: its name, or its short id.
 pub(crate) fn name(s: &DeviceSnapshot) -> String {
     s.name
-        .clone()
-        .unwrap_or_else(|| format!("device {}", s.id.short()))
+        .as_deref()
+        .map_or_else(|| format!("device {}", s.id.short()), printable)
 }
 
 /// The device and its model, as messages name them: "Studio Cans (WH-1000XM4)".

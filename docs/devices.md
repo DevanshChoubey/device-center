@@ -30,19 +30,19 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
-| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | |
-| Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds Core | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds FE | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds2 | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds3 | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | detection only; readings not ported yet |
-| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | detection only; readings not ported yet |
+| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dc` |
+| Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds Core | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds2 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds3 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -83,7 +83,13 @@ columns are empty):
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dc list`, `dc status`, `dc set`,
   `dc watch` on a WH-1000XM4).
 
-Notes on the Samsung rows (nothing in them has been checked on hardware yet):
+Notes on the Samsung rows (nothing in them has been checked on hardware yet; the "What was
+checked" column says "not tested on hardware" for each):
+
+- Release 0.1.0 gives controls to the Galaxy Buds Pro only. The app shows its device page (battery
+  of each earbud and the case, wear, noise control) and the Noise Control, Ambient Sound, Sound,
+  Controls & Gestures and About pages. The other 12 models are recognised: their device page says
+  "<model> support is not ported yet", with no setting, and they pair as normal audio devices.
 
 - All 13 models in BudsLink's `galaxyBuds/` are detected from the paired device's advertised
   service UUIDs (the Samsung service UUID, then a colour-id UUID or the device name;
@@ -99,6 +105,28 @@ Notes on the Samsung rows (nothing in them has been checked on hardware yet):
 - Writes are confirmed by the device or not at all (plan call 1): `dc set` sends the setting once,
   asks for the extended status once, and prints `Confirmed` only when the device reports the
   value. Whether the Buds Pro answers that second request is the first hardware check below.
+
+## Pairing a device
+
+Linux only in 0.1.0; Windows and macOS have no Bluetooth backend yet, so the Add device page says
+adding devices is not available on this system yet.
+
+- The app's Add device page and `dc pair` scan for nearby devices and guess the model from the
+  advertised name ("Likely Galaxy Buds Pro"). A guess is never treated as the model: the model is
+  confirmed from what the device reports after pairing, within 15 seconds, or the page says the
+  model was not reported or matches no supported model.
+- Before pairing, both show the device, the model guess, what controls it would get, the part
+  ("Whole device") and the effect, and ask you to confirm.
+- Pairing asks for the code BlueZ asks for (compare, type, or type on the device), stops after 60
+  seconds, and removes anything half-paired when cancelled.
+- By model:
+  - Galaxy Buds Pro: paired, then recognised, then its controls apply (untested on hardware).
+  - The other 12 Galaxy models: paired as normal audio devices; recognised, no controls.
+  - Sony protocol v1 models: paired, then the app's pages apply (untested on hardware).
+  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; settings in `dc` only.
+  - Any other device: listed as "Not recognised" and paired as a normal audio device.
+- Pairing itself has only been run against a scripted radio, not on real hardware for these
+  models.
 
 ## Hardware checklist: Samsung Galaxy Buds Pro (Linux)
 

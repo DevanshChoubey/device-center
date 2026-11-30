@@ -6,10 +6,17 @@
     reason = "integration-test helpers outside #[test] functions"
 )]
 
-use super::*;
-use dc_api::{GalaxyReadings, GalaxySetting, NoiseControl, WearState};
+use crate::helpers::*;
+
+use std::sync::Arc;
+
+use dc_api::testing::{self, ReplayOptions};
+use dc_api::{ApiError, DeviceSnapshot, Setting};
+use dc_api::{GalaxyReadings, GalaxySetting, NoiseControl, SettingsSupport, WearState};
 use dc_core::DeviceClass;
+use dc_core::{Freshness, LinkState, Part, ReadError, Reading, WriteState};
 use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+use dc_transport::{BtAddr, PairedDevice, RecordedTransport, Transport, parse};
 
 /// A paired Galaxy Buds device advertising the colour-id UUID `color_id`, with no modalias (Galaxy
 /// devices are recognised by UUID and name, never by modalias).
@@ -86,6 +93,8 @@ async fn galaxy_without_modalias_is_galaxy() {
     let mut h = start(galaxy_transport(galaxy_device(0x012A, "Pocket Buds")));
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Pro"));
+    // our rule A1: only a model with a session can be reached with the CLI
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
     assert_eq!(s.class, Some(DeviceClass::Earbuds));
     assert_eq!(s.name.as_deref(), Some("Pocket Buds"));
     // derived-upstream: deviceConfigs/GalaxyBudsPro.js caseBattery, c7d169b
@@ -104,6 +113,7 @@ async fn sony_devices_have_no_galaxy_readings() {
     let mut h = start(Arc::new(xm4(INIT)));
     let s = h.first("init", init_done).await;
     assert_eq!(s.galaxy, None);
+    assert_eq!(s.settings, SettingsSupport::Full);
     // every Sony field is as lists_and_runs_xm4 reads it
     assert_eq!(s.model, Some("WH-1000XM4"));
     assert_eq!(
@@ -148,6 +158,8 @@ async fn unported_layout_is_unsupported_and_opens_no_link() {
     let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Live"));
+    // our rule A1: no session, so neither the app nor the CLI can read or set it
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
     let copy = Some("Galaxy Buds Live support is not ported yet");
     // derived-upstream: deviceConfigs/GalaxyBudsLive.js caseBattery, c7d169b
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
@@ -312,4 +324,18 @@ async fn galaxy_pro_session_reads_then_goes_stale_and_recovers() {
             .collect::<Vec<_>>(),
         vec![Some(72), Some(65), Some(40)]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn galaxy_brand_is_samsung() {
+    // Buds Pro: has a session. derived-upstream: galaxyBudsDetector.js:20-78, c7d169b
+    let mut h = start(galaxy_transport(galaxy_device(0x012A, "Pocket Buds")));
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, Some("Galaxy Buds Pro"));
+    assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
+    // Buds Live: no session, listed without a link.
+    let mut h = start(galaxy_transport(galaxy_device(0x0116, "Pocket Buds")));
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, Some("Galaxy Buds Live"));
+    assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
 }

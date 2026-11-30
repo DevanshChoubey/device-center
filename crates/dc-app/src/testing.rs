@@ -1,0 +1,164 @@
+//! What the kittest rig (`tests/rig`) needs of [`DcApp`]: building it around a core the rig
+//! started on its own runtime and clock, and reading the core back. Behind the non-default `test-seams` feature
+//! with the other test seams; nothing here is used by the app itself.
+
+use crate::DcApp;
+use crate::core::AppCore;
+use crate::paint::svg::Svgs;
+
+impl DcApp {
+    /// The app around a core the caller built, for tests that drive the manager's runtime and
+    /// clock themselves (the real constructor starts the system clock and a boot thread of its
+    /// own).
+    pub fn from_core(core: AppCore) -> Self {
+        Self {
+            core,
+            closing: false,
+            svgs: Svgs::default(),
+        }
+    }
+
+    /// The core, to read the devices and the route.
+    pub fn core(&self) -> &AppCore {
+        &self.core
+    }
+
+    /// The core, to drain events between frames and to set the route, as the rig does.
+    pub fn core_mut(&mut self) -> &mut AppCore {
+        &mut self.core
+    }
+}
+
+impl AppCore {
+    /// Makes the app ask for another frame after every frame, as an animation that never ends
+    /// would (the rig must refuse to call such a page settled).
+    pub fn set_repaint_forever(&mut self, on: bool) {
+        self.frames = if on {
+            crate::core::FrameRequests::Forever
+        } else {
+            crate::core::FrameRequests::OnDemand
+        };
+    }
+
+    /// Stores a refusal of `setting` for the device, as the manager answers a request it cannot
+    /// pass on (a device that is connected has few ways to be refused, and none a replay makes).
+    pub fn refuse_write(
+        &mut self,
+        id: dc_core::DeviceId,
+        setting: dc_api::Setting,
+        error: dc_api::ApiError,
+    ) {
+        self.writes.refuse(id, setting, error);
+    }
+}
+
+/// Where the shell leaves what it gave the screen, for [`screen_probe`].
+const SCREEN_PROBE: &str = "dc-screen-probe";
+
+/// What the screen was given in the last frame: the rectangle of its column when it started, and
+/// the rectangle its content took when it ended (the shell's padding lies outside it).
+pub fn screen_probe(ctx: &egui::Context) -> Option<(egui::Rect, egui::Rect)> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SCREEN_PROBE)))
+}
+
+/// Records the probe: the shell calls this with the column and its content.
+pub(crate) fn record_screen(ctx: &egui::Context, start: egui::Rect, end: egui::Rect) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_PROBE), (start, end)));
+}
+
+/// Where the headphones page leaves the mode line it drew.
+const MODE_STATUS: &str = "dc-mode-status";
+
+/// The status line the headphones page drew under the mode buttons in the last frame (the line is
+/// painted, so it has no label to read).
+pub fn mode_status(ctx: &egui::Context) -> Option<crate::view::labels::ModeStatus> {
+    ctx.data(|d| d.get_temp(egui::Id::new(MODE_STATUS)))
+}
+
+/// Empties the slot before the page draws, so a page that draws no mode line (no listening mode,
+/// the reading in error) leaves nothing a test could read from an earlier frame.
+pub(crate) fn clear_mode_status(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<crate::view::labels::ModeStatus>(egui::Id::new(MODE_STATUS)));
+}
+
+pub(crate) fn record_mode_status(ctx: &egui::Context, status: &crate::view::labels::ModeStatus) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(MODE_STATUS), status.clone()));
+}
+
+/// Where the shell leaves the id the screen's widgets hang from.
+const SCREEN_ID: &str = "dc-screen-id";
+/// Where a test leaves the intent the next screen will return.
+const INTENT: &str = "dc-screen-intent";
+
+/// The id the screen's widgets hang from, in the last frame (differs from page to page).
+pub fn screen_id(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SCREEN_ID)))
+}
+
+pub(crate) fn record_screen_id(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_ID), id));
+}
+
+/// Makes the screen of the next frame return `intent`, as a stub screen that asks for a page
+/// would (no screen does yet).
+pub fn inject_intent(ctx: &egui::Context, intent: crate::screens::Intent) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(INTENT), Some(intent)));
+}
+
+pub(crate) fn take_intent(ctx: &egui::Context) -> Option<crate::screens::Intent> {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Option<crate::screens::Intent>>(egui::Id::new(INTENT))
+            .take()
+    })
+}
+
+/// Where a test leaves the time the spinner turns by.
+const SPINNER_CLOCK: &str = "dc-spinner-clock";
+
+/// Freezes the pending spinner at `seconds` on the frame clock, so a snapshot does not depend on
+/// how many frames ran before it was taken (the harness advances the clock 0.25 s a frame, and a
+/// loaded machine runs more of them). The spinner still asks for the next frame; only its angle
+/// stands still.
+pub fn freeze_spinner(ctx: &egui::Context, seconds: f64) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SPINNER_CLOCK), seconds));
+}
+
+/// The frozen spinner time, when a test set one.
+pub(crate) fn spinner_clock(ctx: &egui::Context) -> Option<f64> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SPINNER_CLOCK)))
+}
+
+/// A switch a sub page drew in the last frame, as the screen gave it to the widget.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DrawnSwitch {
+    /// The title of its row.
+    pub title: String,
+    /// Whether it was drawn on (the confirmed value).
+    pub on: bool,
+    /// Whether it was drawn as waiting for the device.
+    pub pending: bool,
+    /// Whether it was given as usable (a connected link and a current value).
+    pub enabled: bool,
+}
+
+/// Where the sub pages leave the switches they drew.
+const SWITCHES: &str = "dc-sub-switches";
+
+/// The switches the sub page drew in the last frame, in order. Read from the page, never
+/// rebuilt in a test, so a screen that passes the widget the wrong state shows.
+pub fn drawn_switches(ctx: &egui::Context) -> Vec<DrawnSwitch> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SWITCHES)))
+        .unwrap_or_default()
+}
+
+/// Empties the list at the top of a sub page, so a frame never reads an earlier page's switches.
+pub(crate) fn clear_drawn_switches(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Vec<DrawnSwitch>>(egui::Id::new(SWITCHES)));
+}
+
+pub(crate) fn record_switch(ctx: &egui::Context, switch: DrawnSwitch) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<DrawnSwitch>>(egui::Id::new(SWITCHES))
+            .push(switch);
+    });
+}

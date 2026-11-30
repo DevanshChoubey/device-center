@@ -571,8 +571,10 @@ async fn v2_list_reasons_of_the_last_link_are_cleared_on_a_new_link() {
     session.start();
     let s = session.state.borrow().clone();
     assert!(s.battery.is_empty(), "{:?}", s.battery);
-    assert_eq!(s.listening, Reading::Error(ReadError::NotConnected));
-    assert_eq!(s.dsee, Reading::Error(ReadError::NotConnected));
+    // our rule A1 (specified behaviour, merge with m2-app's NotReadYet): the link is up, so
+    // the cleared readings say "not read yet", not "not connected"
+    assert_eq!(s.listening, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(s.dsee, Reading::Error(ReadError::NotReadYet));
     // not a list reason: the model's own gate stays
     assert_eq!(s.equalizer, unsupported(TEN_BANDS));
 }

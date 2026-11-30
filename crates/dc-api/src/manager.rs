@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dc_core::{Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
@@ -35,11 +35,15 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::pairing::{self, Pairing};
+use crate::scan::Scan;
 use crate::session::SessionCommand;
+use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
@@ -114,7 +118,7 @@ impl fmt::Debug for ManagerConfig {
 
 /// What the model table says about a paired device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     /// No Sony UUID, or no table entry matches.
     NotRecognised,
     /// A Sony UUID, but the OS has not reported the modalias yet (re-checked on every event).
@@ -135,7 +139,7 @@ enum Kind {
 }
 
 impl Kind {
-    fn of(device: &PairedDevice) -> Self {
+    pub(crate) fn of(device: &PairedDevice) -> Self {
         // Galaxy first, with the same facts and the same call as the frame tap, so a device is
         // never opened as Galaxy and recorded with another scrubber. The reverse is not
         // guaranteed: a stale tap entry can leave a non-Galaxy device recorded with a not-masked
@@ -170,6 +174,18 @@ impl Kind {
         }
     }
 
+    /// Every reading of a device of this kind becomes unreadable because it is not connected,
+    /// except what the model lacks or cannot be recognised for (those say why, as at listing).
+    fn unreadable(self, s: &mut DeviceSnapshot) {
+        match self {
+            Self::NotRecognised | Self::NeedsModalias => {}
+            Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
+                crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
+            }
+            Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+        }
+    }
+
     /// The snapshot of a device of this kind that has no session: model readings, and the link
     /// as the OS reports it (`connected_since` is when it was first seen connected).
     fn snapshot(
@@ -198,10 +214,23 @@ impl Kind {
                 s
             }
             // The supervisor takes the link from here once the device is connected.
-            Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
+            Self::SonyV1 { model, .. } => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.listening_modes = listening_modes_of(&model.caps);
+                s
+            }
+            // The brand and parts only: dc-api reads and writes a v2 device (the CLI confirms it),
+            // but the approved mock has no v2 screens or mode list, so a front end draws its
+            // readings and no control.
+            Self::SonyV2 { model, .. } => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Sony);
+                s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
                 s
             }
             Self::Galaxy(model, _) => {
@@ -211,7 +240,13 @@ impl Kind {
                     Some(model.name),
                     Some(DeviceClass::Earbuds),
                 );
+                s.brand = Some(Brand::Samsung);
                 galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = if has_session(model) {
+                    SettingsSupport::CliOnly
+                } else {
+                    SettingsSupport::NotSupported
+                };
                 // Without a session nothing else follows the link; with one, the supervisor does.
                 if !has_session(model) {
                     s.link = link;
@@ -239,6 +274,18 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
 /// Resolves once the manager is shutting down (or its handle is gone).
 pub(crate) async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     let _ = cancel.wait_for(|c| *c).await;
+}
+
+/// `work`'s output, or `None` if the manager shuts down first (`work` is then dropped).
+pub(crate) async fn or_cancelled<T>(
+    cancel: &mut watch::Receiver<bool>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = cancelled(cancel) => None,
+        out = work => Some(out),
+    }
 }
 
 /// Who holds a Sony v1, Sony v2 or Galaxy device's control channel right now.
@@ -273,6 +320,12 @@ pub(crate) struct Shared {
     config: ManagerConfig,
     cancel: watch::Sender<bool>,
     listed: watch::Sender<Option<Result<(), ApiError>>>,
+    /// Set when something the transport's own events may not report has changed the paired
+    /// devices (a forget): the manager task lists them again. A permit is kept, so a request made
+    /// before the task waits is not lost.
+    relist: tokio::sync::Notify,
+    /// The live scan and the single pairing slot.
+    scans: Mutex<crate::scan::Registry>,
 }
 
 impl Shared {
@@ -280,9 +333,18 @@ impl Shared {
         self.devices.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sets the control state of device `id`, if it is still listed.
-    pub(crate) fn set_control(&self, id: DeviceId, control: Control) {
-        if let Some(entry) = self.devices().get_mut(&id) {
+    /// Sets the control state of device `id`, if it is still the entry whose snapshot is
+    /// `state` (a device removed and listed again is a new entry its old supervisor never
+    /// touches).
+    pub(crate) fn set_control(
+        &self,
+        id: DeviceId,
+        state: &watch::Sender<DeviceSnapshot>,
+        control: Control,
+    ) {
+        if let Some(entry) = self.devices().get_mut(&id)
+            && entry.state.same_channel(state)
+        {
             entry.control = control;
         }
     }
@@ -297,6 +359,39 @@ impl Shared {
                 false
             }
         }
+    }
+
+    pub(crate) fn scans(&self) -> MutexGuard<'_, crate::scan::Registry> {
+        self.scans.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn runtime(&self) -> &Handle {
+        &self.runtime
+    }
+
+    pub(crate) fn repaint(&self) -> &Repaint {
+        &self.repaint
+    }
+
+    /// Becomes `true` once the manager is shutting down.
+    pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.cancel.subscribe()
+    }
+
+    /// A change stream of the device table, for a task that waits for a device to be listed.
+    pub(crate) fn subscribe_hub(&self) -> mpsc::Receiver<DeviceEvent> {
+        self.hub.subscribe(&self.runtime)
+    }
+
+    /// Asks the supervisor to list the OS's devices again (after a change the transport's own
+    /// events may not report, such as a forget).
+    pub(crate) fn request_relist(&self) {
+        self.relist.notify_one();
+    }
+
+    /// Whether the manager lists device `id` now.
+    pub(crate) fn is_listed(&self, id: DeviceId) -> bool {
+        self.devices().contains_key(&id)
     }
 
     pub(crate) fn clock(&self) -> &Clock {
@@ -361,6 +456,8 @@ impl DeviceManager {
             config,
             cancel: watch::Sender::new(false),
             listed: watch::Sender::new(None),
+            relist: tokio::sync::Notify::new(),
+            scans: Mutex::new(crate::scan::Registry::default()),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -409,7 +506,12 @@ impl DeviceManager {
     }
 
     /// A bounded stream (256) of change events. When the reader falls behind, changes of one
-    /// device merge into one pending event; no session ever waits for a reader.
+    /// device merge into one pending event; no session ever waits for a reader. The stream ends
+    /// (`recv` yields `None`) once the manager has shut down or its handle was dropped.
+    ///
+    /// A stream that ends means every device is now not connected: changes after the close are
+    /// not delivered, so a front end must show each device as not connected from then on and
+    /// never keep drawing its last values as live.
     pub fn subscribe(&self) -> mpsc::Receiver<DeviceEvent> {
         self.shared.hub.subscribe(&self.shared.runtime)
     }
@@ -468,8 +570,83 @@ impl DeviceManager {
         Ticket::ready(result)
     }
 
-    /// Closes every link and stops the manager. The ticket answers once every session has
-    /// ended (each device then shows `NotConnected` with its values stale).
+    /// Forgets (unpairs) a device from this computer. A sensitive action (rule A4): it needs a
+    /// [`Confirmation`] made by [`Confirmation::shown`] once the user has seen a dialog naming
+    /// the device, model and effect. The token is used up by the call.
+    ///
+    /// The ticket answers `Ok` once the OS has removed the pairing. The manager then lists the
+    /// paired devices again (it does not wait for the OS's own change event, which can be lost),
+    /// and the device leaves [`DeviceManager::devices`] only when that listing no longer has it;
+    /// until then its snapshot is the device's, not a guess. Nothing is
+    /// retried: a failure answers with its error and the device stays paired.
+    ///
+    /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
+    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`], and [`ApiError::Transport`] if the OS refused.
+    /// A mismatched confirmation is refused before the transport is touched.
+    pub fn forget(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<()> {
+        // The token is for this effect only: a dialog that named another sentence (a ring, a
+        // reset) never confirms an unpair.
+        let effect_is_forget = confirmation.effect() == FORGET_EFFECT;
+        if confirmation.consume() != *id || !effect_is_forget {
+            return Ticket::ready(Err(ApiError::InvalidValue {
+                what: "confirmation",
+            }));
+        }
+        let Some(addr) = self.shared.devices().get(id).map(|e| e.addr) else {
+            return Ticket::ready(Err(ApiError::DeviceUnknown));
+        };
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let shared = Arc::clone(&self.shared);
+        let device = id.short();
+        self.shared.runtime.spawn(async move {
+            let mut cancel = shared.cancel.subscribe();
+            let result = match or_cancelled(&mut cancel, shared.transport.forget(addr)).await {
+                Some(Ok(())) => {
+                    // The device leaves the list because the manager lists again and the OS no
+                    // longer has it, whether or not the OS's own event arrives.
+                    shared.relist.notify_one();
+                    Ok(())
+                }
+                Some(Err(TransportError::NotPaired)) => {
+                    // The OS does not have the device: it was dropped and its removal event
+                    // was lost, or the list is out of date. List again so it leaves.
+                    shared.relist.notify_one();
+                    Err(ApiError::DeviceUnknown)
+                }
+                Some(Err(error)) => {
+                    debug!(device = %device, error = error_kind(&error), "forget failed");
+                    Err(ApiError::Transport(error.to_string()))
+                }
+                None => Err(ApiError::Shutdown),
+            };
+            completer.complete(result);
+        });
+        ticket
+    }
+
+    /// Starts scanning for devices to pair. Rows arrive through the [`Scan`]; dropping it stops
+    /// discovery. Only the newest scan can be paired from.
+    pub fn scan(&self) -> Scan {
+        Scan::start(&self.shared)
+    }
+
+    /// Starts pairing the device `confirmation` names, a row of the live scan. A sensitive action
+    /// (rule A4): it needs a [`PairConfirmation`] made by [`PairConfirmation::shown`] once the
+    /// user has seen a dialog naming the device, its likely model and [`PAIR_EFFECT`](crate::PAIR_EFFECT).
+    ///
+    /// # Errors
+    /// [`ApiError::InvalidValue`] (`what: "confirmation"`) for another effect, or when no scan is
+    /// live (the confirmation is for a scan that ended); [`ApiError::DeviceUnknown`] when the row
+    /// left the scan. A row already paired, or a second pairing while one runs, is not an error:
+    /// the [`Pairing`] ends at once with [`crate::PairFailure::AlreadyPaired`] or [`crate::PairFailure::Busy`]
+    /// and the transport is not called.
+    pub fn pair(&self, confirmation: PairConfirmation) -> Result<Pairing, ApiError> {
+        pairing::start(&self.shared, confirmation)
+    }
+
+    /// Closes every link and stops the manager, cancelling any listing of paired devices in
+    /// flight. The ticket answers once every session has ended (each device then shows
+    /// `NotConnected` with its values stale); every event stream then ends.
     pub fn shutdown(mut self) -> Ticket<()> {
         let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
         if let Some(shutdown) = self.shutdown.take() {
@@ -481,6 +658,8 @@ impl DeviceManager {
     }
 }
 
+/// Dropping the handle shuts the manager down as [`DeviceManager::shutdown`] does, without a
+/// ticket: every link is closed and every event stream ends.
 impl Drop for DeviceManager {
     fn drop(&mut self) {
         self.shared.cancel.send_replace(true);
@@ -505,45 +684,66 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
     }
 }
 
-/// The manager task: list, react to events and supervisor exits, shut down.
+/// The supervisor tasks; each ends with its device's id and snapshot channel.
+type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>)>;
+
+/// The manager task: list, react to events and supervisor exits, shut down (also when the
+/// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
+/// hold it up; once every supervisor has ended, every event stream ends.
 async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>) {
     let mut cancel = shared.cancel.subscribe();
     let mut events = shared.transport.events();
     let mut events_open = true;
-    let mut supervisors: JoinSet<DeviceId> = JoinSet::new();
-    let first = relist(&shared, &mut supervisors).await;
-    shared.listed.send_replace(Some(first));
-    loop {
-        tokio::select! {
-            biased;
-            () = cancelled(&mut cancel) => break,
-            Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
-                if let Ok(id) = done
-                    && let Some(entry) = shared.devices().get_mut(&id)
-                {
-                    entry.supervised = false;
-                    entry.control = Control::Idle;
+    let mut supervisors = Supervisors::new();
+    async {
+        let first = or_cancelled(&mut cancel, relist(&shared, &mut supervisors)).await;
+        shared
+            .listed
+            .send_replace(Some(first.unwrap_or(Err(ApiError::Shutdown))));
+        loop {
+            tokio::select! {
+                biased;
+                () = cancelled(&mut cancel) => return,
+                Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
+                    // Only the entry this supervisor served: a device removed and listed again
+                    // is a new entry with its own supervisor.
+                    if let Ok((id, state)) = done
+                        && let Some(entry) = shared.devices().get_mut(&id)
+                        && entry.state.same_channel(&state)
+                    {
+                        entry.supervised = false;
+                        entry.control = Control::Idle;
+                    }
                 }
-                // The device may have come back while its supervisor was finishing.
-                let _ = relist(&shared, &mut supervisors).await;
+                // The OS unpaired a device on our request: list again without waiting for its
+                // own event, which a lost one would never deliver.
+                () = shared.relist.notified() => {}
+                event = events.recv(), if events_open => match event {
+                    Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
+                        | TransportEvent::Changed(_)) => {}
+                    None => {
+                        warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
+                        events_open = false;
+                        continue;
+                    }
+                },
             }
-            event = events.recv(), if events_open => match event {
-                Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
-                    | TransportEvent::Changed(_)) => {
-                    let _ = relist(&shared, &mut supervisors).await;
-                }
-                None => {
-                    warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
-                    events_open = false;
-                }
-            },
+            // An event, or a supervisor ended (the device may have come back meanwhile).
+            if or_cancelled(&mut cancel, relist(&shared, &mut supervisors))
+                .await
+                .is_none()
+            {
+                return;
+            }
         }
     }
+    .await;
     info!("shutting down");
     while supervisors.join_next().await.is_some() {}
     for entry in shared.devices().values_mut() {
         entry.control = Control::Idle;
     }
+    shared.hub.close();
     if let Ok(completer) = shutdown.try_recv() {
         completer.complete(Ok(()));
     }
@@ -552,11 +752,14 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
 /// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
 /// Galaxy device with a ported session and no supervisor yet.
-async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Result<(), ApiError> {
+async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,
         Err(error) => {
             debug!(error = error_kind(&error), "listing paired devices failed");
+            if radio_unavailable(&error) {
+                adapter_unavailable(shared);
+            }
             return Err(ApiError::Transport(error.to_string()));
         }
     };
@@ -607,6 +810,47 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Re
         ));
     }
     Ok(())
+}
+
+/// Whether a listing error says the radio itself is off or gone, so no device can be connected.
+/// Every other error is a failed read, not evidence about the devices (rule A1).
+fn radio_unavailable(error: &TransportError) -> bool {
+    match error {
+        TransportError::AdapterOff | TransportError::AdapterMissing => true,
+        TransportError::NotPaired
+        | TransportError::NotConnected
+        | TransportError::ProfileBusy
+        | TransportError::Timeout
+        | TransportError::Os(_) => false,
+    }
+}
+
+/// The adapter is off or missing: no device without a supervisor can still be connected, so each
+/// shows as not connected instead of keeping the link it had. A supervisor owns its device's link
+/// and readings and moves them itself (`Lost` with dated values when the link drops), so those
+/// entries are left alone; a `Lost` link is already not shown as connected and keeps its dated
+/// values.
+fn adapter_unavailable(shared: &Arc<Shared>) {
+    let now = shared.clock.now();
+    for entry in shared.devices().values_mut() {
+        if entry.supervised {
+            continue;
+        }
+        entry.os_connected.send_replace(false);
+        let kind = entry.kind;
+        entry.state.send_if_modified(|s| {
+            let last_seen = match s.link {
+                LinkState::Connected { .. } | LinkState::Connecting => now,
+                LinkState::Reconnecting { lost_at } => lost_at,
+                LinkState::Lost { .. } | LinkState::NotConnected { .. } => return false,
+            };
+            s.link = LinkState::NotConnected {
+                last_seen: Some(last_seen),
+            };
+            kind.unreadable(s);
+            true
+        });
+    }
 }
 
 type Start = (

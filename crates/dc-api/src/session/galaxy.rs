@@ -52,9 +52,11 @@ use tracing::{Instrument as _, debug, info, info_span, trace};
 mod values;
 mod write;
 
+pub(crate) use self::values::{Stale, visit_galaxy};
+
 use self::values::{
-    NoReply, NotBusy, Stale, apply_ambient_level, apply_extended, apply_firmware,
-    apply_noise_control, apply_status_update, apply_touch, apply_touch_lock, visit,
+    NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
+    apply_status_update, apply_touch, apply_touch_lock, visit,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -165,14 +167,15 @@ impl Session {
     }
 
     /// Link up. Whatever the caller seeded is not current until the device reports it on this
-    /// link (rule A2), and a reading that said another app holds the channel is no longer true.
+    /// link (rule A2), and a reading that said the device is not connected or that another app
+    /// holds the channel is no longer true: it is "not read yet".
     fn start(&mut self) {
         let now = self.clock.now();
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             if s.galaxy.is_none() {
-                galaxy_unreadable(s, model, &ReadError::NotConnected);
+                galaxy_unreadable(s, model, &ReadError::NotReadYet);
             } else {
                 visit(s, &mut Stale(now));
                 visit(s, &mut NotBusy);

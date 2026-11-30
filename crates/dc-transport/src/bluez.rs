@@ -43,8 +43,10 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
+use crate::radio::{PairError, PairSession, ScanSession};
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
+    bluez_pair, bluez_scan,
 };
 
 /// Overall limit for `open`: register, connect and accept.
@@ -277,11 +279,14 @@ impl Followed {
 
 /// The [`Transport`] for Linux, talking to BlueZ over the D-Bus system bus.
 ///
-/// Cheap to clone; clones share the D-Bus session.
+/// Cheap to clone; clones share the D-Bus session. A scan opens a D-Bus connection of its own
+/// (see `bluez_scan`), so that ending it, or clearing an orphaned discovery, can close it.
 #[derive(Clone)]
 pub struct BluezTransport {
     session: Session,
     runtime: Handle,
+    /// Serialises pairings (see `bluez_pair`); shared by clones, since a pairing is per adapter.
+    pair_slot: std::sync::Arc<bluez_pair::PairSlot>,
 }
 
 impl std::fmt::Debug for BluezTransport {
@@ -304,6 +309,7 @@ impl BluezTransport {
         Ok(Self {
             session,
             runtime: Handle::current(),
+            pair_slot: std::sync::Arc::default(),
         })
     }
 
@@ -567,6 +573,19 @@ impl Transport for BluezTransport {
         })
     }
 
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            let adapter = self.adapter().await?;
+            // BlueZ `Adapter1.RemoveDevice` removes the pairing and disconnects the device
+            // (bluer 0.17.4 src/adapter.rs `remove_device`); it answers `DoesNotExist` for an
+            // unknown device, which `Stage::Device` maps to `NotPaired`.
+            adapter
+                .remove_device(Address(addr.0))
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        })
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         let (tx, rx) = mpsc::channel(EVENT_CAPACITY);
         let session = self.session.clone();
@@ -577,6 +596,14 @@ impl Transport for BluezTransport {
             }
         });
         rx
+    }
+
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        bluez_scan::scan(&self.runtime)
+    }
+
+    fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        bluez_pair::pair(&self.session, &self.runtime, &self.pair_slot, addr)
     }
 }
 

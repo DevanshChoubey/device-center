@@ -297,46 +297,46 @@ fn setting_request(want: Want) -> Option<Request> {
 
 /// Every value in the snapshot turns stale as of `now` (values already stale keep their time).
 fn make_all_stale(s: &mut DeviceSnapshot, now: Timestamp) {
+    s.make_stale(now);
+}
+
+/// The link is up and this session has not been answered yet, so a reading that says the device
+/// is not connected, that another app holds the control channel, or that a part was not
+/// reported is about an earlier link or an earlier state, and none is true now. Each becomes
+/// `Error(NotReadYet)`: a battery part keeps its place, and a battery list that is empty stays
+/// empty (no part is invented). A value is left as `make_all_stale` made it, and `Unsupported`
+/// and any other error are left alone. The device's replies replace these.
+fn reset_for_new_link(s: &mut DeviceSnapshot) {
     for part in &mut s.battery {
-        update(&mut part.reading, |r| r.make_stale(now));
+        not_read_yet(&mut part.reading);
     }
-    update(&mut s.firmware, |r| r.make_stale(now));
-    update(&mut s.listening, |r| r.make_stale(now));
-    update(&mut s.equalizer, |r| r.make_stale(now));
-    update(&mut s.speak_to_chat, |r| r.make_stale(now));
-    update(&mut s.speak_to_chat_config, |r| r.make_stale(now));
-    update(&mut s.dsee, |r| r.make_stale(now));
-    update(&mut s.pause_when_taken_off, |r| r.make_stale(now));
-    update(&mut s.auto_power_off, |r| r.make_stale(now));
-    update(&mut s.voice_notifications, |r| r.make_stale(now));
-    update(&mut s.paired_hosts, |r| r.make_stale(now));
+    not_read_yet(&mut s.firmware);
+    not_read_yet(&mut s.listening);
+    not_read_yet(&mut s.equalizer);
+    not_read_yet(&mut s.speak_to_chat);
+    not_read_yet(&mut s.speak_to_chat_config);
+    not_read_yet(&mut s.dsee);
+    not_read_yet(&mut s.pause_when_taken_off);
+    not_read_yet(&mut s.auto_power_off);
+    not_read_yet(&mut s.voice_notifications);
+    not_read_yet(&mut s.paired_hosts);
 }
 
-/// This session holds the control channel, so a reading that says another app holds it is
-/// false. It shows what a reading shows before the first reply on a fresh link
-/// ([`DeviceSnapshot::not_connected`]): a battery part not read yet is absent, any other reading
-/// is `Error(NotConnected)`. Nothing is guessed; the device's replies replace these.
-fn clear_busy(s: &mut DeviceSnapshot) {
-    s.battery.retain(|p| !is_busy(&p.reading));
-    unbusy(&mut s.firmware);
-    unbusy(&mut s.listening);
-    unbusy(&mut s.equalizer);
-    unbusy(&mut s.speak_to_chat);
-    unbusy(&mut s.speak_to_chat_config);
-    unbusy(&mut s.dsee);
-    unbusy(&mut s.pause_when_taken_off);
-    unbusy(&mut s.auto_power_off);
-    unbusy(&mut s.voice_notifications);
-    unbusy(&mut s.paired_hosts);
-}
-
-fn is_busy<T>(reading: &Reading<T>) -> bool {
-    matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
-}
-
-fn unbusy<T>(reading: &mut Reading<T>) {
-    if is_busy(reading) {
-        *reading = Reading::Error(ReadError::NotConnected);
+fn not_read_yet<T>(reading: &mut Reading<T>) {
+    match reading {
+        Reading::Error(
+            ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NotReported,
+        ) => *reading = Reading::Error(ReadError::NotReadYet),
+        Reading::Error(
+            ReadError::NotReadYet
+            | ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::NoReply
+            | ReadError::LinkDropped
+            | ReadError::InvalidValue { .. },
+        )
+        | Reading::Value { .. }
+        | Reading::Unsupported { .. } => {}
     }
 }
 
@@ -435,8 +435,8 @@ impl Session {
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
             make_all_stale(s, now);
-            clear_busy(s);
             forget_list_reasons(s);
+            reset_for_new_link(s);
             if !listening_on {
                 s.listening = unsupported(FEATURE_LISTENING, model);
             }
@@ -499,39 +499,73 @@ impl Session {
     async fn init(&mut self) -> Result<(), Stop> {
         self.support_error = None;
         let firmware = (Want::Firmware, self.replies.get(Want::Firmware));
-        if !self.ask(&Request::ProtocolInfo, Want::Protocol).await? {
-            debug!("protocol info not answered; init failed");
-            self.init_failed(firmware.1, &ReadError::NoReply);
-            return Ok(());
-        }
-        self.send_request(&Request::Firmware).await?;
-        if !self.ask(&Request::SupportFunctions, Want::Support).await? {
-            debug!("support functions not answered; init failed");
-            self.init_failed(firmware.1, &ReadError::NoReply);
-            return Ok(());
-        }
-        if let Some(error) = self.support_error.take() {
-            debug!("support functions unreadable; init failed");
-            self.init_failed(firmware.1, &error);
-            return Ok(());
-        }
-        if self.protocol.asks_support2()
-            && !self
-                .ask(&Request::SupportFunctions2, Want::Support2)
-                .await?
-        {
-            debug!("command-2 support functions not answered; init failed");
-            self.init_failed(firmware.1, &ReadError::NoReply);
-            return Ok(());
-        }
-        if let Some(error) = self.support_error.take() {
-            debug!("command-2 support functions unreadable; init failed");
+        if let Some(error) = self.init_exchange().await? {
             self.init_failed(firmware.1, &error);
             return Ok(());
         }
         self.read_device(vec![firmware]).await?;
         self.initialised = true;
         Ok(())
+    }
+
+    /// The protocol info and the support lists. `Some(error)` is why init cannot go on: a
+    /// request nobody answered, or a list that could not be read.
+    async fn init_exchange(&mut self) -> Result<Option<ReadError>, Stop> {
+        if !self
+            .ask_for_init(&Request::ProtocolInfo, Want::Protocol, "protocol info")
+            .await?
+        {
+            return Ok(Some(ReadError::NoReply));
+        }
+        self.send_request(&Request::Firmware).await?;
+        if !self
+            .ask_for_init(
+                &Request::SupportFunctions,
+                Want::Support,
+                "support functions",
+            )
+            .await?
+        {
+            return Ok(Some(ReadError::NoReply));
+        }
+        if let Some(error) = self.unreadable_list("support functions") {
+            return Ok(Some(error));
+        }
+        if self.protocol.asks_support2()
+            && !self
+                .ask_for_init(
+                    &Request::SupportFunctions2,
+                    Want::Support2,
+                    "command-2 support functions",
+                )
+                .await?
+        {
+            return Ok(Some(ReadError::NoReply));
+        }
+        Ok(self.unreadable_list("command-2 support functions"))
+    }
+
+    /// [`Self::ask`] for an init request; an answer that never comes is logged.
+    async fn ask_for_init(
+        &mut self,
+        request: &Request,
+        want: Want,
+        what: &str,
+    ) -> Result<bool, Stop> {
+        let answered = self.ask(request, want).await?;
+        if !answered {
+            debug!("{what} not answered; init failed");
+        }
+        Ok(answered)
+    }
+
+    /// The error of a support list that arrived but could not be read, taken once.
+    fn unreadable_list(&mut self, what: &str) -> Option<ReadError> {
+        let error = self.support_error.take();
+        if error.is_some() {
+            debug!("{what} unreadable; init failed");
+        }
+        error
     }
 
     /// Reads the state, then the settings, waiting for the replies already awaited in `wanted`

@@ -1,0 +1,298 @@
+//! The sub pages' values and the writes their controls ask for: which preset segment is on, how a
+//! band is written, what the Auto power off switch sends. No egui here, so each is tested
+//! without a window.
+//!
+//! A write is always built from the value the device last confirmed (`WriteState::shown`), never
+//! from the one a pending or unconfirmed request asked for.
+
+use std::ops::RangeInclusive;
+
+use dc_api::{AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, PowerOffTime};
+use dc_core::{Freshness, Timestamp, WriteState};
+
+use super::device::{Scope, drawn_freshness};
+use crate::route::SubPage;
+
+/// The preset control's segments and the preset each one selects (design/mock/index.html:710;
+/// "Custom" is the first custom slot, G3).
+pub const PRESET_SEGMENTS: [(&str, EqPreset); 5] = [
+    ("Off", EqPreset::Off),
+    ("Bright", EqPreset::Bright),
+    ("Excited", EqPreset::Excited),
+    ("Mellow", EqPreset::Mellow),
+    ("Custom", EqPreset::Custom1),
+];
+
+/// The gains a band can take (`min="-10" max="10"`, design/mock/index.html:711).
+pub const BAND_RANGE: RangeInclusive<i8> = -10..=10;
+
+/// Which of the six gains is Clear Bass. derived-upstream: BudsLink sonySocketV1.js
+/// `_parseEqualizer` (`customBands[i] = payload[4 + i] - 10`) and
+/// src/preferences/devices/sony/configureWindow.js:257 (the labels Bass, 400, 1k, 2.5k, 6.3k,
+/// 16k, in that order), commit c7d169b; pinned in the header of
+/// `tests/fixtures/xm4_mock_base_derived.txt`.
+pub const CLEAR_BASS: usize = 0;
+
+/// The frequencies of the other five gains, in the order of the gains from index 1
+/// (design/mock/index.html:707).
+pub const BAND_FREQUENCIES: [&str; 5] = ["400", "1k", "2.5k", "6.3k", "16k"];
+
+/// The index of the segment that shows `preset` as on; `None` for a preset the mock's control
+/// has no segment for (G3).
+pub fn preset_segment(preset: EqPreset) -> Option<usize> {
+    match preset {
+        EqPreset::Off => Some(0),
+        EqPreset::Bright => Some(1),
+        EqPreset::Excited => Some(2),
+        EqPreset::Mellow => Some(3),
+        EqPreset::Custom1 => Some(4),
+        EqPreset::Relaxed
+        | EqPreset::Vocal
+        | EqPreset::TrebleBoost
+        | EqPreset::BassBoost
+        | EqPreset::Speech
+        | EqPreset::Manual
+        | EqPreset::Custom2
+        | EqPreset::Unknown(_) => None,
+    }
+}
+
+/// The preset a click on segment `index` asks for, from the confirmed equalizer; `None` when it
+/// is the preset already confirmed (nothing to send) or there is no such segment.
+pub fn preset_after(state: &WriteState<Equalizer>, index: usize) -> Option<EqPreset> {
+    let (_, preset) = PRESET_SEGMENTS.get(index)?;
+    (state.shown().preset != *preset).then_some(*preset)
+}
+
+/// The six gains to write when gain `index` is let go at `level`: the confirmed gains with that
+/// one changed. `None` when it is let go where it was, when the index is not one of the six, or
+/// when the level is not one the device accepts.
+pub fn bands_after(state: &WriteState<Equalizer>, index: usize, level: i8) -> Option<[i8; 6]> {
+    if !BAND_RANGE.contains(&level) {
+        return None;
+    }
+    let mut bands = state.shown().bands;
+    let slot = bands.get_mut(index)?;
+    if *slot == level {
+        return None;
+    }
+    *slot = level;
+    Some(bands)
+}
+
+/// A gain as the mock writes it over a band: "+2", "0", "-1" (design/mock/index.html:711). The
+/// mock writes Clear Bass with a plus whatever its sign (:712, "+0" and "+-3"); it is written
+/// the same way as the bands here (G40). `None` for a gain the sliders cannot hold: no number is
+/// drawn for it.
+pub fn gain_text(gain: i8) -> Option<String> {
+    if !BAND_RANGE.contains(&gain) {
+        return None;
+    }
+    Some(if gain > 0 {
+        format!("+{gain}")
+    } else {
+        gain.to_string()
+    })
+}
+
+/// What the Auto power off switch shows and may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerOffView {
+    /// Powers off when taken off: the switch is on.
+    WhenTakenOff,
+    /// Never: the switch is off.
+    Off,
+    /// A timer the switch cannot say: it is shown on, with the time, and cannot be changed here.
+    Timed(PowerOffTime),
+}
+
+/// The switch's view of a confirmed setting.
+pub fn power_off_view(setting: AutoPowerOff) -> PowerOffView {
+    match setting {
+        AutoPowerOff::WhenTakenOff => PowerOffView::WhenTakenOff,
+        AutoPowerOff::Off => PowerOffView::Off,
+        AutoPowerOff::After(time) => PowerOffView::Timed(time),
+    }
+}
+
+/// What a click on the switch writes, from the confirmed setting: the other of "when taken off"
+/// and off. A timed setting is not written from a switch (G40): it would replace the time.
+pub fn power_off_toggle(confirmed: AutoPowerOff) -> Option<AutoPowerOff> {
+    match confirmed {
+        AutoPowerOff::WhenTakenOff => Some(AutoPowerOff::Off),
+        AutoPowerOff::Off => Some(AutoPowerOff::WhenTakenOff),
+        AutoPowerOff::After(_) => None,
+    }
+}
+
+/// The row's line under "Auto power off": the mock's for the XM4's two states
+/// (design/mock/index.html:731), the time for a timed one.
+pub fn power_off_sub(view: PowerOffView) -> String {
+    match view {
+        PowerOffView::WhenTakenOff | PowerOffView::Off => {
+            "Pauses, then powers off, when you take the headphones off. No timer.".to_owned()
+        }
+        PowerOffView::Timed(time) => format!(
+            "Powers off after {}. Changing the time is not supported here yet.",
+            time_text(time)
+        ),
+    }
+}
+
+/// An idle time in words.
+fn time_text(time: PowerOffTime) -> String {
+    match time {
+        PowerOffTime::Min5 => "5 minutes".to_owned(),
+        PowerOffTime::Min30 => "30 minutes".to_owned(),
+        PowerOffTime::Hour1 => "1 hour".to_owned(),
+        PowerOffTime::Hour3 => "3 hours".to_owned(),
+        PowerOffTime::Unknown(_) => "a time this version does not know".to_owned(),
+    }
+}
+
+/// When the newest value of `page` that is still from an earlier link is from, if any (G40).
+///
+/// Only readings the page draws count (`drawn_freshness`): Sound reads the equalizer and DSEE,
+/// Controls Speak-to-Chat, Battery auto power off, About the firmware.
+pub fn stale_since(page: SubPage, device: &DeviceSnapshot) -> Option<Timestamp> {
+    drawn_freshness(device, Scope::Sub(page))
+        .into_iter()
+        .filter_map(|f| match f {
+            Freshness::Stale { since } => Some(since),
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => None,
+        })
+        .max()
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_core::Timestamp;
+
+    use super::*;
+
+    fn eq(preset: EqPreset, bands: [i8; 6]) -> Equalizer {
+        Equalizer { preset, bands }
+    }
+
+    const MOCK: [i8; 6] = [2, 2, 3, 0, -1, 1];
+
+    fn pending() -> WriteState<Equalizer> {
+        WriteState::Pending {
+            requested: eq(EqPreset::Custom1, [9; 6]),
+            last_confirmed: eq(EqPreset::Custom1, MOCK),
+            since: Timestamp::from_millis(0),
+        }
+    }
+
+    fn unconfirmed() -> WriteState<Equalizer> {
+        WriteState::NotConfirmed {
+            requested: eq(EqPreset::Custom1, [9; 6]),
+            last_confirmed: eq(EqPreset::Custom1, MOCK),
+        }
+    }
+
+    // derived-doc: design/mock/index.html:710 (the five segments), :449 (Custom is on), commit 2428585.
+    #[test]
+    fn the_mocks_preset_is_a_segment_and_the_others_are_none() {
+        assert_eq!(preset_segment(EqPreset::Custom1), Some(4));
+        assert_eq!(preset_segment(EqPreset::Off), Some(0));
+        assert_eq!(preset_segment(EqPreset::BassBoost), None);
+        assert_eq!(preset_segment(EqPreset::Unknown(0x7f)), None);
+        for (i, (_, preset)) in PRESET_SEGMENTS.iter().enumerate() {
+            assert_eq!(preset_segment(*preset), Some(i));
+        }
+    }
+
+    #[test]
+    fn a_preset_click_is_built_from_the_confirmed_preset() {
+        let on = WriteState::Confirmed(eq(EqPreset::Custom1, MOCK));
+        assert_eq!(preset_after(&on, 1), Some(EqPreset::Bright));
+        assert_eq!(preset_after(&on, 4), None, "already on");
+        assert_eq!(preset_after(&on, 5), None, "no such segment");
+        // The preset a pending request asks for is not the one compared against.
+        assert_eq!(preset_after(&pending(), 4), None);
+        let other = WriteState::Pending {
+            requested: eq(EqPreset::Bright, MOCK),
+            last_confirmed: eq(EqPreset::Custom1, MOCK),
+            since: Timestamp::from_millis(0),
+        };
+        assert_eq!(preset_after(&other, 1), Some(EqPreset::Bright));
+    }
+
+    #[test]
+    fn a_band_is_written_with_the_other_five_as_confirmed() {
+        let confirmed = WriteState::Confirmed(eq(EqPreset::Custom1, MOCK));
+        assert_eq!(
+            bands_after(&confirmed, 1, 10),
+            Some([2, 10, 3, 0, -1, 1]),
+            "400 Hz is index 1"
+        );
+        assert_eq!(
+            bands_after(&confirmed, CLEAR_BASS, -10),
+            Some([-10, 2, 3, 0, -1, 1])
+        );
+        assert_eq!(bands_after(&confirmed, 5, 0), Some([2, 2, 3, 0, -1, 0]));
+        // Let go where it was: nothing to send. Not one of the six, or not a level: nothing.
+        assert_eq!(bands_after(&confirmed, 2, 3), None);
+        assert_eq!(bands_after(&confirmed, 6, 3), None);
+        assert_eq!(bands_after(&confirmed, 0, 11), None);
+        assert_eq!(bands_after(&confirmed, 0, -11), None);
+    }
+
+    #[test]
+    fn a_band_is_never_built_from_a_requested_value() {
+        // Pending and not confirmed carry `[9; 6]` as the request; the write starts from MOCK.
+        for state in [pending(), unconfirmed()] {
+            assert_eq!(bands_after(&state, 1, 10), Some([2, 10, 3, 0, -1, 1]));
+            assert_eq!(
+                bands_after(&state, 0, 2),
+                None,
+                "equal to the confirmed one"
+            );
+        }
+    }
+
+    // derived-doc: design/mock/index.html:711 (the sign rule of the bands), :712 (Clear Bass
+    // writes "+" whatever the sign: not reproduced, G40), commit 2428585.
+    #[test]
+    fn gains_are_signed_like_the_bands() {
+        assert_eq!(gain_text(2).as_deref(), Some("+2"));
+        assert_eq!(gain_text(0).as_deref(), Some("0"));
+        assert_eq!(gain_text(-1).as_deref(), Some("-1"));
+        assert_eq!(gain_text(10).as_deref(), Some("+10"));
+        assert_eq!(gain_text(-10).as_deref(), Some("-10"));
+        assert_eq!(
+            gain_text(11),
+            None,
+            "no number for a gain the slider cannot hold"
+        );
+        assert_eq!(gain_text(-128), None);
+    }
+
+    #[test]
+    fn auto_power_off_toggles_between_taken_off_and_off_and_not_a_timer() {
+        assert_eq!(
+            power_off_toggle(AutoPowerOff::WhenTakenOff),
+            Some(AutoPowerOff::Off)
+        );
+        assert_eq!(
+            power_off_toggle(AutoPowerOff::Off),
+            Some(AutoPowerOff::WhenTakenOff)
+        );
+        assert_eq!(
+            power_off_toggle(AutoPowerOff::After(PowerOffTime::Min30)),
+            None
+        );
+    }
+
+    // derived-doc: design/mock/index.html:731 (the sub line, "No timer." only where it is true), commit 2428585.
+    #[test]
+    fn the_no_timer_line_is_not_said_of_a_timer() {
+        let taken_off = power_off_sub(power_off_view(AutoPowerOff::WhenTakenOff));
+        assert!(taken_off.ends_with("No timer."), "{taken_off}");
+        assert_eq!(taken_off, power_off_sub(power_off_view(AutoPowerOff::Off)));
+        let timed = power_off_sub(power_off_view(AutoPowerOff::After(PowerOffTime::Min30)));
+        assert!(!timed.contains("No timer"), "{timed}");
+        assert!(timed.contains("30 minutes"), "{timed}");
+    }
+}

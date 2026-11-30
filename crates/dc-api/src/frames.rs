@@ -363,8 +363,25 @@ impl Transport for Tap {
         })
     }
 
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(addr)
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
+    }
+
+    // Scanning and pairing open no control link, so there is nothing to tap; without these the
+    // trait defaults would answer "not on this platform" for every manager built with a sink.
+    fn scan(&self) -> BoxFuture<'_, dc_transport::ScanSession> {
+        self.inner.scan()
+    }
+
+    fn pair(
+        &self,
+        addr: BtAddr,
+    ) -> BoxFuture<'_, Result<dc_transport::PairSession, dc_transport::PairError>> {
+        self.inner.pair(addr)
     }
 }
 

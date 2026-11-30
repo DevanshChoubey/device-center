@@ -1,0 +1,53 @@
+[package]
+name = "dc-app"
+description = "device-center: the desktop app (egui)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "device-center"
+path = "src/main.rs"
+
+[features]
+default = ["replay"]
+# `--replay <FIXTURE>...`: run on recorded device sessions instead of Bluetooth.
+replay = ["dc-api/testing"]
+# Test seams (`DcApp::from_core`, `Source::Built`) for the kittest rig. Not default: normal builds
+# do not carry them. The crate enables it for its own tests through a dev-dependency on itself.
+test-seams = ["replay"]
+# Screenshot tests (Task 12 on).
+snapshots = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
+
+[dependencies]
+# Front ends import only dc-api and dc-core (rule C1).
+dc-api = { path = "../dc-api" }
+dc-core.workspace = true
+# No default fonts (their licence is not allowed by deny.toml, and Inter replaces them), no
+# links (no URL opening, rule D6).
+eframe = { version = "0.36", default-features = false, features = ["accesskit", "wayland", "x11", "wgpu"] }
+egui = { version = "0.36", default-features = false }
+# SVG rasteriser (resvg) for the mock's icons and drawings; no other egui_extras feature.
+egui_extras = { version = "0.36", default-features = false, features = ["svg"] }
+clap = { version = "4", features = ["derive"] }
+# Local wall-clock times from the system time zone database; no network.
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# Names the event channel type of `DeviceManager::subscribe`; the app starts no runtime, so only
+# the channel (`sync`) is built, not the workspace's multi-thread runtime and macros.
+tokio = { version = "1", default-features = false, features = ["sync"] }
+tracing.workspace = true
+
+[dev-dependencies]
+# Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
+dc-api = { path = "../dc-api", features = ["fake-radio"] }
+dc-app = { path = ".", features = ["test-seams"] }
+egui_kittest = { version = "0.36", features = ["eframe"] }
+tempfile = "3"
+# Tests drive the manager on a paused current-thread runtime.
+tokio = { version = "1", default-features = false, features = ["sync", "rt", "time", "test-util"] }
+
+[lints]
+workspace = true
