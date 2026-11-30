@@ -66,8 +66,9 @@ pub enum Scope {
     /// The device page: the batteries, the listening mode and the readings behind the "More"
     /// rows.
     Device,
-    /// A Home card and a sidebar row: the batteries, and the listening mode on a link that is not
-    /// connected (on a connected link neither draws an old mode).
+    /// A Home card and a sidebar row: the batteries, and the listening mode (a Galaxy device's
+    /// noise control) on a link that is not connected (on a connected link neither draws an old
+    /// mode).
     Summary,
     /// A sub page: the readings it draws.
     Sub(SubPage),
@@ -76,8 +77,14 @@ pub enum Scope {
 /// The freshness of every reading `scope` draws that has a value. Readings no page draws as a
 /// value (`paired_hosts`, `pause_when_taken_off`, `voice_notifications`, the Speak-to-Chat
 /// configuration) are not among them.
+///
+/// A Galaxy device's own readings ([`DeviceSnapshot::galaxy`]) count on the pages that draw them:
+/// the device page its wear, mode, levels and the values of its "More" rows, each Galaxy sub page
+/// the settings it shows. A Sony device has none, and a Galaxy device's Sony readings are
+/// `Unsupported`, so neither brand's readings date the other's pages.
 pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness> {
     let batteries = snapshot.battery.iter().map(|p| freshness_of(&p.reading));
+    let galaxy = galaxy_drawn(snapshot, scope);
     let readings: Vec<Option<Freshness>> = match scope {
         Scope::Device => batteries
             .chain([
@@ -88,12 +95,16 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
                 freshness_of(&snapshot.auto_power_off),
                 freshness_of(&snapshot.firmware),
             ])
+            .chain(galaxy)
             .collect(),
         // A card and a row draw the mode only while no link is connected; on a connected link a
         // stale mode is "not read yet" (card) or absent (row), so it does not date the line.
         Scope::Summary if link_is_connected(snapshot) => batteries.collect(),
+        // A Galaxy card's mode line is its noise control, by the same rule
+        // (`view::galaxy::home::mode_line`).
         Scope::Summary => batteries
             .chain([freshness_of(&snapshot.listening)])
+            .chain(galaxy)
             .collect(),
         Scope::Sub(SubPage::Sound) => vec![
             freshness_of(&snapshot.equalizer),
@@ -102,16 +113,75 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         Scope::Sub(SubPage::Controls) => vec![freshness_of(&snapshot.speak_to_chat)],
         Scope::Sub(SubPage::Battery) => vec![freshness_of(&snapshot.auto_power_off)],
         Scope::Sub(SubPage::About) => vec![freshness_of(&snapshot.firmware)],
-        // The Galaxy pages date their own readings (Task 16); none of the Sony readings above is
-        // drawn on them.
+        // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
             | SubPage::GalaxyControls,
-        ) => Vec::new(),
+        ) => galaxy,
     };
     readings.into_iter().flatten().collect()
+}
+
+/// The freshness of each Galaxy reading `scope` draws: the fields `view::galaxy`'s page models
+/// read. Empty for a device that is not a Galaxy one.
+fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness>> {
+    let Some(g) = snapshot.galaxy.as_ref() else {
+        return Vec::new();
+    };
+    match scope {
+        // `view::galaxy::page`: the wear rows, the mode and its levels, and the More rows (voice
+        // detection, one earbud, equalizer, balance, custom ambient, sidetone, touch and hold,
+        // touch lock). It draws neither the timeout, the cycle nor the double tap.
+        Scope::Device => g
+            .wear
+            .iter()
+            .map(|w| freshness_of(&w.reading))
+            .chain([
+                freshness_of(&g.noise_control),
+                freshness_of(&g.ambient_level),
+                freshness_of(&g.anc_level),
+                freshness_of(&g.detect_conversations),
+                freshness_of(&g.one_earbud),
+                freshness_of(&g.eq),
+                freshness_of(&g.stereo_balance),
+                freshness_of(&g.ambient_custom),
+                freshness_of(&g.sidetone),
+                freshness_of(&g.touch_and_hold),
+                freshness_of(&g.touch_lock),
+            ])
+            .collect(),
+        // `view::galaxy::noise::page`.
+        Scope::Sub(SubPage::GalaxyNoise) => vec![
+            freshness_of(&g.detect_conversations),
+            freshness_of(&g.conversation_timeout),
+            freshness_of(&g.one_earbud),
+        ],
+        // `view::galaxy::sound`.
+        Scope::Sub(SubPage::GalaxySound) => {
+            vec![freshness_of(&g.eq), freshness_of(&g.stereo_balance)]
+        }
+        // `view::galaxy::ambient::page`.
+        Scope::Sub(SubPage::GalaxyAmbient) => {
+            vec![freshness_of(&g.ambient_custom), freshness_of(&g.sidetone)]
+        }
+        // `view::galaxy::controls::page`.
+        Scope::Sub(SubPage::GalaxyControls) => vec![
+            freshness_of(&g.touch_lock),
+            freshness_of(&g.outside_double_tap),
+            freshness_of(&g.touch_and_hold),
+            freshness_of(&g.noise_cycle),
+        ],
+        // A card and a sidebar row draw the mode only while the link is not connected; on a
+        // connected link an old mode is "Not read yet" (`view::galaxy::home::mode_line`).
+        Scope::Summary if link_is_connected(snapshot) => Vec::new(),
+        Scope::Summary => vec![freshness_of(&g.noise_control)],
+        // About draws the firmware, a generic reading, and the Sony pages no Galaxy reading.
+        Scope::Sub(SubPage::About | SubPage::Sound | SubPage::Controls | SubPage::Battery) => {
+            Vec::new()
+        }
+    }
 }
 
 /// When the newest value `scope` draws is from, whatever its freshness: a value kept from an
@@ -215,10 +285,11 @@ fn is_busy<T>(reading: &Reading<T>) -> bool {
     matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
 }
 
-/// The freshness of every reading that has a value.
+/// The freshness of every reading that has a value, a Galaxy device's own readings included.
 fn value_freshness(s: &DeviceSnapshot) -> Vec<Freshness> {
     let batteries = s.battery.iter().map(|p| freshness_of(&p.reading));
     batteries
+        .chain(galaxy_values(s))
         .chain([
             freshness_of(&s.listening),
             freshness_of(&s.equalizer),
@@ -232,6 +303,34 @@ fn value_freshness(s: &DeviceSnapshot) -> Vec<Freshness> {
             freshness_of(&s.paired_hosts),
         ])
         .flatten()
+        .collect()
+}
+
+/// The freshness of every Galaxy-only reading of `s`, drawn or not. Empty for a device that is not
+/// a Galaxy one.
+fn galaxy_values(s: &DeviceSnapshot) -> Vec<Option<Freshness>> {
+    let Some(g) = s.galaxy.as_ref() else {
+        return Vec::new();
+    };
+    g.wear
+        .iter()
+        .map(|w| freshness_of(&w.reading))
+        .chain([
+            freshness_of(&g.noise_control),
+            freshness_of(&g.ambient_level),
+            freshness_of(&g.anc_level),
+            freshness_of(&g.noise_cycle),
+            freshness_of(&g.detect_conversations),
+            freshness_of(&g.conversation_timeout),
+            freshness_of(&g.eq),
+            freshness_of(&g.stereo_balance),
+            freshness_of(&g.touch_lock),
+            freshness_of(&g.touch_and_hold),
+            freshness_of(&g.sidetone),
+            freshness_of(&g.one_earbud),
+            freshness_of(&g.outside_double_tap),
+            freshness_of(&g.ambient_custom),
+        ])
         .collect()
 }
 

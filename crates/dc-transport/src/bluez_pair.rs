@@ -20,13 +20,22 @@ use bluer::{Address, DeviceEvent, DeviceProperty, ErrorKind, Session};
 use futures_util::{Stream, StreamExt};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::radio::{
     Answer, BOND_WATCH, CancelReason, CodeKind, PairBackend, PairError, PairEvent, PairSession,
     Paired, Prompt, pair_session,
 };
 use crate::{BoxFuture, BtAddr};
+
+/// How long one setup D-Bus call (adapter, device events, agent registration) may take. bluer's
+/// own limit is 120 s, past dc-api's 60 s pairing deadline.
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long the attempt watches for `ServicesResolved` after `Done`. A device that connected
+/// resolves its services within seconds; one that did not (earbuds back in the case) may never,
+/// and the watch must not run for as long as the handle lives.
+const RESOLVE_WATCH: Duration = Duration::from_secs(30);
 
 /// Serialises pairings: BlueZ's agent is one per client, so one pairing runs at a time.
 #[derive(Default)]
@@ -95,7 +104,10 @@ pub(crate) enum Resolution {
     Passkey(u32),
     /// Reply to a PIN request.
     Pin(String),
-    /// The answer does not fit the open prompt (or there is none); nothing is sent.
+    /// The answer does not fit the open prompt: the prompt closes and the agent call is answered
+    /// `Rejected`, so BlueZ ends the pairing at once (as `FakeRadio` does) instead of waiting.
+    Malformed,
+    /// There is no open prompt (a stale answer); nothing is sent.
     Ignored,
 }
 
@@ -105,6 +117,7 @@ impl fmt::Debug for Resolution {
             Self::Confirm(yes) => f.debug_tuple("Confirm").field(yes).finish(),
             Self::Passkey(_) => f.write_str("Passkey(***)"),
             Self::Pin(_) => f.write_str("Pin(***)"),
+            Self::Malformed => f.write_str("Malformed"),
             Self::Ignored => f.write_str("Ignored"),
         }
     }
@@ -185,8 +198,9 @@ fn kind_name(kind: &ErrorKind) -> &'static str {
 }
 
 /// Maps the error of `Device::pair()` (spec 5.1). `we_cancelled`: we dropped the pair future;
-/// `we_said_no`: the user said the numbers did not match. Kinds not listed give
-/// [`PairError::Transport`] with the kind's name, never success.
+/// `we_said_no`: the user said the numbers did not match, so BlueZ's rejection of the pairing,
+/// whether it names it `AuthenticationRejected` or `AuthenticationFailed`, is that mismatch. Kinds
+/// not listed give [`PairError::Transport`] with the kind's name, never success.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "bluer::ErrorKind is a foreign #[non_exhaustive] enum"
@@ -194,9 +208,11 @@ fn kind_name(kind: &ErrorKind) -> &'static str {
 pub(crate) fn map_pair_error(kind: &ErrorKind, we_cancelled: bool, we_said_no: bool) -> PairError {
     match kind {
         ErrorKind::AuthenticationTimeout => PairError::TimedOut,
-        ErrorKind::AuthenticationRejected if we_said_no => PairError::Cancelled {
-            reason: CancelReason::CodesDidNotMatch,
-        },
+        ErrorKind::AuthenticationRejected | ErrorKind::AuthenticationFailed if we_said_no => {
+            PairError::Cancelled {
+                reason: CancelReason::CodesDidNotMatch,
+            }
+        }
         ErrorKind::AuthenticationCanceled if we_cancelled => PairError::Cancelled {
             reason: CancelReason::ByUser,
         },
@@ -315,8 +331,9 @@ impl PairMachine {
         RequestOutcome::Display { generation, events }
     }
 
-    /// Resolves the user's answer against the open prompt. An answer that does not fit leaves
-    /// the prompt open and sends nothing.
+    /// Resolves the user's answer against the open prompt. An answer that does not fit closes the
+    /// prompt as [`Resolution::Malformed`]; an answer with no open prompt is
+    /// [`Resolution::Ignored`].
     pub(crate) fn on_answer(&mut self, a: Answer) -> Resolution {
         tracing::trace!(answer = ?a, "answer");
         let Some((_, expects)) = self.open else {
@@ -329,22 +346,23 @@ impl PairMachine {
                     self.we_said_no = true;
                     Resolution::Confirm(false)
                 }
-                Answer::Code(_) => Resolution::Ignored,
+                Answer::Code(_) => Resolution::Malformed,
             },
             Expects::Passkey => match a {
                 Answer::Code(text) => parse_passkey(&text),
-                Answer::Yes | Answer::No => Resolution::Ignored,
+                Answer::Yes | Answer::No => Resolution::Malformed,
             },
             Expects::Pin => match a {
                 Answer::Code(text) if (1..=16).contains(&text.chars().count()) => {
                     Resolution::Pin(text)
                 }
-                Answer::Code(_) | Answer::Yes | Answer::No => Resolution::Ignored,
+                Answer::Code(_) | Answer::Yes | Answer::No => Resolution::Malformed,
             },
         };
-        if resolution != Resolution::Ignored {
-            self.open = None;
+        if resolution == Resolution::Malformed {
+            tracing::debug!(?expects, "an answer that does not fit the prompt: rejected");
         }
+        self.open = None;
         resolution
     }
 
@@ -477,13 +495,13 @@ impl PairMachine {
     }
 }
 
-/// A typed passkey: digits only, at most six of them.
+/// A typed passkey: digits only, one to six of them; anything else is malformed.
 fn parse_passkey(text: &str) -> Resolution {
     if text.is_empty() || text.len() > 6 || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Resolution::Ignored;
+        return Resolution::Malformed;
     }
     text.parse()
-        .map_or(Resolution::Ignored, Resolution::Passkey)
+        .map_or(Resolution::Malformed, Resolution::Passkey)
 }
 
 // ---- The thin bluer shell -------------------------------------------------------------------
@@ -621,6 +639,7 @@ fn build_agent(shared: &Arc<Shared>) -> Agent {
                 Resolution::Confirm(false)
                 | Resolution::Passkey(_)
                 | Resolution::Pin(_)
+                | Resolution::Malformed
                 | Resolution::Ignored => Err(ReqError::Rejected),
             }
         })
@@ -631,9 +650,10 @@ fn build_agent(shared: &Arc<Shared>) -> Agent {
         Box::pin(async move {
             match s.ask(r.device, AgentRequest::Passkey).await? {
                 Resolution::Passkey(n) => Ok(n),
-                Resolution::Confirm(_) | Resolution::Pin(_) | Resolution::Ignored => {
-                    Err(ReqError::Rejected)
-                }
+                Resolution::Confirm(_)
+                | Resolution::Pin(_)
+                | Resolution::Malformed
+                | Resolution::Ignored => Err(ReqError::Rejected),
             }
         })
     });
@@ -643,9 +663,10 @@ fn build_agent(shared: &Arc<Shared>) -> Agent {
         Box::pin(async move {
             match s.ask(r.device, AgentRequest::PinCode).await? {
                 Resolution::Pin(code) => Ok(code),
-                Resolution::Confirm(_) | Resolution::Passkey(_) | Resolution::Ignored => {
-                    Err(ReqError::Rejected)
-                }
+                Resolution::Confirm(_)
+                | Resolution::Passkey(_)
+                | Resolution::Malformed
+                | Resolution::Ignored => Err(ReqError::Rejected),
             }
         })
     });
@@ -751,8 +772,10 @@ async fn until(deadline: Option<Instant>) {
 
 /// Pairs with `addr` on `session`, its tasks running on `runtime`, holding `slot` meanwhile.
 ///
-/// One attempt at a time: a second call while one lives returns [`PairError::Busy`]. The agent
-/// registration and the slot live exactly as long as the attempt's task.
+/// One attempt at a time: a second call while one holds the slot returns [`PairError::Busy`].
+/// Each setup call is bounded by [`CALL_TIMEOUT`], and dropping this future at any point leaves
+/// no agent registered. The attempt holds the slot and the agent until it sends `Done` (or ends
+/// without one); the bounded `ServicesResolved` watch after `Done` holds neither.
 pub(crate) fn pair<'a>(
     session: &'a Session,
     runtime: &'a Handle,
@@ -761,15 +784,11 @@ pub(crate) fn pair<'a>(
 ) -> BoxFuture<'a, Result<PairSession, PairError>> {
     Box::pin(async move {
         let slot_guard = slot.acquire()?;
-        let adapter = session
-            .default_adapter()
-            .await
-            .map_err(|e| setup_error(&e))?;
+        let adapter = bounded(session.default_adapter()).await?;
         let device = adapter
             .device(Address(addr.0))
             .map_err(|e| setup_error(&e))?;
-        let dev_events: DeviceEvents =
-            Box::pin(device.events().await.map_err(|e| setup_error(&e))?);
+        let dev_events: DeviceEvents = Box::pin(bounded(device.events()).await?);
         let (handle, backend) = pair_session();
         let PairBackend {
             events,
@@ -782,14 +801,59 @@ pub(crate) fn pair<'a>(
             events: Mutex::new(Some(events)),
             runtime: runtime.clone(),
         });
-        let agent = session
-            .register_agent(build_agent(&shared))
-            .await
-            .map_err(|e| setup_error(&e))?;
+        // The last fallible step, and the only one that leaves something behind: from here on
+        // nothing awaits, so the attempt starts holding the agent.
+        let agent = {
+            let session = session.clone();
+            let agent = build_agent(&shared);
+            register_detached(runtime, async move { session.register_agent(agent).await }).await?
+        };
         let attempt = Attempt::new(device, shared, answers, cancel, dev_events);
         attempt.start(runtime, (slot_guard, agent));
         Ok(handle)
     })
+}
+
+/// A setup call that did not answer within [`CALL_TIMEOUT`].
+fn setup_timed_out() -> PairError {
+    PairError::Transport("Timeout".to_owned())
+}
+
+/// Runs one setup call bounded by [`CALL_TIMEOUT`]. Only for calls that leave nothing behind
+/// when dropped half way (not `RegisterAgent`: see [`register_detached`]).
+async fn bounded<T>(
+    call: impl std::future::Future<Output = bluer::Result<T>>,
+) -> Result<T, PairError> {
+    timeout(CALL_TIMEOUT, call)
+        .await
+        .map_err(|_| setup_timed_out())?
+        .map_err(|e| setup_error(&e))
+}
+
+/// Registers the agent with `register`, run to its end on `runtime` whatever happens to the
+/// caller, and waits at most [`CALL_TIMEOUT`] for it.
+///
+/// bluer 0.17.4 (`agent.rs`, `RegisteredAgent::register`) arranges the `UnregisterAgent` call
+/// only once `RegisterAgent` has returned, and the handle it returns is the only way to make it.
+/// A registration future dropped mid-call (dc-api's pairing deadline dropping [`pair`], or a
+/// bound around the call) would leave an agent registered that nothing unregisters, and every
+/// later pairing would be refused. So the call is never dropped: when nobody waits for its
+/// handle any more, the handle is dropped where it lands, which unregisters the agent.
+async fn register_detached<H: Send + 'static>(
+    runtime: &Handle,
+    register: impl std::future::Future<Output = bluer::Result<H>> + Send + 'static,
+) -> Result<H, PairError> {
+    let (tx, rx) = oneshot::channel();
+    runtime.spawn(async move {
+        // A send to a receiver that is gone hands the handle back, and dropping it unregisters.
+        tx.send(register.await).ok();
+    });
+    match timeout(CALL_TIMEOUT, rx).await {
+        Ok(Ok(registered)) => registered.map_err(|e| setup_error(&e)),
+        // The task was dropped unfinished: the runtime is shutting down.
+        Ok(Err(_)) => Err(PairError::Transport("Other".to_owned())),
+        Err(_) => Err(setup_timed_out()),
+    }
 }
 
 /// One pairing attempt's task state.
@@ -803,6 +867,10 @@ struct Attempt<D: Dev> {
     cancelled_at: Option<Instant>,
     /// Whether `dev_events` is still polled; bluer ends it when any device interface goes away.
     events_open: bool,
+    /// The slot guard and the agent registration, released just before `Done` is sent.
+    held: Option<Box<dyn Send>>,
+    /// When the `ServicesResolved` watch after `Done` gives up.
+    resolve_by: Option<Instant>,
 }
 
 /// Whether the attempt goes on.
@@ -830,17 +898,19 @@ impl<D: Dev> Attempt<D> {
             pair_fut,
             cancelled_at: None,
             events_open: true,
+            held: None,
+            resolve_by: None,
         }
     }
 
-    /// Runs the attempt on `runtime`. `held` (the slot guard and the agent) lives as long as the
-    /// attempt and is released, then `events` is closed, when it ends, whether or not the caller
-    /// still holds the handle.
-    fn start(self, runtime: &Handle, held: impl Send + 'static) {
+    /// Runs the attempt on `runtime`. `held` (the slot guard and the agent) is released just
+    /// before `Done` is sent, or when the attempt ends without one; then `events` is closed when
+    /// the attempt ends, whether or not the caller still holds the handle.
+    fn start(mut self, runtime: &Handle, held: impl Send + 'static) {
+        self.held = Some(Box::new(held));
         runtime.spawn(async move {
             let shared = self.shared.clone();
             self.run().await;
-            drop(held);
             shared.close();
         });
     }
@@ -887,6 +957,8 @@ impl<D: Dev> Attempt<D> {
                     }
                 }
                 () = until(deadline), if deadline.is_some() => self.watch_expired().await,
+                // The post-`Done` watch ran out: nothing more will be reported.
+                () = until(self.resolve_by), if self.resolve_by.is_some() => Flow::End,
             };
             if flow == Flow::End {
                 return;
@@ -957,41 +1029,90 @@ impl<D: Dev> Attempt<D> {
         let step = self
             .shared
             .machine(|m| m.on_pair_result(result.map_err(|e| e.kind)));
-        if self.send(step.events).await == Flow::End || !step.bonded {
+        // Trust starts before anything can end the attempt: the user confirmed that the app
+        // marks the device trusted, and a dropped handle must not undo that.
+        let trust = step.bonded.then(|| self.start_trust());
+        if !step.bonded {
+            // `Done(Err)` is in these events: free the slot and the agent before it can be seen,
+            // so a Retry at once is not a false Busy.
+            self.held = None;
+        }
+        if self.send(step.events).await == Flow::End {
             return Flow::End;
         }
+        let Some(trust) = trust else {
+            return Flow::End;
+        };
         // Trust and connect after the bond; a failure is reported in `Paired`, never as unpaired.
-        let device = &self.device;
-        let outcome = tokio::select! {
-            biased;
-            // Only a dropped handle stops this; an explicit cancel does not.
-            () = async { while self.cancel.changed().await.is_ok() {} } => None,
-            r = async {
-                let trusted = device.set_trusted().await;
-                let connected = device.connect().await;
-                (trusted, connected)
-            } => Some(r),
-        };
-        let Some((trusted, connected)) = outcome else {
+        let Some((trusted, connected)) = self.trust_and_connect(trust).await else {
             return Flow::End;
         };
-        for e in [&trusted, &connected]
-            .into_iter()
-            .filter_map(|r| r.as_ref().err())
-        {
-            tracing::debug!(kind = kind_name(&e.kind), "after bonding");
+        self.finish(trusted, connected).await
+    }
+
+    /// Marks the device trusted in a task of its own, bounded by [`CALL_TIMEOUT`], which neither a
+    /// dropped handle nor the end of the attempt aborts. Resolves to whether BlueZ confirmed it.
+    fn start_trust(&self) -> tokio::task::JoinHandle<bool> {
+        let device = self.device.clone();
+        self.shared.runtime.spawn(async move {
+            match timeout(CALL_TIMEOUT, device.set_trusted()).await {
+                Ok(Ok(())) => true,
+                Ok(Err(e)) => {
+                    tracing::debug!(kind = kind_name(&e.kind), "trust after bonding");
+                    false
+                }
+                Err(_) => {
+                    tracing::debug!("trust after bonding: no answer in time");
+                    false
+                }
+            }
+        })
+    }
+
+    /// Waits for `trust`, then connects. `None` when the handle was dropped meanwhile (an explicit
+    /// cancel does not stop this); the trust task still runs to its end.
+    async fn trust_and_connect(
+        &mut self,
+        trust: tokio::task::JoinHandle<bool>,
+    ) -> Option<(bool, bool)> {
+        let device = &self.device;
+        let cancel = &mut self.cancel;
+        tokio::select! {
+            biased;
+            () = async { while cancel.changed().await.is_ok() {} } => None,
+            r = async {
+                let trusted = trust.await.unwrap_or(false);
+                let connected = device.connect().await;
+                if let Err(e) = &connected {
+                    tracing::debug!(kind = kind_name(&e.kind), "connect after bonding");
+                }
+                (trusted, connected.is_ok())
+            } => Some(r),
         }
-        let done = PairMachine::on_trust_connect(trusted.is_ok(), connected.is_ok());
+    }
+
+    /// Releases the slot and the agent, sends `Done`, and watches for `ServicesResolved` for at
+    /// most [`RESOLVE_WATCH`].
+    async fn finish(&mut self, trusted: bool, connected: bool) -> Flow {
+        // Before `Done` can be seen: whoever sees it may start the next pairing at once.
+        self.held = None;
+        let done = PairMachine::on_trust_connect(trusted, connected);
         if self.send(done).await == Flow::End {
             return Flow::End;
         }
-        if self.device.is_services_resolved().await.unwrap_or(false) {
+        let resolved = timeout(CALL_TIMEOUT, self.device.is_services_resolved())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(false);
+        if resolved {
             let resolved = self.shared.machine(PairMachine::on_services_resolved);
             self.send(resolved).await;
             // Done and ServicesResolved are both out: nothing is left to report.
             return Flow::End;
         }
         if self.events_open {
+            self.resolve_by = Instant::now().checked_add(RESOLVE_WATCH);
             Flow::Continue
         } else {
             // Nothing can announce `ServicesResolved` any more.
@@ -1095,6 +1216,10 @@ mod tests {
         paired: bool,
         resolved: bool,
         gate: Option<Arc<tokio::sync::Notify>>,
+        /// Whether `connect` succeeds.
+        connects: bool,
+        /// Set once `set_trusted` has run to its end.
+        trusted: Arc<std::sync::atomic::AtomicBool>,
     }
 
     struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
@@ -1122,15 +1247,27 @@ mod tests {
         }
         fn set_trusted(&self) -> BoxFuture<'_, bluer::Result<()>> {
             let gate = self.gate.clone();
+            let trusted = self.trusted.clone();
             Box::pin(async move {
                 if let Some(gate) = gate {
                     gate.notified().await;
                 }
+                trusted.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(())
             })
         }
         fn connect(&self) -> BoxFuture<'_, bluer::Result<()>> {
-            Box::pin(async { Ok(()) })
+            let connects = self.connects;
+            Box::pin(async move {
+                if connects {
+                    Ok(())
+                } else {
+                    Err(bluer::Error {
+                        kind: ErrorKind::ConnectionAttemptFailed,
+                        message: String::new(),
+                    })
+                }
+            })
         }
         fn is_paired(&self) -> BoxFuture<'_, bluer::Result<bool>> {
             let paired = self.paired;
@@ -1145,18 +1282,33 @@ mod tests {
     struct Rig {
         handle: PairSession,
         slot: PairSlot,
+        shared: Arc<Shared>,
         dev_tx: Option<mpsc::Sender<DeviceEvent>>,
         pair_tx: oneshot::Sender<bluer::Result<()>>,
         pair_dropped: Arc<std::sync::atomic::AtomicBool>,
+        /// Set when the attempt lets go of its agent registration.
+        agent_dropped: Arc<std::sync::atomic::AtomicBool>,
+        /// Set once `set_trusted` has run to its end.
+        trusted: Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// An `Attempt` over a scripted device, started as `pair()` starts it.
     fn rig(paired: bool, resolved: bool) -> Rig {
-        rig_gated(paired, resolved, None)
+        rig_with(paired, resolved, None, true)
     }
 
     /// Like `rig`; with a `gate`, `set_trusted` waits for `gate.notify_one()`.
     fn rig_gated(paired: bool, resolved: bool, gate: Option<&Arc<tokio::sync::Notify>>) -> Rig {
+        rig_with(paired, resolved, gate, true)
+    }
+
+    /// Like `rig_gated`; `connects` says whether `connect` succeeds.
+    fn rig_with(
+        paired: bool,
+        resolved: bool,
+        gate: Option<&Arc<tokio::sync::Notify>>,
+        connects: bool,
+    ) -> Rig {
         let (handle, backend) = pair_session();
         let PairBackend {
             events,
@@ -1177,21 +1329,39 @@ mod tests {
         }));
         let (pair_tx, pair_rx) = oneshot::channel();
         let pair_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let agent_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let trusted = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let dev = FakeDev {
             pair_rx: Arc::new(Mutex::new(Some(pair_rx))),
             pair_dropped: pair_dropped.clone(),
             paired,
             resolved,
             gate: gate.cloned(),
+            connects,
+            trusted: trusted.clone(),
         };
-        Attempt::new(dev, shared, answers, cancel, stream).start(&Handle::current(), guard);
+        // What `pair()` hands over: the slot guard and the agent registration.
+        let agent = DropFlag(agent_dropped.clone());
+        Attempt::new(dev, shared.clone(), answers, cancel, stream)
+            .start(&Handle::current(), (guard, agent));
         Rig {
             handle,
             slot,
+            shared,
             dev_tx: Some(dev_tx),
             pair_tx,
             pair_dropped,
+            agent_dropped,
+            trusted,
         }
+    }
+
+    fn flag(f: &std::sync::atomic::AtomicBool) -> bool {
+        f.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn resolved_event() -> DeviceEvent {
+        DeviceEvent::PropertyChanged(DeviceProperty::ServicesResolved(true))
     }
 
     fn dropped(rig: &Rig) -> bool {
@@ -1286,7 +1456,15 @@ mod tests {
         let _ = rig.handle.events.recv().await;
         rig.handle.cancel();
         tokio::time::sleep(Duration::from_secs(1)).await;
-        assert!(rig.slot.acquire().is_err(), "still watching");
+        // I1 ruling (wb-radio-review.md): the slot is free once Done is out, so "still watching"
+        // is read from the events channel, not from the slot.
+        assert!(
+            matches!(
+                rig.handle.events.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ),
+            "still watching"
+        );
         rig.dev_tx
             .as_ref()
             .unwrap()
@@ -1309,10 +1487,19 @@ mod tests {
         rig.pair_tx.send(Ok(())).unwrap();
         let _ = rig.handle.events.recv().await;
         let _ = rig.handle.events.recv().await;
-        assert!(rig.slot.acquire().is_err());
+        // I1 ruling (wb-radio-review.md): the slot is already free after Done; the watch is what
+        // a dropped handle stops, and the attempt closing its events shows it ended.
+        assert!(rig.slot.acquire().is_ok(), "the slot is free after Done");
+        assert!(
+            rig.shared.events.lock().unwrap().is_some(),
+            "still watching"
+        );
         drop(rig.handle);
         tokio::time::sleep(Duration::from_millis(10)).await;
-        assert!(rig.slot.acquire().is_ok(), "the slot is free");
+        assert!(
+            rig.shared.events.lock().unwrap().is_none(),
+            "stopped watching"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1324,9 +1511,17 @@ mod tests {
             rig.handle.events.recv().await,
             Some(PairEvent::Done(Ok(_)))
         ));
-        // Still watching until ServicesResolved.
+        // Still watching until ServicesResolved; under the I1 ruling (wb-radio-review.md) the slot
+        // is no longer held while it waits.
         tokio::time::sleep(Duration::from_secs(1)).await;
-        assert!(rig.slot.acquire().is_err(), "still held while it waits");
+        assert!(
+            rig.slot.acquire().is_ok(),
+            "the slot is free while it waits"
+        );
+        assert!(matches!(
+            rig.handle.events.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
         rig.dev_tx
             .as_ref()
             .unwrap()
@@ -1364,6 +1559,15 @@ mod tests {
         );
         assert_eq!(
             map(ErrorKind::AuthenticationRejected, false, true),
+            PairError::Cancelled {
+                reason: CancelReason::CodesDidNotMatch
+            }
+        );
+        // M3 ruling (wb-radio-review.md): after the user said No, a failed authentication is the
+        // codes not matching as well. Which name BlueZ gives a negative confirmation is not yet
+        // `observed`: owner check 4 records it.
+        assert_eq!(
+            map(ErrorKind::AuthenticationFailed, false, true),
             PairError::Cancelled {
                 reason: CancelReason::CodesDidNotMatch
             }
@@ -1652,27 +1856,31 @@ mod tests {
         assert_eq!(again, vec![show("519047", Some(1))]);
     }
 
+    // M2 ruling (wb-radio-review.md) replaces the old contract, where a malformed answer was
+    // `Ignored` and left the prompt open: it is now `Malformed`, which closes the prompt and is
+    // answered `Rejected` to BlueZ (`a_malformed_answer_closes_the_prompt` covers each kind).
     #[test]
     fn answers_resolve_by_prompt_kind() {
         let mut m = machine();
         let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 1 });
         assert_eq!(
             m.on_answer(Answer::Code("1".to_owned())),
-            Resolution::Ignored
+            Resolution::Malformed
         );
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 1 });
         assert_eq!(m.on_answer(Answer::No), Resolution::Confirm(false));
 
+        for bad in ["12x456", "1234567", ""] {
+            let mut m = machine();
+            let _ = ask(&mut m, AgentRequest::Passkey);
+            assert_eq!(
+                m.on_answer(Answer::Code(bad.to_owned())),
+                Resolution::Malformed
+            );
+        }
         let mut m = machine();
         let _ = ask(&mut m, AgentRequest::Passkey);
-        assert_eq!(m.on_answer(Answer::Yes), Resolution::Ignored);
-        assert_eq!(
-            m.on_answer(Answer::Code("12x456".to_owned())),
-            Resolution::Ignored
-        );
-        assert_eq!(
-            m.on_answer(Answer::Code("1234567".to_owned())),
-            Resolution::Ignored
-        );
         assert_eq!(
             m.on_answer(Answer::Code("004217".to_owned())),
             Resolution::Passkey(4217)
@@ -1682,12 +1890,16 @@ mod tests {
         let _ = ask(&mut m, AgentRequest::PinCode);
         assert_eq!(
             m.on_answer(Answer::Code(String::new())),
-            Resolution::Ignored
+            Resolution::Malformed
         );
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::PinCode);
         assert_eq!(
             m.on_answer(Answer::Code("0000".to_owned())),
             Resolution::Pin("0000".to_owned())
         );
+        // Answered: the prompt is closed, so a second answer is stale.
+        assert_eq!(m.on_answer(Answer::Yes), Resolution::Ignored);
     }
 
     #[test]
@@ -1819,6 +2031,294 @@ mod tests {
         let _ = m.on_pair_result(Ok(()));
         assert_eq!(m.on_services_resolved(), vec![PairEvent::ServicesResolved]);
         assert_eq!(m.on_services_resolved(), Vec::new());
+    }
+
+    // ---- Fix wave (wb-radio-review.md, blocker group 1) ----
+
+    // I1: after Done the attempt lets go of the slot and the agent, so the next pairing is not a
+    // false Busy; only the (bounded) ServicesResolved watch goes on.
+    #[tokio::test(start_paused = true)]
+    async fn a_second_pairing_right_after_a_failed_connect_is_not_busy() {
+        let mut rig = rig_with(true, false, None, false);
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(Paired {
+                trusted: true,
+                connected: false
+            })))
+        );
+        // The second pairing takes the slot first, then registers its own agent.
+        assert!(rig.slot.acquire().is_ok(), "a false Busy");
+        assert!(flag(&rig.agent_dropped), "the agent is still registered");
+        // The ServicesResolved watch is still open while the handle is held.
+        assert!(matches!(
+            rig.handle.events.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        rig.dev_tx
+            .as_ref()
+            .unwrap()
+            .send(resolved_event())
+            .await
+            .unwrap();
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::ServicesResolved)
+        );
+        assert_eq!(rig.handle.events.recv().await, None);
+    }
+
+    /// Fills the attempt's event channel up to `room` free places, so its next send past them
+    /// parks: what was released before that send is released before the event can be seen.
+    fn fill_events(rig: &Rig, room: usize) {
+        let tx = rig.shared.events.lock().unwrap().clone().unwrap();
+        for _ in room..crate::radio::PAIR_EVENTS {
+            tx.try_send(PairEvent::PromptEnded).unwrap();
+        }
+    }
+
+    async fn drain_fill(events: &mut mpsc::Receiver<PairEvent>, room: usize) {
+        for _ in room..crate::radio::PAIR_EVENTS {
+            assert_eq!(events.recv().await, Some(PairEvent::PromptEnded));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_pairing_frees_the_slot_before_done_is_seen() {
+        let mut rig = rig(false, false);
+        fill_events(&rig, 0);
+        rig.pair_tx
+            .send(Err(bluer::Error {
+                kind: ErrorKind::AuthenticationRejected,
+                message: String::new(),
+            }))
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        // The attempt is parked on sending Done(Err): nobody has seen it yet.
+        assert!(rig.slot.acquire().is_ok(), "a Retry on Done would be Busy");
+        assert!(flag(&rig.agent_dropped), "the agent outlives Done");
+        drain_fill(&mut rig.handle.events, 0).await;
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Err(PairError::Rejected)))
+        );
+        drop(rig.dev_tx);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bonded_pairing_frees_the_slot_before_done_is_seen() {
+        let mut rig = rig_with(true, false, None, false);
+        // Room for Bonded only: the attempt parks on sending Done(Ok).
+        fill_events(&rig, 1);
+        rig.pair_tx.send(Ok(())).unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(
+            rig.slot.acquire().is_ok(),
+            "a second pairing on Done would be Busy"
+        );
+        assert!(flag(&rig.agent_dropped), "the agent outlives Done");
+        drain_fill(&mut rig.handle.events, 1).await;
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert!(matches!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(_)))
+        ));
+        drop(rig.dev_tx);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_services_watch_after_done_is_bounded() {
+        let mut rig = rig_with(true, false, None, false);
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert!(matches!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(_)))
+        ));
+        let start = Instant::now();
+        // The earbuds never come out of the case: nothing resolves, the handle stays held.
+        let end = tokio::time::timeout(Duration::from_secs(600), rig.handle.events.recv()).await;
+        assert_eq!(end, Ok(None), "the watch never ends");
+        assert!(start.elapsed() >= RESOLVE_WATCH, "ended early");
+        drop(rig.dev_tx);
+    }
+
+    // M7: a `pair()` dropped by the caller's deadline while `RegisterAgent` is in flight never
+    // leaves an agent registered (bluer 0.17.4 `agent.rs` spawns its unregister task only after
+    // `RegisterAgent` returns, so a registration future dropped mid-call leaks the agent).
+    struct FakeAgent(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for FakeAgent {
+        fn drop(&mut self) {
+            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// A registration as bluer does it: BlueZ holds the agent from the first poll, and the
+    /// handle that unregisters it exists only once the call returns.
+    fn fake_register(
+        registered: &Arc<std::sync::atomic::AtomicBool>,
+        gate: &Arc<tokio::sync::Notify>,
+    ) -> impl std::future::Future<Output = bluer::Result<FakeAgent>> + Send + 'static {
+        let registered = registered.clone();
+        let gate = gate.clone();
+        async move {
+            registered.store(true, std::sync::atomic::Ordering::SeqCst);
+            gate.notified().await;
+            Ok(FakeAgent(registered))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pair_dropped_by_its_deadline_unregisters_the_agent() {
+        let registered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let rt = Handle::current();
+        let call = register_detached(&rt, fake_register(&registered, &gate));
+        // dc-api's `timeout_at(deadline, transport.pair(..))` fires mid-registration.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), call)
+                .await
+                .is_err()
+        );
+        assert!(flag(&registered), "BlueZ holds the agent meanwhile");
+        // RegisterAgent returns after the caller gave up.
+        gate.notify_one();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(!flag(&registered), "the agent leaked");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_registration_that_never_answers_is_bounded() {
+        let registered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let rt = Handle::current();
+        let start = Instant::now();
+        let r = tokio::time::timeout(
+            Duration::from_secs(600),
+            register_detached(&rt, fake_register(&registered, &gate)),
+        )
+        .await
+        .expect("unbounded");
+        assert!(matches!(r, Err(PairError::Transport(_))));
+        assert!(start.elapsed() <= CALL_TIMEOUT + Duration::from_millis(10));
+        gate.notify_one();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(!flag(&registered), "the agent leaked after the bound");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_registration_that_answers_is_kept_until_dropped() {
+        let registered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate = Arc::new(tokio::sync::Notify::new());
+        gate.notify_one();
+        let rt = Handle::current();
+        let agent = register_detached(&rt, fake_register(&registered, &gate))
+            .await
+            .unwrap();
+        assert!(flag(&registered));
+        drop(agent);
+        assert!(!flag(&registered));
+    }
+
+    // M1: trust runs to its end although the handle is dropped right after Bonded, so the
+    // confirmed effect "marks it trusted" holds.
+    #[tokio::test(start_paused = true)]
+    async fn trust_completes_after_the_handle_is_dropped() {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let mut rig = rig_gated(true, false, Some(&gate));
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        // dc-api's `on_bonded` drops the session at once when nobody looks.
+        drop(rig.handle);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        gate.notify_one();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(flag(&rig.trusted), "set_trusted was aborted");
+        drop(rig.dev_tx);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_trust_call_that_never_answers_is_reported_untrusted() {
+        // The gate never opens: `set_trusted` hangs.
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let mut rig = rig_gated(true, true, Some(&gate));
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        let done = tokio::time::timeout(Duration::from_secs(600), rig.handle.events.recv()).await;
+        assert_eq!(
+            done,
+            Ok(Some(PairEvent::Done(Ok(Paired {
+                trusted: false,
+                connected: true
+            })))),
+        );
+        assert!(!flag(&rig.trusted));
+    }
+
+    // M2: a malformed answer to an open prompt is a rejection BlueZ hears at once, never an
+    // ignored answer that leaves `Pair()` waiting until the 60 s deadline. FakeRadio's contract
+    // (fake_radio.rs module doc): "any other answer" to a prompt ends with `Done(Err(Rejected))`.
+    #[test]
+    fn a_malformed_answer_closes_the_prompt() {
+        for (req, bad) in [
+            (AgentRequest::PinCode, Answer::Code(String::new())),
+            (
+                AgentRequest::PinCode,
+                Answer::Code("12345678901234567".to_owned()),
+            ),
+            (AgentRequest::PinCode, Answer::Yes),
+            (AgentRequest::Passkey, Answer::Code(String::new())),
+            (AgentRequest::Passkey, Answer::Code("1234567".to_owned())),
+            (AgentRequest::Passkey, Answer::Code("12x456".to_owned())),
+            (AgentRequest::Passkey, Answer::No),
+            (
+                AgentRequest::Confirmation { passkey: 1 },
+                Answer::Code("1".to_owned()),
+            ),
+        ] {
+            let mut m = machine();
+            let (id, _, _) = ask(&mut m, req);
+            let r = m.on_answer(bad);
+            assert_ne!(r, Resolution::Ignored, "left BlueZ waiting");
+            assert_eq!(m.on_dropped(id), Vec::new(), "the prompt stayed open");
+            // A malformed answer is not the user saying the codes differ.
+            let step = m.on_pair_result(Err(ErrorKind::AuthenticationFailed));
+            assert_eq!(step.events, vec![PairEvent::Done(Err(PairError::Rejected))]);
+        }
+        // An answer to no open prompt is still dropped (pair-channel-ruling.md).
+        let mut m = machine();
+        assert_eq!(m.on_answer(Answer::Yes), Resolution::Ignored);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_malformed_answer_reaches_the_agent_call_at_once() {
+        let rig = rig(false, false);
+        let asking = tokio::spawn(rig.shared.clone().ask(Address(A.0), AgentRequest::PinCode));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        rig.handle.answer(Answer::Code(String::new()));
+        let replied = tokio::time::timeout(Duration::from_secs(1), asking).await;
+        let reply = replied.expect("the agent call still waits").unwrap();
+        // The PIN handler answers `Malformed` with `Rejected` (`build_agent`).
+        assert!(matches!(reply, Ok(Resolution::Malformed)), "{reply:?}");
+        drop(rig.dev_tx);
+    }
+
+    // M3: after the user tapped No, BlueZ's AuthenticationFailed is the codes not matching too.
+    #[test]
+    fn saying_no_then_authentication_failed_is_a_mismatch() {
+        let mut m = machine();
+        let _ = ask(&mut m, AgentRequest::Confirmation { passkey: 1 });
+        assert_eq!(m.on_answer(Answer::No), Resolution::Confirm(false));
+        let step = m.on_pair_result(Err(ErrorKind::AuthenticationFailed));
+        assert_eq!(
+            step.events,
+            vec![PairEvent::Done(Err(PairError::Cancelled {
+                reason: CancelReason::CodesDidNotMatch
+            }))]
+        );
     }
 
     /// Collects every event a subscriber sees as text.

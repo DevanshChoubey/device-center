@@ -1446,3 +1446,18 @@ fn record_of_a_v2_replay_writes_protocol_v2() {
     };
     assert_eq!(strip(stdout(&again)), strip(stdout(&direct)));
 }
+
+// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dc pair` stops before
+// it starts a scan. Stdin is not a terminal here (`Stdio::null`). The message is the plan's Task 13
+// brief; no Bluetooth is touched, so the test needs no radio.
+#[test]
+fn pair_refuses_without_a_terminal() {
+    let env = Env::new();
+    let output = env.run(&["pair", "Galaxy Buds Pro"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output).trim_end(),
+        "dc pair needs a terminal to confirm; nothing was paired"
+    );
+    assert_eq!(stdout(&output), "");
+}

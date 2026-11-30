@@ -3,8 +3,9 @@
 //! (`screens::galaxy_sub::gs_about`).
 
 use dc_api::DeviceSnapshot;
-use dc_core::{ReadError, Reading};
+use dc_core::{ReadError, Reading, Timestamp};
 
+use super::noise::stale_of;
 use crate::view::device::model_label;
 
 /// The footnote under the group (mock :1091).
@@ -18,7 +19,13 @@ pub const NOT_REPORTED_YET: &str =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Firmware {
     /// The version the earbuds reported.
-    Version(String),
+    Version {
+        /// The version.
+        version: String,
+        /// When the link it was read on dropped, if it did: the row says "as of" it, so a
+        /// version from an earlier link (or from before a shutdown) never reads as current.
+        stale: Option<Timestamp>,
+    },
     /// "—" and why there is no version.
     Missing(String),
 }
@@ -35,7 +42,10 @@ pub struct About {
 /// What the About page draws for `device`.
 pub fn about(device: &DeviceSnapshot) -> About {
     let firmware = match &device.firmware {
-        Reading::Value { value, .. } => Firmware::Version(value.clone()),
+        Reading::Value { value, .. } => Firmware::Version {
+            version: value.clone(),
+            stale: stale_of(&device.firmware),
+        },
         Reading::Unsupported { reason } if reason == "not reported by this firmware" => {
             Firmware::Missing("Not reported by this firmware".to_owned())
         }

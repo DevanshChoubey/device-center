@@ -9,11 +9,12 @@ use dc_api::{
     ApiError, DeviceSnapshot, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NoiseControl,
     Setting, TouchAction, WearState,
 };
-use dc_core::{ReadError, Reading, WriteState};
+use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::{
-    Cell, Field, GalaxyStatus, WriteLine, can_change, cell, cell_enum, field_of, out_of_range,
-    status, status_copy, touch_label, unrecognised, value_label, wear_cell, write_line,
+    Cell, Field, GalaxyStatus, WriteLine, can_change, cell, cell_enum, field_of, noise::stale_of,
+    out_of_range, status, status_copy, touch_label, unrecognised, value_label, wear_cell,
+    write_line,
 };
 use crate::route::SubPage;
 use crate::view::device::{
@@ -91,7 +92,8 @@ pub enum AmbView {
 pub struct ModeGroup {
     /// The segments and the status line under them.
     pub block: ModeBlock,
-    /// The mode a "Try again" of the status line writes.
+    /// The mode a "Try again" of the status line writes: `None` while the mode cannot be
+    /// changed (the link is not live or a write waits, plan :727).
     pub mode_retry: Option<NoiseControl>,
     /// The noise cancelling level, in Noise Cancelling.
     pub anc: Option<AncView>,
@@ -99,8 +101,10 @@ pub struct ModeGroup {
     pub amb: Option<AmbView>,
     /// The line about the write of the level shown.
     pub line: WriteLine,
-    /// The setting a "Try again" of `line` writes.
+    /// The setting a "Try again" of `line` writes: `None` while the level cannot be changed.
     pub line_retry: Option<GalaxySetting>,
+    /// Whether the "Try again" of `line` can be used: the level can be changed (plan :727).
+    pub line_enabled: bool,
 }
 
 /// One row of "More" (mock :1059-1065).
@@ -156,21 +160,63 @@ fn is_live(link: &LinkView) -> bool {
     }
 }
 
-/// What follows an earbud's value when the link is not live (mock :1045).
-fn old_suffix(link: &LinkView, now: &Now) -> String {
-    let as_of = |at| format!(" \u{b7} as of {}", clock_time(at, &now.tz));
-    match *link {
-        LinkView::Lost { at } | LinkView::Earlier { at } => as_of(at),
-        LinkView::Reconnecting { values_from: at } | LinkView::Connecting { earlier: Some(at) } => {
-            as_of(at)
-        }
-        LinkView::NotConnected { .. } => " \u{b7} last known".to_owned(),
-        LinkView::Live { .. }
-        | LinkView::Snapshot { .. }
-        | LinkView::NoValues
-        | LinkView::Busy
-        | LinkView::Connecting { earlier: None } => String::new(),
+/// What follows a value that is not current (mock :1045): " · last known" for every value while
+/// the device is not connected (none is current then, rule A1), else " · as of HH:MM" for a value
+/// that went stale. On a link that is up, the mark comes from the reading's own freshness, never
+/// from the link alone, so a value kept from before a drop is marked even once the link is up
+/// again (rule A2).
+fn old_suffix(link: LinkState, stale: Option<Timestamp>, now: &Now) -> String {
+    match (link, stale) {
+        (LinkState::NotConnected { .. }, _) => " \u{b7} last known".to_owned(),
+        (_, Some(at)) => format!(" \u{b7} as of {}", clock_time(at, &now.tz)),
+        (
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. },
+            None,
+        ) => String::new(),
     }
+}
+
+/// How a reading dates the line that tells it.
+#[derive(Clone, Copy)]
+enum Dated {
+    /// The reading has no value: the line tells none of it.
+    NoValue,
+    /// The value is current.
+    Current,
+    /// The value went stale at this time.
+    StaleSince(Timestamp),
+}
+
+/// How `r` dates the line that tells it.
+fn dating<T>(r: &Reading<T>) -> Dated {
+    match r {
+        Reading::Value { .. } => stale_of(r).map_or(Dated::Current, Dated::StaleSince),
+        Reading::Unsupported { .. } | Reading::Error(_) => Dated::NoValue,
+    }
+}
+
+/// `sub` followed by the mark of the values it tells (see [`old_suffix`]): the oldest time one
+/// of them went stale. A line that tells no value has no mark.
+fn marked(link: LinkState, sub: String, values: &[Dated], now: &Now) -> String {
+    let mut told = false;
+    let mut stale: Option<Timestamp> = None;
+    for value in values {
+        match value {
+            Dated::NoValue => {}
+            Dated::Current => told = true,
+            Dated::StaleSince(at) => {
+                told = true;
+                stale = Some(stale.map_or(*at, |s| s.min(*at)));
+            }
+        }
+    }
+    if !told {
+        return sub;
+    }
+    format!("{sub}{}", old_suffix(link, stale, now))
 }
 
 /// The mock's `WEAR` (:942).
@@ -186,13 +232,14 @@ fn wear_word(w: WearState) -> String {
 }
 
 /// The "Earbuds" group (mock :1047-1048).
-fn earbuds(g: &GalaxyReadings, link: &LinkView, now: &Now) -> Vec<EarbudRow> {
-    let old = old_suffix(link, now);
+fn earbuds(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<EarbudRow> {
     let dash = || "\u{2014}".to_owned();
     [("Left earbud", 0), ("Right earbud", 1)]
         .into_iter()
         .map(|(title, index)| {
-            let (value, sub) = match g.wear.get(index).map(|p| wear_cell(&p.reading)) {
+            let reading = g.wear.get(index).map(|p| &p.reading);
+            let old = reading.map_or_else(String::new, |r| old_suffix(s.link, stale_of(r), now));
+            let (value, sub) = match reading.map(wear_cell) {
                 Some(Cell::Value(w)) => (format!("{}{old}", wear_word(w)), None),
                 Some(Cell::Unrecognised(n)) => (format!("{}{old}", unrecognised(n)), None),
                 Some(Cell::OutOfRange(n)) => (dash(), Some(out_of_range(n))),
@@ -430,13 +477,34 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGr
     };
     let fields: Vec<Field> = field.into_iter().collect();
     let refusal = refusal_for(s, writes, &fields);
+    let mode_can = can_change(s, &g.noise_control, writes);
+    let line_enabled = match field {
+        Some(Field::Anc) => can_change(s, &g.anc_level, writes),
+        Some(Field::Amb) => can_change(s, &g.ambient_level, writes),
+        Some(
+            Field::Mode
+            | Field::Eq
+            | Field::Detect
+            | Field::Tmo
+            | Field::OneBud
+            | Field::Lock
+            | Field::Dtap
+            | Field::Sidetone
+            | Field::Bal
+            | Field::Touch
+            | Field::Cycle
+            | Field::Custom,
+        )
+        | None => false,
+    };
     ModeGroup {
         block,
-        mode_retry,
+        mode_retry: mode_retry.filter(|_| mode_can),
         anc,
         amb,
         line: write_line(s, g, refusal, &fields),
-        line_retry: level_retry(g, field),
+        line_retry: level_retry(g, field).filter(|_| line_enabled),
+        line_enabled,
     }
 }
 
@@ -507,8 +575,8 @@ fn firmware_text(s: &DeviceSnapshot) -> String {
     }
 }
 
-/// The rows of "More" (mock :1059-1065).
-fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings) -> Vec<MoreRow> {
+/// The equalizer and balance words of the Sound row of "More".
+fn sound_words(g: &GalaxyReadings) -> (String, String) {
     let dash = || "\u{2014}".to_owned();
     let eq = match cell_enum(&g.eq, |e| match e {
         GalaxyEq::Unknown(n) => Some(*n),
@@ -530,6 +598,13 @@ fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings) -> Vec<MoreRow> {
         Cell::Unrecognised(n) => format!("Balance {}", unrecognised(n).to_lowercase()),
         Cell::Missing(_) | Cell::Unsupported(_) | Cell::Error(_) => "Balance \u{2014}".to_owned(),
     };
+    (eq, balance)
+}
+
+/// The rows of "More" (mock :1059-1065).
+fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<MoreRow> {
+    let mark = |sub: String, values: &[Dated]| marked(s.link, sub, values, now);
+    let (eq, balance) = sound_words(g);
     let touch = touch_text(g);
     let custom = on_off_word(&match cell(&g.ambient_custom) {
         Cell::Value(c) => Cell::Value(c.enabled),
@@ -545,43 +620,57 @@ fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings) -> Vec<MoreRow> {
         MoreRow {
             page: SubPage::GalaxyNoise,
             title: "Noise Control",
-            sub: format!(
-                "Voice detection: {} \u{b7} One earbud: {}",
-                word(cell(&g.detect_conversations)),
-                word(cell(&g.one_earbud))
+            sub: mark(
+                format!(
+                    "Voice detection: {} \u{b7} One earbud: {}",
+                    word(cell(&g.detect_conversations)),
+                    word(cell(&g.one_earbud))
+                ),
+                &[dating(&g.detect_conversations), dating(&g.one_earbud)],
             ),
         },
         MoreRow {
             page: SubPage::GalaxySound,
             title: "Sound",
-            sub: format!("Equalizer: {eq} \u{b7} {balance}"),
+            sub: mark(
+                format!("Equalizer: {eq} \u{b7} {balance}"),
+                &[dating(&g.eq), dating(&g.stereo_balance)],
+            ),
         },
         MoreRow {
             page: SubPage::GalaxyAmbient,
             title: "Ambient Sound",
-            sub: format!(
-                "Custom: {custom} \u{b7} Sidetone: {}",
-                word(cell(&g.sidetone))
+            sub: mark(
+                format!(
+                    "Custom: {custom} \u{b7} Sidetone: {}",
+                    word(cell(&g.sidetone))
+                ),
+                &[dating(&g.ambient_custom), dating(&g.sidetone)],
             ),
         },
         MoreRow {
             page: SubPage::GalaxyControls,
             title: "Controls & Gestures",
-            sub: format!(
-                "Touch and hold: {touch} \u{b7} Touch lock: {}",
-                word(cell(&g.touch_lock))
+            sub: mark(
+                format!(
+                    "Touch and hold: {touch} \u{b7} Touch lock: {}",
+                    word(cell(&g.touch_lock))
+                ),
+                &[dating(&g.touch_and_hold), dating(&g.touch_lock)],
             ),
         },
         MoreRow {
             page: SubPage::About,
             title: "About",
-            sub: firmware,
+            sub: mark(firmware, &[dating(&s.firmware)]),
         },
     ]
 }
 
-/// The banner of a state that replaces the settings (mock :998-1001).
-fn gs_banner(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<PageBanner> {
+/// The banner of a state that replaces the settings (mock :998-1001), drawn on the device page
+/// and on every sub page (mock :913 `gBanner(d) + pageGSub(d)`). `None` for
+/// [`GalaxyStatus::Ready`].
+pub fn gs_banner(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<PageBanner> {
     let banner = |tone, bold: String, rest: &str| PageBanner {
         tone,
         bold,
@@ -639,11 +728,74 @@ fn hero_batteries(s: &DeviceSnapshot, st: GalaxyStatus) -> Vec<BatteryView> {
         .collect()
 }
 
+/// When the oldest of the Galaxy readings that were polled (read once, in answer to our request)
+/// was read, if any was: the device page and its sub pages draw them.
+fn oldest_poll(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<Timestamp> {
+    fn read_at<T>(r: &Reading<T>) -> Option<Timestamp> {
+        match r {
+            Reading::Value {
+                freshness: Freshness::Snapshot { read_at },
+                ..
+            } => Some(*read_at),
+            Reading::Value {
+                freshness: Freshness::Live { .. } | Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => None,
+        }
+    }
+    g.wear
+        .iter()
+        .map(|p| read_at(&p.reading))
+        .chain([
+            read_at(&s.firmware),
+            read_at(&g.noise_control),
+            read_at(&g.ambient_level),
+            read_at(&g.anc_level),
+            read_at(&g.noise_cycle),
+            read_at(&g.detect_conversations),
+            read_at(&g.conversation_timeout),
+            read_at(&g.eq),
+            read_at(&g.stereo_balance),
+            read_at(&g.touch_lock),
+            read_at(&g.touch_and_hold),
+            read_at(&g.sidetone),
+            read_at(&g.one_earbud),
+            read_at(&g.outside_double_tap),
+            read_at(&g.ambient_custom),
+        ])
+        .flatten()
+        .min()
+}
+
+/// The link as the hero tells it. A live link whose page draws a value that was only polled is
+/// not live: the capsule says when that value was read (mock :607, "Connected · last read …",
+/// the grey dot), never "live" (rule A2). A battery push does not make a polled setting live.
+fn hero_link(s: &DeviceSnapshot, g: &GalaxyReadings) -> LinkView {
+    let link = link_view(s);
+    match (link, oldest_poll(s, g)) {
+        (LinkView::Live { .. }, Some(at)) => LinkView::Snapshot { at },
+        (
+            LinkView::Live { .. }
+            | LinkView::Snapshot { .. }
+            | LinkView::Earlier { .. }
+            | LinkView::NoValues
+            | LinkView::Connecting { .. }
+            | LinkView::Busy
+            | LinkView::Lost { .. }
+            | LinkView::Reconnecting { .. }
+            | LinkView::NotConnected { .. },
+            _,
+        ) => link,
+    }
+}
+
 /// The page of the Galaxy device `s`, or `None` when it is not a Galaxy device.
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<GalaxyPage> {
     let g = s.galaxy.as_ref()?;
     let st = status(s)?;
-    let link = link_view(s);
+    let link = hero_link(s, g);
     let fresh = match status_copy(s, st).and_then(|c| c.fresh_text) {
         Some(text) => FreshLine {
             kind: FreshKind::Plain,
@@ -679,9 +831,9 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<GalaxyPage
         status: st,
         hero,
         banner,
-        earbuds: earbuds(g, &link, now),
+        earbuds: earbuds(s, g, now),
         mode: Some(mode_group(s, g, writes)),
-        more: more_rows(s, g),
+        more: more_rows(s, g, now),
         footnote: Some(footnote),
     })
 }

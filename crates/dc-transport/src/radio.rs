@@ -100,8 +100,10 @@ pub enum ScanEvent {
 pub struct ScanSession {
     /// The scan's events, in order. Closed when the scan ends.
     ///
-    /// When this channel closes, every row listed so far is stale: clear the list (do not keep
-    /// it as current) and open a new scan.
+    /// When this channel closes the scan is over and every row listed so far is stale: the
+    /// consumer clears the list and drops the last adapter report, which came from a source that
+    /// is gone (only `NotOnThisPlatform`, a fact about the build, stays). A closed channel never
+    /// reopens; a new scan is a new session. Until one is open, no device is shown as found.
     pub events: mpsc::Receiver<ScanEvent>,
     discovering: watch::Sender<bool>,
 }
@@ -109,10 +111,6 @@ pub struct ScanSession {
 impl ScanSession {
     /// A session over `events`; `discovering` carries the wish "discovery on" (`true`) or off.
     /// A closed watch (this handle dropped) means stop discovery.
-    #[allow(
-        dead_code,
-        reason = "built by Tasks 9 and 17, not by the type definitions"
-    )]
     pub(crate) fn new(events: mpsc::Receiver<ScanEvent>, discovering: watch::Sender<bool>) -> Self {
         Self {
             events,
@@ -279,7 +277,8 @@ impl fmt::Debug for PairEvent {
 }
 
 /// A pairing in progress. Dropping it, or [`cancel`](Self::cancel), before
-/// [`PairEvent::Bonded`] cancels the attempt; after `Bonded` it only stops watching.
+/// [`PairEvent::Bonded`] cancels the attempt. After `Bonded` an explicit cancel is ignored (trust
+/// and connect still run and `Done` is sent), and dropping the handle only stops watching.
 ///
 /// Built only by `pair_session`, which pins the capacities, so no backend picks them.
 #[derive(Debug)]
@@ -293,12 +292,12 @@ pub struct PairSession {
 /// The backend's ends of a [`PairSession`]. Built only by [`pair_session`].
 ///
 /// Rules for a backend:
-/// - Treat `cancel` becoming `true` as Cancel. It is a latch: it cannot be lost or fill up.
+/// - Treat `cancel` becoming `true` as Cancel before `Bonded`. After `Bonded` an explicit cancel is
+///   ignored: trust and connect still run and `Done` is sent. It is a latch: it cannot be lost or fill up.
 /// - When the `cancel` watch closes because the handle was dropped: before `Bonded`, cancel;
 ///   after `Bonded`, stop watching. So never keep a clone of the cancel sender (there is none).
 /// - Check `cancel` before acting on each answer. An answer waiting in the queue never wins over
 ///   a Cancel that came after it.
-#[allow(dead_code, reason = "read by Tasks 9 and 10, which build the backends")]
 #[derive(Debug)]
 pub(crate) struct PairBackend {
     /// Where the backend reports; capacity [`PAIR_EVENTS`].
@@ -311,10 +310,6 @@ pub(crate) struct PairBackend {
 
 /// Builds both ends of a pairing with the pinned capacities. The only way to make a
 /// [`PairSession`].
-#[allow(
-    dead_code,
-    reason = "called by Tasks 9 and 10 and by this module's tests"
-)]
 pub(crate) fn pair_session() -> (PairSession, PairBackend) {
     let (events_tx, events) = mpsc::channel(PAIR_EVENTS);
     let (answers, answers_rx) = mpsc::channel(PAIR_ANSWERS);
@@ -349,8 +344,9 @@ impl PairSession {
         }
     }
 
-    /// Cancels the pairing (before `Bonded`; afterwards it only stops watching). Never blocks and
-    /// is never lost: it sets a latch, so it works however many answers are queued.
+    /// Cancels the pairing before `Bonded`; after `Bonded` the call is ignored and the pairing
+    /// finishes. Never blocks and is never lost: it sets a latch, so it works however many
+    /// answers are queued.
     pub fn cancel(&self) {
         self.cancel.send_replace(true);
     }

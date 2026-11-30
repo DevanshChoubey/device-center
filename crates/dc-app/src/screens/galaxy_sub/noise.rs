@@ -6,11 +6,11 @@
 use dc_api::{DeviceSnapshot, GalaxySetting, Setting};
 use egui::Ui;
 
-use super::grp;
+use super::grp_gated;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
-use crate::theme::tokens::{Palette, ToneFamily, device_tone};
+use crate::theme::tokens::Palette;
 use crate::view::galaxy::noise::{
     EARBUDS_GROUP, FOOTNOTE, SwitchRow, TIMEOUT_SEGMENTS, TIMEOUT_TITLE, TIMEOUTS, TimeoutRow,
     VOICE_GROUP, page,
@@ -18,7 +18,7 @@ use crate::view::galaxy::noise::{
 use crate::view::time::{Now, clock_time};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
-use crate::widgets::status_line::{StatusLine, status_line};
+use crate::widgets::status_line::{Retry, StatusLine, status_line};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// "as of 14:29" for a value that went stale (the link dropped), or `None`.
@@ -136,13 +136,13 @@ pub fn show(
     let model = page(device, &core.writes)?;
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let tone = device_tone(ToneFamily::Galaxy, 0);
+    let tone = super::page_tone(core, device);
     let write = |setting: GalaxySetting| Intent::Write(device.id, Setting::Galaxy(setting));
     let mut intent = None;
     #[cfg(feature = "test-seams")]
     crate::testing::clear_drawn_switches(ui.ctx());
     ui.push_id(("galaxy-noise", device.id), |ui| {
-        let retry = grp(
+        let retry = grp_gated(
             ui,
             VOICE_GROUP,
             pal,
@@ -161,12 +161,12 @@ pub fn show(
                         text: note,
                         error: false,
                         spinning: false,
-                        retry: false,
+                        retry: Retry::None,
                     };
                     status_line(ui, &line, pal);
                 }
             },
-            &model.voice_line.line,
+            (&model.voice_line.line, model.voice_line.retry_enabled),
             None,
         );
         if retry
@@ -175,7 +175,7 @@ pub fn show(
         {
             intent = Some(write(*setting));
         }
-        let retry = grp(
+        let retry = grp_gated(
             ui,
             EARBUDS_GROUP,
             pal,
@@ -185,7 +185,7 @@ pub fn show(
                     intent = Some(write(GalaxySetting::OneEarbud(!on)));
                 }
             },
-            &model.earbuds_line.line,
+            (&model.earbuds_line.line, model.earbuds_line.retry_enabled),
             Some(FOOTNOTE),
         );
         if retry
