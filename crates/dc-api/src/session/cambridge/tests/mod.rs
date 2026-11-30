@@ -19,17 +19,18 @@ use dc_core::{
 use dc_protocol::cambridge::models::{CAMBRIDGE_MODELS, CambridgeModel};
 use dc_protocol::model::SPP_UUID;
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::run_cambridge;
-use crate::DeviceSnapshot;
 use crate::cambridge_snapshot::cambridge_unreadable;
 use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod writes;
 
 pub(super) const INIT: &str = include_str!("../../../../tests/fixtures/a100_init_derived.txt");
 pub(super) const BUILTIN: &str =
@@ -174,6 +175,18 @@ impl Harness {
 
     pub(super) fn snapshot(&self) -> DeviceSnapshot {
         self.state.borrow().clone()
+    }
+
+    pub(super) async fn set(
+        &self,
+        setting: crate::cambridge_snapshot::CambridgeSetting,
+    ) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(SessionCommand::Set(Setting::Cambridge(setting), tx))
+            .await
+            .unwrap();
+        rx
     }
 
     pub(super) async fn refresh(&self) {
