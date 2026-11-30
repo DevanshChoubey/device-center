@@ -96,8 +96,9 @@ fn along_of(value: i8, length: f32, min: i8, max: i8) -> f32 {
 /// The thumb follows the pointer only while it is dragged and goes back to `value` after: the
 /// caller sends the [`RangeOutcome::Released`] value and shows what the device confirms. The
 /// horizontal slider is as wide as the space left; the vertical one has its minimum at the
-/// bottom (`writing-mode: vertical-lr; direction: rtl`) and is the EQ band's height. A slider
-/// that is not `enabled` is dimmed and reports nothing.
+/// bottom (`writing-mode: vertical-lr; direction: rtl`) and is as tall as the space left, at most
+/// the EQ band's 150 (`height: 150px`, which the flex column may shrink). A slider that is not
+/// `enabled` is dimmed and reports nothing.
 pub fn range(
     ui: &mut Ui,
     value: i8,
@@ -108,7 +109,10 @@ pub fn range(
     pal: &Palette,
 ) -> RangeOutcome {
     let size = if vertical {
-        vec2(RANGE_THUMB, EQ_BAND_SLIDER_HEIGHT)
+        vec2(
+            RANGE_THUMB,
+            ui.available_height().min(EQ_BAND_SLIDER_HEIGHT),
+        )
     } else {
         vec2(ui.available_width(), RANGE_THUMB)
     };
@@ -218,13 +222,21 @@ fn paint(
             pos2(rect.left() + along_of(shown, rect.width(), min, max), y),
         )
     };
-    painter.rect_filled(
-        track,
-        radius(RANGE_TRACK_RADIUS),
-        faded(pal.fill_2, opacity),
-    );
     let thumb = Rect::from_center_size(thumb_center, vec2(RANGE_THUMB, RANGE_THUMB));
     let round = radius(RANGE_THUMB / 2.0);
+    let track_fill = if enabled {
+        pal.fill_2
+    } else {
+        faded(pal.fill_2, opacity)
+    };
+    painter.rect_filled(track, radius(RANGE_TRACK_RADIUS), track_fill);
     painter.add(black_shadow(RANGE_THUMB_SHADOW, opacity).as_shape(thumb, round));
+    if !enabled {
+        // `input:disabled { opacity: .4 }` fades the whole input (design/mock/index.html:196):
+        // the opaque thumb still hides its own shadow and the track under it, so it reads as a
+        // crisp pale disc. A card-coloured disc under the faded thumb does the same here (the
+        // slider always sits on a card).
+        painter.rect_filled(thumb, round, pal.card);
+    }
     painter.rect_filled(thumb, round, faded(Color32::WHITE, opacity));
 }

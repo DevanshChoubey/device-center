@@ -1045,6 +1045,8 @@ impl Rig {
     #[cfg(feature = "snapshots")]
     pub fn snapshot_in(&mut self, dir: &std::path::Path, name: &str) {
         self.harness.remove_cursor();
+        // As in `snapshot`: a pending segment's spinner must not depend on how many frames ran.
+        dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
         self.settle_spinning();
         let options = egui_kittest::SnapshotOptions::new().output_path(dir);
         self.harness.snapshot_options(name, &options);
@@ -1100,6 +1102,27 @@ impl Rig {
             y.clone()
                 .any(|row| frame.get_pixel(col, row).0[..3].iter().all(|&c| c > above))
         })
+    }
+
+    /// The colour (red, green, blue) of each pixel asked for, in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn pixels(&mut self, at: &[(u32, u32)]) -> Vec<[u8; 3]> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        at.iter()
+            .map(|&(x, y)| {
+                let [r, g, b, _] = frame.get_pixel(x, y).0;
+                [r, g, b]
+            })
+            .collect()
     }
 
     /// The results of the snapshots checked so far, to be merged with those of the other rigs

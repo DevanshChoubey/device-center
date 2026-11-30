@@ -685,4 +685,39 @@ mod ink {
         // the browser and not by egui (gap G44): up to 1 px each. The row bug was 8 px.
         assert!(title.0.abs_diff(508) <= 2, "{title:?}");
     }
+
+    // derived-doc: design/mock/index.html:312 (`.eq-band input`: 150 high in a column that leaves
+    // 149 once the browser's 2 px margins are taken), :193 (6 px track), commit 2428585. Observed
+    // in `design/compare/sound.light.mock.png` (Google Chrome 142, Linux, 2026-11-30): at the first
+    // band's column (x 440) the track, which is the only thing there but the thumb, spans rows
+    // 226..=374, 149 high; the card is white there. The slider took a fixed 150 before.
+    #[test]
+    fn an_eq_band_track_fills_its_slot_and_no_more() {
+        let mut rig = Rig::state("sound.light");
+        let rows: Vec<(u32, u32)> = (215..382).map(|y| (440, y)).collect();
+        let pixels = rig.pixels(&rows);
+        let covered: Vec<u32> = rows
+            .iter()
+            .zip(&pixels)
+            .filter(|(_, p)| p.iter().any(|&c| c < 252))
+            .map(|(&(_, y), _)| y)
+            .collect();
+        let (first, last) = (covered[0], covered[covered.len() - 1]);
+        assert_eq!(last - first + 1, 149, "{first}..={last}");
+    }
+
+    // derived-doc: design/mock/index.html:196 (`input:disabled { opacity: .4 }` fades the whole
+    // input, so its opaque white thumb hides its own shadow), commit 2428585. Observed in
+    // `design/compare/sound.light.stale.mock.png` (Google Chrome 142, Linux, 2026-11-30): the
+    // disabled Clear Bass thumb is a flat disc of 40 % white over the card, which is white, so
+    // its centre is (255, 255, 255). The shadow showed through it before.
+    #[test]
+    fn a_disabled_thumb_is_a_flat_pale_disc() {
+        let mut rig = Rig::state("sound.light.stale");
+        // The centre of the Clear Bass thumb (+2) with the banner above.
+        let [centre] = rig.pixels(&[(786, 507)])[..] else {
+            panic!("one pixel was asked for");
+        };
+        assert!(centre.iter().all(|&c| c >= 253), "{centre:?}");
+    }
 }

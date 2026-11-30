@@ -16,8 +16,9 @@ use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::size::{
-    EQ_BAND_GAP, EQ_GAP, EQ_HEIGHT, EQ_PAD_BOTTOM, EQ_PAD_TOP, EQ_PAD_X, RANGE_MARGIN, RANGE_THUMB,
-    SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
+    EQ_BAND_GAP, EQ_BAND_SLIDER_HEIGHT, EQ_FREQ_LINE_HEIGHT, EQ_GAP, EQ_HEIGHT, EQ_PAD_BOTTOM,
+    EQ_PAD_TOP, EQ_PAD_X, EQ_VALUE_LINE_HEIGHT, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP,
+    SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
 };
 use crate::theme::text::{EQ_FREQ, EQ_VALUE, FOOTNOTE, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::Palette;
@@ -246,15 +247,19 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
         let value = gain.and_then(gain_text).unwrap_or_default();
         let value_galley = galley(ui, &value, EQ_VALUE, pal.text, f32::INFINITY);
         let label = galley(ui, frequency, EQ_FREQ, pal.text_2, f32::INFINITY);
-        // The range input has the browser's 2 px margin and takes what the column leaves.
-        let slider_height = rect.bottom()
+        // The range input has the browser's 2 px margin and takes what the column leaves, after
+        // the line boxes of the value and the frequency, which the browser makes whole pixels
+        // (gap G44) and egui does not.
+        let (value_height, label_height) = (EQ_VALUE_LINE_HEIGHT, EQ_FREQ_LINE_HEIGHT);
+        let slider_height = (rect.bottom()
             - EQ_PAD_BOTTOM
             - top
-            - value_galley.size().y
-            - label.size().y
+            - value_height
+            - label_height
             - 2.0 * EQ_BAND_GAP
-            - 2.0 * RANGE_MARGIN;
-        let slider_top = top + value_galley.size().y + EQ_BAND_GAP + RANGE_MARGIN;
+            - 2.0 * RANGE_MARGIN)
+            .min(EQ_BAND_SLIDER_HEIGHT);
+        let slider_top = top + value_height + EQ_BAND_GAP + RANGE_MARGIN;
         if !value.is_empty() {
             let at = pos2(center - value_galley.size().x / 2.0, top);
             named_text(
