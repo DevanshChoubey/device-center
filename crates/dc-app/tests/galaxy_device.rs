@@ -17,8 +17,8 @@ mod rig;
 use dc_api::testing::ReplayOptions;
 use dc_api::{DeviceSnapshot, NoiseControl, WearState};
 use dc_app::route::{Route, SubPage};
-use dc_app::view::galaxy::page::{GalaxyPage, page};
-use dc_app::view::galaxy::{GalaxyStatus, WriteLine};
+use dc_app::view::galaxy::page::{AmbView, AncView, GalaxyPage, page};
+use dc_app::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub};
 use dc_app::view::labels::ModeStatus;
 use dc_app::view::time::Now;
 use dc_app::writes::Writes;
@@ -69,7 +69,7 @@ fn drag_ambient(rig: &mut Rig) {
 
 #[test]
 fn wear_rows_use_mock_words() {
-    // design/mock/index.html:937 (WEAR), :1043 (the rows), :936 (UNREC wear.r 5).
+    // design/mock/index.html:942 (WEAR), :1047-1048 (the rows), :936 (UNREC wear.r 5).
     assert_eq!(state("").count("In ear"), 2);
     let one = state("one-case");
     assert_eq!(one.count("In ear"), 1);
@@ -83,14 +83,14 @@ fn wear_rows_use_mock_words() {
 
 #[test]
 fn stale_wear_says_as_of() {
-    // design/mock/index.html:1041: " · as of 14:29" for a lost link.
+    // design/mock/index.html:1045: " · as of 14:29" for a lost link.
     let rig = state("stale");
     assert_eq!(rig.count("In ear \u{b7} as of 14:29"), 2);
 }
 
 #[test]
 fn idle_wear_reads_out_of_the_case() {
-    // design/mock/index.html:937. No fixture has an earbud out of the case and not worn, so the
+    // design/mock/index.html:942. No fixture has an earbud out of the case and not worn, so the
     // snapshot is changed: the model, not a byte layout, is what is under test.
     let rig = state("");
     let mut device = rig.device().clone();
@@ -157,7 +157,7 @@ fn adaptive_on_a_pro_is_the_unknown_mode_note() {
     assert_eq!(
         mode.block.status,
         ModeStatus::Note(
-            "Noise control: Adaptive, which Galaxy Buds Pro does not offer. Device Center does not know this mode."
+            "Noise control: Adaptive, which this model does not offer. Device Center does not know this mode."
                 .to_owned()
         )
     );
@@ -334,6 +334,11 @@ fn amb_pending_slider_disabled_and_line() {
         sliders.first().is_some_and(|s| s.1),
         "the slider is disabled"
     );
+    assert_eq!(
+        sliders.first().map(|s| s.2),
+        Some(2.0),
+        "the slider still reads the confirmed level, not the one asked for"
+    );
     assert!(rig.has("Waiting for Galaxy Buds Pro to confirm ambient level\u{2026}"));
     for b in MODE_BUTTONS {
         assert!(rig.disabled(b), "{b}");
@@ -342,7 +347,7 @@ fn amb_pending_slider_disabled_and_line() {
 
 #[test]
 fn anc_failed_still_current() {
-    // design/mock/index.html:1024 (gMsg), :952 (gval anc): "Still level 1."
+    // design/mock/index.html:1024 (gMsg), :951 (gval anc): "Still level 1."
     let mut rig = state("anc-failed");
     assert!(rig.has("Galaxy Buds Pro did not confirm noise cancelling level. Still level 1."));
     assert_eq!(rig.selected("Level 1"), Some(true));
@@ -350,6 +355,11 @@ fn anc_failed_still_current() {
     assert!(!rig.core().write_pending(id));
     rig.click("Try again");
     assert!(rig.core().write_pending(id), "one write was sent");
+    assert_eq!(
+        rig.selected("Level 1"),
+        Some(true),
+        "still the confirmed level"
+    );
 }
 
 #[test]
@@ -392,7 +402,7 @@ fn every_control_disabled_while_a_write_waits() {
 
 #[test]
 fn controls_disabled_while_not_live() {
-    // design/mock/index.html:1067 and :1012.
+    // design/mock/index.html:1066 and :1012.
     let rig = state("stale");
     for label in [
         "Noise Cancelling",
@@ -409,25 +419,80 @@ fn controls_disabled_while_not_live() {
     assert!(!state("").has("Changes are off"));
 }
 
+/// The device as the manager's shutdown leaves it: the link not connected with a last-seen time,
+/// every reading made stale at that time (`AppCore::refresh`, `DeviceSnapshot::make_stale`).
+fn after_shutdown(rig: &Rig) -> DeviceSnapshot {
+    let since = Timestamp::from_millis(rig.now().as_millis().saturating_sub(60_000));
+    let mut device = rig.device().clone();
+    device.link = LinkState::NotConnected {
+        last_seen: Some(since),
+    };
+    device.make_stale(since);
+    device
+}
+
 #[test]
 fn galaxy_values_after_shutdown_are_old() {
-    // design/mock/index.html:1041, :1012. The rig has no shutdown call; the replayed "stale"
-    // state is the same condition (the values are no longer live).
-    let rig = state("stale");
-    for b in MODE_BUTTONS.into_iter().chain(["Level 0", "Level 1"]) {
-        if rig.count(b) > 0 {
-            assert!(rig.disabled(b), "{b}");
-        }
+    // design/mock/index.html:1045 (" · last known" for a device that is off), :1066 (the
+    // footnote), :1012 (controls off). The model-level state of a shut-down manager.
+    let rig = state("");
+    let device = after_shutdown(&rig);
+    let p = page_of(&rig, &device);
+    assert_eq!(p.status, GalaxyStatus::Ready);
+    assert_eq!(p.earbuds.len(), 2);
+    for row in &p.earbuds {
+        assert!(
+            row.value.ends_with(" \u{b7} last known"),
+            "{}: {}",
+            row.title,
+            row.value
+        );
+        assert_ne!(row.value, "In ear", "no wear row is bare");
     }
-    let old = rig.has(" \u{b7} as of ") || rig.has(" \u{b7} last known");
-    assert!(old, "the earbuds' rows are old");
-    assert!(!rig.has("In ear") || old);
-    assert_eq!(rig.count("In ear"), 0, "no wear row draws as current");
+    let footnote = p.footnote.expect("the footnote");
+    assert!(
+        footnote.ends_with("Changes are off while not connected."),
+        "{footnote}"
+    );
+    let mode = p.mode.expect("the mode group");
+    assert_eq!(mode.block.status, ModeStatus::LastKnown);
+    assert!(mode.block.buttons.iter().all(|b| !b.enabled));
+    match mode.anc {
+        Some(AncView::Segments { enabled, .. }) => assert!(!enabled),
+        Some(AncView::Missing(_)) | None => {}
+    }
+    match mode.amb {
+        Some(AmbView::Slider { enabled, .. }) => assert!(!enabled),
+        Some(AmbView::Missing(_)) | None => {}
+    }
+}
+
+#[test]
+fn galaxy_unread_banner_and_about() {
+    // design/mock/index.html:999 (the banner, without its Connect button, G56) and :1042 (the
+    // About sub line). The replay cannot build `unread` (interface request pending), so the
+    // never-read snapshot is a first-read one with the link off and no last-seen time.
+    let rig = state("first-read");
+    let mut device = rig.device().clone();
+    device.link = LinkState::NotConnected { last_seen: None };
+    let p = page_of(&rig, &device);
+    assert_eq!(p.status, GalaxyStatus::Unread);
+    let banner = p.banner.expect("the unread banner");
+    assert_eq!(banner.bold, "Not connected.");
+    assert_eq!(
+        banner.rest,
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+    );
+    assert_eq!(
+        about_firmware_sub(&device, GalaxyStatus::Unread).as_deref(),
+        Some("Not read yet")
+    );
+    assert!(p.mode.is_none() && p.more.is_empty() && p.footnote.is_none());
 }
 
 #[test]
 fn amb_failed_still_current() {
-    // design/mock/index.html:1024, :951 (gval amb).
+    // design/mock/index.html:1024, :952 (gval amb).
     let mut rig = writing("galaxy_mock_write_amb_never_derived.txt");
     drag_ambient(&mut rig);
     rig.at("14:28:07");
@@ -437,7 +502,7 @@ fn amb_failed_still_current() {
 
 #[test]
 fn nofw_about_dash() {
-    // design/mock/index.html:1065: the device page's About row.
+    // design/mock/index.html:1064: the device page's About row.
     let rig = state("nofw");
     assert_eq!(
         rig.description_of("About").as_deref(),
@@ -450,8 +515,9 @@ fn forget_opens_the_confirm_dialog() {
     // design/mock/index.html:891-894.
     let mut rig = Rig::state_probed("galaxy-device.dark");
     rig.open_forget();
-    assert!(rig.has("Galaxy Buds Pro"));
+    assert!(rig.has("Forget Galaxy Buds Pro?"), "the dialog's title");
     assert!(rig.has("Whole device"), "the part the dialog names");
+    assert!(rig.has("Unpaired from this computer only"), "the effect");
     assert_eq!(
         rig.forget_calls(),
         0,
@@ -473,7 +539,7 @@ mod snapshots {
     /// Every `galaxy-device.*` id of the checklist except the ones the interface request
     /// blocks (`device.unread`, `device.unported-off`); `amb-*` need a drag, which a step
     /// cannot make.
-    const VARIANTS: [&str; 27] = [
+    const VARIANTS: [&str; 26] = [
         "",
         "snapshot",
         "stale",
@@ -499,7 +565,6 @@ mod snapshots {
         "anc-failed",
         "nofw",
         "forget",
-        "idle",
         "first-read",
     ];
 
@@ -520,6 +585,23 @@ mod snapshots {
                     Rig::state(&format!("galaxy-device.{theme}.{variant}"))
                 };
                 rig.snapshot(&name);
+                results.extend(rig.take_snapshot_results());
+            }
+            // More, Forget and the footnote are below the fold: the states that change the More
+            // rows are drawn scrolled to the end (design/mock/index.html:1059-1066).
+            for variant in ["", "firmware", "nofw", "noreply2"] {
+                let mut rig = Rig::state(&if variant.is_empty() {
+                    format!("galaxy-device.{theme}")
+                } else {
+                    format!("galaxy-device.{theme}.{variant}")
+                });
+                rig.scroll(500.0);
+                let name = if variant.is_empty() {
+                    "default"
+                } else {
+                    variant
+                };
+                rig.snapshot(&format!("galaxy_device_{name}_scrolled_{theme}"));
                 results.extend(rig.take_snapshot_results());
             }
             for (name, wait) in [("amb_pending", "14:28:02"), ("amb_failed", "14:28:07")] {

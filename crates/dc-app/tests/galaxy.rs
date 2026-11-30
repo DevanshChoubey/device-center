@@ -76,7 +76,8 @@ fn the_rig_sees_what_a_sony_page_draws() {
 
 #[test]
 fn galaxy_page_replaces_the_interim_notice() {
-    // design/mock/index.html:1040-1067: the Listening mode group is the page's own.
+    // design/mock/index.html:1040-1067: the Listening mode group is the page's own. The More row
+    // "About" carries the firmware in its sub line, which `Rig::has` does not match.
     let mut rig = galaxy();
     rig.show(Screen::Device);
     assert!(rig.has("Pocket Buds"));
@@ -85,7 +86,7 @@ fn galaxy_page_replaces_the_interim_notice() {
     assert!(!rig.has(NOT_SUPPORTED));
     for sony_only in SONY_ONLY
         .into_iter()
-        .filter(|t| *t != "Listening mode" && *t != "Firmware")
+        .filter(|t| *t != "Listening mode")
         .chain(["Speak-to-Chat"])
     {
         assert!(!rig.has(sony_only), "{sony_only} is on the page");
@@ -105,10 +106,15 @@ fn sony_sub_pages_of_a_galaxy_device_open_its_page() {
     let mut rig = galaxy();
     rig.show(Screen::Sub(SubPage::About));
     assert!(rig.has("Page title: About"), "the About capsule");
-    for sony_only in SONY_ONLY {
+    // The Galaxy About page draws a Firmware row (design/mock/index.html:1042).
+    for sony_only in SONY_ONLY.into_iter().filter(|t| *t != "Firmware") {
         assert!(!rig.has(sony_only), "About: {sony_only}");
     }
 }
+
+/// The unported model's name: the fixture's header (derived-upstream, deviceConfigs/GalaxyBudsLive.js,
+/// c7d169b).
+const UNPORTED_MODEL: &str = "Galaxy Buds Live";
 
 #[test]
 fn unported_galaxy_shows_the_mock_banner() {
@@ -116,12 +122,11 @@ fn unported_galaxy_shows_the_mock_banner() {
     let mut rig = galaxy_live();
     rig.show(Screen::Device);
     assert!(rig.has("Pocket Buds"));
-    let model = rig.device().model.unwrap_or_default();
-    assert!(rig.has(&format!("{model} support is not ported yet.")));
+    assert!(rig.has(&format!("{UNPORTED_MODEL} support is not ported yet.")));
     assert!(!rig.has("`dc` CLI"), "no CLI path");
     assert!(!rig.has(NOT_SUPPORTED));
     assert!(!rig.has(NOTICE));
-    // The mock's About group (:1001) draws a Firmware row, so that text is the page's own here.
+    // The mock's About group (:1042) draws a Firmware row, so that text is the page's own here.
     for sony_only in SONY_ONLY.into_iter().filter(|t| *t != "Firmware") {
         assert!(!rig.has(sony_only), "{sony_only} is on the page");
     }
@@ -132,9 +137,18 @@ fn unported_galaxy_sub_pages_open_its_page() {
     for page in [SubPage::Sound, SubPage::Controls, SubPage::Battery] {
         let mut rig = galaxy_live();
         rig.show(Screen::Sub(page));
-        assert!(rig.has(" support is not ported yet."), "{page:?}");
+        assert!(
+            rig.has(&format!("{UNPORTED_MODEL} support is not ported yet.")),
+            "{page:?}"
+        );
         assert!(!rig.has(NOTICE), "{page:?}");
         assert!(!rig.has(NOT_SUPPORTED), "{page:?}");
         assert!(rig.drawn_switches().is_empty(), "{page:?}");
     }
+    // About is the Galaxy About page (the mock's `gs` About group, :1042), not the device page.
+    let mut rig = galaxy_live();
+    rig.show(Screen::Sub(SubPage::About));
+    assert!(rig.has("Page title: About"));
+    assert!(!rig.has(NOTICE));
+    assert!(!rig.has(NOT_SUPPORTED));
 }

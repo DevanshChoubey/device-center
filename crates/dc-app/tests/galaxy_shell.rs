@@ -44,7 +44,8 @@ fn shell_routes_galaxy_pages() {
     );
     // derived-doc: design/mock/index.html:1061, commit ad7aa27 (the Sound row's title).
     assert!(rig.has("Page title: Sound"), "the title capsule");
-    assert_eq!(rig.count(NOTICE), 1, "the same notice");
+    // The sub page is still `galaxy_sub`'s interim page, with its own notice.
+    assert_eq!(rig.count(NOTICE), 1, "the sub page's interim notice");
 }
 
 #[test]

@@ -17,8 +17,8 @@ use super::{
 };
 use crate::route::SubPage;
 use crate::view::device::{
-    BatteryView, FreshKind, FreshLine, Level, LinkView, Scope, batteries, can_write, display_name,
-    fresh_line, link_view,
+    BatteryView, FreshKind, FreshLine, Level, LinkView, Scope, batteries, can_write, fresh_line,
+    link_view,
 };
 use crate::view::headphones::{BannerTone, link_banner};
 use crate::view::labels::{ModeBlock, ModeButton, ModeStatus, mode_label};
@@ -45,7 +45,7 @@ pub struct HeroView {
     pub batteries: Vec<BatteryView>,
 }
 
-/// One earbud's row of the "Earbuds" group (mock :1043).
+/// One earbud's row of the "Earbuds" group (mock :1047-1048).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EarbudRow {
     /// "Left earbud" or "Right earbud".
@@ -81,8 +81,6 @@ pub enum AmbView {
         value: u8,
         /// Whether the slider can be used.
         enabled: bool,
-        /// Whether a write of the level waits for the device.
-        pending: bool,
     },
     /// No value: the row says why, with "—" (mock :1034).
     Missing(String),
@@ -158,7 +156,7 @@ fn is_live(link: &LinkView) -> bool {
     }
 }
 
-/// What follows an earbud's value when the link is not live (mock :1041).
+/// What follows an earbud's value when the link is not live (mock :1045).
 fn old_suffix(link: &LinkView, now: &Now) -> String {
     let as_of = |at| format!(" \u{b7} as of {}", clock_time(at, &now.tz));
     match *link {
@@ -175,7 +173,7 @@ fn old_suffix(link: &LinkView, now: &Now) -> String {
     }
 }
 
-/// The mock's `WEAR` (:937).
+/// The mock's `WEAR` (:942).
 fn wear_word(w: WearState) -> String {
     match w {
         WearState::Wearing => "In ear".to_owned(),
@@ -187,7 +185,7 @@ fn wear_word(w: WearState) -> String {
     }
 }
 
-/// The "Earbuds" group (mock :1043).
+/// The "Earbuds" group (mock :1047-1048).
 fn earbuds(g: &GalaxyReadings, link: &LinkView, now: &Now) -> Vec<EarbudRow> {
     let old = old_suffix(link, now);
     let dash = || "\u{2014}".to_owned();
@@ -225,7 +223,7 @@ const MODES: [(NoiseControl, ListeningMode); 3] = [
 ];
 
 /// The note under the mode buttons when the mode is not one of the three (mock :974-975, :681).
-fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
+fn mode_note(g: &GalaxyReadings) -> Option<String> {
     let unknown = |m: &NoiseControl| match m {
         NoiseControl::Unknown(n) => Some(*n),
         NoiseControl::Off
@@ -235,10 +233,10 @@ fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
     };
     match cell_enum(&g.noise_control, unknown) {
         Cell::Value(NoiseControl::Adaptive) => {
-            let model = s.model.map_or_else(|| display_name(s), str::to_owned);
-            Some(format!(
-                "Noise control: Adaptive, which {model} does not offer. Device Center does not know this mode."
-            ))
+            Some(
+                "Noise control: Adaptive, which this model does not offer. Device Center does not know this mode."
+                    .to_owned(),
+            )
         }
         Cell::Value(NoiseControl::Off | NoiseControl::NoiseReduction | NoiseControl::Ambient) => {
             None
@@ -300,9 +298,8 @@ fn mode_block(
             enabled: can,
         })
         .collect();
-    let name = display_name(s);
     let refusal = refusal_for(s, writes, &[Field::Mode]);
-    let status = if let Some(note) = mode_note(s, g) {
+    let status = if let Some(note) = mode_note(g) {
         ModeStatus::Note(note)
     } else if !live {
         ModeStatus::LastKnown
@@ -310,14 +307,16 @@ fn mode_block(
         match (state, shown) {
             (Some(WriteState::Pending { requested, .. }), _) => match listening_of(*requested) {
                 Some(mode) => ModeStatus::Waiting { mode },
-                None => ModeStatus::Note(format!(
-                    "Waiting for {name} to confirm noise control\u{2026}"
-                )),
+                None => ModeStatus::Note(
+                    "Waiting for the earbuds to confirm noise control\u{2026}".to_owned(),
+                ),
             },
             (Some(WriteState::NotConfirmed { requested, .. }), Some(still)) => {
                 match listening_of(*requested) {
                     Some(requested) => ModeStatus::Failed { requested, still },
-                    None => ModeStatus::Note(format!("{name} did not confirm noise control.")),
+                    None => {
+                        ModeStatus::Note("The earbuds did not confirm noise control.".to_owned())
+                    }
                 }
             }
             (Some(WriteState::Confirmed(_)), Some(mode)) => match refusal {
@@ -347,6 +346,7 @@ fn mode_block(
 fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView {
     let enabled = can_change(s, &g.anc_level, writes);
     match cell(&g.anc_level) {
+        Cell::Value(level) if level >= 2 => AncView::Missing(out_of_range(u32::from(level))),
         Cell::Value(level) => {
             let pending = match g.anc_level.value() {
                 Some(WriteState::Pending { requested, .. }) if *requested != level => {
@@ -360,7 +360,7 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
                 | None => None,
             };
             AncView::Segments {
-                on: (level < 2).then_some(usize::from(level)),
+                on: Some(usize::from(level)),
                 pending,
                 enabled,
             }
@@ -376,11 +376,7 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
 fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AmbView {
     let enabled = can_change(s, &g.ambient_level, writes);
     match cell(&g.ambient_level) {
-        Cell::Value(value) if value <= 3 => AmbView::Slider {
-            value,
-            enabled,
-            pending: matches!(g.ambient_level.value(), Some(WriteState::Pending { .. })),
-        },
+        Cell::Value(value) if value <= 3 => AmbView::Slider { value, enabled },
         Cell::Value(value) => AmbView::Missing(out_of_range(u32::from(value))),
         Cell::Unrecognised(n) => AmbView::Missing(unrecognised(n)),
         Cell::OutOfRange(n) => AmbView::Missing(out_of_range(n)),
@@ -444,7 +440,7 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGr
     }
 }
 
-/// How a setting that is on or off is told in a sub line (mock `gOnOff`, :962).
+/// How a setting that is on or off is told in a sub line (mock `gOnOff`, :1038).
 fn on_off_word(c: &Cell<bool>) -> String {
     match c {
         Cell::Value(true) => "on".to_owned(),
@@ -460,7 +456,7 @@ fn on_off_word(c: &Cell<bool>) -> String {
     }
 }
 
-/// A touch action inside the sub line (mock `tn`, :1055).
+/// A touch action inside the sub line (mock `tn`, :1052).
 fn touch_word(a: TouchAction) -> String {
     match a {
         TouchAction::Unknown(n) => format!("unrecognised ({n})"),
@@ -485,11 +481,9 @@ fn touch_text(g: &GalaxyReadings) -> String {
                 format!("left {left}, right {right}")
             }
         }
-        Cell::Unrecognised(_)
-        | Cell::OutOfRange(_)
-        | Cell::Missing(_)
-        | Cell::Unsupported(_)
-        | Cell::Error(_) => dash(),
+        Cell::Unrecognised(n) => format!("unrecognised ({n})"),
+        Cell::OutOfRange(n) => format!("out of range ({n})"),
+        Cell::Missing(_) | Cell::Unsupported(_) | Cell::Error(_) => dash(),
     }
 }
 
@@ -501,7 +495,15 @@ fn firmware_text(s: &DeviceSnapshot) -> String {
             "Firmware: not reported yet".to_owned()
         }
         Reading::Unsupported { reason } => format!("Firmware: {reason}"),
-        Reading::Error(e) => format!("Firmware: {}", lower_first(&e.to_string())),
+        Reading::Error(
+            e @ (ReadError::NotConnected
+            | ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::LinkDropped
+            | ReadError::ControlChannelBusy
+            | ReadError::NoReply
+            | ReadError::InvalidValue { .. }),
+        ) => format!("Firmware: {}", lower_first(&e.to_string())),
     }
 }
 
@@ -614,7 +616,7 @@ fn gs_banner(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<PageBanner> {
 }
 
 /// The batteries of the hero. A state that replaces the settings draws no percentage, with its
-/// note (mock :991-992). The Buds Pro does not report charging: no bolt and no "charging"
+/// note (mock :984). The Buds Pro does not report charging: no bolt and no "charging"
 /// (design spec section 4.1).
 fn hero_batteries(s: &DeviceSnapshot, st: GalaxyStatus) -> Vec<BatteryView> {
     let copy = status_copy(s, st);

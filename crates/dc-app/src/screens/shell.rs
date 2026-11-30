@@ -765,9 +765,9 @@ fn screen(
     }
 }
 
-/// The screen of a sub page, by family: a Galaxy device's four own pages, and its About once
-/// `is_galaxy` it, are `galaxy_sub`'s; the rest are `sub`'s (a Galaxy device keeps those
-/// interim pages, with the `settings_notice` banner, until then).
+/// The screen of a sub page, by family: a Galaxy device's four own pages and its About are
+/// `galaxy_sub`'s; the rest are `sub`'s (a Sony page on a Galaxy device is redirected to the
+/// device page before it gets here).
 fn sub_screen(
     ui: &mut Ui,
     core: &AppCore,

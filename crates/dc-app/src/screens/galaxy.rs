@@ -116,7 +116,7 @@ pub fn show(
     .inner
 }
 
-/// "Earbuds": one row per earbud (mock :1043).
+/// "Earbuds": one row per earbud (mock :1047-1048).
 fn earbuds(ui: &mut Ui, view: &GalaxyPage, svgs: &mut Svgs, pal: &Palette) {
     group_title(ui, "Earbuds", pal);
     group(ui, pal, |ui| {
@@ -219,11 +219,7 @@ fn listening(
         }
         if let Some(amb) = &mode.amb {
             match amb {
-                AmbView::Slider {
-                    value,
-                    enabled,
-                    pending: _,
-                } => {
+                AmbView::Slider { value, enabled } => {
                     if let RangeOutcome::Released(v) = ambient_row(ui, *value, *enabled, pal)
                         && let Ok(v) = u8::try_from(v)
                         && v != *value
@@ -378,7 +374,7 @@ fn hero(
     ui.add_space(HERO_MARGIN_TOP);
     let off = hero_is_off(device);
     // A state that replaces the settings keeps the device's tone while a link exists (mock
-    // :1184: `isLiveish(d) || d.link === "unsupported"`); only a device never read is grey.
+    // :694: `isLiveish(d) || d.link === "unsupported"`); only a device never read is grey.
     let tone = match st {
         GalaxyStatus::Busy | GalaxyStatus::Connecting | GalaxyStatus::Unported => GALAXY_TONE,
         GalaxyStatus::Ready | GalaxyStatus::Unread => hero_tone(core.devices(), device),
@@ -528,7 +524,7 @@ fn backdrop_shape(rect: Rect, tone: Color32, pal: &Palette) -> Shape {
     ])
 }
 
-/// "Forget This Device…", alone in a group of its own under "More" (:646-647). The group's title
+/// "Forget This Device…", alone in a group of its own under "More" (:1043). The group's title
 /// is an empty block whose margins collapse to the 30 px above it, so only the space is drawn.
 ///
 /// The row opens the confirmation dialog. As in the mock it is active in every link state: an
