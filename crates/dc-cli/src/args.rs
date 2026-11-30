@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::args_bose::BoseChange;
 use crate::args_galaxy::GalaxyChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -140,6 +141,9 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Bose settings.
+    #[command(subcommand)]
+    Bose(BoseChange),
 }
 
 /// A speak-to-chat sensitivity on the command line.

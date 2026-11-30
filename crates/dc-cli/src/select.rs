@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && bose_settled(s)
         }
     }
 }
@@ -115,6 +116,27 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.ambient_custom))
 }
 
+/// Whether every Bose reading has this link's answer (a device without them has none to wait
+/// for).
+fn bose_settled(s: &DeviceSnapshot) -> bool {
+    let Some(b) = &s.bose else {
+        return true;
+    };
+    !(b.in_ear.iter().any(|p| waiting(&p.reading))
+        || waiting(&b.anr)
+        || waiting(&b.noise_cancelling)
+        || waiting(&b.audio_mode)
+        || waiting(&b.eq)
+        || waiting(&b.spatial)
+        || waiting(&b.multipoint)
+        || waiting(&b.auto_answer)
+        || waiting(&b.auto_pause)
+        || waiting(&b.auto_transparency)
+        || waiting(&b.sidetone)
+        || waiting(&b.voice_prompts)
+        || waiting(&b.auto_power_off))
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
@@ -134,22 +156,37 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications);
-    sony || s.galaxy.as_ref().is_some_and(|g| {
-        pending(&g.noise_control)
-            || pending(&g.ambient_level)
-            || pending(&g.anc_level)
-            || pending(&g.noise_cycle)
-            || pending(&g.detect_conversations)
-            || pending(&g.conversation_timeout)
-            || pending(&g.eq)
-            || pending(&g.stereo_balance)
-            || pending(&g.touch_lock)
-            || pending(&g.touch_and_hold)
-            || pending(&g.sidetone)
-            || pending(&g.one_earbud)
-            || pending(&g.outside_double_tap)
-            || pending(&g.ambient_custom)
-    })
+    let bose = s.bose.as_ref().is_some_and(|b| {
+        pending(&b.anr)
+            || pending(&b.noise_cancelling)
+            || pending(&b.audio_mode)
+            || pending(&b.eq)
+            || pending(&b.spatial)
+            || pending(&b.multipoint)
+            || pending(&b.auto_answer)
+            || pending(&b.auto_pause)
+            || pending(&b.auto_transparency)
+            || pending(&b.sidetone)
+            || pending(&b.voice_prompts)
+            || pending(&b.auto_power_off)
+    });
+    sony || bose
+        || s.galaxy.as_ref().is_some_and(|g| {
+            pending(&g.noise_control)
+                || pending(&g.ambient_level)
+                || pending(&g.anc_level)
+                || pending(&g.noise_cycle)
+                || pending(&g.detect_conversations)
+                || pending(&g.conversation_timeout)
+                || pending(&g.eq)
+                || pending(&g.stereo_balance)
+                || pending(&g.touch_lock)
+                || pending(&g.touch_and_hold)
+                || pending(&g.sidetone)
+                || pending(&g.one_earbud)
+                || pending(&g.outside_double_tap)
+                || pending(&g.ambient_custom)
+        })
 }
 
 /// Whether another app holds the device's control channel.

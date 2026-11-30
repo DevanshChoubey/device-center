@@ -9,8 +9,8 @@ use dc_core::{
 };
 
 pub use crate::bose_snapshot::{
-    AnrMode, AudioMode, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone, SpatialMode,
-    VoicePrompts,
+    AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone,
+    SpatialMode, VoicePrompts, bose_eq_preset_gains,
 };
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,

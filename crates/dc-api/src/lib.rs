@@ -35,11 +35,11 @@ pub use pairing::{
 };
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
-    AmbientCustom, AnrMode, AudioMode, AutoPowerOff, BoseReadings, BoseSetting, Cnc,
+    AmbientCustom, AnrMode, AudioMode, AutoPowerOff, BoseEqPreset, BoseReadings, BoseSetting, Cnc,
     ConversationTimeout, CycleSet, DeviceSnapshot, EqBand, EqPreset, Equalizer, GalaxyEq,
     GalaxyReadings, GalaxySetting, Language, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
     PairedHost, PowerOffTime, Setting, SettingsSupport, Sidetone, SpatialMode,
     Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold,
-    VoicePrompts, WearState, WriteOutcome,
+    VoicePrompts, WearState, WriteOutcome, bose_eq_preset_gains,
 };
 pub use ticket::{Repaint, Ticket};

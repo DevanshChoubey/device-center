@@ -7,7 +7,9 @@
 //! ([`DeviceSnapshot::bose`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::bose::models::BoseModel;
+use dc_protocol::bose::models::{BoseModel, BoseModelId, model_by_id};
+
+pub use dc_protocol::bose::models::EqPreset as BoseEqPreset;
 
 pub use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, Language, Sidetone, SpatialMode, VoicePrompts,
@@ -107,6 +109,18 @@ pub enum BoseSetting {
     },
     /// Set auto power off, in minutes (0 is never).
     AutoPowerOff(u8),
+}
+
+/// The band gains (bass, mid, treble) of a named equalizer preset. Presets are client-side band
+/// sets (never sent as such); one table serves every model that has an equalizer, so no model is
+/// needed to expand one. `None` only if that table lacked the preset (a test checks it does not).
+#[must_use]
+pub fn bose_eq_preset_gains(preset: BoseEqPreset) -> Option<[i8; 3]> {
+    model_by_id(BoseModelId::QcUltraEarbuds)
+        .caps
+        .eq
+        .and_then(|eq| eq.presets.iter().find(|(p, _)| *p == preset))
+        .map(|(_, gains)| *gains)
 }
 
 const EARBUDS: [Part; 2] = [Part::Left, Part::Right];
@@ -306,6 +320,32 @@ mod tests {
         Reading::Unsupported {
             reason: "not available on QuietComfort Ultra Headphones".to_owned(),
         }
+    }
+
+    // derived-upstream: QCUltraEarbuds.js eq.presets (flat, bassBoost, bassReducer, trebleBoost,
+    // trebleReducer as bass, mid, treble gains), c7d169b.
+    #[test]
+    fn eq_presets_expand_to_bands() {
+        let got: Vec<_> = [
+            BoseEqPreset::Flat,
+            BoseEqPreset::BassBoost,
+            BoseEqPreset::BassReducer,
+            BoseEqPreset::TrebleBoost,
+            BoseEqPreset::TrebleReducer,
+        ]
+        .into_iter()
+        .map(bose_eq_preset_gains)
+        .collect();
+        assert_eq!(
+            got,
+            vec![
+                Some([0, 0, 0]),
+                Some([8, 0, 0]),
+                Some([-8, -2, 0]),
+                Some([0, 0, 6]),
+                Some([0, -2, -6]),
+            ]
+        );
     }
 
     // derived-doc: plan Task 6 (a feature the model lacks is Unsupported, naming the model).

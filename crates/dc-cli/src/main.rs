@@ -10,10 +10,12 @@
 
 mod app;
 mod args;
+mod args_bose;
 mod args_galaxy;
 mod follow;
 mod pair;
 mod render;
+mod render_bose;
 mod render_galaxy;
 mod select;
 
@@ -301,6 +303,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Bose(change) => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -367,8 +370,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
-        // Task 10 renders Bose values; no command builds a Bose setting before then.
-        Setting::Bose(_) => Err("this setting is not shown yet".to_owned()),
+        Setting::Bose(bose) => match &s.bose {
+            Some(readings) => render_bose::confirmed_value(readings, bose),
+            None => Err("the device has no Bose readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
