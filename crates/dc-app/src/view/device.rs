@@ -649,6 +649,8 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::OnePlus => "OnePlus",
+        Brand::Realme => "Realme",
     }
 }
 
@@ -984,6 +986,22 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-upstream: opoBuds/deviceConfigs/RealmeBudsAir7.js `name: 'Realme Buds Air 7'` and
+    // OnePlusBuds4.js `name: 'OnePlus Buds 4'`, c7d169b. Our table names carry no brand, so the
+    // label is "{brand} {model}".
+    #[test]
+    fn brand_label_names_new_brands() {
+        assert_eq!(brand_label(Brand::Realme), "Realme");
+        assert_eq!(brand_label(Brand::OnePlus), "OnePlus");
+        let mut s = studio_cans(72);
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Buds Air 7");
+        assert_eq!(model_label(&s), "Realme Buds Air 7");
+        s.brand = Some(Brand::OnePlus);
+        s.model = Some("Buds 4");
+        assert_eq!(model_label(&s), "OnePlus Buds 4");
     }
 
     #[test]

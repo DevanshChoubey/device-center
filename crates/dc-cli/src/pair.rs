@@ -183,6 +183,8 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
     match brand {
         dc_core::Brand::Sony => "Sony",
         dc_core::Brand::Samsung => "Samsung",
+        dc_core::Brand::OnePlus => "OnePlus",
+        dc_core::Brand::Realme => "Realme",
     }
 }
 
