@@ -127,7 +127,7 @@ fn stale<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
 impl OppoReadings {
     /// Every reading for `why`, except those the model lacks (rule A1); with no model, every
     /// reading is `why`.
-    fn for_model(model: Option<&OppoModel>, why: &ReadError) -> Self {
+    pub(crate) fn for_model(model: Option<&OppoModel>, why: &ReadError) -> Self {
         let switch = |f: Feature| gate_by(model, why, |m| m.has(f));
         Self {
             noise_control: gate_by(model, why, |m| !m.noise.is_empty()),
@@ -142,6 +142,26 @@ impl OppoReadings {
             high_res: switch(Feature::HighRes),
             dynamic_bass: switch(Feature::DynamicBass),
             auto_answer: switch(Feature::AutoAnswer),
+        }
+    }
+
+    /// Every reading `Unsupported` for `reason`: the earbuds named a model that is not in the
+    /// table, so nothing here can be read or written.
+    pub(crate) fn unrecognised(reason: &str) -> Self {
+        let no = || reason.to_owned();
+        Self {
+            noise_control: Reading::Unsupported { reason: no() },
+            eq_preset: Reading::Unsupported { reason: no() },
+            bass_level: Reading::Unsupported { reason: no() },
+            in_ear_detection: Reading::Unsupported { reason: no() },
+            game_mode: Reading::Unsupported { reason: no() },
+            dual_connection: Reading::Unsupported { reason: no() },
+            wind_noise: Reading::Unsupported { reason: no() },
+            volume_enhancer: Reading::Unsupported { reason: no() },
+            spatial_audio: Reading::Unsupported { reason: no() },
+            high_res: Reading::Unsupported { reason: no() },
+            dynamic_bass: Reading::Unsupported { reason: no() },
+            auto_answer: Reading::Unsupported { reason: no() },
         }
     }
 
@@ -193,6 +213,23 @@ impl OppoReadings {
 /// reading carries `why`.
 fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
     let model = model_of(s);
+    fill_sony_fields(s, model);
+    s.parts = parts(model);
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: error(why),
+        })
+        .collect();
+    s.firmware = error(why);
+    s.oppo = Some(OppoReadings::for_model(model, why));
+}
+
+/// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family
+/// while the model is not known).
+pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot, model: Option<&OppoModel>) {
     let name = model.map_or_else(|| FAMILY_LABEL.to_owned(), OppoModel::label);
     let not_available = || format!("not available on {name}");
     s.listening = Reading::Unsupported {
@@ -222,17 +259,6 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
     s.paired_hosts = Reading::Unsupported {
         reason: not_available(),
     };
-    s.parts = parts(model);
-    s.battery = s
-        .parts
-        .iter()
-        .map(|part| PartReading {
-            part: *part,
-            reading: error(why),
-        })
-        .collect();
-    s.firmware = error(why);
-    s.oppo = Some(OppoReadings::for_model(model, why));
 }
 
 /// Every reading of an OPPO-family device becomes `why`, except those its model lacks. Used while

@@ -1,0 +1,465 @@
+//! What the OPPO session does to the snapshot: link start, identifying the model, applying a
+//! decoded message, and saying why a reading has no value.
+
+use dc_core::{
+    Battery, DeviceClass, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp,
+    WriteState,
+};
+use dc_protocol::oppo::frame::Frame;
+use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
+use dc_protocol::oppo::models::{Feature, OppoEqPreset, OppoModel};
+
+use crate::DeviceSnapshot;
+use crate::oppo::{OppoReadings, fill_sony_fields, oppo_unreadable, parts};
+use crate::session::reading::{observe, time_out, update};
+
+/// The readings a request, or a push, is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    /// The firmware version.
+    Firmware,
+    /// The batteries.
+    Battery,
+    /// The noise control mode.
+    Noise,
+    /// Every feature switch of the model.
+    Features,
+    /// One feature switch.
+    Feature(Feature),
+    /// The EQ preset.
+    Eq,
+    /// The bass level.
+    Bass,
+    /// Every OPPO reading (the model is not known).
+    Everything,
+}
+
+/// The readings a request we sent asks about; `None` for a request that reads nothing.
+pub(super) fn target_of_request(request: &Request) -> Option<Target> {
+    match request {
+        Request::Version => Some(Target::Firmware),
+        Request::Battery => Some(Target::Battery),
+        Request::NoiseControl => Some(Target::Noise),
+        Request::FeatureSwitches(_) => Some(Target::Features),
+        Request::EqPreset => Some(Target::Eq),
+        Request::BassLevel => Some(Target::Bass),
+        Request::ProductId => Some(Target::Everything),
+        Request::Handshake
+        | Request::RegisterNotification
+        | Request::SetNoiseControl(_)
+        | Request::SetFeatureSwitch(..)
+        | Request::SetSpatial(_)
+        | Request::SetEqPreset(_)
+        | Request::SetBassLevel(_) => None,
+    }
+}
+
+/// The readings a push is about.
+pub(super) fn target_of_push(frame: &Frame) -> Option<Target> {
+    match (frame.command, frame.payload.first()) {
+        (0x0503, _) => Some(Target::Features),
+        (0x0504, _) => Some(Target::Eq),
+        (0x0508, _) => Some(Target::Bass),
+        (0x0204, Some(0x01)) => Some(Target::Battery),
+        (0x0204, Some(0x03)) => Some(Target::Noise),
+        (0x0204, Some(0x05)) => Some(Target::Feature(Feature::GameMode)),
+        (0x0204, Some(0x0F)) => Some(Target::Feature(Feature::SpatialAudio)),
+        (0x0204, Some(0x10)) => Some(Target::Feature(Feature::HighRes)),
+        _ => None,
+    }
+}
+
+/// The error a reply that did not decode puts on the readings it was about.
+pub(super) fn read_error(target: Target, error: &MessageError) -> ReadError {
+    match *error {
+        MessageError::Status { status, .. } => ReadError::InvalidValue {
+            what: status_what(target),
+            raw: u32::from(status),
+        },
+        MessageError::Invalid { what, raw, .. } => ReadError::InvalidValue { what, raw },
+        MessageError::TooShort { .. } => ReadError::NotReported,
+    }
+}
+
+const fn status_what(target: Target) -> &'static str {
+    match target {
+        Target::Firmware => "firmware version status",
+        Target::Battery => "battery status",
+        Target::Noise => "noise control status",
+        Target::Features | Target::Feature(_) => "feature switch status",
+        Target::Eq => "equalizer status",
+        Target::Bass => "bass level status",
+        Target::Everything => "product id status",
+    }
+}
+
+/// A value of an earlier link turns stale, a failure turns into "not read yet".
+fn restart_plain<T>(reading: &mut Reading<T>, now: Timestamp) {
+    update(reading, |old| match old {
+        Reading::Value { value, freshness } => Reading::Value {
+            value,
+            freshness: freshness.make_stale(now),
+        },
+        Reading::Error(_) => Reading::Error(ReadError::NotReadYet),
+        unsupported @ Reading::Unsupported { .. } => unsupported,
+    });
+}
+fn restart_write<T>(reading: &mut Reading<WriteState<T>>, now: Timestamp) {
+    update(reading, |old| match time_out(old) {
+        Reading::Value { value, freshness } => Reading::Value {
+            value,
+            freshness: freshness.make_stale(now),
+        },
+        Reading::Error(_) => Reading::Error(ReadError::NotReadYet),
+        unsupported @ Reading::Unsupported { .. } => unsupported,
+    });
+}
+
+/// Link start. What was read on an earlier link is stale until the device reports it again (rule
+/// A2), and a reading that failed on an earlier link is "not read yet" again.
+pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
+    if s.oppo.is_none() {
+        oppo_unreadable(s, &ReadError::NotReadYet);
+        return;
+    }
+    for part in &mut s.battery {
+        restart_plain(&mut part.reading, now);
+    }
+    restart_plain(&mut s.firmware, now);
+    if let Some(o) = s.oppo.as_mut() {
+        restart_write(&mut o.noise_control, now);
+        restart_write(&mut o.eq_preset, now);
+        restart_write(&mut o.bass_level, now);
+        for feature in Feature::ALL {
+            restart_write(o.switch_mut(feature), now);
+        }
+    }
+}
+
+/// The product id named `model`: the snapshot takes its name, brand and parts, and its readings
+/// the model's gaps. Nothing changes when it already names that model.
+pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
+    let known = crate::oppo::model_of(s).is_some_and(|m| std::ptr::eq(m, model));
+    if known {
+        return;
+    }
+    s.model = Some(model.name);
+    s.brand = Some(model.brand);
+    s.class = Some(DeviceClass::Earbuds);
+    fill_sony_fields(s, Some(model));
+    s.parts = parts(Some(model));
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: Reading::Error(ReadError::NotReadYet),
+        })
+        .collect();
+    s.oppo = Some(OppoReadings::for_model(Some(model), &ReadError::NotReadYet));
+}
+
+/// The product id is not in the table: nothing of the model can be read.
+pub(super) fn unrecognised(s: &mut DeviceSnapshot, id: u32) {
+    let reason = format!("this OPPO-family model (product id {id:#08x}) is not in the model table");
+    s.oppo = Some(OppoReadings::unrecognised(&reason));
+}
+
+fn put<T>(reading: &mut Reading<T>, error: &ReadError) {
+    update(reading, |old| match old {
+        unsupported @ Reading::Unsupported { .. } => unsupported,
+        Reading::Value { .. } | Reading::Error(_) => Reading::Error(error.clone()),
+    });
+}
+
+fn put_no_reply<T>(reading: &mut Reading<T>) {
+    update(reading, |old| match old {
+        Reading::Error(ReadError::NotReadYet) => Reading::Error(ReadError::NoReply),
+        other @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => other,
+    });
+}
+
+/// Visits the readings of `target`. `each` is called once per reading with a closure-free
+/// dispatcher, so one function serves plain and write readings alike.
+trait Visit {
+    fn plain<T>(&mut self, reading: &mut Reading<T>);
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>);
+}
+
+struct Put<'a>(&'a ReadError);
+
+impl Visit for Put<'_> {
+    fn plain<T>(&mut self, reading: &mut Reading<T>) {
+        put(reading, self.0);
+    }
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        put(reading, self.0);
+    }
+}
+
+struct NoReply;
+
+impl Visit for NoReply {
+    fn plain<T>(&mut self, reading: &mut Reading<T>) {
+        put_no_reply(reading);
+    }
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        put_no_reply(reading);
+    }
+}
+
+fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
+    match target {
+        Target::Firmware => v.plain(&mut s.firmware),
+        Target::Battery => {
+            for part in &mut s.battery {
+                v.plain(&mut part.reading);
+            }
+        }
+        Target::Noise => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.write(&mut o.noise_control);
+            }
+        }
+        Target::Features => {
+            if let Some(o) = s.oppo.as_mut() {
+                for feature in Feature::ALL {
+                    v.write(o.switch_mut(feature));
+                }
+            }
+        }
+        Target::Feature(feature) => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.write(o.switch_mut(feature));
+            }
+        }
+        Target::Eq => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.write(&mut o.eq_preset);
+            }
+        }
+        Target::Bass => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.write(&mut o.bass_level);
+            }
+        }
+        Target::Everything => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.write(&mut o.noise_control);
+                v.write(&mut o.eq_preset);
+                v.write(&mut o.bass_level);
+                for feature in Feature::ALL {
+                    v.write(o.switch_mut(feature));
+                }
+            }
+        }
+    }
+}
+
+/// The device did not answer: what was "not read yet" says so. A value read earlier stays as it
+/// was, with the time it was read (rule A2).
+pub(super) fn no_reply(s: &mut DeviceSnapshot, target: Target) {
+    visit(s, target, &mut NoReply);
+}
+
+/// The device answered with something that is not a value: `error` replaces the reading.
+pub(super) fn fail(s: &mut DeviceSnapshot, target: Target, error: &ReadError) {
+    visit(s, target, &mut Put(error));
+}
+
+/// Observes `value` unless the model lacks the reading (`Unsupported` stays).
+fn seen<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+    if !matches!(reading, Reading::Unsupported { .. }) {
+        observe(reading, value, freshness);
+    }
+}
+
+fn invalid<T>(reading: &mut Reading<T>, what: &'static str, raw: u32) {
+    put(reading, &ReadError::InvalidValue { what, raw });
+}
+
+/// The bytes of an event as one number, for an error.
+fn raw_of(bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .take(4)
+        .fold(0u32, |acc, b| acc << 8 | u32::from(*b))
+}
+
+/// Applies a decoded message to the readings. `reply` says it answers a request of ours (every
+/// part of the reply it lacks is then `NotReported`); a push touches only what it carries.
+pub(super) fn apply(
+    s: &mut DeviceSnapshot,
+    model: Option<&'static OppoModel>,
+    message: &Message,
+    freshness: Freshness,
+    reply: bool,
+) {
+    if let Message::Version { text } = message {
+        s.firmware = Reading::Value {
+            value: text.clone(),
+            freshness,
+        };
+        return;
+    }
+    // Nothing else can be placed before the model is known.
+    let Some(model) = model else {
+        return;
+    };
+    match message {
+        Message::Battery(entries) => apply_battery(s, entries, freshness, reply),
+        Message::NoiseControl { event } => {
+            if let Some(o) = s.oppo.as_mut() {
+                match model.mode_of_event(event) {
+                    Some(mode) => seen(&mut o.noise_control, mode, freshness),
+                    None => invalid(&mut o.noise_control, "noise control", raw_of(event)),
+                }
+            }
+        }
+        Message::FeatureSwitches(pairs) => {
+            if let Some(o) = s.oppo.as_mut() {
+                apply_features(o, model, pairs, freshness, reply);
+            }
+        }
+        Message::EqPreset(id) => {
+            if let Some(o) = s.oppo.as_mut() {
+                match model.preset_of(*id) {
+                    OppoEqPreset::Unknown(raw) => {
+                        invalid(&mut o.eq_preset, "equalizer preset", u32::from(raw));
+                    }
+                    preset @ (OppoEqPreset::Balanced
+                    | OppoEqPreset::DeepBass
+                    | OppoEqPreset::Vocal
+                    | OppoEqPreset::ClearBass
+                    | OppoEqPreset::Bass) => seen(&mut o.eq_preset, preset, freshness),
+                }
+            }
+        }
+        Message::BassLevel { current, .. } => {
+            if let Some(o) = s.oppo.as_mut() {
+                seen(&mut o.bass_level, *current, freshness);
+            }
+        }
+        Message::GameMode(on) => flag(s, model, Feature::GameMode, *on, freshness),
+        Message::Spatial(on) => flag(s, model, Feature::SpatialAudio, *on, freshness),
+        Message::HighRes(on) => flag(s, model, Feature::HighRes, *on, freshness),
+        // Nothing to show: the answer to a request of ours is matched by the session, and the
+        // product id is handled when it arrives.
+        Message::Version { .. }
+        | Message::HandshakeAck
+        | Message::NotificationAck
+        | Message::ProductId { .. }
+        | Message::WriteAck { .. }
+        | Message::Unknown { .. } => {}
+    }
+}
+
+fn flag(
+    s: &mut DeviceSnapshot,
+    model: &OppoModel,
+    feature: Feature,
+    on: bool,
+    freshness: Freshness,
+) {
+    if !model.has(feature) {
+        return;
+    }
+    if let Some(o) = s.oppo.as_mut() {
+        seen(o.switch_mut(feature), on, freshness);
+    }
+}
+
+fn apply_features(
+    o: &mut OppoReadings,
+    model: &OppoModel,
+    pairs: &[(u8, u8)],
+    freshness: Freshness,
+    reply: bool,
+) {
+    for (id, value) in pairs {
+        let Some(feature) = Feature::from_id(*id) else {
+            continue;
+        };
+        if !model.has(feature) {
+            continue;
+        }
+        let reading = o.switch_mut(feature);
+        match value {
+            0x00 => seen(reading, false, freshness),
+            0x01 => seen(reading, true, freshness),
+            raw => invalid(reading, feature.name(), u32::from(*raw)),
+        }
+    }
+    if reply {
+        for feature in model.features {
+            if !pairs.iter().any(|(id, _)| *id == feature.id()) {
+                put(o.switch_mut(*feature), &ReadError::NotReported);
+            }
+        }
+    }
+}
+
+/// The component id of a battery part.
+const fn component_of(part: Part) -> Option<u8> {
+    match part {
+        Part::Left => Some(1),
+        Part::Right => Some(2),
+        Part::Case => Some(3),
+        Part::Single => None,
+    }
+}
+
+fn apply_battery(
+    s: &mut DeviceSnapshot,
+    entries: &[BatteryEntry],
+    freshness: Freshness,
+    reply: bool,
+) {
+    for part in &mut s.battery {
+        let entry = match component_of(part.part) {
+            Some(component) => entries.iter().find(|e| e.component == component),
+            // One battery: the first of components 1, 2 and 3 that is present
+            // (opoBudsDevice.js:573-602).
+            None => [1u8, 2, 3]
+                .iter()
+                .find_map(|c| entries.iter().find(|e| e.component == *c)),
+        };
+        match entry {
+            Some(entry) => part.reading = battery_reading(*entry, freshness),
+            None if reply => part.reading = Reading::Error(ReadError::NotReported),
+            None => {}
+        }
+    }
+}
+
+/// Level 0 is "not reported" and above 100 is invalid (deviceUtils.js:66 `isInvalid`); never a
+/// battery of 0%.
+fn battery_reading(entry: BatteryEntry, freshness: Freshness) -> Reading<Battery> {
+    if entry.level == 0 {
+        return Reading::Error(ReadError::NotReported);
+    }
+    match Percent::new(entry.level) {
+        Some(percent) => Reading::Value {
+            value: Battery {
+                percent,
+                charging: Some(entry.charging),
+            },
+            freshness,
+        },
+        None => Reading::Error(ReadError::InvalidValue {
+            what: "battery level",
+            raw: u32::from(entry.level),
+        }),
+    }
+}
+
+/// The session ends: every value turns stale as of `now`; a write still pending is not confirmed.
+pub(super) fn stale(s: &mut DeviceSnapshot, now: Timestamp) {
+    for part in &mut s.battery {
+        update(&mut part.reading, |old| old.make_stale(now));
+    }
+    update(&mut s.firmware, |old| old.make_stale(now));
+    if let Some(o) = s.oppo.as_mut() {
+        o.make_stale(now);
+    }
+}

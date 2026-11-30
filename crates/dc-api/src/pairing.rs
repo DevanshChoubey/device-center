@@ -928,12 +928,17 @@ fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
             support: Support::CliOnly,
         });
     }
-    let unrecognised = listed.oppo.as_ref().is_some_and(|o| {
-        matches!(
-            o.noise_control,
-            Reading::Error(ReadError::ModelNotRecognised)
-        )
-    });
+    // With no model, the model reading says why the session could not name it: the product id is
+    // not in the table (`Unsupported`), never answered (`NoReply`) or answered with something
+    // invalid. `NotReadYet`, `NotConnected` and the like leave the check open.
+    let unrecognised = listed
+        .oppo
+        .as_ref()
+        .is_some_and(|o| match &o.noise_control {
+            Reading::Unsupported { .. }
+            | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
+            Reading::Value { .. } | Reading::Error(_) => false,
+        });
     unrecognised.then_some(Recognition::NoMatch)
 }
 
@@ -984,18 +989,23 @@ mod tests {
 
     #[test]
     fn oppo_unknown_product_id_is_no_match() {
+        // The session marks every reading `Unsupported`, naming the id.
         let mut s = family();
-        oppo_unreadable(&mut s, &ReadError::ModelNotRecognised);
+        s.oppo.as_mut().unwrap().noise_control = Reading::Unsupported {
+            reason: "this OPPO-family model (product id 0x123456) is not in the model table"
+                .to_owned(),
+        };
         assert_eq!(recognise(OPPO, Some(&s)), Some(Recognition::NoMatch));
     }
 
     #[test]
     fn oppo_model_no_reply_is_no_match() {
-        // The session gives up on a product id that never answers the same way: the model
-        // is not recognised.
+        // The session gave up on a product id that never answered: `NoReply` on every reading.
         let mut s = family();
-        oppo_unreadable(&mut s, &ReadError::ModelNotRecognised);
-        s.link = dc_core::LinkState::Connecting;
+        oppo_unreadable(&mut s, &ReadError::NoReply);
         assert_eq!(recognise(OPPO, Some(&s)), Some(Recognition::NoMatch));
+        // A device that is only not connected, or not read yet, is still being checked.
+        oppo_unreadable(&mut s, &ReadError::NotConnected);
+        assert_eq!(recognise(OPPO, Some(&s)), None);
     }
 }
