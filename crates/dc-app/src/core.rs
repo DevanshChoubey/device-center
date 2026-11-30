@@ -798,7 +798,12 @@ mod tests {
         let handle = rt.handle().clone();
         let clock = at("2026-11-25T14:32:00Z");
         let manager_clock = clock.clone();
-        let (built_tx, built_rx) = std::sync::mpsc::channel();
+        // `Boot` calls this strictly after it has queued its answer, so waiting for it proves the
+        // answer is there (a `Built` source never calls the repaint itself).
+        let (booted_tx, booted_rx) = std::sync::mpsc::channel();
+        let booted: Repaint = Arc::new(move || {
+            booted_tx.send(()).ok();
+        });
         let source = Source::Built(Box::new(move || {
             let transport =
                 testing::recorded(INIT, ReplayOptions::default()).map_err(|e| e.to_string())?;
@@ -809,11 +814,10 @@ mod tests {
                 noop(),
                 ManagerConfig::new(REPLAY_ID_KEY),
             );
-            built_tx.send(()).ok();
             Ok::<DeviceManager, String>(manager)
         }));
         let mut core = AppCore::new(
-            Boot::start(source, clock.clone(), noop()),
+            Boot::start(source, clock.clone(), booted),
             clock,
             TimeZone::UTC,
         );
@@ -822,13 +826,13 @@ mod tests {
         assert!(core.add.is_active());
         // Let the boot thread finish without the core polling it, so `begin_close` is the call
         // that takes the manager in.
-        built_rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        std::thread::sleep(Duration::from_millis(300));
-        let _ = core.begin_close();
+        booted_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(core.begin_close(), CloseStep::Wait);
         assert!(
-            core.manager.is_none(),
-            "the manager was not taken for shutdown"
+            core.closing.is_some(),
+            "the boot's manager was not received and shut down"
         );
+        assert!(core.manager.is_none());
         assert!(
             !core.add.is_active(),
             "the Add flow was entered again by the boot"
