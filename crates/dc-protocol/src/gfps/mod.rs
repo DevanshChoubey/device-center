@@ -10,3 +10,5 @@
 //! <https://developers.google.com/nearby/fast-pair/specifications/extensions/deviceinformation>.
 
 pub mod frame;
+pub mod messages;
+pub mod recognise;
