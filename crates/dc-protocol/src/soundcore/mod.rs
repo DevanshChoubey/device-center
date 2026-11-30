@@ -4,5 +4,6 @@
 
 //! Soundcore (Anker) earbud protocol (ported from BudsLink).
 
+pub mod eq;
 pub mod frame;
 pub mod models;
