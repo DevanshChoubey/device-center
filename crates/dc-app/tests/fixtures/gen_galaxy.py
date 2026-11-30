@@ -18,7 +18,7 @@ Framing and byte layouts are written from upstream, never from our encoder:
     id, payload, CRC16 as u16 LE, end dd; `_checksum` (:53-58) with `crc16Tab` of galaxyBudsConfig.js
     (:49-); the table below is copied from there (it is the CRC-16/XMODEM table, poly 0x1021).
   - extended status 0x61: `_parseExtendedStatusUpdate` (:526-690), the Buds Pro branch.
-  - status push 0x60: `_parseStatusUpdate` (:507-524); firmware 0x68: processData (:142-218).
+  - status push 0x60: `_parseStatusUpdate` (:507-524); firmware 0x68: processData (:142-218), `_parseFirmwareVersion` (:224-232).
   - setters: `setNCModes` ... `setCustomizeAmbientSound` (:715-889).
 The round trip of the unmodified source fixture is checked first, so the framer is validated
 against the existing hand-written frames.
@@ -179,8 +179,9 @@ def push60(s):
 
 
 def push68(s):
-    """The firmware push: two bytes, the 12 ASCII bytes of the version, two more."""
-    return frame(0x68, [0, 0] + list(s['fw']) + [0x5D, 0x01])
+    """The firmware push: two bytes, then the 12 ASCII bytes of the version (`_parseFirmwareVersion`,
+    galaxyBudsSocket.js :224-232: at least 14 payload bytes, the text is `slice(2, 14)`)."""
+    return frame(0x68, [0, 0] + list(s['fw']))
 
 
 def push77(s):
@@ -262,9 +263,9 @@ def fixtures():
                (1000, 'in', frame(0x92, [b['touch_l'], b['touch_r']]))])
     add('noreply2', 'no extended status and only the battery and wear push (m-gread noreply2)',
         lines=[(0, 'out', REQ_STATUS), (900, 'in', push60(b))])
-    add('unrec', 'values outside our tables: mode 7, equalizer 9, wait 20, touch left 9, right wear 5 (UNREC, mock :939)',
+    add('unrec', 'values outside our tables: mode 7, equalizer 9, wait 20, touch left 9, right wear 5 (UNREC, mock :936)',
         with_(b, mode=7, eq=9, tmo=20, touch_l=9, wear_r=5))
-    add('invalid', 'values out of range: noise cancelling level 4, balance 40 (UNREC, mock :939)', with_(b, anc=4, bal=40))
+    add('invalid', 'values out of range: noise cancelling level 4, balance 40 (UNREC, mock :936)', with_(b, anc=4, bal=40))
     add('nofw', 'no firmware push (m-gread nofw)', lines=session(b, firmware=False))
     add('first_read', 'connected, our 0x61 sent and no answer yet (ruling 15)', lines=[(0, 'out', REQ_STATUS)])
     add('unported', 'a Galaxy Buds2, whose protocol is not ported: the link carries nothing (m-gmodel buds2)',

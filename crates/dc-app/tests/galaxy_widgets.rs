@@ -77,18 +77,41 @@ fn text_color<S>(h: &Harness<'_, S>, text: &str) -> Option<Color32> {
     })
 }
 
-/// How many dashed-outline pieces of `tone` (2 px strokes) were drawn.
-fn dashes<S>(h: &Harness<'_, S>, tone: Color32) -> usize {
-    shapes(h)
-        .iter()
-        .filter(|s| match s {
-            Shape::LineSegment { stroke, .. } => stroke.color == tone && stroke.width == 2.0,
-            Shape::Path(p) => {
-                p.stroke.color == egui::epaint::ColorMode::Solid(tone) && p.stroke.width == 2.0
+/// The points of the dashed outline of `tone` (2 px strokes) that were drawn.
+fn dash_points<S>(h: &Harness<'_, S>, tone: Color32) -> Vec<egui::Pos2> {
+    let mut out = Vec::new();
+    for s in shapes(h) {
+        match s {
+            Shape::LineSegment { points, stroke }
+                if stroke.color == tone && stroke.width == 2.0 =>
+            {
+                out.extend(points);
             }
-            _ => false,
-        })
-        .count()
+            Shape::Path(p)
+                if p.stroke.color == egui::epaint::ColorMode::Solid(tone)
+                    && p.stroke.width == 2.0 =>
+            {
+                out.extend(p.points);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// How many points of the dashed outline were drawn.
+fn dashes<S>(h: &Harness<'_, S>, tone: Color32) -> usize {
+    dash_points(h, tone).len()
+}
+
+/// The rectangle a text was drawn in.
+fn text_rect<S>(h: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
+    shapes(h).into_iter().find_map(|s| match s {
+        Shape::Text(t) if t.galley.text() == text => {
+            Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+        }
+        _ => None,
+    })
 }
 
 const OPTIONS: [&str; 3] = ["5 s", "10 s", "15 s"];
@@ -128,7 +151,20 @@ fn a_disabled_galaxy_seg_dims_each_segment_but_the_pending_one() {
 // segment has the dashed outline.
 #[test]
 fn only_the_pending_segment_has_a_dashed_tone_outline() {
-    assert!(dashes(&seg_state(false, Some(1), false, 400.0), GALAXY_TONE) > 0);
+    let h = seg_state(false, Some(1), false, 400.0);
+    let points = dash_points(&h, GALAXY_TONE);
+    assert_ne!(points.len(), 0);
+    // Every point of the outline is inside the second segment, between the first and the third.
+    let left = text_rect(&h, "5 s").expect("the first text");
+    let mid = text_rect(&h, "10 s").expect("the second text");
+    let right = text_rect(&h, "15 s").expect("the third text");
+    assert!(
+        points
+            .iter()
+            .all(|p| p.x > left.right() && p.x < right.left()),
+        "the outline stays within the pending segment"
+    );
+    assert!(points.iter().any(|p| p.x < mid.left()) && points.iter().any(|p| p.x > mid.right()));
     assert_eq!(dashes(&seg_state(true, None, false, 400.0), GALAXY_TONE), 0);
 }
 
@@ -329,8 +365,12 @@ fn a_galaxy_pending_mode_button_keeps_full_opacity_while_disabled() {
     };
     let galaxy = draw(true);
     let other = draw(false);
-    let ink = |h: &Harness<'_, Svgs>, label: &str| text_color(h, label).map(|c| c.a());
-    assert_eq!(ink(&galaxy, "Ambient Sound"), Some(pal.text.a()));
-    assert!(ink(&other, "Ambient Sound") < Some(pal.text.a()));
-    assert!(ink(&galaxy, "Off") < Some(pal.text_2.a()));
+    let ink = |h: &Harness<'_, Svgs>, label: &str| {
+        text_color(h, label)
+            .unwrap_or_else(|| panic!("{label} is drawn"))
+            .a()
+    };
+    assert_eq!(ink(&galaxy, "Ambient Sound"), pal.text.a());
+    assert!(ink(&other, "Ambient Sound") < pal.text.a());
+    assert!(ink(&galaxy, "Off") < pal.text_2.a());
 }

@@ -26,13 +26,13 @@ const BACKOFF_MS: u64 = 600_000;
 /// Labels of the controls a write plan clicks. Tasks 4 to 8 set each to the accessible name of
 /// the control they draw.
 mod label {
-    /// The Ambient Sound button of the Listening mode (mock :1020).
+    /// The Ambient Sound button of the Listening mode (mock `modesBlock`, :672-677).
     pub const AMBIENT: &str = "Ambient Sound";
     /// The Off button of the Listening mode.
     pub const OFF: &str = "Off";
-    /// The Level 0 segment of the noise-cancelling level (mock :1038).
+    /// The Level 0 segment of the noise-cancelling level (mock :1050).
     pub const ANC_LEVEL_0: &str = "Level 0";
-    /// The Voice detection switch (mock :1070).
+    /// The Voice detection switch (mock :1079).
     pub const DETECT: &str = "Voice detection";
     /// The 15 s segment of the voice detection wait.
     pub const TMO_15: &str = "15 s";
@@ -51,6 +51,21 @@ mod label {
     /// The forget row.
     pub const FORGET: &str = "Forget This Device\u{2026}";
 }
+
+/// The ids that cannot be built from a replay yet, as (page, variant): `unread` is a device that
+/// was never connected on this run, `unported-off` an unported model whose link dropped, and a
+/// replayed device is always connected (the Galaxy Task 16 row of `docs/interface-requests.md`,
+/// pending). Remove this list when that request lands. `Rig::state` fails for these ids;
+/// `Rig::state_before_ui` builds the nearest session.
+const PENDING_REQUEST: [(&str, &str); 3] = [
+    ("device", "unread"),
+    ("home", "unread"),
+    ("device", "unported-off"),
+];
+
+/// The label of the step that stops `Rig::state` for an id of [`PENDING_REQUEST`]: a click on
+/// it fails, and the failure names the request.
+const PENDING_REQUEST_STEP: &str = "interface request pending: this state needs a replayed device that was never connected (docs/interface-requests.md, Galaxy Task 16)";
 
 /// The pages of the checklist, with the variants each draws (the checklist's rows, one per theme).
 const IDS: [(&str, &[&str]); 7] = [
@@ -162,6 +177,18 @@ const IDS: [(&str, &[&str]); 7] = [
 ];
 
 impl Rig {
+    /// The Galaxy state ids that `Rig::state` cannot build yet because an interface request is
+    /// pending (see `PENDING_REQUEST`), in both themes.
+    pub fn unbuildable_galaxy_state_ids() -> Vec<String> {
+        let mut ids = Vec::new();
+        for theme in ["dark", "light"] {
+            for (page, variant) in PENDING_REQUEST {
+                ids.push(format!("galaxy-{page}.{theme}.{variant}"));
+            }
+        }
+        ids
+    }
+
     /// Every Galaxy state id the rig builds, as `docs/galaxy-mock-checklist.md` lists them: each
     /// page in dark and light with each of its variants.
     pub fn all_galaxy_state_ids() -> Vec<String> {
@@ -290,12 +317,10 @@ fn data_fixture(variant: &str) -> Option<&'static str> {
         "invalid" => "galaxy_mock_invalid_derived.txt",
         "nofw" => "galaxy_mock_nofw_derived.txt",
         "busy" => "galaxy_mock_busy_derived.txt",
-        // `unread` (never read, no link) is not reachable with a replayed device: a replay is
-        // always connected (docs/interface-requests.md, Galaxy Task 16). The nearest state is
-        // the first read still waiting, which `status()` calls Connecting.
+        // `unread` and `unported-off` are in `PENDING_REQUEST`: `state_before_ui` builds the
+        // nearest session (the first read waiting; the unported model on a live link), and
+        // `Rig::state` fails for them.
         "first-read" | "connecting" | "unread" => "galaxy_mock_first_read_derived.txt",
-        // `unported-off` (an unported model whose link dropped) is likewise unreachable; the
-        // unported model on a live link stands in for it.
         "unported" | "unported-off" => "galaxy_mock_unported_derived.txt",
         "cycle-refused" => "galaxy_mock_cycle_one_derived.txt",
         _ => return None,
@@ -369,7 +394,7 @@ pub fn plan_of(id: &str) -> Option<Plan> {
         plan.steps = vec![Step::At("14:28:01"), Step::Show(write.page)];
         plan.steps.extend(write.click.map(Step::Click));
         plan.steps.push(Step::At(last));
-        return Some(finish(plan, screen));
+        return Some(finish(plan, screen, variant));
     }
     match variant {
         "failed" => failed_home(&mut plan)?,
@@ -400,12 +425,18 @@ pub fn plan_of(id: &str) -> Option<Plan> {
         }
         other => plan.fixture = data_fixture(other)?,
     }
-    Some(finish(plan, screen))
+    Some(finish(plan, screen, variant))
 }
 
 /// The last step: the page the id is on (unless the plan is already there).
-fn finish(mut plan: Plan, screen: Screen) -> Plan {
+fn finish(mut plan: Plan, screen: Screen, variant: &str) -> Plan {
     plan.steps.push(Step::Show(screen));
+    if PENDING_REQUEST
+        .iter()
+        .any(|(page, v)| *v == variant && screen_of(page) == Some(screen))
+    {
+        plan.steps.push(Step::Click(PENDING_REQUEST_STEP));
+    }
     plan
 }
 

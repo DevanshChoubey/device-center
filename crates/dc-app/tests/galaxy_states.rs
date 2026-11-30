@@ -284,6 +284,76 @@ fn every_galaxy_state_builds_before_ui() {
     }
 }
 
+// The ids that need a device that was never connected, or an unported model whose link drops,
+// are not built from another session under their own name: `Rig::state` fails and names the
+// pending interface request (docs/interface-requests.md, Galaxy Task 16).
+#[test]
+fn the_states_that_wait_for_an_interface_request_are_not_built_by_state() {
+    let ids = Rig::unbuildable_galaxy_state_ids();
+    assert_eq!(
+        ids.len(),
+        6,
+        "unread on two pages, unported-off on one, in two themes"
+    );
+    let known = Rig::all_galaxy_state_ids();
+    for id in &ids {
+        assert!(known.contains(id), "{id} is a checklist id");
+        let message = std::panic::catch_unwind(|| Rig::state(id))
+            .err()
+            .and_then(|e| {
+                e.downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+            })
+            .unwrap_or_default();
+        assert!(
+            message.contains("interface request"),
+            "{id}: Rig::state must fail naming the request, got: {message}"
+        );
+        // The nearest session is still built before the UI.
+        let _ = Rig::state_before_ui(id);
+    }
+}
+
+// derived-doc: design/mock/index.html:1042, :1076 (`if (d.gs) return pageGalaxy(d).match(About)`):
+// on a state that replaces the settings every Galaxy sub page draws only the device page's About
+// group.
+#[test]
+fn a_busy_devices_sub_page_draws_only_the_about_group() {
+    use dc_api::testing::ReplayOptions;
+    use dc_app::route::SubPage;
+    for page in [
+        SubPage::GalaxyNoise,
+        SubPage::GalaxySound,
+        SubPage::GalaxyAmbient,
+        SubPage::GalaxyControls,
+    ] {
+        let mut rig = Rig::new(
+            "galaxy_mock_busy_derived.txt",
+            ReplayOptions::default(),
+            rig::ThemeMode::Dark,
+        );
+        rig.at("14:28:02");
+        rig.show(rig::Screen::Sub(page));
+        let texts: Vec<String> = rig.painted_texts().into_iter().map(|t| t.0).collect();
+        let drawn = |t: &str| texts.iter().any(|x| x == t);
+        assert!(drawn("About"), "{page:?}");
+        assert!(drawn("Another app has the control channel"), "{page:?}");
+        assert!(drawn("Samsung Galaxy Buds Pro"), "{page:?}: the Model row");
+        assert!(!drawn("Voice detection"), "{page:?}: no settings");
+    }
+}
+
+#[test]
+fn every_other_galaxy_state_is_not_on_the_pending_list() {
+    let pending = Rig::unbuildable_galaxy_state_ids();
+    let others = Rig::all_galaxy_state_ids()
+        .into_iter()
+        .filter(|id| !pending.contains(id))
+        .count();
+    assert_eq!(others, 154 - 6);
+}
+
 #[test]
 fn galaxy_fixtures_match_the_generator() {
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

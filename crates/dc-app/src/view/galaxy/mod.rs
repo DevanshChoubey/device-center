@@ -62,7 +62,17 @@ impl Tally {
             Reading::Value { .. } => self.values = true,
             Reading::Error(ReadError::ControlChannelBusy) => self.busy = true,
             Reading::Error(ReadError::NoReply) => self.no_reply = true,
-            Reading::Unsupported { .. } | Reading::Error(_) => {}
+            // A new `ReadError` must be placed here: it may mean busy or no answer.
+            Reading::Unsupported { .. }
+            | Reading::Error(
+                ReadError::NotReadYet
+                | ReadError::NotConnected
+                | ReadError::ModelNotRecognised
+                | ReadError::FeatureNotOnModel
+                | ReadError::LinkDropped
+                | ReadError::NotReported
+                | ReadError::InvalidValue { .. },
+            ) => {}
         }
     }
 }
@@ -185,9 +195,9 @@ pub fn status_copy(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> {
 pub fn about_firmware_sub(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<String> {
     match st {
         GalaxyStatus::Ready => None,
-        GalaxyStatus::Unported => Some(format!(
-            "{} support is not ported yet",
-            s.model.unwrap_or("This model")
+        GalaxyStatus::Unported => Some(s.model.map_or_else(
+            || crate::view::device::NOT_SUPPORTED_YET.to_owned(),
+            |model| format!("{model} support is not ported yet"),
         )),
         GalaxyStatus::Busy => Some("Another app has the control channel".to_owned()),
         GalaxyStatus::Connecting | GalaxyStatus::Unread => Some("Not read yet".to_owned()),
@@ -306,7 +316,7 @@ fn timeout_label(t: ConversationTimeout) -> String {
     }
 }
 
-/// The mock's `TLN` (:940): a touch action inside a sentence.
+/// The mock's `TLN` (:934): a touch action inside a sentence.
 fn touch_label(a: TouchAction) -> String {
     match a {
         TouchAction::VoiceAssistant => "voice assistant".to_owned(),
@@ -349,7 +359,7 @@ pub fn value_label(setting: &GalaxySetting) -> String {
         GalaxySetting::StereoBalance(n) => format!("{n} of 32"),
         GalaxySetting::TouchAndHold { left, right } => {
             let side =
-                |a: &Option<TouchAction>| a.map_or_else(|| "unchanged".to_owned(), touch_label);
+                |a: &Option<TouchAction>| a.map_or_else(|| "not read yet".to_owned(), touch_label);
             format!("left {}, right {}", side(left), side(right))
         }
         GalaxySetting::NoiseCycle(c) => format!(
@@ -458,38 +468,38 @@ pub enum Cell<T> {
     Unrecognised(u8),
     /// The earbuds sent a value outside the allowed range (the raw value).
     OutOfRange(u32),
-    /// No value, and this is why.
+    /// No value, and this is why, in the mock's words (:1005-1011).
     Missing(&'static str),
+    /// No value, because dc-api says the app does not handle it: its `Unsupported { reason }`
+    /// sentence, verbatim (rule A1; "not ported yet" is not "not on this model").
+    Unsupported(String),
+    /// No value, because the read failed: the error's own message, as the device page shows it
+    /// (G8, `view/device.rs` `read_error_note`).
+    Error(String),
 }
 
-/// The reason a reading has no value, in the mock's words (:1005-1011) where it has them.
-fn missing_error(e: &ReadError) -> &'static str {
-    match e {
-        ReadError::NoReply => "The earbuds did not answer",
-        ReadError::NotReadYet => "Not read yet",
-        ReadError::NotConnected => "Not connected",
-        ReadError::ModelNotRecognised => "Model not recognised",
-        ReadError::FeatureNotOnModel => "Not available on this model",
-        ReadError::LinkDropped => "The connection dropped",
-        ReadError::ControlChannelBusy => "Control channel in use",
-        ReadError::NotReported => "Not reported by the earbuds",
-        ReadError::InvalidValue { .. } => "Out of range",
-    }
-}
-
-/// What a reading with no value says (mock :1005-1011).
+/// What a reading with no value says: the mock's words where it has them (:1005-1011, :983),
+/// dc-api's own sentence for the rest.
 fn missing<T, U>(r: &Reading<T>) -> Option<Cell<U>> {
     match r {
         Reading::Value { .. } => None,
-        Reading::Unsupported { reason } => Some(Cell::Missing(
-            if reason == "not reported by this firmware" {
-                "Not reported by this firmware"
-            } else {
-                "Not supported on this model"
-            },
-        )),
+        // design/mock/index.html:1007
+        Reading::Unsupported { reason } if reason == "not reported by this firmware" => {
+            Some(Cell::Missing("Not reported by this firmware"))
+        }
+        Reading::Unsupported { reason } => Some(Cell::Unsupported(reason.clone())),
         Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(Cell::OutOfRange(*raw)),
-        Reading::Error(e) => Some(Cell::Missing(missing_error(e))),
+        // design/mock/index.html:1009, :1008
+        Reading::Error(ReadError::NoReply) => Some(Cell::Missing("The earbuds did not answer")),
+        Reading::Error(ReadError::NotReadYet) => Some(Cell::Missing("Not read yet")),
+        Reading::Error(
+            e @ (ReadError::NotConnected
+            | ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::LinkDropped
+            | ReadError::ControlChannelBusy
+            | ReadError::NotReported),
+        ) => Some(Cell::Error(e.to_string())),
     }
 }
 
@@ -513,7 +523,11 @@ pub fn cell_enum<T: Clone>(
             Some(n) => Cell::Unrecognised(n),
             None => Cell::Value(v),
         },
-        other @ (Cell::Unrecognised(_) | Cell::OutOfRange(_) | Cell::Missing(_)) => other,
+        other @ (Cell::Unrecognised(_)
+        | Cell::OutOfRange(_)
+        | Cell::Missing(_)
+        | Cell::Unsupported(_)
+        | Cell::Error(_)) => other,
     }
 }
 

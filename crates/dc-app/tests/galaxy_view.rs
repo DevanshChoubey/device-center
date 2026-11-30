@@ -261,7 +261,20 @@ fn every_setting_belongs_to_its_field() {
     }
 }
 
-// derived-doc: design/mock/index.html:948-961 (`gval`), 940 (`TLN`), 947 (`cyc`), commit ad7aa27.
+// derived-doc: design/mock/index.html:948-961 (`gval`), 934 (`TLN`), 947 (`cyc`), commit ad7aa27.
+// A side with no action is not a value of the earbuds: it says so in the mock's words for a
+// reading the app has not got (`:983`, "Not read yet").
+#[test]
+fn a_touch_side_without_an_action_says_it_was_not_read() {
+    assert_eq!(
+        value_label(&GalaxySetting::TouchAndHold {
+            left: None,
+            right: Some(TouchAction::Volume),
+        }),
+        "left not read yet, right volume"
+    );
+}
+
 #[test]
 fn value_labels_match_gval() {
     assert_eq!(value_label(&GalaxySetting::AncLevel(1)), "level 1");
@@ -382,7 +395,7 @@ fn cycle_toggle_refuses_an_empty_side() {
 }
 
 // derived-doc: ruling 19 (a refused request shows the manager's own sentence, no "Try again"),
-// commit ad7aa27 (mock :1022-1024 draws a refusal as an error status line).
+// commit ad7aa27 (mock :1025 draws a refusal as an error status line).
 #[test]
 fn refused_write_shows_the_api_sentence() {
     let s = base();
@@ -422,7 +435,7 @@ fn write_line_words_follow_the_mock() {
     assert_eq!(write_line(&s, &g, None, &[Field::Mode]), WriteLine::None);
 }
 
-// derived-doc: design/mock/index.html:1023 and rule A5 (the value shown is the last one the
+// derived-doc: design/mock/index.html:1024 and rule A5 (the value shown is the last one the
 // device confirmed), spec section 4.1 at ad7aa27.
 #[test]
 fn still_comes_from_the_current_value() {
@@ -542,6 +555,40 @@ fn cells_name_their_reason() {
     assert_eq!(out_of_range(40), "Out of range (40)");
 }
 
+// derived-doc: docs/engineering-rules.md rule A1 (`Unsupported { reason }` names what is not
+// handled; a feature not on the model is a distinct result). The reasons are dc-api's own
+// sentences (`dc-api/src/session/galaxy/write.rs:165`, `galaxy_snapshot.rs:146`).
+#[test]
+fn an_unsupported_reason_is_shown_verbatim_never_as_not_on_this_model() {
+    for reason in [
+        "the advanced touch lock on Galaxy Buds Pro is not ported yet",
+        "this model's status layout is not ported yet",
+    ] {
+        let r: Reading<WriteState<u8>> = Reading::Unsupported {
+            reason: reason.to_owned(),
+        };
+        assert_eq!(cell(&r), Cell::Unsupported(reason.to_owned()));
+    }
+}
+
+// derived-doc: `view/device.rs` `read_error_note` (G8): an error with no copy in the mock is
+// shown as its own message.
+#[test]
+fn a_read_error_with_no_mock_copy_is_shown_as_its_own_message() {
+    for e in [
+        ReadError::NotConnected,
+        ReadError::ModelNotRecognised,
+        ReadError::FeatureNotOnModel,
+        ReadError::LinkDropped,
+        ReadError::ControlChannelBusy,
+        ReadError::NotReported,
+    ] {
+        let text = e.to_string();
+        let r: Reading<WriteState<u8>> = Reading::Error(e);
+        assert_eq!(cell(&r), Cell::Error(text));
+    }
+}
+
 #[test]
 fn the_shown_setting_of_a_reading_without_a_value_is_none() {
     let mut rig = Rig::new(
@@ -595,8 +642,8 @@ fn the_about_firmware_line_of_each_state_is_the_mocks() {
     unported.model = None;
     assert_eq!(
         about_firmware_sub(&unported, GalaxyStatus::Unported).as_deref(),
-        Some("This model support is not ported yet"),
-        "a model that is not known is not named"
+        Some(dc_app::view::device::NOT_SUPPORTED_YET),
+        "a model that is not known is not named: the device page's own line"
     );
     let base = base();
     assert_eq!(

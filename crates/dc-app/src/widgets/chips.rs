@@ -144,7 +144,6 @@ pub fn chips(ui: &mut Ui, items: &[ChipSpec<'_>], tone: Color32, pal: &Palette) 
     }
     rows.push(start..widths.len());
     let height = CHIP_HEIGHT * count(rows.len()) + CHIPS_GAP * count(rows.len().saturating_sub(1));
-    // The outline lies outside the chip: leave it room so it is not clipped.
     let (outer, _) = ui.allocate_exact_size(vec2(room, height), Sense::hover());
     let base = ui.auto_id_with("chips");
     let mut clicked = None;

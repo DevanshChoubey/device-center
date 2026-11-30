@@ -33,6 +33,11 @@ pub fn show(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
+    // A state that replaces the settings (the mock's `gs`) shows only the About group on every
+    // page (mock :1076), so no page can forget it.
+    if gs_about(ui, device, svgs, pal) {
+        return None;
+    }
     match page {
         SubPage::GalaxyNoise => noise::show(ui, core, device, svgs, pal),
         SubPage::GalaxySound => sound::show(ui, core, device, svgs, pal),
@@ -47,7 +52,11 @@ pub fn show(
 
 /// The banner a page opens with when the device's settings are not all drawn (the interim
 /// `settings_notice`; none on a device whose settings are all drawn).
-pub fn notice(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) {
+#[expect(
+    dead_code,
+    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
+)]
+pub(crate) fn notice(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) {
     if let Some(text) = settings_notice(device) {
         banner(ui, BannerKind::Info, text, "", svgs, pal);
     }
@@ -55,7 +64,11 @@ pub fn notice(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palet
 
 /// The line under a group about the write of one of its fields (mock `gMsg`, :1019-1027). Returns
 /// whether "Try again" was clicked.
-pub fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
+#[expect(
+    dead_code,
+    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
+)]
+pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
     let (text, error, spinning, retry) = match line {
         WriteLine::None => return false,
         WriteLine::Waiting(text) => (text, false, true, false),
@@ -71,9 +84,13 @@ pub fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
     status_line(ui, &line, pal)
 }
 
-/// A titled group with its write line and footnote (mock `grp`, :1073). `rows` draws the rows.
+/// A titled group with its write line and footnote (mock `grp`, :1070). `rows` draws the rows.
 /// Returns whether "Try again" was clicked.
-pub fn grp(
+#[expect(
+    dead_code,
+    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
+)]
+pub(crate) fn grp(
     ui: &mut Ui,
     title: &str,
     pal: &Palette,
@@ -93,7 +110,12 @@ pub fn grp(
 /// For a device whose page replaces its settings (the mock's `gs`, :976-986) draws the About
 /// group of the device page (mock :1042, :1076) and returns `true`: every sub page then draws
 /// nothing else. Returns `false` for a device whose settings are drawn.
-pub fn gs_about(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> bool {
+pub(crate) fn gs_about(
+    ui: &mut Ui,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> bool {
     let Some(st) = status(device).filter(|st| *st != GalaxyStatus::Ready) else {
         return false;
     };
