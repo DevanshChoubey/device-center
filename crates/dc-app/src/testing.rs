@@ -75,6 +75,12 @@ pub fn mode_status(ctx: &egui::Context) -> Option<crate::view::labels::ModeStatu
     ctx.data(|d| d.get_temp(egui::Id::new(MODE_STATUS)))
 }
 
+/// Empties the slot before the page draws, so a page that draws no mode line (no listening mode,
+/// the reading in error) leaves nothing a test could read from an earlier frame.
+pub(crate) fn clear_mode_status(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<crate::view::labels::ModeStatus>(egui::Id::new(MODE_STATUS)));
+}
+
 pub(crate) fn record_mode_status(ctx: &egui::Context, status: &crate::view::labels::ModeStatus) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(MODE_STATUS), status.clone()));
 }
@@ -104,4 +110,39 @@ pub(crate) fn take_intent(ctx: &egui::Context) -> Option<crate::screens::Intent>
         d.get_temp_mut_or_default::<Option<crate::screens::Intent>>(egui::Id::new(INTENT))
             .take()
     })
+}
+
+/// A switch a sub page drew in the last frame, as the screen gave it to the widget.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DrawnSwitch {
+    /// The title of its row.
+    pub title: String,
+    /// Whether it was drawn on (the confirmed value).
+    pub on: bool,
+    /// Whether it was drawn as waiting for the device.
+    pub pending: bool,
+    /// Whether it was given as usable (a connected link and a current value).
+    pub enabled: bool,
+}
+
+/// Where the sub pages leave the switches they drew.
+const SWITCHES: &str = "dc-sub-switches";
+
+/// The switches the sub page drew in the last frame, in order. Read from the page, never
+/// rebuilt in a test, so a screen that passes the widget the wrong state shows.
+pub fn drawn_switches(ctx: &egui::Context) -> Vec<DrawnSwitch> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SWITCHES)))
+        .unwrap_or_default()
+}
+
+/// Empties the list at the top of a sub page, so a frame never reads an earlier page's switches.
+pub(crate) fn clear_drawn_switches(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Vec<DrawnSwitch>>(egui::Id::new(SWITCHES)));
+}
+
+pub(crate) fn record_switch(ctx: &egui::Context, switch: DrawnSwitch) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<DrawnSwitch>>(egui::Id::new(SWITCHES))
+            .push(switch);
+    });
 }

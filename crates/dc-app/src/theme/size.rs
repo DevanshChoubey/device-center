@@ -73,6 +73,16 @@ pub const MB_BAR_WIDTH: f32 = 24.0;
 pub const MB_BAR_HEIGHT: f32 = 11.0;
 /// `.eq-band input height` (design/mock/index.html:312).
 pub const EQ_BAND_SLIDER_HEIGHT: f32 = 150.0;
+/// `.eq height` (design/mock/index.html:310).
+pub const EQ_HEIGHT: f32 = 230.0;
+/// `.eq padding`, top (design/mock/index.html:310).
+pub const EQ_PAD_TOP: f32 = 22.0;
+/// `.eq padding`, left and right (design/mock/index.html:310).
+pub const EQ_PAD_X: f32 = 20.0;
+/// `.eq gap`, between the bands (design/mock/index.html:310).
+pub const EQ_GAP: f32 = 6.0;
+/// `.eq-band gap`, between a band's value, slider and frequency (design/mock/index.html:311).
+pub const EQ_BAND_GAP: f32 = 8.0;
 /// `.dialog width` (design/mock/index.html:330).
 pub const DIALOG_WIDTH: f32 = 380.0;
 /// `.dialog border-radius` (design/mock/index.html:330).

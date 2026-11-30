@@ -11,7 +11,8 @@ checklist Task 22 fills. Rules: F6 (mock first), F7 (point to point). Gaps: `doc
   `forget`, `settings`
 - theme: `dark`, `light`
 - variant:
-  - link: `snapshot`, `stale`, `reconnecting`
+  - link: `snapshot`, `stale`, `reconnecting`; `earlier` (connected again, values still from the
+    earlier link: app only, no mock capture exists, Gap G40(h); used by `about` alone)
   - battery: `batt-unknown`, `batt-charging`, `batt-low`
   - write: `pending`, `failed`
   - mode (confirmed): `ambient`, `off`; `voice-pending` (the "Focus on voice" switch while its write is
@@ -22,14 +23,15 @@ blurred" material is not verified in M2).
 
 ## Covering set
 
-50 states (48 if Task 20 is skipped: `forget.*` then does not exist):
+52 states (50 if Task 20 is skipped: `forget.*` then does not exist):
 
 - every screen x both themes in the default state (live, known battery): 18;
 - `headphones` x each of the 11 variants x both themes: 22;
 - `home` x {`stale`, `reconnecting`, `batt-low`, `failed`} x both themes: 8;
-- `sound` x `stale` x both themes: 2.
+- `sound` x `stale` x both themes: 2;
+- `about` x `earlier` x both themes: 2 (Task 18 round 2: the page marks values from an earlier link).
 
-Total 18 + 22 + 8 + 2 = 50. The mode variants make every XM4-reachable layout of the headphones page
+Total 18 + 22 + 8 + 2 + 2 = 52. The mode variants make every XM4-reachable layout of the headphones page
 have an id (the spec's M2 exit criterion).
 
 ## Who captures what
@@ -53,7 +55,7 @@ Layout, Spacing, Type, Colours, Icons, Copy, States, Interactions.
 Task 22 writes, per state and aspect, one of: **Match**; **Differs** (a bug, fixed with a failing
 test first, then re-captured); **Gap** (a row of `docs/m2-mock-gaps.md`). No cell stays empty. The mock's other devices (sidebar rows, Home cards and the "Commute Buds case"
 
-Filled in Task 22 part A. Every cell reads Match, Gap (with its row) or, for the ten sub-page
+Filled in Task 22 part A. Every cell reads Match, Gap (with its row) or, for the twelve sub-page
 states, "pending Task 18" until Task 18's screens exist. The app side of every pair is written by
 `UPDATE_SNAPSHOTS=1 cargo nextest run -p dc-app --features snapshots --test compare` (the test
 fails when a stored `.app.png` is out of date). The Interactions column is judged from the
@@ -121,3 +123,5 @@ on the rig clock (fixed 14:28:00Z at start, UTC).
 | `home.light.failed` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Never confirms; Watch: Synced; Show tray popover: No. View: Home (sidebar). Click Ambient Sound on Studio Cans, wait 2.5 s, go to Home. | `xm4_mock_write_never_derived.txt`; Ambient Sound clicked on the headphones page, then 2.5 s or later, then Home; theme light. | | Match (G9, sidebar rows of other devices out of scope) | Match (G42: ~1 px text-box rounding) | Match (G14, G35: 12 px freshness line) | Match (G32: no window shadow) | Match | Gap (G41: freshness ages; G16 for the link-lost row; G11 for polled battery; G8 for failed) | Gap (G8) | Match (judged from the interaction tests, not the pair) |
 | `sound.dark.stale` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Stale (link dropped); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > Sound. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` and `gone_at_ms` at 14:29; at 14:32:00; theme dark. | | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 |
 | `sound.light.stale` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Stale (link dropped); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > Sound. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` and `gone_at_ms` at 14:29; at 14:32:00; theme light. | | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 |
+| `about.dark.earlier` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: connected, values still from the earlier link (app only: the mock's link panel has Live, Snapshot, Stale and Reconnecting, :427, so there is NO mock-side capture of this state; Gap G40(h); the app side is compared against the mock's `.banner.warn` (:247) and the shared freshness line (G8), not against a mock page); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > About. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` at 14:29, reconnect backoff 1 s; at 14:29:01; theme dark. | | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 |
+| `about.light.earlier` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: connected, values still from the earlier link (app only: the mock's link panel has Live, Snapshot, Stale and Reconnecting, :427, so there is NO mock-side capture of this state; Gap G40(h); the app side is compared against the mock's `.banner.warn` (:247) and the shared freshness line (G8), not against a mock page); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > About. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` at 14:29, reconnect backoff 1 s; at 14:29:01; theme light. | | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 | pending Task 18 |

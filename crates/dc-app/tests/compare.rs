@@ -33,7 +33,7 @@ fn the_app_side_of_every_pair_is_current() {
         results.extend(rig.take_snapshot_results());
         built += 1;
     }
-    // 50 states, less the 10 of Task 18 (sound, controls, battery, about x 2 themes, and the two
-    // `sound.*.stale`).
+    // 52 states, less the 12 of Task 18 (sound, controls, battery, about x 2 themes, the two
+    // `sound.*.stale` and the two `about.*.earlier`).
     assert_eq!(built, 40);
 }

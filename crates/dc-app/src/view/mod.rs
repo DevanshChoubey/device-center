@@ -9,6 +9,7 @@ pub mod headphones;
 pub mod home;
 pub mod labels;
 pub mod nav;
+pub mod sub;
 pub mod time;
 
 #[cfg(test)]
