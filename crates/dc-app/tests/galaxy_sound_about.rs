@@ -1,0 +1,333 @@
+//! The Galaxy Sound and About sub pages (Galaxy Task 7).
+//!
+//! Provenance: every text is the approved mock's, `design/mock/index.html` at commit ad7aa27, at
+//! the line each test names (`derived-doc`); the sessions are the generated fixtures
+//! `fixtures/galaxy_mock_*_derived.txt` (`derived-upstream`, BudsLink `galaxyBudsSocket.js` at
+//! c7d169b, via `gen_galaxy.py`). Nothing here is output of the code under test.
+
+#![expect(
+    clippy::float_cmp,
+    clippy::wildcard_enum_match_arm,
+    reason = "test code: a missing widget must stop the test; slider values are exact small \
+              integers; the shape walk keeps only the dashes"
+)]
+
+mod rig;
+
+use dc_api::testing::ReplayOptions;
+use dc_app::route::SubPage;
+use dc_app::screens::galaxy_sub::sound::{DrawnPreset, drawn_presets};
+use dc_app::theme::tokens::{GALAXY_TONE, Material, palette};
+use rig::{Rig, Screen, ThemeMode};
+
+/// The mock's six presets, left to right (mock :932 `EQL`, :1082).
+const PRESETS: [&str; 6] = [
+    "Off (flat)",
+    "Bass boost",
+    "Soft",
+    "Dynamic",
+    "Clear",
+    "Treble boost",
+];
+
+/// Whether the last frame painted a text containing `text` (a row's title, line and value are
+/// painted, not labelled widgets).
+fn shows(rig: &Rig, text: &str) -> bool {
+    rig.painted_texts().iter().any(|(t, ..)| t.contains(text))
+}
+
+fn sound(variant: &str) -> Rig {
+    Rig::state(&format!("galaxy-sound.dark{variant}"))
+}
+
+/// A rig on the balance fixture that never confirms, at the Sound page, 14:28:01 (the write is at
+/// t = 1000 ms), with the slider dragged to its end and let go, then at `at`.
+fn balance_written(at: &str) -> Rig {
+    let mut rig = Rig::new(
+        "galaxy_mock_write_bal_never_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(SubPage::GalaxySound));
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    rig.at(at);
+    rig
+}
+
+// mock :1082: six presets in the order of EQL (mock :932), Dynamic on (mock :515-522 values), and
+// the footnote under the group.
+#[test]
+fn six_presets_in_mock_order() {
+    let rig = sound("");
+    let lefts: Vec<f32> = PRESETS.iter().map(|p| rig.rect_of(p).left()).collect();
+    assert!(lefts.windows(2).all(|w| w[0] < w[1]), "{lefts:?}");
+    for p in PRESETS {
+        assert_eq!(rig.selected(p), Some(p == "Dynamic"), "{p}");
+        // mock :382 `.modes.six .mode { height: 38px }`
+        assert_eq!(rig.rect_of(p).height(), 38.0, "{p}");
+        assert!(!rig.disabled(p), "{p}");
+    }
+    assert!(rig.has("Galaxy Buds Pro has presets only. There are no band sliders."));
+    assert!(shows(&rig, "Equalizer"), "the group title");
+}
+
+// mock :1082 `gunrec("eq")` with UNREC eq 9 (mock :936).
+#[test]
+fn eq_unrecognised_no_preset_on() {
+    let rig = sound(".unrec");
+    for p in PRESETS {
+        assert_eq!(rig.selected(p), Some(false), "{p}");
+    }
+    assert!(rig.has("Equalizer: unrecognised value (9). No preset is selected."));
+}
+
+// mock :1082 `gnote("eq")`, :1009 (no answer to the extended status).
+#[test]
+fn eq_noreply_disables_presets() {
+    let rig = sound(".noreply");
+    assert!(rig.has("The earbuds did not answer. Equalizer: \u{2014}"));
+    for p in PRESETS {
+        assert!(rig.disabled(p), "{p}");
+        assert_eq!(rig.selected(p), Some(false), "{p}");
+    }
+}
+
+// spec §4.1 at ad7aa27; mock :1083 `gunrec("bal")` with `invalid` bal 40 (mock :936).
+#[test]
+fn balance_out_of_range_is_a_dash_and_no_slider() {
+    let rig = sound(".invalid");
+    assert!(shows(&rig, "Left to right"));
+    assert!(shows(&rig, "Out of range (40)"));
+    assert!(shows(&rig, "\u{2014}"));
+    assert!(rig.sliders().is_empty(), "no slider is drawn");
+}
+
+// mock :1083: `${g.bal} of 32`, no centre mark; bal 16 in the base fixture (mock :515-522).
+#[test]
+fn balance_shows_n_of_32_no_centre() {
+    let rig = sound("");
+    assert!(rig.has("16 of 32"));
+    assert!(!rig.has("Centre") && !rig.has("Center"));
+    let sliders = rig.sliders();
+    assert_eq!(sliders.len(), 1);
+    assert_eq!(sliders[0].2, 16.0);
+    assert!(!sliders[0].1, "enabled");
+}
+
+/// One frame of the Sound page on a bare context, with its drawn presets and the dashes it
+/// painted (a stroke 2 wide in the Galaxy tone).
+fn drawn(rig: &Rig) -> (Vec<DrawnPreset>, Vec<egui::Rect>) {
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.width == 2.0 && stroke.color == GALAXY_TONE =>
+            {
+                out.push(egui::Rect::from_two_pos(points[0], points[1]));
+            }
+            egui::Shape::Path(p)
+                if p.stroke.width == 2.0
+                    && p.stroke.color == egui::epaint::ColorMode::Solid(GALAXY_TONE) =>
+            {
+                out.push(egui::Rect::from_points(&p.points));
+            }
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal = palette(ThemeMode::Dark, Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(700.0, 1200.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        dc_app::screens::galaxy_sub::sound::show(ui, rig.core(), rig.device(), &mut svgs, &pal);
+    });
+    output.textures_delta.clear();
+    let mut dashes = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut dashes);
+    }
+    (drawn_presets(&ctx), dashes)
+}
+
+// mock :267 `.mode.pending { outline: 2px dashed var(--tone) }`, :373 (a pending preset keeps
+// full opacity), :1082 `gTarget("eq", k)`: the asked-for preset is dashed, the confirmed one
+// stays on.
+#[test]
+fn eq_pending_dashed_outline() {
+    let rig = sound(".eq-pending");
+    let (presets, dashes) = drawn(&rig);
+    assert_eq!(presets.len(), 6);
+    for p in &presets {
+        assert_eq!(p.pending, p.label == "Bass boost", "{}", p.label);
+        assert_eq!(p.on, p.label == "Dynamic", "{}", p.label);
+        assert!(
+            !p.enabled || p.label == "never",
+            "{} is off while a write waits",
+            p.label
+        );
+        let has_dash = dashes.iter().any(|d| p.rect.contains_rect(*d));
+        assert_eq!(has_dash, p.pending, "dashes in {}", p.label);
+    }
+    assert!(rig.has("Waiting for Galaxy Buds Pro to confirm equalizer\u{2026}"));
+}
+
+// mock :1023 (gMsg), :1018 GN: after the wait the page says so and the confirmed value stays.
+#[test]
+fn eq_failed_still_dynamic() {
+    let rig = sound(".eq-failed");
+    assert!(rig.has("Galaxy Buds Pro did not confirm equalizer. Still Dynamic."));
+    assert!(rig.has("Try again"));
+    assert_eq!(rig.selected("Dynamic"), Some(true));
+    assert_eq!(rig.selected("Bass boost"), Some(false));
+}
+
+// engineering rule A5: Try again is the user's own click and sends one request.
+#[test]
+fn eq_try_again_sends_one_request() {
+    let mut rig = sound(".eq-failed");
+    let id = rig.device().id;
+    assert!(!rig.core().write_pending(id));
+    rig.click("Try again");
+    assert!(rig.core().write_pending(id));
+}
+
+// mock :1023, GN :944: the slider is off while the write waits.
+#[test]
+fn bal_pending_slider_disabled() {
+    let rig = balance_written("14:28:02");
+    assert!(rig.has("Waiting for Galaxy Buds Pro to confirm stereo balance\u{2026}"));
+    let sliders = rig.sliders();
+    assert_eq!(sliders.len(), 1);
+    assert!(sliders[0].1, "disabled");
+    assert_eq!(sliders[0].2, 16.0, "the confirmed value, not the asked one");
+    for p in PRESETS {
+        assert!(
+            rig.disabled(p),
+            "{p}: every control is off while a write waits"
+        );
+    }
+}
+
+// mock :1024: after the wait, "Still 16 of 32" (the value read at render time) and Try again.
+#[test]
+fn bal_failed_still() {
+    let rig = balance_written("14:28:07");
+    assert!(rig.has("Galaxy Buds Pro did not confirm stereo balance. Still 16 of 32."));
+    assert!(rig.has("Try again"));
+    assert_eq!(rig.sliders()[0].2, 16.0);
+}
+
+// mock :1082-1083 with the link dropped: every control is off, nothing reads as live.
+#[test]
+fn sound_stale_presets_disabled() {
+    let rig = sound(".stale");
+    for p in PRESETS {
+        assert!(rig.disabled(p), "{p}");
+    }
+    let sliders = rig.sliders();
+    assert_eq!(sliders.len(), 1);
+    assert!(sliders[0].1, "the slider is disabled");
+}
+
+/// The texts the Galaxy About page paints for the rig's device. The page is drawn through
+/// `galaxy_sub::show` itself: the shell sends About to it only once `galaxy::owns` is true (the
+/// device page task), so a rig state would still show the Sony page.
+fn about_texts(rig: &Rig) -> Vec<String> {
+    rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::galaxy_sub::show(ui, rig.core(), rig.device(), SubPage::About, svgs, pal);
+    })
+    .texts
+}
+
+fn about(fixture: &str) -> Vec<String> {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:28:02");
+    about_texts(&rig)
+}
+
+// mock :1091: firmware not pushed yet.
+#[test]
+fn about_firmware_not_reported_yet() {
+    let texts = about("galaxy_mock_nofw_derived.txt");
+    let drawn = |t: &str| texts.iter().any(|x| x == t);
+    assert!(drawn("Firmware"));
+    assert!(drawn("\u{2014}"));
+    assert!(drawn(
+        "Not reported yet. The earbuds send it a moment after connecting."
+    ));
+    assert!(drawn(
+        "Firmware updates are done in the maker's app for now."
+    ));
+}
+
+// mock :1091, :1041: Model and Firmware and the footnote.
+#[test]
+fn about_has_model_firmware_and_footnote() {
+    let texts = about("galaxy_mock_base_derived.txt");
+    let drawn = |t: &str| texts.iter().any(|x| x == t);
+    assert!(drawn("About") && drawn("Model") && drawn("Firmware"));
+    assert!(drawn("Samsung Galaxy Buds Pro"));
+    assert!(!texts.iter().any(|t| t.contains("Not reported yet")));
+    assert!(drawn(
+        "Firmware updates are done in the maker's app for now."
+    ));
+}
+
+// mock :1076: a state that replaces the settings shows the device page's About group only.
+#[test]
+fn about_in_gs_state_is_device_about() {
+    let texts = about("galaxy_mock_busy_derived.txt");
+    let drawn = |t: &str| texts.iter().any(|x| x == t);
+    assert!(drawn("About") && drawn("Model") && drawn("Firmware"));
+    assert!(drawn("Another app has the control channel"));
+    assert!(drawn("Samsung Galaxy Buds Pro"));
+    assert!(!drawn(
+        "Firmware updates are done in the maker's app for now."
+    ));
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    fn pair(results: &mut egui_kittest::SnapshotResults, page: &str, variant: &str) {
+        for theme in ["dark", "light"] {
+            let id = if variant.is_empty() {
+                format!("galaxy-{page}.{theme}")
+            } else {
+                format!("galaxy-{page}.{theme}.{variant}")
+            };
+            let mut rig = Rig::state(&id);
+            let name = if variant.is_empty() { "live" } else { variant };
+            rig.snapshot(&format!("galaxy_{page}_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    #[test]
+    fn sound_states() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for v in [
+            "",
+            "noreply",
+            "unrec",
+            "invalid",
+            "stale",
+            "eq-pending",
+            "eq-failed",
+        ] {
+            pair(&mut results, "sound", v);
+        }
+    }
+    // No About snapshot: until the device page task makes `galaxy::owns` true the shell draws the
+    // Sony About page for a Galaxy device, so a picture of `galaxy-about.*` would not be this page.
+}
