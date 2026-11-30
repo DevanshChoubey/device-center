@@ -787,6 +787,79 @@ fn stale_galaxy_values_are_marked_on_a_live_link() {
 }
 
 #[test]
+fn each_galaxy_mark_follows_its_own_reading() {
+    // Rule A2; review wb-app I2 (the mark comes from each reading, not from the link) and
+    // design/mock/index.html:1045 (the words: " · last known" while the device is off, else
+    // " · as of HH:MM"). The link is not connected, but only the left earbud's wear and the
+    // equalizer are old: the right earbud's wear and the other rows are not marked.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    device.link = LinkState::NotConnected {
+        last_seen: Some(rig.now()),
+    };
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    if let Reading::Value { freshness, .. } = &mut g.wear[0].reading {
+        *freshness = Freshness::Stale { since };
+    }
+    if let Reading::Value { freshness, .. } = &mut g.eq {
+        *freshness = Freshness::Stale { since };
+    }
+    let p = page_of(&rig, &device);
+    let last_known = " \u{b7} last known";
+    assert!(
+        p.earbuds[0].value.ends_with(last_known),
+        "{}",
+        p.earbuds[0].value
+    );
+    assert_eq!(
+        p.earbuds[1].value, "In ear",
+        "a current wear reading is not marked"
+    );
+    for row in &p.more {
+        let marked = row.sub.ends_with(last_known);
+        assert_eq!(marked, row.title == "Sound", "{}: {}", row.title, row.sub);
+    }
+}
+
+#[test]
+fn wear_from_before_a_reconnect_is_marked_while_other_values_are_live() {
+    // Rule A2; review of #60 on wb-app I2 and design/mock/index.html:1045 (" · as of 14:29").
+    // After a reconnect the noise control is already read again (live), so the page counts as
+    // current (view/device.rs counts Galaxy readings), but the batteries and the wear are still
+    // from before the drop: each wear row says so.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Connected { .. }));
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    for p in &mut device.battery {
+        if let Reading::Value { freshness, .. } = &mut p.reading {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    for p in &mut g.wear {
+        if let Reading::Value { freshness, .. } = &mut p.reading {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    assert!(
+        matches!(
+            g.noise_control,
+            Reading::Value {
+                freshness: Freshness::Live { .. },
+                ..
+            }
+        ),
+        "the noise control is live"
+    );
+    let p = page_of(&rig, &device);
+    for row in &p.earbuds {
+        assert_eq!(row.value, "In ear \u{b7} as of 14:31", "{}", row.title);
+    }
+}
+
+#[test]
 fn polled_settings_are_not_drawn_live() {
     // design/mock/index.html:607 ("Connected · last read …", grey dot) for the snapshot state:
     // the settings answer our 0x61 once and are never pushed, so a battery push does not make
