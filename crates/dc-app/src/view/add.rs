@@ -98,14 +98,14 @@ impl Target {
         }
     }
 
-    /// "<brand label> <model>" of the hint, if there is one.
+    /// `"<brand label> <model>"` of the hint, if there is one.
     #[must_use]
     pub fn hinted_model(&self) -> Option<String> {
         self.hint
             .map(|h| format!("{} {}", brand_label(h.brand), h.model))
     }
 
-    /// The hero's model line while the device is not paired: "Likely <brand label> <model>"
+    /// The hero's model line while the device is not paired: `"Likely <brand label> <model>"`
     /// (G52, ruling 17) or "Not recognised".
     #[must_use]
     pub fn likely_line(&self) -> String {
@@ -268,7 +268,7 @@ pub enum AddView {
     NoAdapter,
     /// "The Bluetooth service is not running", with the line under it.
     BtUnavailable {
-        /// "Bluetooth error: <what>."
+        /// `"Bluetooth error: <what>."`
         error: String,
     },
     /// This build cannot scan or pair (G62).
@@ -279,7 +279,7 @@ pub enum AddView {
         rows: Vec<RowView>,
         /// Whether every device is shown, not only audio ones.
         all: bool,
-        /// "Pairing cancelled. <name> was not paired." (the device's name).
+        /// `"Pairing cancelled. <name> was not paired."` (the device's name).
         cancelled: Option<String>,
         /// The sentence of a refused `pair` call (ruling 20).
         refused: Option<String>,
@@ -355,7 +355,7 @@ pub enum AddView {
 /// The facts of the confirmation dialog (mock `addDialog`, :1192-1200, with G52).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfirmFacts {
-    /// "Pair <name> with this computer?"
+    /// `"Pair <name> with this computer?"`
     pub title: String,
     /// The paragraph.
     pub paragraph: &'static str,
@@ -864,7 +864,7 @@ fn paired_step(listed: bool, not_connected: bool) -> StepView {
     step(StepKind::Done, "Paired with this computer", Some(sub))
 }
 
-/// The buttons of a finished pairing: "Add another device", and "Open <name>" when the device is
+/// The buttons of a finished pairing: "Add another device", and `"Open <name>"` when the device is
 /// listed.
 fn finished_buttons(target: &Target, listed: bool) -> Vec<FlowButton> {
     let mut buttons = vec![button(
