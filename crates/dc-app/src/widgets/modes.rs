@@ -1,4 +1,4 @@
-//! The listening-mode control (mock `modesBlock`, design/mock/index.html:603-619, CSS :254-275).
+//! The listening-mode control (mock `modesBlock`, design/mock/index.html:604-621, CSS :254-275).
 //!
 //! A pill of segments, one per mode; under it a status line, and for Ambient Sound the level
 //! slider and the Focus on voice switch. The control draws what the [`ModeBlock`] says: a segment
@@ -59,16 +59,16 @@ pub enum ModesOutcome {
     Voice,
 }
 
-/// The ambient level's range (`<input type="range" min="1" max="20">`, design/mock/index.html:616).
+/// The ambient level's range (`<input type="range" min="1" max="20">`, design/mock/index.html:618).
 const AMBIENT_MIN: i8 = 1;
 /// See [`AMBIENT_MIN`].
 const AMBIENT_MAX: i8 = 20;
 
-/// The "Focus on voice" row's title and sub line (design/mock/index.html:616).
+/// The "Focus on voice" row's title and sub line (design/mock/index.html:618).
 const VOICE_TITLE: &str = "Focus on voice";
 /// See [`VOICE_TITLE`].
 const VOICE_SUB: &str = "Lets voices through, keeps other noise down";
-/// The slider row's label (design/mock/index.html:616).
+/// The slider row's label (design/mock/index.html:618).
 const LEVEL_LABEL: &str = "Ambient level";
 
 /// The mode's icon (design/mock/index.html `I.nc`, `I.wind`, `I.ambient`, `I.off`).
@@ -81,7 +81,7 @@ fn icon_of(mode: ListeningMode) -> Icon {
     }
 }
 
-/// The tray's shorter labels (design/mock/index.html:607).
+/// The tray's shorter labels (design/mock/index.html:609).
 fn short_label(mode: ListeningMode) -> &'static str {
     match mode {
         ListeningMode::NoiseCancelling => "Cancel",

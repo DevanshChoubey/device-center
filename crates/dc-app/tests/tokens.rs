@@ -790,6 +790,11 @@ fn widget_kit_ii_sizes_match_mock_css() {
     assert_eq!(size::TRAY_MODE_HEIGHT, px(".tray .mode", "height"));
     assert_eq!(size::TRAY_MODE_GAP, px(".tray .mode", "gap"));
     assert_eq!(size::TRAY_MODE_ICON, px(".tray .mode svg", "width"));
+    assert_eq!(
+        nums(".tray .mode", "padding"),
+        [0.0, size::TRAY_MODE_PAD_X],
+        "`padding: 0 4px`"
+    );
 
     assert_eq!(size::NAV_ITEM_GAP, px(".nav-item", "gap"));
     assert_eq!(size::NAV_ITEM_MIN_HEIGHT, px(".nav-item", "min-height"));
