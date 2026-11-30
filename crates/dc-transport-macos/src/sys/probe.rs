@@ -15,6 +15,9 @@ use crate::host::RunLoopHost;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
+use objc2_core_foundation::{
+    CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, kCFRunLoopDefaultMode,
+};
 use objc2_foundation::NSThread;
 use objc2_io_bluetooth::{
     IOBluetoothDevice, IOBluetoothRFCOMMChannel, IOBluetoothSDPUUID, IOBluetoothUserNotification,
@@ -77,8 +80,11 @@ define_class!(
 
     impl Delegate {
         #[unsafe(method(rfcommChannelOpenComplete:status:))]
-        fn open_complete(&self, channel: Option<&IOBluetoothRFCOMMChannel>, _status: i32) {
-            report("open-complete", self.ivars());
+        fn open_complete(&self, channel: Option<&IOBluetoothRFCOMMChannel>, status: i32) {
+            report(
+                &format!("open-complete status=0x{:08x}", status.cast_unsigned()),
+                self.ivars(),
+            );
             if let Some(channel) = channel {
                 // SAFETY: the channel is live for the duration of its own callback.
                 let _ = unsafe { channel.closeChannel() };
@@ -100,7 +106,47 @@ fn sony_channel(device: &IOBluetoothDevice) -> Option<u8> {
     (status == 0).then_some(id)
 }
 
-/// Runs on the run-loop thread: registers the observer and opens each device's channel.
+thread_local! {
+    /// The connect notification, unregistered by `teardown` before the observer is released.
+    static NOTE: RefCell<Option<Retained<IOBluetoothUserNotification>>> = const { RefCell::new(None) };
+}
+
+/// Opens the Sony v1 channel of one connected device; true when IOBluetooth accepted the request.
+fn open_sony(device: &IOBluetoothDevice, channel_id: u8) -> bool {
+    let hash = short_hash(device);
+    let delegate = Delegate::alloc().set_ivars(hash.clone());
+    // SAFETY: `init` on a freshly allocated NSObject subclass.
+    let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+    let mut channel: Option<Retained<IOBluetoothRFCOMMChannel>> = None;
+    // SAFETY: `channel` is a valid out-pointer slot and the delegate implements
+    // `rfcommChannelOpenComplete:status:`.
+    let status = unsafe {
+        device.openRFCOMMChannelAsync_withChannelID_delegate(
+            Some(&mut channel),
+            channel_id,
+            Some(&delegate),
+        )
+    };
+    eprintln!(
+        "open requested dev={hash} status=0x{:08x}",
+        status.cast_unsigned()
+    );
+    // The delegate and the channel stay alive until the probe ends: whether IOBluetooth alone
+    // keeps the channel until open-complete is `pending`, and a dropped channel would look like
+    // "no callback".
+    KEEP.with_borrow_mut(|keep| {
+        keep.push(Retained::into_super(Retained::into_super(delegate)));
+        if let Some(channel) = channel {
+            keep.push(Retained::into_super(Retained::into_super(
+                Retained::into_super(channel),
+            )));
+        }
+    });
+    status == 0
+}
+
+/// Runs on the run-loop thread: registers the observer and opens each device's channel, then
+/// prints one summary line.
 fn setup() {
     let this = Observer::alloc().set_ivars(());
     // SAFETY: `init` on a freshly allocated NSObject subclass.
@@ -113,50 +159,96 @@ fn setup() {
             Some(sel!(deviceConnected:device:)),
         )
     };
-    KEEP.with_borrow_mut(|keep| {
-        keep.push(Retained::into_super(Retained::into_super(observer)));
-        if let Some(note) = note {
-            let note: Retained<IOBluetoothUserNotification> = note;
-            keep.push(Retained::into_super(Retained::into_super(note)));
-        }
-    });
+    NOTE.with_borrow_mut(|slot| *slot = note);
+    KEEP.with_borrow_mut(|keep| keep.push(Retained::into_super(Retained::into_super(observer))));
     // SAFETY: class method with no arguments.
-    let Some(paired) = (unsafe { IOBluetoothDevice::pairedDevices() }) else {
-        return;
-    };
-    for object in &paired {
+    let paired = unsafe { IOBluetoothDevice::pairedDevices() };
+    let (mut devices, mut connected, mut sony, mut opened) = (0_u32, 0_u32, 0_u32, 0_u32);
+    for object in paired.iter().flat_map(|array| array.iter()) {
         let Some(device) = object.downcast_ref::<IOBluetoothDevice>() else {
             continue;
         };
+        devices = devices.saturating_add(1);
         // SAFETY: plain property read.
         if !unsafe { device.isConnected() } {
             continue;
         }
+        connected = connected.saturating_add(1);
         let Some(channel_id) = sony_channel(device) else {
             continue;
         };
-        let hash = short_hash(device);
-        let delegate = Delegate::alloc().set_ivars(hash);
-        // SAFETY: `init` on a freshly allocated NSObject subclass.
-        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
-        let mut channel: Option<Retained<IOBluetoothRFCOMMChannel>> = None;
-        // SAFETY: `channel` is a valid out-pointer slot and the delegate implements
-        // `rfcommChannelOpenComplete:status:`.
-        let status = unsafe {
-            device.openRFCOMMChannelAsync_withChannelID_delegate(
-                Some(&mut channel),
-                channel_id,
-                Some(&delegate),
-            )
-        };
-        eprintln!("open requested status={status}");
-        KEEP.with_borrow_mut(|keep| {
-            keep.push(Retained::into_super(Retained::into_super(delegate)));
-        });
+        sony = sony.saturating_add(1);
+        if open_sony(device, channel_id) {
+            opened = opened.saturating_add(1);
+        }
+    }
+    println!("summary devices={devices} connected={connected} sony-v1={sony} opened={opened}");
+}
+
+/// Unregisters the connect notification before the observer is released.
+fn teardown() {
+    NOTE.with_borrow_mut(|slot| {
+        if let Some(note) = slot.take() {
+            // SAFETY: the notification is live and unregistered once.
+            unsafe { note.unregister() };
+        }
+    });
+}
+
+/// A main-run-loop handle that another thread may stop.
+struct MainLoop(CFRetained<CFRunLoop>);
+
+// SAFETY: only `stop` is called from the other thread, and Apple documents the Core Foundation
+// run-loop functions as thread-safe: derived-doc
+// https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/Multithreading/RunLoopManagement/RunLoopManagement.html
+// (read 2026-11-30), "Thread Safety and Run Loop Objects".
+unsafe impl Send for MainLoop {}
+
+impl MainLoop {
+    fn stop(&self) {
+        self.0.stop();
     }
 }
 
-/// Runs the probe for `seconds`, printing one line per IOBluetooth callback.
+extern "C-unwind" fn keep_alive(_info: *mut c_void) {}
+
+/// Runs the calling (main) thread's run loop for `seconds`, so a callback delivered to the main
+/// thread is observed as `main=true`. A run loop without sources returns at once, so a no-op
+/// source keeps it running.
+fn run_main_loop(seconds: u64) {
+    let Some(run_loop) = CFRunLoop::current() else {
+        std::thread::sleep(Duration::from_secs(seconds));
+        return;
+    };
+    let mut context = CFRunLoopSourceContext {
+        version: 0,
+        info: std::ptr::null_mut(),
+        retain: None,
+        release: None,
+        copyDescription: None,
+        equal: None,
+        hash: None,
+        schedule: None,
+        cancel: None,
+        perform: Some(keep_alive),
+    };
+    // SAFETY: a null allocator selects the default one; `context` is a valid, initialised struct
+    // that CFRunLoopSourceCreate copies.
+    let source = unsafe { CFRunLoopSource::new(None, 0, &raw mut context) };
+    // SAFETY: reading the extern static `kCFRunLoopDefaultMode`, always initialised.
+    let mode = unsafe { kCFRunLoopDefaultMode };
+    run_loop.add_source(source.as_deref(), mode);
+    let stopper = MainLoop(run_loop);
+    let timer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(seconds));
+        stopper.stop();
+    });
+    CFRunLoop::run();
+    let _ = timer.join();
+}
+
+/// Runs the probe for `seconds`, printing one line per IOBluetooth callback. The main thread
+/// runs its own run loop meanwhile, so delivery on the main thread is observable.
 pub fn probe(host: RunLoopHost, seconds: u64) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().build() else {
         eprintln!("runloop_probe: could not start the async runtime");
@@ -166,11 +258,13 @@ pub fn probe(host: RunLoopHost, seconds: u64) {
         eprintln!("runloop_probe: the run-loop thread did not start");
         return;
     };
-    let job: Job = Box::new(setup);
-    if bridge.send(job).is_err() {
+    let setup_job: Job = Box::new(setup);
+    if bridge.send(setup_job).is_err() {
         eprintln!("runloop_probe: could not queue the setup job");
     }
-    std::thread::sleep(Duration::from_secs(seconds));
+    run_main_loop(seconds);
+    let teardown_job: Job = Box::new(teardown);
+    let _ = bridge.send(teardown_job);
     drop(bridge);
     let _ = handle.join();
 }

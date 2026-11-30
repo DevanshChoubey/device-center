@@ -74,6 +74,20 @@ impl<J> Bridge<J> {
     }
 }
 
+/// What a perform callback does after [`BridgeQueue::perform_step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The queue is empty and a bridge is alive: wait for the next wake.
+    Idle,
+    /// The cap was reached and jobs may remain: re-signal the source.
+    Resignal,
+    /// Every bridge is gone and the queue is empty: end the loop.
+    Stop,
+    /// A job panicked: end the loop and drop the queue, so later sends and pending answers are
+    /// `Stopped`. Nothing unwinds into the run loop's C frames.
+    Panicked,
+}
+
 /// The run-loop side: drains jobs without blocking.
 pub struct BridgeQueue<J> {
     rx: Receiver<J>,
@@ -100,6 +114,22 @@ impl<J> BridgeQueue<J> {
         true
     }
 
+    /// One perform callback: reads `is_closed` *before* draining (a job sent just before the last
+    /// bridge dropped still runs), drains up to `cap` jobs, and says what to do next. A panic in
+    /// a job is caught and reported as [`Step::Panicked`].
+    pub fn perform_step(&self, cap: usize, mut run: impl FnMut(J)) -> Step {
+        let closed = self.is_closed();
+        let drained = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.drain_up_to(cap, &mut run)
+        }));
+        match drained {
+            Err(_) => Step::Panicked,
+            Ok(true) => Step::Resignal,
+            Ok(false) if closed => Step::Stop,
+            Ok(false) => Step::Idle,
+        }
+    }
+
     /// Whether every [`Bridge`] was dropped (jobs may still be queued; drain once more, then stop).
     pub fn is_closed(&self) -> bool {
         self.token.strong_count() == 0
@@ -110,6 +140,7 @@ impl<J> BridgeQueue<J> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use tokio::sync::oneshot;
 
     #[test]
     fn bridge_runs_jobs_and_wakes() {
@@ -163,6 +194,44 @@ mod tests {
         assert!(!queue.drain_up_to(3, |j| seen.push(j)));
         assert_eq!(seen, vec![0, 1, 2, 3, 4]);
         assert!(!queue.drain_up_to(3, |j| seen.push(j)));
+    }
+
+    #[test]
+    fn perform_step_orders_closed_check_before_drain() {
+        // M2 review m2 / M2b review m4.
+        let (bridge, queue) = Bridge::<u8>::new(Arc::new(|| {}));
+        assert_eq!(queue.perform_step(3, |_| {}), Step::Idle);
+        bridge.send(1).unwrap();
+        drop(bridge);
+        let mut seen = vec![];
+        assert_eq!(queue.perform_step(3, |j| seen.push(j)), Step::Stop);
+        assert_eq!(seen, vec![1]); // the job sent before the last drop still ran
+
+        let (bridge, queue) = Bridge::<u8>::new(Arc::new(|| {}));
+        for i in 0..5 {
+            bridge.send(i).unwrap();
+        }
+        assert_eq!(queue.perform_step(3, |_| {}), Step::Resignal);
+        assert_eq!(queue.perform_step(3, |_| {}), Step::Idle);
+    }
+
+    #[test]
+    fn a_panicking_job_ends_the_queue_and_answers_stopped() {
+        // M2b review I1: a panic must not wedge the bridge.
+        type Job = Box<dyn FnOnce() + Send>;
+        let (bridge, queue) = Bridge::<Job>::new(Arc::new(|| {}));
+        let (tx, mut rx) = oneshot::channel::<u8>();
+        bridge.send(Box::new(|| panic!("job bug"))).unwrap();
+        bridge.send(Box::new(move || drop(tx))).unwrap(); // pending answer, never run
+        let step = queue.perform_step(64, |job| job());
+        assert_eq!(step, Step::Panicked);
+        drop(queue); // thread_main frees the state, dropping the queue
+        assert_eq!(bridge.send(Box::new(|| {})), Err(MacError::Stopped));
+        // the pending sender was dropped with the queue: the async side sees Stopped
+        assert!(matches!(
+            rx.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        ));
     }
 
     #[test]

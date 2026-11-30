@@ -1,7 +1,7 @@
 //! The `dc-iobluetooth` thread: a run loop that drains the job bridge in a perform callback.
 
 use super::waker::Waker;
-use crate::bridge::{Bridge, BridgeQueue};
+use crate::bridge::{Bridge, BridgeQueue, Step};
 use crate::error::MacError;
 use crate::host::RunLoopHost;
 use objc2::rc::autoreleasepool;
@@ -88,7 +88,7 @@ fn thread_main(host: RunLoopHost, ready: oneshot::Sender<Bridge<Job>>) {
     let mode = unsafe { kCFRunLoopDefaultMode };
     run_loop.add_source(Some(&source), mode);
     let source_for_invalidate: CFRetained<CFRunLoopSource> = source.clone();
-    if slot.set(Waker { run_loop, source }).is_err() || ready.send(bridge).is_err() {
+    if slot.set(Waker::new(run_loop, source)).is_err() || ready.send(bridge).is_err() {
         source_for_invalidate.invalidate();
         free_state(state);
         return;
@@ -102,7 +102,10 @@ fn thread_main(host: RunLoopHost, ready: oneshot::Sender<Bridge<Job>>) {
             while !stopped.load(Ordering::Acquire) {
                 autoreleasepool(|_| {
                     // The loop re-checks `stopped` whenever a source fires.
-                    ns.runMode_beforeDate(mode, &NSDate::distantFuture());
+                    // `false` means the mode has no sources: stop rather than spin.
+                    if !ns.runMode_beforeDate(mode, &NSDate::distantFuture()) {
+                        stopped.store(true, Ordering::Release);
+                    }
                 });
             }
         }
@@ -123,18 +126,20 @@ extern "C-unwind" fn perform(info: *mut c_void) {
     // SAFETY: `info` is the `State` pointer from `thread_main`, valid until the loop returns, and
     // only this thread dereferences it.
     let state = unsafe { &*info.cast::<State>() };
-    // Checked before the final drain, never after (M2 review m2): a job sent just before the
-    // last bridge dropped still runs.
-    let closed = state.queue.is_closed();
-    let more = autoreleasepool(|_| state.queue.drain_up_to(DRAIN_CAP, |job| job()));
-    if more {
-        if let Some(waker) = state.waker.get() {
-            waker.wake();
+    match autoreleasepool(|_| state.queue.perform_step(DRAIN_CAP, |job| job())) {
+        Step::Idle => {}
+        Step::Resignal => {
+            if let Some(waker) = state.waker.get() {
+                waker.wake();
+            }
         }
-    } else if closed {
-        state.stopped.store(true, Ordering::Release);
-        if let Some(run_loop) = CFRunLoop::current() {
-            run_loop.stop();
+        // A panicking job also ends the loop: `thread_main` then frees the state, which drops
+        // the queue, so later sends and pending answers are `Stopped`.
+        Step::Stop | Step::Panicked => {
+            state.stopped.store(true, Ordering::Release);
+            if let Some(run_loop) = CFRunLoop::current() {
+                run_loop.stop();
+            }
         }
     }
 }

@@ -8,7 +8,7 @@
 pub enum RunLoopHost {
     /// `CFRunLoopRun` (the default).
     CfRunLoop,
-    /// `[[NSRunLoop currentRunLoop] run]`, which runs in the default mode.
+    /// `[NSRunLoop runMode:beforeDate:]` in the default mode, looped until stopped.
     NsRunLoopDefaultMode,
 }
 

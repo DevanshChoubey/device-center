@@ -4,8 +4,8 @@ use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource};
 
 /// A run loop and one of its sources; `wake` makes the loop run the source's perform callback.
 pub(crate) struct Waker {
-    pub(crate) run_loop: CFRetained<CFRunLoop>,
-    pub(crate) source: CFRetained<CFRunLoopSource>,
+    run_loop: CFRetained<CFRunLoop>,
+    source: CFRetained<CFRunLoopSource>,
 }
 
 // SAFETY: objc2-core-foundation 0.3.2 marks these types not thread-safe (thread_safety.rs:208),
@@ -20,6 +20,14 @@ unsafe impl Send for Waker {}
 unsafe impl Sync for Waker {}
 
 impl Waker {
+    /// Pairs a run loop with the source it runs.
+    pub(crate) fn new(
+        run_loop: CFRetained<CFRunLoop>,
+        source: CFRetained<CFRunLoopSource>,
+    ) -> Self {
+        Self { run_loop, source }
+    }
+
     /// Level-triggered wake: signals the source, then wakes the run loop.
     pub(crate) fn wake(&self) {
         self.source.signal();
