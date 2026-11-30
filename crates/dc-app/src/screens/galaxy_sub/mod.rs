@@ -24,7 +24,7 @@ pub mod noise;
 pub mod sound;
 
 /// Draws `page` of a Galaxy `device` into the page's column (see [`super`]). The shell calls it
-/// for the four Galaxy pages, and for About once `galaxy::owns` the device.
+/// for the four Galaxy pages, and for About once `is_galaxy` the device.
 pub fn show(
     ui: &mut Ui,
     core: &AppCore,
@@ -45,7 +45,7 @@ pub fn show(
         SubPage::GalaxyControls => controls::show(ui, core, device, svgs, pal),
         SubPage::About => about::show(ui, core, device, svgs, pal),
         // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
-        // Galaxy device that `galaxy::owns`, so this is never asked to draw them.
+        // Galaxy device that `is_galaxy`, so this is never asked to draw them.
         SubPage::Sound | SubPage::Controls | SubPage::Battery => None,
     }
 }
@@ -64,10 +64,6 @@ pub(crate) fn notice(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal:
 
 /// The line under a group about the write of one of its fields (mock `gMsg`, :1019-1027). Returns
 /// whether "Try again" was clicked.
-#[expect(
-    dead_code,
-    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
-)]
 pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
     let (text, error, spinning, retry) = match line {
         WriteLine::None => return false,

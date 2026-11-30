@@ -1,0 +1,544 @@
+//! The Galaxy Buds Pro device page (Galaxy Task 4): the hero, the banner, "Earbuds", "Listening
+//! mode", "More", Forget and the footnote.
+//!
+//! Provenance: every text is the approved mock's, `design/mock/index.html` at commit ad7aa27, at
+//! the line each test names (`derived-doc`); the sessions are the generated fixtures
+//! `fixtures/galaxy_mock_*_derived.txt` (`derived-upstream`, `gen_galaxy.py`). Nothing here is
+//! output of the code under test. The Adaptive note and the unported-off banner are our own
+//! rulings (`docs/m2-mock-gaps.md`, G55 and G56).
+
+#![expect(
+    clippy::expect_used,
+    reason = "test code: a missing fixture or widget must stop the test"
+)]
+
+mod rig;
+
+use dc_api::testing::ReplayOptions;
+use dc_api::{DeviceSnapshot, NoiseControl, WearState};
+use dc_app::route::{Route, SubPage};
+use dc_app::view::galaxy::page::{GalaxyPage, page};
+use dc_app::view::galaxy::{GalaxyStatus, WriteLine};
+use dc_app::view::labels::ModeStatus;
+use dc_app::view::time::Now;
+use dc_app::writes::Writes;
+use dc_core::{Battery, Freshness, LinkState, Percent, Reading, Timestamp, WriteState};
+use rig::{Rig, Screen, ThemeMode};
+
+const MODE_BUTTONS: [&str; 3] = ["Noise Cancelling", "Ambient Sound", "Off"];
+
+fn state(variant: &str) -> Rig {
+    let id = if variant.is_empty() {
+        "galaxy-device.dark".to_owned()
+    } else {
+        format!("galaxy-device.dark.{variant}")
+    };
+    Rig::state(&id)
+}
+
+fn now_of(rig: &Rig) -> Now {
+    Now {
+        at: rig.now(),
+        tz: jiff::tz::TimeZone::UTC,
+    }
+}
+
+fn page_of(rig: &Rig, device: &DeviceSnapshot) -> GalaxyPage {
+    page(device, &Writes::new(), &now_of(rig)).expect("a Galaxy device has a page")
+}
+
+fn live() -> Freshness {
+    Freshness::Live {
+        received_at: Timestamp::from_millis(0),
+    }
+}
+
+/// A rig on a write fixture that never confirms, on the device page at 14:28:01.
+fn writing(fixture: &str) -> Rig {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    rig
+}
+
+/// Drags the ambient slider to 3 and lets go: the write the fixture never confirms.
+fn drag_ambient(rig: &mut Rig) {
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+}
+
+#[test]
+fn wear_rows_use_mock_words() {
+    // design/mock/index.html:937 (WEAR), :1043 (the rows), :936 (UNREC wear.r 5).
+    assert_eq!(state("").count("In ear"), 2);
+    let one = state("one-case");
+    assert_eq!(one.count("In ear"), 1);
+    assert_eq!(one.count("In the case"), 1);
+    assert_eq!(state("both-closed").count("In the closed case"), 2);
+    let off = state("bud-off");
+    assert_eq!(off.count("In ear"), 1);
+    assert_eq!(off.count("Not connected"), 1);
+    assert!(state("unrec").has("Unrecognised value (5)"));
+}
+
+#[test]
+fn stale_wear_says_as_of() {
+    // design/mock/index.html:1041: " · as of 14:29" for a lost link.
+    let rig = state("stale");
+    assert_eq!(rig.count("In ear \u{b7} as of 14:29"), 2);
+}
+
+#[test]
+fn idle_wear_reads_out_of_the_case() {
+    // design/mock/index.html:937. No fixture has an earbud out of the case and not worn, so the
+    // snapshot is changed: the model, not a byte layout, is what is under test.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    let right = g.wear.get_mut(1).expect("right earbud");
+    right.reading = Reading::Value {
+        value: WearState::Idle,
+        freshness: live(),
+    };
+    let p = page_of(&rig, &device);
+    assert_eq!(
+        p.earbuds.get(1).map(|r| r.value.as_str()),
+        Some("Out of the case, not worn")
+    );
+    assert_eq!(p.earbuds.first().map(|r| r.value.as_str()), Some("In ear"));
+}
+
+#[test]
+fn first_read_draws_connecting() {
+    // design/mock/index.html:982, :1000.
+    let rig = state("first-read");
+    assert!(rig.has("Connecting\u{2026}"));
+    assert!(rig.has("Battery and settings appear when the earbuds answer."));
+    assert_eq!(rig.count("Left earbud"), 0, "no rows of values");
+}
+
+#[test]
+fn unported_off_link_keeps_the_banner() {
+    // design/mock/index.html:1001; ruling 15: the freshness line of a device that is off is the
+    // normal link line, never "Connected · controls not ported yet". The replay cannot build the
+    // state (interface request pending), so the snapshot of an unported device is changed.
+    let rig = state("unported");
+    let mut device = rig.device().clone();
+    device.link = LinkState::NotConnected {
+        last_seen: Some(Timestamp::from_millis(rig.now().as_millis() - 60_000)),
+    };
+    let p = page_of(&rig, &device);
+    assert_eq!(p.status, GalaxyStatus::Unported);
+    let banner = p.banner.expect("the unported banner");
+    assert_eq!(banner.bold, "Galaxy Buds2 support is not ported yet.");
+    assert_eq!(
+        banner.rest,
+        "Device Center sees the earbuds but cannot read or change them."
+    );
+    assert!(
+        p.hero.fresh.text.starts_with("Not connected \u{b7} "),
+        "{}",
+        p.hero.fresh.text
+    );
+    assert!(!p.hero.fresh.text.contains("controls not ported yet"));
+}
+
+#[test]
+fn adaptive_on_a_pro_is_the_unknown_mode_note() {
+    // Our own copy (G55): the Pro has no Adaptive mode, so it is a mode the app does not know.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    g.noise_control = Reading::Value {
+        value: WriteState::Confirmed(NoiseControl::Adaptive),
+        freshness: live(),
+    };
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert_eq!(
+        mode.block.status,
+        ModeStatus::Note(
+            "Noise control: Adaptive, which Galaxy Buds Pro does not offer. Device Center does not know this mode."
+                .to_owned()
+        )
+    );
+    assert!(mode.block.buttons.iter().all(|b| !b.on));
+    assert!(mode.anc.is_none() && mode.amb.is_none());
+}
+
+#[test]
+fn sony_sub_page_on_a_galaxy_device_redirects() {
+    for page in [SubPage::Sound, SubPage::Controls, SubPage::Battery] {
+        let mut rig = state("");
+        let id = rig.device().id;
+        rig.go(Route::Sub(id, page));
+        assert_eq!(rig.route(), Route::Device(id), "{page:?}");
+        assert!(rig.has("Earbuds"), "{page:?}: the Galaxy device page");
+        assert!(rig.has("Listening mode"), "{page:?}");
+    }
+}
+
+#[test]
+fn no_charging_bolt_for_the_pro() {
+    // The design spec section 4.1: the Buds Pro does not report charging.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    for part in &mut device.battery {
+        if let Reading::Value { value, .. } = &mut part.reading {
+            *value = Battery {
+                percent: Percent::new(64).expect("a percentage"),
+                charging: Some(true),
+            };
+        }
+    }
+    let p = page_of(&rig, &device);
+    assert_ne!(p.hero.batteries.len(), 0);
+    for b in &p.hero.batteries {
+        assert!(!b.charging, "{b:?}");
+        assert!(b.note.as_deref() != Some("charging"), "{b:?}");
+    }
+    assert!(!rig.has("charging"));
+}
+
+#[test]
+fn anc_segment_only_with_noise_cancelling() {
+    // design/mock/index.html:1049-1050 and :1051.
+    let rig = state("");
+    assert!(rig.has("Level 0"));
+    assert_eq!(rig.selected("Level 1"), Some(true));
+    assert_eq!(rig.selected("Level 0"), Some(false));
+    assert!(!rig.has("Ambient level"));
+    let ambient = state("ambient");
+    assert!(ambient.has("Ambient level"));
+    assert!(ambient.has("2 of 3"));
+    assert!(!ambient.has("Level 0") && !ambient.has("Level 1"));
+}
+
+#[test]
+fn invalid_anc_is_out_of_range_and_no_option_on() {
+    // design/mock/index.html:1049 (ancNote) and :936: a row with the reason, no segments.
+    let rig = state("invalid");
+    assert!(!rig.has("Level 0") && !rig.has("Level 1"));
+    assert_eq!(
+        rig.description_of("Noise cancelling level").as_deref(),
+        Some("Out of range (4)")
+    );
+}
+
+#[test]
+fn unknown_mode_note() {
+    // design/mock/index.html:974 and :685.
+    let rig = state("unrec");
+    assert_eq!(
+        rig.drawn_mode_status(),
+        Some(ModeStatus::Note(
+            "Noise control: unrecognised value (7). Device Center does not know this mode."
+                .to_owned()
+        ))
+    );
+    for b in MODE_BUTTONS {
+        assert_eq!(rig.selected(b), Some(false), "{b}");
+    }
+    assert!(!rig.has("Level 0") && !rig.has("Ambient level"));
+}
+
+#[test]
+fn more_rows_sub_lines() {
+    // design/mock/index.html:1059-1065. The Ambient Sound row is named "Ambient Sound settings"
+    // because the mode button on the same page is "Ambient Sound".
+    let rig = state("");
+    for (title, sub) in [
+        (
+            "Noise Control",
+            "Voice detection: off \u{b7} One earbud: on",
+        ),
+        ("Sound", "Equalizer: Dynamic \u{b7} Balance 16 of 32"),
+        ("Ambient Sound settings", "Custom: off \u{b7} Sidetone: off"),
+        (
+            "Controls & Gestures",
+            "Touch and hold: noise control \u{b7} Touch lock: off",
+        ),
+        ("About", "Firmware R190XXU0AWA1"),
+    ] {
+        assert_eq!(rig.description_of(title).as_deref(), Some(sub), "{title}");
+    }
+}
+
+#[test]
+fn firmware_variant_more_rows_say_not_reported() {
+    // design/mock/index.html:1007, :1060-1064 (gOnOff).
+    let rig = state("firmware");
+    let noise = rig.description_of("Noise Control").expect("a sub line");
+    assert!(noise.contains("One earbud: not reported"), "{noise}");
+    let ambient = rig
+        .description_of("Ambient Sound settings")
+        .expect("a sub line");
+    assert!(ambient.contains("Custom: not reported"), "{ambient}");
+    assert!(ambient.contains("Sidetone: not reported"), "{ambient}");
+}
+
+#[test]
+fn gs_states_show_banner_about_forget_only() {
+    // design/mock/index.html:998-1001 (banners), :1042 (About), G6 and ruling 13 (no buttons).
+    // `unread` is built by the interface request that is pending.
+    for (variant, bold, rest, sub) in [
+        (
+            "busy",
+            "Another app is using the control channel.",
+            "The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.",
+            "Another app has the control channel",
+        ),
+        (
+            "connecting",
+            "Connecting\u{2026}",
+            "Battery and settings appear when the earbuds answer.",
+            "Not read yet",
+        ),
+        (
+            "unported",
+            "Galaxy Buds2 support is not ported yet.",
+            "Device Center sees the earbuds but cannot read or change them.",
+            "Galaxy Buds2 support is not ported yet",
+        ),
+    ] {
+        let rig = state(variant);
+        assert!(rig.has(&format!("{bold} {rest}")), "{variant}");
+        assert!(
+            rig.has("About") && rig.has("Forget This Device\u{2026}"),
+            "{variant}"
+        );
+        assert!(
+            !rig.has("Listening mode") && !rig.has("Earbuds"),
+            "{variant}"
+        );
+        assert!(!rig.has("More"), "{variant}");
+        assert_eq!(
+            rig.description_of("Firmware").as_deref(),
+            Some(sub),
+            "{variant}"
+        );
+        for button in ["Connect", "Reconnect", "Stop"] {
+            assert_eq!(rig.count(button), 0, "{variant}: {button}");
+        }
+    }
+}
+
+#[test]
+fn amb_pending_slider_disabled_and_line() {
+    // design/mock/index.html:1024, :1035 (disabled while a write waits), :1236.
+    let mut rig = writing("galaxy_mock_write_amb_never_derived.txt");
+    drag_ambient(&mut rig);
+    rig.at("14:28:02");
+    let sliders = rig.sliders();
+    assert_eq!(sliders.len(), 1);
+    assert!(
+        sliders.first().is_some_and(|s| s.1),
+        "the slider is disabled"
+    );
+    assert!(rig.has("Waiting for Galaxy Buds Pro to confirm ambient level\u{2026}"));
+    for b in MODE_BUTTONS {
+        assert!(rig.disabled(b), "{b}");
+    }
+}
+
+#[test]
+fn anc_failed_still_current() {
+    // design/mock/index.html:1024 (gMsg), :952 (gval anc): "Still level 1."
+    let mut rig = state("anc-failed");
+    assert!(rig.has("Galaxy Buds Pro did not confirm noise cancelling level. Still level 1."));
+    assert_eq!(rig.selected("Level 1"), Some(true));
+    let id = rig.device().id;
+    assert!(!rig.core().write_pending(id));
+    rig.click("Try again");
+    assert!(rig.core().write_pending(id), "one write was sent");
+}
+
+#[test]
+fn noreply2_mode_note_and_rows() {
+    // design/mock/index.html:975, :681, :1038, :1053.
+    let rig = state("noreply2");
+    assert_eq!(
+        rig.drawn_mode_status(),
+        Some(ModeStatus::Note(
+            "Noise control: the earbuds did not answer".to_owned()
+        ))
+    );
+    for b in MODE_BUTTONS {
+        assert!(rig.disabled(b), "{b}");
+        assert_eq!(rig.selected(b), Some(false), "{b}");
+    }
+    assert_eq!(
+        rig.description_of("Controls & Gestures").as_deref(),
+        Some("Touch and hold: \u{2014} \u{b7} Touch lock: no answer")
+    );
+    let noise = rig.description_of("Noise Control").expect("a sub line");
+    assert!(noise.contains("Voice detection: no answer"), "{noise}");
+    assert!(noise.contains("One earbud: no answer"), "{noise}");
+}
+
+#[test]
+fn every_control_disabled_while_a_write_waits() {
+    // design/mock/index.html:1012, :1032, :1236, :373.
+    let rig = state("mode-pending");
+    for label in [
+        "Noise Cancelling",
+        "Ambient Sound",
+        "Off",
+        "Level 0",
+        "Level 1",
+    ] {
+        assert!(rig.disabled(label), "{label}");
+    }
+}
+
+#[test]
+fn controls_disabled_while_not_live() {
+    // design/mock/index.html:1067 and :1012.
+    let rig = state("stale");
+    for label in [
+        "Noise Cancelling",
+        "Ambient Sound",
+        "Off",
+        "Level 0",
+        "Level 1",
+    ] {
+        assert!(rig.disabled(label), "{label}");
+    }
+    assert!(rig.has(
+        "Every setting shows what the earbuds last confirmed. Changes are off while not connected."
+    ));
+    assert!(!state("").has("Changes are off"));
+}
+
+#[test]
+fn galaxy_values_after_shutdown_are_old() {
+    // design/mock/index.html:1041, :1012. The rig has no shutdown call; the replayed "stale"
+    // state is the same condition (the values are no longer live).
+    let rig = state("stale");
+    for b in MODE_BUTTONS.into_iter().chain(["Level 0", "Level 1"]) {
+        if rig.count(b) > 0 {
+            assert!(rig.disabled(b), "{b}");
+        }
+    }
+    let old = rig.has(" \u{b7} as of ") || rig.has(" \u{b7} last known");
+    assert!(old, "the earbuds' rows are old");
+    assert!(!rig.has("In ear") || old);
+    assert_eq!(rig.count("In ear"), 0, "no wear row draws as current");
+}
+
+#[test]
+fn amb_failed_still_current() {
+    // design/mock/index.html:1024, :951 (gval amb).
+    let mut rig = writing("galaxy_mock_write_amb_never_derived.txt");
+    drag_ambient(&mut rig);
+    rig.at("14:28:07");
+    assert!(rig.has("Galaxy Buds Pro did not confirm ambient level. Still 2."));
+    assert!(rig.has("Try again"));
+}
+
+#[test]
+fn nofw_about_dash() {
+    // design/mock/index.html:1065: the device page's About row.
+    let rig = state("nofw");
+    assert_eq!(
+        rig.description_of("About").as_deref(),
+        Some("Firmware: not reported yet")
+    );
+}
+
+#[test]
+fn forget_opens_the_confirm_dialog() {
+    // design/mock/index.html:891-894.
+    let mut rig = Rig::state_probed("galaxy-device.dark");
+    rig.open_forget();
+    assert!(rig.has("Galaxy Buds Pro"));
+    assert!(rig.has("Whole device"), "the part the dialog names");
+    assert_eq!(
+        rig.forget_calls(),
+        0,
+        "nothing is sent until it is confirmed"
+    );
+}
+
+#[test]
+fn write_line_none_without_a_write() {
+    let rig = state("");
+    let mode = page_of(&rig, rig.device()).mode.expect("the mode group");
+    assert_eq!(mode.line, WriteLine::None);
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    /// Every `galaxy-device.*` id of the checklist except the ones the interface request
+    /// blocks (`device.unread`, `device.unported-off`); `amb-*` need a drag, which a step
+    /// cannot make.
+    const VARIANTS: [&str; 27] = [
+        "",
+        "snapshot",
+        "stale",
+        "reconnecting",
+        "connecting",
+        "busy",
+        "unported",
+        "one-case",
+        "both-closed",
+        "bud-off",
+        "case-nr",
+        "low-bud",
+        "firmware",
+        "noreply",
+        "noreply2",
+        "unrec",
+        "invalid",
+        "ambient",
+        "off",
+        "mode-pending",
+        "mode-failed",
+        "anc-pending",
+        "anc-failed",
+        "nofw",
+        "forget",
+        "idle",
+        "first-read",
+    ];
+
+    #[test]
+    fn galaxy_device_states() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for theme in ["dark", "light"] {
+            for variant in VARIANTS {
+                let name = if variant.is_empty() {
+                    "default"
+                } else {
+                    variant
+                };
+                let name = format!("galaxy_device_{}_{theme}", name.replace('-', "_"));
+                let mut rig = if variant.is_empty() {
+                    Rig::state(&format!("galaxy-device.{theme}"))
+                } else {
+                    Rig::state(&format!("galaxy-device.{theme}.{variant}"))
+                };
+                rig.snapshot(&name);
+                results.extend(rig.take_snapshot_results());
+            }
+            for (name, wait) in [("amb_pending", "14:28:02"), ("amb_failed", "14:28:07")] {
+                let mut rig = Rig::new(
+                    "galaxy_mock_write_amb_never_derived.txt",
+                    ReplayOptions::default(),
+                    if theme == "dark" {
+                        ThemeMode::Dark
+                    } else {
+                        ThemeMode::Light
+                    },
+                );
+                rig.at("14:28:01");
+                rig.show(Screen::Device);
+                drag_ambient(&mut rig);
+                rig.at(wait);
+                rig.snapshot(&format!("galaxy_device_{name}_{theme}"));
+                results.extend(rig.take_snapshot_results());
+            }
+        }
+    }
+}
