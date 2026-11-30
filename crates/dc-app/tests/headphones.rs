@@ -697,4 +697,17 @@ mod ink {
         assert!(label.0.abs_diff(469) <= 1, "{label:?}");
         assert!(voice.0.abs_diff(508) <= 1, "{voice:?}");
     }
+
+    // derived-doc: design/mock/index.html:273-275, commit 2428585 (the label and the value shrink
+    // with the 100 % wide range input; DOM rects: label 79.8 wide, track 468.8..1000.6). Observed
+    // in `design/compare/headphones.dark.ambient.mock.png` (Chrome 142, 2026-11-30): the thumb of
+    // level 12 spans columns 763..=786.
+    #[test]
+    fn the_ambient_slider_track_starts_where_the_mocks_does() {
+        let mut rig = Rig::state("headphones.dark.ambient");
+        let thumb = rig
+            .first_ink_column(480..1040, 455..500, 235)
+            .expect("the thumb");
+        assert!(thumb.abs_diff(763) <= 1, "{thumb}");
+    }
 }

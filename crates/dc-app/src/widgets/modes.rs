@@ -21,7 +21,7 @@ use egui::{
 
 use super::button::btn_small_inked;
 use super::row::{RowSpec, row_with};
-use super::slider::{RangeOutcome, range};
+use super::slider::{RangeOutcome, range, slider_row_columns};
 use super::switch::{SwitchState, switch};
 use super::{faded, galley, paint_icon, radius, square};
 use crate::paint::shadow::css_shadow_shapes;
@@ -33,10 +33,10 @@ use crate::theme::size::{
     BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, MODE_GAP, MODE_HEIGHT, MODE_ICON, MODE_OUTLINE,
     MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET, MODE_SPIN, MODE_STATUS_GAP,
     MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM, MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN,
-    MODES_PAD, RANGE_THUMB, SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM,
-    SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, SLIDER_VALUE_WIDTH, TRAY_MODE_GAP, TRAY_MODE_HEIGHT,
-    TRAY_MODE_ICON, TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM,
-    TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
+    MODES_PAD, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM,
+    SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, TRAY_MODE_GAP, TRAY_MODE_HEIGHT, TRAY_MODE_ICON,
+    TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM, TRAY_MODES_MARGIN_LEFT,
+    TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
 };
 use crate::theme::text::{
     self, BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
@@ -480,15 +480,10 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
 /// The ambient level row: the label, the slider, the value. Returns the slider's outcome.
 fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
-    let label = galley(
-        ui,
-        LEVEL_LABEL,
-        SLIDER_LABEL,
-        pal.text_2,
-        SLIDER_LABEL_WIDTH,
-    );
     let shown = level.map_or_else(String::new, |l| l.to_string());
     let value = galley(ui, &shown, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let columns = slider_row_columns(width - 2.0 * SLIDER_ROW_PAD_X, value.size().x);
+    let label = galley(ui, LEVEL_LABEL, SLIDER_LABEL, pal.text_2, columns.label);
     // The thumb overflows the row: `.slider-row` is as tall as its text (design/mock/index.html:273).
     let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
@@ -506,16 +501,12 @@ fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> Ran
         value,
         pal.text_2,
     );
-    // The value box is 28 wide and right aligned: the slider ends before it.
+    // The browser's flex layout shrinks the label, the track and the value box to fit; the track
+    // has the range input's own 2 px margin.
+    let track_left = left + columns.label + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
-        pos2(
-            left + SLIDER_LABEL_WIDTH + SLIDER_ROW_GAP,
-            middle - RANGE_THUMB / 2.0,
-        ),
-        pos2(
-            right - SLIDER_VALUE_WIDTH - SLIDER_ROW_GAP,
-            middle + RANGE_THUMB / 2.0,
-        ),
+        pos2(track_left, middle - RANGE_THUMB / 2.0),
+        pos2(track_left + columns.track, middle + RANGE_THUMB / 2.0),
     );
     // A child `Ui`, not `scope_builder`, which would move the parent's cursor back up into the
     // row and put the voice row below it that much too high.

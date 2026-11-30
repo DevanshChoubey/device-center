@@ -626,3 +626,41 @@ fn an_old_equalizer_alone_marks_the_sound_page() {
     let texts = painted_page(&rig, &device, SubPage::Sound);
     assert!(texts.iter().any(|t| t.starts_with("Values from ")));
 }
+
+#[cfg(feature = "snapshots")]
+mod ink {
+    use super::*;
+
+    // derived-doc: design/mock/index.html:310-314 (`.eq`: 230 high, padding 22 20 10; the band's
+    // range input has the browser's 2 px margin and is 149 high), :273-275 (`.slider-row`:
+    // padding 6 16 16, as tall as its text; the label and the value shrink with the 100 % wide
+    // range input, so the track starts at x 468.8 and the thumb of +2 is at 774..=797), commit
+    // 2428585. Observed in `design/compare/sound.dark.mock.png` (Google Chrome 142, Linux,
+    // 2026-11-30): the "400" label's ink rows 388..=395, the "Clear Bass" label's top row 419, the
+    // Clear Bass thumb's first column 774, the "Enhancements" title's top row 508.
+    #[test]
+    fn the_sound_page_is_laid_out_as_the_mocks_is() {
+        let mut rig = Rig::state("sound.dark");
+        let freq = rig
+            .ink_rows(420..470, 375..405, 120)
+            .expect("the 400 label");
+        let label = rig
+            .ink_rows(372..470, 400..460, 120)
+            .expect("the Clear Bass label");
+        let thumb = rig
+            .first_ink_column(480..1040, 400..460, 235)
+            .expect("the Clear Bass thumb");
+        let title = rig
+            .ink_rows(360..560, 500..545, 200)
+            .expect("the Enhancements title");
+        assert!(
+            freq.0.abs_diff(388) <= 1 && freq.1.abs_diff(395) <= 1,
+            "{freq:?}"
+        );
+        assert!(label.0.abs_diff(419) <= 1, "{label:?}");
+        assert!(thumb.abs_diff(774) <= 1, "{thumb}");
+        // Two text boxes above it (the page title and the footnote) are rounded to whole pixels by
+        // the browser and not by egui (gap G42): up to 1 px each. The row bug was 8 px.
+        assert!(title.0.abs_diff(508) <= 2, "{title:?}");
+    }
+}

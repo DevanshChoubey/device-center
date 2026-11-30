@@ -6,9 +6,53 @@ use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2
 use super::{black_shadow, faded, radius};
 use crate::theme::effect::{RANGE_DISABLED_OPACITY, RANGE_THUMB_SHADOW};
 use crate::theme::size::{
-    EQ_BAND_SLIDER_HEIGHT, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
+    EQ_BAND_SLIDER_HEIGHT, RANGE_MARGIN, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
+    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_VALUE_WIDTH,
 };
 use crate::theme::tokens::Palette;
+
+/// The widths a `.slider-row` gives its label, track and value (design/mock/index.html:273-275).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SliderRowColumns {
+    /// The label's width.
+    pub label: f32,
+    /// The track's width, without the range input's own margin.
+    pub track: f32,
+    /// The value's width.
+    pub value: f32,
+}
+
+/// The columns of a slider row `inner` wide (its width inside the padding), as the browser's flex
+/// layout sets them. The label is 100 wide, the range input is 100 % wide (plus its margin) and
+/// the value is 28 wide, with a gap between, so the three do not fit: each shrinks in proportion
+/// to its width, except that the value never goes below `value_min`, its text.
+/// derived-doc: design/mock/index.html:273-275, commit 2428585. Observed in the Chrome capture,
+/// 2026-11-30, for a 666 wide row: label 79.8, track 531.8, value 22.4.
+#[must_use]
+pub fn slider_row_columns(inner: f32, value_min: f32) -> SliderRowColumns {
+    let fixed = 2.0 * SLIDER_ROW_GAP + 2.0 * RANGE_MARGIN;
+    let label = SLIDER_LABEL_WIDTH;
+    let value = SLIDER_VALUE_WIDTH;
+    // Shrink all three by their share of the overflow (`flex-shrink: 1`, scaled by the width).
+    let over = label + inner + value + fixed - inner;
+    let total = label + inner + value;
+    let shrunk = value - over * value / total;
+    if shrunk >= value_min {
+        return SliderRowColumns {
+            label: label - over * label / total,
+            track: inner - over * inner / total,
+            value: shrunk,
+        };
+    }
+    // The value stops at its text (`min-width: auto`); the others share what is left.
+    let over = label + inner + value_min + fixed - inner;
+    let total = label + inner;
+    SliderRowColumns {
+        label: label - over * label / total,
+        track: inner - over * inner / total,
+        value: value_min,
+    }
+}
 
 /// What a slider reports in one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
