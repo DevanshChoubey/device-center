@@ -6,8 +6,8 @@ use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    BatteryView, FreshLine, LinkView, batteries, display_name, fresh_line, link_view,
-    settings_in_app,
+    BatteryView, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
+    link_is_connected, link_view, link_view_for, settings_in_app,
 };
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
@@ -190,7 +190,7 @@ pub(super) fn is_live(link: &LinkView) -> bool {
         LinkView::Live { .. } | LinkView::Snapshot { .. } => true,
         LinkView::Earlier { .. }
         | LinkView::NoValues
-        | LinkView::Connecting
+        | LinkView::Connecting { .. }
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
@@ -209,7 +209,7 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. } => true,
-        LinkView::Connecting | LinkView::NotConnected { .. } => false,
+        LinkView::Connecting { .. } | LinkView::NotConnected { .. } => false,
     }
 }
 
@@ -217,16 +217,6 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
 /// (design/mock/index.html:586, inline `--tone`).
 pub(super) fn tone(position: usize, live: bool) -> Color32 {
     if live { tone_for(position) } else { OFF_TONE }
-}
-
-fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
-    match snapshot.link {
-        LinkState::Connected { .. } => true,
-        LinkState::Connecting
-        | LinkState::Reconnecting { .. }
-        | LinkState::Lost { .. }
-        | LinkState::NotConnected { .. } => false,
-    }
 }
 
 /// The line that says what the device is set to, or why it says nothing.
@@ -262,7 +252,7 @@ pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
 
 /// The card of one device at `position`.
 pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Card {
-    let link = link_view(snapshot);
+    let link = link_view_for(snapshot, Scope::Summary);
     let live = is_live(&link);
     Card {
         id: snapshot.id,
@@ -704,6 +694,93 @@ mod tests {
         assert_eq!(h.connected[1].mode_line, "Ambient Sound");
         assert_eq!(h.connected[1].fresh.text, "Link lost 14:29");
         assert_eq!(h.not_connected[0].fresh.text, "Last seen yesterday, 19:05");
+    }
+
+    // derived-doc: design/mock/index.html:543 (the Reconnecting line), commit 2428585; G41: a card
+    // connecting over kept values draws that full line (no short form), grey, with its batteries
+    // old and not charging. It stays in Not connected and raises no lost-link alert.
+    #[test]
+    fn a_card_connecting_over_old_values_says_reconnecting_and_draws_batteries_old() {
+        use crate::view::device::{FreshKind, Level};
+        let mut s = lost(studio_cans(72));
+        s.link = LinkState::Connecting;
+        let h = home(&[s], &now());
+        assert_eq!(h.connected, []);
+        assert_eq!(h.alerts, []);
+        let card = &h.not_connected[0];
+        assert_eq!(card.fresh.text, "Reconnecting… · values from 14:29");
+        assert_eq!(card.fresh.kind, FreshKind::Stale);
+        assert!(card.off);
+        assert!(
+            card.batteries
+                .iter()
+                .all(|b| b.level == Level::Old && !b.charging && b.percent == Some(72)),
+            "{:?}",
+            card.batteries
+        );
+    }
+
+    // I1 on the card: it draws the batteries and the mode, so its "values from" time is theirs,
+    // never that of a reading only a page draws (here Speak-to-Chat, 2 minutes newer).
+    #[test]
+    fn a_card_dates_its_line_by_the_batteries_and_mode_it_draws() {
+        let newer = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: Freshness::Stale {
+                since: at("2026-11-25T14:31:00Z"),
+            },
+        };
+        let card_line = |link: LinkState| {
+            let mut s = lost(studio_cans(72));
+            s.speak_to_chat = newer.clone();
+            s.link = link;
+            let h = home(&[s], &now());
+            h.not_connected
+                .iter()
+                .chain(&h.connected)
+                .map(|c| c.fresh.text.clone())
+                .next()
+                .unwrap()
+        };
+        assert_eq!(
+            card_line(LinkState::Connecting),
+            "Reconnecting… · values from 14:29"
+        );
+        assert_eq!(
+            card_line(LinkState::Reconnecting {
+                lost_at: at("2026-11-25T14:31:00Z")
+            }),
+            "Reconnecting… · values from 14:29"
+        );
+        let connected = card_line(LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        });
+        assert_eq!(connected, "Connected · values from 14:29");
+    }
+
+    // R1: on a connected link a card shows a stale mode as "not read yet", so the mode does not
+    // date its line. The batteries are from 14:00, the mode from 14:20: the line says 14:00.
+    #[test]
+    fn a_connected_card_does_not_date_its_line_by_the_mode_it_hides() {
+        let mut s = lost(studio_cans(72));
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = Freshness::Stale {
+                    since: at("2026-11-25T14:00:00Z"),
+                };
+            }
+        }
+        if let Reading::Value { freshness, .. } = &mut s.listening {
+            *freshness = Freshness::Stale {
+                since: at("2026-11-25T14:20:00Z"),
+            };
+        }
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        let h = home(&[s], &now());
+        let card = h.connected.iter().chain(&h.not_connected).next().unwrap();
+        assert_eq!(card.fresh.text, "Connected · values from 14:00");
     }
 
     #[test]
