@@ -316,14 +316,15 @@ impl AppCore {
                 CloseStep::Wait
             };
         }
-        // Closing the window leaves the Add page too: scanning stops, an unconfirmed pairing is
-        // cancelled (q12).
-        if self.route == Route::AddDevice {
-            self.add.leave();
-        }
         // A manager that came up a moment ago must be shut down too, not dropped unseen.
         if self.poll_boot() {
             self.refresh();
+        }
+        // Closing the window leaves the Add page too: scanning stops, an unconfirmed pairing is
+        // cancelled (q12). After `poll_boot`, which enters the page when a manager arrives, so
+        // nothing re-enters it once it has left.
+        if self.route == Route::AddDevice {
+            self.add.leave();
         }
         let Some(manager) = self.manager.take() else {
             return CloseStep::Close;
@@ -430,7 +431,7 @@ impl AppCore {
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise
     /// at the next minute boundary (so "N min ago" moves on), never sooner than a second. The
     /// Add flow's own wake (`add_wake`, from [`AddFlow::poll`]) comes earlier when a timed state
-    /// is live, and is likewise never sooner than a second.
+    /// is live. It is floored at a second too, so a due wake may come up to a second late.
     fn repaint_after(&self, add_wake: Option<Duration>) -> Duration {
         if let Some(closing) = &self.closing {
             return closing.give_up_at.saturating_duration_since(Instant::now());
@@ -776,7 +777,8 @@ mod tests {
         core.add.arm_for_test(due);
         assert_eq!(core.tick().repaint_after, Some(Duration::from_secs(3)));
         clock.advance(2_500);
-        // Less than a second to go: not sooner than the idle floor, and never later than due.
+        // Less than a second to go: the 1 s floor applies, so a due wake may come up to a second
+        // late (accepted); it is never sooner than the floor.
         assert_eq!(core.tick().repaint_after, Some(MIN_IDLE));
     }
 
@@ -787,6 +789,50 @@ mod tests {
         assert!(core.add.is_active());
         assert_eq!(core.begin_close(), CloseStep::Close);
         assert!(!core.add.is_active(), "the Add flow was not told to leave");
+    }
+
+    // N1 (round 2): a manager that boots during `begin_close` must not re-enter the Add flow.
+    #[test]
+    fn a_manager_booting_during_close_does_not_reenter_the_add_page() {
+        let rt = paused_runtime();
+        let handle = rt.handle().clone();
+        let clock = at("2026-11-25T14:32:00Z");
+        let manager_clock = clock.clone();
+        let (built_tx, built_rx) = std::sync::mpsc::channel();
+        let source = Source::Built(Box::new(move || {
+            let transport =
+                testing::recorded(INIT, ReplayOptions::default()).map_err(|e| e.to_string())?;
+            let manager = testing::start_on(
+                &handle,
+                transport,
+                manager_clock,
+                noop(),
+                ManagerConfig::new(REPLAY_ID_KEY),
+            );
+            built_tx.send(()).ok();
+            Ok::<DeviceManager, String>(manager)
+        }));
+        let mut core = AppCore::new(
+            Boot::start(source, clock.clone(), noop()),
+            clock,
+            TimeZone::UTC,
+        );
+        // The page is opened while booting: the flow is entered with no manager.
+        core.go(Route::AddDevice);
+        assert!(core.add.is_active());
+        // Let the boot thread finish without the core polling it, so `begin_close` is the call
+        // that takes the manager in.
+        built_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = core.begin_close();
+        assert!(
+            core.manager.is_none(),
+            "the manager was not taken for shutdown"
+        );
+        assert!(
+            !core.add.is_active(),
+            "the Add flow was entered again by the boot"
+        );
     }
 
     #[test]
