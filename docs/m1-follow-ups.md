@@ -44,17 +44,19 @@ settled.
   waiting marker.
 - Done 2026-11-30 (6f0d286, `NotReadYet`): an `Error(NotReported)` from an earlier link carries over a link loss without its age. Map it
   the way busy readings are mapped.
-- `request()` / `mark_pending` take a stale value as `last_confirmed` for the EQ preset bands and
-  noise control.
+- Open: `request()` / `mark_pending` take a stale value as `last_confirmed` for the EQ preset bands
+  and noise control. dc-app only writes from fresh readings, but the API still allows a stale one.
 - Done 2026-11-30 (Task 4, `replay` feature): the `testing` feature is enabled on dc-cli's normal dependency, so it unifies into every front
   end. Add a dc-cli `replay` feature.
-- Removing a device does not end its running session or cancel an in-flight open. A re-listed
+- Open: removing a device does not end its running session or cancel an in-flight open. A re-listed
   device's new supervisor can then see a real `ProfileBusy` from our own old link and show
   `ControlChannelBusy` until a backoff retry. Race the open and the session against removal.
-- `jiff` `TimeZone::system()` silently falls back to UTC without zoneinfo (Windows).
-- `--replay` still creates the real device-id key file.
-- `dc watch` never prints a line for a value that disappears.
-- WI-C100 / WI-SP600N device class (Earbuds or neckband) is to be settled with the M2 mock.
+- Open (M3): `jiff` `TimeZone::system()` silently falls back to UTC without zoneinfo (Windows).
+- Open: `dc --replay` still creates the real device-id key file. The app is fixed (it does not
+  create the file under replay); the CLI is not.
+- Open: `dc watch` never prints a line for a value that disappears.
+- Open, owner's call: the WI-C100 / WI-SP600N device class (earbuds or neckband). The mock has no
+  neckband, so M2 does not settle it.
 - Manager lifecycle:
   - Done 2026-11-30 (test `drop_without_shutdown_closes_links`; no code change was needed):
     dropping the manager without calling shutdown is untested.
@@ -66,8 +68,12 @@ settled.
     re-listed gets a second supervisor. An ending supervisor now touches only the entry it served.
   - Done 2026-11-30 (`event_stream_ends_after_shutdown_start_on`): the `start_on` event stream
     never ends. The manager closes its event hub once every supervisor has ended.
-- The device-id key file is written after it is created. A temp file plus a no-replace link would
-  avoid a 0-byte read on two simultaneous first runs.
+- Open: the device-id key file is written after it is created. A temp file plus a no-replace link
+  would avoid a 0-byte read on two simultaneous first runs.
+- M5 (release builds): build each shipped binary with `cargo build --release -p <crate>
+  --no-default-features`. dc-cli and dc-app both default to the `replay` feature, which enables
+  `dc-api/testing`; a release must not carry that seam. `crates/dc-app` also has `test-seams`
+  and `snapshots`, which are never part of a release.
 
 ## Protocol and transport, when convenient
 

@@ -109,12 +109,26 @@ fn draw(
     intent
 }
 
-/// A line of text of the head at its side padding, named for assistive tools.
-fn head_line(ui: &mut Ui, text: &str, spec: crate::theme::text::TextSpec, ink: Color32) {
+/// A line of text of the head at its side padding, named for assistive tools. The title is the
+/// mock's `<h1>` (design/mock/index.html:598, commit 2428585), so it is a level 1 heading.
+fn head_line(
+    ui: &mut Ui,
+    text: &str,
+    spec: crate::theme::text::TextSpec,
+    ink: Color32,
+    title: bool,
+) {
     let width = ui.available_width();
     let galley = galley(ui, text, spec, ink, width - 2.0 * HEAD_PAD_X);
     let (area, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    if title {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(egui::accesskit::Role::Heading);
+            node.set_level(1);
+            node.set_label(text);
+        });
+    }
     ui.painter()
         .galley(area.min + vec2(HEAD_PAD_X, 0.0), galley, ink);
 }
@@ -122,10 +136,10 @@ fn head_line(ui: &mut Ui, text: &str, spec: crate::theme::text::TextSpec, ink: C
 /// `.home-head`: the title and the count line.
 fn head(ui: &mut Ui, counts: &str, counted: bool, pal: &Palette) {
     ui.add_space(HEAD_PAD_TOP);
-    head_line(ui, "Your devices", HOME_TITLE, pal.text);
+    head_line(ui, "Your devices", HOME_TITLE, pal.text, true);
     if counted {
         ui.add_space(HEAD_SUB_MARGIN_TOP);
-        head_line(ui, counts, HOME_SUB, pal.text_2);
+        head_line(ui, counts, HOME_SUB, pal.text_2, false);
     }
 }
 

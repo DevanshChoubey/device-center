@@ -3,7 +3,7 @@
 use egui::Color32;
 
 /// Light or dark. Follows the system theme and defaults to dark (mock `body data-theme="dark"`,
-/// design/mock/index.html:387).
+/// design/mock/index.html:388).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeMode {
     /// The default.
@@ -147,9 +147,9 @@ const DARK: Palette = Palette {
     red: c(255, 90, 80, 255),
 };
 
-/// The solid window background, light: design/mock/index.html:366 (`#fafafb`).
+/// The solid window background, light: design/mock/index.html:367 (`#fafafb`).
 const SOLID_WINDOW_LIGHT: Color32 = Color32::from_rgb(0xfa, 0xfa, 0xfb);
-/// The solid window background, dark: design/mock/index.html:367 (`#242424`).
+/// The solid window background, dark: design/mock/index.html:368 (`#242424`).
 const SOLID_WINDOW_DARK: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
 
 /// The palette for a theme and material. Only the window background differs between materials.
