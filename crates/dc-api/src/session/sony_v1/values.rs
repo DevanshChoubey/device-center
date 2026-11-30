@@ -3,7 +3,7 @@
 
 //! Reading bookkeeping for the Sony v1 session: what is awaited, and how readings change.
 
-use dc_core::{Freshness, Part, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
 
@@ -90,37 +90,6 @@ impl Replies {
         let slot = self.slot(want);
         *slot = slot.wrapping_add(1);
     }
-}
-
-/// Replaces a reading in place with `f` of it.
-pub(super) fn update<T>(reading: &mut Reading<T>, f: impl FnOnce(Reading<T>) -> Reading<T>) {
-    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-    *reading = f(old);
-}
-
-/// A pending write on this reading becomes not confirmed.
-pub(super) fn time_out<T>(reading: Reading<WriteState<T>>) -> Reading<WriteState<T>> {
-    match reading {
-        Reading::Value { value, freshness } => Reading::Value {
-            value: value.time_out(),
-            freshness,
-        },
-        Reading::Unsupported { .. } | Reading::Error(_) => reading,
-    }
-}
-
-/// The device reported `value`: it is the confirmed value now (`WriteState::observe`).
-pub(super) fn observe<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
-    update(reading, |old| match old {
-        Reading::Value { value: state, .. } => Reading::Value {
-            value: state.observe(value),
-            freshness,
-        },
-        Reading::Unsupported { .. } | Reading::Error(_) => Reading::Value {
-            value: WriteState::Confirmed(value),
-            freshness,
-        },
-    });
 }
 
 pub(super) fn freshness(pushed: bool, now: Timestamp) -> Freshness {

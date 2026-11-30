@@ -63,10 +63,11 @@ mod values;
 mod write;
 
 use self::values::{
-    Replies, Want, battery_kind, battery_kinds, freshness, gate, observe, parts_of, read_error,
-    text_read_error, time_out, unsupported, update,
+    Replies, Want, battery_kind, battery_kinds, freshness, gate, parts_of, read_error,
+    text_read_error, unsupported,
 };
 use self::write::PendingWrite;
+use super::reading::{observe, time_out, update};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, WriteOutcome};
 

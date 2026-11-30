@@ -6,8 +6,10 @@
 //! - `name` (optional): the advertised name.
 //! - `model` (optional): a model table name such as `WH-1000XM4`. The device is then presented
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
-//!   prefix>` so that it matches that model. Without `model` it advertises no Sony UUID and is
-//!   listed as not recognised.
+//!   prefix>` so that it matches that model. A Galaxy Buds model name such as `Galaxy Buds Pro`
+//!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
+//!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   recognised.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
@@ -18,7 +20,8 @@
 use std::sync::Arc;
 
 use dc_core::Clock;
-use dc_protocol::model::SONY_V1_UUID;
+use dc_protocol::galaxy::models::match_galaxy;
+use dc_protocol::model::{DeviceFacts, GALAXY_MEP_UUID, SONY_V1_UUID, SPP_UUID, Uuid128};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
@@ -27,6 +30,7 @@ use dc_transport::{
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
+use crate::frames::{FrameSink, Tap};
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -104,6 +108,13 @@ pub fn start_on(
     DeviceManager::start_on(runtime, transport, clock, repaint, config)
 }
 
+/// `transport` with the frame tap of `sink` on its links, as a manager built with
+/// [`ManagerConfig::frames`] wraps it, so a test can open a link and read what the sink records.
+/// The tap learns which paired devices are Galaxy Buds from `paired_devices`, so call that first.
+pub fn tapped(transport: ReplayTransport, sink: FrameSink, id_key: [u8; 32]) -> ReplayTransport {
+    Arc::new(Tap::new(transport, sink, id_key))
+}
+
 fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTransport, ReplayError> {
     let fixture = parse(text).map_err(|e| ReplayError::Fixture(e.to_string()))?;
     let addr = fixture
@@ -113,12 +124,16 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
     let name = fixture.header_value("name").map(str::to_owned);
     let (uuids, mut modalias) = match fixture.header_value("model") {
         Some(model) => {
-            let prefix = SONY_MODELS
-                .iter()
-                .find(|m| m.name == model)
-                .and_then(|m| m.modalias_prefix)
-                .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
-            (vec![SONY_V1_UUID], Some(format!("bluetooth:{prefix}")))
+            if let Some(uuids) = galaxy_uuids(model) {
+                (uuids, None)
+            } else {
+                let prefix = SONY_MODELS
+                    .iter()
+                    .find(|m| m.name == model)
+                    .and_then(|m| m.modalias_prefix)
+                    .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
+                (vec![SONY_V1_UUID], Some(format!("bluetooth:{prefix}")))
+            }
         }
         None => (Vec::new(), None),
     };
@@ -145,6 +160,27 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<RecordedTranspo
         transport = transport.disconnect_at(ms);
     }
     Ok(transport)
+}
+
+/// The UUIDs a Galaxy Buds model advertises: MEP, SPP and the first colour id the detector
+/// resolves to that model (found by asking the detector itself, so there is no second table).
+fn galaxy_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    let prefix = "d908aab5-7a90-4cbe-8641-86a553db";
+    (0..=u16::MAX).find_map(|id| {
+        let uuids = vec![
+            GALAXY_MEP_UUID,
+            SPP_UUID,
+            Uuid128::parse(&format!("{prefix}{id:04x}"))?,
+        ];
+        let facts = DeviceFacts {
+            name: None,
+            modalias: None,
+            uuids: &uuids,
+        };
+        match_galaxy(&facts)
+            .is_some_and(|m| m.model.name == model)
+            .then_some(uuids)
+    })
 }
 
 fn first_addr(device: &RecordedTransport) -> Option<BtAddr> {

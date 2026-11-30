@@ -6,6 +6,10 @@ use dc_core::{
     Battery, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading, WriteState,
 };
 
+pub use crate::galaxy_snapshot::{
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
+    NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
+};
 pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
@@ -88,6 +92,10 @@ pub struct DeviceSnapshot {
     pub voice_notifications: Reading<WriteState<bool>>,
     /// The hosts the device is paired with, in the order it lists them.
     pub paired_hosts: Reading<Vec<PairedHost>>,
+    /// The readings only Galaxy Buds have; `None` on every other device. On a Galaxy device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub galaxy: Option<GalaxyReadings>,
 }
 
 impl DeviceSnapshot {
@@ -118,6 +126,7 @@ impl DeviceSnapshot {
             auto_power_off: Reading::Error(ReadError::NotConnected),
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
+            galaxy: None,
         }
     }
 }
@@ -143,6 +152,8 @@ pub enum Setting {
     AutoPowerOff(AutoPowerOff),
     /// Turn voice notifications on or off.
     VoiceNotifications(bool),
+    /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
+    Galaxy(GalaxySetting),
 }
 
 /// How a write ended.
