@@ -473,6 +473,9 @@ async fn v2_support2_unanswered_fails_init() {
     assert_eq!(s.paired_hosts, Reading::Error(ReadError::NoReply));
 }
 
+// derived-upstream: sonySocketV2.js:_parseSupportFunctionInfo (:151-164) c7d169b; the list in
+// `T1_TRAILING_BYTE` is 6 bytes (`07 00 01 28 00 00`). Refusing it with `InvalidValue` is our
+// deviation (rule A8); upstream accepts trailing bytes.
 fn support_list_error() -> ReadError {
     ReadError::InvalidValue {
         what: "support list length",
@@ -576,42 +579,64 @@ async fn v2_list_reasons_of_the_last_link_are_cleared_on_a_new_link() {
 
 // Plan Focus 5: a refresh after an init that failed (here, the command-2 list never came) runs
 // init again, as on v1, so `initialised` can still become true and the supervisor's backoff
-// can start over. Only a completed init makes a refresh a plain read.
+// can start over. In lockstep: the second
+// init is the whole of `XM5_INIT` again from 20 s, and any other write is a mismatch.
 #[tokio::test(start_paused = true)]
 async fn v2_refresh_after_a_failed_init_runs_init_again() {
-    let device = PairedDevice {
-        addr: ADDR,
-        name: Some("Studio Cans".to_owned()),
-        modalias: None,
-        uuids: vec![SONY_V2_UUID],
-        connected: true,
-    };
-    let transport = RecordedTransport::new(device, parse(XM5_INIT).unwrap());
-    let link = transport
-        .open(
-            ADDR,
-            LinkProfile::Rfcomm {
-                service: SONY_V2_UUID,
-            },
-        )
-        .await
-        .unwrap();
-    let snapshot = DeviceSnapshot::not_connected(
-        DeviceId::from_bytes(ID),
-        Some("Studio Cans".to_owned()),
-        Some(xm5().name),
-        Some(xm5().class),
+    let mut h = start_v2(
+        &format!("{}{}", streams::T2_SILENT, streams::XM5_REINIT),
+        xm5(),
+        None,
+    )
+    .await;
+    h.until("battery no reply", |s| {
+        s.battery.first().map(|p| &p.reading) == Some(&Reading::Error(ReadError::NoReply))
+    })
+    .await;
+    // init gave up at 15060 (see `v2_support2_unanswered_fails_init`); nothing is written until
+    // the refresh, and it is not a plain read: that would ask the battery, not the protocol
+    h.at(19_900).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert_eq!(
+        h.state.borrow().listening,
+        Reading::Error(ReadError::NoReply)
     );
-    let (state, _) = watch::channel(snapshot);
-    let (_commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    let mut session =
-        crate::session::sony_v1::Session::new(link, xm5(), Clock::fixed(ms(0)), state, rx);
-    session.protocol = crate::session::sony_v1::protocol::Protocol::V2 { context: None };
-    // the T1 list arrived (derived-upstream: `07 00 01 28 00`, single THD), T2 did not
-    session.learn_support(&[0x28]);
-    assert!(!session.learned());
-    session.initialised = true;
-    assert!(session.learned());
+    h.at(20_000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    let s = hosts_done(&mut h).await;
+    // derived-upstream: as `xm5_init_reads_every_value`'s readings, the same replies 20 s on
+    assert_eq!(
+        s.firmware,
+        Reading::Value {
+            value: "1.2.3".to_owned(),
+            freshness: snapshot_at(20_040),
+        }
+    );
+    assert_eq!(
+        s.battery,
+        single(Reading::Value {
+            value: battery(80, false),
+            freshness: snapshot_at(20_100),
+        })
+    );
+    assert_eq!(
+        s.equalizer,
+        value(
+            Equalizer {
+                preset: EqPreset::Bright,
+                bands: [0, 2, 3, 0, -1, 1],
+            },
+            20_120
+        )
+    );
+    assert_eq!(
+        s.paired_hosts,
+        Reading::Value {
+            value: Vec::new(),
+            freshness: snapshot_at(20_280),
+        }
+    );
+    quiet_after(&h, 40_000).await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -181,3 +181,4 @@ models stay Untested.
   by `DeviceSnapshot::galaxy`, not by a brand type (dc-core `Brand` has Sony only).
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
+- No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).

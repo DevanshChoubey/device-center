@@ -1138,8 +1138,8 @@ impl Session {
 
     /// Init gave up: every reading the init would have read becomes `Error(error)` (`NoReply`
     /// when the device did not answer, a typed error when it answered with a list we cannot
-    /// read), except the firmware, which is `NoReply` if its reply did not arrive (`firmware_before`
-    /// is the reply count at init start).
+    /// read), except the firmware, which is `NoReply` if its reply did not arrive
+    /// (`firmware_before` is the reply count at init start).
     fn init_failed(&mut self, firmware_before: u32, error: &ReadError) {
         if self.replies.get(Want::Firmware) == firmware_before {
             self.unread(Want::Firmware, &ReadError::NoReply);

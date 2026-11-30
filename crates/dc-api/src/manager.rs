@@ -8,15 +8,15 @@
 //!   context.
 //! - The manager task lists paired devices at start and again on every [`TransportEvent`]
 //!   (events only say "look again"; the listing is the truth). It owns one supervisor task per
-//!   connected Sony v1 or Galaxy Buds (Pro layout) device.
+//!   connected Sony v1, Sony v2 or Galaxy Buds device whose model has a ported session.
 //! - A supervisor opens the control channel, runs the session, and after a drop or a busy
 //!   channel reopens it on the backoff schedule, while the OS still reports the device connected.
 //! - Front-end calls only take a short `std` mutex, read `watch` values and `try_send` to a
 //!   session; they never wait on the device.
 //!
-//! Link states a Sony v1 device goes through: `NotConnected` → `Connecting` → `Connected`
-//! (session running) → on a drop `Lost { at }` (set by the session), immediately replaced by
-//! `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
+//! Link states a Sony v1, Sony v2 or Galaxy device goes through: `NotConnected` → `Connecting` →
+//! `Connected` (session running) → on a drop `Lost { at }` (set by the session), immediately
+//! replaced by `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
 //! `Lost` if not. A busy control channel shows `Connected` (audio is connected) with every
 //! reading `Error(ControlChannelBusy)`.
 
@@ -137,7 +137,9 @@ enum Kind {
 impl Kind {
     fn of(device: &PairedDevice) -> Self {
         // Galaxy first, with the same facts and the same call as the frame tap, so a device is
-        // never opened as Galaxy and recorded as anything else, or the reverse.
+        // never opened as Galaxy and recorded with another scrubber. The reverse is not
+        // guaranteed: a stale tap entry can leave a non-Galaxy device recorded with a not-masked
+        // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
         }
@@ -239,7 +241,7 @@ pub(crate) async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     let _ = cancel.wait_for(|c| *c).await;
 }
 
-/// Who holds a Sony v1 device's control channel right now.
+/// Who holds a Sony v1, Sony v2 or Galaxy device's control channel right now.
 #[derive(Debug)]
 pub(crate) enum Control {
     /// No session: not connected, connecting, or waiting to reconnect.
@@ -548,8 +550,8 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
 }
 
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
-/// names and model matches, and starts a supervisor for every connected Sony v1 device without
-/// one.
+/// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
+/// Galaxy device with a ported session and no supervisor yet.
 async fn relist(shared: &Arc<Shared>, supervisors: &mut JoinSet<DeviceId>) -> Result<(), ApiError> {
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,

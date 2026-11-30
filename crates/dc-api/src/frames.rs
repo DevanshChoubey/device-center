@@ -241,7 +241,9 @@ pub(crate) struct Tap {
     names: Arc<Mutex<Vec<Vec<u8>>>>,
     /// The framing of every paired device that matches a Galaxy model, by address. The family
     /// decides the scrubber, not the UUID: Galaxy Buds connect on the generic SPP UUID.
-    /// Devices no longer listed stay: a stale entry only picks the stricter scrubber.
+    /// Devices no longer listed stay. A stale entry means a non-Galaxy device that later appears
+    /// at that address is recorded with a not-masked warning (each unframed run counts as
+    /// unmasked >= 1).
     galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
 }
 
@@ -282,8 +284,9 @@ impl Tap {
 
 /// The Galaxy model a paired device matches, if any. The one place the facts of a device are
 /// turned into the "is this a Galaxy device" decision: the device manager (which opens the
-/// link) and the frame tap (which picks the recording scrubber) both call it, so a device is
-/// never opened as Galaxy and recorded as anything else, or the reverse.
+/// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
+/// is opened as Galaxy is not recorded with another scrubber. The reverse is not guaranteed: a
+/// stale tap entry can outlive a listing that stops matching (see `Tap::galaxy`).
 pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
     match_galaxy(&DeviceFacts {
         name: device.name.as_deref(),
@@ -310,7 +313,9 @@ impl Transport for Tap {
             for device in &devices {
                 // A matched address is never removed: the manager keeps a supervised device's
                 // kind across listings, so it may still open a Galaxy link after a listing
-                // stops matching; a stale entry only picks the stricter scrubber (I1).
+                // stops matching. A stale entry means a non-Galaxy device that later appears at
+                // that address is recorded with a not-masked warning (each unframed run counts as
+                // unmasked >= 1) (I1).
                 if let Some(m) = galaxy_of(device) {
                     matches.insert(device.addr, Framing::of(&m.model.caps));
                 }
