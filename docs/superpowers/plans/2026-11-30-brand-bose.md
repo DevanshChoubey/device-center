@@ -91,9 +91,10 @@ We follow the names and ids, not the file names.
   firmware only, as upstream. Each gets its settings when upstream enables them.
 - **App screens** (mock first), Windows and macOS transports.
 
-## Calls made in this plan (owner to check)
+## Calls made in this plan (owner rulings 2026-11-30 folded in)
 
-1. **Lengths are minimums, as upstream, except where upstream checks an exact length.**
+1. **Lengths are minimums, as upstream, except where upstream checks an exact length**
+   (owner ruling: accepted, each recorded as a deviation row pending observed captures).
    - Bose frames have no checksum; the only length is header byte 3, and every frame is cut to
      exactly that length (rule A8).
    - Inside a payload, upstream reads fixed offsets and checks only a minimum (`< 1`, `< 2`, `< 3`,
@@ -140,10 +141,13 @@ We follow the names and ids, not the file names.
      is `Live` (pushed through the notification blocks).
 5. **Init order is upstream's, minus what is not ported** (`_getConfiguration` :370-431):
    - INIT (`0001` GET) first on `legacy` models (QC35, QC35 II), reply ignored (:48-53).
-   - Notifications by block (`0902` SETGET), with upstream's blocks: 0, 1, 5, 9, plus 4 with
-     multipoint and 31 with audio modes (:433-455). This is protocol setup, sent once, not a
-     user setting, and not confirmed (as Galaxy's 0x88). Block 4 is kept although device
-     management is not ported: its pushes decode as `Unknown` and the scrubber masks them.
+   - Notifications by block (`0902` SETGET): blocks 0, 1, 5, 9, plus 31 with audio modes. This
+     is protocol setup, sent once, not a user setting, and not confirmed (as Galaxy's 0x88).
+   - **Block 4 is not subscribed (owner ruling; deviation).** Upstream adds block 4 on models
+     with `dualConnection` (:433-455). Nothing ported reads it, and its pushes carry other
+     devices' identities (host addresses and names). Deviation row: "add back with a test if
+     the buds need it". If a device pushes those frames anyway, they decode as `Unknown` and the
+     scrubber masks them.
    - Then firmware, battery, charging, in-ear, EQ, ANR, current audio mode, CNC, spatial,
      multipoint, sidetone, auto answer, auto pause, auto transparency, voice prompts, auto-off,
      each only if the model lists it.
@@ -269,7 +273,7 @@ Each gets a `docs/interface-requests.md` row in the task that makes it (rule C8)
    confirmed value shown, exactly one SET on the wire. For EQ, a band that does not confirm stops
    the sequence. Owner: Task 9 `error_reply_is_not_confirmed`,
    `other_value_is_not_confirmed_and_not_resent`, `eq_stops_at_first_unconfirmed_band`.
-4. **A recording of a device that pushes its host list (block 4) or a mode name:** host
+4. **A recording of a device that pushes its host list (unsubscribed block 4) or a mode name:** host
    addresses, host names and mode names are masked; battery and firmware are kept; the address
    and name inside a kept payload are still masked. Owner: Task 5
    `device_list_and_info_are_masked`, `address_inside_kept_payload_is_masked`; Task 7
@@ -416,7 +420,7 @@ device. No screen, layout or copy changes: a Bose device's page uses the existin
     | battery GET (`0202`) | `02 02 01 00` |
     | ANR SETGET high (`0106`, `[01]`) | `01 06 02 01 01` |
     | audio mode START index 1 (`1F03`, `[01 00]`) | `1f 03 05 02 01 00` |
-    | notifications SETGET (`0902`, `[01 80 00 02 33]`) | `09 02 02 05 01 80 00 02 33` |
+    | notifications SETGET (`0902`, `[01 80 00 02 23]`) | `09 02 02 05 01 80 00 02 23` |
 
   - `decodes_status`: `02 02 03 04 3c 00 00 00` → function `0x0202`, `Status`, flags 0, payload
     `3c 00 00 00`.
@@ -510,12 +514,14 @@ device. No screen, layout or copy changes: a Bose device's page uses the existin
 - `SetAutoPowerOff(m)`: `m` in the model's table, else `OutOfRange`.
 - `SetVoicePrompts`: language code ≤ `0x1F`, else `OutOfRange`; `battery_announce: Some` on a
   device that reported no support → `NotOnModel`.
-- `notification_blocks`: blocks 0, 1, 5, 9, plus 4 if `dual_connection`, plus 31 if
-  `audio_modes`; block b sets bit `b % 8` of byte `3 − b / 8`.
+- `notification_blocks`: blocks 0, 1, 5, 9, plus 31 if `audio_modes`; block b sets bit `b % 8`
+  of byte `3 − b / 8`. Upstream's block 4 (with `dual_connection`) is left out (call 5).
 
 - [ ] **Step 1: Write the failing tests.** Provenance as in Task 3, naming the function's lines.
-  - `notification_blocks_per_model`: QC Ultra Earbuds → `80 00 02 33`; QC35 and QC35 II →
-    `00 00 02 33`; the four battery-only models → `00 00 02 23`.
+  - `notification_blocks_per_model`: QC Ultra Earbuds → `80 00 02 23`; QC35, QC35 II and the
+    four battery-only models → `00 00 02 23`.
+  - `block_4_is_never_subscribed`: for every model, bit 4 of byte 3 is clear (`& 0x10 == 0`),
+    including the models with `dual_connection` (owner ruling, call 5).
   - `get_requests_match_upstream`: every GET in the table, byte for byte.
   - `set_requests_match_upstream`:
     - `SetAnr(High)` on QC35 → `01 06 02 01 01`; `Low` → `… 01 03`; `Off` → `… 01 00`.
@@ -735,7 +741,7 @@ device. No screen, layout or copy changes: a Bose device's page uses the existin
   `model`; `address: 02:00:00:00:00:01`; `name` ("Pocket Buds" or "Studio Cans");
   `note`: values and the bytes upstream does not read are synthetic, not observed; reply
   layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing
-  and pairing mode (call 5).
+  and pairing mode, and does not subscribe notification block 4 (call 5).
 - Timing: request at `t`, its reply at `t + 20`, the next request at `t + 21`, starting at 0.
 
 **Fixture frames** (out → in). Meanings derived-upstream from Task 4's table.
@@ -743,7 +749,7 @@ device. No screen, layout or copy changes: a Bose device's page uses the existin
 | Step | `qc_ultra_earbuds_init_derived.txt` (4072) | `qc35_ii_init_derived.txt` (4020) |
 | --- | --- | --- |
 | init | (not legacy) | `00 01 01 00` → `00 01 03 00` (empty, ignored) |
-| notifications | `09 02 02 05 01 80 00 02 33` → `09 02 03 04 80 00 02 33` | `09 02 02 05 01 00 00 02 33` → `09 02 03 04 00 00 02 33` |
+| notifications | `09 02 02 05 01 80 00 02 23` → `09 02 03 04 80 00 02 23` | `09 02 02 05 01 00 00 02 23` → `09 02 03 04 00 00 02 23` |
 | firmware | `00 05 01 00` → `00 05 03 05 31 2e 32 2e 33` ("1.2.3") | → `00 05 03 05 34 2e 35 2e 36` ("4.5.6") |
 | battery | `02 02 01 00` → `02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03` (L70 R65 case 50) | → `02 02 03 01 50` (80) |
 | charging | `02 05 01 00` → `02 05 03 01 01` (case charging) | → `02 05 03 01 00` (not charging) |
@@ -866,7 +872,7 @@ All over the QCUE stream unless named.
 
 The group is nested, not flattened as Galaxy's is, so Bose names never collide with Sony, Galaxy
 or the other brands landing in parallel (`sidetone` and `auto-power-off` already exist with other
-values). This is a ruling, reported in the PR.
+values). Owner ruling: accepted, and now the convention for every brand ported after Galaxy.
 
 **Interfaces:**
 - Subcommands (each says on which models it exists; a model without it is refused by `dc-api`):
@@ -924,7 +930,9 @@ values). This is a ruling, reported in the PR.
   Nothing is tested on Bose hardware"; update the 0.1.0/next-release sentence if the integration
   branch has one.
 - [ ] **Step 3: `docs/upstream-sync.md`:** a `boseBuds` row in Brand modules at `c7d169b` (files
-  as in this plan's Architecture); deviation rows for calls 1, 2, 3, 5 (what is not sent), 6, 7
+  as in this plan's Architecture); deviation rows for call 1 (one row per minimum-length read,
+  "pending observed captures"; EQ exact and battery whole records named), calls 2, 3, 5 (what
+  is not sent, and block 4 not subscribed: "add back with a test if the buds need it"), 6, 7
   (the EQ get-when-unchanged and the band-id check) and 9's held charging; a note row that four
   configs have every setting commented out upstream and that `QC35SE.js` is the QC35 II.
 - [ ] **Step 4: `docs/m1-follow-ups.md`:** a "Bose" section with each item under **Not in this
@@ -938,7 +946,8 @@ values). This is a ruling, reported in the PR.
 ### Task 12: hardware check (a person with a Bose device)
 
 The owner has no Bose hardware (test devices: Windows, Mac, WH-1000XM4), so this task waits for
-a contributor or a borrowed device. Until then every Bose row stays 🟡 Untested. Linux, the device
+a contributor or a borrowed device (owner ruling: every model ships Supported (Untested); this
+is the owner/contributor check). Until then every Bose row stays 🟡 Untested. Linux, the device
 paired.
 
 - [ ] **Step 1: Recognition.** `dc list` shows the model. Note the modalias BlueZ reports and
