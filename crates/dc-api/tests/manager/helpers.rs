@@ -185,12 +185,13 @@ pub(crate) struct Scripted {
     pub injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
     /// Whether the device is in the paired-device listing (it is by default).
     pub listed: AtomicBool,
+    /// When set, every listing fails with this error (as BlueZ does while the adapter is off, or
+    /// macOS while Bluetooth access is denied).
+    pub listing_error: Mutex<Option<TransportError>>,
     /// When set, every listing from then on never answers.
     pub listing_hangs: AtomicBool,
     /// How long each open takes before it answers, in milliseconds.
     pub open_delay_ms: AtomicU64,
-    /// When set, every listing fails with this error.
-    pub list_error: Mutex<Option<TransportError>>,
 }
 
 impl Scripted {
@@ -206,9 +207,9 @@ impl Scripted {
             forget_calls: AtomicUsize::new(0),
             injected: Mutex::new(Vec::new()),
             listed: AtomicBool::new(true),
+            listing_error: Mutex::new(None),
             listing_hangs: AtomicBool::new(false),
             open_delay_ms: AtomicU64::new(0),
-            list_error: Mutex::new(None),
         }
     }
 
@@ -235,7 +236,7 @@ impl Transport for Scripted {
             if self.listing_hangs.load(Ordering::SeqCst) {
                 std::future::pending::<()>().await;
             }
-            let failure = self.list_error.lock().unwrap().clone();
+            let failure = self.listing_error.lock().unwrap().clone();
             if let Some(error) = failure {
                 return Err(error);
             }

@@ -35,9 +35,30 @@ pub fn btn(
     } else {
         (BTN, BTN_HEIGHT, BTN_PAD_X)
     };
-    draw(ui, text, (kind, spec), enabled, pal, |text_width| {
+    draw(ui, text, (kind, spec), None, enabled, pal, |text_width| {
         vec2(text_width + 2.0 * pad, height)
     })
+}
+
+/// A small plain button whose text takes `ink` instead of `--text`: the mock's `.btn` sets no text
+/// colour, so a button inside a coloured line takes that line's colour (`.mode-status.err .btn`
+/// is red, design/mock/index.html:272, :615).
+pub fn btn_small_inked(
+    ui: &mut Ui,
+    text: &str,
+    ink: Color32,
+    enabled: bool,
+    pal: &Palette,
+) -> Response {
+    draw(
+        ui,
+        text,
+        (BtnKind::Plain, BTN_SMALL),
+        Some(ink),
+        enabled,
+        pal,
+        |text_width| vec2(text_width + 2.0 * BTN_SMALL_PAD_X, BTN_SMALL_HEIGHT),
+    )
 }
 
 /// As [`btn`] for a button of a given `size` (`.dialog-actions .btn`: `flex: 1; height: 38px`,
@@ -50,7 +71,7 @@ pub fn btn_sized(
     enabled: bool,
     pal: &Palette,
 ) -> Response {
-    draw(ui, text, (kind, BTN), enabled, pal, |_| size)
+    draw(ui, text, (kind, BTN), None, enabled, pal, |_| size)
 }
 
 /// Lays out, paints and senses one button; `size_of` gives its size from the width of its text.
@@ -58,14 +79,15 @@ fn draw(
     ui: &mut Ui,
     text: &str,
     (kind, spec): (BtnKind, TextSpec),
+    ink_override: Option<Color32>,
     enabled: bool,
     pal: &Palette,
     size_of: impl FnOnce(f32) -> Vec2,
 ) -> Response {
-    let ink = match kind {
+    let ink = ink_override.unwrap_or(match kind {
         BtnKind::Plain => pal.text,
         BtnKind::Primary | BtnKind::Red => Color32::WHITE,
-    };
+    });
     let opacity = if enabled { 1.0 } else { DISABLED_OPACITY };
     let galley = galley(ui, text, spec, faded(ink, opacity), f32::INFINITY);
     let size = size_of(galley.size().x);

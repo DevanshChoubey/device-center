@@ -8,10 +8,17 @@
 
 #[cfg(target_os = "linux")]
 mod bluez;
+#[cfg(target_os = "linux")]
+mod bluez_pair;
+#[cfg(target_os = "linux")]
+mod bluez_scan;
+#[cfg(feature = "fake")]
+mod fake_radio;
 mod fixture;
 pub mod iobluetooth;
 mod link;
 mod modalias;
+mod radio;
 mod recorded;
 mod redact;
 mod system;
@@ -19,10 +26,22 @@ pub mod winrt;
 
 #[cfg(target_os = "linux")]
 pub use bluez::BluezTransport;
+#[cfg(feature = "fake")]
+#[allow(
+    unused_imports,
+    unreachable_pub,
+    reason = "a glob re-export: not every item is used in every build"
+)]
+pub use fake_radio::*;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
 pub use link::{
     BoxFuture, BtAddr, Link, LinkProfile, PERMISSION_DENIED, PairedDevice, Transport,
     TransportError, TransportEvent,
+};
+pub use radio::{
+    ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_ANSWERS,
+    PAIR_EVENTS, PairError, PairEvent, PairSession, Paired, Prompt, SCAN_EVENTS, ScanEvent,
+    ScanSession,
 };
 pub use recorded::RecordedTransport;
 pub use system::{system_backend, system_transport};

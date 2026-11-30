@@ -9,15 +9,21 @@
 //! [`recording_header`] and [`recording_line`] write the fixture text format that
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
-//! masked inside Sony frames (`dc_protocol::sony::scrub`); what could not be masked is counted
-//! in [`FrameRecord::unmasked`], and [`with_unmasked_warning`] says so in the file.
+//! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
+//! masked (an address or name passed through, or a Sony paired-host list blanked because it could
+//! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
+//! [`with_unmasked_warning`] says so in the file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
-use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::galaxy::frame::Framing;
+use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
+use dc_protocol::galaxy::scrub::GalaxyScrubber;
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -27,6 +33,12 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::device_id::device_id;
+
+/// The fixture header that names the Sony protocol a replayed device speaks.
+pub const PROTOCOL_HEADER: &str = "protocol";
+/// The only value of [`PROTOCOL_HEADER`]: the device advertises the Sony v2 service. An absent
+/// header means v1.
+pub const PROTOCOL_V2: &str = "v2";
 
 /// The address a recording uses instead of the device's (rule E8: locally administered range).
 pub const RECORDING_ADDRESS: &str = "02:00:00:00:00:01";
@@ -60,8 +72,9 @@ pub struct FrameRecord {
     pub bytes: Vec<u8>,
     /// Addresses and names masked in these bytes (always 0 for an unmasked sink).
     pub masked: u32,
-    /// Addresses and names found in these bytes where they could not be masked, left as they
-    /// are (always 0 for an unmasked sink).
+    /// Items in these bytes the scrubber could not confirm it masked fully: an address or name
+    /// outside a decodable frame, or a paired-host list it could not walk to its end (always 0
+    /// for an unmasked sink).
     pub unmasked: u32,
 }
 
@@ -82,10 +95,11 @@ impl FrameSink {
         }
     }
 
-    /// A sink that calls `f` with every chunk masked (for recordings): inside Sony frames, the
-    /// device's address, every ASCII Bluetooth address, the hosts of a paired-host list and the
-    /// names of paired devices are masked in place and the frame encoded again. A frame is held
-    /// back until it is complete, so chunks that split a frame arrive joined.
+    /// A sink that calls `f` with every chunk masked (for recordings): inside Sony frames and
+    /// Galaxy Buds frames, the device's address, every ASCII Bluetooth address, the hosts of a
+    /// paired-host list and the names of paired devices are masked in place and the frame
+    /// encoded again (Galaxy frames also blank serial numbers and unknown payloads). A frame is
+    /// held back until it is complete, so chunks that split a frame arrive joined.
     pub fn masked(f: impl Fn(&FrameRecord) + Send + Sync + 'static) -> Self {
         Self {
             f: Arc::new(f),
@@ -129,6 +143,16 @@ pub enum RecordedFrom {
 /// [`RECORDING_NAME`]; `firmware`, `os` and `date` say [`FILL_IN`] for the person recording to
 /// complete.
 pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
+    recording_header_with(model, from, None)
+}
+
+/// [`recording_header`] with a `protocol` line after the `model` line when `protocol` is given
+/// (for example [`PROTOCOL_V2`], so the recording replays on the Sony v2 service).
+pub fn recording_header_with(
+    model: Option<&str>,
+    from: RecordedFrom,
+    protocol: Option<&str>,
+) -> String {
     let mut header = match from {
         RecordedFrom::Device => vec![("provenance".to_owned(), "observed".to_owned())],
         RecordedFrom::Replay => vec![
@@ -144,6 +168,9 @@ pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
     if let Some(model) = model {
         header.push(("model".to_owned(), model.to_owned()));
     }
+    if let Some(protocol) = protocol {
+        header.push((PROTOCOL_HEADER.to_owned(), protocol.to_owned()));
+    }
     header.extend([
         ("address".to_owned(), RECORDING_ADDRESS.to_owned()),
         ("name".to_owned(), RECORDING_NAME.to_owned()),
@@ -153,7 +180,7 @@ pub fn recording_header(model: Option<&str>, from: RecordedFrom) -> String {
         (
             "note".to_owned(),
             "recorded with dc record; header address and name replaced; Bluetooth addresses and \
-             paired-device names found inside decoded Sony frames masked in place \
+             paired-device names found inside decoded Sony and Galaxy frames masked in place \
              (02:00:00:00:00:NN, *); other personal data is not masked: check every line before \
              committing"
                 .to_owned(),
@@ -182,16 +209,15 @@ pub fn recording_line(record: &FrameRecord) -> String {
 }
 
 /// `recording` (a fixture text) with a `# warning:` header line saying that `unmasked`
-/// addresses or names could not be masked, placed after the existing header lines (header lines
-/// must come before data). `unmasked` 0 returns the text unchanged.
+/// addresses or names could not be confirmed fully masked, placed after the existing header
+/// lines (header lines must come before data). `unmasked` 0 returns the text unchanged.
 pub fn with_unmasked_warning(recording: &str, unmasked: u32) -> String {
     if unmasked == 0 {
         return recording.to_owned();
     }
     let warning = format!(
-        "# warning: {unmasked} Bluetooth address(es) or device name(s) found outside a decodable \
-         frame could not be masked and are still in this file; find and replace them before \
-         sharing\n"
+        "# warning: {unmasked} Bluetooth address(es) or device name(s) could not be confirmed \
+         fully masked; check this file by hand before sharing\n"
     );
     let header_end = recording
         .split_inclusive('\n')
@@ -213,6 +239,12 @@ pub(crate) struct Tap {
     links: Mutex<BTreeMap<DeviceId, u32>>,
     /// Names of every paired device listed so far, for masking.
     names: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The framing of every paired device that matches a Galaxy model, by address. The family
+    /// decides the scrubber, not the UUID: Galaxy Buds connect on the generic SPP UUID.
+    /// Devices no longer listed stay. A stale entry means a non-Galaxy device that later appears
+    /// at that address is recorded with a not-masked warning (each unframed run counts as
+    /// unmasked >= 1).
+    galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
 }
 
 impl Tap {
@@ -223,7 +255,23 @@ impl Tap {
             id_key,
             links: Mutex::new(BTreeMap::new()),
             names: Arc::new(Mutex::new(Vec::new())),
+            galaxy: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// The framing of the Galaxy model `addr` was matched to when it was last listed, if any.
+    fn galaxy_framing(&self, addr: BtAddr) -> Option<Framing> {
+        self.galaxy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&addr)
+            .copied()
+    }
+
+    /// Whether a link to `addr` would be recorded with the Galaxy scrubber.
+    #[cfg(test)]
+    pub(crate) fn chooses_galaxy(&self, addr: BtAddr) -> bool {
+        self.galaxy_framing(addr).is_some()
     }
 
     fn next_link(&self, device: DeviceId) -> u32 {
@@ -234,9 +282,23 @@ impl Tap {
     }
 }
 
+/// The Galaxy model a paired device matches, if any. The one place the facts of a device are
+/// turned into the "is this a Galaxy device" decision: the device manager (which opens the
+/// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
+/// is opened as Galaxy is not recorded with another scrubber. The reverse is not guaranteed: a
+/// stale tap entry can outlive a listing that stops matching (see `Tap::galaxy`).
+pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
+    match_galaxy(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 impl Transport for Tap {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         let names = Arc::clone(&self.names);
+        let galaxy = Arc::clone(&self.galaxy);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -247,6 +309,18 @@ impl Transport for Tap {
                 }
             }
             drop(known);
+            let mut matches = galaxy.lock().unwrap_or_else(PoisonError::into_inner);
+            for device in &devices {
+                // A matched address is never removed: the manager keeps a supervised device's
+                // kind across listings, so it may still open a Galaxy link after a listing
+                // stops matching. A stale entry means a non-Galaxy device that later appears at
+                // that address is recorded with a not-masked warning (each unframed run counts as
+                // unmasked >= 1) (I1).
+                if let Some(m) = galaxy_of(device) {
+                    matches.insert(device.addr, Framing::of(&m.model.caps));
+                }
+            }
+            drop(matches);
             Ok(devices)
         })
     }
@@ -269,11 +343,13 @@ impl Transport for Tap {
                         .unwrap_or_else(PoisonError::into_inner)
                         .clone(),
                 };
+                let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
-                if service == SONY_V1_UUID || service == SONY_V2_UUID {
-                    Scrubber::new(rules)
-                } else {
-                    Scrubber::unframed(rules)
+                match galaxy {
+                    Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
+                    None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
+                    None => TapScrubber::Sony(Scrubber::unframed(rules)),
                 }
             });
             let tap = LinkTap {
@@ -294,6 +370,44 @@ impl Transport for Tap {
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
     }
+
+    // Scanning and pairing open no control link, so there is nothing to tap; without these the
+    // trait defaults would answer "not on this platform" for every manager built with a sink.
+    fn scan(&self) -> BoxFuture<'_, dc_transport::ScanSession> {
+        self.inner.scan()
+    }
+
+    fn pair(
+        &self,
+        addr: BtAddr,
+    ) -> BoxFuture<'_, Result<dc_transport::PairSession, dc_transport::PairError>> {
+        self.inner.pair(addr)
+    }
+}
+
+/// The scrubber of one direction of one link, by protocol family.
+#[derive(Clone)]
+enum TapScrubber {
+    /// Sony frames, or (unframed) a stream of unknown framing.
+    Sony(Scrubber),
+    /// Galaxy Buds frames.
+    Galaxy(GalaxyScrubber),
+}
+
+impl TapScrubber {
+    fn push(&mut self, bytes: &[u8]) -> Scrubbed {
+        match self {
+            TapScrubber::Sony(s) => s.push(bytes),
+            TapScrubber::Galaxy(s) => s.push(bytes),
+        }
+    }
+
+    fn finish(&mut self) -> Scrubbed {
+        match self {
+            TapScrubber::Sony(s) => s.finish(),
+            TapScrubber::Galaxy(s) => s.finish(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -303,7 +417,7 @@ struct LinkTap {
     link: u32,
     opened: Instant,
     /// One per direction (each forwarding task owns its clone), for a masked sink.
-    scrub: Option<Scrubber>,
+    scrub: Option<TapScrubber>,
 }
 
 impl LinkTap {
@@ -382,5 +496,114 @@ impl LinkTap {
             rx: in_rx,
             tx: out_tx,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
+    #![allow(
+        clippy::unwrap_used,
+        clippy::arithmetic_side_effects,
+        reason = "test helpers outside #[test] functions"
+    )]
+
+    use std::sync::{Arc, Mutex};
+
+    use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID, Uuid128};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, parse};
+
+    use super::*;
+
+    const OWN: &str = "02:00:00:00:00:01";
+
+    /// A Sony frame by the upstream algorithm (sonySocketBase.js `_encodeSonyMessage`, c7d169b),
+    /// transcribed here rather than taken from our encoder.
+    fn sony_frame(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
+        let mut body = vec![kind, seq];
+        body.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+        body.extend_from_slice(payload);
+        let sum = body.iter().fold(0u8, |s, &b| s.wrapping_add(b));
+        body.push(sum);
+        let mut out = vec![0x3e];
+        for b in body {
+            if (0x3c..=0x3e).contains(&b) {
+                out.extend([0x3d, b & 0xef]);
+            } else {
+                out.push(b);
+            }
+        }
+        out.push(0x3c);
+        out
+    }
+
+    /// derived-upstream: sonySocketV2.js `_parseDeviceList` (:1019-1064: `37`, sub-type 00 or 02,
+    /// count, then address[17] conn b b b nameLen name, then the playing byte) in
+    /// `handleMessageType2` (:1248-1257), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5: one
+    /// fictional host.
+    fn v2_list(address: &[u8], name: &[u8]) -> Vec<u8> {
+        let mut p = vec![0x37, 0x02, 0x01];
+        p.extend_from_slice(address);
+        p.extend_from_slice(&[0x01, 0x00, 0x00, 0x00]);
+        p.push(u8::try_from(name.len()).unwrap());
+        p.extend_from_slice(name);
+        p.push(0x01);
+        p
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Opens a masked tap on `service` over a device that sends `frame`, and returns what the
+    /// sink recorded for it.
+    async fn recorded_on(service: Uuid128, frame: &[u8]) -> Vec<FrameRecord> {
+        let text = format!("# address: {OWN}\n10 in {}\n", hex(frame));
+        let device = PairedDevice {
+            addr: BtAddr::parse(OWN).unwrap(),
+            name: None,
+            modalias: None,
+            uuids: vec![service],
+            connected: true,
+        };
+        let inner = RecordedTransport::new(device, parse(&text).unwrap());
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let sink_records = Arc::clone(&records);
+        let sink =
+            FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+        let tap = Tap::new(Arc::new(inner), sink, [7; 32]);
+        let mut link = tap
+            .open(BtAddr::parse(OWN).unwrap(), LinkProfile::Rfcomm { service })
+            .await
+            .unwrap();
+        // The tap records a chunk before it hands it on.
+        link.rx.recv().await.unwrap();
+        records.lock().unwrap().clone()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn v2_link_uses_the_v2_scrubber() {
+        let list = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:AA:00:01", b"Desk Laptop"));
+        let seen = recorded_on(SONY_V2_UUID, &list).await;
+        let masked = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"***********"));
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, masked);
+        assert_eq!(seen[0].masked, 2);
+        assert_eq!(seen[0].unmasked, 0);
+    }
+
+    // Contrast: on a v1 link the same bytes are not a host list, so the name is not masked;
+    // only the ASCII address is caught by pattern.
+    #[tokio::test(start_paused = true)]
+    async fn v1_link_does_not_read_the_v2_layout() {
+        let list = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:AA:00:01", b"Desk Laptop"));
+        let seen = recorded_on(SONY_V1_UUID, &list).await;
+        let want = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"Desk Laptop"));
+        assert_eq!(seen[0].bytes, want);
+        assert_eq!(seen[0].masked, 1);
     }
 }

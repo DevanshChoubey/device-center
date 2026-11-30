@@ -14,8 +14,9 @@ use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, AutoPowerOff, EqPreset, Equalizer, Setting};
 use dc_app::route::SubPage;
 use dc_app::theme::tokens::{Material, ThemeMode as Mode, palette};
+use dc_core::Timestamp;
 use dc_core::{LinkState, Reading, WriteState};
-use rig::{Rig, Screen, ThemeMode};
+use rig::{Rig, Screen, ThemeMode, mixed_drops};
 
 /// A rig on `fixture` at 14:28:01 (the fixtures' writes are at t = 1000 ms), on a sub page.
 fn on_sub(fixture: &str, page: SubPage) -> Rig {
@@ -471,6 +472,16 @@ mod snapshots {
     fn about_earlier() {
         pair("about_earlier", "about.earlier");
     }
+
+    // The Sound page over values kept while connecting again (G41), as the mock's Reconnecting
+    // banner (design/mock/index.html:629) over the page.
+    #[test]
+    fn sound_connecting_over_old_values() {
+        let (rig, device) = connecting_over_old_values();
+        rig::snapshot_screen("connecting_sound", 900.0, |ui, svgs, pal| {
+            dc_app::screens::sub::show(ui, rig.core(), &device, SubPage::Sound, svgs, pal);
+        });
+    }
 }
 
 // derived-upstream: the SET is sonySocketV1.js:setEqualizerPreset, c7d169b, bytes in
@@ -542,46 +553,6 @@ fn current_values_are_not_marked_old() {
     assert!(!rig.has("values from"));
 }
 
-/// The texts a frame of `page` painted on a bare context, for `device` (a rig's device, changed).
-fn painted_page(rig: &Rig, device: &dc_api::DeviceSnapshot, page: SubPage) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_) => {}
-        }
-    }
-    let ctx = egui::Context::default();
-    dc_app::theme::fonts::install(&ctx);
-    let pal = palette(Mode::Dark, Material::Solid);
-    let mut svgs = dc_app::paint::svg::Svgs::default();
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(800.0, 900.0),
-        )),
-        ..egui::RawInput::default()
-    };
-    let mut output = ctx.run_ui(input, |ui| {
-        dc_app::screens::sub::show(ui, rig.core(), device, page, &mut svgs, &pal);
-    });
-    output.textures_delta.clear();
-    let mut out = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut out);
-    }
-    out
-}
-
 // derived-doc: docs/m2-mock-gaps.md G8 and G40 (a value still from an earlier link is never drawn
 // as current, even when other readings of the link are). The XM4 answers its init requests one by
 // one, so for a moment a link is current while one reading is not.
@@ -604,6 +575,11 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             SubPage::Controls => set_stale(&mut device.speak_to_chat, stale),
             SubPage::Battery => set_stale(&mut device.auto_power_off, stale),
             SubPage::About => set_stale(&mut device.firmware, stale),
+            // The loop above lists the Sony pages only; a Galaxy page has no Sony reading.
+            SubPage::GalaxyNoise
+            | SubPage::GalaxySound
+            | SubPage::GalaxyAmbient
+            | SubPage::GalaxyControls => continue,
         }
         cases.push((page, device));
     }
@@ -617,11 +593,11 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             "the link is current while one reading is not"
         );
         assert!(
-            marked(&painted_page(&rig, device, *page)),
+            marked(&rig.painted_page(device, *page).texts),
             "{page:?} marks the old reading"
         );
         assert!(
-            !marked(&painted_page(&rig, rig.device(), *page)),
+            !marked(&rig.painted_page(rig.device(), *page).texts),
             "{page:?} marks nothing when every reading is current"
         );
     }
@@ -645,6 +621,196 @@ fn an_old_equalizer_alone_marks_the_sound_page() {
             since: rig.core().now().0,
         },
     );
-    let texts = painted_page(&rig, &device, SubPage::Sound);
+    let texts = rig.painted_page(&device, SubPage::Sound).texts;
     assert!(texts.iter().any(|t| t.starts_with("Values from ")));
+}
+
+#[cfg(feature = "snapshots")]
+mod ink {
+    use super::*;
+
+    // derived-doc: design/mock/index.html:310-314 (`.eq`: 230 high, padding 22 20 10; the band's
+    // range input has the browser's 2 px margin and is 149 high), :273-275 (`.slider-row`:
+    // padding 6 16 16, as tall as its text; the label and the value shrink with the 100 % wide
+    // range input, so the track starts at x 468.8 and the thumb of +2 is at 774..=797), commit
+    // 2428585. Observed in `design/compare/sound.dark.mock.png` (Google Chrome 142, Linux,
+    // 2026-11-30): the "400" label's ink rows 388..=395, the "Clear Bass" label's top row 419, the
+    // Clear Bass thumb's first column 774, the "Enhancements" title's top row 508.
+    #[test]
+    fn the_sound_page_is_laid_out_as_the_mocks_is() {
+        let mut rig = Rig::state("sound.dark");
+        let freq = rig
+            .ink_rows(420..470, 375..405, 120)
+            .expect("the 400 label");
+        let label = rig
+            .ink_rows(372..470, 400..460, 120)
+            .expect("the Clear Bass label");
+        let thumb = rig
+            .first_ink_column(480..1040, 400..460, 235)
+            .expect("the Clear Bass thumb");
+        let title = rig
+            .ink_rows(360..560, 500..545, 200)
+            .expect("the Enhancements title");
+        assert!(
+            freq.0.abs_diff(388) <= 1 && freq.1.abs_diff(395) <= 1,
+            "{freq:?}"
+        );
+        assert!(label.0.abs_diff(419) <= 1, "{label:?}");
+        assert!(thumb.abs_diff(774) <= 1, "{thumb}");
+        // Two text boxes above it (the page title and the footnote) are rounded to whole pixels by
+        // the browser and not by egui (gap G44): up to 1 px each. The row bug was 8 px.
+        assert!(title.0.abs_diff(508) <= 2, "{title:?}");
+    }
+
+    // derived-doc: design/mock/index.html:312 (`.eq-band input`: 150 high in a column that leaves
+    // 149 once the browser's 2 px margins are taken), :193 (6 px track), commit 2428585. Observed
+    // in `design/compare/sound.light.mock.png` (Google Chrome 142, Linux, 2026-11-30): at the first
+    // band's column (x 440) the track, which is the only thing there but the thumb, spans rows
+    // 226..=374, 149 high; the card is white there. The slider took a fixed 150 before.
+    #[test]
+    fn an_eq_band_track_fills_its_slot_and_no_more() {
+        let mut rig = Rig::state("sound.light");
+        let rows: Vec<(u32, u32)> = (215..382).map(|y| (440, y)).collect();
+        let pixels = rig.pixels(&rows);
+        let covered: Vec<u32> = rows
+            .iter()
+            .zip(&pixels)
+            .filter(|(_, p)| p.iter().any(|&c| c < 252))
+            .map(|(&(_, y), _)| y)
+            .collect();
+        let (first, last) = (covered[0], covered[covered.len() - 1]);
+        assert_eq!(last - first + 1, 149, "{first}..={last}");
+    }
+
+    // derived-doc: design/mock/index.html:196 (`input:disabled { opacity: .4 }` fades the whole
+    // input, so its opaque white thumb hides its own shadow), commit 2428585. Observed in
+    // `design/compare/sound.light.stale.mock.png` (Google Chrome 142, Linux, 2026-11-30): the
+    // disabled Clear Bass thumb is a flat disc of 40 % white over the card, which is white, so
+    // its centre is (255, 255, 255). The shadow showed through it before.
+    #[test]
+    fn a_disabled_thumb_is_a_flat_pale_disc() {
+        // Observed in `sound.dark.stale.mock.png` (same capture): the dark thumb is 40 % white
+        // over the group's (48, 48, 48), centre (130, 130, 130) within 2 levels.
+        for (id, want) in [("sound.light.stale", 255_i32), ("sound.dark.stale", 130)] {
+            let mut rig = Rig::state(id);
+            // The centre of the Clear Bass thumb (+2) with the banner above.
+            let [centre] = rig.pixels(&[(786, 507)])[..] else {
+                panic!("one pixel was asked for");
+            };
+            assert!(
+                centre.iter().all(|&c| (i32::from(c) - want).abs() <= 2),
+                "{id}: {centre:?}"
+            );
+        }
+    }
+}
+/// The rig's lost XM4 as it is when the user connects again: the link is `Connecting`, and dc-api
+/// keeps the values of the earlier link (supervisor.rs `connecting` changes only the link), which
+/// went stale at 14:29 when the link was lost.
+fn connecting_over_old_values() -> (Rig, dc_api::DeviceSnapshot) {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Lost { .. }));
+    device.link = LinkState::Connecting;
+    (rig, device)
+}
+
+const SUB_PAGES: [SubPage; 4] = [
+    SubPage::Sound,
+    SubPage::Controls,
+    SubPage::Battery,
+    SubPage::About,
+];
+
+// derived-doc: design/mock/index.html:629 (the Reconnecting banner: "Reconnecting…" and "Values
+// below are from 14:29."), commit 2428585. While a connection attempt runs over values from the
+// earlier link, every sub page marks them old with that banner.
+#[test]
+fn connecting_over_old_values_marks_them_old_on_every_sub_page() {
+    let (rig, device) = connecting_over_old_values();
+    for page in SUB_PAGES {
+        let painted = rig.painted_page(&device, page);
+        assert!(
+            painted.has("Reconnecting… Values below are from 14:29."),
+            "{page:?} dates its old values: {:?}",
+            painted.texts
+        );
+        assert!(painted.has_warn_banner(), "{page:?} draws a Warn banner");
+    }
+}
+
+// G41: with no values from an earlier link there is nothing to mark. The guard sees a banner
+// drawn by mistake: the banner is one text that starts with its bold lead, and it is a Warn one.
+#[test]
+fn connecting_with_no_earlier_values_marks_nothing_on_any_sub_page() {
+    let (rig, old) = connecting_over_old_values();
+    let mut device =
+        dc_api::DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
+    device.link = LinkState::Connecting;
+    for page in SUB_PAGES {
+        let painted = rig.painted_page(&device, page);
+        assert!(
+            !painted.texts.iter().any(|t| t.starts_with("Reconnecting…")
+                || t.contains("values from")
+                || t.starts_with("Values ")
+                || t.contains("Values below")),
+            "{page:?} has no old values to mark: {:?}",
+            painted.texts
+        );
+        assert!(!painted.has_warn_banner(), "{page:?} draws no Warn banner");
+    }
+}
+
+// derived-doc: design/mock/index.html:629 and docs/m2-mock-gaps.md G40(h), G41. The time a banner
+// names is the newest of the readings the page draws, never newer: after two drops the readings
+// carry different times, and a reading no page draws (`paired_hosts`) is newer than all of them.
+// Sound draws the equalizer (14:05) and DSEE (14:10), Controls Speak-to-Chat (14:20), Battery
+// auto power off (14:15), About the firmware (14:00).
+#[test]
+fn a_sub_page_dates_its_banner_by_the_readings_it_draws() {
+    let rig = Rig::state("headphones.dark.stale");
+    let base = mixed_drops(rig.device(), rig.core().now().0);
+    let t = |h: &str| Timestamp::from_millis(jiff_ms(h));
+    let cases = [
+        (SubPage::Sound, "14:10"),
+        (SubPage::Controls, "14:20"),
+        (SubPage::Battery, "14:15"),
+        (SubPage::About, "14:00"),
+    ];
+    for (link, banner) in [
+        (
+            LinkState::Connecting,
+            "Reconnecting… Values below are from {}.",
+        ),
+        (
+            LinkState::Reconnecting {
+                lost_at: t("2026-11-25T14:29:00Z"),
+            },
+            "Reconnecting… Values below are from {}.",
+        ),
+        (
+            LinkState::Connected {
+                since: t("2026-11-25T14:31:00Z"),
+            },
+            "Connected · values from {}",
+        ),
+    ] {
+        let mut device = base.clone();
+        device.link = link;
+        for (page, time) in cases {
+            let painted = rig.painted_page(&device, page);
+            let want = banner.replace("{}", time);
+            assert!(
+                painted.has(&want),
+                "{link:?} {page:?}: want {want:?} in {:?}",
+                painted.texts
+            );
+        }
+    }
+}
+
+fn jiff_ms(rfc3339: &str) -> i64 {
+    rfc3339
+        .parse::<jiff::Timestamp>()
+        .map_or(0, jiff::Timestamp::as_millisecond)
 }

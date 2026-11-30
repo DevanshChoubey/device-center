@@ -75,7 +75,11 @@
     reason = "layout maths in points; rule A8 allows it in dc-app"
 )]
 
+pub mod add;
+pub mod add_dialogs;
 pub mod confirm;
+pub mod galaxy;
+pub mod galaxy_sub;
 pub mod headphones;
 pub mod home;
 pub mod settings;
@@ -90,7 +94,7 @@ use dc_core::DeviceId;
 use crate::route::Route;
 
 /// What a screen asks the shell to do after it has drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
     /// Go to a page (a click on a device card, a row that opens a sub page).
     Go(Route),
@@ -108,4 +112,6 @@ pub enum Intent {
     ConfirmDialog,
     /// Cancel the open dialog: nothing is sent.
     CancelDialog,
+    /// Something on the Add a device page; the shell forwards it to the flow.
+    Add(crate::add::AddIntent),
 }
