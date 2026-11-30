@@ -41,6 +41,10 @@ use crate::{ApiError, Setting, WriteOutcome};
 /// How long the device has to report the value (the wait the Sony and Galaxy sessions use).
 pub(super) const WRITE_WAIT: Duration = Duration::from_secs(5);
 
+/// How long a write may wait behind queued requests before it is refused with
+/// [`ApiError::TooManyRequests`] (amendment 2(b), (c): a bounded hold ending in a typed result).
+pub(super) const HOLD_MAX: Duration = Duration::from_secs(5);
+
 /// The feature named when a Bose session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when a Bose session is asked for a Galaxy setting.
@@ -106,9 +110,11 @@ pub(super) struct PendingWrite {
     /// only a frame after them can decide the write; if the window closes first it is not
     /// confirmed (amendments of 2026-12-01).
     debts: Vec<Owed>,
-    /// When the oldest of those debts is forgotten: the write's own reply, if it never comes,
-    /// is forgotten then too.
-    first_forget: Option<Instant>,
+    /// The earliest forget time of the debts a frame paid off. Only then (a frame may have been
+    /// the write's own reply, taken for the debt's) does the write's own owed reply inherit it,
+    /// whatever its own 30 s would give; if no debt was paid it is forgotten 30 s after the
+    /// write's own window closed (audit M1, amendment 3).
+    paid_forget: Option<Instant>,
     /// When the report stops counting; set once `current` is out.
     due: Option<Instant>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -132,6 +138,8 @@ impl PendingWrite {
 /// A write accepted while requests were queued, waiting to be built and sent.
 #[derive(Debug)]
 pub(super) struct QueuedWrite {
+    /// When the hold ends: the write is refused if it has not gone out by then.
+    pub(super) deadline: Instant,
     pub(super) setting: BoseSetting,
     pub(super) reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
@@ -486,6 +494,9 @@ impl Session {
             return;
         }
         self.queued = Some(QueuedWrite {
+            deadline: Instant::now()
+                .checked_add(self.hold_max)
+                .unwrap_or_else(Instant::now),
             setting: bose,
             reply,
         });
@@ -528,7 +539,7 @@ impl Session {
     /// between (audit B1 and R).
     pub(super) async fn start_queued(&mut self) -> Result<(), Stop> {
         self.drain_rx()?;
-        let Some(QueuedWrite { setting, reply }) = self.queued.take() else {
+        let Some(QueuedWrite { setting, reply, .. }) = self.queued.take() else {
             return Ok(());
         };
         let plan = match self.check_write(setting) {
@@ -570,8 +581,8 @@ impl Session {
             .take_owed(request_function(&current), Instant::now());
         self.queue.push(current);
         self.write = Some(PendingWrite {
-            first_forget: debts.first().map(|d| d.forget_at),
             debts,
+            paid_forget: None,
             target: plan.target,
             current,
             rest,
@@ -672,7 +683,15 @@ impl Session {
         if write.debts.is_empty() {
             false
         } else {
-            write.debts.remove(0);
+            let paid = write.debts.remove(0);
+            if let Some(next) = write.debts.first_mut() {
+                next.forget_at = next.forget_at.min(paid.forget_at);
+            }
+            write.paid_forget = Some(
+                write
+                    .paid_forget
+                    .map_or(paid.forget_at, |f| f.min(paid.forget_at)),
+            );
             true
         }
     }
@@ -688,6 +707,16 @@ impl Session {
         }
     }
 
+    /// The hold of a queued write ran out: it is refused with a typed error and nothing was sent.
+    pub(super) fn hold_expired(&mut self, now: Instant) {
+        if self.queued.as_ref().is_some_and(|q| q.deadline <= now)
+            && let Some(queued) = self.queued.take()
+        {
+            debug!("write refused: held 5 s behind queued requests");
+            let _ = queued.reply.send(Err(ApiError::TooManyRequests));
+        }
+    }
+
     /// The write ran out of time: not confirmed.
     pub(super) fn write_timed_out(&mut self, now: Instant) {
         if self
@@ -698,13 +727,11 @@ impl Session {
         {
             debug!("write not confirmed within 5 s");
             // Its report may still come: it is owed, and pays off before it can settle a later
-            // write (audit B2). It is forgotten with the oldest debt it ran into.
+            // write (audit B2). It is forgotten 30 s on, or with the oldest debt it paid off.
             if let Some(write) = self.write.as_mut() {
                 let function = request_function(&write.current);
-                let forget_at = write
-                    .first_forget
-                    .or_else(|| now.checked_add(OWED_FORGET))
-                    .unwrap_or(now);
+                let own = now.checked_add(OWED_FORGET).unwrap_or(now);
+                let forget_at = write.paid_forget.map_or(own, |paid| paid.min(own));
                 for owed in write.debts.drain(..) {
                     self.queue.owe(owed);
                 }

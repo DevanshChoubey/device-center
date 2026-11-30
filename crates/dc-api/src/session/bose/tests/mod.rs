@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::run_bose;
+use super::{HOLD_MAX, run_held};
 use crate::bose_snapshot::bose_unreadable;
 use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -97,6 +97,15 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, id: BoseModelId, disconnect_ms: Option<u64>) -> Harness {
+    start_held(text, id, disconnect_ms, HOLD_MAX).await
+}
+
+pub(super) async fn start_held(
+    text: &str,
+    id: BoseModelId,
+    disconnect_ms: Option<u64>,
+    hold_max: Duration,
+) -> Harness {
     let model = model(id);
     let device = PairedDevice {
         addr: ADDR,
@@ -127,7 +136,7 @@ pub(super) async fn start(text: &str, id: BoseModelId, disconnect_ms: Option<u64
     bose_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    let task = tokio::spawn(run_bose(link, model, clock, state_tx, rx));
+    let task = tokio::spawn(run_held(link, model, clock, state_tx, rx, hold_max));
     Harness {
         transport,
         state,

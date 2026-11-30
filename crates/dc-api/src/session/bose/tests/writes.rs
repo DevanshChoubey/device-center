@@ -628,3 +628,212 @@ async fn late_status_of_a_timed_out_set_cannot_decide_the_next_write() {
     h.at(20_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Audit R (cnc_push_waiting_in_rx_when_the_write_starts): the write waits behind the last init
+// GET. The GET's reply and a CNC push (button: CNC off) arrive in two chunks at the same instant,
+// so the push is still in `rx` (not the inbox) when the reply frees the queue and the write
+// starts. The SET must be built after that push: it carries enabled = false. Deterministic: the
+// replay delivers both chunks before the session runs, and only the `rx` branch is ready.
+// derived-upstream: setCnc :851-855 (SETGET `01 05`, [10 - level, on]) and the STATUS layout of
+// _parseCnc, c7d169b; the push byte layout is the same STATUS (observed: no).
+#[tokio::test(start_paused = true)]
+async fn cnc_push_waiting_in_rx_when_the_write_starts() {
+    let text = with(
+        QCUE,
+        "314 in 01 05 03 03 0a 00 00\n400 out 01 05 02 02 03 00\n420 in 01 05 03 03 0a 03 00\n",
+    );
+    let mut h = start(&text, BoseModelId::QcUltraEarbuds, None).await;
+    h.until("the cnc", |s| {
+        s.bose
+            .as_ref()
+            .is_some_and(|b| b.noise_cancelling.value().is_some())
+    })
+    .await;
+    h.at(300).await;
+    let rx = h
+        .set(bose(BoseSetting::NoiseCancelling {
+            level: Some(7),
+            enabled: None,
+        }))
+        .await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().noise_cancelling,
+        confirmed(
+            Cnc {
+                level: 7,
+                enabled: false
+            },
+            snapshot_at(420)
+        )
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Audit M1 (a_timed_out_write_that_paid_no_debt_owes_its_reply_for_30_s): a refresh's spatial GET
+// is dropped (debt forgotten about 31.3 s). W1 (Still) goes out at 28 s inside that window, takes
+// the debt, and no frame pays it; W1 times out at 33 s. Its own owed reply must be forgotten 30 s
+// after ITS request expired (63 s), not with the old debt (already past). W1's STATUS arrives 6 s
+// late, at 34 s, after W2 (Off) went out at 33.5 s: it pays W1's debt and cannot decide W2, whose
+// own STATUS at 34.1 s does. derived-upstream: setSpatial (`05 0f`), c7d169b; the timing is ours.
+#[tokio::test(start_paused = true)]
+async fn a_timed_out_write_that_paid_no_debt_owes_its_reply_for_30_s() {
+    let gets: Vec<_> = parse(QCUE).unwrap().lines.into_iter().skip(2).collect();
+    let extra = gets
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(0_u64..)
+        .map(|([out, reply], k)| {
+            let at = 1000 + 21 * k;
+            let bytes = hex_line(&out.bytes);
+            if bytes.starts_with("05 0f") {
+                format!("{at} out {bytes}\n")
+            } else {
+                format!(
+                    "{at} out {bytes}\n{} in {}\n",
+                    at + 20,
+                    hex_line(&reply.bytes)
+                )
+            }
+        })
+        .collect::<Vec<String>>()
+        .concat();
+    let text = format!(
+        "{QCUE}{extra}28000 out 05 0f 02 01 01\n33500 out 05 0f 02 01 00\n34000 in 05 0f 03 01 01\n34100 in 05 0f 03 01 00\n"
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(28_000).await;
+    let first = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(first).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(33_500).await;
+    let second = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
+    assert_eq!(outcome(second).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().spatial,
+        confirmed(SpatialMode::Off, live_at(34_100))
+    );
+    h.at(70_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// The lines of one refresh starting at `base`: every GET of the fixture answered 20 ms later,
+/// except the spatial one when `drop_spatial`.
+fn refresh_lines(base: u64, drop_spatial: bool) -> String {
+    let gets: Vec<_> = parse(QCUE).unwrap().lines.into_iter().skip(2).collect();
+    gets.as_chunks::<2>()
+        .0
+        .iter()
+        .zip(0_u64..)
+        .map(|([out, reply], k)| {
+            let at = base.saturating_add(k.saturating_mul(21));
+            let bytes = hex_line(&out.bytes);
+            if drop_spatial && bytes.starts_with("05 0f") {
+                format!("{at} out {bytes}\n")
+            } else {
+                format!(
+                    "{at} out {bytes}\n{} in {}\n",
+                    at.saturating_add(20),
+                    hex_line(&reply.bytes)
+                )
+            }
+        })
+        .collect::<Vec<String>>()
+        .concat()
+}
+
+// Amendment 3 (the_debt_clock_does_not_roll_forward_under_polling): one spatial reply is dropped at
+// 1 s (owed, forgotten about 31.3 s). The app then refreshes at 20 s (the reply pays the debt and
+// the GET's own expiry must not start a fresh 30 s), writes at 22 s (NotConfirmed: its reply pays
+// the inherited debt), refreshes at 40 s and writes at 41 s: everything owed was forgotten by
+// 31.3 s, so the write answered at once is Confirmed. Fails if each pay-off restarts the clock.
+// derived-upstream: setSpatial (`05 0f`), c7d169b; the timing is ours.
+#[tokio::test(start_paused = true)]
+async fn the_debt_clock_does_not_roll_forward_under_polling() {
+    let text = format!(
+        "{QCUE}{}{}22000 out 05 0f 02 01 01\n22020 in 05 0f 03 01 01\n{}41000 out 05 0f 02 01 00\n41020 in 05 0f 03 01 00\n",
+        refresh_lines(1000, true),
+        refresh_lines(20_000, false),
+        refresh_lines(40_000, false)
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(22_000).await;
+    let first = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(first).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(40_000).await;
+    h.refresh().await;
+    h.at(41_000).await;
+    let second = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
+    assert_eq!(outcome(second).await, Ok(WriteOutcome::Confirmed));
+    h.at(70_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Amendment 2(b), (c) (a_write_held_behind_queued_gets_ends_after_the_hold_limit): the GETs after
+// the CNC never get a reply, so each holds the queue for 250 ms. A write accepted behind them is
+// refused with TooManyRequests when its hold limit (shortened to 1 s here, 5 s in production) runs
+// out, and nothing is sent for it. The 5 s limit is the constant `HOLD_MAX`. ours (plan call 8).
+#[tokio::test(start_paused = true)]
+async fn a_write_held_behind_queued_gets_ends_after_the_hold_limit() {
+    let kept = QCUE
+        .lines()
+        .filter(|line| {
+            line.contains(" out ")
+                || line
+                    .split(' ')
+                    .next()
+                    .and_then(|t| t.parse::<u64>().ok())
+                    .is_some_and(|t| t <= 167)
+        })
+        .collect::<Vec<&str>>()
+        .join("\n")
+        + "\n";
+    let mut h = start_held(
+        &kept,
+        BoseModelId::QcUltraEarbuds,
+        None,
+        Duration::from_secs(1),
+    )
+    .await;
+    h.until("the cnc", |s| {
+        s.bose
+            .as_ref()
+            .is_some_and(|b| b.noise_cancelling.value().is_some())
+    })
+    .await;
+    h.at(170).await;
+    let rx = h
+        .set(bose(BoseSetting::NoiseCancelling {
+            level: Some(7),
+            enabled: None,
+        }))
+        .await;
+    h.at(1100).await;
+    assert_eq!(
+        rx.await.unwrap(),
+        Err(ApiError::TooManyRequests),
+        "refused when the hold ends"
+    );
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().noise_cancelling,
+        confirmed(
+            Cnc {
+                level: 10,
+                enabled: true
+            },
+            snapshot_at(167)
+        )
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

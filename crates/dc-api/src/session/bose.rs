@@ -27,6 +27,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future::pending;
+use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::bose::frame::{Decoder, Frame, Operator};
@@ -46,7 +47,7 @@ use self::values::{
     Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, battery_unnamed, field_of,
     visit, visit_field,
 };
-use self::write::{PendingWrite, QueuedWrite};
+use self::write::{HOLD_MAX, PendingWrite, QueuedWrite};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::bose_snapshot::{Has, bose_unreadable};
@@ -64,8 +65,20 @@ pub(crate) async fn run_bose(
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
+    run_held(link, model, clock, state, commands, HOLD_MAX).await
+}
+
+/// [`run_bose`] with the hold limit of a queued write set by the caller (tests shorten it).
+pub(crate) async fn run_held(
+    link: Link,
+    model: &'static BoseModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    hold_max: Duration,
+) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
-    Session::new(link, model, clock, state, commands)
+    Session::new(link, model, clock, state, commands, hold_max)
         .run()
         .instrument(span)
         .await
@@ -134,6 +147,8 @@ struct Session {
     /// A write accepted while requests were still queued: it is built from the readings, marked
     /// pending and sent together once the queue is idle.
     queued: Option<QueuedWrite>,
+    /// How long a write may be held behind queued requests.
+    hold_max: Duration,
     /// A reading arrived on this link.
     initialised: bool,
 }
@@ -145,6 +160,7 @@ impl Session {
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
+        hold_max: Duration,
     ) -> Self {
         Self {
             rx: link.rx,
@@ -159,6 +175,7 @@ impl Session {
             charging: None,
             write: None,
             queued: None,
+            hold_max,
             initialised: false,
         }
     }
@@ -216,6 +233,7 @@ impl Session {
             let deadline = [
                 self.queue.deadline(),
                 self.write.as_ref().and_then(PendingWrite::due),
+                self.queued.as_ref().map(|q| q.deadline),
             ]
             .into_iter()
             .flatten()
@@ -261,6 +279,7 @@ impl Session {
     fn expire(&mut self) {
         let now = Instant::now();
         self.write_timed_out(now);
+        self.hold_expired(now);
         let Some(flight) = self.queue.expire(now) else {
             return;
         };

@@ -28,6 +28,9 @@ pub(crate) struct Flight {
     pub(crate) is_get: bool,
     /// When it stops holding the queue.
     pub(crate) until: Instant,
+    /// A debt of its function was paid off while it was in flight: if it expires unanswered, its
+    /// own debt is forgotten no later than the paid one's time (amendment 3).
+    cap: Option<Instant>,
 }
 
 /// Whether a request only reads. Every variant is named (rule A3).
@@ -116,6 +119,7 @@ impl Queue {
             function: request_function(&request),
             is_get: is_get(request),
             until: now.checked_add(QUEUE_RELEASE).unwrap_or(now),
+            cap: None,
         });
     }
 
@@ -138,9 +142,10 @@ impl Queue {
         if let Some(flight) = expired
             && flight.is_get
         {
+            let own = now.checked_add(OWED_FORGET).unwrap_or(now);
             self.owe(Owed {
                 function: flight.function,
-                forget_at: now.checked_add(OWED_FORGET).unwrap_or(now),
+                forget_at: flight.cap.map_or(own, |cap| cap.min(own)),
             });
         }
         expired
@@ -157,16 +162,22 @@ impl Queue {
     }
 
     /// A frame for `function` arrived: if a reply is owed for it, the oldest debt is paid off and
-    /// the frame is a late reply.
+    /// the frame is a late reply. The debt now at the front, and the GET of the function still in
+    /// flight, are forgotten no later than the paid debt was: the clock does not roll forward
+    /// however often the app polls (amendment 3).
     pub(crate) fn pay(&mut self, function: u16, now: Instant) -> bool {
         self.forget(now);
-        match self.owed.iter().position(|o| o.function == function) {
-            Some(index) => {
-                self.owed.remove(index);
-                true
-            }
-            None => false,
+        let Some(index) = self.owed.iter().position(|o| o.function == function) else {
+            return false;
+        };
+        let paid = self.owed.remove(index);
+        if let Some(next) = self.owed.iter_mut().find(|o| o.function == function) {
+            next.forget_at = next.forget_at.min(paid.forget_at);
         }
+        if let Some(flight) = self.flight.as_mut().filter(|f| f.function == function) {
+            flight.cap = Some(flight.cap.map_or(paid.forget_at, |c| c.min(paid.forget_at)));
+        }
+        true
     }
 
     /// Hands the debts for `function` to a write that is about to go out, oldest first.
