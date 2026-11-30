@@ -6,7 +6,6 @@
 
 #![expect(
     clippy::float_cmp,
-    clippy::indexing_slicing,
     clippy::wildcard_enum_match_arm,
     reason = "test code: fixed fixtures and exact CSS sizes; matches over egui's Shape pick one \
               kind of shape and skip the rest"
@@ -54,7 +53,9 @@ fn harness<'a, S>(
 fn shapes<S>(h: &Harness<'_, S>) -> Vec<Shape> {
     fn walk(shape: &Shape, out: &mut Vec<Shape>) {
         if let Shape::Vec(inner) = shape {
-            inner.iter().for_each(|s| walk(s, out));
+            for s in inner {
+                walk(s, out);
+            }
         } else {
             out.push(shape.clone());
         }
