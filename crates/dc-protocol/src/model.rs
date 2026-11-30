@@ -49,6 +49,21 @@ pub const SONY_V2_UUID: Uuid128 = Uuid128([
     0x95, 0x6c, 0x7b, 0x26, 0xd4, 0x9a, 0x4b, 0xa8, 0xb0, 0x3f, 0xb1, 0x7d, 0x39, 0x3c, 0xb6, 0xe2,
 ]);
 
+/// Serial Port Profile UUID (`deviceUtils.js:7` `SppUUid`, `00001101-0000-1000-8000-00805f9b34fb`).
+pub const SPP_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x11, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
+]);
+/// Samsung MEP service UUID (`galaxyBudsConfig.js:78` `SamsungMepSppUUID`,
+/// `f8620674-a1ed-41ab-a8b9-de9ad655729d`).
+pub const GALAXY_MEP_UUID: Uuid128 = Uuid128([
+    0xf8, 0x62, 0x06, 0x74, 0xa1, 0xed, 0x41, 0xab, 0xa8, 0xb9, 0xde, 0x9a, 0xd6, 0x55, 0x72, 0x9d,
+]);
+/// Original Galaxy Buds legacy profile UUID (`galaxyBudsConfig.js:79` `BudsLegacyUUID`,
+/// `00001102-0000-1000-8000-00805f9b34fd`).
+pub const GALAXY_LEGACY_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x11, 0x02, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfd,
+]);
+
 /// What the OS tells us about a paired device before any connection.
 #[derive(Debug, Clone, Copy)]
 pub struct DeviceFacts<'a> {
@@ -79,7 +94,7 @@ pub enum NameRule {
 }
 
 impl NameRule {
-    fn matches(&self, name: &str) -> bool {
+    pub(crate) fn matches(&self, name: &str) -> bool {
         match self {
             Self::Contains(part) => name.contains(part),
             Self::OneOf(names) => names.contains(&name),

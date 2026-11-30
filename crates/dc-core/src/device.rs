@@ -26,6 +26,8 @@ pub enum DeviceClass {
 pub enum Brand {
     /// Sony.
     Sony,
+    /// Samsung (Galaxy Buds).
+    Samsung,
 }
 
 /// A stable 16-byte device identifier.

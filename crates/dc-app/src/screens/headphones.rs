@@ -22,8 +22,8 @@ use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADI
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
-    model_label,
+    Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    model_label, settings_notice,
 };
 use crate::view::headphones::{
     BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
@@ -37,7 +37,7 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes};
 use crate::widgets::row::{RowSpec, row, row_act};
 use crate::widgets::slider::RangeOutcome;
-use crate::widgets::{faded, galley, radius};
+use crate::widgets::{faded, galley, half_leading_lift, radius};
 
 /// `.hero margin-top` (design/mock/index.html:208).
 const HERO_MARGIN_TOP: f32 = 4.0;
@@ -76,6 +76,10 @@ const SOUND_COLOR: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
 const CONTROLS_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
 /// See [`SOUND_COLOR`].
 const ABOUT_COLOR: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x93);
+/// The Galaxy Noise Control row's icon colour (design/mock/index.html:1060, commit ad7aa27).
+const GALAXY_NOISE_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
+/// The Galaxy Ambient Sound row's icon colour (design/mock/index.html:1062, commit ad7aa27).
+const GALAXY_AMBIENT_COLOR: Color32 = Color32::from_rgb(0x14, 0xa3, 0xb8);
 
 /// Draws the screen into the page's column (see [`super`]).
 pub fn show(
@@ -89,13 +93,19 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         hero(ui, core, device, &now, svgs, pal);
-        if let Some(note) = link_banner(device, &now) {
+        if let Some(note) = link_banner(device, &now, Scope::Device) {
             let kind = match note.tone {
                 BannerTone::Warn => BannerKind::Warn,
                 BannerTone::Info => BannerKind::Info,
                 BannerTone::Err => BannerKind::Err,
             };
             banner(ui, kind, &note.bold, &note.rest, svgs, pal);
+        }
+        if let Some(notice) = settings_notice(device) {
+            banner(ui, BannerKind::Info, notice, "", svgs, pal);
+            let forget = forget(ui, core, device, svgs, pal);
+            footnote(ui, device, pal);
+            return forget;
         }
         let intent = listening(ui, core, device, svgs, pal);
         let go = more(ui, device, svgs, pal);
@@ -201,7 +211,9 @@ fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, p
     let name = galley(&*ui, &display_name(device), HERO_NAME, pal.text, text_width);
     let (name_rect, name_response) = ui.allocate_exact_size(name.size(), Sense::hover());
     name_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name.text()));
-    ui.painter().galley(name_rect.min, name, pal.text);
+    let lift = half_leading_lift(&*ui, &display_name(device), HERO_NAME, &name);
+    ui.painter()
+        .galley(name_rect.min - vec2(0.0, lift), name, pal.text);
     ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
     let model = galley(
         &*ui,
@@ -355,10 +367,18 @@ fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) ->
     group(ui, pal, |ui| {
         for more_row in &rows {
             let (icon, color, title) = match more_row.page {
-                SubPage::Sound => (Icon::Sound, SOUND_COLOR, "Sound"),
-                SubPage::Controls => (Icon::Hand, CONTROLS_COLOR, "Controls & Gestures"),
+                SubPage::Sound | SubPage::GalaxySound => (Icon::Sound, SOUND_COLOR, "Sound"),
+                SubPage::Controls | SubPage::GalaxyControls => {
+                    (Icon::Hand, CONTROLS_COLOR, "Controls & Gestures")
+                }
                 SubPage::Battery => (Icon::Battery, pal.green, "Battery"),
                 SubPage::About => (Icon::About, ABOUT_COLOR, "About"),
+                // The More rows never list a Galaxy page: a Galaxy device's page is
+                // `screens::galaxy`'s. The Galaxy arms (with the two that share a Sony icon and
+                // title) give each its own from the mock (design/mock/index.html:1060-1063,
+                // commit ad7aa27) and are not reached.
+                SubPage::GalaxyNoise => (Icon::Nc, GALAXY_NOISE_COLOR, "Noise Control"),
+                SubPage::GalaxyAmbient => (Icon::Ambient, GALAXY_AMBIENT_COLOR, "Ambient Sound"),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),
@@ -419,10 +439,15 @@ pub(crate) fn footnote(ui: &mut Ui, device: &DeviceSnapshot, pal: &Palette) {
     let Some(text) = footnote_text(device) else {
         return;
     };
+    footnote_of(ui, &text, pal);
+}
+
+/// The footnote with `text` (`.footnote`, margin 9px 16px 0): the Galaxy pages' notes use it too.
+pub(crate) fn footnote_of(ui: &mut Ui, text: &str, pal: &Palette) {
     let (top, side) = FOOTNOTE_MARGIN;
     ui.add_space(top);
     let wrap = ui.available_width() - 2.0 * side;
-    let galley = galley(ui, &text, FOOTNOTE, pal.text_2, wrap);
+    let galley = galley(ui, text, FOOTNOTE, pal.text_2, wrap);
     let (outer, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, galley.text()));

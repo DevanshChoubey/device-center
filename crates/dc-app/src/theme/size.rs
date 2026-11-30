@@ -77,6 +77,17 @@ pub const EQ_BAND_SLIDER_HEIGHT: f32 = 150.0;
 pub const EQ_HEIGHT: f32 = 230.0;
 /// `.eq padding`, top (design/mock/index.html:310).
 pub const EQ_PAD_TOP: f32 = 22.0;
+/// The height of the `.eq-band b` line box (design/mock/index.html:314), a `normal` line height.
+/// Observed: 15 px in the DOM rects of Google Chrome 142 (Linux), 2026-11-30.
+pub const EQ_VALUE_LINE_HEIGHT: f32 = 15.0;
+/// The height of the `.eq-band span` line box (:313). Observed: 14 px, same capture.
+pub const EQ_FREQ_LINE_HEIGHT: f32 = 14.0;
+/// `.eq padding`, bottom (design/mock/index.html:310).
+pub const EQ_PAD_BOTTOM: f32 = 10.0;
+/// The browser's default margin of an `input[type=range]` (2 px on every side; the mock sets none,
+/// design/mock/index.html:193). Observed in the Google Chrome 142 (Linux) capture of the Sound page, 2026-11-30: the
+/// band's slider starts 2 px below the value and the row's track 2 px after the label's gap.
+pub const RANGE_MARGIN: f32 = 2.0;
 /// `.eq padding`, left and right (design/mock/index.html:310).
 pub const EQ_PAD_X: f32 = 20.0;
 /// `.eq gap`, between the bands (design/mock/index.html:310).
@@ -420,3 +431,28 @@ pub const GLASS_SATURATE_MAIN_BAR: f32 = 1.8;
 pub const GLASS_BLUR_HERO: f32 = 20.0;
 /// The glass border, `1px solid var(--line)` (design/mock/index.html:148, :225).
 pub const GLASS_BORDER_WIDTH: f32 = 1.0;
+
+/// `.chip height` (design/mock/index.html:376, commit ad7aa27).
+pub const CHIP_HEIGHT: f32 = 28.0;
+/// `.chip padding`, left and right (design/mock/index.html:376).
+pub const CHIP_PAD_X: f32 = 12.0;
+/// `.chip gap`, between the "✓" and the label (design/mock/index.html:376).
+pub const CHIP_CHECK_GAP: f32 = 6.0;
+/// `.chips gap`, between chips and between lines of chips (design/mock/index.html:375).
+pub const CHIPS_GAP: f32 = 6.0;
+/// `.chip.pending outline-offset`: the dashed outline lies this far outside the border
+/// (design/mock/index.html:379).
+pub const CHIP_OUTLINE_OFFSET: f32 = 1.0;
+/// `.seg button.pending outline-offset`: -2 px, so the outline lies inside the button
+/// (design/mock/index.html:371).
+pub const SEG_OUTLINE_OFFSET: f32 = -2.0;
+/// `.seg.wrap border-radius` (design/mock/index.html:381).
+pub const SEG_WRAP_RADIUS: f32 = 18.0;
+/// `.status-line padding`, top (design/mock/index.html:385).
+pub const STATUS_LINE_PAD_TOP: f32 = 10.0;
+/// `.status-line padding`, left and right (design/mock/index.html:385).
+pub const STATUS_LINE_PAD_X: f32 = 20.0;
+/// `.status-line gap` (design/mock/index.html:385).
+pub const STATUS_LINE_GAP: f32 = 8.0;
+/// `.spin-s width and height` (design/mock/index.html:386).
+pub const STATUS_LINE_SPIN: f32 = 14.0;

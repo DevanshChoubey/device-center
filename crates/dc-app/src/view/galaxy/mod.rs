@@ -1,0 +1,683 @@
+//! A Galaxy device's view models: pure functions of a [`DeviceSnapshot`], no egui.
+//!
+//! This file is the view core every Galaxy page shares (Galaxy Task 16): which state the device
+//! is in ([`status`]), the words each state has ([`status_copy`]), what a reading says when it has
+//! no value ([`Cell`]), the line under a group while a write waits ([`write_line`]) and the check
+//! of a noise control cycle ([`cycle_toggle`]). The pages' own models are in the child modules,
+//! each owned by the task its doc line names.
+//!
+//! Every text here is the approved mock's (`design/mock/index.html`, commit ad7aa27) at the line
+//! each item names.
+
+use dc_api::{
+    AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyReadings,
+    GalaxySetting, NoiseControl, NoiseCycle, SettingsSupport, TouchAction, WearState,
+};
+use dc_core::{LinkState, ReadError, Reading, WriteState};
+
+use crate::theme::tokens::ToneFamily;
+use crate::view::device::display_name;
+use crate::writes::Writes;
+
+pub mod about;
+pub mod ambient;
+pub mod controls;
+pub mod home;
+pub mod noise;
+pub mod page;
+pub mod sound;
+
+/// Whether the device is a Galaxy device the app can read: dc-api reports Galaxy readings for it.
+pub fn is_galaxy(s: &DeviceSnapshot) -> bool {
+    s.galaxy.is_some()
+}
+
+/// Which of the device's states a Galaxy page draws instead of its settings (the mock's `gs`,
+/// :976-986). [`GalaxyStatus::Ready`] is every other case: the settings are drawn, each with the
+/// reason it has none if it has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GalaxyStatus {
+    /// Settings are drawn.
+    Ready,
+    /// The model is recognised and its protocol is not ported (mock :980).
+    Unported,
+    /// Another app holds the control channel (mock :981).
+    Busy,
+    /// The link is coming up, or is up and nothing has been read on it yet (mock :982).
+    Connecting,
+    /// Not connected, and nothing has been read since the app started (mock :983).
+    Unread,
+}
+
+/// How many readings of the device are a value, and whether any is blocked by another app.
+struct Tally {
+    values: bool,
+    busy: bool,
+    no_reply: bool,
+}
+
+impl Tally {
+    fn add<T>(&mut self, r: &Reading<T>) {
+        match r {
+            Reading::Value { .. } => self.values = true,
+            Reading::Error(ReadError::ControlChannelBusy) => self.busy = true,
+            Reading::Error(ReadError::NoReply) => self.no_reply = true,
+            // A new `ReadError` must be placed here: it may mean busy or no answer.
+            Reading::Unsupported { .. }
+            | Reading::Error(
+                ReadError::NotReadYet
+                | ReadError::NotConnected
+                | ReadError::ModelNotRecognised
+                | ReadError::FeatureNotOnModel
+                | ReadError::LinkDropped
+                | ReadError::NotReported
+                | ReadError::InvalidValue { .. },
+            ) => {}
+        }
+    }
+}
+
+/// Every reading the Galaxy pages draw: the batteries, the firmware, the wear and the settings.
+fn tally(s: &DeviceSnapshot, g: &GalaxyReadings) -> Tally {
+    let mut t = Tally {
+        values: false,
+        busy: false,
+        no_reply: false,
+    };
+    for b in &s.battery {
+        t.add(&b.reading);
+    }
+    t.add(&s.firmware);
+    for w in &g.wear {
+        t.add(&w.reading);
+    }
+    t.add(&g.noise_control);
+    t.add(&g.ambient_level);
+    t.add(&g.anc_level);
+    t.add(&g.noise_cycle);
+    t.add(&g.detect_conversations);
+    t.add(&g.conversation_timeout);
+    t.add(&g.eq);
+    t.add(&g.stereo_balance);
+    t.add(&g.touch_lock);
+    t.add(&g.touch_and_hold);
+    t.add(&g.sidetone);
+    t.add(&g.one_earbud);
+    t.add(&g.outside_double_tap);
+    t.add(&g.ambient_custom);
+    t
+}
+
+/// The state of a Galaxy device, or `None` when the device is not a Galaxy one. The first rule
+/// that holds wins (the order of the mock's `gs`, :976-986):
+///
+/// 1. [`GalaxyStatus::Unported`]: the model has no session (ruling 10).
+/// 2. [`GalaxyStatus::Busy`]: a reading says another app holds the control channel.
+/// 3. [`GalaxyStatus::Connecting`]: the link is coming up, or it is up and the first read is in
+///    flight (ruling 15: no reading is a value, and none says the earbuds did not answer).
+/// 4. [`GalaxyStatus::Unread`]: never connected on this run and no reading is a value.
+pub fn status(s: &DeviceSnapshot) -> Option<GalaxyStatus> {
+    let g = s.galaxy.as_ref()?;
+    let t = tally(s, g);
+    Some(match s.settings {
+        SettingsSupport::NotSupported => GalaxyStatus::Unported,
+        SettingsSupport::Full | SettingsSupport::CliOnly => {
+            if t.busy {
+                GalaxyStatus::Busy
+            } else if t.values {
+                GalaxyStatus::Ready
+            } else {
+                match s.link {
+                    LinkState::Connecting => GalaxyStatus::Connecting,
+                    LinkState::Connected { .. } if !t.no_reply => GalaxyStatus::Connecting,
+                    LinkState::NotConnected { last_seen: None } => GalaxyStatus::Unread,
+                    LinkState::Connected { .. }
+                    | LinkState::Reconnecting { .. }
+                    | LinkState::Lost { .. }
+                    | LinkState::NotConnected { last_seen: Some(_) } => GalaxyStatus::Ready,
+                }
+            }
+        }
+    })
+}
+
+/// The words of a state that replaces the settings: one row of the mock's table (:980-983).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatusCopy {
+    /// The note under each battery part instead of a percentage.
+    pub part_note: &'static str,
+    /// The freshness line of the hero. `None` where the screen draws the normal link line.
+    pub fresh_text: Option<&'static str>,
+    /// The short freshness line of a list card. `None` as for `fresh_text`.
+    pub fresh_short: Option<&'static str>,
+    /// The note in the navigation (the sidebar row and the card's mode line).
+    pub nav_note: &'static str,
+}
+
+/// The copy of a state, or `None` for [`GalaxyStatus::Ready`].
+///
+/// For [`GalaxyStatus::Unported`] the freshness lines are the mock's only while the link is
+/// connected; with the link off the screen draws the normal link line (ruling 15). For
+/// [`GalaxyStatus::Unread`] the mock's freshness texts are empty, so there is none to draw.
+pub fn status_copy(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> {
+    let connected = matches!(s.link, LinkState::Connected { .. });
+    match st {
+        GalaxyStatus::Ready => None,
+        GalaxyStatus::Unported => Some(StatusCopy {
+            part_note: "not ported yet",
+            fresh_text: connected.then_some("Connected \u{b7} controls not ported yet"),
+            fresh_short: connected.then_some("Not ported yet"),
+            nav_note: "Not supported yet",
+        }),
+        GalaxyStatus::Busy => Some(StatusCopy {
+            part_note: "not read",
+            fresh_text: Some("Connected for audio \u{b7} control channel in use"),
+            fresh_short: Some("Controls in use elsewhere"),
+            nav_note: "Control channel in use",
+        }),
+        GalaxyStatus::Connecting => Some(StatusCopy {
+            part_note: "not read yet",
+            fresh_text: Some("Connecting\u{2026}"),
+            fresh_short: Some("Connecting\u{2026}"),
+            nav_note: "Connecting\u{2026}",
+        }),
+        GalaxyStatus::Unread => Some(StatusCopy {
+            part_note: "not read yet",
+            fresh_text: None,
+            fresh_short: None,
+            nav_note: "Not read yet",
+        }),
+    }
+}
+
+/// The line under the Firmware row of the About group of a state that replaces the settings
+/// (mock :1042). The value is "—" in each of them. `None` for [`GalaxyStatus::Ready`].
+pub fn about_firmware_sub(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<String> {
+    match st {
+        GalaxyStatus::Ready => None,
+        GalaxyStatus::Unported => Some(s.model.map_or_else(
+            || crate::view::device::NOT_SUPPORTED_YET.to_owned(),
+            |model| format!("{model} support is not ported yet"),
+        )),
+        GalaxyStatus::Busy => Some("Another app has the control channel".to_owned()),
+        GalaxyStatus::Connecting | GalaxyStatus::Unread => Some("Not read yet".to_owned()),
+    }
+}
+
+/// One setting of the Galaxy pages (the keys of the mock's `GN`, :943-945).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// Noise control mode.
+    Mode,
+    /// Noise cancelling level.
+    Anc,
+    /// Ambient level.
+    Amb,
+    /// Equalizer.
+    Eq,
+    /// Voice detection.
+    Detect,
+    /// How long voice detection waits.
+    Tmo,
+    /// Noise control with one earbud.
+    OneBud,
+    /// Touch lock.
+    Lock,
+    /// Double tap for volume.
+    Dtap,
+    /// Sidetone.
+    Sidetone,
+    /// Stereo balance.
+    Bal,
+    /// Touch and hold.
+    Touch,
+    /// The touch and hold noise control cycle.
+    Cycle,
+    /// Custom ambient sound.
+    Custom,
+}
+
+/// The setting's name inside a sentence (the mock's `GN`, :943-945).
+pub fn field_name(f: Field) -> &'static str {
+    match f {
+        Field::Mode => "noise control",
+        Field::Anc => "noise cancelling level",
+        Field::Amb => "ambient level",
+        Field::Eq => "equalizer",
+        Field::Detect => "voice detection",
+        Field::Tmo => "voice detection wait",
+        Field::OneBud => "noise control with one earbud",
+        Field::Lock => "touch lock",
+        Field::Dtap => "double tap for volume",
+        Field::Sidetone => "sidetone",
+        Field::Bal => "stereo balance",
+        Field::Touch => "touch and hold",
+        Field::Cycle => "noise control cycle",
+        Field::Custom => "custom ambient sound",
+    }
+}
+
+/// The field a setting is for.
+pub fn field_of(setting: &GalaxySetting) -> Field {
+    match setting {
+        GalaxySetting::NoiseControl(_) => Field::Mode,
+        GalaxySetting::AmbientLevel(_) => Field::Amb,
+        GalaxySetting::AncLevel(_) => Field::Anc,
+        GalaxySetting::NoiseCycle(_) => Field::Cycle,
+        GalaxySetting::DetectConversations(_) => Field::Detect,
+        GalaxySetting::ConversationTimeout(_) => Field::Tmo,
+        GalaxySetting::Eq(_) => Field::Eq,
+        GalaxySetting::StereoBalance(_) => Field::Bal,
+        GalaxySetting::TouchLock(_) => Field::Lock,
+        GalaxySetting::TouchAndHold { .. } => Field::Touch,
+        GalaxySetting::Sidetone(_) => Field::Sidetone,
+        GalaxySetting::OneEarbud(_) => Field::OneBud,
+        GalaxySetting::OutsideDoubleTap(_) => Field::Dtap,
+        GalaxySetting::AmbientCustom(_) => Field::Custom,
+    }
+}
+
+fn on_off(on: bool) -> String {
+    if on { "on" } else { "off" }.to_owned()
+}
+
+fn unrecognised_lower(n: u8) -> String {
+    format!("unrecognised value ({n})")
+}
+
+fn mode_label(m: NoiseControl) -> String {
+    match m {
+        NoiseControl::Off => "Off".to_owned(),
+        NoiseControl::NoiseReduction => "Noise Cancelling".to_owned(),
+        NoiseControl::Ambient => "Ambient Sound".to_owned(),
+        NoiseControl::Adaptive => "Adaptive".to_owned(),
+        NoiseControl::Unknown(n) => unrecognised_lower(n),
+    }
+}
+
+fn eq_label(e: GalaxyEq) -> String {
+    match e {
+        GalaxyEq::Off => "Off (flat)".to_owned(),
+        GalaxyEq::BassBoost => "Bass boost".to_owned(),
+        GalaxyEq::Soft => "Soft".to_owned(),
+        GalaxyEq::Dynamic => "Dynamic".to_owned(),
+        GalaxyEq::Clear => "Clear".to_owned(),
+        GalaxyEq::TrebleBoost => "Treble boost".to_owned(),
+        GalaxyEq::Unknown(n) => unrecognised_lower(n),
+    }
+}
+
+fn timeout_label(t: ConversationTimeout) -> String {
+    match t {
+        ConversationTimeout::Seconds5 => "5 seconds".to_owned(),
+        ConversationTimeout::Seconds10 => "10 seconds".to_owned(),
+        ConversationTimeout::Seconds15 => "15 seconds".to_owned(),
+        ConversationTimeout::Unknown(n) => unrecognised_lower(n),
+    }
+}
+
+/// The mock's `TLN` (:934): a touch action inside a sentence.
+fn touch_label(a: TouchAction) -> String {
+    match a {
+        TouchAction::VoiceAssistant => "voice assistant".to_owned(),
+        TouchAction::NoiseControl => "noise control".to_owned(),
+        TouchAction::Volume => "volume".to_owned(),
+        TouchAction::SpotifySpotOn => "Spotify".to_owned(),
+        TouchAction::OtherLeft => "other (left action)".to_owned(),
+        TouchAction::OtherRight => "other (right action)".to_owned(),
+        TouchAction::Unknown(n) => unrecognised_lower(n),
+    }
+}
+
+/// The mock's `cyc` (:947): the modes of one side, joined, or "none" for a side with no mode.
+fn cycle_side_label(c: dc_api::CycleSet) -> String {
+    let mut names = Vec::new();
+    if c.off {
+        names.push("Off");
+    }
+    if c.ambient {
+        names.push("Ambient Sound");
+    }
+    if c.anc {
+        names.push("Noise Cancelling");
+    }
+    if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// A setting's value inside a sentence (the mock's `gval`, :948-961).
+pub fn value_label(setting: &GalaxySetting) -> String {
+    match setting {
+        GalaxySetting::NoiseControl(m) => mode_label(*m),
+        GalaxySetting::AncLevel(n) => format!("level {n}"),
+        GalaxySetting::AmbientLevel(n) => n.to_string(),
+        GalaxySetting::Eq(e) => eq_label(*e),
+        GalaxySetting::ConversationTimeout(t) => timeout_label(*t),
+        GalaxySetting::StereoBalance(n) => format!("{n} of 32"),
+        GalaxySetting::TouchAndHold { left, right } => {
+            let side =
+                |a: &Option<TouchAction>| a.map_or_else(|| "not read yet".to_owned(), touch_label);
+            format!("left {}, right {}", side(left), side(right))
+        }
+        GalaxySetting::NoiseCycle(c) => format!(
+            "left {}; right {}",
+            cycle_side_label(c.left),
+            cycle_side_label(c.right)
+        ),
+        GalaxySetting::AmbientCustom(AmbientCustom {
+            enabled,
+            left,
+            right,
+            tone,
+        }) => format!(
+            "{}, left {left}, right {right}, tone {tone}",
+            on_off(*enabled)
+        ),
+        GalaxySetting::DetectConversations(on)
+        | GalaxySetting::TouchLock(on)
+        | GalaxySetting::Sidetone(on)
+        | GalaxySetting::OneEarbud(on)
+        | GalaxySetting::OutsideDoubleTap(on) => on_off(*on),
+    }
+}
+
+/// Where a write of a reading stands, and the value the reading shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Confirmed,
+    Pending,
+    NotConfirmed,
+}
+
+fn phase_of<T: Clone>(
+    r: &Reading<WriteState<T>>,
+    make: impl Fn(T) -> GalaxySetting,
+) -> Option<(Phase, GalaxySetting)> {
+    let w = r.value()?;
+    let phase = match w {
+        WriteState::Confirmed(_) => Phase::Confirmed,
+        WriteState::Pending { .. } => Phase::Pending,
+        WriteState::NotConfirmed { .. } => Phase::NotConfirmed,
+    };
+    Some((phase, make(w.shown().clone())))
+}
+
+/// The reading of `f`, as its phase and shown value.
+fn phase(g: &GalaxyReadings, f: Field) -> Option<(Phase, GalaxySetting)> {
+    match f {
+        Field::Mode => phase_of(&g.noise_control, GalaxySetting::NoiseControl),
+        Field::Anc => phase_of(&g.anc_level, GalaxySetting::AncLevel),
+        Field::Amb => phase_of(&g.ambient_level, GalaxySetting::AmbientLevel),
+        Field::Eq => phase_of(&g.eq, GalaxySetting::Eq),
+        Field::Detect => phase_of(&g.detect_conversations, GalaxySetting::DetectConversations),
+        Field::Tmo => phase_of(&g.conversation_timeout, GalaxySetting::ConversationTimeout),
+        Field::OneBud => phase_of(&g.one_earbud, GalaxySetting::OneEarbud),
+        Field::Lock => phase_of(&g.touch_lock, GalaxySetting::TouchLock),
+        Field::Dtap => phase_of(&g.outside_double_tap, GalaxySetting::OutsideDoubleTap),
+        Field::Sidetone => phase_of(&g.sidetone, GalaxySetting::Sidetone),
+        Field::Bal => phase_of(&g.stereo_balance, GalaxySetting::StereoBalance),
+        Field::Touch => phase_of(&g.touch_and_hold, |h| GalaxySetting::TouchAndHold {
+            left: Some(h.left),
+            right: Some(h.right),
+        }),
+        Field::Cycle => phase_of(&g.noise_cycle, GalaxySetting::NoiseCycle),
+        Field::Custom => phase_of(&g.ambient_custom, GalaxySetting::AmbientCustom),
+    }
+}
+
+/// Every field, in the order of the mock's `GN`.
+pub const FIELDS: [Field; 14] = [
+    Field::Mode,
+    Field::Anc,
+    Field::Amb,
+    Field::Eq,
+    Field::Detect,
+    Field::Tmo,
+    Field::OneBud,
+    Field::Lock,
+    Field::Dtap,
+    Field::Sidetone,
+    Field::Bal,
+    Field::Touch,
+    Field::Cycle,
+    Field::Custom,
+];
+
+/// The value `f` shows: the last one the device confirmed, never the one asked for. `None` when
+/// the reading has no value.
+pub fn shown_setting(g: &GalaxyReadings, f: Field) -> Option<GalaxySetting> {
+    phase(g, f).map(|(_, setting)| setting)
+}
+
+/// Whether any setting waits for the device to confirm it (a write in flight).
+pub fn write_waiting(g: &GalaxyReadings) -> bool {
+    FIELDS
+        .iter()
+        .any(|f| matches!(phase(g, *f), Some((Phase::Pending, _))))
+}
+
+/// What a control draws for a reading (rule A1: a reading with no value says why).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cell<T> {
+    /// A value the app knows.
+    Value(T),
+    /// The earbuds sent a value outside the app's table (the raw value).
+    Unrecognised(u8),
+    /// The earbuds sent a value outside the allowed range (the raw value).
+    OutOfRange(u32),
+    /// No value, and this is why, in the mock's words (:1005-1011).
+    Missing(&'static str),
+    /// No value, because dc-api says the app does not handle it: its `Unsupported { reason }`
+    /// sentence, verbatim (rule A1; "not ported yet" is not "not on this model").
+    Unsupported(String),
+    /// No value, because the read failed: the error's own message, as the device page shows it
+    /// (G8, `view/device.rs` `read_error_note`).
+    Error(String),
+}
+
+/// What a reading with no value says: the mock's words where it has them (:1005-1011, :983),
+/// dc-api's own sentence for the rest.
+fn missing<T, U>(r: &Reading<T>) -> Option<Cell<U>> {
+    match r {
+        Reading::Value { .. } => None,
+        // design/mock/index.html:1007
+        Reading::Unsupported { reason } if reason == "not reported by this firmware" => {
+            Some(Cell::Missing("Not reported by this firmware"))
+        }
+        Reading::Unsupported { reason } => Some(Cell::Unsupported(reason.clone())),
+        Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(Cell::OutOfRange(*raw)),
+        // design/mock/index.html:1009, :1008
+        Reading::Error(ReadError::NoReply) => Some(Cell::Missing("The earbuds did not answer")),
+        Reading::Error(ReadError::NotReadYet) => Some(Cell::Missing("Not read yet")),
+        Reading::Error(
+            e @ (ReadError::NotConnected
+            | ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::LinkDropped
+            | ReadError::ControlChannelBusy
+            | ReadError::NotReported),
+        ) => Some(Cell::Error(e.to_string())),
+    }
+}
+
+/// The cell of a setting whose values are all known.
+pub fn cell<T: Clone>(r: &Reading<WriteState<T>>) -> Cell<T> {
+    match r {
+        Reading::Value { value, .. } => Cell::Value(value.shown().clone()),
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => {
+            missing(other).unwrap_or(Cell::Missing("Not read yet"))
+        }
+    }
+}
+
+/// The cell of a setting with an `Unknown(n)` value: `unknown` names that raw value.
+pub fn cell_enum<T: Clone>(
+    r: &Reading<WriteState<T>>,
+    unknown: impl Fn(&T) -> Option<u8>,
+) -> Cell<T> {
+    match cell(r) {
+        Cell::Value(v) => match unknown(&v) {
+            Some(n) => Cell::Unrecognised(n),
+            None => Cell::Value(v),
+        },
+        other @ (Cell::Unrecognised(_)
+        | Cell::OutOfRange(_)
+        | Cell::Missing(_)
+        | Cell::Unsupported(_)
+        | Cell::Error(_)) => other,
+    }
+}
+
+/// The cell of an earbud's wear state.
+pub fn wear_cell(r: &Reading<WearState>) -> Cell<WearState> {
+    match r {
+        Reading::Value { value, .. } => match value {
+            WearState::Unknown(n) => Cell::Unrecognised(*n),
+            WearState::Disconnected
+            | WearState::Wearing
+            | WearState::Idle
+            | WearState::Case
+            | WearState::ClosedCase => Cell::Value(*value),
+        },
+        other @ (Reading::Unsupported { .. } | Reading::Error(_)) => {
+            missing(other).unwrap_or(Cell::Missing("Not read yet"))
+        }
+    }
+}
+
+/// "Unrecognised value (n)": a value outside the app's table (mock :938).
+pub fn unrecognised(n: u8) -> String {
+    format!("Unrecognised value ({n})")
+}
+
+/// "Out of range (n)": a value outside the allowed range (mock :938).
+pub fn out_of_range(n: u32) -> String {
+    format!("Out of range ({n})")
+}
+
+/// The line under a group about the write of one of its fields (the mock's `gMsg`, :1019-1027).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteLine {
+    /// Nothing to say.
+    None,
+    /// A write waits for the device (a spinner and this text).
+    Waiting(String),
+    /// The device did not confirm: this text, and a "Try again" button the screen draws.
+    NotConfirmed {
+        /// The text, ending with what the setting still is.
+        text: String,
+    },
+    /// The manager refused the request before it reached the device: its own sentence.
+    Refused(String),
+}
+
+/// The write line of a group whose fields are `fields`. [`Field::Mode`] has none: the mode uses
+/// the existing mode status (mock :1022). A write that waits comes first, then one that was not
+/// confirmed, then a refusal.
+pub fn write_line(
+    s: &DeviceSnapshot,
+    g: &GalaxyReadings,
+    refusal: Option<&ApiError>,
+    fields: &[Field],
+) -> WriteLine {
+    let name = display_name(s);
+    let mut not_confirmed = None;
+    for f in fields.iter().filter(|f| **f != Field::Mode) {
+        match phase(g, *f) {
+            Some((Phase::Pending, _)) => {
+                return WriteLine::Waiting(format!(
+                    "Waiting for {name} to confirm {}\u{2026}",
+                    field_name(*f)
+                ));
+            }
+            Some((Phase::NotConfirmed, shown)) if not_confirmed.is_none() => {
+                not_confirmed = Some(format!(
+                    "{name} did not confirm {}. Still {}.",
+                    field_name(*f),
+                    value_label(&shown)
+                ));
+            }
+            Some((Phase::NotConfirmed | Phase::Confirmed, _)) | None => {}
+        }
+    }
+    if let Some(text) = not_confirmed {
+        return WriteLine::NotConfirmed { text };
+    }
+    refusal.map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string()))
+}
+
+/// The refusal of a noise control cycle that would leave an earbud with no mode (mock :1266).
+pub const CYCLE_REFUSED: &str =
+    "Each earbud needs at least one mode. Device Center did not send this change.";
+
+/// One earbud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// The left earbud.
+    Left,
+    /// The right earbud.
+    Right,
+}
+
+/// A mode of the noise control cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleMode {
+    /// Off.
+    Off,
+    /// Ambient Sound.
+    Ambient,
+    /// Noise Cancelling.
+    Anc,
+}
+
+/// The cycle with one chip flipped, or [`CYCLE_REFUSED`] when that leaves a side with no mode:
+/// nothing is sent then (ruling 19).
+///
+/// # Errors
+/// [`CYCLE_REFUSED`] when the flipped side has no mode left.
+pub fn cycle_toggle(
+    shown: NoiseCycle,
+    side: Side,
+    mode: CycleMode,
+) -> Result<NoiseCycle, &'static str> {
+    let mut next = shown;
+    let set = match side {
+        Side::Left => &mut next.left,
+        Side::Right => &mut next.right,
+    };
+    let bit = match mode {
+        CycleMode::Off => &mut set.off,
+        CycleMode::Ambient => &mut set.ambient,
+        CycleMode::Anc => &mut set.anc,
+    };
+    *bit = !*bit;
+    if set.off || set.ambient || set.anc {
+        Ok(next)
+    } else {
+        Err(CYCLE_REFUSED)
+    }
+}
+
+/// Whether a control for `reading` can be used: the device can be written
+/// ([`crate::view::device::can_write`]), no request of this app waits for an answer, and no
+/// setting of the device waits for its confirmation. While any write waits **every** control of
+/// every Galaxy page is off, the mode buttons included (mock :1012, :1032, :1236); the pending
+/// control keeps full opacity (mock :373).
+pub fn can_change<T>(s: &DeviceSnapshot, r: &Reading<T>, writes: &Writes) -> bool {
+    crate::view::device::can_write(s, r)
+        && !writes.pending(s.id)
+        && !s.galaxy.as_ref().is_some_and(write_waiting)
+}
+
+/// Where the device's tone comes from: [`ToneFamily::Galaxy`] for a Galaxy device, otherwise its
+/// list position.
+pub fn tone_family(s: &DeviceSnapshot) -> ToneFamily {
+    if is_galaxy(s) {
+        ToneFamily::Galaxy
+    } else {
+        ToneFamily::Positional
+    }
+}

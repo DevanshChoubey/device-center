@@ -9,10 +9,12 @@ use dc_api::{AutoPowerOff, DeviceSnapshot, EqPreset};
 use dc_core::{DeviceClass, Reading, WriteState};
 use egui::Color32;
 
-use super::device::{LinkView, busy_note, link_view, model_label};
+use super::device::{LinkView, Scope, busy_note, link_view, link_view_for, model_label};
+use super::galaxy::tone_family;
 use super::home::{is_live, recognised, tone};
 use super::time::{Now, at_phrase, day_time};
 use crate::route::SubPage;
+use crate::theme::tokens::ToneFamily;
 
 /// The tone of the link banner (`.banner.warn`, `.info`, `.err`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,9 +42,11 @@ pub struct LinkBanner {
 ///
 /// design/mock/index.html:627-630 (`linkBanner`), without the buttons (G6). The busy channel is
 /// G8's `.banner.err`, shown only while the link view is Busy.
-pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
+///
+/// The times in its lines come from the readings `scope` draws (`drawn_since`).
+pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now, scope: Scope) -> Option<LinkBanner> {
     let banner = |tone, bold: String, rest: String| LinkBanner { tone, bold, rest };
-    match link_view(snapshot) {
+    match link_view_for(snapshot, scope) {
         // design/mock/index.html:628, G37: with no reconnect running (`Lost`) the controls are
         // off for as long as the link is down, not "until it reconnects".
         LinkView::Lost { at } => Some(banner(
@@ -52,10 +56,19 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
                 .to_owned(),
         )),
         // design/mock/index.html:629
-        LinkView::Reconnecting { lost_at } => Some(banner(
+        LinkView::Reconnecting { values_from } => Some(banner(
             BannerTone::Warn,
             "Reconnecting…".to_owned(),
-            format!("Values below are from {}.", day_time(lost_at, now)),
+            format!("Values below are from {}.", day_time(values_from, now)),
+        )),
+        // design/mock/index.html:629, G41: a connection attempt over values kept from an earlier
+        // link is the mock's Reconnecting: the values below are old.
+        LinkView::Connecting {
+            earlier: Some(from),
+        } => Some(banner(
+            BannerTone::Warn,
+            "Reconnecting…".to_owned(),
+            format!("Values below are from {}.", day_time(from, now)),
         )),
         // design/mock/index.html:630; a device never seen has no values from "then" (G37).
         LinkView::NotConnected {
@@ -81,7 +94,7 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
         | LinkView::Snapshot { .. }
         | LinkView::Earlier { .. }
         | LinkView::NoValues
-        | LinkView::Connecting => None,
+        | LinkView::Connecting { earlier: None } => None,
     }
 }
 
@@ -253,8 +266,8 @@ pub fn hero_tone(devices: &[DeviceSnapshot], snapshot: &DeviceSnapshot) -> Color
         .into_iter()
         .find(|(_, d)| d.id == snapshot.id)
     {
-        Some((position, _)) => tone(position, live),
-        None => tone(0, false),
+        Some((position, _)) => tone(tone_family(snapshot), position, live),
+        None => tone(ToneFamily::Positional, 0, false),
     }
 }
 
@@ -282,8 +295,8 @@ mod tests {
     // derived-doc: design/mock/index.html:627-630, commit 2428585; the Lost words are G37.
     #[test]
     fn the_link_banner_follows_the_mock() {
-        assert_eq!(link_banner(&studio_cans(72), &now()), None);
-        let b = link_banner(&lost(studio_cans(72)), &now()).unwrap();
+        assert_eq!(link_banner(&studio_cans(72), &now(), Scope::Device), None);
+        let b = link_banner(&lost(studio_cans(72)), &now(), Scope::Device).unwrap();
         assert_eq!(b.tone, BannerTone::Warn);
         assert_eq!(b.bold, "Connection lost at 14:29.");
         assert_eq!(
@@ -294,12 +307,28 @@ mod tests {
         s.link = dc_core::LinkState::NotConnected {
             last_seen: Some(at("2026-11-25T14:29:00Z")),
         };
-        let b = link_banner(&s, &now()).unwrap();
+        let b = link_banner(&s, &now(), Scope::Device).unwrap();
         assert_eq!(b.tone, BannerTone::Info);
         assert_eq!(b.bold, "Not connected.");
         assert_eq!(b.rest, "Last seen 14:29. Values below are from then.");
         s.link = dc_core::LinkState::NotConnected { last_seen: None };
-        assert_eq!(link_banner(&s, &now()).unwrap().rest, "");
+        assert_eq!(link_banner(&s, &now(), Scope::Device).unwrap().rest, "");
+    }
+
+    // derived-doc: design/mock/index.html:629, commit 2428585 (the Reconnecting banner); G41: a
+    // connection attempt over values kept from an earlier link says the same, with their time.
+    #[test]
+    fn connecting_over_old_values_draws_the_reconnecting_banner() {
+        let mut s = lost(studio_cans(72));
+        s.link = dc_core::LinkState::Connecting;
+        let b = link_banner(&s, &now(), Scope::Device).unwrap();
+        assert_eq!(b.tone, BannerTone::Warn);
+        assert_eq!(b.bold, "Reconnecting…");
+        assert_eq!(b.rest, "Values below are from 14:29.");
+        // Nothing kept, nothing to date.
+        let mut empty = DeviceSnapshot::not_connected(s.id, None, None, None);
+        empty.link = dc_core::LinkState::Connecting;
+        assert_eq!(link_banner(&empty, &now(), Scope::Device), None);
     }
 
     #[test]
@@ -308,11 +337,11 @@ mod tests {
         let mut s = studio_cans(72);
         s.listening = Reading::Error(ReadError::ControlChannelBusy);
         assert!(!matches!(link_view(&s), LinkView::Busy));
-        assert_eq!(link_banner(&s, &now()), None);
+        assert_eq!(link_banner(&s, &now(), Scope::Device), None);
         // Every reading blocked: the link view is Busy, and the banner says why, as a sentence.
         s.battery = Vec::new();
         assert!(matches!(link_view(&s), LinkView::Busy));
-        let banner = link_banner(&s, &now()).expect("a busy link has a banner");
+        let banner = link_banner(&s, &now(), Scope::Device).expect("a busy link has a banner");
         assert_eq!(banner.tone, BannerTone::Err);
         assert_eq!(
             banner.bold,

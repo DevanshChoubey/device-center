@@ -348,6 +348,22 @@ fn range_harness<'a>(vertical: bool, enabled: bool) -> Harness<'a, Vec<RangeOutc
     })
 }
 
+// derived-doc: design/mock/index.html:194 (`input[type=range][orient=vertical]`), commit 2428585:
+// a vertical range is 150 px long wherever it is put. It took the remaining height of its
+// container once, so one drawn in a horizontal row (one text line high) collapsed.
+#[test]
+fn a_vertical_range_in_a_horizontal_row_keeps_its_length() {
+    let pal = dark();
+    let mut h = harness(vec2(80.0, 300.0), 0.0_f32, move |ui, height: &mut f32| {
+        ui.horizontal(|ui| {
+            range(ui, -4, -10, 10, true, true, &pal);
+        });
+        *height = ui.min_rect().height();
+    });
+    h.run();
+    assert!(*h.state() >= size::EQ_BAND_SLIDER_HEIGHT, "{}", h.state());
+}
+
 // derived-doc: design/mock/index.html:194, commit 2428585 (thumb 24 px, travels inside the track: the pointer at
 // the thumb's centre limit 12 px from each end is the min and the max), and plan Task 12 / global
 // constraints: "sends once on release".
@@ -1574,6 +1590,7 @@ fn mode_block(
     ModeBlock {
         buttons,
         status,
+        retry_enabled: enabled,
         ambient,
     }
 }
@@ -1591,6 +1608,7 @@ fn four_segments(on: ListeningMode) -> ModeBlock {
     ModeBlock {
         buttons,
         status: confirmed(on),
+        retry_enabled: true,
         ambient: None,
     }
 }
@@ -1776,6 +1794,29 @@ fn modes_try_again_only_when_failed() {
     }
 }
 
+// derived-doc: plan :727 ("every control ... disabled"), review wf4 N1: while the mode cannot be
+// changed, the status line's own "Try again" is drawn disabled like the write lines' and a click
+// reports nothing.
+#[test]
+fn modes_try_again_is_disabled_when_the_mode_cannot_change() {
+    let failed = ModeStatus::Failed {
+        requested: ListeningMode::Ambient,
+        still: ListeningMode::NoiseCancelling,
+    };
+    let block = ModeBlock {
+        retry_enabled: false,
+        ..mode_block(ListeningMode::NoiseCancelling, None, true, failed, None)
+    };
+    let mut h = modes_harness(block, false, dark());
+    assert!(
+        egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Try again")).is_disabled(),
+        "the gated Try again is drawn disabled"
+    );
+    h.get_by_label("Try again").click();
+    h.run_steps(4);
+    assert_eq!(h.state(), &[], "a disabled Try again reports nothing");
+}
+
 // derived-doc: design/mock/index.html:613-616, commit 2428585 (the status line's copy), :272 (`.mode-status.err`
 // is --red).
 #[test]
@@ -1801,6 +1842,23 @@ fn modes_status_line_says_what_the_view_says() {
     let h = modes_harness(block, false, dark());
     let (color, ..) = text_named(&h, "Ambient Sound · confirmed by the device").unwrap();
     assert_eq!(color, dark().text_2);
+}
+
+// derived-doc: design/mock/index.html:272, commit 2428585 (`.mode-status.err { color: var(--red) }`); the
+// mock's buttons take their text colour from the parent (`.btn` sets none), so "Try again" in the
+// error line is red too. Task 22 comparison, `headphones.*.failed`.
+#[test]
+fn modes_try_again_takes_the_error_colour() {
+    let failed = ModeStatus::Failed {
+        requested: ListeningMode::Ambient,
+        still: ListeningMode::NoiseCancelling,
+    };
+    let block = mode_block(ListeningMode::NoiseCancelling, None, true, failed, None);
+    for pal in [dark(), light()] {
+        let h = modes_harness(block.clone(), false, pal);
+        let (color, _, _) = text_named(&h, "Try again").expect("Try again is drawn");
+        assert_eq!(color, pal.red);
+    }
 }
 
 // derived-doc: design/mock/index.html:255-258, commit 2428585 (`.modes`: padding 5, margin 14, border 1 --line,
@@ -2438,7 +2496,10 @@ fn batteries_numerals_bar_and_label() {
         let (ink, ..) = text_named(&h, "Left").expect("the label");
         assert_eq!(ink, pal.text_2);
         // The numeral, then the bar 10 px under its 40 px line, then the label 7 px under the bar.
-        assert_eq!(tracks[0].rect.top() - pos.y, 40.0 + 10.0);
+        // The numeral is drawn 4 px above its line box (`line-height: 1` is 8 px shorter than
+        // the font's own line: half-leading, design/mock/index.html:230), so its origin is 4 px
+        // above the line's top; Task 22 comparison, `headphones.dark` (the ink rows match the mock).
+        assert_eq!(tracks[0].rect.top() - pos.y, 40.0 + 10.0 + 4.0);
         let (_, _, label) = text_named(&h, "Left").unwrap();
         assert_eq!(label.y - tracks[0].rect.bottom(), 7.0);
     }
@@ -3039,7 +3100,9 @@ fn dialog_escape_cancels() {
     assert!(h.state().0.is_empty(), "open until told otherwise");
     h.key_press(Key::Escape);
     h.run_steps(4);
-    assert_eq!(h.state().0, [DialogOutcome::Cancel]);
+    // Round 2, M8: Escape is its own outcome, so a dialog whose "Cancel" button says something (the
+    // compare dialog's "They don't match") can tell the key from the button.
+    assert_eq!(h.state().0, [DialogOutcome::Escape]);
 }
 
 // derived-doc: design/mock/index.html:831, commit 2428585 (Cancel and the confirm button are the only ways out);

@@ -4,7 +4,9 @@
 //! Nothing here keeps state. A screen asks again each frame, so a value is never drawn from an
 //! earlier snapshot than the one it was handed.
 
+pub mod add;
 pub mod device;
+pub mod galaxy;
 pub mod headphones;
 pub mod home;
 pub mod labels;
@@ -121,6 +123,10 @@ pub(crate) mod fixtures {
             Some(class),
         );
         s.parts = parts;
+        // Both Galaxy devices of the mock carry the brand: "Samsung Galaxy Buds Pro" (design/mock/index.html:516, commit ad7aa27) and "Samsung Galaxy Buds FE" (:531).
+        if model.starts_with("Galaxy") {
+            s.brand = Some(Brand::Samsung);
+        }
         s
     }
 

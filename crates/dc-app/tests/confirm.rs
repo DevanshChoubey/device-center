@@ -63,6 +63,33 @@ fn the_dialog_copy_is_the_mocks() {
     }
 }
 
+// derived-doc: design/mock/index.html:893, commit ad7aa27 (the Forget facts: Device, Model, Part
+// "Whole device", Effect "Unpaired from this computer only"), owner ruling q10. The order is read
+// from where each fact is drawn.
+#[test]
+fn forget_dialog_names_the_part() {
+    assert!(
+        MOCK.contains("<span>Part</span><b>Whole device</b>"),
+        "the mock no longer says the Part fact"
+    );
+    for theme in ["dark", "light"] {
+        let rig = Rig::state(&format!("forget.{theme}"));
+        let tops: Vec<f32> = [
+            DEVICE_FACT,
+            "Model Sony WH-1000XM4",
+            "Part Whole device",
+            "Effect Unpaired from this computer only",
+        ]
+        .iter()
+        .map(|label| rig.rect_of(label).min.y)
+        .collect();
+        assert!(
+            tops.windows(2).all(|w| w[0] < w[1]),
+            "forget.{theme}: the facts are not Device, Model, Part, Effect top to bottom: {tops:?}"
+        );
+    }
+}
+
 #[test]
 fn the_row_is_in_its_own_group_under_more_and_enabled_while_connected() {
     // derived-doc: design/mock/index.html:646-648, commit 2428585 (the row alone in a group after "More", then

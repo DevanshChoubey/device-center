@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::args_galaxy::GalaxyChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -62,6 +63,20 @@ pub(crate) enum Command {
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
+        device: String,
+    },
+    /// List the Bluetooth devices nearby that can be paired, for `--seconds` or until Ctrl-C.
+    Scan {
+        /// How long to scan, in seconds.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..=600))]
+        seconds: u64,
+        /// Also list devices that do not look like audio devices.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Pair a nearby device with this computer, after you confirm what pairing does.
+    Pair {
+        /// Id prefix (at least 4 hex characters, see `dc scan`) or exact name.
         device: String,
     },
     /// Like watch, and write every frame in both directions to a fixture file.
@@ -139,6 +154,9 @@ pub(crate) enum Change {
         /// On or off.
         state: OnOff,
     },
+    /// Galaxy Buds settings.
+    #[command(flatten)]
+    Galaxy(GalaxyChange),
 }
 
 /// A speak-to-chat sensitivity on the command line.

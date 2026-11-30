@@ -12,6 +12,7 @@ use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
+use crate::add::{AddFlow, AddIntent};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
 use crate::route::Route;
@@ -63,6 +64,9 @@ pub struct AppCore {
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
+    /// The Add a device flow: scan and pair. It runs only while the route is
+    /// [`Route::AddDevice`].
+    pub add: AddFlow,
     /// The writes in flight and the last refused request of each device.
     pub(crate) writes: Writes,
     /// The forgets in flight and the last one each device refused.
@@ -109,6 +113,7 @@ impl AppCore {
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
+            add: AddFlow::default(),
             writes: Writes::new(),
             forgets: Forgets::new(),
             forget_dialog: None,
@@ -130,12 +135,13 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         changed |= !self.writes.poll().is_empty();
         changed |= !self.forgets.poll().is_empty();
+        let add_wake = self.add.poll(self.clock.now());
         if changed {
             self.refresh();
         }
         TickOutcome {
             changed,
-            repaint_after: Some(self.repaint_after()),
+            repaint_after: Some(self.repaint_after(add_wake)),
         }
     }
 
@@ -265,10 +271,21 @@ impl AppCore {
     /// :881); the same page is left as it is (gap G31).
     pub fn go(&mut self, route: Route) {
         if route != self.route {
+            if self.route == Route::AddDevice {
+                self.add.leave();
+            }
+            if route == Route::AddDevice {
+                self.add.enter(self.manager.as_ref());
+            }
             self.route = route;
             self.scroll_reset = true;
             self.scrolled = false;
         }
+    }
+
+    /// Applies an intent of the Add a device page to its flow, and answers the page it asks for.
+    pub fn apply_add(&mut self, intent: AddIntent) -> Option<Route> {
+        self.add.apply(intent, self.manager.as_ref())
     }
 
     /// Whether a page was shown since the last call: the shell resets the scroll then.
@@ -303,6 +320,12 @@ impl AppCore {
         if self.poll_boot() {
             self.refresh();
         }
+        // Closing the window leaves the Add page too: scanning stops, an unconfirmed pairing is
+        // cancelled (q12). After `poll_boot`, which enters the page when a manager arrives, so
+        // nothing re-enters it once it has left.
+        if self.route == Route::AddDevice {
+            self.add.leave();
+        }
         let Some(manager) = self.manager.take() else {
             return CloseStep::Close;
         };
@@ -325,6 +348,10 @@ impl AppCore {
                 // Subscribe before reading, so no change falls between the two.
                 self.events = Some(manager.subscribe());
                 self.manager = Some(manager);
+                // The page may have been opened while booting: the flow waited for the manager.
+                if self.route == Route::AddDevice {
+                    self.add.enter(self.manager.as_ref());
+                }
                 true
             }
             Some(Err(text)) => {
@@ -360,6 +387,8 @@ impl AppCore {
         if let Some(manager) = &self.manager {
             self.devices = manager.devices();
         }
+        self.add
+            .set_listed(self.devices.iter().map(|d| d.id).collect());
         // After a shutdown, or while one runs, no device is live (its manager is gone). The
         // manager is not read again, so the readings are made stale here: a link that is not
         // connected never has a reading shown as current (rule A2).
@@ -402,12 +431,15 @@ impl AppCore {
     }
 
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise
-    /// at the next minute boundary (so "N min ago" moves on), never sooner than a second.
-    fn repaint_after(&self) -> Duration {
+    /// at the next minute boundary (so "N min ago" moves on), never sooner than a second. The
+    /// Add flow's own wake (`add_wake`, from [`AddFlow::poll`]) comes earlier when a timed state
+    /// is live. It is floored at a second too, so a due wake may come up to a second late.
+    fn repaint_after(&self, add_wake: Option<Duration>) -> Duration {
         if let Some(closing) = &self.closing {
             return closing.give_up_at.saturating_duration_since(Instant::now());
         }
-        until_next_minute(self.clock.now())
+        let minute = until_next_minute(self.clock.now());
+        add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
     }
 }
 
@@ -734,6 +766,79 @@ mod tests {
         assert_eq!(*core.route(), Route::Home);
         core.go(Route::Settings);
         assert_eq!(*core.route(), Route::Settings);
+    }
+
+    // I3 (Task 3 review): the Add flow's timed states wake the frame, and closing leaves the page.
+    #[test]
+    fn a_live_timed_state_of_the_add_flow_sets_the_repaint() {
+        let clock = at("2026-11-25T14:32:00Z");
+        let mut core = failing_core(clock.clone());
+        let idle = core.tick().repaint_after;
+        assert_eq!(idle, Some(Duration::from_secs(60)));
+        let due = Timestamp::from_millis(clock.now().as_millis() + 3_000);
+        core.add.arm_for_test(due);
+        assert_eq!(core.tick().repaint_after, Some(Duration::from_secs(3)));
+        clock.advance(2_500);
+        // Less than a second to go: the 1 s floor applies, so a due wake may come up to a second
+        // late (accepted); it is never sooner than the floor.
+        assert_eq!(core.tick().repaint_after, Some(MIN_IDLE));
+    }
+
+    #[test]
+    fn closing_the_window_leaves_the_add_page() {
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        core.go(Route::AddDevice);
+        assert!(core.add.is_active());
+        assert_eq!(core.begin_close(), CloseStep::Close);
+        assert!(!core.add.is_active(), "the Add flow was not told to leave");
+    }
+
+    // N1 (round 2): a manager that boots during `begin_close` must not re-enter the Add flow.
+    #[test]
+    fn a_manager_booting_during_close_does_not_reenter_the_add_page() {
+        let rt = paused_runtime();
+        let handle = rt.handle().clone();
+        let clock = at("2026-11-25T14:32:00Z");
+        let manager_clock = clock.clone();
+        // `Boot` calls this strictly after it has queued its answer, so waiting for it proves the
+        // answer is there (a `Built` source never calls the repaint itself).
+        let (booted_tx, booted_rx) = std::sync::mpsc::channel();
+        let booted: Repaint = Arc::new(move || {
+            booted_tx.send(()).ok();
+        });
+        let source = Source::Built(Box::new(move || {
+            let transport =
+                testing::recorded(INIT, ReplayOptions::default()).map_err(|e| e.to_string())?;
+            let manager = testing::start_on(
+                &handle,
+                transport,
+                manager_clock,
+                noop(),
+                ManagerConfig::new(REPLAY_ID_KEY),
+            );
+            Ok::<DeviceManager, String>(manager)
+        }));
+        let mut core = AppCore::new(
+            Boot::start(source, clock.clone(), booted),
+            clock,
+            TimeZone::UTC,
+        );
+        // The page is opened while booting: the flow is entered with no manager.
+        core.go(Route::AddDevice);
+        assert!(core.add.is_active());
+        // Let the boot thread finish without the core polling it, so `begin_close` is the call
+        // that takes the manager in.
+        booted_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        assert!(
+            core.closing.is_some(),
+            "the boot's manager was not received and shut down"
+        );
+        assert!(core.manager.is_none());
+        assert!(
+            !core.add.is_active(),
+            "the Add flow was entered again by the boot"
+        );
     }
 
     #[test]

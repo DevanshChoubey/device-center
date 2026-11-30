@@ -18,9 +18,15 @@
     unreachable_pub,
     reason = "each test crate that includes the rig uses a part of it; its API is `pub` as the plan names it"
 )]
-use std::sync::Arc;
+// Task 3 is the only writer of this file. `galaxy` is Task 16's (`plan_of` for the Galaxy state ids)
+// and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
+pub mod add;
+mod galaxy;
+
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use dc_api::frames::{FrameDirection, FrameSink};
 use dc_api::testing::{self, ForgetProbe, ReplayOptions};
 use dc_api::{DeviceSnapshot, ManagerConfig, Repaint};
 use dc_app::DcApp;
@@ -145,6 +151,10 @@ impl Plan {
         reason = "one table of the checklist's state ids, as long as the checklist is"
     )]
     pub fn of(id: &str) -> Result<Plan, UnknownState> {
+        // A Galaxy state id builds through this same `Plan` and `Rig::build`.
+        if let Some(plan) = galaxy::plan_of(id) {
+            return Ok(plan);
+        }
         let unknown = || UnknownState(id.to_owned());
         let mut parts = id.split('.');
         let screen = parts.next().ok_or_else(unknown)?;
@@ -304,6 +314,8 @@ pub struct Rig {
     midnight_ms: i64,
     /// What the transport saw of forgets, in a rig made by [`Rig::state_probed`].
     probe: ForgetProbe,
+    /// Every chunk the app wrote to the device, across all links ([`Rig::written_chunks`]).
+    written: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 impl Rig {
@@ -338,6 +350,8 @@ impl Rig {
     ) -> Rig {
         let probe = ForgetProbe::default();
         let probe_of_transport = probe.clone();
+        let written: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        let written_by_manager = Arc::clone(&written);
         let text = fixture_text(fixture);
         let rt = Builder::new_current_thread()
             .enable_time()
@@ -371,6 +385,14 @@ impl Rig {
                 }
                 .map_err(|e| e.to_string())?;
                 let mut config = ManagerConfig::new(REPLAY_ID_KEY);
+                config.frames = Some(FrameSink::new(move |record| {
+                    if record.direction == FrameDirection::ToDevice {
+                        written_by_manager
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .push(record.bytes.clone());
+                    }
+                }));
                 if let Some(backoff) = backoff_ms {
                     config.reconnect_backoff_ms = backoff;
                 }
@@ -391,6 +413,7 @@ impl Rig {
             clock,
             midnight_ms,
             probe,
+            written,
         };
         rig.wait_for_boot();
         rig
@@ -458,6 +481,15 @@ impl Rig {
     /// refusable ([`Rig::refuse_forgets`]).
     pub fn state_probed(id: &str) -> Rig {
         Rig::build(id, true, true)
+    }
+
+    /// Every chunk the app has written to the device so far, in order (the frames the manager's
+    /// tap saw going out): what a test counts to show that nothing was sent.
+    pub fn written_chunks(&self) -> Vec<Vec<u8>> {
+        self.written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// How many times the manager asked the transport to forget a device (a rig of
@@ -577,6 +609,19 @@ impl Rig {
             self.harness.get_by_label(label).click();
         }
         self.settle_spinning();
+    }
+
+    /// Clicks every widget with this label, one after another, drawing frames until the app is
+    /// idle after each. Returns how many it clicked.
+    pub fn click_each(&mut self, label: &str) -> usize {
+        let count = self.harness.query_all_by_label(label).count();
+        for n in 0..count {
+            if let Some(node) = self.harness.query_all_by_label(label).nth(n) {
+                node.click();
+            }
+            self.settle_spinning();
+        }
+        count
     }
 
     /// Scrolls the page to its end and clicks "Forget This Device…", as a user does.
@@ -938,6 +983,12 @@ impl Rig {
             .is_disabled()
     }
 
+    /// Whether at least one widget has this label and every one of them is disabled.
+    pub fn all_disabled(&self, label: &str) -> bool {
+        let nodes = self.harness.query_all_by_label(label).collect::<Vec<_>>();
+        !nodes.is_empty() && nodes.iter().all(|n| n.accesskit_node().is_disabled())
+    }
+
     /// The column the screen was given and the space its content took, in the last frame.
     pub fn screen_probe(&self) -> Option<(egui::Rect, egui::Rect)> {
         dc_app::testing::screen_probe(&self.harness.ctx)
@@ -1035,6 +1086,94 @@ impl Rig {
         dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
         self.settle_spinning();
         self.harness.snapshot(id);
+    }
+
+    /// As [`Rig::snapshot`], against `<dir>/<name>.png` instead of `tests/snapshots/` (the
+    /// comparison pairs of `design/compare`).
+    ///
+    /// # Panics
+    /// When the frame differs from the stored image.
+    #[cfg(feature = "snapshots")]
+    pub fn snapshot_in(&mut self, dir: &std::path::Path, name: &str) {
+        self.harness.remove_cursor();
+        // As in `snapshot`: a pending segment's spinner must not depend on how many frames ran.
+        dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
+        self.settle_spinning();
+        let options = egui_kittest::SnapshotOptions::new().output_path(dir);
+        self.harness.snapshot_options(name, &options);
+    }
+
+    /// The first and last pixel row, in `y`, that have a pixel in `x` whose three colour channels
+    /// are all above `above` (light ink on a dark ground), in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn ink_rows(
+        &mut self,
+        x: std::ops::Range<u32>,
+        y: std::ops::Range<u32>,
+        above: u8,
+    ) -> Option<(u32, u32)> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        let mut rows = y.filter(|&row| {
+            x.clone()
+                .any(|col| frame.get_pixel(col, row).0[..3].iter().all(|&c| c > above))
+        });
+        let first = rows.next()?;
+        Some((first, rows.next_back().unwrap_or(first)))
+    }
+
+    /// The first pixel column, in `x`, that has a pixel in `y` whose three colour channels are all
+    /// above `above`, in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn first_ink_column(
+        &mut self,
+        x: std::ops::Range<u32>,
+        y: std::ops::Range<u32>,
+        above: u8,
+    ) -> Option<u32> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        x.into_iter().find(|&col| {
+            y.clone()
+                .any(|row| frame.get_pixel(col, row).0[..3].iter().all(|&c| c > above))
+        })
+    }
+
+    /// The colour (red, green, blue) of each pixel asked for, in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn pixels(&mut self, at: &[(u32, u32)]) -> Vec<[u8; 3]> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        at.iter()
+            .map(|&(x, y)| {
+                let [r, g, b, _] = frame.get_pixel(x, y).0;
+                [r, g, b]
+            })
+            .collect()
     }
 
     /// The results of the snapshots checked so far, to be merged with those of the other rigs
@@ -1173,4 +1312,177 @@ pub fn all_state_ids() -> Vec<String> {
         ids.push(format!("about.{theme}.earlier"));
     }
     ids
+}
+
+// ---- Pages drawn on a bare context (G41) ----
+
+/// What one frame of a page painted on a bare context: its texts, and the fills of its rectangles.
+pub struct Painted {
+    /// Every text, in paint order (a banner is one text: its bold lead, a space, the rest).
+    pub texts: Vec<String>,
+    /// The fill of every rectangle.
+    pub fills: Vec<egui::Color32>,
+    /// The palette the page was drawn with.
+    pub pal: dc_app::theme::tokens::Palette,
+}
+
+impl Painted {
+    /// Whether some text equals `want`.
+    pub fn has(&self, want: &str) -> bool {
+        self.texts.iter().any(|t| t == want)
+    }
+
+    /// Whether a `.banner.warn` is on the page: a rectangle with its fill
+    /// (design/mock/index.html:248, the orange tint over the surface).
+    pub fn has_warn_banner(&self) -> bool {
+        let fill = dc_app::theme::color::mix(
+            self.pal.orange,
+            12,
+            dc_app::theme::color::Mix::Color(self.pal.surface),
+        );
+        self.fills.contains(&fill)
+    }
+}
+
+/// Draws one frame of `draw` on a bare context at 700 x 1200 points, in `theme`, and returns what
+/// it painted. A new helper: it does not touch the rig's own `painted_texts`.
+pub fn painted_screen(
+    theme: ThemeMode,
+    draw: impl FnOnce(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
+) -> Painted {
+    fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fills)),
+            egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+            egui::Shape::Rect(r) => fills.push(r.fill),
+            egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_) => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal = dc_app::theme::tokens::palette(theme, dc_app::theme::tokens::Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(700.0, 1200.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let mut draw = Some(draw);
+    let mut output = ctx.run_ui(input, |ui| {
+        if let Some(draw) = draw.take() {
+            draw(ui, &mut svgs, &pal);
+        }
+    });
+    output.textures_delta.clear();
+    let (mut texts, mut fills) = (Vec::new(), Vec::new());
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut texts, &mut fills);
+    }
+    Painted { texts, fills, pal }
+}
+
+impl Rig {
+    /// What one frame of the sub `page` painted on a bare context, for `device` (a rig's device,
+    /// changed), in the dark theme. A new helper: it does not touch the rig's own `painted_texts`.
+    pub fn painted_page(&self, device: &DeviceSnapshot, page: SubPage) -> Painted {
+        painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+            dc_app::screens::sub::show(ui, self.core(), device, page, svgs, pal);
+        })
+    }
+}
+
+/// `now` less `minutes` minutes.
+fn before(now: Timestamp, minutes: i64) -> Timestamp {
+    Timestamp::from_millis(
+        now.as_millis()
+            .saturating_sub(minutes.saturating_mul(60_000)),
+    )
+}
+
+/// `base` as a snapshot whose drawn readings come from different drops, and whose undrawn readings
+/// (`paired_hosts`, `pause_when_taken_off`, `voice_notifications`) are newer than all of them.
+/// Every value is stale. The times, before `now`: batteries, listening mode and firmware 32 min
+/// (14:00 at the rig's 14:32), equalizer 27 (14:05), DSEE 22 (14:10), auto power off 17 (14:15),
+/// Speak-to-Chat 12 (14:20), the undrawn readings 3 (14:29).
+pub fn mixed_drops(base: &DeviceSnapshot, now: Timestamp) -> DeviceSnapshot {
+    fn stale<T>(reading: &mut Reading<T>, now: Timestamp, minutes: i64) {
+        if let Reading::Value { freshness, .. } = reading {
+            *freshness = dc_core::Freshness::Stale {
+                since: before(now, minutes),
+            };
+        }
+    }
+    let mut d = base.clone();
+    for part in &mut d.battery {
+        stale(&mut part.reading, now, 32);
+    }
+    stale(&mut d.listening, now, 32);
+    stale(&mut d.firmware, now, 32);
+    stale(&mut d.equalizer, now, 27);
+    stale(&mut d.dsee, now, 22);
+    stale(&mut d.auto_power_off, now, 17);
+    stale(&mut d.speak_to_chat, now, 12);
+    d.paired_hosts = Reading::Value {
+        value: Vec::new(),
+        freshness: dc_core::Freshness::Stale {
+            since: before(now, 3),
+        },
+    };
+    d.pause_when_taken_off = Reading::Value {
+        value: WriteState::Confirmed(true),
+        freshness: dc_core::Freshness::Stale {
+            since: before(now, 3),
+        },
+    };
+    d.voice_notifications = Reading::Value {
+        value: WriteState::Confirmed(true),
+        freshness: dc_core::Freshness::Stale {
+            since: before(now, 3),
+        },
+    };
+    d
+}
+
+/// Checks the frame of `draw` in both themes against `tests/snapshots/<name>_<theme>.png`, on a
+/// bare `Harness::new_ui`-style harness (the replay rig cannot hold some links).
+#[cfg(feature = "snapshots")]
+pub fn snapshot_screen(
+    name: &str,
+    height: f32,
+    draw: impl Fn(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
+) {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let pal = dc_app::theme::tokens::palette(mode, dc_app::theme::tokens::Material::Solid);
+        let mut svgs = dc_app::paint::svg::Svgs::default();
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(700.0, height))
+            .with_pixels_per_point(1.0)
+            .wgpu()
+            .build_ui(|ui| {
+                // The whole frame, not just the panel inside its margin.
+                ui.ctx()
+                    .layer_painter(egui::LayerId::background())
+                    .rect_filled(
+                        ui.ctx().content_rect(),
+                        egui::CornerRadius::ZERO,
+                        pal.window,
+                    );
+                draw(ui, &mut svgs, &pal);
+            });
+        dc_app::theme::fonts::install(&h.ctx);
+        h.run();
+        h.snapshot(format!("{name}_{theme}"));
+        results.extend_harness(&mut h);
+    }
 }

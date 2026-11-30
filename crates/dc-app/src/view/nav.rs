@@ -7,8 +7,12 @@ use egui::Color32;
 use crate::paint::svg::Art;
 
 use super::device::LinkView;
-use super::device::{BatteryView, Level, art_for, batteries, display_name, fresh_line, link_view};
-use super::home::{alerts, in_connected_group, is_live, mode_line, recognised, tone};
+use super::device::{
+    BatteryView, Level, Scope, art_for, batteries, display_name, fresh_line, link_view_for,
+};
+use super::galaxy::home as galaxy_home;
+use super::galaxy::{GalaxyStatus, status, tone_family};
+use super::home::{alerts, is_listed_connected, is_live_for, mode_line, recognised, tone};
 use super::time::{Now, at_phrase};
 
 /// The colour of a battery ring.
@@ -50,6 +54,9 @@ pub enum NavSub {
     /// A line for a device that is not connected: "Last seen …".
     Seen(String),
 }
+
+/// The line of a Galaxy device that was never read on this run (design/mock/index.html:845).
+const UNREAD_SUB: &str = "Not connected \u{b7} not read yet";
 
 /// The unknown charge in a sidebar row (design/mock/index.html:782, commit 2428585).
 const UNKNOWN_PERCENT: &str = "—";
@@ -156,6 +163,18 @@ fn ring(parts: &[BatteryView], live: bool) -> RingView {
 }
 
 fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
+    // design/mock/index.html:846: a Galaxy state that replaces the settings is "<charge> · <note>"
+    // (:849), also while the link is coming up.
+    if galaxy_home::undimmed(snapshot) {
+        return NavSub::Status {
+            percent: lowest_current(parts).and_then(|p| p.percent),
+            what: mode_line(snapshot),
+        };
+    }
+    // design/mock/index.html:845: nothing read since the app started.
+    if status(snapshot) == Some(GalaxyStatus::Unread) {
+        return NavSub::Seen(UNREAD_SUB.to_owned());
+    }
     match *link {
         LinkView::Live { .. } | LinkView::Snapshot { .. } => NavSub::Status {
             // An old part is not a charge to show next to the mode.
@@ -171,17 +190,21 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         LinkView::Earlier { .. } => NavSub::Warn(fresh_line(link, now, true).text),
         // design/mock/index.html:786
         LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
-        LinkView::Reconnecting { .. } => NavSub::Warn("Reconnecting…".to_owned()),
+        // design/mock/index.html:786 (`Reconnecting…`); G41: a connection attempt over values
+        // kept from an earlier link says the same, as the page does.
+        LinkView::Reconnecting { .. } | LinkView::Connecting { earlier: Some(_) } => {
+            NavSub::Warn("Reconnecting…".to_owned())
+        }
         // design/mock/index.html:786 ("Last seen …"), G8 ("Connecting…").
-        LinkView::Connecting | LinkView::NotConnected { .. } => {
+        LinkView::Connecting { earlier: None } | LinkView::NotConnected { .. } => {
             NavSub::Seen(fresh_line(link, now, true).text)
         }
     }
 }
 
 fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
-    let link = link_view(snapshot);
-    let live = is_live(&link);
+    let link = link_view_for(snapshot, Scope::Summary);
+    let live = is_live_for(snapshot, &link);
     let parts = batteries(snapshot);
     NavItem {
         id: snapshot.id,
@@ -191,7 +214,7 @@ fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
         ring: ring(&parts, live),
         charging: live && parts.iter().any(|p| p.charging),
         dim: !live,
-        tone: tone(position, live),
+        tone: tone(tone_family(snapshot), position, live),
     }
 }
 
@@ -202,7 +225,7 @@ pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let row = item(snapshot, position, now);
-        if in_connected_group(&link_view(snapshot)) {
+        if is_listed_connected(snapshot) {
             connected.push(row);
         } else {
             not_connected.push(row);
@@ -339,6 +362,73 @@ mod tests {
         );
         assert!(item.dim);
         assert_eq!(item.ring.color, RingColor::Grey);
+    }
+
+    // derived-doc: design/mock/index.html:786 (`Reconnecting…` on the sidebar row), commit 2428585;
+    // G41: a connection attempt over kept values says the same, stays in Not connected (it has not
+    // connected), is dimmed and grey, and shows no percentage that looks current.
+    #[test]
+    fn connecting_over_old_values_says_reconnecting_and_is_not_current() {
+        let mut s = lost(studio_cans(72));
+        s.link = LinkState::Connecting;
+        let n = nav(&[s], &now());
+        assert_eq!(n.connected, []);
+        let item = &n.not_connected[0];
+        assert_eq!(item.sub, NavSub::Warn("Reconnecting…".to_owned()));
+        assert!(item.dim);
+        assert!(!item.charging);
+        assert_eq!(item.ring.color, RingColor::Grey);
+        // With nothing kept the row says what it said before.
+        let mut empty =
+            DeviceSnapshot::not_connected(studio_cans(72).id, None, Some("WH-1000XM4"), None);
+        empty.link = LinkState::Connecting;
+        assert_eq!(first(&[empty]).sub, NavSub::Seen("Connecting…".to_owned()));
+    }
+
+    // I1 on the sidebar row: it draws the battery and the mode, so the time of its line is theirs,
+    // never that of a reading only a page draws (here Speak-to-Chat, 2 minutes newer).
+    #[test]
+    fn a_row_dates_its_line_by_the_batteries_and_mode_it_draws() {
+        let mut s = lost(studio_cans(72));
+        s.speak_to_chat = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:31:00Z"),
+            },
+        };
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        assert_eq!(
+            first(&[s]).sub,
+            NavSub::Warn("Connected · values from 14:29".to_owned())
+        );
+    }
+
+    // R1: the Earlier row draws no mode, so the mode does not date it (batteries 14:00, mode
+    // 14:20).
+    #[test]
+    fn an_earlier_row_does_not_date_its_line_by_a_mode_it_does_not_draw() {
+        let mut s = lost(studio_cans(72));
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = dc_core::Freshness::Stale {
+                    since: at("2026-11-25T14:00:00Z"),
+                };
+            }
+        }
+        if let Reading::Value { freshness, .. } = &mut s.listening {
+            *freshness = dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:20:00Z"),
+            };
+        }
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        assert_eq!(
+            first(&[s]).sub,
+            NavSub::Warn("Connected · values from 14:00".to_owned())
+        );
     }
 
     #[test]

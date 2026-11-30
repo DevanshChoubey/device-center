@@ -6,8 +6,12 @@
 //! - `name` (optional): the advertised name.
 //! - `model` (optional): a model table name such as `WH-1000XM4`. The device is then presented
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
-//!   prefix>` so that it matches that model. Without `model` it advertises no Sony UUID and is
-//!   listed as not recognised.
+//!   prefix>` so that it matches that model. A Galaxy Buds model name such as `Galaxy Buds Pro`
+//!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
+//!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   recognised.
+//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
+//!   Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
@@ -29,16 +33,18 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dc_core::Clock;
-use dc_protocol::model::SONY_V1_UUID;
+use dc_protocol::galaxy::models::match_galaxy;
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
-    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
-    TransportError, TransportEvent, parse,
+    BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
+    parse,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::frames::{FrameSink, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -175,6 +181,13 @@ pub fn start_on(
     DeviceManager::start_on(runtime, transport, clock, repaint, config)
 }
 
+/// `transport` with the frame tap of `sink` on its links, as a manager built with
+/// [`ManagerConfig::frames`] wraps it, so a test can open a link and read what the sink records.
+/// The tap learns which paired devices are Galaxy Buds from `paired_devices`, so call that first.
+pub fn tapped(transport: ReplayTransport, sink: FrameSink, id_key: [u8; 32]) -> ReplayTransport {
+    Arc::new(Tap::new(transport, sink, id_key))
+}
+
 fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, ReplayError> {
     let fixture = parse(text).map_err(|e| ReplayError::Fixture(e.to_string()))?;
     let addr = fixture
@@ -182,14 +195,27 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         .ok_or(ReplayError::MissingHeader("address"))?;
     let addr = BtAddr::parse(addr).ok_or(ReplayError::BadAddress)?;
     let name = fixture.header_value("name").map(str::to_owned);
+    let service = match fixture.header_value(PROTOCOL_HEADER) {
+        None => SONY_V1_UUID,
+        Some(PROTOCOL_V2) => SONY_V2_UUID,
+        Some(_) => {
+            return Err(ReplayError::Fixture(
+                "protocol must be v2 when present".to_owned(),
+            ));
+        }
+    };
     let (uuids, mut modalias) = match fixture.header_value("model") {
         Some(model) => {
-            let prefix = SONY_MODELS
-                .iter()
-                .find(|m| m.name == model)
-                .and_then(|m| m.modalias_prefix)
-                .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
-            (vec![SONY_V1_UUID], Some(format!("bluetooth:{prefix}")))
+            if let Some(uuids) = galaxy_uuids(model) {
+                (uuids, None)
+            } else {
+                let prefix = SONY_MODELS
+                    .iter()
+                    .find(|m| m.name == model)
+                    .and_then(|m| m.modalias_prefix)
+                    .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
+                (vec![service], Some(format!("bluetooth:{prefix}")))
+            }
         }
         None => (Vec::new(), None),
     };
@@ -314,6 +340,27 @@ impl Transport for Replayed {
     }
 }
 
+/// The UUIDs a Galaxy Buds model advertises: MEP, SPP and the first colour id the detector
+/// resolves to that model (found by asking the detector itself, so there is no second table).
+fn galaxy_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    let prefix = "d908aab5-7a90-4cbe-8641-86a553db";
+    (0..=u16::MAX).find_map(|id| {
+        let uuids = vec![
+            GALAXY_MEP_UUID,
+            SPP_UUID,
+            Uuid128::parse(&format!("{prefix}{id:04x}"))?,
+        ];
+        let facts = DeviceFacts {
+            name: None,
+            modalias: None,
+            uuids: &uuids,
+        };
+        match_galaxy(&facts)
+            .is_some_and(|m| m.model.name == model)
+            .then_some(uuids)
+    })
+}
+
 fn first_addr(device: &Replayed) -> Option<BtAddr> {
     // `paired_devices` of a recorded transport is ready at once and lists exactly its device.
     let listed = futures_ready(device.paired_devices());
@@ -402,5 +449,134 @@ impl Transport for Many {
             }
         }
         rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "tests unwrap results the fixtures guarantee"
+    )]
+
+    use dc_protocol::model::{SONY_V2_UUID, Uuid128};
+
+    use super::*;
+
+    fn advertised(text: &str) -> Vec<Uuid128> {
+        let device = replayed_device(text, ReplayOptions::default()).unwrap();
+        futures_ready(device.paired_devices())
+            .unwrap()
+            .remove(0)
+            .uuids
+    }
+
+    #[test]
+    fn replay_protocol_header_selects_v2() {
+        let v2 = "# protocol: v2\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(v2), vec![SONY_V2_UUID]);
+        let v1 = "# model: WH-1000XM4\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(v1), vec![SONY_V1_UUID]);
+        let bad = "# protocol: v1\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(
+            replayed_device(bad, ReplayOptions::default()).err(),
+            Some(ReplayError::Fixture(
+                "protocol must be v2 when present".to_owned()
+            ))
+        );
+    }
+}
+
+pub use dc_protocol::model::{GALAXY_MEP_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
+/// A 128-bit service UUID (`PairStep::Uuids`), and the Galaxy and serial-port UUIDs a script lists.
+/// A Bluetooth address, as a script names a device, and a device listed as paired from the start
+/// (`RadioScript::paired`).
+pub use dc_transport::{BtAddr, PairedDevice};
+
+#[cfg(feature = "fake-radio")]
+mod radio;
+#[cfg(feature = "fake-radio")]
+pub use radio::{
+    AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
+    ScanEvent, radio,
+};
+
+/// What a [`relay`] does to the pairing's events and to the paired-device list.
+#[cfg(feature = "fake-radio")]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RelayOpts {
+    /// Close the events right after `Bonded`, with no `Done`: the backend's channel ends early.
+    pub close_after_bonded: bool,
+    /// The paired-device list never shows this address, as if the manager could not list it.
+    pub hidden: Option<BtAddr>,
+}
+
+/// A transport that is `radio` with its pairing events passed through [`RelayOpts`]. A front end's
+/// tests use it for a pairing the radio script cannot end by itself (rule C1: no `dc-transport`
+/// import). It swaps the session's event receiver, the one public seam a wrapper has.
+#[cfg(feature = "fake-radio")]
+#[must_use]
+pub fn relay(radio: &Arc<FakeRadio>, opts: RelayOpts) -> Arc<dyn Transport> {
+    Arc::new(relay_impl::Relay {
+        inner: Arc::clone(radio),
+        opts,
+    })
+}
+
+#[cfg(feature = "fake-radio")]
+mod relay_impl {
+    use std::sync::Arc;
+
+    use dc_transport::{
+        BoxFuture, BtAddr, FakeRadio, Link, LinkProfile, PairError, PairEvent, PairSession,
+        PairedDevice, ScanSession, Transport, TransportError, TransportEvent,
+    };
+    use tokio::sync::mpsc;
+
+    use super::RelayOpts;
+
+    /// The wrapper behind [`super::relay`].
+    pub(super) struct Relay {
+        pub(super) inner: Arc<FakeRadio>,
+        pub(super) opts: RelayOpts,
+    }
+
+    impl Transport for Relay {
+        fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+            Box::pin(async move {
+                let mut list = self.inner.paired_devices().await?;
+                list.retain(|d| Some(d.addr) != self.opts.hidden);
+                Ok(list)
+            })
+        }
+        fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
+            self.inner.open(a, p)
+        }
+        fn forget(&self, a: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+            self.inner.forget(a)
+        }
+        fn events(&self) -> mpsc::Receiver<TransportEvent> {
+            self.inner.events()
+        }
+        fn scan(&self) -> BoxFuture<'_, ScanSession> {
+            self.inner.scan()
+        }
+        fn pair(&self, a: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+            Box::pin(async move {
+                let mut session = self.inner.pair(a).await?;
+                let (tx, rx) = mpsc::channel(16);
+                let mut source = std::mem::replace(&mut session.events, rx);
+                let close = self.opts.close_after_bonded;
+                tokio::spawn(async move {
+                    while let Some(event) = source.recv().await {
+                        let bonded = matches!(event, PairEvent::Bonded);
+                        if tx.send(event).await.is_err() || (bonded && close) {
+                            return;
+                        }
+                    }
+                });
+                Ok(session)
+            })
+        }
     }
 }

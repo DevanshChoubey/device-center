@@ -8,8 +8,9 @@
 use std::ops::RangeInclusive;
 
 use dc_api::{AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, PowerOffTime};
-use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_core::{Freshness, Timestamp, WriteState};
 
+use super::device::{Scope, drawn_freshness};
 use crate::route::SubPage;
 
 /// The preset control's segments and the preset each one selects (design/mock/index.html:710;
@@ -151,29 +152,16 @@ fn time_text(time: PowerOffTime) -> String {
 
 /// When the newest value of `page` that is still from an earlier link is from, if any (G40).
 ///
-/// Only readings the page draws count: Sound reads the equalizer and DSEE, Controls Speak-to-Chat,
-/// Battery auto power off, About the firmware.
+/// Only readings the page draws count (`drawn_freshness`): Sound reads the equalizer and DSEE,
+/// Controls Speak-to-Chat, Battery auto power off, About the firmware.
 pub fn stale_since(page: SubPage, device: &DeviceSnapshot) -> Option<Timestamp> {
-    fn of<T>(reading: &Reading<T>) -> Option<Timestamp> {
-        match reading {
-            Reading::Value {
-                freshness: Freshness::Stale { since },
-                ..
-            } => Some(*since),
-            Reading::Value {
-                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
-                ..
-            }
-            | Reading::Unsupported { .. }
-            | Reading::Error(_) => None,
-        }
-    }
-    match page {
-        SubPage::Sound => of(&device.equalizer).max(of(&device.dsee)),
-        SubPage::Controls => of(&device.speak_to_chat),
-        SubPage::Battery => of(&device.auto_power_off),
-        SubPage::About => of(&device.firmware),
-    }
+    drawn_freshness(device, Scope::Sub(page))
+        .into_iter()
+        .filter_map(|f| match f {
+            Freshness::Stale { since } => Some(since),
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => None,
+        })
+        .max()
 }
 
 #[cfg(test)]
