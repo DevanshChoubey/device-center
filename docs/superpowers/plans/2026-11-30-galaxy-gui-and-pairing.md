@@ -301,9 +301,10 @@ other's interface:
   landings the Home card may show the Galaxy mode while the device page is still the interim one;
   both land before v0.1.0.
 - Task 12 owns `add.rs`, `screens/add*.rs`, `view/add.rs`, `widgets/{tag,step_row,empty_state,passkey}.rs`,
-  `tests/rig/add.rs`, `rig/mod.rs`'s `with_radio` and a new entry point in `widgets/dialog.rs`. It
+  `tests/rig/add.rs` (with `Rig::with_radio` in it) and a new entry point in `widgets/dialog.rs`. It
   runs after Task 15, which extends `DialogSpec` in the same file.
-- Task 13 owns `dc-cli` `args.rs`, `app.rs`, `pair.rs`, `Cargo.toml` and `tests/cli.rs`'s one new test.
+- Task 13 owns `dc-cli` `args.rs`, `app.rs`, `pair.rs` and `tests/cli.rs`'s one new test (Task 3
+  already added the `fake-radio` dev-dependency).
 - Task 4's `galaxy-device.forget` snapshot draws the Forget dialog, so Task 15 lands before Task 4.
 
 File ownership is exclusive. A file is written only by the task that lists it. When a later
@@ -444,16 +445,39 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
     block, with the redacting `Debug` impls (D7) and no logic.
   - Modify `crates/dc-transport/src/link.rs`: `Transport` gains `scan` and `pair` with the default
     bodies of Task 9's block.
-  - Modify `crates/dc-transport/src/lib.rs`: `mod radio; mod bluez_scan; mod bluez_pair;
-    #[cfg(feature = "fake")] mod fake_radio;` and the re-exports.
-  - Modify `crates/dc-transport/src/bluez.rs`: `scan` and `pair` delegate to
-    `bluez_scan::scan` and `bluez_pair::pair`.
+  - Modify `crates/dc-transport/src/lib.rs`: `mod radio;`, `#[cfg(target_os = "linux")] mod
+    bluez_scan;` and `#[cfg(target_os = "linux")] mod bluez_pair;` (the same gate as `bluez`,
+    `lib.rs:9`; bluer is Linux-only), `#[cfg(feature = "fake")] mod fake_radio;` and the
+    re-exports. `radio` and `fake_radio` are not OS-gated.
+  - Modify `crates/dc-transport/src/bluez.rs`: `BluezTransport` gains the field
+    `pair_slot: bluez_pair::PairSlot` (set with `Default` in `new`), and `scan` and `pair`
+    delegate with these fixed signatures, which Tasks 17 and 10 fill without touching `bluez.rs`:
+    - `bluez_scan::scan(session: &Session, runtime: &Handle) -> BoxFuture<'_, ScanSession>`;
+    - `bluez_pair::pair<'a>(session: &'a Session, runtime: &'a Handle, slot: &'a PairSlot,
+      addr: BtAddr) -> BoxFuture<'a, Result<PairSession, PairError>>`.
   - Create `crates/dc-transport/src/{bluez_scan,bluez_pair}.rs`, whose stub bodies return the
     trait's defaults (`Adapter(NotOnThisPlatform)`, `Err(NotOnThisPlatform)`), so nothing claims
-    a scan it cannot do; Task 17 and Task 10 own them afterwards. Create
+    a scan it cannot do; Task 17 and Task 10 own them afterwards. The `bluez_pair.rs` stub also
+    declares `#[derive(Default)] pub(crate) struct PairSlot(tokio::sync::Mutex<()>)`. Create
     `crates/dc-transport/src/fake_radio.rs` (empty; Task 9 owns it).
-  - Modify `crates/dc-transport/Cargo.toml` (`fake = []`, not default) and
-    `crates/dc-api/Cargo.toml` (`testing` also enables `dc-transport/fake`).
+  - In `radio.rs`, the session handles carry private control fields, `pub(crate)` constructors
+    and the drop/cancel protocol, so Tasks 9, 10 and 17 build them without editing `radio.rs`:
+    - `pub(crate) enum PairCtl { Answer(Answer), Cancel }`;
+    - `PairSession { pub events: mpsc::Receiver<PairEvent>, ctl: mpsc::Sender<PairCtl> }` with
+      `pub(crate) fn new(events, ctl) -> Self`; `answer` and `cancel` send on `ctl`. A closed
+      `ctl` (the handle dropped) means cancel before `Bonded`, otherwise stop watching;
+    - `ScanSession { pub events: mpsc::Receiver<ScanEvent>, discovering: watch::Sender<bool> }`
+      with `pub(crate) fn new(events, discovering) -> Self`; `set_discovering` sends on the
+      watch. A closed watch (the handle dropped) means stop discovery.
+  - Modify `crates/dc-transport/Cargo.toml` (`fake = []`, not default).
+  - Modify `crates/dc-api/Cargo.toml`: a new feature `fake-radio = ["testing",
+    "dc-transport/fake"]`; `testing` itself does **not** enable `dc-transport/fake`. dc-api's
+    self dev-dependency gains `fake-radio`. `testing::radio` and the FakeRadio re-exports are
+    behind `fake-radio`.
+  - Modify `crates/dc-app/Cargo.toml` and `crates/dc-cli/Cargo.toml`: a `[dev-dependencies]`
+    line `dc-api = { path = "../dc-api", features = ["fake-radio"] }`. Both crates' default
+    `replay = ["dc-api/testing"]` stays as it is, so with resolver 2 no normal or release build
+    of `dc` or the app carries `FakeRadio`.
   - Test: `crates/dc-transport/tests/radio_types.rs`.
 - dc-app, the rest of this list:
 - Modify: `crates/dc-app/src/route.rs`:
@@ -466,12 +490,15 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
 - Modify: `crates/dc-app/src/screens/shell.rs`:
   - Every exhaustive match over the new variants (`back_of`, `route_kind`, `bar_of`, screen
     dispatch).
-  - Galaxy dispatch goes through one hook, `screens::galaxy::owns(device: &DeviceSnapshot) ->
-    bool`, which Task 3's stub answers `false`. While it is `false`, a Galaxy device keeps today's
-    interim pages (`headphones::show` and `sub::show` with the `settings_notice` banner), so the
-    PR #26 tests in `tests/galaxy.rs` stay green. When it is `true` (Task 4): `Route::Device` goes
-    to `galaxy::show`; `Route::Sub(id, About)` and the four Galaxy sub pages go to
-    `galaxy_sub::show`.
+  - The four Galaxy sub pages (`GalaxyNoise`, `GalaxySound`, `GalaxyAmbient`,
+    `GalaxyControls`) on a device that `is_galaxy` go to `galaxy_sub::show`, whose Task 3 stubs
+    draw the title capsule and the `settings_notice` banner.
+  - The hook `screens::galaxy::owns(device: &DeviceSnapshot) -> bool`, which Task 3's stub answers
+    `false`, gates only `Route::Device`, `Route::Sub(id, About)` and the Sony-page redirect below.
+    While it is `false`, a Galaxy device keeps today's interim pages (`headphones::show` and
+    `sub::show` with the `settings_notice` banner), so the PR #26 tests in `tests/galaxy.rs` stay
+    green. When it is `true` (Task 4): `Route::Device` goes to `galaxy::show` and
+    `Route::Sub(id, About)` to `galaxy_sub::show`.
   - Mismatched routes redirect to `Route::Device(id)` (a device re-classified by a relist, see
     `manager::upsert`): a Galaxy sub page on a device that is not Galaxy, and `Sound`, `Controls`
     or `Battery` on a device `galaxy::owns`.
@@ -488,16 +515,20 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
   these files here (Task 5 owns `nav.rs` and `home.rs` afterwards).
 - Modify: `crates/dc-app/tests/shell.rs`: the superseding commit below (rule E4).
 - Modify: `crates/dc-app/tests/tokens.rs`: the Galaxy tone tests below.
-- Modify: `crates/dc-app/tests/rig/mod.rs`: `mod galaxy; mod add;` and `Rig::state(id)`
-  dispatching `galaxy-*` ids to `rig::galaxy::plan_of(id)`. Create `tests/rig/galaxy.rs` (a
-  `plan_of` that answers `None`; Task 16 owns it) and `tests/rig/add.rs` (empty; Task 12 owns it
-  and adds `Rig::with_radio` to `rig/mod.rs`).
+- Modify: `crates/dc-app/tests/rig/mod.rs` (Task 3 is its only writer): `mod galaxy; mod add;`
+  and `Plan::of(id)` trying `rig::galaxy::plan_of(id) -> Option<Plan>` first, so a Galaxy id
+  builds through the existing `Plan` and `Rig::build`. Create `tests/rig/galaxy.rs` (a `plan_of`
+  that answers `None`; Task 16 owns it and writes only that file) and `tests/rig/add.rs` (empty;
+  Task 12 owns it and puts `Rig::with_radio` there as an `impl Rig` block, which a child module
+  may write against the parent's private fields).
 - Modify: `crates/dc-app/src/widgets/mod.rs`: `pub mod` lines for `chips`, `status_line`, `tag`,
   `step_row`, `empty_state` and `passkey`, each created here as an empty module (Task 16 owns the
   first two, Task 12 the other four).
 - Modify: `crates/dc-app/src/paint/svg.rs` and `crates/dc-app/assets/icons/`: the `bt`, `check`,
-  `cross` and `dot` paths of mock :1123-1128, and `crates/dc-app/tests/icons.rs` if it lists the
-  icon set.
+  `cross` and `dot` paths of mock :1123-1128 (`I2`). Each asset file is the mock text plus
+  `xmlns`, so `icon_sources_appear_verbatim_in_mock` and `every_asset_file_is_used` keep passing.
+- Modify: `crates/dc-app/tests/icons.rs`: the superseding commit below (rule E4) for
+  `variants_are_the_mocks_27_icons_and_4_drawings`.
 - Move (rule E4 does not apply: no assertion changes): `home_lists_the_device_and_says_nothing_of_a_mode`
   from `crates/dc-app/tests/galaxy.rs` to a new `crates/dc-app/tests/galaxy_home.rs`, unchanged,
   with any helper it uses copied. Afterwards Task 4 owns `tests/galaxy.rs` and Task 5 owns
@@ -505,10 +536,18 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
 - Modify: `crates/dc-app/src/view/labels.rs` (`sub_title` for the new sub pages: "Noise Control",
   "Sound", "Ambient Sound", "Controls & Gestures", the More row titles at mock :1060-1063)
 - Modify: `crates/dc-app/src/view/sub.rs` (`stale_since` arms)
+- Modify: `crates/dc-app/src/screens/headphones.rs` (the exhaustive `SubPage` match at :363, the
+  More-row icons: each Galaxy page gets a named arm with its own icon and title, no `_ =>`; the
+  More rows never list a Galaxy page) and `crates/dc-app/src/screens/sub.rs` (the exhaustive
+  `SubPage` match at :117: a named arm per Galaxy page that draws nothing, with a comment that the
+  shell sends those routes to `galaxy_sub::show`, so the arm is never reached).
 - Modify: `crates/dc-app/src/core.rs`:
   - `pub add: crate::add::AddFlow`.
-  - `AddFlow::enter(&manager)` and `AddFlow::leave()` are called when the route enters or leaves
-    `AddDevice`.
+  - `AddFlow::enter(self.manager.as_ref())` and `AddFlow::leave()` are called (in `go`) when the
+    route enters or leaves `AddDevice`. `AppCore.manager` is `Option<DeviceManager>` (`core.rs:55`,
+    `None` while booting): when boot finishes while the route is `AddDevice`, `AppCore` calls
+    `enter` again with `Some`.
+  - The `Intent::Add(i)` forward calls `self.add.apply(i, self.manager.as_ref())`.
   - `AddFlow::poll()` runs each frame.
 - Modify: `crates/dc-app/src/lib.rs` (`mod add;`)
 - Modify: `crates/dc-app/src/view/mod.rs` (`pub mod galaxy; pub mod add;`)
@@ -535,7 +574,9 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
   - `crates/dc-app/src/screens/galaxy_sub/{noise,ambient,sound,about,controls}.rs`: stubs that
     draw the `settings_notice` banner, so a sub page that Task 4's More rows reach
     before its own task lands says what the interim pages say.
-- Test: `crates/dc-app/tests/tokens.rs`, `crates/dc-app/tests/shell.rs` and a new `crates/dc-app/tests/galaxy_shell.rs`
+- Test: `crates/dc-app/tests/tokens.rs`, `crates/dc-app/tests/shell.rs`, `crates/dc-app/tests/icons.rs`
+  and a new `crates/dc-app/tests/galaxy_shell.rs` (it copies the `galaxy()` rig helper from
+  `tests/galaxy.rs:34`)
 
 **Interfaces:**
 - Produces (dc-transport): the types, constants and `Transport` defaults of Task 9's interface
@@ -547,15 +588,20 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
     TryAgain, AddAnother, ShowAll, AudioOnly, Open(DeviceId), Answer(AddAnswer), Code(String) }` and
     `pub enum AddAnswer { Yes, No }`, app-local so this task needs no pairing type; Task 12 maps
     it to `dc_api::Answer`.
-  - `pub struct AddFlow`, with `pub fn enter(&mut self, m: &DeviceManager)`,
+  - `pub struct AddFlow`, with `pub fn enter(&mut self, m: Option<&DeviceManager>)`,
     `pub fn leave(&mut self)`, `pub fn poll(&mut self)` and
-    `pub fn apply(&mut self, i: AddIntent) -> Option<Route>`.
+    `pub fn apply(&mut self, i: AddIntent, m: Option<&DeviceManager>) -> Option<Route>`.
+    `DeviceManager` is not `Clone` (`manager.rs:362`), so the flow never keeps one. With `None`
+    the flow waits (boot not finished) and calls nothing.
 - Produces the hooks named in Files: `screens::galaxy::owns`, the `galaxy_sub` dispatch, the
   empty widget and rig modules, the four icons.
 
 - [ ] **Step 1: Failing test** in `crates/dc-transport/tests/radio_types.rs`:
   `debug_redacts_names_and_addresses`: `format!("{:?}", nearby)` contains neither the name nor the
   address, and `format!("{:?}", Prompt::ConfirmNumber{passkey: 482915})` has no "482915" (D7).
+  `debug_redacts_codes_in_answers_and_events`: `format!("{:?}", Answer::Code("1234".into()))` has
+  no "1234", and `format!("{:?}", PairEvent::Prompt(Prompt::ShowCode{code: "519047".into(),
+  entered: Some(2)}))` has no "519047".
   `default_transport_reports_not_on_this_platform`: `RecordedTransport::scan()` yields
   `Adapter(NotOnThisPlatform)`, and `pair()` gives `Err(NotOnThisPlatform)`.
 - [ ] **Step 2: Failing tests** in `tests/tokens.rs` (ruling 14; derived-doc mock :516 at
@@ -565,8 +611,9 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
   - `positional_tones_are_unchanged`: `device_tone(Positional, i) == tone_for(i)` for 0..200, and
     the existing `tone_order` test is untouched.
 - [ ] **Step 3: Failing tests** in `tests/galaxy_shell.rs`:
-  - `shell_routes_galaxy_pages`: clicking the Galaxy sidebar row gives `Route::Device(id)`,
-    drawn by `galaxy::show`. `Route::Sub(id, GalaxySound)` has the title capsule "Sound".
+  - `shell_routes_galaxy_pages`: clicking the Galaxy sidebar row gives `Route::Device(id)`, which
+    still shows the interim `settings_notice` (`owns` is false). `Route::Sub(id, GalaxySound)`
+    shows the title capsule "Sound" and the same notice.
   - `add_device_button_opens_add_page`: it gives `Route::AddDevice`, the button is active, and
     the head reads "Add a device".
   - `galaxy_sub_page_on_a_sony_device_redirects`: `Route::Sub(xm4, GalaxySound)` shows the XM4
@@ -574,17 +621,24 @@ screen and pairing tracks need, so all of them start when this task lands; no sc
   - The PR #26 tests in `tests/galaxy.rs` still pass unchanged.
 - [ ] **Step 4: Run** `cargo nextest run -p dc-transport radio_types` and
   `cargo nextest run -p dc-app tokens galaxy_shell`. Expected: FAIL.
-- [ ] **Step 5: Implement** the types, stubs, hooks, routes, tones and icons.
-- [ ] **Step 6: Run** the same commands, `cargo nextest run -p dc-app` (every PR #26 test, the
-  moved Home test included, passes unchanged) and `--features snapshots` (no existing snapshot
-  moves); `cargo check -p dc-api -j 4`.
-- [ ] **Step 7: Commit** `shared scaffolding: radio types, Galaxy routes, tones, hooks, icons and stubs`.
-- [ ] **Step 8: Superseding commit (rule E4)** in `tests/shell.rs`.
+- [ ] **Step 5: Implement** the types, stubs, hooks, routes, tones and icons. Run the Step 4
+  commands: PASS.
+- [ ] **Step 6: Commit** `shared scaffolding: radio types, Galaxy routes, tones, hooks, icons and stubs`.
+- [ ] **Step 7: Superseding commit (rule E4)** in `tests/shell.rs`.
   `search_and_add_device_are_drawn_and_inactive` becomes two tests:
   `search_is_drawn_and_inactive` (unchanged assertions for Search) and
   `add_device_is_active_and_opens_the_add_page` (drawn, takes a click, gets the `.add-btn.active`
   look on `Route::AddDevice`). The message says: "supersede the inactive Add device (G12): the
   approved mock opens the Add page, mock :138, :438, commit ad7aa27".
+- [ ] **Step 8: Superseding commit (rule E4)** in `tests/icons.rs`.
+  `variants_are_the_mocks_27_icons_and_4_drawings` becomes
+  `variants_are_the_mocks_31_icons_and_4_drawings` (27 plus `bt`, `check`, `cross`, `dot`). The
+  message says: "supersede the icon count: the approved mock adds the Add-flow icons, mock
+  :1123-1128 (`I2`), commit ad7aa27".
+- [ ] **Step 9: Run** `cargo nextest run -p dc-transport`, `cargo nextest run -p dc-app` (every
+  PR #26 test, the moved Home test included, passes unchanged) and `--features snapshots` (no
+  existing snapshot moves); `cargo check -p dc-api -j 4` and `cargo check -p dc-cli -j 4`.
+  Expected: PASS.
 
 
 ### Task 16: dc-app Galaxy view core, widgets, rig and fixtures
@@ -682,7 +736,8 @@ Runs after Tasks 2 and 3. Tasks 4–8 start when it lands.
   - `<field>-pending` (`mode`, `anc`, `amb`, `detect`, `custom`, `eq`, `bal`, `touch`, `cycle`,
     `lock`) makes that page's write against the never-answering ack, holding it;
   - `<field>-failed` does the same and advances the clock 5 s;
-  - `cycle-refused` unticks the last mode on the right;
+  - `cycle-refused` unticks the last mode on the right (a click that sends nothing; Task 8 adds
+    this step and its test, since Task 8 draws the control);
   - `stale` loads `base` and drops the link at 14:29; `reconnecting` drops it and holds the retry;
   - `forget` clicks "Forget This Device…";
   - `busy`, `connecting`, `unread` set the matching link state on an empty fixture;
@@ -749,7 +804,10 @@ Runs after Tasks 2 and 3. Tasks 4–8 start when it lands.
 - [ ] **Step 3b: Failing tests** in `tests/galaxy_states.rs`:
   - `the_rig_knows_exactly_the_galaxy_checklists_states` (the checklist's `galaxy-` rows ==
     `all_galaxy_state_ids()`).
-  - `every_galaxy_state_builds` (`Rig::state(id)` for each id reaches its route without a panic).
+  - `every_galaxy_state_builds_before_ui`: `Rig::state_before_ui(id)` for each id builds without
+    a panic (the M2 convention, `rig/mod.rs:450-455`): the clicks that make `-pending`, `-failed`
+    and `forget` variants need controls Tasks 4–8 draw. Each page task asserts `Rig::state(id)` for
+    its own ids.
   - `galaxy_fixtures_match_the_generator` (runs `python3 gen_galaxy.py --check`; skipped with a
     printed reason when `python3` is absent, as the XM4 fixture test does).
 - [ ] **Step 4: Run** `cargo nextest run -p dc-app galaxy_view galaxy_states`. Expected: FAIL.
@@ -855,8 +913,8 @@ Runs after Tasks 2 and 3. Tasks 4–8 start when it lands.
     `NOT_IN_APP_YET`, and none of `SONY_ONLY` except "Listening mode".
   - `a_sub_page_of_it_says_the_same_and_draws_no_controls` becomes
     `sony_sub_pages_of_a_galaxy_device_open_its_page`: `Sound`, `Controls` and `Battery` show the
-    Galaxy device page; `About` shows the Galaxy About (Task 7's page, or its stub's notice before
-    Task 7 lands).
+    Galaxy device page; `About` shows the "About" capsule and no `SONY_ONLY` text, which holds
+    whether or not Task 7 has landed (Task 7 asserts its own page).
   - `a_galaxy_model_without_a_session_does_not_point_at_the_cli` becomes
     `unported_galaxy_shows_the_mock_banner`: the Buds Live shows "<model> support is not ported
     yet." with its `GALAXY_MODELS` name (mock :1001, model substituted), no "`dc` CLI" and no
@@ -1047,7 +1105,10 @@ Runs after Task 16, side by side with Task 4: its tests live in `tests/galaxy_ho
   - The footnotes "Other is an action the Samsung app defines for that earbud. Device Center
     cannot show what it does." and "Touch and hold steps through the modes you tick. Each earbud
     needs at least one." (mock :1089-1090).
+  - `every_controls_state_builds`: `Rig::state(id)` for each `galaxy-controls.*` id.
   - Snapshot over `galaxy-controls.*`.
+- The `cycle-refused` rig step (a click that unticks the last mode on the right and sends
+  nothing) is added here in `tests/rig/galaxy.rs`'s step list, after Task 16 has landed.
 - [ ] **Step 2: Run** FAIL. **Step 3: Implement.** **Step 4: Run** PASS.
 - [ ] **Step 5: Commit** `dc-app: Galaxy Controls & Gestures`.
 
@@ -1135,7 +1196,8 @@ fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>>; /
   - Counters for tests: `scanning() -> bool`, `pair_calls() -> usize`, `cancels() -> usize`,
     `forget_calls() -> usize`. `open` returns `Err(NotConnected)`.
   - It is compiled only under the non-default `fake` feature of `dc-transport`, which only the
-    non-default `dc-api` `testing` feature enables, so it never ships in a release build.
+    dc-api `fake-radio` feature enables; `fake-radio` is enabled only from `[dev-dependencies]`
+    (Task 3), so it never ships in a release build.
 
 - [ ] **Step 1: Failing tests** in `tests/fake_radio.rs`, on the paused clock:
   - `fake_radio_runs_its_script_on_the_paused_clock`.
@@ -1299,7 +1361,8 @@ scan rules" in Task 9's interface section.
     `Kind::of`, `manager.rs:119` and `:140`, become `pub(crate)` so `pairing.rs` can use them;
     the scan's `DeviceId -> BtAddr` map).
   - `crates/dc-api/src/lib.rs` (re-exports).
-  - `crates/dc-api/src/testing.rs` (`radio` and the re-exports; managers are built with the
+  - `crates/dc-api/src/testing.rs` (`radio` and the re-exports, behind Task 3's `fake-radio`
+    feature; managers are built with the
     existing `start_on`, `testing.rs:176`, passing the `FakeRadio` as the transport; no new
     constructor).
 - Test: `crates/dc-protocol/src/hint.rs` (unit) and `crates/dc-api/tests/pairing.rs`
@@ -1420,6 +1483,9 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     `Checking`. A later `Modalias("…v054Cp0DF0…")` gives `Model{"WH-1000XM5", ..}`. That prefix is
     the XM5 entry's `modalias_prefix` (derived-upstream `deviceConfigs/WH-1000XM5.js`, c7d169b).
   - `no_timer_in_dc_api`: 120 s with no `ServicesResolved` is still `Checking`.
+  - `debug_redacts_rows_confirmations_and_views`: `format!("{:?}", …)` of a `NearbyRow` and a
+    `PairConfirmation` for "Galaxy Buds Pro" contains neither the name nor the address, and of
+    `PairView::Prompt(Prompt::ConfirmNumber{passkey: 482915})` has no "482915" (D7).
   - `compare_no_is_codes_did_not_match`.
   - `times_out_after_60_s`: advance 59.9 s and the view is still `Pairing`. At 60 s it is
     `Done(Err(TimedOut))`, and the transport session saw `cancel`.
@@ -1447,7 +1513,7 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     the device stays listed. The same holds for `cancel()` after `Bonded`.
   - `not_on_this_platform`: a `RecordedTransport` manager scan gives `AdapterView::NotOnThisPlatform`.
 - [ ] **Step 3: Run** `cargo nextest run -p dc-protocol hint` and
-  `cargo nextest run -p dc-api --features testing pairing`. Expected: FAIL.
+  `cargo nextest run -p dc-api --features fake-radio pairing`. Expected: FAIL.
 - [ ] **Step 4: Implement.** `scan.rs` and `pairing.rs` each run one task on the manager's
   runtime and publish through a `watch` channel. Dropping the handle closes the channel; the task
   sees that, then cancels or stops.
@@ -1467,8 +1533,9 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
     body: impl FnOnce(&mut Ui))` entry point for the passkey and code bodies. `DialogSpec`
     (`dialog.rs:30`, a struct literal Task 15 also extends) gains no fields here, so the two tasks
     never edit the same lines.
-  - `crates/dc-app/tests/rig/mod.rs`: `Rig::with_radio(script: RadioScript, theme: ThemeMode)
-    -> Rig`, built on `dc_api::testing::start_on` with the `Arc<FakeRadio>` as its transport.
+  - `crates/dc-app/tests/rig/add.rs` (owned): `impl Rig { pub fn with_radio(script: RadioScript,
+    theme: ThemeMode) -> Rig }`, built on `dc_api::testing::start_on` with the `Arc<FakeRadio>`
+    as its transport. `rig/mod.rs` is not touched.
   - `crates/dc-app/src/add.rs`: the bodies (Task 3 wrote every variant and signature);
     `AddAnswer` and `AddIntent::Code` map to `dc_api::Answer`.
 - Test: `crates/dc-app/tests/add.rs`
@@ -1627,8 +1694,6 @@ pub fn radio(script: RadioScript) -> Arc<FakeRadio>;  // re-exports RadioScript,
   `Command::Pair { device: String }`)
 - Modify: `crates/dc-cli/src/app.rs` (dispatch)
 - Create: `crates/dc-cli/src/pair.rs` (scan and pair runners, facts block, prompts)
-- Modify: `crates/dc-cli/Cargo.toml` (`dc-api` with `testing` under `[dev-dependencies]`, for
-  the unit tests only)
 - Test: unit tests in `crates/dc-cli/src/pair.rs` (`#[cfg(test)]`, paused clock, `FakeRadio`),
   and one binary test in `crates/dc-cli/tests/cli.rs` for the non-TTY refusal
 
