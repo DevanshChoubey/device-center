@@ -857,6 +857,50 @@ fn init_with_delayed_battery(by_ms: u64) -> String {
         .collect()
 }
 
+/// `line` without the `HH:MM:SS  ` prefix `watch` puts on the lines it prints after the first
+/// block (the first block has none).
+#[cfg(unix)]
+fn without_stamp(line: &str) -> &str {
+    let line = line.trim_start();
+    let bytes = line.as_bytes();
+    let stamped = bytes.len() > 10
+        && bytes[..8].iter().enumerate().all(|(i, b)| {
+            if i % 3 == 2 {
+                *b == b':'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+        && &bytes[8..10] == b"  ";
+    if stamped {
+        line[10..].trim_start()
+    } else {
+        line
+    }
+}
+
+/// The last line of `text` that shows the reading `label`, stamped or not.
+#[cfg(unix)]
+fn last_line_for<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    text.lines().rfind(|l| without_stamp(l).starts_with(label))
+}
+
+// derived-doc: the stamp format is `dc watch`'s own: follow.rs prints `{time}` before
+// `render::value_line` (render.rs:352, two spaces then the label), `time` being `HH:MM:SS`
+// (2026-11-30). The transcript is made up in that format.
+#[cfg(unix)]
+#[test]
+fn last_line_for_sees_stamped_lines() {
+    let text = "  Listening mode             —  the device is not connected\n\
+                06:31:46  Studio Cans (WH-1000XM4), id df010f9c: connected since 06:31:46\n\
+                06:31:46  Listening mode             —  not read yet\n";
+    let line = last_line_for(text, "Listening mode");
+    assert_eq!(
+        line.map(without_stamp),
+        Some("Listening mode             —  not read yet")
+    );
+}
+
 // our rule A1 (specified behaviour): while the link is up and the battery has not answered, the
 // readings say "not read yet", never "not connected". The fixture's replies are
 // derived-upstream (xm4_init_derived.txt header, commit c7d169b); only the battery's time moves.
@@ -891,20 +935,25 @@ fn status_during_init_says_not_read_yet() {
     let text = seen.lock().unwrap().clone();
     eprintln!("{text}");
     assert_eq!(status.code(), Some(0));
-    let before = text.split("72%  read ").next().unwrap_or_default();
-    let line = before
-        .lines()
-        .rfind(|l| l.trim_start().starts_with("Listening mode"))
-        .unwrap_or_else(|| panic!("no Listening mode line before the battery answered: {text}"));
-    assert!(line.contains("—  not read yet"), "{line}");
-    // Once the session's link is up, nothing says the device is not connected. (The print
-    // before the session starts may truthfully say so, so only lines after the header count.)
+    // The first block is printed when `watch` starts, which may be before the link is up (then it
+    // truthfully says "connecting" and "not connected"). Only what follows "connected since" is
+    // about the link being up; there, up to the battery's answer, the part's last line is the
+    // stamped "not read yet".
     let after_link_up = text
         .lines()
         .skip_while(|l| !l.contains("connected since"))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(after_link_up.contains("connected since"), "{text}");
+    let before = after_link_up.split("72%  read ").next().unwrap_or_default();
+    // The split cuts the battery's own answer line in two; drop that partial line.
+    let before = before.rsplit_once('\n').map_or("", |(lines, _)| lines);
+    for label in ["Listening mode", "Battery"] {
+        let line = last_line_for(before, label)
+            .unwrap_or_else(|| panic!("no {label} line before the battery answered: {text}"));
+        assert!(line.contains("—  not read yet"), "{line}");
+    }
+    // Once the session's link is up, nothing says the device is not connected.
     assert!(
         !after_link_up.contains("the device is not connected"),
         "{text}"

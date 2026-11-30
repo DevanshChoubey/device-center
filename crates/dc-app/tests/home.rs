@@ -130,6 +130,8 @@ fn a_low_battery_is_listed_and_counted() {
         "the group title and the badge"
     );
     assert_eq!(rig.count("Headphones 12%"), 1);
+    // The badge's number is its value (the group title has none): one row, so 1.
+    assert_eq!(rig.numbers_of("Needs attention"), vec![1.0]);
     let id = rig.device().id;
     rig.click("Studio Cans battery is low (12%)");
     assert_eq!(rig.route(), Route::Device(id));
@@ -305,4 +307,14 @@ mod snapshots {
             }
         }
     }
+}
+
+#[test]
+fn the_home_title_is_a_level_1_heading() {
+    // derived-doc: design/mock/index.html:598, commit 2428585 (`<h1>Your devices</h1>`).
+    let rig = Rig::state("home.dark");
+    assert_eq!(
+        rig.level_of(egui::accesskit::Role::Heading, "Your devices"),
+        Some(1)
+    );
 }

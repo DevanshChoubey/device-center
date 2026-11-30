@@ -14,12 +14,12 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 ## Status
 
-**Pre-alpha. Not ready for everyday use, and there are no releases yet.**
+**Pre-alpha. Not ready for everyday use. Prebuilt binaries (Linux only) are on the releases page once a release is published; see [Install](#install).**
 
 | Area | State |
 | :--- | :--- |
 | `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds |
-| Desktop app | In development (first window with the Home screen is next) |
+| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1. See [CHANGELOG.md](CHANGELOG.md) |
 | Sony protocol v2, Samsung Galaxy Buds | Ported on branches, waiting for review and hardware checks |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
@@ -34,6 +34,41 @@ Brands and roadmap: [docs/brands.md](docs/brands.md).
 - Local only: no account, no cloud, no telemetry.
 
 The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
+
+## Install
+
+Prebuilt binaries are Linux only (x86_64 and aarch64) and need a running BlueZ (`bluetoothd`), the
+usual Linux Bluetooth service. What they support is listed in [CHANGELOG.md](CHANGELOG.md).
+
+1. Download `device-center-<version>-<target>.tar.gz` for your CPU (`x86_64-unknown-linux-gnu` or
+   `aarch64-unknown-linux-gnu`) and `SHA256SUMS` from the
+   [releases page](https://github.com/DevanshChoubey/device-center/releases).
+2. Check the download: `sha256sum --check --ignore-missing SHA256SUMS` must print `OK` for your
+   file.
+3. Extract and run:
+
+   ```bash
+   tar -xzf device-center-<version>-<target>.tar.gz
+   cd device-center-<version>-<target>
+   ./device-center          # the desktop app
+   ./dc list                # the command line
+   ```
+
+Before you start, stop any other app that holds the headphones' control channel (RFCOMM), for
+example `systemctl --user stop sonyd`; only one program can hold it at a time. The window is drawn
+with wgpu and needs a working Vulkan or OpenGL driver.
+
+The binaries are **unsigned**. The checksum only shows that the file matches the one in the
+release; it does not show who built it. To be sure what you run, [build it
+yourself](#building).
+
+Licences and source: the archive holds `LICENSE`, `LICENSING.md` and `NOTICE`;
+`THIRD-PARTY-LICENSES.md`, which lists every crate linked into the binaries and the Rust standard
+library with the licence (SPDX expression) of each; the licence texts under `licenses/` (the Inter
+font, each crate's own files, the Rust standard library's notice file in `licenses/rust-std/`, and
+one shared `Apache-2.0.txt` for the crates that ship no text and are used under Apache-2.0, which
+their row says); and `SOURCE`, which says where the corresponding source is. The release page
+also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
 
 ## Building
 
@@ -94,6 +129,26 @@ and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and ma
 addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
+
+## Running `dc-app` (desktop app)
+
+`dc-app` is the egui desktop app. It is in development on the `m2-app` branch.
+
+```bash
+cargo run -p dc-app
+```
+
+On Linux it talks to the headphones over BlueZ, so BlueZ must be running. If another app holds
+the headphones' control channel, stop it first (for example `systemctl --user stop sonyd`) and
+start it again afterwards (`systemctl --user start sonyd`). Closing the window is meant to release the
+channel, so a phone can connect again (not yet checked on hardware).
+
+To try it without a device, replay recorded sessions (dev builds only; a release is built with
+`--no-default-features` and has no `--replay`):
+
+```bash
+cargo run -p dc-app -- --replay <FIXTURE>...
+```
 
 ## Contributing
 

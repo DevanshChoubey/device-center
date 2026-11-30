@@ -389,7 +389,7 @@ fn range_end_stops_clamp_to_min_and_max() {
     assert_eq!(h.state().last(), Some(&RangeOutcome::Released(10)));
 }
 
-// derived-doc: design/mock/index.html:313, commit 2428585 (`writing-mode: vertical-lr; direction: rtl`: the
+// derived-doc: design/mock/index.html:312, commit 2428585 (`writing-mode: vertical-lr; direction: rtl`: the
 // minimum is at the bottom, the maximum at the top).
 #[test]
 fn vertical_range_has_its_minimum_at_the_bottom() {
@@ -893,6 +893,46 @@ fn glass_is_a_tint_and_a_border_with_no_callback() {
         glass_shapes(rect, &GlassSpec::hero(&pal)),
         [Shape::Rect(_), Shape::Rect(_)]
     ));
+}
+
+// ---- The spinner's phase can be frozen, so a snapshot does not depend on the frame count ----
+
+/// The points of the spinner's ring after `frames` frames of the harness (0.25 s each), with its
+/// clock frozen at `frozen` seconds when that is given.
+fn spinner_ring(frames: usize, frozen: Option<f64>) -> Vec<Pos2> {
+    let mut h = Harness::builder()
+        .with_size(vec2(40.0, 40.0))
+        .with_pixels_per_point(1.0)
+        .build_ui(|ui| {
+            dc_app::paint::spinner::spinner(ui.painter(), Pos2::new(20.0, 20.0), Color32::WHITE);
+        });
+    if let Some(seconds) = frozen {
+        dc_app::testing::freeze_spinner(&h.ctx, seconds);
+    }
+    h.run_steps(frames);
+    shapes(&h)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Path(path) => Some(path.points),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+// The cause of the `*_pending_*` snapshot flake: the ring turns with the frame clock, which
+// advances 0.25 s per harness frame, so the picture depends on how many frames ran before the
+// capture, and a loaded CI machine runs one or two more. A frozen clock does not.
+#[test]
+fn a_frozen_spinner_does_not_depend_on_the_frame_count() {
+    // The control: without the seam, three frames and seven frames draw different rings.
+    assert_ne!(spinner_ring(3, None), spinner_ring(7, None));
+    assert!(
+        !spinner_ring(3, Some(0.0)).is_empty(),
+        "the spinner draws a ring"
+    );
+    assert_eq!(spinner_ring(3, Some(0.0)), spinner_ring(7, Some(0.0)));
+    // Frozen at another phase, the ring is elsewhere.
+    assert_ne!(spinner_ring(3, Some(0.0)), spinner_ring(3, Some(0.2)));
 }
 
 // ---- Snapshots (feature `snapshots`): one image per widget state, dark and light ----
@@ -1934,7 +1974,7 @@ fn modes_two_blocks_in_one_ui_answer_only_their_own_clicks() {
     );
 }
 
-/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347, commit 2428585,
+/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347,
 /// :348, :356, commit 2428585: `.tray` 330 less padding 8 each side, `.tray-dev` padding 10 each
 /// side, so 294 for `.tray-dev`'s content; `.modes` margin-left 44 leaves a 250 px pill.
 fn tray_harness<'a>(block: ModeBlock, pal: Palette) -> Harness<'a, ()> {
