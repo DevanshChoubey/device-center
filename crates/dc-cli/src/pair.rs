@@ -543,10 +543,7 @@ async fn finish(pairing: &mut Pairing, done: &PairDone, name: &str, t: &mut impl
                         "Matched by the model information it reported. Its settings are in the dc \
                          command-line tool for now."
                     }
-                    Support::NotPorted => {
-                        "Matched by the model information it reported. Its protocol is not \
-                         supported yet, so it works as a normal audio device."
-                    }
+                    Support::NotPorted => "Controls for this model are not ported yet.",
                 },
             );
         }
@@ -588,11 +585,12 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use dc_api::testing::{self, Expect, FakeRadio, PairScript, PairStep, RadioScript, start_on};
+    use dc_api::testing::{
+        self, BtAddr, Expect, FakeRadio, GALAXY_MEP_UUID, Nearby, PairError, PairScript, PairStep,
+        RadioScript, SPP_UUID, ScanEvent, Uuid128, start_on,
+    };
     use dc_api::{DeviceManager, ManagerConfig, Prompt, Repaint, Scan, ScanView};
     use dc_core::{Clock, Timestamp};
-    use dc_protocol::model::{GALAXY_MEP_UUID, SPP_UUID, Uuid128};
-    use dc_transport::{BtAddr, Nearby, ScanEvent, Transport};
     use tokio::runtime::Handle;
     use tokio::time::Instant;
 
@@ -675,7 +673,7 @@ Pair Galaxy Buds Pro with this computer? [y/N] ";
         })
     }
 
-    fn start(transport: Arc<dyn Transport>) -> DeviceManager {
+    fn start(transport: Arc<FakeRadio>) -> DeviceManager {
         let start = Instant::now();
         let clock = Clock::from_source(Arc::new(move || {
             Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
@@ -1171,7 +1169,6 @@ Pair Galaxy Buds Pro with this computer? [y/N] ";
     #[tokio::test(start_paused = true)]
     async fn not_reached_and_rejected_banners() {
         // mock :1184-1185.
-        use dc_transport::PairError;
         let m = start(buds_radio(vec![(0, PairStep::Fail(PairError::NotReached))]));
         let mut t = Fake::answering(&["y"]);
         assert_eq!(run_pair(&m, "Galaxy Buds Pro", &mut t).await, 1);
