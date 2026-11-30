@@ -1118,9 +1118,12 @@ fn check_state(state: &str) {
     let mut results = egui_kittest::SnapshotResults::new();
     for theme in ["dark", "light"] {
         let id = format!("add-{state}.{theme}");
-        #[cfg_attr(not(feature = "snapshots"), allow(unused_mut))]
         let built = Rig::add_state(&id);
         assert!(built.is_ok(), "{id}: {:?}", built.as_ref().err());
+        #[cfg_attr(
+            not(feature = "snapshots"),
+            expect(unused_mut, reason = "only the snapshot step needs `rig` mutable")
+        )]
         let Ok((mut rig, _)) = built else {
             continue;
         };
