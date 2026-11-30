@@ -1,7 +1,7 @@
 [package]
 name = "dc-api"
 description = "The device-center device API: per-device sessions that publish device snapshots to front ends."
-version = "0.1.0"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -23,7 +23,7 @@ getrandom = "0.4"
 
 [features]
 # `dc_api::testing`: replayed transports and a manager on a caller's runtime, for front-end
-# tests and `dc --replay`. Off by default.
+# tests and `dcx --replay`. Off by default.
 testing = []
 # `dc_api::testing::radio`: FakeRadio and its scripts, for scan and pairing tests. Does not ship:
 # only `[dev-dependencies]` enable it (rule: nothing test-only under a default feature), and

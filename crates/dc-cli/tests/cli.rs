@@ -1,4 +1,4 @@
-//! `dc` end to end, on replayed fixtures (`--replay`), in real time.
+//! `dcx` end to end, on replayed fixtures (`--replay`), in real time.
 //!
 //! The fixtures are built here from the Task 8 init exchange (`xm4_init_derived.txt`,
 //! derived-upstream) plus hand-computed frames, each with its provenance next to it. Device ids
@@ -6,7 +6,7 @@
 //! are checked for their shape only, never as literal values (rule A6).
 //!
 //! `assert_cmd` is not available offline here; the tests run the built binary with
-//! `std::process::Command` (`CARGO_BIN_EXE_dc`).
+//! `std::process::Command` (`CARGO_BIN_EXE_dcx`).
 // Every test drives `--replay`; the file is empty in a build without the `replay` feature.
 #![cfg(feature = "replay")]
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
@@ -70,7 +70,7 @@ impl Env {
     }
 
     fn dc(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_dc"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dcx"));
         // The id key goes to a temporary data directory, never the real one.
         command
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
@@ -83,7 +83,7 @@ impl Env {
     fn run(&self, args: &[&str]) -> Output {
         let output = self.dc().args(args).output().unwrap();
         eprintln!(
-            "dc {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
+            "dcx {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -304,7 +304,7 @@ fn unknown_device_says_what_to_do() {
     let fixture = env.fixture("init.txt", INIT);
     let out = env.run(&["--replay", path(&fixture), "status", "Nope"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("dc list"), "{}", stderr(&out));
+    assert!(stderr(&out).contains("dcx list"), "{}", stderr(&out));
     // Three hex characters are too short for an id prefix, and are no device's name.
     let out = env.run(&["--replay", path(&fixture), "status", "abc"]);
     assert_eq!(out.status.code(), Some(2));
@@ -338,7 +338,7 @@ fn trace_frames_says_so_and_never_prints_address_or_name() {
     );
 }
 
-/// Starts a long-running `dc` command with its output piped.
+/// Starts a long-running `dcx` command with its output piped.
 #[cfg(unix)]
 fn spawn(env: &Env, args: &[&str]) -> Child {
     env.dc()
@@ -909,7 +909,7 @@ fn last_line_for<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     text.lines().rfind(|l| without_stamp(l).starts_with(label))
 }
 
-// derived-doc: the stamp format is `dc watch`'s own: follow.rs prints `{time}` before
+// derived-doc: the stamp format is `dcx watch`'s own: follow.rs prints `{time}` before
 // `render::value_line` (render.rs:352, two spaces then the label), `time` being `HH:MM:SS`
 // (2026-11-30). The transcript is made up in that format.
 #[cfg(unix)]
@@ -1236,7 +1236,7 @@ fn mask_times(text: &str) -> String {
     out
 }
 
-// Expected `dc status` output for xm4_init_derived.txt, derived by hand (provenance:
+// Expected `dcx status` output for xm4_init_derived.txt, derived by hand (provenance:
 // derived-upstream, BudsLink c7d169b, src/lib/devices/sony/). Frame layout: `3e 0c seq len(4)
 // payload sum 3e`; payload[0] is the command id. Each value is the parse of one fixture frame
 // (line numbers of xm4_init_derived.txt):
@@ -1474,7 +1474,7 @@ fn record_of_a_v2_replay_writes_protocol_v2() {
     assert_eq!(strip(stdout(&again)), strip(stdout(&direct)));
 }
 
-// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dc pair` stops before
+// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dcx pair` stops before
 // it starts a scan. Stdin is not a terminal here (`Stdio::null`). The message is the plan's Task 13
 // brief; no Bluetooth is touched, so the test needs no radio.
 #[test]
@@ -1484,7 +1484,7 @@ fn pair_refuses_without_a_terminal() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output).trim_end(),
-        "dc pair needs a terminal to confirm; nothing was paired"
+        "dcx pair needs a terminal to confirm; nothing was paired"
     );
     assert_eq!(stdout(&output), "");
 }

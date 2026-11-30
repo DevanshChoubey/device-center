@@ -3,7 +3,7 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
-/// The shortest id prefix `dc` accepts.
+/// The shortest id prefix `dcx` accepts.
 pub(crate) const MIN_PREFIX: usize = 4;
 
 /// The devices `query` names: those whose id starts with it (when it is at least

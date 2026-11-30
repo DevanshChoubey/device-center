@@ -1,4 +1,4 @@
-//! `dc pair`: find the device, confirm, pair, answer its questions, report.
+//! `dcx pair`: find the device, confirm, pair, answer its questions, report.
 
 use std::fmt::Write as _;
 use std::io;
@@ -16,16 +16,16 @@ use super::{
 };
 use crate::select::MIN_PREFIX;
 
-/// How long `dc pair` looks for the device it was named by.
+/// How long `dcx pair` looks for the device it was named by.
 const FIND_LIMIT: Duration = Duration::from_secs(10);
 /// How long after the first match it keeps looking for a second one with the same name, so a name
 /// that fits two devices is refused rather than guessed. A first match close to [`FIND_LIMIT`]
 /// still gets the whole time.
 const MATCH_SETTLE: Duration = Duration::from_secs(2);
-/// How long after pairing `dc pair` waits for the model information (ruling 12).
+/// How long after pairing `dcx pair` waits for the model information (ruling 12).
 const MODEL_NOT_REPORTED_AFTER: Duration = Duration::from_secs(15);
 
-/// `dc pair`: pairs the nearby device `target` names. Returns the exit code: 0 paired, 1 failed,
+/// `dcx pair`: pairs the nearby device `target` names. Returns the exit code: 0 paired, 1 failed,
 /// 2 refused.
 pub(crate) async fn run_pair(m: &DeviceManager, target: &str, t: &mut impl Terminal) -> u8 {
     run_pair_with(m, target, t, Interrupt::ctrl_c()).await
@@ -61,7 +61,7 @@ pub(crate) async fn run_pair_with(
                 t,
                 &format!(
                     "No nearby device matches \"{target}\". Put it in pairing mode, keep it close \
-                     and try again; `dc scan` lists what is nearby."
+                     and try again; `dcx scan` lists what is nearby."
                 ),
             );
             return REFUSED;
@@ -79,7 +79,7 @@ pub(crate) async fn run_pair_with(
     if row.paired {
         errln(
             t,
-            &format!("{name} is already paired with this computer. `dc list` shows it."),
+            &format!("{name} is already paired with this computer. `dcx list` shows it."),
         );
         return REFUSED;
     }
@@ -394,7 +394,7 @@ pub(super) fn failure_text(failure: &PairFailure, name: &str) -> String {
              Device Center cannot tell which. Nothing was paired."
         ),
         PairFailure::AlreadyPaired => {
-            format!("{name} is already paired with this computer. `dc list` shows it.")
+            format!("{name} is already paired with this computer. `dcx list` shows it.")
         }
         PairFailure::Busy => "Another pairing is in progress. Nothing was paired.".to_owned(),
         PairFailure::NotOnThisPlatform => {
@@ -416,7 +416,8 @@ pub(super) fn paired_lines(done: &PairDone, name: &str) -> Vec<String> {
         );
     }
     if !done.listed {
-        lines.push("Not listed yet. It appears in `dc list` when Bluetooth reports it.".to_owned());
+        lines
+            .push("Not listed yet. It appears in `dcx list` when Bluetooth reports it.".to_owned());
     }
     lines
 }
@@ -436,7 +437,7 @@ pub(super) fn model_lines(recognised: Recognition, name: &str) -> Vec<String> {
                      hardware."
                 }
                 Support::CliOnly => {
-                    "Matched by the model information it reported. Its settings are in the dc \
+                    "Matched by the model information it reported. Its settings are in the dcx \
                      command-line tool for now."
                 }
                 Support::NotPorted => "Controls for this model are not ported yet.",

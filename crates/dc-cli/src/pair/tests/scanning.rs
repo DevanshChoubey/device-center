@@ -1,4 +1,4 @@
-//! `dc scan`.
+//! `dcx scan`.
 
 use std::time::Duration;
 

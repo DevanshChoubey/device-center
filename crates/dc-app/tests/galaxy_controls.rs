@@ -695,7 +695,7 @@ fn controls_page_has_no_interim_notice() {
     assert_eq!(
         painted(
             &rig,
-            "Settings for this model aren't in the app yet; use the `dc` CLI"
+            "Settings for this model aren't in the app yet; use the `dcx` CLI"
         ),
         0
     );

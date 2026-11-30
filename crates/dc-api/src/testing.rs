@@ -1,5 +1,5 @@
 //! Test support for front ends (cargo feature `testing`, off by default): replayed transports and
-//! a manager on the caller's runtime. `dc --replay <fixture>` uses [`recorded`].
+//! a manager on the caller's runtime. `dcx --replay <fixture>` uses [`recorded`].
 //!
 //! A fixture's header describes the paired device it replays:
 //! - `address` (required): `AA:BB:CC:DD:EE:FF`; fixtures use `02:00:00:00:00:0x`.
@@ -14,7 +14,7 @@
 //!   Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
-//!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
+//!   channel, as [`ReplayOptions::busy`] does (so `dcx --replay` can replay it from a file).
 //! - `disconnect-at-ms` (optional): each link drops that many milliseconds after it opened and the
 //!   device stays connected, so the link shows `Reconnecting`; as [`ReplayOptions::disconnect_at_ms`].
 //! - `gone-at-ms` (optional): the device goes away that many milliseconds after its link first

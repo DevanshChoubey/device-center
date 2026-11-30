@@ -605,8 +605,8 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
 }
 
 /// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
-/// model): its settings have no approved mock yet, but the `dc` CLI reads, sets and confirms them.
-pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+/// model): its settings have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
+pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// What a device page says for a Galaxy model dc-api has no session for: neither the app nor the
 /// CLI can read or set it, so the page does not point at the CLI.

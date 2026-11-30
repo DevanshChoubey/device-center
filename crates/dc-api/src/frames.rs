@@ -1,4 +1,4 @@
-//! Raw frames for debugging and recording (`dc --trace-frames`, `dc record`).
+//! Raw frames for debugging and recording (`dcx --trace-frames`, `dcx record`).
 //!
 //! When [`ManagerConfig::frames`](crate::ManagerConfig::frames) holds a [`FrameSink`], every chunk
 //! of every control-channel link, in both directions, is passed to it as a [`FrameRecord`]. The
@@ -7,7 +7,7 @@
 //! the user asked for it (rule D8).
 //!
 //! [`recording_header`] and [`recording_line`] write the fixture text format that
-//! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
+//! `dcx --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
 //! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
@@ -132,7 +132,7 @@ impl Eq for FrameSink {}
 pub enum RecordedFrom {
     /// A device over the system's Bluetooth stack: `provenance: observed`.
     Device,
-    /// A replayed fixture (`dc --replay`): the exchange is our own session's output played
+    /// A replayed fixture (`dcx --replay`): the exchange is our own session's output played
     /// against a fixture, not a capture from a device, so it is `provenance: pending`, with a
     /// `recorded-from` line saying why.
     Replay,
@@ -159,7 +159,7 @@ pub fn recording_header_with(
             ("provenance".to_owned(), "pending".to_owned()),
             (
                 "recorded-from".to_owned(),
-                "replay (dc --replay): our own session played against a fixture, not captured \
+                "replay (dcx --replay): our own session played against a fixture, not captured \
                  from a device; give it real provenance before using it as an expected value"
                     .to_owned(),
             ),
@@ -179,7 +179,7 @@ pub fn recording_header_with(
         ("date".to_owned(), FILL_IN.to_owned()),
         (
             "note".to_owned(),
-            "recorded with dc record; header address and name replaced; Bluetooth addresses and \
+            "recorded with dcx record; header address and name replaced; Bluetooth addresses and \
              paired-device names found inside decoded Sony and Galaxy frames masked in place \
              (02:00:00:00:00:NN, *); other personal data is not masked: check every line before \
              committing"
