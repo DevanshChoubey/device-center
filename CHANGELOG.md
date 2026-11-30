@@ -26,8 +26,8 @@ on real Galaxy hardware.
   - Settings, which for now only states the privacy facts of this build.
   - Follows the system light or dark theme.
 - `dc`, the command line: `list`, `status`, `set` (mode, eq, eq-bands, speak-to-chat,
-  speak-to-chat-config, dsee, pause-when-taken-off, auto-power-off, voice-notifications), `watch`
-  and `record`.
+  speak-to-chat-config, dsee, pause-when-taken-off, auto-power-off, voice-notifications, and
+  `galaxy` for the Galaxy Buds Pro settings), `watch` and `record`.
 - Samsung Galaxy Buds Pro in the app. This is the only Galaxy model with controls:
   - Device page: the battery of each earbud and the case, whether each earbud is in the ear, in the
     case or out of the case, and the noise control mode (noise cancelling, ambient sound or off)
@@ -55,7 +55,7 @@ on real Galaxy hardware.
   in use", "Connecting…", "Not read yet", "Unrecognised mode"), and entries in "Needs attention" for a lost connection, a control channel used by another app,
   an earbud at 15% or less, and a change the earbuds did not confirm. A case that does not report
   its battery is not an alert. A recognised model that has no controls reads "Not supported yet".
-  <!-- pending: Task 5, PR #48 -->
+  (#48)
 - Adding a device from the app, on Linux only. "Add device" scans for nearby Bluetooth devices and
   lists them with a guess at the model from the name ("Likely Galaxy Buds Pro", "Not recognised").
   By default only devices that look like audio devices are listed; "Show all nearby" lists the
@@ -74,24 +74,24 @@ on real Galaxy hardware.
   - If Bluetooth is off, there is no adapter, or the Bluetooth service does not answer, the page
     says so instead of an empty list. On Windows and macOS it says "Adding devices is not
     available on this system yet. Pair it in the system Bluetooth settings; it then appears in
-    the sidebar."
-  <!-- pending: Task 12, PR #… (not opened yet) -->
+    the sidebar." (#59)
+  <!-- PR# pending: Pairing leftovers: bound the paired read, bound Checking -->
+  <!-- PR# pending: App minors before 0.1.0 -->
 - `dc scan` and `dc pair`, on Linux only. `dc scan` lists nearby devices for `--seconds` (10 by
-  default) or until Ctrl-C, one line each with a short id (for example `a1b2c3d4`), the name and
+  default, 1 to 600) or until Ctrl-C, one line each with a short id (for example `a1b2c3d4`), the name and
   the model guess; `--all` includes devices that do not look like audio devices. `dc pair <id or
   name>` prints the same confirmation as the app (Device, Model, Controls, Part, Effect) and asks
   "[y/N]" before it pairs anything. It needs a terminal: without one it refuses and pairs
   nothing. It handles the same code prompts and the same 60 second limit as the app, and ends with
   the model check. Exit status is 0 when paired, 1 when pairing failed and 2 when it was refused
-  or you answered no.
-  <!-- pending: Task 13, PR #53 -->
+  or you answered no. (#53)
 - Device values are shown with how fresh they are. Unknown is shown as unknown, and a
   disconnected device never shows its last values as live.
 - A setting counts as changed only when the device confirms it; the app and `dc set` wait for the
   confirmation and report it when it does not come.
 - Local only: no network access, no account, no telemetry.
 
-### Known limits
+### Known limitations
 
 - Linux only. The Bluetooth backend is BlueZ over D-Bus, so BlueZ must be running. Windows and
   macOS have no Bluetooth backend yet and are not part of this release.
@@ -121,10 +121,11 @@ on real Galaxy hardware.
   (for example the errors for another pairing in progress, a device that is already paired and a
   Bluetooth error), and the failure tips for a Sony WH-1000XM4 are the general ones. Pairing has
   been tested against a scripted radio only, not against real Galaxy or Sony devices on every
-  prompt BlueZ can show.
-  <!-- pending: Task 12, PR #… (not opened yet) -->
+  prompt BlueZ can show. A device that is paired but not yet listed in the sidebar, or paired but
+  not connected, is said so in the success page instead of claiming a connection; the failure page
+  for "already paired" or another pairing in progress still draws a "Not paired" capsule and a
+  pairing-mode tip under its message.
 - `dc scan` and `dc pair` are Linux only, and `dc pair` needs a terminal.
-  <!-- pending: Task 13, PR #53 -->
 - Nothing is marked Verified on hardware. The target model is the Sony WH-1000XM4; its hardware
   check is still open, so expect rough edges.
 - Only one program can hold the headphones' control channel. Another app or daemon that holds it
@@ -134,6 +135,11 @@ on real Galaxy hardware.
   timed auto power off (5 minutes to 3 hours); use `dc set` for those.
   Equalizer presets beyond the five the Sound page offers are shown by name but not selectable
   there.
+- The sidebar Search box is drawn but does nothing yet.
+- The Sony headphones page has no Connection row and shows no touch and hold, Quick Attention,
+  codec, multipoint or paired-host settings.
+- The frosted glass blur behind the page title and the freshness label is not drawn (they are
+  tinted, not blurred), and digits are not tabular.
 - Prebuilt binaries are not signed, and there is no automatic update.
 - The window is drawn with wgpu, so it needs a working Vulkan or OpenGL driver.
 - The prebuilt binaries leave out the `--replay` option (running on recorded sessions), which is

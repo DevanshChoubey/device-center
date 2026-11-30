@@ -18,8 +18,8 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 | Area | State |
 | :--- | :--- |
-| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware). `dc scan` and `dc pair` add a device (Linux only) <!-- pending: Task 13, PR #53 --> |
-| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dc`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux <!-- pending: Task 12, PR #… -->. See [CHANGELOG.md](CHANGELOG.md) |
+| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware). `dc scan` and `dc pair` add a device (Linux only) |
+| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dc`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
 | Samsung Galaxy Buds | Controls for the Buds Pro only, untested on hardware; the other 12 models are recognised and nothing more |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
@@ -31,7 +31,6 @@ Brands and roadmap: [docs/brands.md](docs/brands.md).
 Pairing from device-center works on Linux with BlueZ only. On Windows and macOS the Add device page
 says adding devices is not available on this system yet; pair the device in the system Bluetooth
 settings and it then appears in the sidebar.
-<!-- pending: Task 12, PR #…; Task 13, PR #53 -->
 
 In the app: put the device in pairing mode, open **Add device**, and pick it from the list. The
 list shows a guess at the model from the name ("Likely Galaxy Buds Pro"), and by default only

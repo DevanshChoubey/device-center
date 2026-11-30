@@ -110,7 +110,6 @@ checked" column says "not tested on hardware" for each):
 
 Linux only in 0.1.0; Windows and macOS have no Bluetooth backend yet, so the Add device page says
 adding devices is not available on this system yet.
-<!-- pending: Task 12, PR #…; Task 13, PR #53 -->
 
 - The app's Add device page and `dc pair` scan for nearby devices and guess the model from the
   advertised name ("Likely Galaxy Buds Pro"). A guess is never treated as the model: the model is

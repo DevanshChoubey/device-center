@@ -13,7 +13,6 @@ How it relates to [devices.md](devices.md):
 Release 0.1.0 covers Sony (protocol v1 in the app and `dc`, protocol v2 in `dc` only) and Samsung
 Galaxy Buds (Buds Pro controls, other models recognised). Adding a device from the app and `dc
 pair` are Linux only.
-<!-- pending: Task 12, PR #…; Task 13, PR #53 -->
 
 Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below are under
 `src/lib/devices/`.
