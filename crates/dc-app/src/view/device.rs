@@ -91,9 +91,7 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             .collect(),
         // A card and a row draw the mode only while no link is connected; on a connected link a
         // stale mode is "not read yet" (card) or absent (row), so it does not date the line.
-        Scope::Summary if matches!(snapshot.link, LinkState::Connected { .. }) => {
-            batteries.collect()
-        }
+        Scope::Summary if link_is_connected(snapshot) => batteries.collect(),
         Scope::Summary => batteries
             .chain([freshness_of(&snapshot.listening)])
             .collect(),
@@ -120,6 +118,17 @@ pub fn drawn_since(snapshot: &DeviceSnapshot, scope: Scope) -> Option<Timestamp>
             Freshness::Stale { since } => *since,
         })
         .max()
+}
+
+/// Whether the link is connected.
+pub(super) fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
+    match snapshot.link {
+        LinkState::Connected { .. } => true,
+        LinkState::Connecting
+        | LinkState::Reconnecting { .. }
+        | LinkState::Lost { .. }
+        | LinkState::NotConnected { .. } => false,
+    }
 }
 
 /// The link and values of `snapshot` as one [`LinkView`] dated by what the device page draws.

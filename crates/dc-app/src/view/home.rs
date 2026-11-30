@@ -6,8 +6,8 @@ use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    BatteryView, FreshLine, LinkView, Scope, batteries, display_name, fresh_line, link_view,
-    link_view_for,
+    BatteryView, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
+    link_is_connected, link_view, link_view_for,
 };
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
@@ -217,16 +217,6 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
 /// (design/mock/index.html:586, inline `--tone`).
 pub(super) fn tone(position: usize, live: bool) -> Color32 {
     if live { tone_for(position) } else { OFF_TONE }
-}
-
-fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
-    match snapshot.link {
-        LinkState::Connected { .. } => true,
-        LinkState::Connecting
-        | LinkState::Reconnecting { .. }
-        | LinkState::Lost { .. }
-        | LinkState::NotConnected { .. } => false,
-    }
 }
 
 /// The line that says what the device is set to, or why it says nothing.
