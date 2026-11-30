@@ -24,7 +24,7 @@
 //! The device is reported connected; every `open` replays the fixture from its start (see
 //! `dc_transport::RecordedTransport`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -101,6 +101,49 @@ pub fn recorded(
     options: ReplayOptions,
 ) -> Result<ReplayTransport, ReplayError> {
     Ok(Arc::new(replayed_device(fixture_text, options)?))
+}
+
+/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`].
+#[derive(Debug, Clone, Default)]
+pub struct ForgetProbe {
+    calls: Arc<AtomicUsize>,
+    refuse: Arc<AtomicBool>,
+    keep_listed: Arc<AtomicBool>,
+}
+
+impl ForgetProbe {
+    /// How many times the manager asked the transport to forget a device (a call the OS then
+    /// refused counts too: it was sent).
+    #[must_use]
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Makes every later forget fail as if the OS refused it, unpairing nothing.
+    pub fn refuse(&self, on: bool) {
+        self.refuse.store(on, Ordering::SeqCst);
+    }
+
+    /// Makes every later forget answer Ok while the device stays in the paired-device listing:
+    /// the frame between the OS's answer and the listing that no longer has the device, kept
+    /// open for as long as a test wants to look at it.
+    pub fn keep_listed(&self, on: bool) {
+        self.keep_listed.store(on, Ordering::SeqCst);
+    }
+}
+
+/// As [`recorded`], with `probe` (a clone of the caller's) on the transport's forgets.
+///
+/// # Errors
+/// As [`recorded`].
+pub fn recorded_probed(
+    fixture_text: &str,
+    options: ReplayOptions,
+    probe: &ForgetProbe,
+) -> Result<ReplayTransport, ReplayError> {
+    let mut device = replayed_device(fixture_text, options)?;
+    device.probe = Some(probe.clone());
+    Ok(Arc::new(device))
 }
 
 /// A transport with one paired device per fixture.
@@ -180,6 +223,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         gone_at_ms,
         armed: AtomicBool::new(false),
         timer: OnceLock::new(),
+        probe: None,
     })
 }
 
@@ -210,6 +254,8 @@ struct Replayed {
     armed: AtomicBool,
     /// Ends the timer; set once, when it starts.
     timer: OnceLock<AbortHandle>,
+    /// What a test watches of the forgets.
+    probe: Option<ForgetProbe>,
 }
 
 impl Drop for Replayed {
@@ -248,6 +294,19 @@ impl Transport for Replayed {
             }
             link
         })
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        if let Some(probe) = &self.probe {
+            probe.calls.fetch_add(1, Ordering::SeqCst);
+            if probe.refuse.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(TransportError::AdapterOff) });
+            }
+            if probe.keep_listed.load(Ordering::SeqCst) {
+                return Box::pin(async { Ok(()) });
+            }
+        }
+        self.inner.forget(addr)
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
@@ -303,6 +362,22 @@ impl Transport for Many {
                     .any(|d| d.addr == addr)
                 {
                     return device.open(addr, profile).await;
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                if device
+                    .paired_devices()
+                    .await?
+                    .iter()
+                    .any(|d| d.addr == addr)
+                {
+                    return device.forget(addr).await;
                 }
             }
             Err(TransportError::NotPaired)
