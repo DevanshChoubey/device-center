@@ -370,6 +370,7 @@ input[type=range]:disabled { opacity: .4; }
 .row-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .seg button.pending { outline: 2px dashed var(--tone, var(--accent)); outline-offset: -2px; }
 .seg.g button:disabled { opacity: .4; cursor: default; }
+.seg.g button.pending:disabled, .chip.pending:disabled, .modes .mode.pending:disabled { opacity: 1; }
 .tag.likely { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .chip { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line, rgba(128,128,128,.35)); background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
@@ -477,7 +478,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <label>Wear and battery</label>
   <select id="m-gwear"><option value="normal">Both in ears, all known</option><option value="oneCase">Right bud in case</option><option value="bothClosed">Both in closed case</option><option value="budOff">Right bud not reported</option><option value="caseNR">Case not reported</option><option value="lowBud">Left bud low (12%)</option></select>
   <label>Readings</label>
-  <select id="m-gread"><option value="normal">All read</option><option value="firmware">Firmware lacks some</option><option value="noreply">The earbuds did not answer</option><option value="unrec">Unrecognised values</option><option value="invalid">Values out of range</option><option value="nofw">Firmware not reported yet</option></select>
+  <select id="m-gread"><option value="normal">All read</option><option value="firmware">Firmware lacks some</option><option value="noreply">The earbuds did not answer</option><option value="noreply2">The earbuds did not answer (no pushes yet)</option><option value="unrec">Unrecognised values</option><option value="invalid">Values out of range</option><option value="nofw">Firmware not reported yet</option></select>
   <label>Model</label>
   <select id="m-gmodel"><option value="pro">Galaxy Buds Pro</option><option value="buds2">Galaxy Buds2 (not ported)</option></select>
   <label>Paired with this computer</label>
@@ -670,14 +671,15 @@ function pageHome() {
 
 function modesBlock(d, compact) {
   const p = S.pending && S.pending.dev === d.id && S.pending.field === "mode" ? S.pending : null;
-  const can = isLiveish(d);
+  const can = isLiveish(d) && !d.modeOff, lock = d.id === "gbp" && S.pending && S.pending.state === "pending";
   const buttons = d.modes.map(m => {
     const on = d.mode === m, pend = p && p.state === "pending" && p.value === m;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can && !lock ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
   }).join("");
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
-  if (!can) status = `<div class="mode-status">Last known mode. Connect the device to change it.</div>`;
+  if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
+  else if (!can) status = `<div class="mode-status">Last known mode. Connect the device to change it.</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
   else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
   else if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
@@ -970,6 +972,7 @@ function viewGalaxy(d) {
   d.seen = g === "snapshot" ? "2 min ago" : g === "off" ? null : "now";
   if (g === "off") d.unread = true;
   if (S.mock.gread === "unrec") { d.mode = undefined; d.modeNote = "Noise control: unrecognised value (7). Device Center does not know this mode."; d.navNote = "Unrecognised mode"; d.wear.r = "Unknown"; }
+  if (S.mock.gread === "noreply2") { d.mode = undefined; d.modeOff = true; d.modeNote = "Noise control: the earbuds did not answer"; d.navNote = "Noise control: no answer"; }
   if (S.mock.gread === "invalid") { /* mode stays; anc and balance are drawn out of range */ }
   const gs = un ? "unported" : g === "busy" || g === "connecting" ? g : g === "off" ? "unread" : null;
   if (gs) {
@@ -1002,7 +1005,8 @@ function gBanner(d) {
 function gnote(f) {
   const r = S.mock.gread;
   if (r === "firmware" && ["oneBud", "custom", "sidetone"].includes(f)) return "Not reported by this firmware";
-  if (r === "noreply" && STATUS_ONLY.includes(f)) return "The earbuds did not answer";
+  if ((r === "noreply" || r === "noreply2") && STATUS_ONLY.includes(f)) return "The earbuds did not answer";
+  if (r === "noreply2" && ["lock", "touch"].includes(f)) return "The earbuds did not answer";
   return null;
 }
 const gWait = () => S.pending && S.pending.dev === "gbp" && S.pending.state === "pending";
@@ -1023,15 +1027,15 @@ function gMsg(fields) {
 }
 const gSwitch = (d, f, title, sub) => {
   const why = gnote(f);
-  return `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span>${why || sub ? `<span class="row-sub">${why || sub}</span>` : ""}</span>${why ? '<span class="row-value">—</span>' : sw(f === "custom" ? D.gbp.custom.on : D.gbp[f], f, !isLiveish(d))}</div>`;
+  return `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span>${why || sub ? `<span class="row-sub">${why || sub}</span>` : ""}</span>${why ? '<span class="row-value">—</span>' : sw(f === "custom" ? D.gbp.custom.on : D.gbp[f], f, !isLiveish(d) || gWait())}</div>`;
 };
-const gSeg = (d, f, opts, extra) => `<span class="seg g ${extra || ""}">${opts.map(([v, l]) => `<button class="${gcur(f) === String(v) ? "on" : ""} ${gTarget(f, v) ? "pending" : ""}" data-gset="${f}:${v}" ${isLiveish(d) ? "" : "disabled"}>${l}</button>`).join("")}</span>`;
+const gSeg = (d, f, opts, extra) => `<span class="seg g ${extra || ""}">${opts.map(([v, l]) => `<button class="${gcur(f) === String(v) ? "on" : ""} ${gTarget(f, v) ? "pending" : ""}" data-gset="${f}:${v}" ${isLiveish(d) && !gWait() ? "" : "disabled"}>${l}</button>`).join("")}</span>`;
 function gSlider(d, f, min, max, label, val, key) {
   const why = gnote(f.split(".")[0]);
   if (why) return `<div class="row noicon"><span class="row-main"><span class="row-title">${label}</span><span class="row-sub">${why}</span></span><span class="row-value">—</span></div>`;
   return `<div class="slider-row"><span class="lbl">${label}</span><input type="range" min="${min}" max="${max}" value="${val}" data-gr="${key || f}" ${isLiveish(d) && !gWait() ? "" : "disabled"}><span class="val wide">${val} of ${max}</span></div>`;
 }
-function gOnOff(f) { const w = gnote(f); return w ? "not reported" : D.gbp[f] ? "on" : "off"; }
+function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not answer" ? "no answer" : "not reported") : D.gbp[f] ? "on" : "off"; }
 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
@@ -1046,7 +1050,7 @@ function pageGalaxy(d) {
   const anc = d.mode === "nc" ? (ancNote ? `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span><span class="row-sub">${ancNote}</span></span><span class="row-value">—</span></div>` : `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span></span>${gSeg(d, "anc", [[0, "Level 0"], [1, "Level 1"]])}</div>${gMsg(["anc"])}`) : "";
   const amb = d.mode === "ambient" ? `${gSlider(d, "amb", 0, 3, "Ambient level", g.amb)}${gMsg(["amb"])}` : "";
   const tn = (sd) => gunrec("touch." + sd) != null ? "unrecognised (" + gunrec("touch." + sd) + ")" : TLN[g.touch[sd]];
-  const touchSub = tn("l") === tn("r") ? tn("l") : `left ${tn("l")}, right ${tn("r")}`;
+  const touchSub = gnote("touch") ? "—" : tn("l") === tn("r") ? tn("l") : `left ${tn("l")}, right ${tn("r")}`;
   const eqSub = gnote("eq") ? "—" : gunrec("eq") != null ? gOut("eq") : EQL[g.eq];
   const balSub = gnote("bal") ? "Balance —" : gunrec("bal") != null ? "Balance " + gOut("bal").toLowerCase() : `Balance ${g.bal} of 32`;
   return `${hero(d)}${gBanner(d)}${wear}
@@ -1055,7 +1059,7 @@ function pageGalaxy(d) {
     <div class="group">
       ${row({ icon: I.nc, color: "#8a5cf5", title: "Noise Control", sub: `Voice detection: ${gOnOff("detect")} · One earbud: ${gOnOff("oneBud")}`, link: true, go: "sub:g-noise" })}
       ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${eqSub} · ${balSub}`, link: true, go: "sub:g-sound" })}
-      ${row({ icon: I.ambient, color: "#14a3b8", title: "Ambient Sound", sub: `Custom: ${gnote("custom") ? "not reported" : g.custom.on ? "on" : "off"} · Sidetone: ${gOnOff("sidetone")}`, link: true, go: "sub:g-ambient" })}
+      ${row({ icon: I.ambient, color: "#14a3b8", title: "Ambient Sound", sub: `Custom: ${gnote("custom") ? (gnote("custom") === "The earbuds did not answer" ? "no answer" : "not reported") : g.custom.on ? "on" : "off"} · Sidetone: ${gOnOff("sidetone")}`, link: true, go: "sub:g-ambient" })}
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: `Touch and hold: ${touchSub} · Touch lock: ${gOnOff("lock")}`, link: true, go: "sub:g-controls" })}
       ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: S.mock.gread === "nofw" ? "Firmware: not reported yet" : `Firmware ${g.about.firmware}`, link: true, go: "sub:g-about" })}
     </div>${forget}
@@ -1065,18 +1069,18 @@ function pageGSub(d) {
   const can = isLiveish(d), g = D.gbp;
   const grp = (t, rows, note, fields) => `<div class="group-title">${t}</div><div class="group">${rows.join("")}</div>${fields ? gMsg(fields) : ""}${note ? `<p class="footnote">${note}</p>` : ""}`;
   const side = (t, ctl) => `<div class="row noicon"><span class="row-main"><span class="row-title">${t}</span></span>${ctl}</div>`;
-  const cycBtn = (sd, k, l) => `<button class="chip ${S.pending && S.pending.state === "pending" && S.pending.field === "cycle" && S.pending.value[sd][k] !== g.cycle[sd][k] ? "pending" : ""}" aria-pressed="${g.cycle[sd][k]}" data-gcyc="${sd}:${k}" ${can && !gnote("cycle") ? "" : "disabled"}>${l}</button>`;
+  const cycBtn = (sd, k, l) => `<button class="chip ${S.pending && S.pending.state === "pending" && S.pending.field === "cycle" && S.pending.value[sd][k] !== g.cycle[sd][k] ? "pending" : ""}" aria-pressed="${g.cycle[sd][k]}" data-gcyc="${sd}:${k}" ${can && !gnote("cycle") && !gWait() ? "" : "disabled"}>${l}</button>`;
   const cycle = sd => `<span class="chips">${cycBtn(sd, "off", "Off")}${cycBtn(sd, "amb", "Ambient Sound")}${cycBtn(sd, "anc", "Noise Cancelling")}</span>`;
   const tOpts = sd => ["va", "nc", "vol", "sp", sd === "l" ? "otl" : "otr"].map(k => [k, TL[k]]);
-  const tRow = sd => gunrec("touch." + sd) != null ? side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, tOpts(sd), "wrap")) + `<div class="status-line">${sd === "l" ? "Left" : "Right"} earbud: ${gOut("touch." + sd).toLowerCase()}. No option is selected.</div>` : side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, tOpts(sd), "wrap"));
+  const tRow = sd => gnote("touch") ? side(sd === "l" ? "Left earbud" : "Right earbud", '<span class="row-value">— · ' + gnote("touch") + "</span>") : gunrec("touch." + sd) != null ? side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, tOpts(sd), "wrap")) + `<div class="status-line">${sd === "l" ? "Left" : "Right"} earbud: ${gOut("touch." + sd).toLowerCase()}. No option is selected.</div>` : side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, tOpts(sd), "wrap"));
   if (d.gs) return pageGalaxy(d).match(/<div class="group-title">About[\s\S]*?<\/div><\/div>/)[0];
   switch (S.sub) {
     case "g-noise": return grp("Voice detection", [
         gSwitch(d, "detect", "Voice detection", "Detect conversations"),
         (gnote("tmo") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Wait before it ends</span><span class="row-sub">${gnote("tmo")}</span></span><span class="row-value">—</span></div>` : side("Wait before it ends", gSeg(d, "tmo", [[5, "5 s"], [10, "10 s"], [15, "15 s"]])) + (gunrec("tmo") != null ? `<div class="status-line">Wait: ${gOut("tmo")}. Pick a value to set it.</div>` : ""))], null, ["detect", "tmo"]) +
       grp("Earbuds", [gSwitch(d, "oneBud", "Noise control with one earbud")], "Each setting shows what the earbuds last confirmed. A change shows as pending until they confirm it.", ["oneBud"]);
-    case "g-sound": return grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") && gunrec("eq") == null ? "on" : ""} ${gTarget("eq", k) ? "pending" : ""}" data-gset="eq:${k}" ${can && !gnote("eq") ? "" : "disabled"}><span>${EQL[k]}</span></button>`).join("")}</div>${gnote("eq") ? `<div class="mode-status">${gnote("eq")}. Equalizer: —</div>` : gunrec("eq") != null ? `<div class="mode-status">Equalizer: ${gOut("eq").toLowerCase()}. No preset is selected.</div>` : ""}`], "Galaxy Buds Pro has presets only. There are no band sliders.", ["eq"]) +
-      grp("Balance", [gnote("bal") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gnote("bal")}</span></span><span class="row-value">—</span></div>` : gunrec("bal") != null ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gOut("bal")}. Move the slider to set it.</span></span><span class="row-value">—</span></div><div class="slider-row"><span class="lbl">Set</span><input type="range" min="0" max="32" value="16" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">— of 32</span></div>` : `<div class="slider-row"><span class="lbl">Left to right</span><input type="range" min="0" max="32" value="${g.bal}" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">${g.bal} of 32</span></div>`], null, ["bal"]);
+    case "g-sound": return grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") && gunrec("eq") == null ? "on" : ""} ${gTarget("eq", k) ? "pending" : ""}" data-gset="eq:${k}" ${can && !gnote("eq") && !gWait() ? "" : "disabled"}><span>${EQL[k]}</span></button>`).join("")}</div>${gnote("eq") ? `<div class="mode-status">${gnote("eq")}. Equalizer: —</div>` : gunrec("eq") != null ? `<div class="mode-status">Equalizer: ${gOut("eq").toLowerCase()}. No preset is selected.</div>` : ""}`], "Galaxy Buds Pro has presets only. There are no band sliders.", ["eq"]) +
+      grp("Balance", [gnote("bal") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gnote("bal")}</span></span><span class="row-value">—</span></div>` : gunrec("bal") != null ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gOut("bal")}</span></span><span class="row-value">—</span></div>` : `<div class="slider-row"><span class="lbl">Left to right</span><input type="range" min="0" max="32" value="${g.bal}" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">${g.bal} of 32</span></div>`], null, ["bal"]);
     case "g-ambient": return grp("Custom ambient sound", [
         gSwitch(d, "custom", "Custom ambient sound", null),
         ...(gnote("custom") ? [] : [gSlider(d, "custom", 0, 4, "Left volume", g.custom.l, "custom.l"), gSlider(d, "custom", 0, 4, "Right volume", g.custom.r, "custom.r"), gSlider(d, "custom", 0, 4, "Tone", g.custom.tone, "custom.tone")])], "Custom ambient sound is written as one set: the switch, both volumes and the tone.", ["custom"]) +
@@ -1096,10 +1100,10 @@ const ADD_STATES = [
   ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
   ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
   ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
-  ["success", "Paired"], ["success-nomatch", "Paired, model not confirmed"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
+  ["success", "Paired"], ["success-checking", "Paired, checking the model"], ["success-nomatch", "Paired, matches no supported model"], ["success-noinfo", "Paired, model information not reported"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
   ["fail-notmode-xm5", "Failed: not reached (Sony WH-1000XM5)"], ["fail-notmode-other", "Failed: not reached (not recognised)"], ["cancelled", "Cancelled"]
 ];
-const DEFAULT_TARGET = { "success-nomatch": "xm5", "fail-mismatch": "xm5", "confirm-galaxy": "gbp", "confirm-audio": "audio", pairing: "gbp", "passkey-compare": "xm5", "passkey-enter": "xm5", "passkey-show": "audio", success: "gbp",
+const DEFAULT_TARGET = { "success-checking": "xm5", "success-noinfo": "xm5", "success-nomatch": "xm5", "fail-mismatch": "xm5", "confirm-galaxy": "gbp", "confirm-audio": "audio", pairing: "gbp", "passkey-compare": "xm5", "passkey-enter": "xm5", "passkey-show": "audio", success: "gbp",
   "fail-timeout": "gbp", "fail-rejected": "gbp", "fail-notmode-galaxy": "gbp", "fail-notmode-xm5": "xm5", "fail-notmode-other": "audio", cancelled: "gbp" };
 const TARGETS = {
   gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Likely Galaxy Buds Pro", "likely"], sub: "From its name only. Confirmed as a Galaxy Buds Pro, or not, once it is paired.", btn: "Pair", tip: "galaxy" },
@@ -1164,9 +1168,16 @@ function pageAdd() {
     case "success": return `${flowHero(t, '<span class="fresh live"><i></i>Paired</span>', t.tone)}
         <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("done", "Recognised as " + t.model, "Matched by the model information it reported. Controls are untested on hardware.")}${stepRow("busy", "Connecting to read battery and settings…")}</div>
         <div class="flow-actions"><button class="btn" data-add="again">Add another device</button><button class="btn primary" data-add="open">Open ${t.name}</button></div>`;
-    case "success-nomatch": return `${flowHero({ ...t, model: "Model not confirmed" }, '<span class="fresh"><i></i>Paired · audio only</span>', t.tone)}
-        <div class="banner info">${I.info}<span class="grow"><b>Paired, but ${t.name} did not match the model its name suggested.</b> It works as a normal audio device. Device Center shows no controls for it.</span></div>
-        <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("bad", "Model not confirmed", "Its model information matches no model Device Center supports")}</div>
+    case "success-checking": return `${flowHero({ ...t, model: "Checking the model…" }, '<span class="fresh"><i></i>Paired · checking the model</span>', t.tone)}
+        <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("busy", "Checking the model…", "Waiting for the model information the device reports. Device Center shows no controls until it knows.")}</div>
+        <div class="flow-actions"><button class="btn" data-add="again">Add another device</button></div>`;
+    case "success-nomatch": return `${flowHero({ ...t, model: "No supported model" }, '<span class="fresh"><i></i>Paired · audio only</span>', t.tone)}
+        <div class="banner info">${I.info}<span class="grow"><b>Paired. ${t.name} matches no model Device Center supports.</b> It works as a normal audio device. Device Center shows no controls for it.</span></div>
+        <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("bad", "No supported model", "The model information it reported matches no supported model")}</div>
+        <div class="flow-actions"><button class="btn" data-add="again">Add another device</button></div>`;
+    case "success-noinfo": return `${flowHero({ ...t, model: "Model not reported" }, '<span class="fresh"><i></i>Paired · audio only</span>', t.tone)}
+        <div class="banner info">${I.info}<span class="grow"><b>Paired. ${t.name} did not report its model.</b> Device Center cannot tell whether it is supported, so it shows no controls. It works as a normal audio device.</span></div>
+        <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("bad", "Model information not reported", "The device did not send it")}</div>
         <div class="flow-actions"><button class="btn" data-add="again">Add another device</button></div>`;
     case "fail-mismatch": return failPage(t, "You said the codes did not match.", `Pairing with ${t.name} was stopped on this computer.`);
     case "fail-timeout": return failPage(t, "Pairing timed out.", `${t.name} did not finish pairing within 60 seconds.`);
