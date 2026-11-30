@@ -25,6 +25,33 @@ pub struct PnpId {
     pub version: u16,
 }
 
+/// Builds a [`PnpId`] from the four `PnP` attribute numbers; `None` unless all four are present
+/// and fit in 16 bits.
+///
+/// derived-doc: Device ID Profile 1.3 (read 2026-11-30): `SpecificationID` aside, the vendor-ID
+/// source, vendor ID, product ID and version attributes (0x0205, 0x0201, 0x0202, 0x0203) are
+/// mandatory 16-bit values.
+#[must_use]
+pub fn pnp_from_numbers(
+    source: Option<u64>,
+    vendor: Option<u64>,
+    product: Option<u64>,
+    version: Option<u64>,
+) -> Option<PnpId> {
+    Some(PnpId {
+        source: u16::try_from(source?).ok()?,
+        vendor: u16::try_from(vendor?).ok()?,
+        product: u16::try_from(product?).ok()?,
+        version: u16::try_from(version?).ok()?,
+    })
+}
+
+/// A device name from an optional macOS string: nil and empty are both no name.
+#[must_use]
+pub fn device_name(name: Option<String>) -> Option<String> {
+    name.filter(|n| !n.is_empty())
+}
+
 /// A paired device as the IOBluetooth layer sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawDevice {
@@ -38,6 +65,10 @@ pub struct RawDevice {
     pub uuids: Vec<[u8; 16]>,
     /// Whether macOS says it is connected.
     pub connected: bool,
+    /// Whether the cached service records were read. `false` means macOS has not run an SDP
+    /// query for this device, so `uuids` and `pnp` are empty because they are unread, not because
+    /// the device has none.
+    pub identity_read: bool,
 }
 
 /// A change macOS reports about a device.
@@ -58,4 +89,56 @@ pub struct RawLink {
     pub rx: mpsc::Receiver<Vec<u8>>,
     /// Bytes to write to the device.
     pub tx: mpsc::Sender<Vec<u8>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pnp_needs_all_four_in_range() {
+        // derived-doc: Device ID Profile 1.3 (URL in W2): all four attributes are mandatory, 16-bit.
+        assert_eq!(
+            pnp_from_numbers(Some(1), Some(0x054C), Some(0x0D58), Some(0x0C00)),
+            Some(PnpId {
+                source: 1,
+                vendor: 0x054C,
+                product: 0x0D58,
+                version: 0x0C00
+            })
+        );
+        // Every position must be present and fit 16 bits (review m3); 0xFFFF itself is allowed.
+        let ok = Some(1);
+        let big = Some(0x1_0000);
+        assert_eq!(pnp_from_numbers(None, ok, ok, ok), None);
+        assert_eq!(pnp_from_numbers(ok, None, ok, ok), None);
+        assert_eq!(pnp_from_numbers(ok, ok, None, ok), None);
+        assert_eq!(pnp_from_numbers(ok, ok, ok, None), None);
+        assert_eq!(pnp_from_numbers(big, ok, ok, ok), None);
+        assert_eq!(pnp_from_numbers(ok, big, ok, ok), None);
+        assert_eq!(pnp_from_numbers(ok, ok, big, ok), None);
+        assert_eq!(pnp_from_numbers(ok, ok, ok, big), None);
+        let max = Some(0xFFFF);
+        assert_eq!(
+            pnp_from_numbers(max, max, max, max),
+            Some(PnpId {
+                source: 0xFFFF,
+                vendor: 0xFFFF,
+                product: 0xFFFF,
+                version: 0xFFFF
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_or_empty_name_is_none() {
+        // derived-doc: IOBluetoothDevice name, objc2-io-bluetooth 0.3.2 IOBluetoothDevice.rs:580-590
+        // (read 2026-12-01): nil until a remote name request completes (review C1).
+        assert_eq!(device_name(None), None);
+        assert_eq!(device_name(Some(String::new())), None);
+        assert_eq!(
+            device_name(Some("Studio".to_owned())),
+            Some("Studio".to_owned())
+        );
+    }
 }

@@ -163,6 +163,7 @@ mod tests {
             modalias: None,
             uuids: Vec::new(),
             connected: true,
+            identity_known: true,
         };
         let fixture = dc_transport::parse("").unwrap();
         Arc::new(dc_transport::RecordedTransport::new(device, fixture))

@@ -16,6 +16,7 @@ fn galaxy_facts_device(uuids: Vec<Uuid128>, name: &str, addr: u8) -> PairedDevic
         modalias: None,
         uuids,
         connected: true,
+        identity_known: true,
     }
 }
 

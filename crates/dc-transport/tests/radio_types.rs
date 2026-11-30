@@ -52,6 +52,7 @@ async fn default_transport_reports_not_on_this_platform() {
         modalias: None,
         uuids: Vec::new(),
         connected: true,
+        identity_known: true,
     };
     let fixture = parse("").unwrap();
     let transport = RecordedTransport::new(device, fixture);

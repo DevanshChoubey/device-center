@@ -2202,7 +2202,7 @@ fn notifications_follow_paired_devices_and_announce_new_ones() {
 - [ ] **Step 5: Commit** `git commit -s -m "dc-transport-macos: connect and disconnect notifications"`.
 
 **Hardware gate HW-M (owner, after M4b, before R1).** The M4b PR's test build. Run checklist
-steps M-1 to M-11. HW-M0 already answered the threading question; this gate checks the full link:
+steps M-1 to M-12. HW-M0 already answered the threading question; this gate checks the full link:
 open, battery, mode change, live change, power-off and reconnect.
 - Pass: R1's macOS half may start.
 - A failing step: a fix task on the macOS track starting with a failing test at the pure seam the
@@ -2492,6 +2492,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     Bluetooth error: the Bluetooth adapter is switched off`.
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
   unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
+- **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dc list` shows its UUIDs and
+  PnP ID; repeat after a reboot of the Mac, and after the XM4 was paired on a different Mac or OS
+  install. A paired device with a cold cache shows as "not identified yet", never "not
+  recognised" or "not supported"; after M4b's one-shot SDP query it identifies and the card
+  fills in. (Unverified before this gate: whether macOS keeps SDP records for every paired
+  device across reboots.)
 
 Report per step: pass or fail, the OS version, the XM4 firmware from `dc status`, the date and
 the captured files.

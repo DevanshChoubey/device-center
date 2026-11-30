@@ -1,7 +1,7 @@
 //! The `dc-iobluetooth` thread: a run loop that drains the job bridge in a perform callback.
 
 use super::waker::Waker;
-use crate::bridge::{Bridge, BridgeQueue, Step};
+use crate::bridge::{Bridge, BridgeQueue, LoopAction};
 use crate::error::MacError;
 use crate::host::RunLoopHost;
 use objc2::rc::autoreleasepool;
@@ -126,20 +126,37 @@ extern "C-unwind" fn perform(info: *mut c_void) {
     // SAFETY: `info` is the `State` pointer from `thread_main`, valid until the loop returns, and
     // only this thread dereferences it.
     let state = unsafe { &*info.cast::<State>() };
-    match autoreleasepool(|_| state.queue.perform_step(DRAIN_CAP, |job| job())) {
-        Step::Idle => {}
-        Step::Resignal => {
-            if let Some(waker) = state.waker.get() {
-                waker.wake();
-            }
-        }
+    // M2b review m8: a nested run of the loop can swallow `CFRunLoopStop`, which ends only the
+    // innermost run. Once stopped, every later callback runs no job, stops its run and wakes the
+    // source again, so each nesting level gets its turn (`LoopAction`).
+    let stopped = state.stopped.load(Ordering::Acquire);
+    let action = if stopped {
+        LoopAction::ALREADY_STOPPED
+    } else {
+        let step = autoreleasepool(|_| {
+            state.queue.perform_step(DRAIN_CAP, |job| {
+                // A job that ran the loop and stopped it ends the queue: the jobs behind it are
+                // dropped, so their callers see `Stopped`, not a run on a stopping thread.
+                if !state.stopped.load(Ordering::Acquire) {
+                    job();
+                }
+            })
+        });
+        LoopAction::after(step)
+    };
+    if action.mark_stopped {
         // A panicking job also ends the loop: `thread_main` then frees the state, which drops
         // the queue, so later sends and pending answers are `Stopped`.
-        Step::Stop | Step::Panicked => {
-            state.stopped.store(true, Ordering::Release);
-            if let Some(run_loop) = CFRunLoop::current() {
-                run_loop.stop();
-            }
-        }
+        state.stopped.store(true, Ordering::Release);
+    }
+    if action.stop
+        && let Some(run_loop) = CFRunLoop::current()
+    {
+        run_loop.stop();
+    }
+    if action.wake
+        && let Some(waker) = state.waker.get()
+    {
+        waker.wake();
     }
 }

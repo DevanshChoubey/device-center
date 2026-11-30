@@ -50,6 +50,7 @@ async fn a_connected_v1_device_is_connecting_once_listed() {
         modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
         uuids: vec![dc_protocol::model::SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = Arc::new(dc_transport::RecordedTransport::new(
         device,
@@ -83,6 +84,7 @@ async fn xm4_snapshot_brand_and_modes() {
         modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
         uuids: vec![dc_protocol::model::SONY_V1_UUID],
         connected: false,
+        identity_known: true,
     };
     let transport = Arc::new(dc_transport::RecordedTransport::new(
         device,
@@ -166,6 +168,7 @@ fn unsupervised() -> PairedDevice {
         modalias: None,
         uuids: vec![dc_protocol::model::SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     }
 }
 
@@ -281,6 +284,7 @@ async fn listed_refused() -> Listed {
         modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
         uuids: vec![dc_protocol::model::SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     };
     let inner = dc_transport::RecordedTransport::new(device, dc_transport::parse("").unwrap());
     inner.set_connected(false);

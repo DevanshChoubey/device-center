@@ -138,6 +138,7 @@ pub(super) async fn start_model(
         modalias: None,
         uuids: vec![GALAXY_MEP_UUID, SPP_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, parse(text).unwrap());
     if let Some(ms) = disconnect_ms {

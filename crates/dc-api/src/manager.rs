@@ -68,6 +68,8 @@ pub const REFUSAL_RETRY_HINT: &str =
 pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth connection events, so it cannot tell whether this device is connected; restart device-center to check again.";
 
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
+/// Why a request is refused while the OS has not read the device's identity facts.
+const NOT_IDENTIFIED: &str = "this device has not been identified yet";
 /// Refusal for a Galaxy Buds model whose protocol layout is not ported.
 const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
@@ -427,7 +429,11 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::NotRecognised
+                | Kind::NotIdentifiedYet
+                | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -556,6 +562,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
     match entry.kind {
         Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
             reason: NOT_RECOGNISED,
+        }),
+        Kind::NotIdentifiedYet => Err(ApiError::NotSupported {
+            reason: NOT_IDENTIFIED,
         }),
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,

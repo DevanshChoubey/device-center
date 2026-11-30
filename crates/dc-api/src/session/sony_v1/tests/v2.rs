@@ -79,6 +79,7 @@ async fn start_v2(text: &str, model: &'static ModelEntry, disconnect_ms: Option<
         modalias: None,
         uuids: vec![SONY_V2_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, fixture);
     if let Some(ms) = disconnect_ms {
@@ -541,6 +542,7 @@ async fn v2_list_reasons_of_the_last_link_are_cleared_on_a_new_link() {
         modalias: None,
         uuids: vec![SONY_V2_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(XM5_INIT).unwrap());
     let link = transport

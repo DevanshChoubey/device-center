@@ -66,6 +66,11 @@ pub struct PairedDevice {
     pub uuids: Vec<Uuid128>,
     /// Whether the OS says it is connected right now.
     pub connected: bool,
+    /// Whether the facts that identify the model (`modalias`, `uuids`) were read. `false` means
+    /// the OS has not read them for this device yet (for example macOS has no cached service
+    /// records), so they are empty because unread, not because the device has none. Nothing may
+    /// call such a device unsupported (rule A1).
+    pub identity_known: bool,
 }
 
 /// What kind of link to open.

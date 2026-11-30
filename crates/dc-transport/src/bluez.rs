@@ -611,6 +611,7 @@ async fn describe(
         modalias,
         uuids,
         connected,
+        identity_known: true,
     }))
 }
 

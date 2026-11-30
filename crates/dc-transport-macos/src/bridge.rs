@@ -88,6 +88,51 @@ pub enum Step {
     Panicked,
 }
 
+/// What the perform callback does to the run loop after a step (or when it finds the loop
+/// already stopped).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoopAction {
+    /// Call `CFRunLoopStop` on the current run.
+    pub stop: bool,
+    /// Signal the source again: an outer run that a nested run's stop missed gets another turn
+    /// (M2b review m8), and a capped drain gets its next one.
+    pub wake: bool,
+    /// Mark the loop stopped, so later perform callbacks run no job.
+    pub mark_stopped: bool,
+}
+
+impl LoopAction {
+    /// What a perform callback does when the loop is already marked stopped: stop this run and
+    /// wake, so every nesting level stops in turn, and run no job.
+    pub const ALREADY_STOPPED: Self = Self {
+        stop: true,
+        wake: true,
+        mark_stopped: false,
+    };
+
+    /// What a perform callback does after `step`.
+    #[must_use]
+    pub fn after(step: Step) -> Self {
+        match step {
+            Step::Idle => Self {
+                stop: false,
+                wake: false,
+                mark_stopped: false,
+            },
+            Step::Resignal => Self {
+                stop: false,
+                wake: true,
+                mark_stopped: false,
+            },
+            Step::Stop | Step::Panicked => Self {
+                stop: true,
+                wake: true,
+                mark_stopped: true,
+            },
+        }
+    }
+}
+
 /// The run-loop side: drains jobs without blocking.
 pub struct BridgeQueue<J> {
     rx: Receiver<J>,
@@ -213,6 +258,22 @@ mod tests {
         }
         assert_eq!(queue.perform_step(3, |_| {}), Step::Resignal);
         assert_eq!(queue.perform_step(3, |_| {}), Step::Idle);
+    }
+
+    #[test]
+    fn loop_action_stops_and_wakes_so_every_nesting_level_ends() {
+        // M2b review m8 and M3 review m2: after a stop, wake again (an outer run may have missed
+        // the stop); a callback that finds the loop stopped stops and wakes too, at any depth.
+        let a = |stop, wake, mark_stopped| LoopAction {
+            stop,
+            wake,
+            mark_stopped,
+        };
+        assert_eq!(LoopAction::after(Step::Idle), a(false, false, false));
+        assert_eq!(LoopAction::after(Step::Resignal), a(false, true, false));
+        assert_eq!(LoopAction::after(Step::Stop), a(true, true, true));
+        assert_eq!(LoopAction::after(Step::Panicked), a(true, true, true));
+        assert_eq!(LoopAction::ALREADY_STOPPED, a(true, true, false));
     }
 
     #[test]
