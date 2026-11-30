@@ -64,10 +64,6 @@ pub(crate) fn notice(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal:
 
 /// The line under a group about the write of one of its fields (mock `gMsg`, :1019-1027). Returns
 /// whether "Try again" was clicked.
-#[expect(
-    dead_code,
-    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
-)]
 pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
     let (text, error, spinning, retry) = match line {
         WriteLine::None => return false,
@@ -86,10 +82,6 @@ pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, pal: &Palette) -> bool {
 
 /// A titled group with its write line and footnote (mock `grp`, :1070). `rows` draws the rows.
 /// Returns whether "Try again" was clicked.
-#[expect(
-    dead_code,
-    reason = "Tasks 6 to 8 draw the pages with it; drop this when the first does"
-)]
 pub(crate) fn grp(
     ui: &mut Ui,
     title: &str,

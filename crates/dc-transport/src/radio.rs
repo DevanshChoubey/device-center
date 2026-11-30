@@ -99,6 +99,9 @@ pub enum ScanEvent {
 #[derive(Debug)]
 pub struct ScanSession {
     /// The scan's events, in order. Closed when the scan ends.
+    ///
+    /// When this channel closes, every row listed so far is stale: clear the list (do not keep
+    /// it as current) and open a new scan.
     pub events: mpsc::Receiver<ScanEvent>,
     discovering: watch::Sender<bool>,
 }
