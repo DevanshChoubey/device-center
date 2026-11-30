@@ -14,6 +14,7 @@
               pick one kind of shape and skip the rest"
 )]
 
+use dc_app::paint::glass::{GlassSpec, glass, glass_shape};
 use dc_app::paint::svg::{Icon, Svgs};
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::tokens::{Material, Palette, ThemeMode, palette};
@@ -836,6 +837,49 @@ fn fresh_capsule_is_a_28_high_glass_pill() {
     assert!(rect_shapes(&h).iter().all(|r| r.rect.height() != 28.0));
 }
 
+// ---- Glass ----
+
+// derived-doc: design/mock/index.html:145-149, commit 2428585 (`.back, .main-title`: height 36, pill,
+// `blur(24px) saturate(1.8)`; CSS `blur(r)` is a standard deviation), :222-225 (`.hero .fresh`:
+// height 28, `blur(20px)`).
+#[test]
+fn glass_specs_carry_the_mocks_values() {
+    for pal in [dark(), light()] {
+        let bar = GlassSpec::main_bar(&pal);
+        assert_eq!(
+            (bar.radius, bar.blur_sigma, bar.saturate),
+            (18.0, 24.0, 1.8)
+        );
+        assert_eq!((bar.tint, bar.border), (pal.glass, pal.line));
+        let hero = GlassSpec::hero(&pal);
+        assert_eq!(
+            (hero.radius, hero.blur_sigma, hero.saturate),
+            (14.0, 20.0, 1.0)
+        );
+        assert_eq!((hero.tint, hero.border), (pal.glass, pal.line));
+    }
+}
+
+// The fallback (gap G16): the panel is one tint rect with a 1 px inside border, no callback, so it
+// draws the same on every renderer.
+#[test]
+fn glass_is_a_tint_and_a_border_with_no_callback() {
+    let pal = dark();
+    let rect = egui::Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(120.0, 36.0));
+    let h = harness(vec2(200.0, 80.0), (), move |ui, ()| {
+        glass(ui, rect, &GlassSpec::main_bar(&pal));
+    });
+    assert!(shapes(&h).iter().all(|s| !matches!(s, Shape::Callback(_))));
+    let pill = rect_shapes(&h).into_iter().next().unwrap();
+    assert_eq!((pill.rect, pill.fill), (rect, pal.glass));
+    assert_eq!((pill.stroke.width, pill.stroke.color), (1.0, pal.line));
+    assert_eq!(pill.corner_radius, egui::CornerRadius::same(18));
+    assert!(matches!(
+        glass_shape(rect, &GlassSpec::hero(&pal)),
+        Shape::Rect(_)
+    ));
+}
+
 // ---- Snapshots (feature `snapshots`): one image per widget state, dark and light ----
 
 #[cfg(feature = "snapshots")]
@@ -882,6 +926,37 @@ mod snapshots {
             h.snapshot(format!("widgets_{name}_{theme}"));
             results.extend_harness(&mut h);
         }
+    }
+
+    // The glass capsules over striped content (gap G16: tint and border, no blur, so the stripes
+    // read through the tint).
+    #[test]
+    fn glass_capsules() {
+        shot("glass", vec2(300.0, 120.0), |ui, _, pal| {
+            let area = ui.max_rect();
+            for i in 0..15_u8 {
+                let x = area.left() + 20.0 * f32::from(i);
+                let band =
+                    egui::Rect::from_min_size(Pos2::new(x, area.top()), vec2(10.0, area.height()));
+                ui.painter()
+                    .rect_filled(band, egui::CornerRadius::ZERO, pal.accent);
+            }
+            let bar = egui::Rect::from_min_size(Pos2::new(20.0, 16.0), vec2(160.0, 36.0));
+            glass(ui, bar, &GlassSpec::main_bar(pal));
+            let line = FreshLine {
+                kind: FreshKind::Live,
+                text: "Connected".to_owned(),
+            };
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                    Pos2::new(20.0, 70.0),
+                    vec2(260.0, 28.0),
+                )),
+                |ui| {
+                    fresh(ui, &line, true, pal);
+                },
+            );
+        });
     }
 
     #[test]

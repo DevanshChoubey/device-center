@@ -1,24 +1,22 @@
 //! The freshness line (mock `.fresh`, design/mock/index.html:199-204; the hero's glass capsule
 //! `.hero .fresh`, :223-227).
 
-use egui::epaint::{CircleShape, RectShape};
-use egui::{
-    Color32, Pos2, Response, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2,
-    vec2,
-};
+use egui::epaint::CircleShape;
+use egui::{Color32, Pos2, Response, Sense, Shape, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
-use super::{galley, radius};
+use super::galley;
+use crate::paint::glass::{GlassSpec, glass};
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
     FRESH_CAPSULE_HEIGHT, FRESH_CAPSULE_PAD_X, FRESH_DOT, FRESH_DOT_OFF_BORDER, FRESH_DOT_RING,
-    FRESH_GAP, GROUP_BORDER_WIDTH,
+    FRESH_GAP,
 };
 use crate::theme::text::FRESH;
 use crate::theme::tokens::Palette;
 use crate::view::device::{FreshKind, FreshLine};
 
 /// Draws the freshness line: a dot and the text. `capsule` is the hero's glass pill (its text is
-/// `--text`; the glass's backdrop blur, kept by G15, is not drawn: egui has no backdrop blur).
+/// `--text`; drawn by `paint::glass`, which has no backdrop blur: gaps G15, G20 and G16).
 pub fn fresh(ui: &mut Ui, line: &FreshLine, capsule: bool, pal: &Palette) -> Response {
     let ink = match (line.kind, capsule) {
         (FreshKind::Stale, _) => pal.orange,
@@ -38,13 +36,7 @@ pub fn fresh(ui: &mut Ui, line: &FreshLine, capsule: bool, pal: &Palette) -> Res
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, line.text.clone()));
     if capsule {
-        ui.painter().add(Shape::Rect(RectShape::new(
-            rect,
-            radius(FRESH_CAPSULE_HEIGHT / 2.0),
-            pal.glass,
-            Stroke::new(GROUP_BORDER_WIDTH, pal.line),
-            StrokeKind::Inside,
-        )));
+        glass(ui, rect, &GlassSpec::hero(pal));
     }
     let left = rect.left() + if capsule { FRESH_CAPSULE_PAD_X } else { 0.0 };
     let middle = rect.center().y;

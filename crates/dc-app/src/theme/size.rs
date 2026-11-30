@@ -402,3 +402,11 @@ pub const SCROLLED_AFTER: f32 = 150.0;
 /// How far the content's scroll bar is kept in from the window's right edge
 /// (`scroll.bar_outer_margin`). Not in the mock (gap G31): the mock's scroll bar is the browser's.
 pub const SCROLLBAR_INSET_X: f32 = 4.0;
+/// `.back, .main-title backdrop-filter: blur(24px)` (design/mock/index.html:149).
+pub const GLASS_BLUR_MAIN_BAR: f32 = 24.0;
+/// `.back, .main-title backdrop-filter: saturate(1.8)` (design/mock/index.html:149).
+pub const GLASS_SATURATE_MAIN_BAR: f32 = 1.8;
+/// `.hero .fresh backdrop-filter: blur(20px)` (design/mock/index.html:225).
+pub const GLASS_BLUR_HERO: f32 = 20.0;
+/// The glass border, `1px solid var(--line)` (design/mock/index.html:148, :225).
+pub const GLASS_BORDER_WIDTH: f32 = 1.0;

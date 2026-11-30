@@ -13,6 +13,7 @@
     reason = "clamped colour and pixel conversions, mesh indices, point and float maths in paint code (rule A8)"
 )]
 
+pub mod glass;
 pub mod gradient;
 pub mod shadow;
 pub mod spinner;
