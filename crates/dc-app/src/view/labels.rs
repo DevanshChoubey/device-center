@@ -51,8 +51,33 @@ pub struct AmbientView {
     pub voice: bool,
     /// Whether the controls can be used.
     pub enabled: bool,
-    /// A change to the level or the switch is waiting for the device.
-    pub pending: bool,
+    /// Which change, if any, is waiting for the device.
+    pub pending: AmbientPending,
+}
+
+/// Which part of the ambient extra has a write waiting for the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AmbientPending {
+    /// Nothing is waiting.
+    Idle,
+    /// The level.
+    Level,
+    /// The Focus on voice switch.
+    Voice,
+    /// Both the level and the switch.
+    Both,
+}
+
+impl AmbientPending {
+    /// Whether any write is waiting.
+    pub fn any(self) -> bool {
+        self != Self::Idle
+    }
+
+    /// Whether the Focus on voice write is waiting.
+    pub fn voice(self) -> bool {
+        matches!(self, Self::Voice | Self::Both)
+    }
 }
 
 /// One mode button.
@@ -213,10 +238,19 @@ fn ambient(shown: NcAsmSetting, requested: Option<NcAsmSetting>, can: bool) -> O
             level: shown.ambient_level,
             voice: shown.focus_on_voice,
             enabled: can,
-            pending: requested.is_some_and(|r| {
-                r.mode == ListeningMode::Ambient
-                    && (r.ambient_level != shown.ambient_level
-                        || r.focus_on_voice != shown.focus_on_voice)
+            pending: requested.map_or(AmbientPending::Idle, |r| {
+                if r.mode != ListeningMode::Ambient {
+                    return AmbientPending::Idle;
+                }
+                match (
+                    r.ambient_level != shown.ambient_level,
+                    r.focus_on_voice != shown.focus_on_voice,
+                ) {
+                    (false, false) => AmbientPending::Idle,
+                    (true, false) => AmbientPending::Level,
+                    (false, true) => AmbientPending::Voice,
+                    (true, true) => AmbientPending::Both,
+                }
             }),
         }),
         ListeningMode::NoiseCancelling | ListeningMode::Wind | ListeningMode::Off => None,
@@ -510,7 +544,7 @@ mod tests {
                 level: 7,
                 voice: true,
                 enabled: true,
-                pending: false
+                pending: AmbientPending::Idle
             })
         );
         // Not live: shown, disabled.
@@ -541,7 +575,7 @@ mod tests {
         });
         let b = block(&s);
         let v = b.ambient.unwrap();
-        assert!(v.pending);
+        assert_eq!(v.pending, AmbientPending::Level);
         assert_eq!(v.level, 7, "the confirmed level, not the requested one");
         assert!(b.buttons.iter().all(|x| !x.pending));
     }

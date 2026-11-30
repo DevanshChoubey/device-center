@@ -1,4 +1,4 @@
-//! The sidebar: the Home badge and one row per device (design/mock/index.html:765-796).
+//! The sidebar: the Home badge and one row per device (design/mock/index.html:767-798).
 
 use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
@@ -31,7 +31,7 @@ pub struct RingView {
     pub percent: Option<u8>,
     /// Its colour.
     pub color: RingColor,
-    /// No part is known: the track is dashed and has no arc (design/mock/index.html:768).
+    /// No part is known: the track is dashed and has no arc (design/mock/index.html:770).
     pub dashed: bool,
 }
 
@@ -51,7 +51,7 @@ pub enum NavSub {
     Seen(String),
 }
 
-/// The unknown charge in a sidebar row (design/mock/index.html:783).
+/// The unknown charge in a sidebar row (design/mock/index.html:785).
 const UNKNOWN_PERCENT: &str = "—";
 
 impl NavSub {
@@ -62,7 +62,7 @@ impl NavSub {
     }
 
     /// The line as the mock sets it: the charge in `<b>` (`lead`, "72%" or "—") and the rest of
-    /// the line, with its " · " (design/mock/index.html:784). A warning or last-seen line has no
+    /// the line, with its " · " (design/mock/index.html:786). A warning or last-seen line has no
     /// `lead`.
     pub fn parts(&self) -> (Option<String>, String) {
         match self {
@@ -71,7 +71,7 @@ impl NavSub {
                 if what.is_empty() {
                     (Some(shown), String::new())
                 } else {
-                    // design/mock/index.html:784
+                    // design/mock/index.html:786
                     (Some(shown), format!(" · {what}"))
                 }
             }
@@ -128,7 +128,7 @@ fn lowest_current(parts: &[BatteryView]) -> Option<&BatteryView> {
         .min_by_key(|p| p.percent)
 }
 
-/// design/mock/index.html:765-774: the lowest known part; dashed when none is known; grey when
+/// design/mock/index.html:767-776: the lowest known part; dashed when none is known; grey when
 /// not live; green, orange at 30% or less, red at 15% or less.
 fn ring(parts: &[BatteryView], live: bool) -> RingView {
     let Some(part) = lowest(parts) else {
@@ -169,10 +169,10 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         },
         // G8: values from an earlier link, never a percentage that looks current.
         LinkView::Earlier { .. } => NavSub::Warn(fresh_line(link, now, true).text),
-        // design/mock/index.html:784
+        // design/mock/index.html:786
         LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
         LinkView::Reconnecting { .. } => NavSub::Warn("Reconnecting…".to_owned()),
-        // design/mock/index.html:784 ("Last seen …"), G8 ("Connecting…").
+        // design/mock/index.html:786 ("Last seen …"), G8 ("Connecting…").
         LinkView::Connecting | LinkView::NotConnected { .. } => {
             NavSub::Seen(fresh_line(link, now, true).text)
         }
@@ -226,7 +226,7 @@ mod tests {
         at, commute_buds, gym_buds, live_at, lost, now, percent, read_at, setting, studio_cans,
     };
 
-    // derived-doc: design/mock/index.html:784 (`<b>72%</b> · what`).
+    // derived-doc: design/mock/index.html:786, commit 2428585 (`<b>72%</b> · what`).
     #[test]
     fn sub_parts_split_the_bold_charge_from_the_rest() {
         let status = |percent, what: &str| NavSub::Status {
@@ -278,8 +278,8 @@ mod tests {
 
     #[test]
     fn nav_sub_forms() {
-        // derived-doc: design/mock/index.html:784 (`${pct} · ${what}`, "Link lost at 14:29",
-        // "Reconnecting…"); "Last seen …" for a device that is not connected (:784, :542).
+        // derived-doc: design/mock/index.html:786, commit 2428585 (`${pct} · ${what}`, "Link lost at 14:29",
+        // "Reconnecting…"); "Last seen …" for a device that is not connected (:786, :544).
         let live = first(&[studio_cans(72)]);
         assert_eq!(
             live.sub,
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn nav_sub_takes_the_lowest_part_and_dashes_the_unknown() {
-        // derived-doc: design/mock/index.html:780-783 (`Math.min(...known)`, `<b>—</b>`).
+        // derived-doc: design/mock/index.html:782-785, commit 2428585 (`Math.min(...known)`, `<b>—</b>`).
         let buds = first(&[commute_buds()]);
         assert_eq!(buds.sub.text(), "61% · Ambient Sound");
         let mut none = studio_cans(72);
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn ring_rules() {
-        // derived-doc: design/mock/index.html:771-774 (red at <= 15, orange at <= 30, else
+        // derived-doc: design/mock/index.html:773-776, commit 2428585 (red at <= 15, orange at <= 30, else
         // green; grey when not live; dashed when nothing is known) and NOTES.md sidebar.
         let ring = |s: DeviceSnapshot| first(&[s]).ring;
         assert_eq!(
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn a_polled_value_is_still_live() {
-        // derived-doc: design/mock/index.html:763 `isLiveish` includes `snapshot`.
+        // derived-doc: design/mock/index.html:765, commit 2428585 `isLiveish` includes `snapshot`.
         let mut s = studio_cans(72);
         s.battery[0].reading = Reading::Value {
             value: percent(72, Some(false)),
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn charging_bolt_only_when_live() {
-        // derived-doc: design/mock/index.html:785 (`charging = some part charging && live`).
+        // derived-doc: design/mock/index.html:787, commit 2428585 (`charging = some part charging && live`).
         let charging = |mut s: DeviceSnapshot| {
             s.battery[0].reading = Reading::Value {
                 value: percent(40, Some(true)),
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn dim_and_tones_by_position() {
-        // derived-doc: design/mock/index.html:788 (`dim` and the inline `--tone`), plan call 7:
+        // derived-doc: design/mock/index.html:790, commit 2428585 (`dim` and the inline `--tone`), plan call 7:
         // the tone is the position among listed devices; grey when not live.
         let n = nav(
             &[studio_cans(72), commute_buds(), gym_buds(), phone()],
@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn badge_counts_alerts() {
-        // derived-doc: design/mock/index.html:797-803 (`homeAlertCount`: the case, plus low
+        // derived-doc: design/mock/index.html:799-805, commit 2428585 (`homeAlertCount`: the case, plus low
         // battery, plus lost link, plus unconfirmed), the same list the Home page draws.
         let devices = [commute_buds(), studio_cans(12)];
         assert_eq!(nav(&devices, &now()).badge, 2);
@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn v2_model_has_no_controls_and_says_why() {
-        // derived-doc: design/mock/index.html:782 shows a short reason where a mode would be
+        // derived-doc: design/mock/index.html:784, commit 2428585 shows a short reason where a mode would be
         // ("Audio only"); here the status line carries the reason the reading gives.
         const REASON: &str = "No controls for this model";
         let mut s = studio_cans(80);
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn no_dangling_separator_without_a_mode_line() {
         // A connected link whose listening reading is `Error(NotConnected)` has an empty line;
-        // the text is the charge alone (design/mock/index.html:784 joins the two with " · ").
+        // the text is the charge alone (design/mock/index.html:786 joins the two with " · ").
         let mut s = studio_cans(72);
         s.listening = Reading::Error(dc_core::ReadError::NotConnected);
         assert_eq!(first(&[s]).sub.text(), "72%");

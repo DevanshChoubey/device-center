@@ -1,4 +1,4 @@
-//! The battery ring around a sidebar chip (mock `navRing`, design/mock/index.html:764-774).
+//! The battery ring around a sidebar chip (mock `navRing`, design/mock/index.html:767-777).
 //!
 //! The track is a circle of radius 18.5 and stroke 2.5 in `--fill-2`; the arc starts at 12 o'clock
 //! and runs clockwise for the lowest known charge, with round caps. When no part is known the

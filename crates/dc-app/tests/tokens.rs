@@ -171,7 +171,7 @@ fn tokens_match_mock_css() {
 
 #[test]
 fn solid_window_colours() {
-    // derived-doc: design/mock/index.html:366-367 (Adwaita window_bg).
+    // derived-doc: design/mock/index.html:366-367, commit 2428585 (Adwaita window_bg).
     assert_eq!(
         palette(ThemeMode::Dark, Material::Solid).window,
         hex("#242424")
@@ -184,7 +184,7 @@ fn solid_window_colours() {
 
 #[test]
 fn translucent_window_colours() {
-    // derived-doc: design/mock/index.html:19 and :42 (rgba(247,248,252,.84), rgba(20,22,30,.82)).
+    // derived-doc: design/mock/index.html:19, commit 2428585 and :42 (rgba(247,248,252,.84), rgba(20,22,30,.82)).
     assert_eq!(
         palette(ThemeMode::Light, Material::Translucent).window,
         Color32::from_rgba_unmultiplied(247, 248, 252, 214)
@@ -635,7 +635,7 @@ fn widget_sizes_of_fresh_banner_and_seg_match_mock_css() {
 
 #[test]
 fn widget_text_specs_match_mock_css() {
-    // derived-doc: design/mock/index.html:66 (body 13px), :187, :191, :175, :316-317, :244, :252.
+    // derived-doc: design/mock/index.html:66, commit 2428585 (body 13px), :187, :191, :175, :316-317, :244, :252.
     let body = px("body", "font-size");
     assert_eq!(text::ROW_VALUE.size, body);
     assert!(css_opt(".row-value", "font-size").is_none());
@@ -676,7 +676,7 @@ fn black_shadow(value: &str) -> (f32, f32, f32, f32) {
 #[test]
 fn widget_effects_match_mock_css() {
     use dc_app::theme::effect::{self, BlackShadow};
-    // derived-doc: design/mock/index.html:181, :184, :185, :194, :196, :317.
+    // derived-doc: design/mock/index.html:181, commit 2428585, :184, :185, :194, :196, :317.
     let shadow = |s: BlackShadow| (s.x, s.y, s.blur, s.alpha);
     assert_eq!(
         shadow(effect::SWITCH_KNOB_SHADOW),
@@ -709,7 +709,7 @@ fn widget_effects_match_mock_css() {
     reason = "one table of mock-CSS-vs-constant pairs; splitting it would only scatter the table"
 )]
 fn widget_kit_ii_sizes_match_mock_css() {
-    // derived-doc: design/mock/index.html:99-128, :228-240, :254-275, :298-307, :327-340,
+    // derived-doc: design/mock/index.html:99-128, commit 2428585, :228-240, :254-275, :298-307, :327-340,
     // :355-358 (each constant's line cite is on it in size.rs).
     assert_eq!(size::BATT_GAP, px(".batteries", "gap"));
     assert_eq!(size::BATT_MARGIN_TOP, px(".batteries", "margin-top"));
@@ -867,7 +867,7 @@ fn widget_kit_ii_sizes_match_mock_css() {
 
 #[test]
 fn widget_kit_ii_text_specs_match_mock_css() {
-    // derived-doc: design/mock/index.html:99-128, :230-239, :299-307, :333-337, :355-358.
+    // derived-doc: design/mock/index.html:99-128, commit 2428585, :230-239, :299-307, :333-337, :355-358.
     spec_matches(text::BATT_NUM, ".batt-num", 400);
     spec_matches(text::BATT_NUM_UNIT, ".batt-num small", 400);
     spec_matches(text::BATT_LABEL, ".batt-label", 400);
@@ -919,7 +919,7 @@ fn widget_kit_ii_text_specs_match_mock_css() {
 #[test]
 fn widget_kit_ii_effects_match_mock_css() {
     use dc_app::theme::effect;
-    // derived-doc: design/mock/index.html:266, :269, :329, :105-106, :330, :37, :60.
+    // derived-doc: design/mock/index.html:266, commit 2428585, :269, :329, :105-106, :330, :37, :60.
     assert_eq!(
         effect::MODE_DISABLED_OPACITY,
         css(".mode:disabled", "opacity").parse::<f32>().unwrap()
@@ -990,6 +990,38 @@ fn widget_kit_ii_effects_match_mock_css() {
         unit(&vars("[data-theme=\"dark\"]")["shadow"])
     );
     assert_eq!(css(".dialog", "box-shadow"), "var(--shadow)");
+}
+
+// derived-doc: design/mock/index.html:112, commit 2428585 (`.nav-chip`: tone 26% over transparent, ink tone 65%
+// over --text); :267 (`.mode.pending` is a 2 px dashed outline; Chromium's dash is 3 widths on, 2 off, G26).
+#[test]
+fn nav_chip_percents_and_outline_dash_match_the_mock() {
+    use dc_app::theme::{effect, size};
+    let chip = format!(
+        "{} {}",
+        css(".nav-chip", "background"),
+        css(".nav-chip", "color")
+    );
+    assert!(
+        chip.contains(&format!(
+            "var(--tone) {}%, transparent",
+            effect::NAV_CHIP_BG_PERCENT
+        )),
+        "{chip}"
+    );
+    assert!(
+        chip.contains(&format!(
+            "var(--tone) {}%, var(--text)",
+            effect::NAV_CHIP_INK_PERCENT
+        )),
+        "{chip}"
+    );
+    assert_eq!(
+        css(".mode.pending", "outline").split_whitespace().next(),
+        Some("2px")
+    );
+    assert_eq!(size::MODE_OUTLINE_DASH, 3.0 * size::MODE_OUTLINE);
+    assert_eq!(size::MODE_OUTLINE_DASH_GAP, 2.0 * size::MODE_OUTLINE);
 }
 
 #[test]

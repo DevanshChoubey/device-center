@@ -1,4 +1,4 @@
-//! The confirmation dialog (mock `.scrim`, `.dialog`, design/mock/index.html:327-340, :813-830).
+//! The confirmation dialog (mock `.scrim`, `.dialog`, design/mock/index.html:327-340, :815-832).
 
 use egui::epaint::Shadow;
 use egui::text::LayoutJob;
@@ -76,9 +76,10 @@ fn shadow_of(spec: RgbaShadow) -> Shadow {
 
 /// Shows the dialog over everything, with a scrim that takes every click, and reports a button.
 ///
-/// Escape cancels. Enter and a click on the scrim do nothing: a sensitive action is confirmed
+/// Escape cancels. Enter and a click on the scrim do nothing, and no widget under the card takes
+/// the keyboard (`Memory::set_modal_layer`): a sensitive action is confirmed
 /// with the confirm button only (rule A4). The scrim has no blur: the window is solid
-/// ([`Material::Solid`](crate::theme::tokens::Material::Solid), design/mock/index.html:367-370).
+/// ([`Material::Solid`](crate::theme::tokens::Material::Solid), design/mock/index.html:368-371).
 pub fn dialog(
     ctx: &Context,
     spec: &DialogSpec<'_>,
@@ -104,7 +105,7 @@ pub fn dialog(
     } else {
         DIALOG_SHADOW_LIGHT
     };
-    egui::Area::new(Id::new("dc-dialog"))
+    let card = egui::Area::new(Id::new("dc-dialog"))
         .order(Order::Tooltip)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
@@ -130,6 +131,9 @@ pub fn dialog(
                 shadow_of(layers[1]).as_shape(shown.response.rect, corner),
             );
         });
+    // Modal for the keyboard as well as the pointer: nothing under the card takes focus, so a
+    // stray Enter or Space cannot act on a widget behind a confirmation (rule A4).
+    ctx.memory_mut(|m| m.set_modal_layer(card.response.layer_id));
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         outcome = DialogOutcome::Cancel;
     }
@@ -152,16 +156,18 @@ fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) 
     );
     paint_icon(ui, svgs, spec.icon, spec.icon_color, icon);
     // The title.
-    let title = galley(ui, spec.title, DIALOG_TITLE, pal.text, width);
+    // Centred per line, like the body: `halign: Center` puts the galley's rect around its anchor.
+    let mut job =
+        LayoutJob::single_section(spec.title.to_owned(), text::format(DIALOG_TITLE, pal.text));
+    job.halign = egui::Align::Center;
+    job.wrap.max_width = width;
+    let title = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let (area, _) = ui.allocate_exact_size(
         vec2(width, title.size().y + DIALOG_TITLE_MARGIN_BOTTOM),
         Sense::hover(),
     );
-    ui.painter().galley(
-        pos2(area.center().x - title.size().x / 2.0, area.top()),
-        title,
-        pal.text,
-    );
+    ui.painter()
+        .galley(pos2(area.center().x, area.top()), title, pal.text);
     // The paragraph, centred, its runs in one text; the margin below it collapses into the
     // facts' own (the larger of 10 and 14).
     let mut job = LayoutJob::default();

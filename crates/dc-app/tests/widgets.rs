@@ -117,7 +117,7 @@ fn switch_track_alpha(state: SwitchState, pending: bool, enabled: bool) -> u8 {
     tracks[0].fill.a()
 }
 
-// derived-doc: design/mock/index.html:182 (`.switch.on` is --green, opaque), :184
+// derived-doc: design/mock/index.html:182, commit 2428585 (`.switch.on` is --green, opaque), :184
 // (`.switch.pending { opacity: .55 }`): 255 x .55 = 140.25, so alpha 140.
 #[test]
 fn switch_pending_is_dimmed() {
@@ -125,7 +125,7 @@ fn switch_pending_is_dimmed() {
     assert_eq!(switch_track_alpha(SwitchState::On, true, true), 140);
 }
 
-// derived-doc: design/mock/index.html:185 (`.switch:disabled { opacity: .4 }`): 255 x .4 = 102.
+// derived-doc: design/mock/index.html:185, commit 2428585 (`.switch:disabled { opacity: .4 }`): 255 x .4 = 102.
 #[test]
 fn switch_disabled_is_dimmed() {
     assert_eq!(switch_track_alpha(SwitchState::On, false, false), 102);
@@ -143,7 +143,7 @@ fn switch_clicks(pending: bool, enabled: bool) -> u32 {
     *h.state()
 }
 
-// derived-doc: design/mock/index.html:185 (`.switch:disabled`, `disabled` on the button, :575).
+// derived-doc: design/mock/index.html:185, commit 2428585 (`.switch:disabled`, `disabled` on the button, :575).
 // A pending switch also reports no click: the write is not sent twice (rule A5; the mock's
 // pending state is dimmed and waits for the device, :184, :863-867).
 #[test]
@@ -157,7 +157,7 @@ fn switch_disabled_ignores_click() {
     assert_eq!(switch_clicks(true, true), 0, "a pending one is not");
 }
 
-// derived-doc: design/mock/index.html:180 (44 x 26), :181 (knob 20, 3 from the edge), :183 (21).
+// derived-doc: design/mock/index.html:180, commit 2428585 (44 x 26), :181 (knob 20, 3 from the edge), :183 (21).
 #[test]
 fn switch_is_44_by_26_and_the_knob_moves_to_21() {
     let pal = dark();
@@ -179,7 +179,7 @@ fn switch_is_44_by_26_and_the_knob_moves_to_21() {
 
 // ---- Button ----
 
-// derived-doc: design/mock/index.html:187 (height 32), :191 (small 26).
+// derived-doc: design/mock/index.html:187, commit 2428585 (height 32), :191 (small 26).
 #[test]
 fn button_heights() {
     let pal = dark();
@@ -191,7 +191,7 @@ fn button_heights() {
     }
 }
 
-// derived-doc: design/mock/index.html:187 (--fill), :189 (.primary --accent), :190 (.red --red).
+// derived-doc: design/mock/index.html:187, commit 2428585 (--fill), :189 (.primary --accent), :190 (.red --red).
 #[test]
 fn button_fills() {
     let pal = dark();
@@ -228,7 +228,7 @@ fn button_click_and_disabled() {
 
 // ---- Segmented control ----
 
-// derived-doc: design/mock/index.html:708 (the five presets).
+// derived-doc: design/mock/index.html:708, commit 2428585 (the five presets).
 const PRESETS: [&str; 5] = ["Off", "Bright", "Excited", "Mellow", "Custom"];
 
 fn seg_click(label: &str, enabled: bool) -> Option<usize> {
@@ -247,7 +247,7 @@ fn seg_click(label: &str, enabled: bool) -> Option<usize> {
     *h.state()
 }
 
-// derived-doc: design/mock/index.html:708 (`<button>` per preset, in order), :316.
+// derived-doc: design/mock/index.html:708, commit 2428585 (`<button>` per preset, in order), :316.
 #[test]
 fn seg_click_reports_index() {
     assert_eq!(seg_click("Bright", true), Some(1));
@@ -259,7 +259,7 @@ fn seg_click_reports_index() {
     );
 }
 
-// derived-doc: design/mock/index.html:315 (padding 3), :316 (padding 5px 14px).
+// derived-doc: design/mock/index.html:315, commit 2428585 (padding 3), :316 (padding 5px 14px).
 #[test]
 fn seg_button_has_the_mock_padding() {
     let pal = dark();
@@ -289,7 +289,7 @@ fn seg_button_has_the_mock_padding() {
     assert!((bright.width() - (galley_w("Bright", 500) + 28.0)).abs() < 0.01);
 }
 
-// derived-doc: design/mock/index.html:317 (`.seg button.on { background: var(--card) }`), :315
+// derived-doc: design/mock/index.html:317, commit 2428585 (`.seg button.on { background: var(--card) }`), :315
 // (`.seg { background: var(--fill) }`).
 #[test]
 fn seg_on_button_is_card_on_fill() {
@@ -347,7 +347,7 @@ fn range_harness<'a>(vertical: bool, enabled: bool) -> Harness<'a, Vec<RangeOutc
     })
 }
 
-// derived-doc: design/mock/index.html:194 (thumb 24 px, travels inside the track: the pointer at
+// derived-doc: design/mock/index.html:194, commit 2428585 (thumb 24 px, travels inside the track: the pointer at
 // the thumb's centre limit 12 px from each end is the min and the max), and plan Task 12 / global
 // constraints: "sends once on release".
 #[test]
@@ -388,7 +388,7 @@ fn range_end_stops_clamp_to_min_and_max() {
     assert_eq!(h.state().last(), Some(&RangeOutcome::Released(10)));
 }
 
-// derived-doc: design/mock/index.html:313 (`writing-mode: vertical-lr; direction: rtl`: the
+// derived-doc: design/mock/index.html:313, commit 2428585 (`writing-mode: vertical-lr; direction: rtl`: the
 // minimum is at the bottom, the maximum at the top).
 #[test]
 fn vertical_range_has_its_minimum_at_the_bottom() {
@@ -402,7 +402,7 @@ fn vertical_range_has_its_minimum_at_the_bottom() {
     assert_eq!(h.state().last(), Some(&RangeOutcome::Released(10)));
 }
 
-// derived-doc: design/mock/index.html:196 (`input[type=range]:disabled`).
+// derived-doc: design/mock/index.html:196, commit 2428585 (`input[type=range]:disabled`).
 #[test]
 fn disabled_range_reports_nothing() {
     let mut h = range_harness(false, false);
@@ -452,7 +452,7 @@ fn spec(title: &str) -> RowSpec<'_> {
     }
 }
 
-// derived-doc: design/mock/index.html:657 (a `link` row: title "Controls & Gestures", sub, chevron).
+// derived-doc: design/mock/index.html:657, commit 2428585 (a `link` row: title "Controls & Gestures", sub, chevron).
 #[test]
 fn row_with_chevron_is_clickable() {
     let pal = dark();
@@ -477,7 +477,7 @@ fn row_with_chevron_is_clickable() {
     assert_eq!(h.state().0, 1);
 }
 
-// derived-doc: design/mock/index.html:165 (only `.row.link` has `cursor: pointer`), :166.
+// derived-doc: design/mock/index.html:165, commit 2428585 (only `.row.link` has `cursor: pointer`), :166.
 #[test]
 fn row_without_chevron_is_not_clickable() {
     let pal = dark();
@@ -496,7 +496,7 @@ fn row_without_chevron_is_not_clickable() {
     assert_eq!(h.state().0, 0);
 }
 
-// derived-doc: design/mock/index.html:162 (`.row { min-height: 54px }`).
+// derived-doc: design/mock/index.html:162, commit 2428585 (`.row { min-height: 54px }`).
 #[test]
 fn row_is_54_high_at_least() {
     let pal = dark();
@@ -509,7 +509,7 @@ fn row_is_54_high_at_least() {
     );
 }
 
-// derived-doc: design/mock/index.html:172 (`.row-main { flex: 1; min-width: 0 }`), :174 (a long
+// derived-doc: design/mock/index.html:172, commit 2428585 (`.row-main { flex: 1; min-width: 0 }`), :174 (a long
 // sub line wraps): the row grows past 54 and its sub stays inside the row.
 #[test]
 fn row_with_a_long_sub_grows_and_wraps() {
@@ -548,7 +548,7 @@ fn text_color_of(shapes: &[Shape], text: &str) -> Option<Color32> {
     })
 }
 
-// derived-doc: design/mock/index.html:177 (`.danger { color: var(--red) }`), :175 (`.row-value`
+// derived-doc: design/mock/index.html:177, commit 2428585 (`.danger { color: var(--red) }`), :175 (`.row-value`
 // is --text-2).
 #[test]
 fn row_danger_title_is_red_and_value_is_text_2() {
@@ -608,7 +608,7 @@ fn with_icon(title: &'static str) -> RowSpec<'static> {
     }
 }
 
-// derived-doc: design/mock/index.html:163 (`.row + .row::before { right: 16px; left: 60px }`),
+// derived-doc: design/mock/index.html:163, commit 2428585 (`.row + .row::before { right: 16px; left: 60px }`),
 // :164 (`.row.noicon + .row::before, .row + .row.noicon::before { left: 16px }`).
 #[test]
 fn separators_are_inset_60_with_icons_and_16_without() {
@@ -621,7 +621,7 @@ fn separators_are_inset_60_with_icons_and_16_without() {
     assert_eq!(lines, [(16.0, w - 16.0), (16.0, w - 16.0)]);
 }
 
-// derived-doc: design/mock/index.html:161 (`.group` --surface, 1px --line, radius 22), :160
+// derived-doc: design/mock/index.html:161, commit 2428585 (`.group` --surface, 1px --line, radius 22), :160
 // (`.group-title` margin 30px 6px 10px).
 #[test]
 fn group_is_a_surface_with_a_line_border() {
@@ -672,7 +672,7 @@ impl<'a> IntoUnit<'a> for Harness<'a, ()> {
     }
 }
 
-// derived-doc: design/mock/index.html:242-245 (`.banner`: --surface, 1px --line, radius 18),
+// derived-doc: design/mock/index.html:242-245, commit 2428585 (`.banner`: --surface, 1px --line, radius 18),
 // :247 (`.warn`: 12% orange over --surface, border 30% orange).
 #[test]
 fn banner_colours() {
@@ -696,7 +696,7 @@ fn banner_colours() {
     }
 }
 
-// derived-doc: design/mock/index.html:628 (`<b>Not connected.</b> Last seen ...`): the bold part,
+// derived-doc: design/mock/index.html:628, commit 2428585 (`<b>Not connected.</b> Last seen ...`): the bold part,
 // a space, then the rest, in one block; :243 (margin-top 14), :246 (icon 18).
 #[test]
 fn banner_text_and_margin() {
@@ -752,7 +752,7 @@ fn circles(h: &Harness<'_>) -> Vec<egui::epaint::CircleShape> {
         .collect()
 }
 
-// derived-doc: design/mock/index.html:200 (dot 7 px, --text-3), :201 (live: --green with a 3 px
+// derived-doc: design/mock/index.html:200, commit 2428585 (dot 7 px, --text-3), :201 (live: --green with a 3 px
 // ring of 25% green), :203 (stale: --orange), :204 (off: transparent, 1.5 px --text-3 border).
 #[test]
 fn fresh_dots() {
@@ -794,7 +794,7 @@ fn fresh_dots() {
     }
 }
 
-// derived-doc: design/mock/index.html:199 (`.fresh` --text-2), :202 (stale --orange), :223-226
+// derived-doc: design/mock/index.html:199, commit 2428585 (`.fresh` --text-2), :202 (stale --orange), :223-226
 // (`.hero .fresh` --text; `.hero .fresh.stale` --orange).
 #[test]
 fn fresh_text_colours() {
@@ -811,7 +811,7 @@ fn fresh_text_colours() {
     assert_eq!(colour(FreshKind::Stale, true), Some(pal.orange));
 }
 
-// derived-doc: design/mock/index.html:224-225 (`.hero .fresh`: height 28, --glass, 1px --line,
+// derived-doc: design/mock/index.html:224-225, commit 2428585 (`.hero .fresh`: height 28, --glass, 1px --line,
 // radius 999 [a pill]); G15 keeps its blur, which egui cannot draw (docs/m2-mock-gaps.md).
 #[test]
 fn fresh_capsule_is_a_28_high_glass_pill() {
@@ -1094,7 +1094,18 @@ mod snapshots {
             let nothing = ring_view(None, RingColor::Grey, true);
             for (item, active) in [
                 (nav(status(), false, false, full), true),
-                (nav(status(), false, true, low), false),
+                (
+                    nav(
+                        NavSub::Status {
+                            percent: Some(12),
+                            what: "Noise Cancelling".to_owned(),
+                        },
+                        false,
+                        true,
+                        low,
+                    ),
+                    false,
+                ),
                 (
                     nav(
                         NavSub::Warn("Link lost at 14:29".to_owned()),
@@ -1181,6 +1192,22 @@ mod snapshots {
         });
     }
 
+    // The real tray pill. derived-doc: design/mock/index.html:347 (`.tray` is 330 wide with 8 px padding),
+    // :348 (`.tray-dev` 10 px sides), :356 (`.tray .modes` margin-left 44): 330 - 2 x 8 - 2 x 10 = 294 px of
+    // content, so the pill is 250 px wide. Three modes and four, a pending "Ambient" in each (G24).
+    #[test]
+    fn modes_tray_at_the_real_pill_width() {
+        shot("modes_tray_250", vec2(294.0, 140.0), |ui, svgs, pal| {
+            let nc = ListeningMode::NoiseCancelling;
+            for block in [
+                pending_ambient(three(nc, None, true, confirmed(nc), None)),
+                pending_ambient(four_segments(nc)),
+            ] {
+                modes(ui, &block, "Studio Cans", TONE, true, svgs, pal);
+            }
+        });
+    }
+
     #[test]
     fn modes_compact_states() {
         shot_animated("modes_compact", vec2(340.0, 200.0), |ui, svgs, pal| {
@@ -1215,7 +1242,7 @@ mod snapshots {
         });
     }
 
-    // derived-doc: design/mock/index.html:816-820 (the find dialog: speaker icon in --orange, "Play a
+    // derived-doc: design/mock/index.html:818-822, commit 2428585 (the find dialog: speaker icon in --orange, "Play a
     // sound on <name>?", four facts, Cancel and the primary "Play Sound").
     const FIND_FACTS: [(&str, &str); 4] = [
         ("Device", "Studio Cans"),
@@ -1268,7 +1295,7 @@ mod snapshots {
     }
 }
 
-// derived-doc: design/mock/index.html:575 (a switch is a button in a row; the row's title names
+// derived-doc: design/mock/index.html:575, commit 2428585 (a switch is a button in a row; the row's title names
 // it). A switch drawn in `row_with` takes the row title as its accessible name.
 #[test]
 fn switch_in_a_row_is_named_by_the_row() {
@@ -1314,7 +1341,9 @@ use dc_api::ListeningMode;
 use dc_app::paint::svg::Art;
 use dc_app::theme::effect;
 use dc_app::view::device::{BatteryView, Level};
-use dc_app::view::labels::{AmbientView, ModeBlock, ModeButton, ModeStatus, mode_label};
+use dc_app::view::labels::{
+    AmbientPending, AmbientView, ModeBlock, ModeButton, ModeStatus, mode_label,
+};
 use dc_app::view::nav::{NavItem, NavSub, RingColor, RingView};
 use dc_app::widgets::badge::badge;
 use dc_app::widgets::battery::{batteries, mini_batteries};
@@ -1440,7 +1469,11 @@ fn ambient_view(enabled: bool, pending: bool) -> AmbientView {
         level: 2,
         voice: false,
         enabled,
-        pending,
+        pending: if pending {
+            AmbientPending::Level
+        } else {
+            AmbientPending::Idle
+        },
     }
 }
 
@@ -1478,7 +1511,7 @@ fn click_mode(h: &mut Harness<'_, Vec<ModesOutcome>>, label: &str) {
     h.run_steps(4);
 }
 
-// derived-doc: design/mock/index.html:881-884 (a mode button does nothing while a write is
+// derived-doc: design/mock/index.html:883-887, commit 2428585 (a mode button does nothing while a write is
 // pending, `!(S.pending && S.pending.state === "pending")`), rule A5 (no second write).
 #[test]
 fn modes_click_while_pending_returns_none() {
@@ -1551,7 +1584,7 @@ fn modes_click_sends_the_mode_once_it_is_allowed() {
     assert_eq!(h.state(), &[ModesOutcome::Pick(ListeningMode::Ambient)]);
 }
 
-// derived-doc: design/mock/index.html:883 (`D[dev].mode !== m`): the mode already on is not sent.
+// derived-doc: design/mock/index.html:885, commit 2428585 (`D[dev].mode !== m`): the mode already on is not sent.
 #[test]
 fn modes_click_on_the_confirmed_mode_sends_nothing() {
     let block = mode_block(
@@ -1566,7 +1599,7 @@ fn modes_click_on_the_confirmed_mode_sends_nothing() {
     assert_eq!(h.state(), &[]);
 }
 
-// derived-doc: design/mock/index.html:607 (`${can ? "" : "disabled"}`), :269 (`.mode:disabled`).
+// derived-doc: design/mock/index.html:609, commit 2428585 (`${can ? "" : "disabled"}`), :269 (`.mode:disabled`).
 #[test]
 fn modes_click_on_a_disabled_button_returns_none() {
     let block = mode_block(
@@ -1581,8 +1614,8 @@ fn modes_click_on_a_disabled_button_returns_none() {
     assert_eq!(h.state(), &[]);
 }
 
-// derived-doc: design/mock/index.html:613 (the "Try again" button is in the failed line only),
-// :882-885 (`data-retry` writes the pending value again).
+// derived-doc: design/mock/index.html:615, commit 2428585 (the "Try again" button is in the failed line only),
+// :888 (`data-retry` writes the pending value again).
 #[test]
 fn modes_try_again_only_when_failed() {
     let failed = ModeStatus::Failed {
@@ -1612,7 +1645,7 @@ fn modes_try_again_only_when_failed() {
     }
 }
 
-// derived-doc: design/mock/index.html:611-614 (the status line's copy), :272 (`.mode-status.err`
+// derived-doc: design/mock/index.html:613-616, commit 2428585 (the status line's copy), :272 (`.mode-status.err`
 // is --red).
 #[test]
 fn modes_status_line_says_what_the_view_says() {
@@ -1639,7 +1672,7 @@ fn modes_status_line_says_what_the_view_says() {
     assert_eq!(color, dark().text_2);
 }
 
-// derived-doc: design/mock/index.html:255-258 (`.modes`: padding 5, margin 14, border 1 --line,
+// derived-doc: design/mock/index.html:255-258, commit 2428585 (`.modes`: padding 5, margin 14, border 1 --line,
 // --fill), :260 (`.mode` 46 high), :266 (`.mode.on` is --tone with white text), :269 (disabled
 // .45), :256 (gap 4, three 1fr columns).
 #[test]
@@ -1679,7 +1712,7 @@ fn modes_geometry_and_colours() {
     assert_eq!(ink, pal.text_2);
 }
 
-// derived-doc: design/mock/index.html:256 (`grid-template-columns: repeat(n, 1fr)`, gap 4): the
+// derived-doc: design/mock/index.html:256, commit 2428585 (`grid-template-columns: repeat(n, 1fr)`, gap 4): the
 // segments come from the view model, so four buttons (NC, Wind, Ambient, Off) get four equal
 // columns (`minmax(0, 1fr)`); Wind draws `I.wind` (G2, resolved by the owner, 2026-11-30).
 #[test]
@@ -1728,7 +1761,7 @@ fn modes_lays_out_four_equal_segments_with_the_wind_icon() {
     }
 }
 
-// derived-doc: design/mock/index.html:609 (compact Wind label is "Wind"), :611 (`many` when more
+// derived-doc: design/mock/index.html:609, commit 2428585 (compact Wind label is "Wind"), :611 (`many` when more
 // than three modes), CSS `.tray .modes.many .mode svg { display: none }`: the tray draws text only.
 #[test]
 fn modes_tray_with_four_modes_is_text_only_and_says_wind() {
@@ -1810,7 +1843,237 @@ fn modes_two_blocks_in_one_ui_answer_only_their_own_clicks() {
     );
 }
 
-// derived-doc: design/mock/index.html:269 (`.mode:disabled { opacity: .45 }`): 255 x .45 = 114.75,
+/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347, commit 2428585,
+/// :348, :356, commit 2428585: `.tray` 330 less padding 8 each side, `.tray-dev` padding 10 each
+/// side, so 294 for `.tray-dev`'s content; `.modes` margin-left 44 leaves a 250 px pill.
+fn tray_harness<'a>(block: ModeBlock, pal: Palette) -> Harness<'a, ()> {
+    let mut svgs = Svgs::default();
+    steady(
+        vec2(294.0 + 2.0 * ORIGIN, 80.0),
+        (),
+        move |ui, (): &mut ()| {
+            modes(ui, &block, "Studio Cans", TONE, true, &mut svgs, &pal);
+        },
+    )
+}
+
+fn pending_ambient(block: ModeBlock) -> ModeBlock {
+    let buttons = block
+        .buttons
+        .into_iter()
+        .map(|b| ModeButton {
+            pending: b.mode == ListeningMode::Ambient,
+            ..b
+        })
+        .collect();
+    ModeBlock { buttons, ..block }
+}
+
+// Controller ruling 2026-11-30 (NOTES.md, G24): in the tray a pending segment is the dashed outline
+// and its label, no spinner. At the real 250 px pill a segment is (250 - 2 x 4 - 6) / 4 = 59 px
+// (four modes, text only) or (242 - 4) / 3 = 79.3 px (three), and "Ambient" (11 px, 600, about
+// 44 px) must stay on one row in it.
+#[test]
+fn tray_pending_segment_keeps_its_label_unbroken_at_the_real_width() {
+    let nc = ListeningMode::NoiseCancelling;
+    let three = mode_block(nc, None, true, confirmed(nc), None);
+    for block in [three, four_segments(nc)] {
+        let n = block.buttons.len();
+        let h = tray_harness(pending_ambient(block), dark());
+        let pill = rect_shapes(&h)
+            .into_iter()
+            .find(|r| r.rect.height() == 38.0)
+            .expect("the 250 px pill (30 + 2 x 3 + 2 x 1 = 38)");
+        assert_eq!(pill.rect.width(), 250.0, "{n} modes");
+        let rows = shapes(&h)
+            .into_iter()
+            .find_map(|s| match s {
+                Shape::Text(t) if t.galley.text() == "Ambient" => Some(t.galley.rows.len()),
+                _ => None,
+            })
+            .expect("the label");
+        assert_eq!(rows, 1, "{n} modes: Ambient breaks");
+    }
+}
+
+// The tray's pending segment draws no spinner: with the icon and label centred (three modes), the
+// icon starts where icon + gap + label centred in the segment put it.
+#[test]
+fn tray_pending_segment_has_no_spinner() {
+    let nc = ListeningMode::NoiseCancelling;
+    let h = tray_harness(
+        pending_ambient(mode_block(nc, None, true, confirmed(nc), None)),
+        dark(),
+    );
+    let (.., label) = text_named(&h, "Ambient").expect("the label");
+    let width = shapes(&h)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == "Ambient" => Some(t.galley.rect.width()),
+            _ => None,
+        })
+        .expect("label width");
+    // Segment 2 of 3: left = pill.left + 4 + 79.33 + 2, width 79.33.
+    let each = (250.0 - 8.0 - 4.0) / 3.0;
+    let left = ORIGIN + 44.0 + 4.0 + each + 2.0;
+    let total = 15.0 + 3.0 + width;
+    let want_icon_left = left + (each - total) / 2.0;
+    let icon = shapes(&h).into_iter().find_map(|s| match s {
+        Shape::Mesh(m)
+            if m.texture_id != egui::TextureId::default()
+                && (m.calc_bounds().left() - want_icon_left).abs() < 1.0 =>
+        {
+            Some(())
+        }
+        _ => None,
+    });
+    assert!(
+        icon.is_some(),
+        "icon at {want_icon_left}; label at {label:?}"
+    );
+}
+
+// derived-doc: design/mock/index.html:618, commit 2428585 (the switch has `pending` only for its own
+// write, `.switch.pending`): a mode write in flight does not dim "Focus on voice", but a click on it
+// sends nothing (rule A5, one write at a time).
+#[test]
+fn modes_voice_switch_is_pending_only_for_its_own_write() {
+    let pal = dark();
+    let ambient = ListeningMode::Ambient;
+    let track_fill = |h: &Harness<'_, Vec<ModesOutcome>>| {
+        rect_shapes(h)
+            .iter()
+            .find(|r| r.rect.size() == vec2(size::SWITCH_WIDTH, size::SWITCH_HEIGHT))
+            .map(|r| r.fill)
+    };
+    let calm = mode_block(
+        ambient,
+        None,
+        true,
+        confirmed(ambient),
+        Some(ambient_view(true, false)),
+    );
+    let calm = track_fill(&modes_harness(calm, false, pal));
+    let busy = mode_block(
+        ambient,
+        Some(ListeningMode::Off),
+        true,
+        ModeStatus::Waiting {
+            mode: ListeningMode::Off,
+        },
+        Some(ambient_view(true, false)),
+    );
+    let mut h = modes_harness(busy, false, pal);
+    assert_eq!(
+        track_fill(&h),
+        calm,
+        "the switch is not dimmed by a mode write"
+    );
+    h.get_by_role(Role::CheckBox).click();
+    h.run_steps(4);
+    assert!(h.state().is_empty(), "and a click on it sends nothing");
+    // Its own write dims it.
+    let own = mode_block(
+        ambient,
+        None,
+        true,
+        confirmed(ambient),
+        Some(AmbientView {
+            pending: AmbientPending::Voice,
+            ..ambient_view(true, false)
+        }),
+    );
+    assert_ne!(track_fill(&modes_harness(own, false, pal)), calm);
+}
+
+// An ambient level the control cannot represent is not drawn as a made-up number: no value, and
+// the slider is disabled (rules A1 and A2). The protocol allows 0 where the mock's range starts at
+// 1 (G25); the control shows the level it is given.
+#[test]
+fn modes_unrepresentable_ambient_level_shows_no_value_and_disables_the_slider() {
+    let pal = dark();
+    let ambient = ListeningMode::Ambient;
+    let block = mode_block(
+        ambient,
+        None,
+        true,
+        confirmed(ambient),
+        Some(AmbientView {
+            level: 200,
+            ..ambient_view(true, false)
+        }),
+    );
+    let mut h = modes_harness(block, false, pal);
+    let numbers: Vec<_> = texts(&h)
+        .into_iter()
+        .filter(|(t, ..)| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    assert!(numbers.is_empty(), "no value is shown: {numbers:?}");
+    h.key_press(Key::ArrowRight);
+    h.run_steps(3);
+    assert_eq!(h.state().len(), 0, "the slider sent nothing");
+    assert!(
+        egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_role(Role::Slider)).is_disabled()
+    );
+}
+
+// derived-doc: design/mock/index.html:266, commit 2428585 (`.mode.on { box-shadow: 0 6px 20px ... }`
+// applies unchanged to the 30 px tray segment). egui's blurred rectangle cannot fade over more than
+// its smallest side: past that it draws fan artefacts at the corners (review I1). So no rectangle
+// drawn for a segment may ask for more blur than the segment is high.
+#[test]
+fn modes_compact_on_segment_never_over_blurs_its_shadow() {
+    for pal in [dark(), light()] {
+        let nc = ListeningMode::NoiseCancelling;
+        let h = modes_harness(mode_block(nc, None, true, confirmed(nc), None), true, pal);
+        for shape in shapes(&h) {
+            if let Shape::Rect(r) = shape {
+                let side = r.rect.width().min(r.rect.height());
+                assert!(
+                    r.blur_width <= side - 0.1,
+                    "blur {} on a rect {side} px thick",
+                    r.blur_width
+                );
+            }
+        }
+    }
+}
+
+// The shadow of a caster smaller than its blur still fades over the whole penumbra, like the big
+// one: its mesh reaches the same hull (CSS blur 20 each side, offset y 6) and never leaves it.
+#[test]
+fn css_shadow_shapes_cover_the_hull_for_small_and_large_casters() {
+    use dc_app::paint::shadow::css_shadow_shapes;
+    use egui::epaint::{TessellationOptions, Tessellator};
+    for height in [30.0_f32, 46.0] {
+        let rect = egui::Rect::from_min_size(Pos2::new(100.0, 100.0), vec2(80.0, height));
+        let shapes = css_shadow_shapes(
+            rect,
+            egui::CornerRadius::same(15),
+            0.0,
+            6.0,
+            20.0,
+            Color32::from_black_alpha(100),
+        );
+        let mut mesh = egui::Mesh::default();
+        let mut t = Tessellator::new(1.0, TessellationOptions::default(), [1, 1], vec![]);
+        for shape in shapes {
+            t.tessellate_shape(shape, &mut mesh);
+        }
+        let hull = rect.translate(vec2(0.0, 6.0)).expand(20.0);
+        let b = mesh.calc_bounds();
+        assert!(
+            hull.expand(1.0).contains_rect(b),
+            "{height}: {b:?} leaves {hull:?}"
+        );
+        assert!(
+            b.expand(2.0).contains_rect(hull),
+            "{height}: {b:?} stops short of {hull:?}"
+        );
+    }
+}
+
+// derived-doc: design/mock/index.html:269, commit 2428585 (`.mode:disabled { opacity: .45 }`): 255 x .45 = 114.75,
 // so alpha 115.
 #[test]
 fn modes_disabled_buttons_are_dimmed_to_45_percent() {
@@ -1838,8 +2101,8 @@ fn modes_disabled_buttons_are_dimmed_to_45_percent() {
     }
 }
 
-// derived-doc: design/mock/index.html:267-268 (`.mode.pending`: a 2 px dashed outline in --tone,
-// and a spinner in --tone), :607 (the pending button shows the spinner before the icon).
+// derived-doc: design/mock/index.html:267-268, commit 2428585 (`.mode.pending`: a 2 px dashed outline in --tone,
+// and a spinner in --tone), :609 (the pending button shows the spinner before the icon).
 #[test]
 fn modes_pending_segment_has_a_dashed_outline_and_a_spinner() {
     let waiting = ModeStatus::Waiting {
@@ -1877,7 +2140,7 @@ fn modes_pending_segment_has_a_dashed_outline_and_a_spinner() {
     assert_eq!(outline(&h), 0, "nothing pending draws neither");
 }
 
-// derived-doc: design/mock/index.html:607 (compact labels "Cancel" and "Ambient"), :608 (compact
+// derived-doc: design/mock/index.html:609, commit 2428585 (compact labels "Cancel" and "Ambient"), :610 (compact
 // returns the buttons only), :356-358 (`.tray .modes`: margin 8 0 6 44, padding 3; `.mode` 30 high).
 #[test]
 fn compact_modes_are_the_tray_size_with_short_labels_and_no_status() {
@@ -1910,7 +2173,7 @@ fn compact_modes_are_the_tray_size_with_short_labels_and_no_status() {
     assert_eq!(h.state(), &[ModesOutcome::Pick(ListeningMode::Ambient)]);
 }
 
-// derived-doc: design/mock/index.html:616 (the extra: "Ambient level" with the value, and the
+// derived-doc: design/mock/index.html:618, commit 2428585 (the extra: "Ambient level" with the value, and the
 // "Focus on voice" row with its sub line), :273-275 (`.slider-row`).
 #[test]
 fn ambient_extra_reports_the_level_and_the_voice_switch() {
@@ -1941,7 +2204,7 @@ fn ambient_extra_reports_the_level_and_the_voice_switch() {
     );
 }
 
-// derived-doc: design/mock/index.html:616 (the extra is drawn only for Ambient Sound).
+// derived-doc: design/mock/index.html:618, commit 2428585 (the extra is drawn only for Ambient Sound).
 #[test]
 fn no_extra_without_the_ambient_view() {
     let block = mode_block(
@@ -2011,7 +2274,7 @@ fn meshes<S>(h: &Harness<'_, S>) -> usize {
         .count()
 }
 
-// derived-doc: design/mock/index.html:229 (`.batt { flex: 1; max-width: 150px }`), :228
+// derived-doc: design/mock/index.html:229, commit 2428585 (`.batt { flex: 1; max-width: 150px }`), :228
 // (`.batteries { gap: 14px }`, margin-top 10), :230-231 (the numeral 40 px, weight 300, then the
 // `%` 17 px, weight 500, --text-2, baseline aligned), :234-235 (`.batt-bar` 5 px, radius 3,
 // --fill-2, the fill is --green and as wide as the percent), :239 (`.batt-label` --text-2).
@@ -2050,7 +2313,7 @@ fn batteries_numerals_bar_and_label() {
     }
 }
 
-// derived-doc: design/mock/index.html:229 (`flex: 1`): the parts share the width when it is under
+// derived-doc: design/mock/index.html:229, commit 2428585 (`flex: 1`): the parts share the width when it is under
 // 2 x 150 + 14.
 #[test]
 fn batteries_share_a_narrow_width() {
@@ -2067,7 +2330,7 @@ fn batteries_share_a_narrow_width() {
     assert_eq!(tracks[0].rect.width(), (200.0 - 16.0 - 14.0) / 2.0);
 }
 
-// derived-doc: design/mock/index.html:236-238 (`mid` --orange, `low` --red, `old` --text-3), :551
+// derived-doc: design/mock/index.html:236-238, commit 2428585 (`mid` --orange, `low` --red, `old` --text-3), :554
 // (15 and 30 are the thresholds, which the view model applies).
 #[test]
 fn battery_bar_colours() {
@@ -2089,7 +2352,7 @@ fn battery_bar_colours() {
     }
 }
 
-// derived-doc: design/mock/index.html:240 (`.batt.stale .batt-num { color: var(--text-2) }`).
+// derived-doc: design/mock/index.html:240, commit 2428585 (`.batt.stale .batt-num { color: var(--text-2) }`).
 #[test]
 fn old_numerals_are_text_2() {
     let pal = dark();
@@ -2098,7 +2361,7 @@ fn old_numerals_are_text_2() {
     assert_eq!(ink, pal.text_2);
 }
 
-// derived-doc: design/mock/index.html:555-556 (unknown: "—", `.unknown` is --text-3, an empty bar,
+// derived-doc: design/mock/index.html:556-558, commit 2428585 (unknown: "—", `.unknown` is --text-3, an empty bar,
 // the label with " · " and why), rule A1 (unknown is not 0%). The reason is the view's note:
 // dc-core reading.rs:54 (`NoReply`, "the device did not reply").
 #[test]
@@ -2128,7 +2391,7 @@ fn battery_unknown_draws_dash() {
     assert_eq!(ink, pal.text_2);
 }
 
-// derived-doc: design/mock/index.html:232 (the bolt, 16 px, --green, beside the numeral), :556
+// derived-doc: design/mock/index.html:232, commit 2428585 (the bolt, 16 px, --green, beside the numeral), :558
 // (" · charging").
 #[test]
 fn charging_draws_the_bolt_and_says_so() {
@@ -2151,10 +2414,10 @@ fn mini_harness<'a>(parts: Vec<BatteryView>, stale: bool, pal: Palette) -> Harne
     .into_unit()
 }
 
-// derived-doc: design/mock/index.html:298 (`gap: 12px`, margin-top 9), :299 (`.mb` gap 5), :300
+// derived-doc: design/mock/index.html:298, commit 2428585 (`gap: 12px`, margin-top 9), :299 (`.mb` gap 5), :300
 // (`.mb-bar` 24 x 11, radius 4, border 1.5 --text-3, padding 1), :301 (the cap 2 x 3 at right
 // -4, top 2.5), :302 (the fill is 100% of the padding box, radius 2, --green), :305 (`strong`
-// is --text, 600), :571 (the first letter of the part before its value when there are several;
+// is --text, 600), :564 (the first letter of the part before its value when there are several;
 // the trailing space of the template is dropped between flex items).
 #[test]
 fn mini_batteries_bar_cap_and_text() {
@@ -2213,7 +2476,7 @@ fn mini_battery_of_one_part_has_no_letter() {
     assert!(text_named(&h, "72%").is_some());
 }
 
-// derived-doc: design/mock/index.html:558-559 (unknown: an empty bar and "—"), :306 (`b.old`
+// derived-doc: design/mock/index.html:564, commit 2428585 (unknown: an empty bar and "—"), :306 (`b.old`
 // is --text-3), :307 (`.minibatt.stale .mb strong` is --text-2, 500).
 #[test]
 fn mini_battery_unknown_and_stale() {
@@ -2258,7 +2521,7 @@ fn ring_view(percent: Option<u8>, color: RingColor, dashed: bool) -> RingView {
     }
 }
 
-// derived-doc: design/mock/index.html:766-770 (r 18.5, stroke 2.5, the track --fill-2, the arc
+// derived-doc: design/mock/index.html:768-772, commit 2428585 (r 18.5, stroke 2.5, the track --fill-2, the arc
 // from 12 o'clock clockwise, `stroke-dashoffset = c x (1 - p / 100)`, round caps; red at 15 or
 // less, orange at 30 or less, green, `--text-3` when not live).
 #[test]
@@ -2319,8 +2582,8 @@ fn ring_colours_follow_the_view() {
     }
 }
 
-// derived-doc: design/mock/index.html:768 (`stroke-dasharray="2.5 3.5"` on the track when nothing
-// is known) and :769 (no arc then).
+// derived-doc: design/mock/index.html:770, commit 2428585 (`stroke-dasharray="2.5 3.5"` on the track when nothing
+// is known) and :771 (no arc then).
 #[test]
 fn ring_with_nothing_known_is_a_dashed_track_without_an_arc() {
     let pal = dark();
@@ -2378,7 +2641,7 @@ fn nav_harness<'a>(item: NavItem, active: bool, pal: Palette) -> Harness<'a, Vec
     )
 }
 
-// derived-doc: design/mock/index.html:100 (min-height 52, padding 6 10 6 7, gap 11), :108 (avatar
+// derived-doc: design/mock/index.html:100, commit 2428585 (min-height 52, padding 6 10 6 7, gap 11), :108 (avatar
 // 40), :111-112 (chip 30, tone 26%), :117-120 (name 13.5 / 600, sub 11.5, `b` 600 --text), :121
 // (`.warn` is --orange).
 #[test]
@@ -2394,7 +2657,7 @@ fn nav_item_layout_and_text() {
         assert_eq!((ink, weight), (pal.text, 600.0));
         let (ink, weight, _) = text_named(&h, " · Noise Cancelling").unwrap();
         assert_eq!((ink, weight), (pal.text_2, 400.0));
-        let node = h.get_by_label("Studio Cans");
+        let node = h.get_by_label("Studio Cans, 72% · Noise Cancelling");
         let rect = node.rect();
         assert_eq!(rect.height(), 52.0);
         assert_eq!(rect.width(), 256.0 - 2.0 * ORIGIN);
@@ -2416,7 +2679,7 @@ fn nav_item_layout_and_text() {
     }
 }
 
-// derived-doc: design/mock/index.html:121 (`.nav-sub.warn { color: var(--orange) }`), :784.
+// derived-doc: design/mock/index.html:121, commit 2428585 (`.nav-sub.warn { color: var(--orange) }`), :786.
 #[test]
 fn nav_item_warning_line_is_orange() {
     let pal = dark();
@@ -2434,8 +2697,8 @@ fn nav_item_warning_line_is_orange() {
     assert_eq!((ink, weight), (pal.orange, 400.0));
 }
 
-// derived-doc: design/mock/index.html:123-124 (`.nav-item.dim`: the name and the `b` are --text-2,
-// weight 500), :786 (the chip takes the grey tone).
+// derived-doc: design/mock/index.html:123-124, commit 2428585 (`.nav-item.dim`: the name and the `b` are --text-2,
+// weight 500), :788 (the chip takes the grey tone).
 #[test]
 fn dim_nav_item_is_grey_and_lighter() {
     let pal = dark();
@@ -2455,7 +2718,7 @@ fn dim_nav_item_is_grey_and_lighter() {
     assert_eq!((ink, weight), (pal.text_2, 500.0));
 }
 
-// derived-doc: design/mock/index.html:783 (the unknown percent is "—" in the `b`).
+// derived-doc: design/mock/index.html:785, commit 2428585 (the unknown percent is "—" in the `b`).
 #[test]
 fn nav_item_unknown_percent_is_a_dash() {
     let h = nav_harness(
@@ -2474,7 +2737,7 @@ fn nav_item_unknown_percent_is_a_dash() {
     assert!(text_named(&h, "—").is_some());
 }
 
-// derived-doc: design/mock/index.html:115-116 (`.bolt`: 15 px --green circle at right -1 bottom
+// derived-doc: design/mock/index.html:115-116, commit 2428585 (`.bolt`: 15 px --green circle at right -1 bottom
 // -1 of the avatar, a white 10 px bolt).
 #[test]
 fn charging_nav_item_has_the_bolt_badge() {
@@ -2504,7 +2767,7 @@ fn charging_nav_item_has_the_bolt_badge() {
     );
 }
 
-// derived-doc: design/mock/index.html:104-107 (`.nav-item.active`: a 100deg gradient of the tone
+// derived-doc: design/mock/index.html:104-107, commit 2428585 (`.nav-item.active`: a 100deg gradient of the tone
 // 30% to 12% and an inset 1 px ring of the tone at 38%), :103 (hover is --fill).
 #[test]
 fn active_nav_item_has_the_tone_gradient_and_ring() {
@@ -2522,6 +2785,18 @@ fn active_nav_item_has_the_tone_gradient_and_ring() {
     assert!(!rect_shapes(&idle).iter().any(|r| r.rect.height() == 52.0));
 }
 
+// m8: a screen reader hears the device and what the row says about it, not the name alone. The mock's
+// row is a button whose text is its two lines (design/mock/index.html:788-790, commit 2428585).
+#[test]
+fn nav_item_is_named_by_the_device_and_its_status() {
+    let ring_view = ring_view(Some(72), RingColor::Green, false);
+    let mut h = nav_harness(nav(status(), false, false, ring_view), false, dark());
+    h.get_by_label("Studio Cans, 72% · Noise Cancelling")
+        .click();
+    h.run_steps(2);
+    assert_eq!(h.state().len(), 1);
+}
+
 // ---- Badge ----
 
 fn badge_harness<'a>(count: usize, pal: Palette) -> Harness<'a> {
@@ -2531,8 +2806,16 @@ fn badge_harness<'a>(count: usize, pal: Palette) -> Harness<'a> {
     .into_unit()
 }
 
-// derived-doc: design/mock/index.html:128 (`.nav-badge`: min-width 20, height 20, padding 0 6,
-// radius 999, --orange, white 11 px / 700), :793 (the mock draws it only when the count is not 0).
+// derived-doc: design/mock/index.html:795, commit 2428585 (`title="Needs attention"` on the badge): the
+// accessible name says what the number means.
+#[test]
+fn badge_is_named_needs_attention() {
+    let h = badge_harness(3, dark());
+    h.get_by_label("Needs attention");
+}
+
+// derived-doc: design/mock/index.html:128, commit 2428585 (`.nav-badge`: min-width 20, height 20, padding 0 6,
+// radius 999, --orange, white 11 px / 700), :795 (the mock draws it only when the count is not 0).
 #[test]
 fn badge_is_an_orange_pill_with_the_count() {
     for pal in [dark(), light()] {
@@ -2617,7 +2900,7 @@ fn dialog_harness<'a>(body: &'a [(&'a str, bool)], pal: Palette) -> Harness<'a, 
     )
 }
 
-// derived-doc: design/mock/index.html:871 / :886 (a dialog is closed by its buttons), and the
+// derived-doc: design/mock/index.html:873, commit 2428585 / :888 (a dialog is closed by its buttons), and the
 // platform habit that Escape cancels a dialog (the plan, Task 13: `dialog_escape_cancels`).
 #[test]
 fn dialog_escape_cancels() {
@@ -2628,7 +2911,7 @@ fn dialog_escape_cancels() {
     assert_eq!(h.state().0, [DialogOutcome::Cancel]);
 }
 
-// derived-doc: design/mock/index.html:829 (Cancel and the confirm button are the only ways out);
+// derived-doc: design/mock/index.html:831, commit 2428585 (Cancel and the confirm button are the only ways out);
 // a stray Enter must not confirm a sensitive action (rule A4).
 #[test]
 fn dialog_buttons_report_and_other_input_does_not() {
@@ -2654,7 +2937,42 @@ fn dialog_buttons_report_and_other_input_does_not() {
     assert_eq!(h.state().0, [DialogOutcome::Cancel]);
 }
 
-// derived-doc: design/mock/index.html:329 (`.scrim`: rgba(5,6,15,.35), the whole window), :330
+// A confirmation is modal for the keyboard too (rule A4, review I3): a widget that had focus
+// before the dialog opened takes no Enter or Space click while it is open.
+#[test]
+fn dialog_is_keyboard_modal() {
+    let pal = dark();
+    let mut svgs = Svgs::default();
+    let mut h = steady(
+        vec2(700.0, 560.0),
+        (0_u32, false),
+        move |ui, state: &mut (u32, bool)| {
+            let rect = egui::Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(120.0, 30.0));
+            if ui.put(rect, egui::Button::new("Under")).clicked() {
+                state.0 += 1;
+            }
+            if state.1 {
+                let spec = forget_spec(&pal);
+                dialog(ui.ctx(), &spec, &mut svgs, &pal);
+            }
+        },
+    );
+    h.get_by_label("Under").focus();
+    h.run_steps(2);
+    h.state_mut().1 = true;
+    h.run_steps(3);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    h.key_press(Key::Space);
+    h.run_steps(3);
+    assert_eq!(
+        h.state().0,
+        0,
+        "Enter and Space did not reach the widget under the scrim"
+    );
+}
+
+// derived-doc: design/mock/index.html:329, commit 2428585 (`.scrim`: rgba(5,6,15,.35), the whole window), :330
 // (`.dialog`: 380 wide, --window, 1px --line, radius 28, centred), :331 (icon 58), :333 (h2 18),
 // :335-338 (`.facts`), :339-340 (two buttons, 38 high, gap 8, flex 1), :334 (`p b`).
 #[test]
@@ -2681,7 +2999,7 @@ fn dialog_card_scrim_facts_and_buttons() {
         let (ink, weight, title) = text_named(&h, "Forget Studio Cans?").unwrap();
         assert_eq!((ink, weight), (pal.text, 700.0));
         // The title is centred in the card.
-        assert!(shapes(&h).iter().any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Forget Studio Cans?" && (t.pos.x + t.galley.size().x / 2.0 - 350.0).abs() < 1.0)), "{title:?}");
+        assert!(shapes(&h).iter().any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Forget Studio Cans?" && (t.pos.x + t.galley.rect.center().x - 350.0).abs() < 1.0)), "{title:?}");
         let facts = rects
             .iter()
             .find(|r| r.fill == pal.surface)
@@ -2706,7 +3024,7 @@ fn dialog_card_scrim_facts_and_buttons() {
     }
 }
 
-// derived-doc: design/mock/index.html:334 (`.dialog p` is centred), :330 (`.dialog` centres its
+// derived-doc: design/mock/index.html:334, commit 2428585 (`.dialog p` is centred), :330 (`.dialog` centres its
 // content). Regression: the body was painted half its width to the left of the card's centre.
 #[test]
 fn dialog_body_is_centred_on_the_card() {
@@ -2740,7 +3058,31 @@ fn dialog_body_is_centred_on_the_card() {
     }
 }
 
-// derived-doc: design/mock/index.html:334 (`.dialog p`: --text-2, line-height 1.5, centred),
+// derived-doc: design/mock/index.html:331, commit 2428585 (`.dialog h3` inherits `text-align: center` from
+// `.dialog`, :330): every line of a wrapped title is centred, not only the block.
+#[test]
+fn dialog_title_lines_are_each_centred_when_it_wraps() {
+    let pal = dark();
+    let mut svgs = Svgs::default();
+    let h = steady(vec2(700.0, 560.0), (), move |ui, ()| {
+        let spec = DialogSpec {
+            title: "Forget Studio Cans with a very long name that wraps?",
+            ..forget_spec(&pal)
+        };
+        dialog(ui.ctx(), &spec, &mut svgs, &pal);
+    });
+    let title = shapes(&h)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.text().starts_with("Forget Studio") => Some(t.galley),
+            _ => None,
+        })
+        .expect("the title");
+    assert!(title.rows.len() > 1, "it wraps");
+    assert_eq!(title.job.halign, egui::Align::Center);
+}
+
+// derived-doc: design/mock/index.html:334, commit 2428585 (`.dialog p`: --text-2, line-height 1.5, centred),
 // :817-818 (`<b>` inside the paragraph is bold, 700).
 #[test]
 fn dialog_body_is_one_paragraph_of_runs() {

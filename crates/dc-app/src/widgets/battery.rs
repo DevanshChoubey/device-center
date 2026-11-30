@@ -1,5 +1,5 @@
 //! Batteries: the hero's numerals with a bar and label (mock `.batteries`, design/mock/index.html:
-//! 228-240, :551-557) and the card's small battery (`.minibatt`, :298-307, :558-564).
+//! 228-240, :551-560) and the card's small battery (`.minibatt`, :298-307, :561-569).
 //!
 //! A part with no charge draws "—", an empty bar and its note; it never draws 0 (rule A1). The
 //! note, the level and the charging flag come from the [`BatteryView`]; nothing is worded here.

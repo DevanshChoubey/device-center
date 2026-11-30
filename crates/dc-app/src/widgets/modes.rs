@@ -24,19 +24,19 @@ use super::row::{RowSpec, row_with};
 use super::slider::{RangeOutcome, range};
 use super::switch::{SwitchState, switch};
 use super::{faded, galley, paint_icon, radius, square};
-use crate::paint::shadow::css_shadow;
+use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::spinner::spinner;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{MODE_DISABLED_OPACITY, MODE_ON_HIGHLIGHT_ALPHA, MODE_ON_SHADOW};
 use crate::theme::size::{
     BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, MODE_GAP, MODE_HEIGHT, MODE_ICON, MODE_OUTLINE,
-    MODE_OUTLINE_INSET, MODE_SPIN, MODE_STATUS_GAP, MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM,
-    MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN, MODES_PAD, RANGE_THUMB, SLIDER_LABEL_WIDTH,
-    SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
-    SLIDER_VALUE_WIDTH, TRAY_MODE_GAP, TRAY_MODE_HEIGHT, TRAY_MODE_ICON, TRAY_MODE_PAD_X,
-    TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM, TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP,
-    TRAY_MODES_PAD,
+    MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET, MODE_SPIN, MODE_STATUS_GAP,
+    MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM, MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN,
+    MODES_PAD, RANGE_THUMB, SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM,
+    SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, SLIDER_VALUE_WIDTH, TRAY_MODE_GAP, TRAY_MODE_HEIGHT,
+    TRAY_MODE_ICON, TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM,
+    TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
 };
 use crate::theme::text::{
     self, BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
@@ -95,7 +95,7 @@ fn short_label(mode: ListeningMode) -> &'static str {
 fn write_in_flight(block: &ModeBlock) -> bool {
     block.buttons.iter().any(|b| b.pending)
         || matches!(block.status, ModeStatus::Waiting { .. })
-        || block.ambient.is_some_and(|a| a.pending)
+        || block.ambient.is_some_and(|a| a.pending.any())
 }
 
 /// The points of a rounded rectangle's outline, clockwise from the top of its left edge.
@@ -131,6 +131,9 @@ struct Form {
     pad_x: f32,
     /// Whether the mode icons are drawn (`.tray .modes.many .mode svg { display: none }`).
     icons: bool,
+    /// Whether a pending segment shows the spinner (not in the tray: controller ruling
+    /// 2026-11-30, docs/m2-mock-gaps.md G24).
+    spinner: bool,
 }
 
 /// Draws the control and reports what was clicked. `name` is the device's name (the status line
@@ -158,12 +161,10 @@ pub fn modes(
     }
     if let Some(ambient) = block.ambient {
         let usable = ambient.enabled && !busy;
-        let slider = level_row(
-            ui,
-            i8::try_from(ambient.level).unwrap_or(AMBIENT_MAX),
-            usable,
-            pal,
-        );
+        // A level that is not a number the slider can hold is not drawn as one: no value, and the
+        // slider is disabled (rules A1 and A2).
+        let level = i8::try_from(ambient.level).ok();
+        let slider = level_row(ui, level, usable && level.is_some(), pal);
         if slider != RangeOutcome::Idle {
             outcome = ModesOutcome::Ambient(slider);
         }
@@ -182,7 +183,8 @@ pub fn modes(
             } else {
                 SwitchState::Off
             };
-            clicked = switch(ui, state, busy, ambient.enabled, pal).clicked();
+            clicked =
+                switch(ui, state, ambient.pending.voice(), ambient.enabled, pal).clicked() && !busy;
         });
         if clicked {
             outcome = ModesOutcome::Voice;
@@ -202,6 +204,7 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 label: TRAY_MODE_LABEL,
                 pad_x: TRAY_MODE_PAD_X,
                 icons: true,
+                spinner: false,
             },
             TRAY_MODES_PAD,
             TRAY_MODES_GAP,
@@ -215,6 +218,7 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 label: MODE_LABEL,
                 pad_x: 0.0,
                 icons: true,
+                spinner: true,
             },
             MODES_PAD,
             MODES_GAP,
@@ -329,13 +333,14 @@ fn paint_segment(
         pal.text_2
     };
     if button.on {
-        let shadow = css_shadow(
+        ui.painter().extend(css_shadow_shapes(
+            rect,
+            corner,
             0.0,
             MODE_ON_SHADOW.y,
             MODE_ON_SHADOW.blur,
             faded(mix(tone, MODE_ON_SHADOW.percent, Mix::Transparent), opacity),
-        );
-        ui.painter().add(shadow.as_shape(rect, corner));
+        ));
         ui.painter().rect_filled(rect, corner, faded(tone, opacity));
         // `inset 0 1px 0 rgba(255,255,255,.3)`: the lit top edge, inside the ends.
         let y = rect.top() + 0.5;
@@ -353,19 +358,20 @@ fn paint_segment(
     }
     if button.pending {
         // `outline: 2px dashed; outline-offset: -3px`: the band lies 1 to 3 px inside the
-        // edge, so its centre line is 2 px in. Chromium dashes a 2 px stroke 6 on, 4 off.
+        // edge, so its centre line is 2 px in. Chromium dashes it 3 widths on, 2 off.
         let outline = rect.shrink(MODE_OUTLINE_INSET - MODE_OUTLINE / 2.0);
         let points = outline_points(outline, outline.height() / 2.0);
         ui.painter().extend(Shape::dashed_line(
             &points,
             Stroke::new(MODE_OUTLINE, faded(tone, opacity)),
-            6.0,
-            4.0,
+            MODE_OUTLINE_DASH,
+            MODE_OUTLINE_DASH_GAP,
         ));
     }
     let icon = form.icons.then(|| icon_of(button.mode));
     let mut fixed: Vec<f32> = Vec::new();
-    if button.pending {
+    let spin = button.pending && form.spinner;
+    if spin {
         fixed.push(MODE_SPIN);
     }
     if icon.is_some() {
@@ -380,7 +386,7 @@ fn paint_segment(
     let total = taken + slot;
     let mut x = rect.center().x - total / 2.0;
     let y = rect.center().y;
-    if button.pending {
+    if spin {
         spinner(
             ui.painter(),
             pos2(x + MODE_SPIN / 2.0, y),
@@ -469,7 +475,7 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
 }
 
 /// The ambient level row: the label, the slider, the value. Returns the slider's outcome.
-fn level_row(ui: &mut Ui, level: i8, usable: bool, pal: &Palette) -> RangeOutcome {
+fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
     let label = galley(
         ui,
@@ -478,7 +484,8 @@ fn level_row(ui: &mut Ui, level: i8, usable: bool, pal: &Palette) -> RangeOutcom
         pal.text_2,
         SLIDER_LABEL_WIDTH,
     );
-    let value = galley(ui, &level.to_string(), ROW_VALUE, pal.text_2, f32::INFINITY);
+    let shown = level.map_or_else(String::new, |l| l.to_string());
+    let value = galley(ui, &shown, ROW_VALUE, pal.text_2, f32::INFINITY);
     let content = RANGE_THUMB.max(label.size().y).max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
@@ -510,7 +517,17 @@ fn level_row(ui: &mut Ui, level: i8, usable: bool, pal: &Palette) -> RangeOutcom
         UiBuilder::new()
             .max_rect(slider)
             .layout(Layout::left_to_right(Align::Center)),
-        |ui| range(ui, level, AMBIENT_MIN, AMBIENT_MAX, false, usable, pal),
+        |ui| {
+            range(
+                ui,
+                level.unwrap_or(AMBIENT_MIN),
+                AMBIENT_MIN,
+                AMBIENT_MAX,
+                false,
+                usable,
+                pal,
+            )
+        },
     )
     .inner
 }

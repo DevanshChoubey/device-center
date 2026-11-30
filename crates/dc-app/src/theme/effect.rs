@@ -45,6 +45,11 @@ pub const SEG_ON_SHADOW: BlackShadow = BlackShadow {
 
 /// `.mode:disabled opacity` (design/mock/index.html:269).
 pub const MODE_DISABLED_OPACITY: f32 = 0.45;
+/// `.nav-chip background`, the tone's percent over transparent (design/mock/index.html:112,
+/// commit 2428585).
+pub const NAV_CHIP_BG_PERCENT: u8 = 26;
+/// `.nav-chip color`, the tone's percent over `--text` (design/mock/index.html:112, commit 2428585).
+pub const NAV_CHIP_INK_PERCENT: u8 = 65;
 /// `.mode.on box-shadow`, the tone shadow `0 6px 20px color-mix(in srgb, var(--tone) 45%, ...)`
 /// (design/mock/index.html:266): offset, blur and the tone's percent.
 pub const MODE_ON_SHADOW: ToneShadow = ToneShadow {

@@ -210,6 +210,11 @@ pub const MODE_ICON: f32 = 20.0;
 pub const MODE_OUTLINE: f32 = 2.0;
 /// `.mode.pending outline-offset`, inwards (design/mock/index.html:267).
 pub const MODE_OUTLINE_INSET: f32 = 3.0;
+/// How long one dash of the pending outline is, in px: Chromium draws a dashed border or outline
+/// with dashes 3 stroke widths long (observed, Chromium 2026; gap G26 in docs/m2-mock-gaps.md).
+pub const MODE_OUTLINE_DASH: f32 = 3.0 * MODE_OUTLINE;
+/// How long the gap between two dashes is: 2 stroke widths (same note as [`MODE_OUTLINE_DASH`]).
+pub const MODE_OUTLINE_DASH_GAP: f32 = 2.0 * MODE_OUTLINE;
 /// `.mode .spin width and height` (design/mock/index.html:268).
 pub const MODE_SPIN: f32 = 14.0;
 /// `.tray .modes margin`, top (design/mock/index.html:356).
@@ -270,13 +275,13 @@ pub const NAV_BOLT_OFFSET: f32 = -1.0;
 pub const NAV_BOLT_GLYPH: f32 = 10.0;
 /// `.nav-chip svg width and height` (design/mock/index.html:114).
 pub const NAV_CHIP_GLYPH: f32 = 17.0;
-/// The ring's radius: `r` of the `navRing` circle in a 40 px box (design/mock/index.html:766).
+/// The ring's radius: `r` of the `navRing` circle in a 40 px box (design/mock/index.html:768).
 pub const RING_RADIUS: f32 = 18.5;
-/// The ring's `stroke-width` (design/mock/index.html:768).
+/// The ring's `stroke-width` (design/mock/index.html:770).
 pub const RING_STROKE: f32 = 2.5;
-/// The dashed track's dash, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:768).
+/// The dashed track's dash, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:770).
 pub const RING_DASH: f32 = 2.5;
-/// The dashed track's gap, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:768).
+/// The dashed track's gap, from `stroke-dasharray="2.5 3.5"` (design/mock/index.html:770).
 pub const RING_GAP: f32 = 3.5;
 /// `.nav-badge min-width` (design/mock/index.html:128).
 pub const NAV_BADGE_MIN_WIDTH: f32 = 20.0;

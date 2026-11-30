@@ -1,7 +1,7 @@
 //! CSS `box-shadow` / `drop-shadow()` values as egui shadows.
 
-use egui::Color32;
 use egui::epaint::Shadow;
+use egui::{Color32, CornerRadius, Rect, Shape, Vec2};
 
 /// A CSS shadow `x y blur color` (no spread) as an egui [`Shadow`].
 ///
@@ -18,6 +18,77 @@ pub fn css_shadow(x: f32, y: f32, blur: f32, color: Color32) -> Shadow {
         spread: 0,
         color,
     }
+}
+
+/// Layers in [`css_shadow_shapes`]'s fallback.
+const SOFT_LAYERS: u8 = 10;
+
+/// A CSS shadow `x y blur color` cast by `rect` as shapes, for any size of caster.
+///
+/// egui's blurred rectangle cannot fade over more than the smallest side of its caster: it clamps
+/// the blur, grows the corner radius past half the height and draws fan artefacts at the corners
+/// (a 30 px tray segment under a 20 px CSS blur). When the caster is too small for the shadow's
+/// blur, the shadow is drawn as stacked feathered rounded rectangles that follow the same fade,
+/// a Gaussian of sigma = blur / 2 across the edge, flattened as far as a caster narrower than the
+/// fade really flattens it.
+pub fn css_shadow_shapes(
+    rect: Rect,
+    corner: impl Into<CornerRadius>,
+    x: f32,
+    y: f32,
+    blur: f32,
+    color: Color32,
+) -> Vec<Shape> {
+    let corner = corner.into();
+    let shadow = css_shadow(x, y, blur, color);
+    let side = rect.width().min(rect.height());
+    if f32::from(shadow.blur) <= side {
+        return vec![Shape::from(shadow.as_shape(rect, corner))];
+    }
+    let sigma = (blur / 2.0).max(f32::EPSILON);
+    let reach = 2.0 * sigma;
+    let cast = rect.translate(Vec2::new(
+        f32::from(shadow.offset[0]),
+        f32::from(shadow.offset[1]),
+    ));
+    // The share of the full shadow that reaches the middle of a caster `side` wide.
+    let peak = 2.0 * cdf(side / (2.0 * sigma)) - 1.0;
+    let ds: Vec<f32> = (0..=SOFT_LAYERS)
+        .map(|j| reach - 2.0 * reach * f32::from(j) / f32::from(SOFT_LAYERS))
+        // Inside this the layer has no area.
+        .filter(|d| *d > -side / 2.0)
+        .collect();
+    let Some(innermost) = ds.last().copied() else {
+        return Vec::new();
+    };
+    let full = f32::from(color.a()) / 255.0;
+    let scale = peak / (1.0 - cdf(innermost / sigma)).max(f32::EPSILON);
+    let mut shapes = Vec::new();
+    let mut before = 0.0_f32;
+    for d in ds {
+        let cumulative = (full * scale * (1.0 - cdf(d / sigma))).clamp(0.0, full);
+        let alpha = (1.0 - (1.0 - cumulative) / (1.0 - before).max(f32::EPSILON)).clamp(0.0, 1.0);
+        before = cumulative;
+        let layer =
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), to_alpha(alpha));
+        // The shadow's corners follow the caster's (uniform) radius, grown or shrunk with `d`.
+        let radius = CornerRadius::same(to_radius(f32::from(corner.nw) + d));
+        shapes.push(Shape::rect_filled(cast.expand(d), radius, layer));
+    }
+    shapes
+}
+
+/// The normal distribution's cumulative function, as the logistic curve that approximates it.
+fn cdf(x: f32) -> f32 {
+    1.0 / (1.0 + (-1.702 * x).exp())
+}
+
+fn to_radius(v: f32) -> u8 {
+    v.max(0.0).round() as u8
+}
+
+fn to_alpha(v: f32) -> u8 {
+    (v * 255.0).round() as u8
 }
 
 fn saturate_i8(v: f32) -> i8 {

@@ -1,4 +1,4 @@
-//! A sidebar device row (mock `.nav-item`, design/mock/index.html:99-124, :785-787).
+//! A sidebar device row (mock `.nav-item`, design/mock/index.html:99-124, :788-790).
 //!
 //! A 52 px button: the avatar (the battery ring around a tinted chip with the device's drawing,
 //! and the green bolt when charging), then the name over one status line. The active row has a
@@ -20,6 +20,7 @@ use crate::paint::svg::{ArtStyle, Icon, Svgs};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{
     NAV_ACTIVE_ANGLE_DEG, NAV_ACTIVE_FROM_PERCENT, NAV_ACTIVE_RING_PERCENT, NAV_ACTIVE_TO_PERCENT,
+    NAV_CHIP_BG_PERCENT, NAV_CHIP_INK_PERCENT,
 };
 use crate::theme::size::{
     NAV_ACTIVE_RING, NAV_AVATAR_SIZE, NAV_BOLT, NAV_BOLT_GLYPH, NAV_BOLT_OFFSET, NAV_CHIP_GLYPH,
@@ -98,9 +99,9 @@ fn paint_avatar(ui: &Ui, svgs: &mut Svgs, rect: Rect, item: &NavItem, pal: &Pale
     painter.circle_filled(
         center,
         NAV_CHIP_SIZE / 2.0,
-        mix(item.tone, 26, Mix::Transparent),
+        mix(item.tone, NAV_CHIP_BG_PERCENT, Mix::Transparent),
     );
-    let chip_ink = mix(item.tone, 65, Mix::Color(pal.text));
+    let chip_ink = mix(item.tone, NAV_CHIP_INK_PERCENT, Mix::Color(pal.text));
     paint_art(
         ui,
         svgs,
@@ -146,6 +147,7 @@ pub fn nav_item(
         NavSub::Warn(_) => pal.orange,
         NavSub::Status { .. } | NavSub::Seen(_) => pal.text_2,
     };
+    let said_lead = bold.clone().unwrap_or_default();
     let lead = bold.map(|text| {
         let (spec, ink) = if item.dim {
             (NAV_SUB_BOLD_DIM, pal.text_2)
@@ -159,7 +161,10 @@ pub fn nav_item(
     let text_height = name.size().y + tail.size().y;
     let height = NAV_ITEM_MIN_HEIGHT.max(2.0 * NAV_ITEM_PAD_Y + NAV_AVATAR_SIZE.max(text_height));
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, item.name.as_str()));
+    response.widget_info(|| {
+        let said = format!("{}, {}{}", item.name, said_lead, plain);
+        WidgetInfo::labeled(WidgetType::Button, true, said)
+    });
     paint_background(ui, rect, item.tone, active, response.hovered(), pal);
     paint_avatar(ui, svgs, rect, item, pal);
     // The two lines, centred together in the row.
