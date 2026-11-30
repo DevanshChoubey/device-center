@@ -875,7 +875,7 @@ mod tests {
         assert!(!c.adaptive_nc && c.immersive == Immersive::None);
     }
 
-    // derived-upstream: RedmiBuds5Pro.js:13-106, c7d169b
+    // derived-upstream: RedmiBuds5Pro.js:12-101, c7d169b
     #[test]
     fn redmi_buds_5_pro_caps() {
         let c = by_name("Redmi Buds 5 Pro").caps;

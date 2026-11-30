@@ -2,10 +2,11 @@
 //! dash and the reason it has none (rules A1, A2). Labels are stable so `watch` can print only
 //! what changed.
 
-use dc_api::{
-    DeviceSnapshot, GestureAction, GestureKind, GestureTable, ModeStrength, NcLevel, NoiseMode,
-    SidePair, Spatial, SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoise, XiaomiNoiseCycle,
-    XiaomiReadings, XiaomiSetting,
+use dc_api::DeviceSnapshot;
+use dc_api::xiaomi::{
+    GestureAction, GestureKind, GestureTable, ModeStrength, NcLevel, NoiseMode, SidePair, Spatial,
+    SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoise, XiaomiNoiseCycle, XiaomiReadings,
+    XiaomiSetting,
 };
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 

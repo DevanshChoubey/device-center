@@ -491,7 +491,7 @@ async fn galaxy_session_refuses_xiaomi_setting() {
     let h = session("").await;
     refused(
         &h,
-        Setting::Xiaomi(crate::XiaomiSetting::AdaptiveNc(true)),
+        Setting::Xiaomi(crate::xiaomi::XiaomiSetting::AdaptiveNc(true)),
         ApiError::FeatureNotOnModel {
             feature: "Xiaomi and Redmi settings",
             model: "Galaxy Buds Pro",

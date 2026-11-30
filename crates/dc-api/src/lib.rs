@@ -24,6 +24,15 @@ pub mod testing;
 mod ticket;
 mod xiaomi_snapshot;
 
+/// Xiaomi and Redmi earbud types: the readings, the settings and their value types.
+pub mod xiaomi {
+    pub use crate::xiaomi_snapshot::{
+        GestureAction, GestureKind, GestureTable, ModeStrength, NcLevel, NoiseMode, Side, SidePair,
+        Spatial, SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoise, XiaomiNoiseCycle,
+        XiaomiReadings, XiaomiSetting,
+    };
+}
+
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
@@ -43,8 +52,3 @@ pub use snapshot::{
     Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
-pub use xiaomi_snapshot::{
-    GestureAction, GestureKind, GestureTable, ModeStrength, NcLevel, NoiseMode, Side, SidePair,
-    Spatial, SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoise, XiaomiNoiseCycle,
-    XiaomiReadings, XiaomiSetting,
-};

@@ -536,7 +536,9 @@ async fn sony_session_refuses_xiaomi_setting() {
     let mut h = start(INIT, xm4(), None).await;
     settings_done(&mut h).await;
     let outcome = h
-        .set(Setting::Xiaomi(crate::XiaomiSetting::AdaptiveNc(true)))
+        .set(Setting::Xiaomi(crate::xiaomi::XiaomiSetting::AdaptiveNc(
+            true,
+        )))
         .await;
     assert_eq!(
         outcome.await.unwrap(),

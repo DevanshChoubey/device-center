@@ -3,9 +3,10 @@
 //! `dc set` namespace.
 
 use clap::{ArgGroup, Subcommand, ValueEnum};
-use dc_api::{
-    GestureAction, GestureKind, ModeStrength, NcLevel, NoiseMode, Setting, Side, Spatial,
-    SpatialScene, TransparencyLevel, XiaomiEq, XiaomiNoiseCycle, XiaomiSetting,
+use dc_api::Setting;
+use dc_api::xiaomi::{
+    GestureAction, GestureKind, ModeStrength, NcLevel, NoiseMode, Side, Spatial, SpatialScene,
+    TransparencyLevel, XiaomiEq, XiaomiNoiseCycle, XiaomiSetting,
 };
 
 use crate::args::OnOff;
