@@ -344,6 +344,7 @@ impl Session {
     /// oldest owed read this frame can answer is paid off, and only that one. True when it was
     /// not the read-back of the write in progress.
     fn release(&mut self, command: u16) -> bool {
+        self.forget_old_replies();
         let paid = self
             .owed
             .iter()

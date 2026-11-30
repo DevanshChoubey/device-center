@@ -565,24 +565,25 @@ async fn replies_owed_to_earlier_reads_never_decide_a_write() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_dropped_read_costs_one_write_and_the_next_is_confirmed() {
-    // The device never answers the anc read of the refresh at 1 s (a dropped reply). The first
-    // write goes out, is acknowledged and read back, but the one reply that comes pays off the
-    // dropped read, so nothing decides it: its 5 s run out, NotConfirmed. That also shows the
-    // owed reply is not coming, so the second write starts clean and its read-back reply decides:
-    // Confirmed. Owed replies never refuse a write.
-    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the
-    // self-healing is our rule (cross-brand amendment, exec-brief 2026-12-01)
+async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed() {
+    // The device never answers the anc read of the refresh at 1 s (a dropped reply). A write
+    // inside 30 s of that read's wait running out goes out, is acknowledged and read back, but the
+    // one reply that comes pays off the dropped read, so nothing decides it: its 5 s run out,
+    // NotConfirmed. Without request ids a dropped reply cannot be told from a late one, so an
+    // owed reply is forgotten 30 s after its wait; a write after that starts clean and its
+    // read-back reply decides: Confirmed. Owed replies never refuse a write.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the 30 s
+    // is our rule (cross-brand amendment 2, exec-brief 2026-12-01)
     let mut extra = refresh_lines(1_000, None);
     extra.extend([
         line(2_000, "out", SET_ANC, &[0]),
         line(2_010, "in", 0x1b04, &[]),
         line(2_020, "out", GET_ANC, &[]),
         line(2_030, "in", 0x1b05, &[0]),
-        line(8_000, "out", SET_ANC, &[1]),
-        line(8_010, "in", 0x1b04, &[]),
-        line(8_020, "out", GET_ANC, &[]),
-        line(8_030, "in", 0x1b05, &[1]),
+        line(40_000, "out", SET_ANC, &[1]),
+        line(40_010, "in", 0x1b04, &[]),
+        line(40_020, "out", GET_ANC, &[]),
+        line(40_030, "in", 0x1b05, &[1]),
     ]);
     let transport = replay(&script(MOMENTUM4, &extra));
     let mut h = start(Arc::new(transport.clone()));
@@ -600,12 +601,12 @@ async fn a_dropped_read_costs_one_write_and_the_next_is_confirmed() {
         .manager()
         .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(false)));
     assert_eq!(answer(&first).await, Ok(dc_api::WriteOutcome::NotConfirmed));
-    h.at(8_000).await;
+    h.at(40_000).await;
     let second = h
         .manager()
         .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(true)));
     assert_eq!(answer(&second).await, Ok(dc_api::WriteOutcome::Confirmed));
-    h.at(30_000).await;
+    h.at(60_000).await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 

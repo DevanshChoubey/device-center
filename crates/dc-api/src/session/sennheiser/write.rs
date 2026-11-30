@@ -15,7 +15,8 @@
 //!    (`StateUnknown`).
 //! 2. The reading becomes `Pending` and the SET goes out at once, whatever replies are owed.
 //!    Replies carry no request id, so each reply pays off the oldest read it can answer; a reply
-//!    that pays off a read sent before the SET is an old answer and never decides the write.
+//!    that pays off a read sent before the SET is an old answer and never decides the write. A
+//!    reply owed for more than 35 s is forgotten (taken as dropped).
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
 //! 4. The first report of the setting (a reply to the GET, or a notification) ends the write:
@@ -28,11 +29,17 @@
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::sennheiser::message::MessageError;
 use dc_protocol::sennheiser::request::{Request, Write};
+use std::time::Duration;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::{REPLY_WAIT, Session};
+
+/// An owed reply is forgotten this long after its request went out: 5 s of waiting plus 30 s.
+/// Without request ids a dropped reply cannot be told from a late one; RFCOMM is ordered and
+/// reliable, so a reply 30 s after its wait is not a realistic event (accepted residual risk).
+const FORGET_AFTER: Duration = Duration::from_secs(35);
 
 /// Most reads kept owed at once; the oldest is forgotten beyond it.
 const MAX_OWED: usize = 64;
@@ -41,6 +48,7 @@ const MAX_OWED: usize = 64;
 /// to reads in the order they were sent.
 pub(super) struct Owed {
     pub(super) request: Request,
+    pub(super) sent_at: Instant,
     /// This is the read-back of the write in progress: its reply is the write's report.
     pub(super) for_write: bool,
 }
@@ -433,8 +441,19 @@ impl Session {
         result.map(|()| write)
     }
 
+    /// Forgets the replies owed for more than 35 s: they are taken as dropped.
+    pub(super) fn forget_old_replies(&mut self) {
+        let now = Instant::now();
+        self.owed.retain(|o| {
+            o.sent_at
+                .checked_add(FORGET_AFTER)
+                .is_some_and(|due| now < due)
+        });
+    }
+
     /// `request` was just sent: the SET starts the 5 s a report may take.
     pub(super) fn sent(&mut self, request: Request, at: Instant) {
+        self.forget_old_replies();
         if Request::READS.contains(&request) {
             let for_write = self
                 .write
@@ -443,7 +462,11 @@ impl Session {
             if self.owed.len() >= MAX_OWED {
                 self.owed.remove(0);
             }
-            self.owed.push(Owed { request, for_write });
+            self.owed.push(Owed {
+                request,
+                sent_at: at,
+                for_write,
+            });
         }
         let Some(active) = self.write.as_mut() else {
             return;
@@ -598,17 +621,15 @@ impl Session {
         self.write.as_ref().and_then(|a| a.deadline)
     }
 
-    /// Time passed: a write unreported for 5 s after its SET is not confirmed. Its window closing
-    /// shows that the replies owed for its setting are not coming (the device dropped them), so
-    /// they are forgotten and the next write starts clean.
+    /// Time passed: a write unreported for 5 s after its SET is not confirmed.
     pub(super) fn write_timer(&mut self) {
         let now = Instant::now();
-        let Some(active) = self.write.as_ref() else {
-            return;
-        };
-        if active.deadline.is_some_and(|due| now >= due) {
-            let reply = active.write.read_back().reply_command();
-            self.owed.retain(|o| o.request.reply_command() != reply);
+        if self
+            .write
+            .as_ref()
+            .and_then(|a| a.deadline)
+            .is_some_and(|due| now >= due)
+        {
             self.end_write(false);
         }
     }
