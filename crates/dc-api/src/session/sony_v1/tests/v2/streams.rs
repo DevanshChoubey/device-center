@@ -283,12 +283,12 @@ pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
 280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
 280 out 3e 01 00 00 00 00 00 01 3c\n";
 
-// derived-upstream: the second init a `Refresh` runs after `T2_SILENT`'s failed one, as
-// `xm5_init_derived.txt` (same frames, c7d169b) moved to start at 20000. Our seq is 0 again
-// (six commands went out before: 0, 1, 0, 1, 0, 1), and the device's has moved on by three
-// frames (0, 1, 0), so every device frame and our ACK of it carry the other seq bit and a
-// checksum one more or less; computed by hand from sonySocketBase.js `_encodeSonyMessage` and
-// `_encodeAck`. Append it to `T2_SILENT`.
+// derived-upstream: `xm5_init_derived.txt` (c7d169b) transformed by an independent script, not
+// committed: time +20000, seq bit flipped on device data frames and our ACKs, checksums
+// recomputed (sonySocketBase.js `_encodeSonyMessage`, `_encodeAck`). It is the second init a
+// `Refresh` runs after `T2_SILENT`'s failed one. Our seq is 0 again (six commands went out
+// before: 0, 1, 0, 1, 0, 1); the device's seq continuing across inits (three frames before:
+// 0, 1, 0) is a synthetic assumption, not observed. Append it to `T2_SILENT`.
 pub(super) const XM5_REINIT: &str = "\
 20000 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
 20010 in 3e 01 01 00 00 00 00 02 3c\n\

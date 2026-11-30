@@ -303,7 +303,7 @@ async fn galaxy_pro_session_reads_then_goes_stale_and_recovers() {
                 )
         })
         .await;
-    // the 0x68 firmware reply is replayed later, so firmware has no value yet (not the stale one)
+    // the 0x68 firmware push is replayed later, so firmware has no value yet (not the stale one)
     assert_eq!(s.firmware, Reading::Error(ReadError::NotReported));
     assert_eq!(
         s.battery

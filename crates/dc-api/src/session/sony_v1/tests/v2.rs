@@ -473,7 +473,9 @@ async fn v2_support2_unanswered_fails_init() {
     assert_eq!(s.paired_hosts, Reading::Error(ReadError::NoReply));
 }
 
-// derived-upstream: the list in `T1_TRAILING_BYTE` is 6 bytes (`07 00 01 28 00 00`), c7d169b
+// derived-upstream: sonySocketV2.js:_parseSupportFunctionInfo (:151-164) c7d169b; the list in
+// `T1_TRAILING_BYTE` is 6 bytes (`07 00 01 28 00 00`). Refusing it with `InvalidValue` is our
+// deviation (rule A8); upstream accepts trailing bytes.
 fn support_list_error() -> ReadError {
     ReadError::InvalidValue {
         what: "support list length",
@@ -577,7 +579,7 @@ async fn v2_list_reasons_of_the_last_link_are_cleared_on_a_new_link() {
 
 // Plan Focus 5: a refresh after an init that failed (here, the command-2 list never came) runs
 // init again, as on v1, so `initialised` can still become true and the supervisor's backoff
-// can start over. Only a completed init makes a refresh a plain read. In lockstep: the second
+// can start over. In lockstep: the second
 // init is the whole of `XM5_INIT` again from 20 s, and any other write is a mismatch.
 #[tokio::test(start_paused = true)]
 async fn v2_refresh_after_a_failed_init_runs_init_again() {

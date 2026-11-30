@@ -15,8 +15,8 @@
 //!   session; they never wait on the device.
 //!
 //! Link states a Sony v1, Sony v2 or Galaxy device goes through: `NotConnected` → `Connecting` →
-//! `Connected` (session running) → on a drop `Lost { at }` (set by the session), immediately replaced by
-//! `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
+//! `Connected` (session running) → on a drop `Lost { at }` (set by the session), immediately
+//! replaced by `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
 //! `Lost` if not. A busy control channel shows `Connected` (audio is connected) with every
 //! reading `Error(ControlChannelBusy)`.
 
@@ -137,7 +137,9 @@ enum Kind {
 impl Kind {
     fn of(device: &PairedDevice) -> Self {
         // Galaxy first, with the same facts and the same call as the frame tap, so a device is
-        // never opened as Galaxy and recorded with another scrubber.
+        // never opened as Galaxy and recorded with another scrubber. The reverse is not
+        // guaranteed: a stale tap entry can leave a non-Galaxy device recorded with a not-masked
+        // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
         }

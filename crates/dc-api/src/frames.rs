@@ -242,7 +242,8 @@ pub(crate) struct Tap {
     /// The framing of every paired device that matches a Galaxy model, by address. The family
     /// decides the scrubber, not the UUID: Galaxy Buds connect on the generic SPP UUID.
     /// Devices no longer listed stay. A stale entry means a non-Galaxy device that later appears
-    /// at that address fails loudly (unframed runs count as unmasked >= 1).
+    /// at that address is recorded with a not-masked warning (each unframed run counts as
+    /// unmasked >= 1).
     galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
 }
 
@@ -313,7 +314,8 @@ impl Transport for Tap {
                 // A matched address is never removed: the manager keeps a supervised device's
                 // kind across listings, so it may still open a Galaxy link after a listing
                 // stops matching. A stale entry means a non-Galaxy device that later appears at
-                // that address fails loudly (unframed runs count as unmasked >= 1) (I1).
+                // that address is recorded with a not-masked warning (each unframed run counts as
+                // unmasked >= 1) (I1).
                 if let Some(m) = galaxy_of(device) {
                     matches.insert(device.addr, Framing::of(&m.model.caps));
                 }
