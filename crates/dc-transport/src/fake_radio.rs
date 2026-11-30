@@ -1,1 +1,642 @@
-//! Scripted scanning and pairing for tests (Galaxy Task 9 owns this module).
+//! `FakeRadio`: a scripted radio for tests of scanning and pairing (feature `fake`).
+//!
+//! It implements all of [`Transport`] from a [`RadioScript`], on the tokio clock, so tests run on
+//! the paused clock and need no Bluetooth hardware. It is compiled only under the non-default
+//! `fake` feature, which only dc-api's `fake-radio` feature enables, and that is enabled only from
+//! `[dev-dependencies]`; it never ships in a release build.
+//!
+//! How a script runs:
+//! - Every delay is in milliseconds after the previous step of the same list, on the tokio clock.
+//!   The `adapter` and `scan` lists both start when [`Transport::scan`] is called and are merged
+//!   by time; at the same instant an adapter step comes first.
+//! - A pairing runs the steps of its [`PairScript`] in order, from the time of
+//!   [`Transport::pair`]. It reads the control queue during every wait, so a cancel is seen at
+//!   once. An answer that arrives while no answer is awaited is dropped, as the real agent has no
+//!   open question to give it to.
+//! - [`PairStep::Prompt`] emits the prompt. Unless it is [`Expect::Nothing`] it then waits for an
+//!   answer; the right one continues the script, `Answer::No` to a `ConfirmNumber` ends with
+//!   `Done(Err(Cancelled { CodesDidNotMatch }))` and any other answer with `Done(Err(Rejected))`.
+//!   As with the BlueZ agent, an answered prompt emits no `PromptEnded` (the script has a
+//!   [`PairStep::PromptEnded`] step for that), and a prompt still open when the pairing is
+//!   cancelled emits one.
+//! - A cancel (or a dropped [`PairSession`]) before `Bond` ends the pairing with no `Done`, as the
+//!   BlueZ pair future is dropped and its result lost, and counts in [`FakeRadio::cancels`]. With
+//!   a [`PairStep::BondOnCancel`] step the bond is still made and `BondedAfterCancel` is emitted
+//!   after that step's delay, if the delay is shorter than [`BOND_WATCH`]. After `Bond`, a cancel
+//!   or drop only stops the script and is not counted.
+//! - `Bond` lists the device with the name its scan steps gave and the UUIDs and modalias of the
+//!   `Uuids` and `Modalias` steps before it; later ones update the listing. Each emits
+//!   `TransportEvent::Changed`.
+//! - `PairedElsewhere` is applied when the radio is built, so the device is listed before `pair`
+//!   is called; a `pair` of it then ends with `Done(Err(AlreadyPaired))`, as BlueZ answers
+//!   `AlreadyExists`. A device with no `PairScript` gives `Err(NotReached)`, and a second `pair`
+//!   while one is running gives `Err(Busy)`.
+//! - Scanning pauses only the [`FakeRadio::scanning`] flag; scripted scan events are still sent.
+
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use dc_protocol::model::Uuid128;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep};
+
+use crate::radio::{PairBackend, PairSession, ScanSession, pair_session};
+use crate::{
+    AdapterState, Answer, BOND_WATCH, BoxFuture, BtAddr, CancelReason, Link, LinkProfile,
+    PairError, PairEvent, Paired, PairedDevice, Prompt, SCAN_EVENTS, ScanEvent, Transport,
+    TransportError, TransportEvent,
+};
+
+/// Capacity of each [`Transport::events`] subscriber.
+const EVENT_SUBSCRIBER: usize = 16;
+
+/// What the user must answer to a [`PairStep::Prompt`].
+#[derive(Clone, PartialEq, Eq)]
+pub enum Expect {
+    /// `Answer::Yes`.
+    Yes,
+    /// `Answer::Code` with exactly this code.
+    Code(String),
+    /// No answer: the script goes on after the next step's delay (a `ShowCode`).
+    Nothing,
+}
+
+impl fmt::Debug for Expect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Yes => f.write_str("Yes"),
+            Self::Code(_) => f.write_str("Code(***)"),
+            Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+/// One step of a scripted pairing. Its delay comes with it in [`PairScript::steps`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PairStep {
+    /// Emit `prompt`, then wait for the answer `expect` names.
+    Prompt {
+        /// What the user is asked.
+        prompt: Prompt,
+        /// The answer that continues the script.
+        expect: Expect,
+    },
+    /// Emit `PromptEnded`.
+    PromptEnded,
+    /// Emit `Bonded` and list the device as paired.
+    Bond,
+    /// A cancel before `Bond` still makes the bond and emits `BondedAfterCancel` after this
+    /// step's delay (counted from the cancel). A script step only by position: it is not run in
+    /// order.
+    BondOnCancel,
+    /// Whether the device is marked trusted; reported in `Done`.
+    Trust(bool),
+    /// Connect, finishing after this many milliseconds with `Done(Ok(..))`; `None` never
+    /// finishes (a stalled connect).
+    Connect(Option<u64>),
+    /// End with `Done(Err(..))`.
+    Fail(PairError),
+    /// Emit `ServicesResolved`.
+    ServicesResolved,
+    /// Set the device's service UUIDs.
+    Uuids(Vec<Uuid128>),
+    /// Set the device's modalias.
+    Modalias(String),
+    /// Another app bonded the device between scan and pair: it is listed from the start.
+    PairedElsewhere,
+}
+
+/// A scripted pairing: `(delay in ms after the previous step, step)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PairScript {
+    /// The steps, in order.
+    pub steps: Vec<(u64, PairStep)>,
+}
+
+/// Everything a [`FakeRadio`] does, scripted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RadioScript {
+    /// Adapter changes during a scan: `(ms after the previous one, state)`.
+    pub adapter: Vec<(u64, AdapterState)>,
+    /// Scan events: `(ms after the previous one, event)`.
+    pub scan: Vec<(u64, ScanEvent)>,
+    /// A pairing script per device address.
+    pub pairs: Vec<(BtAddr, PairScript)>,
+    /// Devices that are paired from the start.
+    pub paired: Vec<PairedDevice>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    paired: Vec<PairedDevice>,
+    subscribers: Vec<mpsc::Sender<TransportEvent>>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    script: RadioScript,
+    state: Mutex<State>,
+    discovering: AtomicUsize,
+    pair_calls: AtomicUsize,
+    cancels: AtomicUsize,
+    forgets: AtomicUsize,
+    pairing: AtomicBool,
+}
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn emit(&self, event: TransportEvent) {
+        self.lock()
+            .subscribers
+            .retain(|s| !matches!(s.try_send(event), Err(mpsc::error::TrySendError::Closed(_))));
+    }
+
+    /// The name the scan script gives `addr`, from its last `Found` or `Changed`.
+    fn scripted_name(&self, addr: BtAddr) -> Option<String> {
+        self.script.scan.iter().rev().find_map(|(_, e)| match e {
+            ScanEvent::Found(n) | ScanEvent::Changed(n) if n.addr == addr => n.name.clone(),
+            ScanEvent::Found(_)
+            | ScanEvent::Changed(_)
+            | ScanEvent::Adapter(_)
+            | ScanEvent::Gone(_)
+            | ScanEvent::Stopped => None,
+        })
+    }
+
+    /// Lists or updates the device `device` in the paired list.
+    fn list(&self, device: PairedDevice) {
+        let mut state = self.lock();
+        match state.paired.iter_mut().find(|d| d.addr == device.addr) {
+            Some(slot) => *slot = device,
+            None => state.paired.push(device),
+        }
+    }
+}
+
+/// A scripted [`Transport`] with a radio: scanning, pairing, a paired list and forget. See the
+/// module documentation for how a [`RadioScript`] runs. Cheap to clone; clones share everything.
+#[derive(Clone)]
+pub struct FakeRadio {
+    inner: Arc<Inner>,
+}
+
+impl fmt::Debug for FakeRadio {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FakeRadio")
+            .field("scanning", &self.scanning())
+            .field("pair_calls", &self.pair_calls())
+            .field("cancels", &self.cancels())
+            .field("forget_calls", &self.forget_calls())
+            .finish_non_exhaustive()
+    }
+}
+
+impl FakeRadio {
+    /// A radio that runs `script`. Devices in `script.paired`, and those a pairing script marks
+    /// [`PairStep::PairedElsewhere`], are listed from the start.
+    #[must_use]
+    pub fn new(script: RadioScript) -> Self {
+        let inner = Inner {
+            state: Mutex::new(State::default()),
+            discovering: AtomicUsize::new(0),
+            pair_calls: AtomicUsize::new(0),
+            cancels: AtomicUsize::new(0),
+            forgets: AtomicUsize::new(0),
+            pairing: AtomicBool::new(false),
+            script,
+        };
+        let mut listed = inner.script.paired.clone();
+        for (addr, pair) in &inner.script.pairs {
+            if pair
+                .steps
+                .iter()
+                .any(|(_, s)| matches!(s, PairStep::PairedElsewhere))
+            {
+                let mut facts = Facts::new(inner.scripted_name(*addr));
+                for (_, step) in &pair.steps {
+                    facts.learn(step);
+                }
+                listed.retain(|d| d.addr != *addr);
+                listed.push(facts.device(*addr));
+            }
+        }
+        inner.lock().paired = listed;
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    /// Whether discovery is on: a scan is running and not paused with `set_discovering(false)`.
+    #[must_use]
+    pub fn scanning(&self) -> bool {
+        self.inner.discovering.load(Ordering::SeqCst) > 0
+    }
+
+    /// How many times [`Transport::pair`] was called, including the ones that failed.
+    #[must_use]
+    pub fn pair_calls(&self) -> usize {
+        self.inner.pair_calls.load(Ordering::SeqCst)
+    }
+
+    /// How many pairings were cancelled before `Bonded`, by `cancel` or by dropping the session.
+    #[must_use]
+    pub fn cancels(&self) -> usize {
+        self.inner.cancels.load(Ordering::SeqCst)
+    }
+
+    /// How many times [`Transport::forget`] was called, including the ones that failed.
+    #[must_use]
+    pub fn forget_calls(&self) -> usize {
+        self.inner.forgets.load(Ordering::SeqCst)
+    }
+}
+
+impl Transport for FakeRadio {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move { Ok(self.inner.lock().paired.clone()) })
+    }
+
+    fn open(
+        &self,
+        _addr: BtAddr,
+        _profile: LinkProfile,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        Box::pin(async { Err(TransportError::NotConnected) })
+    }
+
+    fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            self.inner.forgets.fetch_add(1, Ordering::SeqCst);
+            {
+                let mut state = self.inner.lock();
+                let before = state.paired.len();
+                state.paired.retain(|d| d.addr != addr);
+                if state.paired.len() == before {
+                    return Err(TransportError::NotPaired);
+                }
+            }
+            self.inner.emit(TransportEvent::Changed(addr));
+            Ok(())
+        })
+    }
+
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        let (tx, rx) = mpsc::channel(EVENT_SUBSCRIBER);
+        self.inner.lock().subscribers.push(tx);
+        rx
+    }
+
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        Box::pin(async move {
+            let (events, rx) = mpsc::channel(SCAN_EVENTS);
+            let wish = watch::Sender::new(true);
+            // Counted before the task runs, so `scanning()` is true as soon as `scan` returns.
+            self.inner.discovering.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(watch_discovering(Arc::clone(&self.inner), wish.subscribe()));
+            tokio::spawn(run_scan(
+                self.inner.script.adapter.clone(),
+                self.inner.script.scan.clone(),
+                events,
+            ));
+            ScanSession::new(rx, wish)
+        })
+    }
+
+    fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        Box::pin(async move {
+            self.inner.pair_calls.fetch_add(1, Ordering::SeqCst);
+            if self.inner.pairing.swap(true, Ordering::SeqCst) {
+                return Err(PairError::Busy);
+            }
+            let busy = BusyGuard(Arc::clone(&self.inner));
+            let Some((_, script)) = self.inner.script.pairs.iter().find(|(a, _)| *a == addr) else {
+                return Err(PairError::NotReached);
+            };
+            let (session, backend) = pair_session();
+            let run = Run {
+                inner: Arc::clone(&self.inner),
+                addr,
+                steps: script.steps.clone(),
+                backend,
+                facts: Facts::new(self.inner.scripted_name(addr)),
+                bonded: false,
+                open: false,
+                trusted: false,
+                _busy: busy,
+            };
+            tokio::spawn(run.run());
+            Ok(session)
+        })
+    }
+}
+
+/// Clears the "a pairing is running" flag when the pairing task ends or never starts.
+struct BusyGuard(Arc<Inner>);
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.pairing.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Counts this session in `discovering` while its wish is on, until the session is dropped.
+async fn watch_discovering(inner: Arc<Inner>, mut wish: watch::Receiver<bool>) {
+    // `scan` already counted the session as discovering. The wish may have changed before this
+    // task first ran, so the loop applies the current value before it waits.
+    let mut on = true;
+    loop {
+        let now = *wish.borrow_and_update();
+        if now && !on {
+            inner.discovering.fetch_add(1, Ordering::SeqCst);
+        } else if !now && on {
+            inner.discovering.fetch_sub(1, Ordering::SeqCst);
+        }
+        on = now;
+        if wish.changed().await.is_err() {
+            break;
+        }
+    }
+    if on {
+        inner.discovering.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Sends the adapter and scan lists, merged by time, until they run out or the session is gone.
+async fn run_scan(
+    adapter: Vec<(u64, AdapterState)>,
+    scan: Vec<(u64, ScanEvent)>,
+    events: mpsc::Sender<ScanEvent>,
+) {
+    let mut timeline: Vec<(u64, ScanEvent)> = Vec::new();
+    let mut at = 0u64;
+    for (delay, state) in adapter {
+        at = at.saturating_add(delay);
+        timeline.push((at, ScanEvent::Adapter(state)));
+    }
+    let mut at = 0u64;
+    for (delay, event) in scan {
+        at = at.saturating_add(delay);
+        timeline.push((at, event));
+    }
+    // Stable: at the same instant the adapter steps, pushed first, stay first.
+    timeline.sort_by_key(|(at, _)| *at);
+    let start = Instant::now();
+    for (at, event) in timeline {
+        tokio::select! {
+            () = sleep(Duration::from_millis(at).saturating_sub(start.elapsed())) => {}
+            () = events.closed() => return,
+        }
+        if events.send(event).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// What a pairing knows about its device while it runs.
+struct Facts {
+    name: Option<String>,
+    uuids: Vec<Uuid128>,
+    modalias: Option<String>,
+}
+
+impl Facts {
+    fn new(name: Option<String>) -> Self {
+        Self {
+            name,
+            uuids: Vec::new(),
+            modalias: None,
+        }
+    }
+
+    fn learn(&mut self, step: &PairStep) {
+        match step {
+            PairStep::Uuids(u) => self.uuids.clone_from(u),
+            PairStep::Modalias(m) => self.modalias = Some(m.clone()),
+            PairStep::Prompt { .. }
+            | PairStep::PromptEnded
+            | PairStep::Bond
+            | PairStep::BondOnCancel
+            | PairStep::Trust(_)
+            | PairStep::Connect(_)
+            | PairStep::Fail(_)
+            | PairStep::ServicesResolved
+            | PairStep::PairedElsewhere => {}
+        }
+    }
+
+    fn device(&self, addr: BtAddr) -> PairedDevice {
+        PairedDevice {
+            addr,
+            name: self.name.clone(),
+            modalias: self.modalias.clone(),
+            uuids: self.uuids.clone(),
+            connected: false,
+        }
+    }
+}
+
+/// Why a pairing run stops early.
+enum Stop {
+    /// Cancelled, or the session was dropped.
+    Cancel,
+    /// The script ended the pairing itself.
+    Finished,
+}
+
+struct Run {
+    inner: Arc<Inner>,
+    addr: BtAddr,
+    steps: Vec<(u64, PairStep)>,
+    backend: PairBackend,
+    facts: Facts,
+    bonded: bool,
+    /// A prompt was emitted and not yet answered or ended.
+    open: bool,
+    trusted: bool,
+    _busy: BusyGuard,
+}
+
+impl Run {
+    async fn run(mut self) {
+        if self.inner.lock().paired.iter().any(|d| d.addr == self.addr) {
+            self.backend
+                .events
+                .send(PairEvent::Done(Err(PairError::AlreadyPaired)))
+                .await
+                .ok();
+            return;
+        }
+        if let Err(Stop::Cancel) = self.steps().await {
+            self.cancelled().await;
+        }
+    }
+
+    async fn steps(&mut self) -> Result<(), Stop> {
+        let steps = self.steps.clone();
+        for (delay, step) in steps {
+            if matches!(step, PairStep::BondOnCancel | PairStep::PairedElsewhere) {
+                continue;
+            }
+            self.wait(delay).await?;
+            self.step(step).await?;
+        }
+        Ok(())
+    }
+
+    async fn step(&mut self, step: PairStep) -> Result<(), Stop> {
+        match step {
+            PairStep::Prompt { prompt, expect } => {
+                let ask = matches!(prompt, Prompt::ConfirmNumber { .. });
+                self.send(PairEvent::Prompt(prompt)).await?;
+                self.open = true;
+                match expect {
+                    Expect::Nothing => Ok(()),
+                    Expect::Yes => self.expect(&Answer::Yes, ask).await,
+                    Expect::Code(code) => self.expect(&Answer::Code(code), ask).await,
+                }
+            }
+            PairStep::PromptEnded => {
+                self.open = false;
+                self.send(PairEvent::PromptEnded).await
+            }
+            PairStep::Bond => {
+                self.bond();
+                self.bonded = true;
+                self.send(PairEvent::Bonded).await
+            }
+            PairStep::Trust(on) => {
+                self.trusted = on;
+                Ok(())
+            }
+            PairStep::Connect(Some(ms)) => {
+                self.wait(ms).await?;
+                self.send(PairEvent::Done(Ok(Paired {
+                    trusted: self.trusted,
+                    connected: true,
+                })))
+                .await
+            }
+            PairStep::Connect(None) => loop {
+                self.wait(u64::MAX).await?;
+            },
+            PairStep::Fail(error) => {
+                self.send(PairEvent::Done(Err(error))).await?;
+                Err(Stop::Finished)
+            }
+            PairStep::ServicesResolved => self.send(PairEvent::ServicesResolved).await,
+            step @ (PairStep::Uuids(_) | PairStep::Modalias(_)) => {
+                self.facts.learn(&step);
+                if self.bonded {
+                    self.inner.list(self.facts.device(self.addr));
+                    self.inner.emit(TransportEvent::Changed(self.addr));
+                }
+                Ok(())
+            }
+            PairStep::BondOnCancel | PairStep::PairedElsewhere => Ok(()),
+        }
+    }
+
+    /// Lists the device and tells the subscribers.
+    fn bond(&self) {
+        self.inner.list(self.facts.device(self.addr));
+        self.inner.emit(TransportEvent::Changed(self.addr));
+    }
+
+    /// Whether the handle cancelled, or was dropped (the cancel watch closed).
+    fn cancel_now(&self) -> bool {
+        *self.backend.cancel.borrow() || self.backend.cancel.has_changed().is_err()
+    }
+
+    /// Waits for the answer to the open prompt. A cancel is checked before each answer, so an
+    /// answer queued before a cancel never wins over it. A wrong answer ends the script with the
+    /// error it earns.
+    async fn expect(&mut self, want: &Answer, is_number: bool) -> Result<(), Stop> {
+        if self.cancel_now() {
+            return Err(Stop::Cancel);
+        }
+        tokio::select! {
+            biased;
+            _ = self.backend.cancel.changed() => Err(Stop::Cancel),
+            got = self.backend.answers.recv() => {
+                let Some(got) = got else { return Err(Stop::Cancel) };
+                if self.cancel_now() {
+                    return Err(Stop::Cancel);
+                }
+                self.open = false;
+                if got == *want {
+                    return Ok(());
+                }
+                let error = match got {
+                    Answer::No if is_number => PairError::Cancelled {
+                        reason: CancelReason::CodesDidNotMatch,
+                    },
+                    Answer::Yes | Answer::No | Answer::Code(_) => PairError::Rejected,
+                };
+                self.send(PairEvent::Done(Err(error))).await?;
+                Err(Stop::Finished)
+            }
+        }
+    }
+
+    /// Waits `ms`, watching the handle: an answer nobody awaits is dropped, a cancel or a dropped
+    /// handle ends the wait.
+    async fn wait(&mut self, ms: u64) -> Result<(), Stop> {
+        let timer = sleep(Duration::from_millis(ms));
+        tokio::pin!(timer);
+        loop {
+            if self.cancel_now() {
+                return Err(Stop::Cancel);
+            }
+            tokio::select! {
+                biased;
+                _ = self.backend.cancel.changed() => return Err(Stop::Cancel),
+                () = &mut timer => return Ok(()),
+                answer = self.backend.answers.recv() => {
+                    if answer.is_none() {
+                        return Err(Stop::Cancel);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn send(&self, event: PairEvent) -> Result<(), Stop> {
+        self.backend
+            .events
+            .send(event)
+            .await
+            .map_err(|_| Stop::Cancel)
+    }
+
+    /// The end of a cancelled run: before `Bonded` the attempt is cancelled; after it, nothing.
+    async fn cancelled(&mut self) {
+        if self.bonded {
+            return;
+        }
+        self.inner.cancels.fetch_add(1, Ordering::SeqCst);
+        if self.open {
+            self.backend.events.send(PairEvent::PromptEnded).await.ok();
+        }
+        let late = self
+            .steps
+            .iter()
+            .find_map(|(d, s)| matches!(s, PairStep::BondOnCancel).then_some(*d));
+        if let Some(delay) = late {
+            // The bond lands even if nobody is watching; only a bond inside the watch is told.
+            self.bond();
+            sleep(Duration::from_millis(delay)).await;
+            if Duration::from_millis(delay) < BOND_WATCH {
+                self.backend
+                    .events
+                    .send(PairEvent::BondedAfterCancel)
+                    .await
+                    .ok();
+            }
+        }
+    }
+}
