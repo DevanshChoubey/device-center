@@ -1,0 +1,282 @@
+// Derived from BudsLink cambridgeBuds/cambridgeBudsSocket.js (TX queue :15, :87-98), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The transmit queue of a Cambridge session: one frame per [`TX_INTERVAL`], and the GETs sent
+//! but not yet answered.
+//!
+//! Upstream sends one queued frame per 100 ms and never waits for a reply. We keep the pacing for
+//! every frame, writes included, and add the waits: a GET that is not answered within
+//! [`READ_WAIT`] (a read) or [`WRITE_WAIT`] (the GET that confirms a write) of the moment it left
+//! the queue has failed (plan call 7). Replies are matched to the oldest GET of the same reply
+//! key, so a reply to a write's own GET is told apart from one to an earlier read.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use dc_protocol::cambridge::messages::Request;
+use tokio::time::Instant;
+
+/// The time between two frames we send (upstream `TX_INTERVAL_MS`).
+pub(super) const TX_INTERVAL: Duration = Duration::from_millis(100);
+/// How long a read GET waits for its reply, counted from when it left the queue.
+pub(super) const READ_WAIT: Duration = Duration::from_secs(5);
+/// How long a write waits for the reply to its confirming GET, counted from when that GET left
+/// the queue.
+pub(super) const WRITE_WAIT: Duration = Duration::from_secs(5);
+
+/// Why a frame is in the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Purpose {
+    /// An init or refresh request.
+    Read,
+    /// The SET of a write.
+    WriteSet,
+    /// The GET that confirms a write.
+    WriteGet,
+}
+
+/// A frame waiting for its turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Queued {
+    pub(super) request: Request,
+    pub(super) purpose: Purpose,
+}
+
+/// A GET that has been sent and not answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct InFlight {
+    pub(super) request: Request,
+    pub(super) purpose: Purpose,
+    pub(super) sent_at: Instant,
+}
+
+impl InFlight {
+    fn due(&self) -> Instant {
+        let wait = match self.purpose {
+            Purpose::WriteGet => WRITE_WAIT,
+            Purpose::Read | Purpose::WriteSet => READ_WAIT,
+        };
+        self.sent_at.checked_add(wait).unwrap_or(self.sent_at)
+    }
+}
+
+/// The reply key of a GET: the vendor and command its reply carries (`CaRsp`, request id +
+/// 0x0100). `None` for a request that has no reply to wait for.
+pub(super) fn reply_key(request: &Request) -> Option<(u16, u16)> {
+    match request {
+        Request::GetAppVersion
+        | Request::GetBattery
+        | Request::GetEqSlot
+        | Request::GetEqBands
+        | Request::GetGesture(_)
+        | Request::GetNoiseControl
+        | Request::GetVoicePrompt
+        | Request::GetAutoPowerOff
+        | Request::GetDynamicEq
+        | Request::GetGamingMode
+        | Request::GetWearDetection
+        | Request::GetMono
+        | Request::GetSleep
+        | Request::GetCodecs => {
+            let frame = request.frame();
+            Some((frame.vendor.0, frame.command.saturating_add(0x0100)))
+        }
+        Request::CsrHello
+        | Request::SetTransportInfo
+        | Request::RegisterNotification(_)
+        | Request::SetEqSlot(_)
+        | Request::SetEqBands(_)
+        | Request::SetGesture(..)
+        | Request::SetNoiseControl(_)
+        | Request::SetVoicePrompt(_)
+        | Request::SetAutoPowerOff(_)
+        | Request::SetToggle(..)
+        | Request::SetLdac(_) => None,
+    }
+}
+
+/// The paced transmit queue and the GETs awaiting a reply.
+#[derive(Debug)]
+pub(super) struct TxQueue {
+    queue: VecDeque<Queued>,
+    inflight: VecDeque<InFlight>,
+    /// The earliest the next frame may go out.
+    next_at: Instant,
+}
+
+impl TxQueue {
+    pub(super) fn new(now: Instant) -> Self {
+        Self {
+            queue: VecDeque::new(),
+            inflight: VecDeque::new(),
+            next_at: now,
+        }
+    }
+
+    pub(super) fn push(&mut self, request: Request, purpose: Purpose) {
+        self.queue.push_back(Queued { request, purpose });
+    }
+
+    /// Queues a read GET unless the same GET is already queued or awaiting its reply (a write's
+    /// confirming GET counts).
+    pub(super) fn push_read(&mut self, request: Request) {
+        if !self.has(&request) {
+            self.push(request, Purpose::Read);
+        }
+    }
+
+    /// Whether this request is queued or awaits its reply.
+    pub(super) fn has(&self, request: &Request) -> bool {
+        self.queue.iter().any(|q| q.request == *request)
+            || self.inflight.iter().any(|f| f.request == *request)
+    }
+
+    /// The next frame, if its turn has come; the next one is then due [`TX_INTERVAL`] later.
+    pub(super) fn pop_due(&mut self, now: Instant) -> Option<Queued> {
+        if now < self.next_at {
+            return None;
+        }
+        let queued = self.queue.pop_front()?;
+        self.next_at = now.checked_add(TX_INTERVAL).unwrap_or(now);
+        Some(queued)
+    }
+
+    /// A GET left the queue: its reply is awaited from `now`.
+    pub(super) fn sent(&mut self, queued: &Queued, now: Instant) {
+        if reply_key(&queued.request).is_some() {
+            self.inflight.push_back(InFlight {
+                request: queued.request.clone(),
+                purpose: queued.purpose,
+                sent_at: now,
+            });
+        }
+    }
+
+    /// The oldest awaited GET whose reply key is `key` and for which `accept` holds, removed.
+    pub(super) fn take_reply(
+        &mut self,
+        key: (u16, u16),
+        accept: impl Fn(&Request) -> bool,
+    ) -> Option<InFlight> {
+        let index = self
+            .inflight
+            .iter()
+            .position(|f| reply_key(&f.request) == Some(key) && accept(&f.request))?;
+        self.inflight.remove(index)
+    }
+
+    /// When the next queued frame may go out, if one is queued.
+    pub(super) fn next_send(&self) -> Option<Instant> {
+        (!self.queue.is_empty()).then_some(self.next_at)
+    }
+
+    /// When the earliest awaited reply stops counting, if any is awaited.
+    pub(super) fn next_expiry(&self) -> Option<Instant> {
+        self.inflight.iter().map(InFlight::due).min()
+    }
+
+    /// The awaited GETs whose wait is over, removed, oldest first.
+    pub(super) fn expired(&mut self, now: Instant) -> Vec<InFlight> {
+        let mut out = Vec::new();
+        let mut keep = VecDeque::new();
+        for f in self.inflight.drain(..) {
+            if f.due() <= now {
+                out.push(f);
+            } else {
+                keep.push_back(f);
+            }
+        }
+        self.inflight = keep;
+        out
+    }
+
+    /// Drops everything queued or awaited (the link ended).
+    pub(super) fn clear(&mut self) {
+        self.queue.clear();
+        self.inflight.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(now: Instant, ms: u64) -> Instant {
+        now.checked_add(Duration::from_millis(ms)).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn frames_leave_one_per_interval() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        q.push(Request::CsrHello, Purpose::Read);
+        q.push(Request::GetBattery, Purpose::Read);
+        assert!(q.pop_due(t0).is_some());
+        assert!(q.pop_due(at(t0, 99)).is_none());
+        assert_eq!(q.next_send(), Some(at(t0, 100)));
+        assert!(q.pop_due(at(t0, 100)).is_some());
+        assert_eq!(q.next_send(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_get_waits_from_the_moment_it_is_sent() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        q.push(Request::CsrHello, Purpose::Read);
+        q.push(Request::GetBattery, Purpose::Read);
+        let first = q.pop_due(t0).unwrap();
+        q.sent(&first, t0);
+        let second = q.pop_due(at(t0, 100)).unwrap();
+        q.sent(&second, at(t0, 100));
+        assert_eq!(q.next_expiry(), Some(at(t0, 5_100)));
+        assert_eq!(q.expired(at(t0, 5_099)).len(), 0);
+        let gone = q.expired(at(t0, 5_100));
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].request, Request::GetBattery);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_goes_to_the_oldest_get_of_its_key() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        q.push(Request::GetBattery, Purpose::Read);
+        q.push(Request::GetBattery, Purpose::WriteGet);
+        for step in 0..2 {
+            let item = q.pop_due(at(t0, 100 * step)).unwrap();
+            q.sent(&item, at(t0, 100 * step));
+        }
+        let key = reply_key(&Request::GetBattery).unwrap();
+        assert_eq!(key, (0x001D, 0x1B01));
+        assert_eq!(q.take_reply(key, |_| true).unwrap().purpose, Purpose::Read);
+        assert_eq!(
+            q.take_reply(key, |_| true).unwrap().purpose,
+            Purpose::WriteGet
+        );
+        assert!(q.take_reply(key, |_| true).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_is_not_queued_twice() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        q.push_read(Request::GetBattery);
+        q.push_read(Request::GetBattery);
+        let item = q.pop_due(t0).unwrap();
+        q.sent(&item, t0);
+        // awaiting its reply counts too
+        q.push_read(Request::GetBattery);
+        assert_eq!(q.next_send(), None);
+    }
+
+    #[test]
+    fn only_gets_have_a_reply_key() {
+        assert_eq!(reply_key(&Request::CsrHello), None);
+        assert_eq!(
+            reply_key(&Request::SetNoiseControl(
+                dc_protocol::cambridge::values::NoiseControl::Off
+            )),
+            None
+        );
+        assert_eq!(reply_key(&Request::GetNoiseControl), Some((0x0B9E, 0x010D)));
+    }
+}

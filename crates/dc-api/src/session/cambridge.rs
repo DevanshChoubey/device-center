@@ -1,20 +1,73 @@
-// Derived from BudsLink cambridgeBuds/cambridgeBudsSocket.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), cambridgeBuds/cambridgeBudsSocket.js (init :37-63, processData :100-141, handlers :143-265, setters :267-322), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Cambridge Audio session. This is a stub until the init and read paths land: it ends at once
-//! and every reading says the device did not reply.
+//! The Cambridge Audio session: paced init, reads, pushes, confirmed writes, stale on drop.
+//!
+//! Behaviour ported from upstream:
+//! - The init exchange: the CSR hello, the transport info, nine notification registrations, then
+//!   the reads, one frame per 100 ms (`postConnectInitialization`, :37-63; `TX_INTERVAL_MS`, :15).
+//! - Replies: the firmware text (0x0105), battery (0x1B01), EQ slot (0x0B02), EQ bands (0x0B05),
+//!   gestures (0x1704), the Cambridge settings, and the status push 0x0103 (`processData`).
+//! - Notifications 0x0A82 (EQ bands changed) and 0x1680 (a gesture changed) make upstream read
+//!   again; so do we, once.
+//!
+//! Our deviations (rule A5 and friends), not upstream:
+//! - No write at connect. Upstream selects the user EQ slot whenever the device is on another
+//!   (:166-171); we show the slot and leave it (plan call 2).
+//! - Every GET has a clock. A GET not answered within 5 s of the moment it left the queue turns
+//!   its reading into `Error(NoReply)` (plan call 7).
+//! - A reply to a GET is a `Snapshot`; a push, a reply nobody waited for and a SET reply with no
+//!   write pending are `Live`.
+//! - A write sends its SET once, then one GET, and counts only when that GET's reply is the
+//!   requested value (plan call 1; see `write`). It is never re-sent and there is one at a time.
+//! - A frame that does not decode, a checksummed frame and an unknown frame are logged at debug by
+//!   vendor, command and length, and change nothing else (plan calls 3 and 9).
 
-use dc_core::{Clock, LinkState, ReadError};
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::future::pending;
+
+use dc_core::{Clock, Freshness, LinkState, ReadError};
+use dc_protocol::cambridge::frame::{Decoder, Frame, encode};
+use dc_protocol::cambridge::messages::{
+    Message, MessageError, NOTIFICATION_FEATURES, Op, Request, decode,
+};
 use dc_protocol::cambridge::models::CambridgeModel;
+use dc_protocol::cambridge::values::Gesture;
 use dc_transport::Link;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::{Instant, sleep_until};
+use tracing::{Instrument as _, debug, info, info_span};
 
+mod queue;
+mod values;
+mod write;
+
+use self::queue::{InFlight, Purpose, Queued, TxQueue};
+use self::values::{Local, Settle, apply, fail_request, not_yet};
+use self::write::{Step, Target, WritePlan, plan_for};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
-use crate::DeviceSnapshot;
 use crate::cambridge_snapshot::cambridge_unreadable;
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
-/// Runs the session over `link` until it ends.
+/// The four gestures, in `Object.values(Gesture)` order (upstream :37-63).
+const GESTURES: [Gesture; 4] = [
+    Gesture::Single,
+    Gesture::Triple,
+    Gesture::Double,
+    Gesture::Long,
+];
+
+/// The feature named when a Cambridge session is asked for a setting of another brand.
+const FEATURE_OTHER: &str = "settings of another brand";
+
+/// Drives one Cambridge Audio device over `link` until the link closes or
+/// [`SessionCommand::Close`] arrives (or every command sender is dropped).
+///
+/// `state` must already hold the device's id, name, model and class; the session publishes every
+/// change to the readings and the link state through it. On return every value is stale and
+/// queued writes are refused with [`ApiError::NotConnected`].
 pub(crate) async fn run_cambridge(
     link: Link,
     model: &'static CambridgeModel,
@@ -22,11 +75,547 @@ pub(crate) async fn run_cambridge(
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
-    let now = clock.now();
-    state.send_modify(|s| {
-        s.link = LinkState::Connected { since: now };
-        cambridge_unreadable(s, model, &ReadError::NoReply);
-    });
-    drop((link, commands));
-    SessionEnd { initialised: false }
+    let span = info_span!("session", device = %state.borrow().id.short());
+    Session::new(link, model, clock, state, commands)
+        .run()
+        .instrument(span)
+        .await
 }
+
+/// Why the session ends.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// The link closed.
+    LinkLost,
+    /// The owner asked to close, or dropped every command sender.
+    Closed,
+}
+
+/// The write in flight.
+struct PendingWrite {
+    target: Target,
+    /// The steps still to send, after the one in flight.
+    rest: VecDeque<Step>,
+    /// The step whose SET and GET are queued or sent.
+    step: Step,
+    reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+struct Session {
+    rx: mpsc::Receiver<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    decoder: Decoder,
+    /// Frames decoded from received bytes and not handled yet, in arrival order.
+    inbox: VecDeque<Frame>,
+    model: &'static CambridgeModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    queue: TxQueue,
+    local: Local,
+    /// A reply to one of our GETs arrived on this link.
+    initialised: bool,
+    write: Option<PendingWrite>,
+}
+
+impl Session {
+    fn new(
+        link: Link,
+        model: &'static CambridgeModel,
+        clock: Clock,
+        state: watch::Sender<DeviceSnapshot>,
+        commands: mpsc::Receiver<SessionCommand>,
+    ) -> Self {
+        Self {
+            rx: link.rx,
+            tx: link.tx,
+            decoder: Decoder::new(),
+            inbox: VecDeque::new(),
+            model,
+            clock,
+            state,
+            commands,
+            queue: TxQueue::new(Instant::now()),
+            local: Local::default(),
+            initialised: false,
+            write: None,
+        }
+    }
+
+    async fn run(mut self) -> SessionEnd {
+        info!(model = self.model.name, "session started");
+        self.start();
+        let Err(stop) = self.serve().await;
+        self.finish(stop);
+        info!(?stop, "session ended");
+        SessionEnd {
+            initialised: self.initialised,
+        }
+    }
+
+    /// Link up. Whatever the caller seeded is not current until the device reports it on this
+    /// link (rule A2), and a reading that said the device is not connected or that another app
+    /// holds the channel is no longer true: it is "not read yet".
+    fn start(&mut self) {
+        let now = self.clock.now();
+        let model = self.model;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connected { since: now };
+            if s.cambridge.is_none() {
+                cambridge_unreadable(s, model, &ReadError::NotReadYet);
+            } else {
+                s.make_stale(now);
+                not_yet(s);
+            }
+        });
+        for request in self.init_requests() {
+            self.queue.push(request, Purpose::Read);
+        }
+    }
+
+    /// The init exchange, in upstream's order (:37-63). A feature the model lacks is not asked.
+    fn init_requests(&self) -> Vec<Request> {
+        let mut out = vec![Request::CsrHello, Request::SetTransportInfo];
+        out.extend(
+            NOTIFICATION_FEATURES
+                .iter()
+                .map(|f| Request::RegisterNotification(*f)),
+        );
+        out.extend(self.read_requests());
+        out
+    }
+
+    /// Every GET: what a refresh asks again.
+    fn read_requests(&self) -> Vec<Request> {
+        let caps = &self.model.caps;
+        let mut out = vec![Request::GetAppVersion, Request::GetBattery];
+        if caps.eq.is_some() {
+            out.push(Request::GetEqSlot);
+            out.push(Request::GetEqBands);
+        }
+        if caps.touch_controls {
+            out.extend(GESTURES.iter().map(|g| Request::GetGesture(*g)));
+        }
+        if !caps.noise_modes.is_empty() {
+            out.push(Request::GetNoiseControl);
+        }
+        if !caps.voice_prompts.is_empty() {
+            out.push(Request::GetVoicePrompt);
+        }
+        if !caps.auto_power_off.is_empty() {
+            out.push(Request::GetAutoPowerOff);
+        }
+        for (has, request) in [
+            (caps.dynamic_eq, Request::GetDynamicEq),
+            (caps.gaming_mode, Request::GetGamingMode),
+            (caps.wear_detection, Request::GetWearDetection),
+            (caps.mono, Request::GetMono),
+            (caps.sleep_mode, Request::GetSleep),
+            (caps.ldac, Request::GetCodecs),
+        ] {
+            if has {
+                out.push(request);
+            }
+        }
+        out
+    }
+
+    async fn serve(&mut self) -> Result<Infallible, Stop> {
+        loop {
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(&frame);
+                continue;
+            }
+            let now = Instant::now();
+            if let Some(queued) = self.queue.pop_due(now) {
+                self.send(queued, now).await?;
+                continue;
+            }
+            let expired = self.queue.expired(now);
+            if !expired.is_empty() {
+                for flight in expired {
+                    self.expire(&flight);
+                }
+                continue;
+            }
+            let wake = [self.queue.next_send(), self.queue.next_expiry()]
+                .into_iter()
+                .flatten()
+                .min();
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => match command {
+                    Some(command) => self.command(command),
+                    None => return Err(Stop::Closed),
+                },
+                () = async {
+                    match wake {
+                        Some(at) => sleep_until(at).await,
+                        None => pending().await,
+                    }
+                } => {}
+            }
+        }
+    }
+
+    fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
+        let Some(bytes) = chunk else {
+            return Err(Stop::LinkLost);
+        };
+        for result in self.decoder.push(&bytes) {
+            match result {
+                Ok(frame) => self.inbox.push_back(frame),
+                // Vendor and command only: nothing from the payload goes to a log.
+                Err(error) => debug!(%error, "frame dropped"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends one queued frame. A GET's wait starts now.
+    async fn send(&mut self, queued: Queued, now: Instant) -> Result<(), Stop> {
+        match encode(&queued.request.frame()) {
+            Ok(bytes) => {
+                self.queue.sent(&queued, now);
+                self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
+            }
+            Err(error) => {
+                debug!(%error, "request not sent");
+                Ok(())
+            }
+        }
+    }
+
+    fn command(&mut self, command: SessionCommand) {
+        match command {
+            SessionCommand::Set(setting, reply) => self.set(setting, reply),
+            SessionCommand::Refresh => {
+                for request in self.read_requests() {
+                    self.queue.push_read(request);
+                }
+            }
+            // Handled by `serve` through the closed channel: `Close` ends the session there.
+            SessionCommand::Close => self.commands.close(),
+        }
+    }
+
+    /// Checks a setting and, if it can be written, marks it pending and queues its first step.
+    fn set(&mut self, setting: Setting, reply: oneshot::Sender<Result<WriteOutcome, ApiError>>) {
+        match self.begin(setting) {
+            Ok(plan) => {
+                let WritePlan { target, steps } = plan;
+                let mut rest: VecDeque<Step> = steps.into();
+                let Some(step) = rest.pop_front() else {
+                    let _ = reply.send(Err(ApiError::StateUnknown {
+                        feature: "settings",
+                    }));
+                    return;
+                };
+                self.queue_step(&step);
+                self.write = Some(PendingWrite {
+                    target,
+                    rest,
+                    step,
+                    reply,
+                });
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    fn begin(&mut self, setting: Setting) -> Result<WritePlan, ApiError> {
+        let setting = match setting {
+            Setting::Cambridge(setting) => setting,
+            Setting::Listening(_)
+            | Setting::EqPreset(_)
+            | Setting::EqBands(_)
+            | Setting::SpeakToChat(_)
+            | Setting::SpeakToChatConfig(_)
+            | Setting::Dsee(_)
+            | Setting::PauseWhenTakenOff(_)
+            | Setting::AutoPowerOff(_)
+            | Setting::VoiceNotifications(_)
+            | Setting::Galaxy(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_OTHER,
+                    model: self.model.name,
+                });
+            }
+        };
+        if self.write.is_some() {
+            return Err(ApiError::WritePending);
+        }
+        let readings = self.state.borrow().cambridge.clone();
+        let readings = readings.ok_or(ApiError::StateUnknown {
+            feature: "settings",
+        })?;
+        let plan = plan_for(&setting, &readings, self.model, &self.local)?;
+        let now = self.clock.now();
+        let target = plan.target.clone();
+        let mut result = Ok(());
+        self.state.send_if_modified(|s| match s.cambridge.as_mut() {
+            Some(c) => match target.mark_pending(c, now) {
+                Ok(()) => true,
+                Err(error) => {
+                    result = Err(error);
+                    false
+                }
+            },
+            None => false,
+        });
+        result?;
+        Ok(plan)
+    }
+
+    fn queue_step(&mut self, step: &Step) {
+        self.queue.push(step.set.clone(), Purpose::WriteSet);
+        self.queue.push(step.get.clone(), Purpose::WriteGet);
+    }
+
+    fn handle_frame(&mut self, frame: &Frame) {
+        let key = (frame.vendor.0, frame.command);
+        match decode(frame) {
+            Ok(Message::Unknown {
+                vendor,
+                command,
+                len,
+            }) => {
+                debug!(vendor, command, len, "message not handled");
+            }
+            Ok(message) => self.handle_message(key, message),
+            Err(MessageError::BadLength { command, len }) => {
+                debug!(
+                    command,
+                    len, "reply does not fit its layout; nothing applied"
+                );
+                self.bad_reply(key, command, len);
+            }
+        }
+    }
+
+    /// A reply that did not decode: the GET it answers, if any, ends with `InvalidValue`.
+    fn bad_reply(&mut self, key: (u16, u16), command: u16, len: usize) {
+        let Some(flight) = self.queue.take_reply(key, |_| true) else {
+            return;
+        };
+        let error = ReadError::InvalidValue {
+            what: "reply length",
+            raw: u32::try_from(len).unwrap_or(u32::MAX),
+        };
+        debug!(command, "get answered with a reply that does not fit");
+        let InFlight {
+            request, purpose, ..
+        } = flight;
+        match purpose {
+            Purpose::WriteGet => self.conclude(false, false),
+            Purpose::Read | Purpose::WriteSet => {
+                self.state.send_modify(|s| {
+                    fail_request(s, &mut self.local, &request, &error);
+                });
+            }
+        }
+    }
+
+    fn handle_message(&mut self, key: (u16, u16), message: Message) {
+        match message {
+            Message::EqBandsChanged => {
+                self.queue.push_read(Request::GetEqBands);
+                return;
+            }
+            Message::GestureChanged(gesture) => {
+                self.queue.push_read(Request::GetGesture(gesture));
+                return;
+            }
+            Message::AppVersion(_)
+            | Message::Battery(_)
+            | Message::StatusBattery { .. }
+            | Message::EqSlot(_)
+            | Message::EqBands(_)
+            | Message::Gesture { .. }
+            | Message::NoiseControl { .. }
+            | Message::VoicePrompt { .. }
+            | Message::AutoPowerOff { .. }
+            | Message::Toggle { .. }
+            | Message::Ldac(_)
+            | Message::Unknown { .. } => {}
+        }
+        let now = self.clock.now();
+        // A SET reply never answers one of our GETs; everything else may.
+        let answers_get = !matches!(reply_op(&message), Some(Op::Set));
+        let flight = if answers_get {
+            let message_ref = &message;
+            self.queue
+                .take_reply(key, |request| answers(request, message_ref))
+        } else {
+            None
+        };
+        let model = self.model;
+        match flight {
+            Some(InFlight {
+                purpose: Purpose::WriteGet,
+                ..
+            }) => self.settle(message),
+            Some(InFlight { .. }) => {
+                self.initialised = true;
+                let freshness = Freshness::Snapshot { read_at: now };
+                self.state.send_modify(|s| {
+                    apply(s, model, &mut self.local, message, freshness, Settle::No);
+                });
+            }
+            None => {
+                // A push, a SET reply, or a reply nobody waits for: current as received.
+                let freshness = Freshness::Live { received_at: now };
+                self.state.send_modify(|s| {
+                    apply(s, model, &mut self.local, message, freshness, Settle::No);
+                });
+            }
+        }
+    }
+
+    /// The reply to the GET that confirms the write.
+    fn settle(&mut self, message: Message) {
+        let now = self.clock.now();
+        let model = self.model;
+        let Some(write) = self.write.as_ref() else {
+            return;
+        };
+        let verdict = write.step.expect.verdict(&message);
+        let more = !write.rest.is_empty();
+        let freshness = Freshness::Snapshot { read_at: now };
+        match verdict {
+            // Not a usable report of the setting: the write is not confirmed.
+            None => self.conclude(false, false),
+            // The slot step of a two-step equalizer write went through: the bands follow.
+            Some(true) if more => {
+                self.state.send_modify(|s| {
+                    apply(s, model, &mut self.local, message, freshness, Settle::No);
+                });
+                self.next_step();
+            }
+            Some(verdict) => {
+                self.state.send_modify(|s| {
+                    apply(
+                        s,
+                        model,
+                        &mut self.local,
+                        message,
+                        freshness,
+                        Settle::Yes(Some(verdict)),
+                    );
+                });
+                self.conclude(verdict, true);
+            }
+        }
+    }
+
+    fn next_step(&mut self) {
+        let Some(write) = self.write.as_mut() else {
+            return;
+        };
+        match write.rest.pop_front() {
+            Some(step) => {
+                write.step = step.clone();
+                self.queue_step(&step);
+            }
+            None => self.conclude(false, false),
+        }
+    }
+
+    /// Ends the write. `applied` says the reading already shows the device's report; otherwise
+    /// the pending state is timed out.
+    fn conclude(&mut self, confirmed: bool, applied: bool) {
+        let Some(write) = self.write.take() else {
+            return;
+        };
+        if !applied {
+            self.state.send_modify(|s| {
+                if let Some(c) = s.cambridge.as_mut() {
+                    write.target.time_out(c);
+                }
+            });
+        }
+        let outcome = if confirmed {
+            WriteOutcome::Confirmed
+        } else {
+            WriteOutcome::NotConfirmed
+        };
+        let _ = write.reply.send(Ok(outcome));
+    }
+
+    /// An awaited GET got no reply in time.
+    fn expire(&mut self, flight: &InFlight) {
+        match flight.purpose {
+            Purpose::WriteGet => self.conclude(false, false),
+            Purpose::Read | Purpose::WriteSet => {
+                debug!("no reply within 5 s");
+                self.state.send_modify(|s| {
+                    fail_request(s, &mut self.local, &flight.request, &ReadError::NoReply);
+                });
+            }
+        }
+    }
+
+    /// The session ends: every value turns stale, a write in flight is not confirmed, queued
+    /// writes are refused.
+    fn finish(&mut self, stop: Stop) {
+        let now = self.clock.now();
+        let link = match stop {
+            Stop::LinkLost => LinkState::Lost { at: now },
+            Stop::Closed => LinkState::NotConnected {
+                last_seen: Some(now),
+            },
+        };
+        self.state.send_modify(|s| {
+            s.link = link;
+            s.make_stale(now);
+        });
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
+        }
+        self.queue.clear();
+        self.commands.close();
+        while let Ok(command) = self.commands.try_recv() {
+            match command {
+                SessionCommand::Set(_, reply) => {
+                    let _ = reply.send(Err(ApiError::NotConnected));
+                }
+                SessionCommand::Refresh | SessionCommand::Close => {}
+            }
+        }
+    }
+}
+
+/// Which request a decoded reply answers, where the message says (a notification never does).
+fn reply_op(message: &Message) -> Option<Op> {
+    match message {
+        Message::NoiseControl { reply_to, .. }
+        | Message::VoicePrompt { reply_to, .. }
+        | Message::AutoPowerOff { reply_to, .. }
+        | Message::Toggle { reply_to, .. } => Some(*reply_to),
+        Message::AppVersion(_)
+        | Message::Battery(_)
+        | Message::StatusBattery { .. }
+        | Message::EqSlot(_)
+        | Message::EqBands(_)
+        | Message::EqBandsChanged
+        | Message::Gesture { .. }
+        | Message::GestureChanged(_)
+        | Message::Ldac(_)
+        | Message::Unknown { .. } => None,
+    }
+}
+
+/// Whether `message` can be the reply to `request` beyond the reply key: a gesture reply names
+/// its gesture.
+fn answers(request: &Request, message: &Message) -> bool {
+    match (request, message) {
+        (Request::GetGesture(want), Message::Gesture { gesture, .. }) => want == gesture,
+        (Request::GetGesture(_), _) => false,
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests;
