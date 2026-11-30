@@ -1,5 +1,6 @@
 //! Opening an RFCOMM link: find the service, connect a `StreamSocket`, and pump bytes both ways.
 
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use windows::Devices::Bluetooth::Rfcomm::{RfcommDeviceServicesResult, RfcommServiceId};
@@ -10,12 +11,14 @@ use windows::Storage::Streams::{Buffer, DataReader, DataWriter, InputStreamOptio
 use windows::core::{GUID, HSTRING};
 
 use super::cancel::awaited;
-use super::{is_null_result, win_error};
+use super::{is_null_result, timeout, win_error};
 use crate::addr::addr_to_u64;
 use crate::error::{WinError, from_bluetooth_error};
 use crate::guid::guid_u128;
-use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, READ_CHUNK, RawLink};
-use crate::stream::{EndReason, Half, LinkEnd, WriteStep, read_end_reason, teardown};
+use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, READ_CHUNK_U32, RawLink};
+use crate::stream::{
+    EndReason, Half, LinkEnd, WriteStep, read_end_reason, read_len, store_end_reason, teardown,
+};
 
 /// Closes the socket when dropped, so a timeout or a dropped `open` leaves no channel behind.
 struct SocketGuard(Option<StreamSocket>);
@@ -50,13 +53,17 @@ impl Drop for SocketGuard {
 
 /// Opens the link within [`OPEN_TIMEOUT`]. Dropping the future cancels every pending operation
 /// (each await is behind a cancel guard) and closes the socket.
-pub(super) async fn open_rfcomm(addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, WinError> {
-    tokio::time::timeout(OPEN_TIMEOUT, connect(addr, service))
+pub(super) async fn open_rfcomm(
+    handle: &Handle,
+    addr: [u8; 6],
+    service: [u8; 16],
+) -> Result<RawLink, WinError> {
+    timeout(handle, OPEN_TIMEOUT, connect(handle, addr, service))
         .await
         .map_err(|_| WinError::Timeout)?
 }
 
-async fn connect(addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, WinError> {
+async fn connect(handle: &Handle, addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, WinError> {
     let device = match awaited!(BluetoothDevice::FromBluetoothAddressAsync(addr_to_u64(
         addr
     ))) {
@@ -90,14 +97,17 @@ async fn connect(addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, WinError> 
     // The stream interfaces are `!Send`: each task takes its stream from the (Send) socket itself.
     // Fetching them here too surfaces a failure as an open error, not a silent dead link.
     sock.InputStream().map_err(|e| win_error(&e))?;
-    sock.OutputStream().map_err(|e| win_error(&e))?;
+    // The writer is created here, so a failure is an open error, not a link that is lost at once.
+    let output = sock.OutputStream().map_err(|e| win_error(&e))?;
+    let data_writer = DataWriter::CreateDataWriter(&output).map_err(|e| win_error(&e))?;
 
     let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
     let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
     let watch = to_host.clone();
-    let reader = tokio::spawn(read_loop(sock.clone(), to_host));
-    let writer = tokio::spawn(write_loop(sock, from_host));
-    tokio::spawn(supervise(socket, reader, writer, watch));
+    // Spawned on the runtime captured at `WinBluetooth::new`, so no executor can panic here.
+    let reader = handle.spawn(read_loop(sock, to_host));
+    let writer = handle.spawn(write_loop(data_writer, from_host));
+    handle.spawn(supervise(socket, reader, writer, watch));
     tracing::debug!("rfcomm link open");
     Ok(RawLink { rx, tx })
 }
@@ -134,12 +144,8 @@ async fn supervise(
             Half::Writer => writer.abort(),
         }
     }
-    // An aborted reader cancels its own read. Without a close the guard still closes on drop.
-    let close = if plan.close_socket {
-        socket.close()
-    } else {
-        Ok(())
-    };
+    // An aborted reader cancels its own read. The socket is always closed, whatever the end.
+    let close = socket.close();
     drop(watch);
     let reason = reason.map_or_else(
         || "host closed or task aborted".to_owned(),
@@ -174,7 +180,7 @@ async fn read_loop(socket: StreamSocket, to_host: mpsc::Sender<Vec<u8>>) -> EndR
 /// One partial read; the error is the HRESULT.
 async fn read_chunk(socket: &StreamSocket) -> Result<Vec<u8>, u32> {
     let fail = |e: windows::core::Error| e.code().0.cast_unsigned();
-    let chunk = u32::try_from(READ_CHUNK).map_err(|_| 0x8007_000E_u32)?;
+    let chunk = READ_CHUNK_U32;
     let buf = Buffer::Create(chunk).map_err(fail)?;
     // The `!Send` stream interface is dropped before the await; the operation is `Send`.
     let op = socket
@@ -182,7 +188,7 @@ async fn read_chunk(socket: &StreamSocket) -> Result<Vec<u8>, u32> {
         .and_then(|input| input.ReadAsync(&buf, chunk, InputStreamOptions::Partial));
     let done = awaited!(op).map_err(fail)?;
     let len = done.Length().map_err(fail)?;
-    let mut bytes = vec![0u8; usize::try_from(len).map_err(|_| 0x8007_000E_u32)?];
+    let mut bytes = vec![0u8; read_len(len, chunk)?];
     DataReader::FromBuffer(&done)
         .and_then(|r| r.ReadBytes(&mut bytes))
         .map_err(fail)?;
@@ -190,21 +196,19 @@ async fn read_chunk(socket: &StreamSocket) -> Result<Vec<u8>, u32> {
 }
 
 /// Host to device, until `tx` is dropped or a write fails. A failed write is never retried.
-async fn write_loop(socket: StreamSocket, mut from_host: mpsc::Receiver<Vec<u8>>) -> EndReason {
+async fn write_loop(writer: DataWriter, mut from_host: mpsc::Receiver<Vec<u8>>) -> EndReason {
     let fail = |e: windows::core::Error| e.code().0.cast_unsigned();
-    let writer = match socket
-        .OutputStream()
-        .and_then(|output| DataWriter::CreateDataWriter(&output))
-    {
-        Ok(w) => w,
-        Err(e) => return EndReason::WriteFailed(WriteStep::Setup, fail(e)),
-    };
     while let Some(chunk) = from_host.recv().await {
         if let Err(e) = writer.WriteBytes(&chunk) {
             return EndReason::WriteFailed(WriteStep::WriteBytes, fail(e));
         }
-        if let Err(e) = awaited!(writer.StoreAsync()) {
-            return EndReason::WriteFailed(WriteStep::StoreAsync, fail(e));
+        match awaited!(writer.StoreAsync()) {
+            Ok(stored) => {
+                if let Some(reason) = store_end_reason(stored, chunk.len()) {
+                    return reason;
+                }
+            }
+            Err(e) => return EndReason::WriteFailed(WriteStep::StoreAsync, fail(e)),
         }
         if let Err(e) = awaited!(writer.FlushAsync()) {
             return EndReason::WriteFailed(WriteStep::FlushAsync, fail(e));

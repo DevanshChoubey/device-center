@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 #[cfg(target_os = "windows")]
 use dc_transport_windows::WinBluetooth;
-#[cfg(target_os = "windows")]
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
 #[cfg(target_os = "windows")]
@@ -31,14 +31,17 @@ pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, Tra
 
 /// The Windows Bluetooth stack as a [`Transport`].
 ///
-/// Listing, forgetting and opening an RFCOMM link work. `events` is a closed stream; `scan` and
-/// `pair` keep the trait's `NotOnThisPlatform` defaults. Recovery when the user turns Bluetooth
-/// on arrives with W4b (events); until then a relist happens only on a supervisor exit or a
-/// forget.
+/// Listing, forgetting, opening an RFCOMM link and connection events work; `scan` and `pair` keep
+/// the trait's `NotOnThisPlatform` defaults. The events come from a `DeviceWatcher`, a connection
+/// handler per paired device and the radio's state (`pending` until hardware steps W-5 to W-9).
+/// A radio change is reported as `Changed` for one device, not `Disconnected` for each: the
+/// manager lists again on any event, which is what the `Transport::events` contract needs.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 pub struct WinRtTransport {
     bt: WinBluetooth,
+    /// The runtime the event forwarder runs on, captured at `new` as `bluez.rs` does.
+    handle: Handle,
 }
 
 #[cfg(target_os = "windows")]
@@ -47,10 +50,13 @@ impl WinRtTransport {
     /// `paired_devices` and `forget`, so the manager keeps running and recovers.
     ///
     /// # Errors
-    /// [`TransportError::AdapterMissing`] or the lookup's own failure.
+    /// [`TransportError::AdapterMissing`], an error when no tokio runtime is running, or the
+    /// lookup's own failure.
     pub async fn new() -> Result<Self, TransportError> {
+        let handle = Handle::try_current().map_err(|_| map_error(WinError::NoRuntime))?;
         Ok(Self {
             bt: WinBluetooth::new().await.map_err(map_error)?,
+            handle,
         })
     }
 }
@@ -99,12 +105,37 @@ impl Transport for WinRtTransport {
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
-        // No events is the truthful answer of a transport that cannot watch yet: the sender is
-        // dropped at once, and the manager already handles a closed stream.
-        tracing::debug!("windows events not watched yet; the stream is closed");
-        let (_tx, rx) = mpsc::channel(1);
-        rx
+        forward(self.bt.events(), &self.handle)
     }
+}
+
+/// Maps the watcher's [`RawEvent`]s to [`TransportEvent`]s on a bounded stream. The stream ends
+/// when the watcher's does, and dropping it drops `raw`, which stops the watcher.
+#[cfg_attr(
+    not(any(test, target_os = "windows")),
+    expect(dead_code, reason = "only the WinRT transport calls it")
+)]
+pub(crate) fn forward(
+    mut raw: mpsc::Receiver<RawEvent>,
+    handle: &Handle,
+) -> mpsc::Receiver<TransportEvent> {
+    let (tx, rx) = mpsc::channel(dc_transport_windows::EVENT_CAPACITY);
+    handle.spawn(async move {
+        loop {
+            tokio::select! {
+                () = tx.closed() => break,
+                next = raw.recv() => match next {
+                    Some(event) => {
+                        if tx.send(to_event(event)).await.is_err() {
+                            break;
+                        }
+                    }
+                    None => break,
+                },
+            }
+        }
+    });
+    rx
 }
 
 /// Maps a Windows error to the transport's error. Text is fixed English, never an OS string.
@@ -132,6 +163,9 @@ pub(crate) fn map_error(e: WinError) -> TransportError {
         },
         WinError::UnpairInProgress => {
             TransportError::Os("Windows is already removing this device".to_owned())
+        }
+        WinError::NoRuntime => {
+            TransportError::Os("device-center's async runtime is not running".to_owned())
         }
         WinError::BluetoothStatus(c) => TransportError::Os(format!("Windows Bluetooth status {c}")),
         WinError::Hresult(h) => TransportError::Os(format!("Windows error 0x{h:08X}")),
@@ -165,14 +199,14 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
         modalias,
         uuids: uuids.into_iter().map(Uuid128).collect(),
         connected: d.connected,
-        identity_known: true,
+        identity_known: d.identity_read,
     }
 }
 
 /// Maps a WinRT event to a [`TransportEvent`].
 #[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the event watcher calls it once written")
+    not(any(test, target_os = "windows")),
+    expect(dead_code, reason = "only the WinRT transport calls it")
 )]
 pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
     match e {
@@ -232,8 +266,10 @@ mod tests {
             }),
             uuids: vec![[2; 16], [1; 16], [2; 16]],
             connected: true,
+            identity_read: true,
         });
         assert_eq!(d.modalias.as_deref(), Some("bluetooth:v054Cp0D58d0C00"));
+        assert!(d.identity_known);
         assert_eq!(d.uuids, vec![Uuid128([1; 16]), Uuid128([2; 16])]);
     }
 
@@ -255,6 +291,7 @@ mod tests {
                 pnp,
                 uuids: vec![],
                 connected: false,
+                identity_read: true,
             })
         };
         assert_eq!(device(pick_pnp(&[id(7)])).modalias, None);
@@ -262,6 +299,52 @@ mod tests {
             device(pick_pnp(&[id(7), id(1)])).modalias.as_deref(),
             Some("bluetooth:v054Cp0D58d0C00")
         );
+    }
+
+    #[test]
+    fn unread_service_records_are_not_identified() {
+        // W3 parked item (c), the macOS ruling (M3 review I1): a disconnected device with a cold
+        // cache is "not identified yet", never "no services".
+        let d = to_paired(RawDevice {
+            addr: [2, 0, 0, 0, 0, 1],
+            name: None,
+            pnp: None,
+            uuids: vec![],
+            connected: false,
+            identity_read: false,
+        });
+        assert!(!d.identity_known);
+    }
+
+    #[test]
+    fn missing_runtime_is_a_typed_error() {
+        assert_eq!(
+            map_error(WinError::NoRuntime),
+            TransportError::Os("device-center's async runtime is not running".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn forwarded_events_map_and_end_with_the_source() {
+        let a = [2, 0, 0, 0, 0, 1];
+        let (raw_tx, raw_rx) = mpsc::channel(4);
+        let mut rx = forward(raw_rx, &tokio::runtime::Handle::current());
+        assert!(raw_tx.send(RawEvent::Connected(a)).await.is_ok());
+        assert!(raw_tx.send(RawEvent::Changed(a)).await.is_ok());
+        assert_eq!(rx.recv().await, Some(TransportEvent::Connected(BtAddr(a))));
+        assert_eq!(rx.recv().await, Some(TransportEvent::Changed(BtAddr(a))));
+        // The watcher ending closes the stream.
+        drop(raw_tx);
+        assert_eq!(rx.recv().await, None);
+    }
+
+    #[tokio::test]
+    async fn dropping_the_stream_stops_the_source() {
+        let (raw_tx, raw_rx) = mpsc::channel::<RawEvent>(4);
+        let rx = forward(raw_rx, &tokio::runtime::Handle::current());
+        drop(rx);
+        // The forwarder drops the raw receiver, which is what stops the watcher.
+        raw_tx.closed().await;
     }
 
     #[test]

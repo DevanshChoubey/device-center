@@ -1,7 +1,7 @@
 //! The pure rules of a WinRT listing: when to ask the OS again, how UUID sources merge, and what
 //! a radio state means.
 
-use crate::{PnpId, WinError, from_bluetooth_error};
+use crate::{PnpId, WinError, from_bluetooth_error, from_hresult};
 
 /// Whether a listing must ask the OS once more with `BluetoothCacheMode::Uncached`: true when
 /// the cached SDP records or the cached RFCOMM services came back empty. It runs once per
@@ -9,6 +9,38 @@ use crate::{PnpId, WinError, from_bluetooth_error};
 #[must_use]
 pub fn needs_uncached_requery(sdp_records: usize, rfcomm_uuids: usize) -> bool {
     sdp_records == 0 || rfcomm_uuids == 0
+}
+
+/// Whether a listing read a device's service records, so its UUIDs and `PnP` ID mean something.
+///
+/// `false` is "not identified yet" (never "no services", rule A1): the RFCOMM status was
+/// `DeviceNotConnected` or the device is disconnected, and the cache held nothing, or the uncached requery timed out. A
+/// connected device whose services came back empty did answer, so it is `true`.
+#[must_use]
+pub fn identity_read(
+    connected: bool,
+    not_connected_status: bool,
+    requery_timed_out: bool,
+    sdp_records: usize,
+    rfcomm_uuids: usize,
+) -> bool {
+    if requery_timed_out {
+        return false;
+    }
+    // A disconnected device with nothing cached is unread whatever status Windows gave: whether
+    // it says `DeviceNotConnected` or an empty `Success` is `pending` (hardware step W-1).
+    let cold = !connected || not_connected_status;
+    !(cold && sdp_records == 0 && rfcomm_uuids == 0)
+}
+
+/// Maps the failure of the default-adapter lookup. A null result (code 0) means there is no
+/// adapter; any other failure keeps its own typed mapping, so a refusal is not read as "missing".
+#[must_use]
+pub fn adapter_lookup_error(hresult: u32) -> WinError {
+    match hresult {
+        0 => WinError::AdapterMissing,
+        other => from_hresult(other),
+    }
 }
 
 /// The RFCOMM and SDP service UUIDs as one sorted list without duplicates.
@@ -86,6 +118,41 @@ mod tests {
         assert!(needs_uncached_requery(0, 3));
         assert!(needs_uncached_requery(2, 0));
         assert!(!needs_uncached_requery(2, 3));
+    }
+
+    #[test]
+    fn identity_is_unread_only_when_nothing_could_be_read() {
+        // Behaviour defined here, matching the macOS ruling (M3 review I1): a cold cache is
+        // "not identified yet", never "no services", and never a failed listing.
+        // A disconnected device (RFCOMM status DeviceNotConnected) with no cached records.
+        assert!(!identity_read(false, true, false, 0, 0));
+        // Whatever status Windows gives a disconnected device with an empty cache (I4).
+        assert!(!identity_read(false, false, false, 0, 0));
+        // The same device with cached records, or one record kind, was read.
+        assert!(identity_read(false, true, false, 2, 3));
+        assert!(identity_read(false, true, false, 0, 1));
+        assert!(identity_read(false, true, false, 1, 0));
+        // A connected device whose (uncached) services came back: truly no services.
+        assert!(identity_read(true, false, false, 0, 0));
+        // The uncached requery timed out: nothing was learned.
+        assert!(!identity_read(true, false, true, 0, 0));
+        assert!(!identity_read(true, false, true, 2, 0));
+    }
+
+    #[test]
+    fn adapter_lookup_errors_stay_typed() {
+        // Behaviour defined here (W3 review M2): only a null adapter is "missing"; any other
+        // failure keeps its own mapping instead of reading as "no adapter".
+        assert_eq!(adapter_lookup_error(0), WinError::AdapterMissing);
+        assert_eq!(
+            adapter_lookup_error(0x8007_0005),
+            WinError::PermissionDenied
+        );
+        assert_eq!(adapter_lookup_error(0x8007_05B4), WinError::Timeout);
+        assert_eq!(
+            adapter_lookup_error(0x8000_4005),
+            WinError::Hresult(0x8000_4005)
+        );
     }
 
     #[test]

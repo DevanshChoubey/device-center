@@ -29,30 +29,50 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **W-0 Install.** Unzip `device-center-<v>-x86_64-pc-windows-msvc.zip`. Open PowerShell in the
   folder. If SmartScreen blocks `device-center.exe`: **More info › Run anyway**. The build is
   unsigned.
-- **W-1 List.** `.\dc.exe list`. Expect one line with a short id, the name, `WH-1000XM4` and
+- **W-1 List.** `.\dcx.exe list`. Expect one line with a short id, the name, `WH-1000XM4` and
   `connected`.
   - "model not recognised" is a failure: capture `--log debug list`. The `listed` line shows the
     modalias and UUIDs Windows gave.
-- **W-2 Address order** (Calls made item 10). Run `.\dc.exe list` twice and expect the same short
+  - Also try it with the XM4 switched off (paired, not connected) and Windows' Bluetooth cache
+    cold (`pending`: whether Windows answers `DeviceNotConnected` or an empty success here; either
+    way the device must read "not identified yet") (first start after pairing). Expect the device listed as "not identified yet", never
+    "model not recognised" and never a failed listing. With debug logging on, an "uncached
+    service query timed out" line means the 5 s re-query limit was hit; record it (`pending`:
+    the limit is our choice).
+- **W-2 Address order** (Calls made item 10). Run `.\dcx.exe list` twice and expect the same short
   id. Then connect the XM4 to Linux with the same id key copied from
   `%APPDATA%\device-center\` to `~/.local/share/device-center/`. The same short id there
   confirms the byte order. This is optional; if skipped, the address test stays `pending`.
-- **W-3 Battery.** `.\dc.exe status <id>`. Expect a battery percentage marked live or snapshot
+- **W-3 Battery.** `.\dcx.exe status <id>`. Expect a battery percentage marked live or snapshot
   with a time, plus firmware. Compare it with the headphones' own voice prompt (short press of
   the power button). Never "0%" when unknown.
-- **W-4 Mode switch.** Run `.\dc.exe set <id> mode ambient --level 10`, then `.\dc.exe set <id>
-  mode nc`. Each prints confirmed, and you hear the change. `.\dc.exe status <id>` shows the new
+- **W-4 Mode switch.** Run `.\dcx.exe set <id> mode ambient --level 10`, then `.\dcx.exe set <id>
+  mode nc`. Each prints confirmed, and you hear the change. `.\dcx.exe status <id>` shows the new
   mode.
-- **W-5 Live change.** `.\dc.exe watch <id>`; press the NC/ambient button on the headphones. Each
+- **W-4b Events** (W4b, `pending`: Microsoft's pages do not say when each fires). With
+  `.\dcx.exe watch <id>` running, switch the headphones off, then on. Expect a disconnected and a
+  connected update within a few seconds each, with no manual refresh. Then pair and unpair another
+  device in Windows Settings: expect the list to refresh once each time (more than one refresh per
+  action means `DeviceWatcher.Updated` is noisy; record the count).
+  - Idle device (`pending`: a relist right after the callback must see the new status): with no
+    `watch` running and the app open, switch the XM4 on. Expect "connected" within a few seconds,
+    without any link having been opened.
+  - Startup gap: quit the app, switch the XM4 on, start the app. Expect it connected, and no
+    device left shown "not connected" after a few seconds. Debug logging shows
+  "connection watcher started"; a "connection watcher stopped" warning is a failure.
+- **W-5 Live change.** `.\dcx.exe watch <id>`; press the NC/ambient button on the headphones. Each
   press prints a new mode within about 2 s. Ctrl-C ends it.
 - **W-6 Disconnect, nothing stale shown as current.** Keep `watch` running and switch the
   headphones off.
   - Expect a "link lost" line, and later values that are stale.
-  - `.\dc.exe status <id>` must not show the battery as live: it shows it as earlier (stale) or
+  - `.\dcx.exe status <id>` must not show the battery as live: it shows it as earlier (stale) or
     not connected.
   - With debug logging on, the "rfcomm link closed" line gives the reason (eof, read or write
     HRESULT) and the close result. Record it; it settles whether a zero-length read is end of
     stream and whether `Close` ends a pending read.
+  - If another app (the Sony app, say) holds the channel, record the HRESULT `open` shows: a
+    busy channel maps to a generic "Windows error 0x..." until a code is observed (W4a review M9,
+    rule A6: no guessed code).
   - Also record the negotiated `RfcommDeviceService.ProtectionLevel` against `MaxProtectionLevel`
     (`pending`: the protection level `ConnectAsync` uses is not documented).
 - **W-7 Reconnect.** Switch the headphones on. `watch`, or a new `status`, shows them connected
@@ -63,11 +83,17 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   - Switch the headphones off: the page marks values as earlier or stale and shows the link
     lost. Switch them on: it recovers.
   - No console window opens.
-- **W-9 Bluetooth off.** Turn Bluetooth off in Settings, then `.\dc.exe list`. Expect exactly
+- **W-9 Bluetooth off** (`pending`: that `Radio.StateChanged` reaches the watcher, and that
+  `DeviceWatcher.Stopped` fires if the watcher aborts). Turn
+  Bluetooth off in Settings, then `.\dcx.exe list`. Expect exactly
   `Cannot list paired Bluetooth devices: Bluetooth error: the Bluetooth adapter is switched off`
   and exit code 1. With the app open, the same change shows the devices as not connected, and
   turning Bluetooth on again recovers without restarting the app. Check with `$LASTEXITCODE`. Turn
-  Bluetooth back on.
+  Bluetooth back on. With debug logging on, after off and on the log must still show events and no
+  "connection watcher stopped" or "aborted" warning; if it does, the stream has ended and that is
+  a failure to record. Also start the app with Bluetooth already off, then turn it on: the
+  paired devices must appear without a restart (`pending`: whether `FromIdAsync` works with the
+  radio off; the radio change retries it).
 - **W-10 Forget** (optional, sensitive; you will have to pair again).
   - In the app, open the headphones page › Forget. The dialog names the device and model;
     confirm.
@@ -80,7 +106,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   to Applications. The first launch: Finder › Applications › right-click `device-center` ›
   **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
 - **M-1 Does `dc` prompt or die** (do this first). In Terminal, run
-  `/Applications/device-center.app/Contents/MacOS/dc list`.
+  `/Applications/device-center.app/Contents/MacOS/dcx list`.
   - Expect a Bluetooth permission prompt, for Terminal or for `dc`. Allow it.
   - If the process instead ends with "Abort trap", or the log mentions a missing usage
     description, record it: the embedded plist did not take effect.
@@ -88,7 +114,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     apps, not devices, but read it before sharing.
 - **M-2 App permission.** Launch the app. Expect the prompt to quote "device-center connects to
   the Bluetooth headphones you paired …". Allow it.
-- **M-3 List.** As W-1, with `…/MacOS/dc list`.
+- **M-3 List.** As W-1, with `…/MacOS/dcx list`.
 - **M-4 Battery.** As W-3.
 - **M-5 Mode switch.** As W-4.
 - **M-6 Live change.** As W-5.
