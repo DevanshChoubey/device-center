@@ -397,7 +397,9 @@ async fn audio_looking_by_class_or_hint() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn confirmation_names_device_model_part_effect() {
+// The mock's dialog also names a part ("Part: Whole device", :1200); `PairConfirmation` carries
+// none, as the existing `Confirmation` carries none either (parked: needs an interface change).
+async fn confirmation_names_device_model_and_effect() {
     let h = start(testing::radio(script(
         vec![found(1, BUDS, AUDIO_VIDEO)],
         Vec::new(),
@@ -539,8 +541,9 @@ async fn success_recognises_by_kind() {
             support: Support::InApp
         }
     );
-    // A speaker advertises A2DP only: audio sink 0x110B on the Bluetooth base UUID (provenance
-    // pending: the SIG assigned-numbers page was not fetched in this session).
+    // A speaker advertises A2DP only: audio sink 0x110B on the Bluetooth base UUID.
+    // derived-doc: https://bitbucket.org/bluetooth-SIG/public/raw/main/assigned_numbers/uuids/service_class.yaml
+    // (entry 0x110B "Audio Sink", read 2026-11-30); the base UUID is the SIG's published one.
     let a2dp = Uuid128::parse("0000110b-0000-1000-8000-00805f9b34fb").unwrap();
     let h = start(testing::radio(script(
         vec![found(2, "Speaker 3C", AUDIO_VIDEO)],
@@ -734,22 +737,23 @@ async fn cancel_after_bond_removes_the_half_made_bond() {
     assert!(radio.paired_devices().await.unwrap().is_empty());
 }
 
-// Review Focus 2: the transport reports the device already paired; a cancel then keeps it.
+// Review Focus 2: the transport reports the device already paired; a cancel that races it keeps
+// the device (the cancel lands while the attempt runs, the failure arrives while it settles).
 #[tokio::test(start_paused = true)]
 async fn already_exists_then_cancel_keeps_the_device() {
     let radio = testing::radio(script(
         vec![found(1, BUDS, AUDIO_VIDEO)],
         vec![(
             addr(1),
-            steps(vec![(0, PairStep::Fail(PairError::AlreadyPaired))]),
+            steps(vec![(1000, PairStep::Fail(PairError::AlreadyPaired))]),
         )],
     ));
     let h = start(radio.clone());
     let (_scan, r) = row(&h, BUDS).await;
     let mut p = h.manager.pair(confirm(&r)).unwrap();
-    let v = pair_until(&mut p, "done", is_done).await;
-    assert_eq!(v, PairView::Done(Err(PairFailure::AlreadyPaired)));
+    run_for(Duration::from_millis(100)).await;
     p.cancel();
+    pair_until(&mut p, "done", is_done).await;
     run_for(Duration::from_secs(10)).await;
     assert_eq!(radio.forget_calls(), 0);
 }
@@ -1080,7 +1084,6 @@ async fn the_frame_tap_forwards_scan_and_pair() {
     );
     let mut scan = manager.scan();
     let view = scan_until(&mut scan, "a row", |v| !v.rows.is_empty()).await;
-    assert_eq!(view.adapter, AdapterView::Ready);
     let mut p = manager.pair(confirm(&view.rows[0])).unwrap();
     let v = pair_until(&mut p, "done", is_done).await;
     assert_eq!(v, PairView::Done(Err(PairFailure::Rejected)));
@@ -1225,4 +1228,399 @@ async fn gone_for_the_picked_device_does_not_touch_the_pairing() {
         }
     );
     scan_until(&mut scan, "the row gone", |v| v.rows.is_empty()).await;
+}
+
+// ---- round 1 of the review --------------------------------------------------------------------
+
+/// What a [`Relay`] does to the pairing's events and to the OS calls around it.
+#[derive(Default)]
+struct RelayOpts {
+    /// Close the events right after `Bonded`, with no `Done`.
+    close_after_bonded: bool,
+    /// Hold a `BondedAfterCancel`, or the close if none comes, back by this long.
+    delay_tail: Duration,
+    /// `forget` never answers.
+    hang_forget: bool,
+}
+
+/// A radio whose pairing events pass through a relay that can hold the tail back, close early or
+/// hang `forget`. The relay swaps the session's event receiver, the one public seam a wrapper has.
+struct Relay {
+    inner: Arc<FakeRadio>,
+    opts: RelayOpts,
+}
+
+impl Transport for Relay {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        self.inner.paired_devices()
+    }
+    fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.inner.open(a, p)
+    }
+    fn forget(&self, a: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        if self.opts.hang_forget {
+            return Box::pin(std::future::pending());
+        }
+        self.inner.forget(a)
+    }
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        self.inner.scan()
+    }
+    fn pair(&self, a: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        Box::pin(async move {
+            let mut session = self.inner.pair(a).await?;
+            let (tx, rx) = mpsc::channel(16);
+            let mut source = std::mem::replace(&mut session.events, rx);
+            let (close_after_bonded, delay_tail) =
+                (self.opts.close_after_bonded, self.opts.delay_tail);
+            tokio::spawn(async move {
+                while let Some(event) = source.recv().await {
+                    let tail = matches!(event, dc_transport::PairEvent::BondedAfterCancel);
+                    let bonded = matches!(event, dc_transport::PairEvent::Bonded);
+                    if tail {
+                        tokio::time::sleep(delay_tail).await;
+                    }
+                    if tx.send(event).await.is_err() {
+                        return;
+                    }
+                    if bonded && close_after_bonded {
+                        return;
+                    }
+                }
+                tokio::time::sleep(delay_tail).await;
+            });
+            Ok(session)
+        })
+    }
+}
+
+fn relay(radio: &Arc<FakeRadio>, opts: RelayOpts) -> Arc<Relay> {
+    Arc::new(Relay {
+        inner: Arc::clone(radio),
+        opts,
+    })
+}
+
+// I1: the backend's events close right after `Bonded`, with no `Done`. The device is bonded, so
+// the view ends at Done(Ok), not connected, and the slot and discovery come back.
+#[tokio::test(start_paused = true)]
+async fn a_channel_closing_after_bonded_ends_not_connected() {
+    let pair = steps(vec![
+        (0, PairStep::Uuids(galaxy_uuids())),
+        (0, PairStep::Bond),
+        (0, PairStep::Trust(true)),
+        (0, PairStep::Connect(None)),
+    ]);
+    let radio = testing::radio(script(
+        vec![
+            found(1, BUDS, AUDIO_VIDEO),
+            found(2, "Galaxy Buds2", AUDIO_VIDEO),
+        ],
+        vec![(addr(1), pair)],
+    ));
+    let h = start(relay(
+        &radio,
+        RelayOpts {
+            close_after_bonded: true,
+            ..RelayOpts::default()
+        },
+    ));
+    let (mut scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert!(
+        done_ok(&v).is_some_and(|d| !d.connected),
+        "not connected: {v:?}"
+    );
+    // The slot is free again and discovery is back.
+    run_for(Duration::from_secs(1)).await;
+    assert!(radio.scanning());
+    let second = scan_until(&mut scan, "both rows", |v| v.rows.len() == 2).await;
+    let other = named(&second, "Galaxy Buds2").clone();
+    let again = h.manager.pair(confirm(&other)).unwrap();
+    assert_ne!(again.view(), PairView::Done(Err(PairFailure::Busy)));
+}
+
+// I2: the backend reports the late bond after the settle bound. The attempt still looks at the
+// OS and removes the bond it made.
+#[tokio::test(start_paused = true)]
+async fn a_late_bond_after_the_settle_bound_is_still_removed() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        half_bond_script(),
+    ));
+    let h = start(relay(
+        &radio,
+        RelayOpts {
+            delay_tail: Duration::from_secs(30),
+            ..RelayOpts::default()
+        },
+    ));
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    p.cancel();
+    for _ in 0..12 {
+        run_for(Duration::from_secs(1)).await;
+    }
+    assert_eq!(radio.forget_calls(), 1);
+    assert!(radio.paired_devices().await.unwrap().is_empty());
+    assert_eq!(
+        p.view(),
+        PairView::Done(Err(PairFailure::Cancelled {
+            reason: CancelReason::ByUser
+        }))
+    );
+}
+
+// I3: after the deadline the question is gone from the screen while the backend settles, and an
+// answer is not taken.
+#[tokio::test(start_paused = true)]
+async fn the_prompt_leaves_the_screen_when_settling_starts() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(relay(
+        &radio,
+        RelayOpts {
+            delay_tail: Duration::from_secs(4),
+            ..RelayOpts::default()
+        },
+    ));
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    run_for(PAIR_TIMEOUT).await;
+    assert_eq!(p.view(), PairView::Pairing);
+    p.answer(Answer::Yes);
+    run_for(Duration::from_secs(1)).await;
+    assert_eq!(p.view(), PairView::Pairing);
+    run_for(Duration::from_secs(5)).await;
+    assert_eq!(p.view(), PairView::Done(Err(PairFailure::TimedOut)));
+}
+
+// M1: shutting the manager down ends a running pairing's view and a scan's rows.
+#[tokio::test(start_paused = true)]
+async fn shutdown_ends_a_pairing_and_a_scan() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(radio.clone());
+    let (mut scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    let ticket = h.manager.shutdown();
+    run_for(Duration::from_secs(1)).await;
+    let _ = ticket.poll();
+    assert!(is_done(&p.view()), "{:?}", p.view());
+    scan_until(&mut scan, "an ended scan", |v| {
+        v.rows.is_empty() && v.adapter == AdapterView::Unknown
+    })
+    .await;
+}
+
+// M2: no adapter state is shown before the transport reports one, and a scan that ended is not
+// "ready".
+#[tokio::test(start_paused = true)]
+async fn the_adapter_is_unknown_until_reported_and_after_the_end() {
+    let radio = testing::radio(RadioScript {
+        adapter: vec![(1000, AdapterState::Ready)],
+        scan: vec![found(1, BUDS, AUDIO_VIDEO), (2000, ScanEvent::Stopped)],
+        pairs: Vec::new(),
+        paired: Vec::new(),
+    });
+    let h = start(radio);
+    let mut scan = h.manager.scan();
+    assert_eq!(scan.view().adapter, AdapterView::Unknown);
+    scan_until(&mut scan, "ready", |v| v.adapter == AdapterView::Ready).await;
+    scan_until(&mut scan, "ended", |v| {
+        v.rows.is_empty() && v.adapter == AdapterView::Unknown
+    })
+    .await;
+}
+
+// M3: a scan replaced by a newer one shows no rows that can no longer be paired from.
+#[tokio::test(start_paused = true)]
+async fn a_replaced_scan_clears_its_rows() {
+    let radio = testing::radio(script(vec![found(1, BUDS, AUDIO_VIDEO)], Vec::new()));
+    let h = start(radio);
+    let (mut old, _) = row(&h, BUDS).await;
+    let _new = h.manager.scan();
+    scan_until(&mut old, "cleared", |v| v.rows.is_empty()).await;
+}
+
+// M4: a scan started while a pairing runs does not discover, and discovery resumes when it ends.
+#[tokio::test(start_paused = true)]
+async fn a_scan_started_during_pairing_stays_paused() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(radio.clone());
+    let (first, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    drop(first);
+    let _second = h.manager.scan();
+    run_for(Duration::from_secs(1)).await;
+    assert!(!radio.scanning(), "discovery ran during a pairing");
+    p.cancel();
+    pair_until(&mut p, "done", is_done).await;
+    run_for(Duration::from_secs(1)).await;
+    assert!(radio.scanning());
+}
+
+// M5: a cancel while the first listing hangs ends the attempt at once, with no transport call.
+#[tokio::test(start_paused = true)]
+async fn cancel_while_starting_does_not_wait() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let hang = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let h = start(Arc::new(Hangs {
+        inner: radio.clone(),
+        hang: Arc::clone(&hang),
+    }));
+    let (_scan, r) = row(&h, BUDS).await;
+    hang.store(true, Ordering::SeqCst);
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    run_for(Duration::from_secs(1)).await;
+    p.cancel();
+    run_for(Duration::from_secs(1)).await;
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(
+        v,
+        PairView::Done(Err(PairFailure::Cancelled {
+            reason: CancelReason::ByUser
+        }))
+    );
+    assert_eq!(radio.pair_calls(), 0);
+}
+
+// M5: a `forget` that never answers cannot stall the end of a cancelled attempt.
+#[tokio::test(start_paused = true)]
+async fn a_hung_forget_does_not_stall_the_cancel() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        half_bond_script(),
+    ));
+    let h = start(relay(
+        &radio,
+        RelayOpts {
+            hang_forget: true,
+            ..RelayOpts::default()
+        },
+    ));
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    p.cancel();
+    for _ in 0..30 {
+        run_for(Duration::from_secs(1)).await;
+    }
+    assert_eq!(
+        p.view(),
+        PairView::Done(Err(PairFailure::Cancelled {
+            reason: CancelReason::ByUser
+        }))
+    );
+}
+
+// Decision 3: trust or connect failing after the bond is Done(Ok) not connected.
+#[tokio::test(start_paused = true)]
+async fn done_error_after_bonded_is_paired_not_connected() {
+    let pair = steps(vec![
+        (0, PairStep::Uuids(galaxy_uuids())),
+        (0, PairStep::Bond),
+        (100, PairStep::Fail(PairError::NotReached)),
+    ]);
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), pair)],
+    ));
+    let h = start(radio);
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert!(
+        done_ok(&v).is_some_and(|d| !d.connected),
+        "paired, not connected: {v:?}"
+    );
+}
+
+/// A radio whose scan lets the test push events of its own into the session.
+struct Inject {
+    inner: Arc<FakeRadio>,
+    tx: std::sync::Mutex<Option<mpsc::Sender<ScanEvent>>>,
+}
+
+impl Transport for Inject {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        self.inner.paired_devices()
+    }
+    fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.inner.open(a, p)
+    }
+    fn forget(&self, a: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(a)
+    }
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        Box::pin(async move {
+            let mut session = self.inner.scan().await;
+            let (tx, rx) = mpsc::channel(16);
+            let mut source = std::mem::replace(&mut session.events, rx);
+            *self.tx.lock().unwrap() = Some(tx.clone());
+            tokio::spawn(async move {
+                while let Some(e) = source.recv().await {
+                    if tx.send(e).await.is_err() {
+                        return;
+                    }
+                }
+            });
+            session
+        })
+    }
+    fn pair(&self, a: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        self.inner.pair(a)
+    }
+}
+
+// Task 17 M7, the case the held-back replay does not reach: a `Gone` for the picked device while
+// the attempt is running leaves the prompt, and the pairing still completes when answered.
+#[tokio::test(start_paused = true)]
+async fn gone_while_running_does_not_touch_the_pairing() {
+    let pair = steps(vec![
+        (0, confirm_prompt()),
+        (0, PairStep::Bond),
+        (0, PairStep::Trust(true)),
+        (0, PairStep::Connect(Some(0))),
+    ]);
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), pair)],
+    ));
+    let inject = Arc::new(Inject {
+        inner: radio.clone(),
+        tx: std::sync::Mutex::new(None),
+    });
+    let h = start(inject.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    let tx = inject.tx.lock().unwrap().clone().unwrap();
+    tx.send(ScanEvent::Gone(addr(1))).await.unwrap();
+    run_for(Duration::from_secs(1)).await;
+    assert!(is_prompt(&p.view()), "{:?}", p.view());
+    p.answer(Answer::Yes);
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert!(done_ok(&v).is_some(), "{v:?}");
 }

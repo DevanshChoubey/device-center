@@ -20,7 +20,7 @@ use tracing::debug;
 use crate::ApiError;
 use crate::device_id::device_id;
 use crate::galaxy_snapshot::has_session;
-use crate::manager::Shared;
+use crate::manager::{Shared, cancelled};
 
 /// The major device class of audio/video devices (bits 8 to 12 of the Class of Device).
 const MAJOR_CLASS_AUDIO_VIDEO: u32 = 0x04;
@@ -123,6 +123,10 @@ impl fmt::Debug for NearbyRow {
 /// The state of the Bluetooth adapter, as the scan sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdapterView {
+    /// Nothing is known: the transport has not reported the adapter yet, or the scan ended while it
+    /// said "ready" (its
+    /// handle was replaced, the transport closed it, or the manager shut down).
+    Unknown,
     /// An adapter is present and switched on.
     Ready,
     /// An adapter is present and switched off.
@@ -179,11 +183,10 @@ impl Scan {
 
     pub(crate) fn start(shared: &Arc<Shared>) -> Self {
         let (tx, rx) = watch::channel(ScanView {
-            adapter: AdapterView::Ready,
+            adapter: AdapterView::Unknown,
             rows: Vec::new(),
         });
-        let (pause, pause_rx) = watch::channel(false);
-        let generation = shared.scans().begin(pause);
+        let (generation, pause_rx) = shared.scans().begin();
         let task = shared
             .runtime()
             .spawn(run(Arc::clone(shared), generation, tx, pause_rx))
@@ -228,14 +231,17 @@ pub(crate) struct Target {
 }
 
 impl Registry {
-    fn begin(&mut self, pause: watch::Sender<bool>) -> u64 {
+    /// Starts a scan, replacing the live one. It starts paused while a pairing holds the slot
+    /// (discovery stays off for as long as a pairing runs).
+    fn begin(&mut self) -> (u64, watch::Receiver<bool>) {
         self.next = self.next.saturating_add(1);
+        let (pause, pause_rx) = watch::channel(self.pairing);
         self.current = Some(Active {
             generation: self.next,
             rows: BTreeMap::new(),
             pause,
         });
-        self.next
+        (self.next, pause_rx)
     }
 
     fn end(&mut self, generation: u64) {
@@ -277,8 +283,13 @@ impl Registry {
         !std::mem::replace(&mut self.pairing, true)
     }
 
+    /// Gives the pairing slot back and resumes discovery of whichever scan is live now (it may
+    /// not be the one that was paused when the pairing began).
     pub(crate) fn release_pairing(&mut self) {
         self.pairing = false;
+        if let Some(active) = self.current.as_ref() {
+            active.pause.send_replace(false);
+        }
     }
 
     /// Pauses (`true`) or resumes discovery of scan `generation`, if it is still the live one.
@@ -354,6 +365,7 @@ async fn run(
     tx: watch::Sender<ScanView>,
     mut pause: watch::Receiver<bool>,
 ) {
+    let mut shutdown = shared.shutdown_signal();
     let mut session = shared.transport().scan().await;
     if *pause.borrow_and_update() {
         session.set_discovering(false);
@@ -367,15 +379,22 @@ async fn run(
             biased;
             changed = pause.changed() => {
                 if changed.is_err() {
+                    // The registry dropped this scan: a newer one replaced it.
+                    debug!("the scan was replaced; its rows are stale");
+                    end(&shared, generation, &tx, &mut rows);
                     return;
                 }
                 session.set_discovering(!*pause.borrow_and_update());
             }
+            () = cancelled(&mut shutdown) => {
+                debug!("the manager is shutting down; the scan's rows are stale");
+                end(&shared, generation, &tx, &mut rows);
+                return;
+            }
             event = session.events.recv() => {
                 let Some(event) = event else {
                     debug!("the scan's event channel closed; its rows are stale");
-                    rows.list.clear();
-                    publish(&shared, generation, &tx, &rows, None);
+                    end(&shared, generation, &tx, &mut rows);
                     return;
                 };
                 match event {
@@ -398,6 +417,15 @@ async fn run(
             }
         }
     }
+}
+
+/// The scan is over: every row is stale. "Ready" is a claim that scanning works, so it is
+/// withdrawn; a reason the adapter gave for not scanning (off, missing, not on this platform)
+/// still explains the empty list and stays.
+fn end(shared: &Shared, generation: u64, tx: &watch::Sender<ScanView>, rows: &mut Rows) {
+    rows.list.clear();
+    let withdrawn = (tx.borrow().adapter == AdapterView::Ready).then_some(AdapterView::Unknown);
+    publish(shared, generation, tx, rows, withdrawn.as_ref());
 }
 
 /// Publishes the rows (and the adapter, if it changed) and repaints once if the view changed.

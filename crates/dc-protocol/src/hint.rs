@@ -52,12 +52,15 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 /// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
-    // A model with no table row is no Galaxy hint (never a panic); the Sony table is then tried.
+    // A Galaxy name whose model has no table row is no hint at all (never a panic, and never a
+    // Sony match for a Galaxy name).
     if name.to_lowercase().contains("galaxy")
         && let Some(id) = model_for_name(name)
-        && let Some(model) = GALAXY_MODELS.iter().find(|m| m.id == id)
     {
-        return Some(NameMatch::Galaxy(model));
+        return GALAXY_MODELS
+            .iter()
+            .find(|m| m.id == id)
+            .map(NameMatch::Galaxy);
     }
     SONY_MODELS
         .iter()

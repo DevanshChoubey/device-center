@@ -11,13 +11,14 @@
 //! device was not paired when the attempt began): a stalled trust or connect never removes a bond.
 
 use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Brand, DeviceId};
 use dc_transport::{BOND_WATCH, BtAddr, PairError, PairEvent, PairSession};
 use tokio::sync::{mpsc, watch};
-use tokio::time::{Instant, sleep_until, timeout_at};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
 use crate::ApiError;
@@ -35,6 +36,10 @@ pub const LISTED_WITHIN: Duration = Duration::from_secs(10);
 /// How long a cancelled attempt waits for the transport to close its events: a late bond is
 /// reported within `BOND_WATCH` (5 s), so a little more.
 const SETTLE: Duration = BOND_WATCH.saturating_add(Duration::from_secs(1));
+
+/// How long one OS call made while settling or refreshing (a listing, a forget) may take. A hung
+/// call must not stall the cancel, the timer or the handle's drop.
+const CALL_BOUND: Duration = Duration::from_secs(5);
 
 /// What the model check of a paired device says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,11 +260,9 @@ struct Slot {
 
 impl Slot {
     fn release(&mut self) {
-        if let Some(generation) = self.generation.take() {
-            let mut scans = self.shared.scans();
-            scans.release_pairing();
-            // Discovery resumes only if the scan is still held.
-            scans.pause(generation, false);
+        if self.generation.take().is_some() {
+            // Discovery resumes for whichever scan is live now.
+            self.shared.scans().release_pairing();
         }
     }
 }
@@ -328,6 +331,8 @@ struct Attempt {
     shown: bool,
     listed_by: Option<Instant>,
     recognised: Recognition,
+    /// A cancel or drop that arrived while the transport's `pair` call was still running.
+    early: Option<Cause>,
 }
 
 impl Attempt {
@@ -358,6 +363,7 @@ impl Attempt {
             shown: false,
             listed_by: None,
             recognised: Recognition::Checking,
+            early: None,
         }
     }
 
@@ -382,10 +388,16 @@ impl Attempt {
 
     async fn run(mut self) {
         // Right before the transport call: a device bonded elsewhere since the scan is not ours.
-        // The listing is under the same deadline as the pairing, so a hung one times out too.
-        let Ok(listing) = timeout_at(self.deadline, self.shared.transport().paired_devices()).await
-        else {
-            return self.fail(PairFailure::TimedOut);
+        // The listing is under the same deadline as the pairing, and a cancel, a drop or a
+        // shutdown ends it at once.
+        let shared = Arc::clone(&self.shared);
+        let listing = match self
+            .while_starting(shared.transport().paired_devices(), true)
+            .await
+        {
+            Start::Ready(listing) => listing,
+            Start::TimedOut => return self.fail(PairFailure::TimedOut),
+            Start::Stop(cause) => return self.stop_starting(cause),
         };
         match listing {
             Ok(list) if list.iter().any(|d| d.addr == self.addr) => {
@@ -400,14 +412,73 @@ impl Attempt {
                 });
             }
         }
-        let session = match timeout_at(self.deadline, self.shared.transport().pair(self.addr)).await
+        // A cancel during `pair` waits for the call to finish: dropping it half way would leave
+        // the transport in an unknown state.
+        let session = match self
+            .while_starting(shared.transport().pair(self.addr), false)
+            .await
         {
-            Err(_) => return self.fail(PairFailure::TimedOut),
-            Ok(Err(error)) => return self.fail(PairFailure::of(error)),
-            Ok(Ok(session)) => session,
+            Start::TimedOut => return self.fail(PairFailure::TimedOut),
+            Start::Stop(cause) => return self.stop_starting(cause),
+            Start::Ready(Err(error)) => return self.fail(PairFailure::of(error)),
+            Start::Ready(Ok(session)) => session,
         };
         self.publish(PairView::Pairing);
+        if let Some(cause) = self.early.take() {
+            self.settle(cause, &session);
+        }
         self.drive(session).await;
+    }
+
+    /// Waits for `call` while the attempt has not reached the transport's events: it ends at the
+    /// deadline, and a cancel, a drop or a shutdown ends it at once (`abandon`) or is remembered
+    /// in `early` while the call goes on.
+    async fn while_starting<T>(
+        &mut self,
+        call: impl Future<Output = T>,
+        abandon: bool,
+    ) -> Start<T> {
+        tokio::pin!(call);
+        let mut watching = true;
+        loop {
+            let cause = tokio::select! {
+                biased;
+                changed = self.cancel.changed(), if watching => {
+                    watching = false;
+                    if changed.is_err() {
+                        self.handle_open = false;
+                        Cause::Dropped
+                    } else {
+                        Cause::User
+                    }
+                }
+                () = cancelled(&mut self.shutdown), if watching => {
+                    watching = false;
+                    self.handle_open = false;
+                    Cause::Dropped
+                }
+                done = timeout_at(self.deadline, &mut call) => {
+                    return match done {
+                        Ok(value) => Start::Ready(value),
+                        Err(_) => Start::TimedOut,
+                    };
+                }
+            };
+            if abandon {
+                return Start::Stop(cause);
+            }
+            self.early = Some(cause);
+        }
+    }
+
+    /// The attempt was cancelled before it reached the transport.
+    fn stop_starting(&mut self, cause: Cause) {
+        match cause {
+            Cause::Dropped => self.slot.release(),
+            Cause::User | Cause::Timeout => self.fail(PairFailure::Cancelled {
+                reason: CancelReason::ByUser,
+            }),
+        }
     }
 
     /// The deadline of the current phase, if it has one.
@@ -440,7 +511,7 @@ impl Attempt {
                 }
                 () = cancelled(&mut self.shutdown), if open.shutdown => {
                     open.shutdown = false;
-                    self.on_handle_dropped(&session)
+                    self.on_shutdown(&session)
                 }
                 answer = self.answers.recv(), if self.handle_open => match answer {
                     Some(a) => {
@@ -449,7 +520,7 @@ impl Attempt {
                     }
                     None => self.on_handle_dropped(&session),
                 },
-                () = wait_until(timer) => self.on_timer(&session),
+                () = wait_until(timer) => self.on_timer(&session).await,
                 event = session.events.recv(), if open.events => {
                     if let Some(event) = event {
                         self.on_event(event).await
@@ -491,6 +562,10 @@ impl Attempt {
     /// Cancels the transport's attempt and waits for it to settle.
     fn settle(&mut self, cause: Cause, session: &PairSession) {
         session.cancel();
+        // A question nobody can answer any more is not left on screen.
+        if prompt_open(&self.view.borrow()) {
+            self.publish(PairView::Pairing);
+        }
         self.phase = Phase::Settling {
             cause,
             until: after(SETTLE),
@@ -525,13 +600,16 @@ impl Attempt {
     }
 
     /// The deadline passed. Returns whether the task ends.
-    fn on_timer(&mut self, session: &PairSession) -> bool {
+    async fn on_timer(&mut self, session: &PairSession) -> bool {
         match self.phase {
             Phase::Running => {
                 self.settle(Cause::Timeout, session);
                 false
             }
             Phase::Settling { cause, .. } => {
+                // The backend's own watch starts later than ours and its OS read is not bounded,
+                // so the timer alone proves nothing: look at what the OS has.
+                self.undo_late_bond().await;
                 self.end_settled(cause);
                 true
             }
@@ -552,8 +630,46 @@ impl Attempt {
                 });
                 true
             }
-            Phase::Bonded => false,
+            Phase::Bonded => {
+                // No `Done` will come: the device is bonded, but trust and connect are not known
+                // to have finished.
+                if self.finished.is_none() {
+                    self.finished = Some(false);
+                }
+                false
+            }
         }
+    }
+
+    /// The manager is shutting down. Whatever the view shows is ended, so it never stays live
+    /// on a manager that is gone. Returns that the task ends.
+    fn on_shutdown(&mut self, session: &PairSession) -> bool {
+        self.handle_open = false;
+        match self.phase {
+            Phase::Running => {
+                session.cancel();
+                self.fail(PairFailure::Cancelled {
+                    reason: CancelReason::ByUser,
+                });
+            }
+            Phase::Settling { cause, .. } => match cause {
+                Cause::User | Cause::Timeout => self.fail(cause.failure()),
+                Cause::Dropped => self.slot.release(),
+            },
+            Phase::Bonded => {
+                if !self.shown {
+                    self.shown = true;
+                    self.publish(PairView::Done(Ok(PairDone {
+                        device: self.id,
+                        listed: self.shared.is_listed(self.id),
+                        connected: self.finished.unwrap_or(false),
+                        recognised: self.recognised,
+                    })));
+                }
+                self.slot.release();
+            }
+        }
+        true
     }
 
     /// A cancelled attempt is over: nobody bonded, or the bond was removed.
@@ -612,15 +728,39 @@ impl Attempt {
             return false;
         };
         if self.ours {
-            match self.shared.transport().forget(self.addr).await {
-                Ok(()) => debug!(device = %self.id.short(), "removed the half-made bond"),
-                Err(error) => {
-                    debug!(device = %self.id.short(), error = error_kind(&error), "removing the half-made bond failed");
-                }
-            }
+            self.forget_half_bond().await;
         }
         self.end_settled(cause);
         true
+    }
+
+    /// Removes the bond a cancelled attempt made, with a bound on the OS call, and asks the
+    /// manager to list again (the transport's events may not report a forget).
+    async fn forget_half_bond(&self) {
+        match timeout(CALL_BOUND, self.shared.transport().forget(self.addr)).await {
+            Ok(Ok(())) => debug!(device = %self.id.short(), "removed the half-made bond"),
+            Ok(Err(error)) => {
+                debug!(device = %self.id.short(), error = error_kind(&error), "removing the half-made bond failed");
+            }
+            Err(_) => debug!(device = %self.id.short(), "removing the half-made bond timed out"),
+        }
+        self.shared.request_relist();
+    }
+
+    /// The settle bound passed on an attempt that is ours: if the OS has a bond with the device
+    /// now, the backend's late report never came, and the bond is removed all the same.
+    async fn undo_late_bond(&self) {
+        if !self.ours {
+            return;
+        }
+        let Ok(Ok(list)) = timeout(CALL_BOUND, self.shared.transport().paired_devices()).await
+        else {
+            debug!(device = %self.id.short(), "could not check for a late bond");
+            return;
+        };
+        if list.iter().any(|d| d.addr == self.addr) {
+            self.forget_half_bond().await;
+        }
     }
 
     /// The transport's end of the attempt. Returns whether the task ends.
@@ -664,7 +804,8 @@ impl Attempt {
         let listed = self.shared.is_listed(self.id);
         if self.recognised == Recognition::Checking && self.resolved {
             // Decided once; the services must be resolved first, or `NoMatch` would be a guess.
-            if let Ok(list) = self.shared.transport().paired_devices().await
+            if let Ok(Ok(list)) =
+                timeout(CALL_BOUND, self.shared.transport().paired_devices()).await
                 && let Some(device) = list.iter().find(|d| d.addr == self.addr)
                 && let Some(decided) = recognise(Kind::of(device))
             {
@@ -685,6 +826,13 @@ impl Attempt {
             })));
         }
     }
+}
+
+/// How a call made before the transport's events exist ended.
+enum Start<T> {
+    Ready(T),
+    TimedOut,
+    Stop(Cause),
 }
 
 /// Which of the attempt's inputs are still open.
