@@ -196,3 +196,19 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Soundcore (plan `2026-11-30-brand-soundcore`)
+
+- Owner check: the Soundcore hardware checklist in `docs/devices.md` (nobody has a device yet). It
+  also decides whether the write confirmation of plan call 1 works at all (does a second `01 01`
+  get an answer).
+- Volume limiter writes, behind a confirmed-setting path for safety features (owner ruling 1).
+- Host connect, disconnect and forget, behind a confirmation naming device, model and part.
+- LDAC and multipoint (dual connection) writes across a reconnect.
+- HearID writes (HearID is shown, never set).
+- Name-based pairing hints, with mock art and tone first (the mock has no Soundcore art or tone,
+  so the Add device page draws neutral earbuds).
+- Soundcore screens in the app (mock first, screen later): the app lists the device and says
+  settings are in `dc`.
+- Windows and macOS transport (neither has a Bluetooth backend yet).
+- A battery level of 0 shows "not reported" until a capture shows what a bud in its case reports.
