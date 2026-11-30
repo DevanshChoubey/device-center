@@ -92,7 +92,10 @@ unless noted.
 - `crates/dc-protocol/src/lib.rs`: `pub mod oppo;` (Task 2).
 - `crates/dc-protocol/src/model.rs`: `OPPO_UUID` const (Task 2).
 - `fuzz/Cargo.toml`: one `[[bin]]` for `oppo_frame` (Task 3).
-- `crates/dc-api/src/lib.rs`: `mod oppo_snapshot;` and its `pub use` (Task 6).
+- `crates/dc-api/src/lib.rs`: `mod oppo_snapshot;` and one `pub use oppo_snapshot::{…}` line
+  (Task 6). Front ends import only `dc-api` and `dc-core`, so `oppo_snapshot.rs` re-exports
+  `NoiseMode`, `AncLevel`, `OppoEqPreset` and `Feature` from `dc_protocol::oppo::models`, as
+  `galaxy_snapshot.rs` re-exports Galaxy's types (:12-15).
 - `crates/dc-api/src/snapshot.rs`: `DeviceSnapshot::oppo` field, `make_stale` visit,
   `not_connected` sets `None`, `Setting::Oppo` variant (Task 6).
 - `crates/dc-api/src/manager.rs`: `Kind::Oppo` and its arms in `Kind::of`, `unreadable`,
@@ -101,8 +104,10 @@ unless noted.
 - `crates/dc-api/src/manager/supervisor.rs`: `SessionKind::Oppo` arms in `profile`, `run`,
   `unreadable` (Task 6, `run` body in Task 7).
 - `crates/dc-api/src/frames.rs`: `TapScrubber::Oppo`, chosen when `service == OPPO_UUID` (Task 5).
-- `crates/dc-api/src/testing.rs`: the `model` fixture header accepts an OPPO table name or the
-  family label and advertises `OPPO_UUID` (Task 6).
+- `crates/dc-api/src/testing.rs`: the `model` fixture header accepts an OPPO model as
+  "<brand> <name>" (for example "Realme Buds Air 7", never the bare "Buds Air 7", which other
+  brands may share) or the family label, and advertises `OPPO_UUID` (Task 6). Checked after
+  `galaxy_uuids` and before the Sony table.
 - `crates/dc-api/src/pairing.rs`: `Kind::Oppo` arm in `recognise` (Task 6).
 - `crates/dc-api/src/session/mod.rs`: `pub(crate) mod oppo;` and a doc line on the "model known
   after connect" contract (Task 6).
@@ -150,21 +155,30 @@ unless noted.
    - On the product-id reply the session sets model (table name), brand, class and parts.
    - An unknown product id leaves the family label, and every reading is
      `Unsupported { reason: "this OPPO-family model (product id 0x……) is not in the model table" }`.
-   - Pairing: `recognise` returns `Model { name, brand, support: CliOnly }` once the snapshot has
-     a brand, and `Checking` before. The front end already bounds the wait.
+   - The session keeps the model in the snapshot (`model`, `brand`). Re-listing does not
+     overwrite it: `upsert` rebuilds the snapshot only when `Kind` changes (manager.rs:890), and
+     `Kind::Oppo` does not. On a link drop `oppo_unreadable` finds the model again from the
+     snapshot's brand and name (`model_by_label`), so "not on <model>" readings stay
+     `Unsupported`.
+   - Pairing: the `Kind::Oppo` arm of `recognise` reads the listed snapshot. A brand → `Model {
+     name, brand, support: CliOnly }`. The unknown-product-id reason, or `Error(NoReply)` on the
+     model, → `NoMatch`. Otherwise `Checking`, which the front end already bounds
+     (pairing.rs:46-54). This is the path every OPPO-branded earbud takes.
 2. **Two new brands, names without the brand.** `Brand::OnePlus`, `Brand::Realme`; table names
    "Buds 4", "Buds Air 7", … so `model_label` reads "Realme Buds Air 7". No `Brand::Oppo` until an
    OPPO model is in the table. App art Earbuds, tone Neutral.
 3. **Class Earbuds for every model**, the two neckbands too (there is no neckband class). Parts:
    left, right and case for the three-battery models; `Single` for the two neckbands.
 4. **Write confirmation.**
-   - The SET is sent once. Its `0x84xx` response with the same seq is an ACK only: a non-zero
-     status byte gives `NotConfirmed`; the rest of the payload is not read.
+   - The SET is sent once. Its `0x84xx` response with the same seq only completes the request,
+     as upstream (:262-270). Its payload is not read, so an empty or any other payload is fine
+     (hardware checklist: what does it carry?).
    - Then the session sends the matching GET. The write is `Confirmed` when that reply, or a push,
      reports exactly the requested value within 5 s (Galaxy's window). Otherwise `NotConfirmed`.
      Never re-sent.
    - Noise control compares the model's **event** bytes, not the set bytes (they differ on Buds 4).
-   - Feature read-back is `0x010D [01, id]` (ours; upstream asks for the whole list).
+   - Feature read-back is the init GET with the model's whole list, as upstream asks
+     (:858-985).
    - Spatial audio sends `0x0403 [1B, v]` then `0x041E [v]`, as upstream (:954-961), and confirms
      on the feature read-back.
    - Bass level is refused unless dynamic bass is confirmed on and fresh (upstream guard,
@@ -190,7 +204,8 @@ unless noted.
 8. **Init (ours, upstream order).** HANDSHAKE, REGISTER_NOTIFICATION, PRODUCT_ID (one re-ask
    after 2 s, :76-82), VERSION; then battery, noise control `[01 01]` (models with noise control),
    feature switches (the model's list), EQ preset, bass (models with `dynamicBassOpo`). Custom EQ,
-   gestures, multi-connect and ANC cycle reads are skipped (deviation row). A request with no reply
+   gestures, multi-connect and the ANC-cycle GET `0x010C [02 01]` (:761-764, read only for the
+   cycle) are skipped (deviation row). A request with no reply
    in 500 ms leaves its readings `Error(NoReply)`; the session does not retry by itself.
 9. **Scrubber is a whitelist.** Known non-personal payloads are kept; every other payload
    (multi-connect, custom EQ, key functions, unknown commands) is masked in place, plus the
@@ -419,7 +434,7 @@ Depends on Tasks 2 and 3.
 ```rust
 pub enum Request {
     Handshake, RegisterNotification, ProductId, Version, Battery, NoiseControl,
-    FeatureSwitches(&'static [Feature]), FeatureSwitch(Feature), EqPreset, BassLevel,
+    FeatureSwitches(&'static [Feature]), EqPreset, BassLevel,
     SetNoiseControl(&'static [u8]), SetFeatureSwitch(Feature, bool), SetSpatial(bool),
     SetEqPreset(u8), SetBassLevel(i8),
 }
@@ -538,7 +553,9 @@ pub struct OppoReadings {
     pub find_my_phone: Reading<WriteState<bool>>,
 }
 pub enum OppoSetting { NoiseControl(NoiseMode), EqPreset(OppoEqPreset), BassLevel(i8), Switch(Feature, bool) }
-pub(crate) fn oppo_unreadable(s: &mut DeviceSnapshot, model: Option<&OppoModel>, error: &ReadError);
+pub(crate) fn oppo_unreadable(s: &mut DeviceSnapshot, error: &ReadError); // model from s.brand + s.model
+pub fn model_by_label(brand: Brand, name: &str) -> Option<&'static OppoModel>; // dc-protocol models.rs
+pub use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset}; // as galaxy_snapshot.rs:12-15
 // snapshot.rs
 pub struct DeviceSnapshot { …, pub oppo: Option<OppoReadings> }
 pub enum Setting { …, Oppo(OppoSetting) }
@@ -552,8 +569,12 @@ enum SessionKind { …, Oppo { profile: Uuid } }
   - `oppo_snapshot.rs` `a_feature_the_model_lacks_is_unsupported`: Air 8 `volume_enhancer` and
     `dynamic_bass` are `Unsupported { reason: "not on Buds Air 8" }`; the rest carry the error.
     `// derived-upstream: deviceConfigs/RealmeBudsAir8.js, c7d169b`.
-  - `no_model_means_every_reading_errors`: `oppo_unreadable(s, None, NotConnected)` gives
-    `Error(NotConnected)` everywhere, no `Unsupported`.
+  - `no_model_means_every_reading_errors`: with model `FAMILY_LABEL` and no brand,
+    `oppo_unreadable(s, NotConnected)` gives `Error(NotConnected)` everywhere, no `Unsupported`.
+  - `unreadable_keeps_unsupported_for_known_model`: Air 8 snapshot, `LinkDropped` → volume
+    enhancer still `Unsupported`.
+  - manager `relisting_keeps_session_model`: after the session set "Buds Air 7", a new paired-list
+    event leaves model, brand and parts as they are.
   - `wireless3_has_no_case_and_no_levels`: parts `[Single]`.
   - manager `oppo_uuid_lists_as_family`: a paired device advertising `OPPO_UUID` lists with model
     `FAMILY_LABEL`, brand `None`, settings `CliOnly`, `oppo: Some(..)`, Sony fields `Unsupported`.
@@ -562,8 +583,9 @@ enum SessionKind { …, Oppo { profile: Uuid } }
   - `make_stale_visits_oppo`: every `Value` in `oppo` becomes stale.
   - `sony_and_galaxy_refuse_oppo_settings`: `Setting::Oppo(..)` on each gives
     `FeatureNotOnModel`.
-  - pairing `oppo_without_brand_is_checking`, `oppo_with_brand_is_cli_only_model`.
-  - testing.rs `model_header_buds_air_7_advertises_oppo_uuid`, and `FAMILY_LABEL` likewise.
+  - pairing `oppo_without_brand_is_checking`, `oppo_with_brand_is_cli_only_model`,
+    `oppo_unknown_product_id_is_no_match`, `oppo_model_no_reply_is_no_match`.
+  - testing.rs `model_header_realme_buds_air_7_advertises_oppo_uuid`, and `FAMILY_LABEL` likewise.
 - [ ] **Step 2:** Implement; every match arm explicit. `session/mod.rs` doc line: "OPPO-family
   sessions set `model`, `brand` and `parts` from the device's product-id reply."
 - [ ] **Step 3:** Commit `dc-api: OPPO snapshot types and listing`.
@@ -587,7 +609,7 @@ fn apply(s: &mut DeviceSnapshot, model: &OppoModel, msg: &Message, now: Instant)
 
 Init order: call 8. Fixture header lines: `# provenance: derived-upstream`, `# upstream:
 opoBudsSocket.js:postConnectInitialization (:41-84), _onModelInitialized (:272-315), c7d169b`,
-`# model:`, `# address: 02:00:00:00:00:01`, `# name: Studio Cans`, `# note: levels, firmware and
+`# model: Realme Buds Air 7` (or `OnePlus Buds 4`, `Realme Buds Wireless 3`), `# address: 02:00:00:00:00:01`, `# name: Studio Cans`, `# note: levels, firmware and
 settings are synthetic inputs; push seq 00 and ACK payload 00 are synthetic`.
 
 Air 7 fixture outbound frames (computed by hand): handshake, register, product id (Task 3 bytes);
@@ -640,10 +662,12 @@ const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
     `0x8404` `00`, GET noise, reply event `[02]` → `Confirmed`.
   - `buds4_transparency_confirms_on_event_bytes`: SET payload `01 01 04`; read-back event `[00 01]`
     → `Confirmed`; read-back `[04]` → `NotConfirmed`.
-  - `ack_with_non_zero_status_is_not_confirmed`, no GET sent after it.
+  - `empty_ack_payload_still_reads_back`: an ACK with payload length 0 completes the request and
+    the GET follows.
   - `no_read_back_within_5s_is_not_confirmed`; nothing re-sent (outbound count checked).
   - `push_within_window_confirms`: a `0x0204`/`03` push with the requested bytes confirms.
-  - `feature_write_reads_back_one_id`: `SetFeatureSwitch(GameMode, true)` then GET `0d 01 [01 06]`.
+  - `feature_write_reads_back_model_list`: `SetFeatureSwitch(GameMode, true)` (payload `06 01`)
+    then the Air 7 feature GET from Task 4.
   - `spatial_sends_both_commands`: `0x0403 [1b 01]` then `0x041E [01]` (:954-961).
   - `bass_refused_without_dynamic_bass_on`: `ApiError::StateUnknown` (or `FeatureNotOnModel` when
     the model lacks bass), no byte sent (opoBudsDevice.js:790-796).
@@ -723,13 +747,14 @@ Depends on Task 7 (rows) and Task 9 (CLI text).
   - Is level 0 ever sent for a present part?
   - Does a push carry only changed parts?
   - Does each write confirm by read-back within 5 s?
-  - Does `0x010D [01, id]` answer for one id?
+  - What does the `0x84xx` write response carry?
 - [ ] **Step 2: `docs/brands.md`.** Both rows ("OPPO and OnePlus", "Realme") → "Supported
-  (Untested)", noting `dc` only.
+  (Untested)", noting `dc` only. The OPPO and OnePlus row says "OnePlus Buds 4 only; no OPPO model
+  upstream".
 - [ ] **Step 3: `docs/upstream-sync.md`.** Module row `opoBuds` at c7d169b: "battery, firmware,
   noise control, EQ presets, bass level, feature switches; not find buds, fit test, custom EQ,
   gestures, multi-connect, ANC cycle, dynamic audio EQ". Deviation rows: calls 4 (read-back
-  confirmation, no bass resend), 5, 6, 7, 8 (skipped reads).
+  confirmation, no bass resend), 5, 6, 7, 8 (skipped reads, including the ANC-cycle GET `[02 01]`).
 - [ ] **Step 4: `CHANGELOG.md`.** Add an `## Unreleased` heading if missing, and under it:
   "OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC in `dc`
   (untested on hardware); the app lists them."
