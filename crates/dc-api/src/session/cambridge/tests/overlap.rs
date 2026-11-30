@@ -202,3 +202,81 @@ async fn waiting_frames_are_handled_before_a_write_is_built() {
         );
     }
 }
+
+// derived-upstream: the 0x0A82 notification (EQ bands changed) makes upstream read the bands again
+// (cambridgeBudsSocket.js, QcNtf in config :44-47), so a frame has just left and the next may not
+// leave for 100 ms (TX_INTERVAL_MS :15); the 0x1680 gesture notification and the SET/GET of
+// `touch_write_is_refused_while_the_gesture_is_being_reread`, c7d169b. A touch write asked for in
+// that gap is built when its SET can leave, from what was received up to then: the notification
+// that arrives in the gap makes it refuse, and the re-read goes out instead of the SET.
+#[tokio::test(start_paused = true)]
+async fn a_notification_in_the_send_gap_stops_the_write_before_its_set_leaves() {
+    for round in 0..16 {
+        let mut h = hand_session().await;
+        h.to_session
+            .send(hex_bytes("ff 04 00 00 00 1d 0a 82"))
+            .await
+            .unwrap();
+        assert_eq!(
+            h.from_session.recv().await.unwrap(),
+            hex_bytes("ff 04 00 02 00 1d 0a 05 00 06"),
+            "round {round}"
+        );
+        // inside the 100 ms gap after that frame
+        let (tx, refused) = oneshot::channel();
+        h.commands
+            .send(SessionCommand::Set(Setting::Cambridge(LEFT_VOLUME_UP), tx))
+            .await
+            .unwrap();
+        // the session takes the command, and waits out the gap
+        tokio::task::yield_now().await;
+        h.to_session
+            .send(hex_bytes("ff 04 00 01 00 1d 16 80 05"))
+            .await
+            .unwrap();
+        assert_eq!(
+            h.from_session.recv().await.unwrap(),
+            hex_bytes("ff 04 00 02 00 1d 16 04 05 00"),
+            "round {round}"
+        );
+        assert!(
+            matches!(refused.await.unwrap(), Err(ApiError::WritePending)),
+            "round {round}"
+        );
+    }
+}
+
+// derived-upstream: the noise control SET 0x000e / GET 0x000d and reply 0x010d (config :60-96,
+// handlers :143-265), c7d169b; plan call 7 (a GET not answered within 5 s fails). The first write's
+// GET gets no reply and times out; the user asks for the same mode again; the first GET's reply
+// (Anc) arrives while the second GET is out. It answered the old GET: the second write is
+// confirmed only by its own reply (Transparency here), so it is not confirmed.
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_to_an_expired_get_does_not_settle_a_later_write() {
+    let text = init_then(
+        "3100 out ff 04 00 01 0b 9e 00 0e 01\n\
+         3200 out ff 04 00 00 0b 9e 00 0d\n\
+         8300 out ff 04 00 01 0b 9e 00 0e 01\n\
+         8400 out ff 04 00 00 0b 9e 00 0d\n\
+         8450 in ff 04 00 01 0b 9e 01 0d 01\n\
+         8500 in ff 04 00 01 0b 9e 01 0d 02\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(3_100).await;
+    let first = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(8_250).await;
+    let second = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        c(&h.snapshot()).noise_control.value().map(|w| *w.shown()),
+        Some(NoiseControl::Transparency)
+    );
+    h.at(12_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

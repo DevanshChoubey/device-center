@@ -23,6 +23,8 @@ pub(super) const READ_WAIT: Duration = Duration::from_secs(5);
 /// How long a write waits for the reply to its confirming GET, counted from when that GET left
 /// the queue.
 pub(super) const WRITE_WAIT: Duration = Duration::from_secs(5);
+/// How long the session remembers a GET that went unanswered, to recognise its late reply.
+pub(super) const LAPSED_KEEP: Duration = Duration::from_secs(30);
 
 /// Why a frame is in the queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +102,9 @@ pub(super) fn reply_key(request: &Request) -> Option<(u16, u16)> {
 pub(super) struct TxQueue {
     queue: VecDeque<Queued>,
     inflight: VecDeque<InFlight>,
+    /// GETs whose wait ran out, with when: their replies may still come, and must not be taken
+    /// for the reply to a later GET of the same key.
+    lapsed: VecDeque<(Request, Instant)>,
     /// The earliest the next frame may go out.
     next_at: Instant,
 }
@@ -109,6 +114,7 @@ impl TxQueue {
         Self {
             queue: VecDeque::new(),
             inflight: VecDeque::new(),
+            lapsed: VecDeque::new(),
             next_at: now,
         }
     }
@@ -129,6 +135,38 @@ impl TxQueue {
     pub(super) fn has(&self, request: &Request) -> bool {
         self.queue.iter().any(|q| q.request == *request)
             || self.inflight.iter().any(|f| f.request == *request)
+    }
+
+    /// Nothing is queued and a frame may go out at `now`: the moment a write can be built and sent
+    /// with nothing handled in between.
+    pub(super) fn is_idle(&self, now: Instant) -> bool {
+        self.queue.is_empty() && now >= self.next_at
+    }
+
+    /// The earliest the next frame may go out.
+    pub(super) fn next_slot(&self) -> Instant {
+        self.next_at
+    }
+
+    /// Whether `key` is the reply key of a GET whose wait ran out, and `accept` holds for it: the
+    /// reply is late. The oldest such GET is forgotten (it has had its reply).
+    pub(super) fn late(
+        &mut self,
+        key: (u16, u16),
+        now: Instant,
+        accept: impl Fn(&Request) -> bool,
+    ) -> bool {
+        self.lapsed
+            .retain(|(_, at)| at.checked_add(LAPSED_KEEP).is_some_and(|until| until > now));
+        let Some(index) = self
+            .lapsed
+            .iter()
+            .position(|(r, _)| reply_key(r) == Some(key) && accept(r))
+        else {
+            return false;
+        };
+        self.lapsed.remove(index);
+        true
     }
 
     /// The next frame, if its turn has come; the next one is then due [`TX_INTERVAL`] later.
@@ -181,6 +219,7 @@ impl TxQueue {
         let mut keep = VecDeque::new();
         for f in self.inflight.drain(..) {
             if f.due() <= now {
+                self.lapsed.push_back((f.request.clone(), now));
                 out.push(f);
             } else {
                 keep.push_back(f);
@@ -194,6 +233,7 @@ impl TxQueue {
     pub(super) fn clear(&mut self) {
         self.queue.clear();
         self.inflight.clear();
+        self.lapsed.clear();
     }
 }
 
@@ -287,5 +327,28 @@ mod tests {
             None
         );
         assert_eq!(reply_key(&Request::GetNoiseControl), Some((0x0B9E, 0x010D)));
+    }
+
+    // synthetic, from the fix-round-2 ruling: a late reply to a GET whose wait ran out is not the
+    // reply to a GET sent since. Upstream keeps no record of requests.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_reply_is_recognised_once_and_forgotten_after_30_s() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(t0).unwrap();
+        q.sent(&item, t0);
+        assert_eq!(q.expired(at(t0, 5_000)).len(), 1);
+        let key = reply_key(&Request::GetBattery).unwrap();
+        // another key is not it
+        assert!(!q.late((0x001D, 0x0105), at(t0, 6_000), |_| true));
+        assert!(q.late(key, at(t0, 6_000), |_| true));
+        assert!(!q.late(key, at(t0, 6_100), |_| true));
+        // a record is kept for 30 s from the moment the wait ran out
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(at(t0, 7_000)).unwrap();
+        q.sent(&item, at(t0, 7_000));
+        assert_eq!(q.expired(at(t0, 12_000)).len(), 1);
+        assert!(!q.late(key, at(t0, 42_000), |_| true));
     }
 }

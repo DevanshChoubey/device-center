@@ -20,6 +20,10 @@
 //!   write pending are `Live`.
 //! - A write sends its SET once, then one GET, and counts only when that GET's reply is the
 //!   requested value (plan call 1; see `write`). It is never re-sent and there is one at a time.
+//! - A write waits until nothing is queued and a frame may go out; everything received is handled
+//!   first, then it is checked, marked pending and its SET leaves with nothing handled between.
+//!   A GET that ran out of time is remembered for 30 s, so its late reply is not taken for the
+//!   reply to a GET sent since.
 //! - A frame that does not decode, a checksummed frame and an unknown frame are logged at debug by
 //!   vendor, command and length, and change nothing else (plan calls 3 and 9).
 
@@ -129,6 +133,9 @@ struct Session {
     /// A reply to one of our GETs arrived on this link.
     initialised: bool,
     write: Option<PendingWrite>,
+    /// A write asked for and not started: it starts when nothing is queued and a frame may go out,
+    /// so it is built from what was received up to that moment and its SET leaves at once.
+    deferred: Option<(Setting, oneshot::Sender<Result<WriteOutcome, ApiError>>)>,
 }
 
 impl Session {
@@ -152,6 +159,7 @@ impl Session {
             local: Local::default(),
             initialised: false,
             write: None,
+            deferred: None,
         }
     }
 
@@ -244,6 +252,10 @@ impl Session {
                 continue;
             }
             let now = Instant::now();
+            if self.deferred.is_some() && self.queue.is_idle(now) {
+                self.start_write(now).await?;
+                continue;
+            }
             if let Some(queued) = self.queue.pop_due(now) {
                 self.send(queued, now).await?;
                 continue;
@@ -255,7 +267,9 @@ impl Session {
                 }
                 continue;
             }
-            let wake = [self.queue.next_send(), self.queue.next_expiry()]
+            let slot = (self.deferred.is_some() && self.queue.next_send().is_none())
+                .then(|| self.queue.next_slot());
+            let wake = [self.queue.next_send(), self.queue.next_expiry(), slot]
                 .into_iter()
                 .flatten()
                 .min();
@@ -351,8 +365,29 @@ impl Session {
         }
     }
 
-    /// Checks a setting and, if it can be written, marks it pending and queues its first step.
+    /// A write is asked for. It is started by [`Self::start_write`] once nothing is queued and a
+    /// frame may go out: everything received up to then is handled first, and nothing is handled
+    /// between the checks and the SET leaving.
     fn set(&mut self, setting: Setting, reply: oneshot::Sender<Result<WriteOutcome, ApiError>>) {
+        if self.write.is_some() || self.deferred.is_some() {
+            let _ = reply.send(Err(ApiError::WritePending));
+            return;
+        }
+        // A write that cannot be made says so now; one that can waits for its turn, and is checked
+        // again when it starts.
+        match self.plan(setting) {
+            Ok(_) => self.deferred = Some((setting, reply)),
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    /// Checks the deferred setting and, if it can be written, marks it pending and sends its SET.
+    async fn start_write(&mut self, now: Instant) -> Result<(), Stop> {
+        let Some((setting, reply)) = self.deferred.take() else {
+            return Ok(());
+        };
         match self.begin(setting) {
             Ok(plan) => {
                 let WritePlan { target, steps } = plan;
@@ -361,7 +396,7 @@ impl Session {
                     let _ = reply.send(Err(ApiError::StateUnknown {
                         feature: "settings",
                     }));
-                    return;
+                    return Ok(());
                 };
                 self.queue_step(&step);
                 self.write = Some(PendingWrite {
@@ -370,14 +405,21 @@ impl Session {
                     step,
                     reply,
                 });
+                // The queue was empty and the gap is over: this is the SET.
+                if let Some(queued) = self.queue.pop_due(now) {
+                    self.send(queued, now).await?;
+                }
             }
             Err(error) => {
                 let _ = reply.send(Err(error));
             }
         }
+        Ok(())
     }
 
-    fn begin(&mut self, setting: Setting) -> Result<WritePlan, ApiError> {
+    /// The checks that need only the readings: the setting is of this brand and model, and what the
+    /// write builds on was reported on this link. Nothing is sent and nothing changes.
+    fn plan(&self, setting: Setting) -> Result<WritePlan, ApiError> {
         let setting = match setting {
             Setting::Cambridge(setting) => setting,
             Setting::Listening(_)
@@ -403,7 +445,11 @@ impl Session {
         let readings = readings.ok_or(ApiError::StateUnknown {
             feature: "settings",
         })?;
-        let plan = plan_for(&setting, &readings, self.model, &self.local)?;
+        plan_for(&setting, &readings, self.model, &self.local)
+    }
+
+    fn begin(&mut self, setting: Setting) -> Result<WritePlan, ApiError> {
+        let plan = self.plan(setting)?;
         // A read of what the write is built on, or of what it changes, is still out: its reply may
         // say the device is not where the readings think it is (cross-brand ruling).
         if plan.steps.iter().any(|step| self.queue.has(&step.get)) {
@@ -481,13 +527,15 @@ impl Session {
     /// Ends the oldest awaited GET of reply key `key` (of `gesture`, when one is named) with
     /// `error`.
     fn fail_reply(&mut self, key: (u16, u16), gesture: Option<Gesture>, error: &ReadError) {
-        let Some(flight) = self
-            .queue
-            .take_reply(key, |request| match (gesture, request) {
-                (Some(want), Request::GetGesture(got)) => want == *got,
-                (Some(_) | None, _) => true,
-            })
-        else {
+        let wanted = |request: &Request| match (gesture, request) {
+            (Some(want), Request::GetGesture(got)) => want == *got,
+            (Some(_) | None, _) => true,
+        };
+        // A late reply to a GET whose wait ran out says nothing about the GETs sent since.
+        if self.queue.late(key, Instant::now(), wanted) {
+            return;
+        }
+        let Some(flight) = self.queue.take_reply(key, wanted) else {
             return;
         };
         let InFlight {
@@ -529,8 +577,14 @@ impl Session {
         let now = self.clock.now();
         // A SET reply never answers one of our GETs; everything else may.
         let answers_get = !matches!(reply_op(&message), Some(Op::Set));
-        let flight = if answers_get {
-            let message_ref = &message;
+        let message_ref = &message;
+        // The late reply to a GET whose wait ran out is not the reply to a GET sent since: it is
+        // a report received now, and no more.
+        let late = answers_get
+            && self
+                .queue
+                .late(key, Instant::now(), |request| answers(request, message_ref));
+        let flight = if answers_get && !late {
             self.queue
                 .take_reply(key, |request| answers(request, message_ref))
         } else {
@@ -680,6 +734,9 @@ impl Session {
         });
         if let Some(write) = self.write.take() {
             let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
+        }
+        if let Some((_, reply)) = self.deferred.take() {
+            let _ = reply.send(Err(ApiError::NotConnected));
         }
         self.queue.clear();
         self.commands.close();
