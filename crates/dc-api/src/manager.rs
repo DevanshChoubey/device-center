@@ -527,7 +527,12 @@ impl DeviceManager {
                     shared.relist.notify_one();
                     Ok(())
                 }
-                Some(Err(TransportError::NotPaired)) => Err(ApiError::DeviceUnknown),
+                Some(Err(TransportError::NotPaired)) => {
+                    // The OS does not have the device: it was dropped and its removal event
+                    // was lost, or the list is out of date. List again so it leaves.
+                    shared.relist.notify_one();
+                    Err(ApiError::DeviceUnknown)
+                }
                 Some(Err(error)) => {
                     debug!(device = %device, error = error_kind(&error), "forget failed");
                     Err(ApiError::Transport(error.to_string()))

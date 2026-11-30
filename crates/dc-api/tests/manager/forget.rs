@@ -3,6 +3,7 @@
 
 use crate::helpers::*;
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use dc_api::{ApiError, Confirmation, DeviceSnapshot};
@@ -119,11 +120,40 @@ async fn an_unpair_the_os_refuses_leaves_the_device_listed_and_is_not_retried() 
         "{answered:?}"
     );
     // Nothing was unpaired and nothing is asked again; the device is still the device it was.
+    // `forget_calls` counts what reaches the transport, so a retry would make it 2.
     assert_eq!(scripted.inner.forgets(), 0);
+    assert_eq!(scripted.forget_calls.load(Ordering::SeqCst), 1);
     tokio::time::sleep(std::time::Duration::from_secs(120)).await;
     let now = h.devices();
     assert_eq!(now.len(), 1);
     assert_eq!(now[0].id, s.id);
     assert!(matches!(now[0].link, dc_core::LinkState::Connected { .. }));
     assert_eq!(scripted.inner.forgets(), 0);
+    assert_eq!(scripted.forget_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_the_os_already_dropped_leaves_the_list_when_forget_says_not_paired() {
+    // The OS no longer has the device (`listed` is false) but its removal event never reached
+    // the manager. The transport answers `NotPaired`; that answer is a reason to list again, so
+    // the device does not stay listed. A device with no session has no supervisor whose end
+    // would list again, so only the forget can.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.modalias.lock().unwrap() = None;
+    let mut h = start(scripted.clone());
+    let s = h
+        .until("the device is listed", |d| d.len() == 1)
+        .await
+        .remove(0);
+    scripted.listed.store(false, Ordering::SeqCst);
+    *scripted.forget_error.lock().unwrap() = Some(TransportError::NotPaired);
+    let confirmation = Confirmation::shown(&s, EFFECT);
+    assert_eq!(
+        answer(&h.manager().forget(&s.id, confirmation)).await,
+        Err(ApiError::DeviceUnknown)
+    );
+    let left = h
+        .until("the device left the list", <[DeviceSnapshot]>::is_empty)
+        .await;
+    assert_eq!(left, Vec::new());
 }
