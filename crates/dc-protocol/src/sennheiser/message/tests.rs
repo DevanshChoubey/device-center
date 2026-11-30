@@ -290,7 +290,7 @@ fn audio_mode() {
 #[test]
 fn eq_bands_are_signed_tenths() {
     // derived-upstream: senhBudsSocket.js:836-854 (signed bytes), c7d169b; values from
-    // deviceConfigs/MomentumWireless4.js:27 (rock: 0, 2.0, 2.5, 1.5, -2.0), c7d169b
+    // deviceConfigs/MomentumWireless4.js:26 (rock: 0, 2.0, 2.5, 1.5, -2.0), c7d169b
     assert_eq!(
         ok(0x1102, &[0, 20, 25, 15, 0xec]),
         (Kind::Reply, Message::EqBands([0, 20, 25, 15, -20]))

@@ -22,10 +22,13 @@
 //! - A frame that does not decode sets the matching reading to `Error(InvalidValue)`; an error
 //!   reply to a read sets it `Unsupported`. Nothing from a payload reaches a log.
 //! - A refresh re-reads (never the model id once known, never the registration) and does not
-//!   wait: the replies are handled like any frame. An unanswered refresh leaves every value as
-//!   it was, each with the time it was read (rule A2).
+//!   wait: the replies are handled like any frame. A value of the last link that is not read
+//!   again within 5 s becomes `Error(NoReply)`; one read on this link stays with the time it was
+//!   read (rule A2).
 //! - Writes are in `write`: one at a time, `Pending` until the device reports the value, one SET
-//!   and one read-back GET, never re-sent. Frames already received are handled before any request
+//!   (sent at once, whatever replies are owed) and one read-back GET, never re-sent. Replies have
+//!   no request id: each pays off the oldest owed read it can answer, and one that pays off a read
+//!   sent before the SET never decides the write. Frames already received are handled before any request
 //!   goes out.
 
 use std::collections::VecDeque;
@@ -48,7 +51,7 @@ mod write;
 use self::values::{
     Charge, NoReply, NotBusy, apply, read_of_request, rejected, undecodable, visit,
 };
-use self::write::ActiveWrite;
+use self::write::{ActiveWrite, Owed};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::sennheiser::{Has, class, parts, sennheiser_unreadable};
@@ -115,8 +118,12 @@ struct Session {
     charge: Charge,
     /// The write in progress, if any.
     write: Option<ActiveWrite>,
-    /// Reads sent and not answered yet, with when they went out.
-    unanswered: Vec<(Request, Instant)>,
+    /// Reads sent and not answered yet, oldest first. Replies carry no request id, so each reply
+    /// pays off the oldest read it can answer; a read stays owed after its 5 s wait.
+    owed: Vec<Owed>,
+    /// The frame being handled paid off a read that was not the write's own read-back: it is
+    /// the answer to an earlier question, never the effect of the write.
+    paid_old: bool,
     /// The device named a model no table entry knows.
     unrecognised: bool,
 }
@@ -142,7 +149,8 @@ impl Session {
             reply_due: None,
             charge: Charge::default(),
             write: None,
-            unanswered: Vec::new(),
+            owed: Vec::new(),
+            paid_old: false,
             unrecognised: false,
         }
     }
@@ -194,7 +202,6 @@ impl Session {
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         loop {
             self.drain()?;
-            self.release_held();
             self.pace();
             self.send_next().await?;
             if self.flight.is_none() && !self.queue.is_empty() {
@@ -255,11 +262,8 @@ impl Session {
     /// When the session next needs to wake without input.
     fn wake(&self) -> Option<Instant> {
         let pace = self.flight.and_then(|f| f.sent_at.checked_add(PACE));
-        let [deadline, held] = self.write_wakes();
-        [pace, self.reply_due, deadline, held]
-            .into_iter()
-            .flatten()
-            .min()
+        let deadline = self.write_wake();
+        [pace, self.reply_due, deadline].into_iter().flatten().min()
     }
 
     fn timer(&mut self) {
@@ -313,7 +317,7 @@ impl Session {
         let now = self.clock.now();
         match decode(frame) {
             Ok((kind, message)) => {
-                self.release(frame.command);
+                self.paid_old = self.release(frame.command);
                 let freshness = match kind {
                     Kind::Reply => Freshness::Snapshot { read_at: now },
                     Kind::Notification => Freshness::Live { received_at: now },
@@ -321,22 +325,32 @@ impl Session {
                 self.message(&message, freshness);
             }
             Err(error) => {
-                self.release(frame.command);
+                self.paid_old = self.release(frame.command);
                 debug!(command = frame.command, "message did not decode");
                 if let (Some(model), Some(request)) = (self.model, Request::read_for(frame.command))
                 {
                     self.state
                         .send_modify(|s| undecodable(s, model, request, error));
                     self.settle();
+                } else if self.model.is_none() && frame.command == Request::ModelId.reply_command()
+                {
+                    self.model_unreadable();
                 }
             }
         }
     }
 
-    /// The reply to the request in flight arrived (or its error reply): the next one may go.
-    fn release(&mut self, command: u16) {
-        self.unanswered
-            .retain(|(r, _)| r.reply_command() != command && (r.command() | 0x0180) != command);
+    /// The reply to the request in flight arrived (or its error reply): the next one may go. The
+    /// oldest owed read this frame can answer is paid off, and only that one. True when it was
+    /// not the read-back of the write in progress.
+    fn release(&mut self, command: u16) -> bool {
+        let paid = self
+            .owed
+            .iter()
+            .position(|o| {
+                o.request.reply_command() == command || (o.request.command() | 0x0180) == command
+            })
+            .map(|at| self.owed.remove(at));
         if let Some(flight) = self.flight {
             let answered = command == flight.request.reply_command()
                 || command == (flight.request.command() | 0x0180);
@@ -344,6 +358,7 @@ impl Session {
                 self.flight = None;
             }
         }
+        paid.is_some_and(|o| !o.for_write)
     }
 
     fn message(&mut self, message: &Message, freshness: Freshness) {
@@ -392,6 +407,9 @@ impl Session {
     fn error_reply(&mut self, request: u16) {
         let Some(model) = self.model else {
             debug!(request, "the device rejected a request");
+            if request == Request::ModelId.command() {
+                self.model_unreadable();
+            }
             return;
         };
         if let Some(read) = read_of_request(request) {
@@ -399,7 +417,20 @@ impl Session {
         } else {
             debug!(request, "the device rejected a request");
         }
-        self.refused(request);
+        if !self.paid_old {
+            self.refused(request);
+        }
+    }
+
+    /// The device answered the model id request with an error or an empty reply: the model is
+    /// not known and will not be named by this answer. The readings say so; a good reply that
+    /// comes later still names the model and starts the init.
+    fn model_unreadable(&mut self) {
+        debug!("the model id request was answered without a model");
+        self.unrecognised = true;
+        self.queue.clear();
+        self.reply_due = None;
+        self.state.send_modify(|s| adopt(s, None));
     }
 
     /// The model id reply: it names the model (first on this link) and starts the init.
@@ -416,10 +447,7 @@ impl Session {
             self.queue.extend(reads_for(model));
         } else {
             debug!("model id names no ported model");
-            self.unrecognised = true;
-            self.queue.clear();
-            self.reply_due = None;
-            self.state.send_modify(|s| adopt(s, None));
+            self.model_unreadable();
         }
     }
 

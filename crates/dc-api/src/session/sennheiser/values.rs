@@ -1,6 +1,6 @@
 // Ported from BudsLink src/lib/devices/senhBuds/senhBudsSocket.js (c7d169b), GPL-3.0-or-later.
 // Copyright (C) maniacx and BudsLink contributors.
-// Upstream: the message handlers (`:520-598` the init order, `:600-720` the parsers).
+// Upstream: the message handlers (`:520-598` the init order, `:605-1241` the parsers).
 // Deviation: a count or value that does not fit the model is `Error(InvalidValue)`, never
 // clamped or padded; upstream takes the first bytes it needs.
 // Deviation: a level of 0 on an earbud or its case is `Error(NotReported)` (our rule, on the
@@ -377,6 +377,11 @@ pub(super) struct NotBusy;
 
 impl Visitor for NotBusy {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        if let Reading::Unsupported { reason } = reading
+            && reason == REJECTED
+        {
+            *reading = Reading::Error(ReadError::NotReadYet);
+        }
         if matches!(
             reading,
             Reading::Error(
@@ -393,12 +398,21 @@ impl Visitor for NotBusy {
     }
 }
 
-/// The device did not answer in time: what was never read says so. A late reply still applies.
+/// The device did not answer in time: what was never read on this link says so, and so does a
+/// value from the last link that was never read again. A late reply still applies.
 pub(super) struct NoReply;
 
 impl Visitor for NoReply {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
-        if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
+        let unanswered = matches!(
+            reading,
+            Reading::Error(ReadError::NotReadYet)
+                | Reading::Value {
+                    freshness: Freshness::Stale { .. },
+                    ..
+                }
+        );
+        if unanswered {
             *reading = Reading::Error(ReadError::NoReply);
         }
     }
@@ -434,5 +448,46 @@ mod tests {
             NotBusy.reading(&mut reading);
             assert_eq!(reading, Reading::Error(error));
         }
+    }
+    /// The device did not answer: a value from the last link that was never read again says so,
+    /// instead of staying stale for the whole link.
+    #[test]
+    fn a_stale_value_that_is_never_re_read_is_no_reply() {
+        let stale: Reading<u8> = Reading::Value {
+            value: 3,
+            freshness: Freshness::Stale {
+                since: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        let mut reading = stale;
+        NoReply.reading(&mut reading);
+        assert_eq!(reading, Reading::Error(ReadError::NoReply));
+        // a value read on this link stays
+        let live: Reading<u8> = Reading::Value {
+            value: 3,
+            freshness: Freshness::Snapshot {
+                read_at: dc_core::Timestamp::from_millis(2),
+            },
+        };
+        let mut reading = live.clone();
+        NoReply.reading(&mut reading);
+        assert_eq!(reading, live);
+    }
+
+    /// "The device rejected the request" was the last link's answer; the new link has not been
+    /// asked yet. A reason that is about the model stays.
+    #[test]
+    fn a_new_link_forgets_the_last_links_rejection() {
+        let mut rejected: Reading<u8> = Reading::Unsupported {
+            reason: REJECTED.to_owned(),
+        };
+        NotBusy.reading(&mut rejected);
+        assert_eq!(rejected, Reading::Error(ReadError::NotReadYet));
+        let model: Reading<u8> = Reading::Unsupported {
+            reason: "not available on this model".to_owned(),
+        };
+        let mut reading = model.clone();
+        NotBusy.reading(&mut reading);
+        assert_eq!(reading, model);
     }
 }

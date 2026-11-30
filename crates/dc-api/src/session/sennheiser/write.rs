@@ -1,6 +1,6 @@
 // Ported from BudsLink src/lib/devices/senhBuds/senhBudsSocket.js (c7d169b), GPL-3.0-or-later.
 // Copyright (C) maniacx and BudsLink contributors.
-// Upstream: the setters (`:740-860`) and the reply handling (`:86-111`).
+// Upstream: the setters (`:724-1233`, `setNoiseControl` to `setAutoPowerOff`) and the reply handling (`:86-111`).
 // Deviation: upstream shows the value it just sent. We do not: a write is `Pending` until the
 // device reports the value (rule A3).
 // Deviation: upstream never reads a setting back after setting it. We send one GET after the SET.
@@ -13,8 +13,9 @@
 //!    (`NotSupported` or `StateUnknown`), it lacks the feature (`FeatureNotOnModel`), the value is
 //!    not one it accepts (`InvalidValue`), or the setting was not reported on this link
 //!    (`StateUnknown`).
-//! 2. The reading becomes `Pending`. The SET is held while a read of the same setting is
-//!    unanswered, so an older reply cannot be mistaken for the effect of the SET.
+//! 2. The reading becomes `Pending` and the SET goes out at once, whatever replies are owed.
+//!    Replies carry no request id, so each reply pays off the oldest read it can answer; a reply
+//!    that pays off a read sent before the SET is an old answer and never decides the write.
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
 //! 4. The first report of the setting (a reply to the GET, or a notification) ends the write:
@@ -32,6 +33,18 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{REPLY_WAIT, Session};
+
+/// Most reads kept owed at once; the oldest is forgotten beyond it.
+const MAX_OWED: usize = 64;
+
+/// A read sent and not answered. The device's reply carries no request id, so replies are matched
+/// to reads in the order they were sent.
+pub(super) struct Owed {
+    pub(super) request: Request,
+    /// This is the read-back of the write in progress: its reply is the write's report.
+    pub(super) for_write: bool,
+}
+
 use crate::sennheiser::{Has, SennheiserReadings, SennheiserSetting};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
@@ -45,8 +58,6 @@ const NOT_REPORTED: &str =
 /// Where a write is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
-    /// Waiting for a read of the same setting to be answered; nothing sent.
-    Held,
     /// The SET is in the queue or on its way out.
     Queued,
     /// The SET is out; its reply, error reply or `PACE` is awaited.
@@ -347,11 +358,11 @@ impl Session {
                 self.write = Some(ActiveWrite {
                     write,
                     reply,
-                    stage: Stage::Held,
+                    stage: Stage::Queued,
                     deadline: None,
                     read_back_queued: false,
                 });
-                self.release_held();
+                self.queue.push_front(Request::Set(write));
             }
             Err(error) => {
                 let _ = reply.send(Err(error));
@@ -422,30 +433,17 @@ impl Session {
         result.map(|()| write)
     }
 
-    /// Whether a read of `read` is queued or sent and not answered.
-    fn read_unanswered(&self, read: Request) -> bool {
-        self.queue.contains(&read) || self.unanswered.iter().any(|(r, _)| *r == read)
-    }
-
-    /// A held write goes to the front of the queue once no read of its setting is unanswered.
-    pub(super) fn release_held(&mut self) {
-        let Some(active) = &self.write else {
-            return;
-        };
-        if active.stage != Stage::Held || self.read_unanswered(active.write.read_back()) {
-            return;
-        }
-        let write = active.write;
-        if let Some(active) = self.write.as_mut() {
-            active.stage = Stage::Queued;
-        }
-        self.queue.push_front(Request::Set(write));
-    }
-
     /// `request` was just sent: the SET starts the 5 s a report may take.
     pub(super) fn sent(&mut self, request: Request, at: Instant) {
         if Request::READS.contains(&request) {
-            self.unanswered.push((request, at));
+            let for_write = self
+                .write
+                .as_ref()
+                .is_some_and(|a| a.stage == Stage::ReadBack && request == a.write.read_back());
+            if self.owed.len() >= MAX_OWED {
+                self.owed.remove(0);
+            }
+            self.owed.push(Owed { request, for_write });
         }
         let Some(active) = self.write.as_mut() else {
             return;
@@ -499,7 +497,7 @@ impl Session {
             return;
         };
         let hit = match active.stage {
-            Stage::Held | Stage::Queued => false,
+            Stage::Queued => false,
             Stage::Sent => request == active.write.command(),
             Stage::ReadBack => {
                 request == active.write.command() || request == active.write.read_back().command()
@@ -515,7 +513,13 @@ impl Session {
         let Some(active) = &self.write else {
             return;
         };
-        let (write, stage) = (active.write, active.stage);
+        // A reply to an earlier read is handled like a report that came before the SET.
+        let stage = if self.paid_old {
+            Stage::Queued
+        } else {
+            active.stage
+        };
+        let write = active.write;
         let now = self.clock.now();
         let mut still_pending = true;
         let mut confirmed = false;
@@ -532,7 +536,7 @@ impl Session {
             match stage {
                 // A report arrived before the SET went out: it cannot be its effect, and the
                 // write is still wanted, if the reading still holds a value.
-                Stage::Held | Stage::Queued => {
+                Stage::Queued => {
                     restored = slot.start(now).is_ok();
                     restored
                 }
@@ -554,6 +558,10 @@ impl Session {
         let Some(active) = self.write.take() else {
             return;
         };
+        // A read-back still owed is an old question from now on.
+        for owed in &mut self.owed {
+            owed.for_write = false;
+        }
         if !confirmed {
             self.state.send_modify(|s| {
                 if let Some(r) = s.sennheiser.as_mut() {
@@ -585,37 +593,23 @@ impl Session {
         self.end_write(false);
     }
 
-    /// The instants the write needs the session awake for: its 5 s, and the end of the wait on a
-    /// read it is held for.
-    pub(super) fn write_wakes(&self) -> [Option<Instant>; 2] {
-        let Some(active) = &self.write else {
-            return [None, None];
-        };
-        let held = (active.stage == Stage::Held)
-            .then(|| {
-                self.unanswered
-                    .iter()
-                    .filter_map(|(_, at)| at.checked_add(REPLY_WAIT))
-                    .min()
-            })
-            .flatten();
-        [active.deadline, held]
+    /// The instant the write needs the session awake for: the end of its 5 s.
+    pub(super) fn write_wake(&self) -> Option<Instant> {
+        self.write.as_ref().and_then(|a| a.deadline)
     }
 
-    /// Time passed: reads unanswered for 5 s stop holding writes, and a write unreported for 5 s
-    /// after its SET is not confirmed.
+    /// Time passed: a write unreported for 5 s after its SET is not confirmed. Its window closing
+    /// shows that the replies owed for its setting are not coming (the device dropped them), so
+    /// they are forgotten and the next write starts clean.
     pub(super) fn write_timer(&mut self) {
         let now = Instant::now();
-        self.unanswered
-            .retain(|(_, at)| at.checked_add(REPLY_WAIT).is_some_and(|due| now < due));
-        if self
-            .write
-            .as_ref()
-            .and_then(|a| a.deadline)
-            .is_some_and(|due| now >= due)
-        {
+        let Some(active) = self.write.as_ref() else {
+            return;
+        };
+        if active.deadline.is_some_and(|due| now >= due) {
+            let reply = active.write.read_back().reply_command();
+            self.owed.retain(|o| o.request.reply_command() != reply);
             self.end_write(false);
         }
-        self.release_held();
     }
 }

@@ -1595,7 +1595,7 @@ fn sennheiser_set_not_confirmed_exit_code() {
 
 #[test]
 fn sennheiser_eq_band_parses_tenths() {
-    // derived-upstream: senhBudsSocket.js:824-834 (band SET `[band, gain]`), c7d169b: band 5 on
+    // derived-upstream: senhBudsSocket.js:856-860 (band SET `[band, gain]`), c7d169b: band 5 on
     // the command line is band 4 on the wire, -2.5 dB is -25 tenths, 0xe7; the read-back GET is
     // one `[00]` and the device answers with all five gains
     let env = Env::new();
