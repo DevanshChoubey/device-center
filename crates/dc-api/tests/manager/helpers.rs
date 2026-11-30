@@ -178,6 +178,8 @@ pub(crate) struct Scripted {
     pub modalias: Mutex<Option<String>>,
     /// When set, every open fails with this error (after the busy ones).
     pub open_error: Mutex<Option<TransportError>>,
+    /// When set, every forget fails with this error and unpairs nothing.
+    pub forget_error: Mutex<Option<TransportError>>,
     pub injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
     /// Whether the device is in the paired-device listing (it is by default).
     pub listed: AtomicBool,
@@ -196,6 +198,7 @@ impl Scripted {
             opens: Mutex::new(Vec::new()),
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
             open_error: Mutex::new(None),
+            forget_error: Mutex::new(None),
             injected: Mutex::new(Vec::new()),
             listed: AtomicBool::new(true),
             listing_hangs: AtomicBool::new(false),
@@ -262,7 +265,13 @@ impl Transport for Scripted {
     }
 
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
-        self.inner.forget(addr)
+        Box::pin(async move {
+            let failure = self.forget_error.lock().unwrap().clone();
+            if let Some(error) = failure {
+                return Err(error);
+            }
+            self.inner.forget(addr).await
+        })
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {

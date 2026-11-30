@@ -4,13 +4,20 @@ use dc_core::DeviceId;
 
 use crate::DeviceSnapshot;
 
+/// The effect a Forget dialog names, and the only one [`DeviceManager::forget`](crate::DeviceManager::forget)
+/// accepts a [`Confirmation`] for.
+// derived-doc: design/mock/index.html:830 (the Forget dialog's Effect fact), commit 2428585.
+pub const FORGET_EFFECT: &str = "Unpaired from this computer only";
+
 /// Proof that the user was shown a confirmation naming one device, its model and the effect of
 /// the action, and agreed.
 ///
-/// A front end makes one with [`Confirmation::shown`] only after the user confirms in the
-/// dialog (or at the command line); it cannot be built any other way, cloned or reused. A sensitive
-/// call such as [`DeviceManager::forget`](crate::DeviceManager::forget) takes it by value, so one
-/// confirmation covers one call, and it refuses a token that names another device.
+/// A front end makes one with [`Confirmation::shown`] from the device's current snapshot at the
+/// moment it shows the dialog (or the command line shows its prompt), keeps it with the open
+/// dialog and passes it only if the user confirms; it cannot be built any other way, cloned or
+/// reused. A sensitive call such as [`DeviceManager::forget`](crate::DeviceManager::forget)
+/// takes it by value, so one confirmation covers one call, and it refuses a token that names
+/// another device or another effect.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Confirmation {
     device: DeviceId,
@@ -19,9 +26,9 @@ pub struct Confirmation {
 }
 
 impl Confirmation {
-    /// Records that the user confirmed `effect` (the sentence the dialog showed, such as
-    /// "Unpaired from this computer only") for `device`. Call it when the user confirms, not
-    /// before the dialog is shown.
+    /// Records that a dialog naming `device`, its model and `effect` (the sentence it showed,
+    /// such as [`FORGET_EFFECT`]) is being shown. Make it when the dialog opens, from the
+    /// snapshot it names, and never ahead of time or to reuse.
     #[must_use]
     pub fn shown(device: &DeviceSnapshot, effect: &'static str) -> Self {
         Self {
