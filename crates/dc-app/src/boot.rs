@@ -275,6 +275,8 @@ mod tests {
         assert!(answer.is_err());
     }
 
+    // The data directory follows each platform's convention, so each platform tests its own.
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn data_dir_follows_xdg_data_home() {
         let env = |name: &str| match name {
@@ -290,6 +292,30 @@ mod tests {
         assert_eq!(
             data_dir_from(home_only),
             Ok(PathBuf::from("/home/u/.local/share/device-center"))
+        );
+        assert!(data_dir_from(|_: &str| None).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn data_dir_is_under_application_support() {
+        let env = |name: &str| (name == "HOME").then(|| "/Users/u".into());
+        assert_eq!(
+            data_dir_from(env),
+            Ok(PathBuf::from(
+                "/Users/u/Library/Application Support/device-center"
+            ))
+        );
+        assert!(data_dir_from(|_: &str| None).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn data_dir_is_under_appdata() {
+        let env = |name: &str| (name == "APPDATA").then(|| r"C:\Users\u\AppData\Roaming".into());
+        assert_eq!(
+            data_dir_from(env),
+            Ok(PathBuf::from(r"C:\Users\u\AppData\Roaming").join("device-center"))
         );
         assert!(data_dir_from(|_: &str| None).is_err());
     }
