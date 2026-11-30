@@ -52,8 +52,27 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-nextest
-      - run: cargo nextest run --workspace --all-features --no-tests=pass
+      # Every feature except dc-app's `snapshots` (egui_kittest wgpu needs a GPU adapter, which
+      # hosted runners lack; it runs in the `snapshots` job). Keep this list in step with the
+      # [features] tables of dc-api, dc-app and dc-cli.
+      - run: >-
+          cargo nextest run --workspace --no-tests=pass
+          --features dc-api/testing,dc-app/replay,dc-app/test-seams,dc-cli/replay
       - run: cargo test --workspace --doc
+
+  snapshots:
+    # Golden-image tests render with wgpu; hosted runners have no GPU, so use Mesa's software
+    # Vulkan driver (lavapipe).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: cargo nextest run -p dc-app --features snapshots
 
   coverage:
     runs-on: ubuntu-latest
@@ -66,7 +85,10 @@ jobs:
         with:
           tool: cargo-llvm-cov,cargo-nextest
       # Rule E6: 85% floor on dc-core, dc-protocol and dc-api once implemented.
-      - run: cargo llvm-cov nextest --workspace --no-tests=pass --summary-only
+      # Default features plus the test seams; never `snapshots` (needs a GPU, see that job).
+      - run: >-
+          cargo llvm-cov nextest --workspace --no-tests=pass --summary-only
+          --features dc-api/testing,dc-app/replay,dc-app/test-seams,dc-cli/replay
 
   cross-check:
     # Rule D10: type-check targets the test matrix does not run natively (Intel macOS), and keep a
