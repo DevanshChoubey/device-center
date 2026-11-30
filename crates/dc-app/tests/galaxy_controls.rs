@@ -87,7 +87,7 @@ fn touch_options_per_side() {
     }
 }
 
-// derived-doc: mock :1264 (`gwrite` of one side); dc-api `TouchAndHold` keeps a `None` side.
+// derived-doc: design/mock/index.html:1254 (`data-gset` handler, one side); dc-api `TouchAndHold` keeps a `None` side.
 #[test]
 fn left_click_sends_only_left() {
     let p = base_page();
@@ -178,7 +178,7 @@ fn touch_unrecognised_line() {
     );
 }
 
-// derived-doc: design/mock/index.html:1071-1072 (`cycBtn`, `aria-pressed`), :377 (the check).
+// derived-doc: design/mock/index.html:1072-1073 (`cycBtn`, `cycle`, `aria-pressed`), :377 (the check).
 #[test]
 fn cycle_chips_pressed_with_check() {
     let rig = state("");
@@ -297,7 +297,7 @@ fn noreply2_touch_rows() {
     assert!(painted(&rig, "\u{2014}") >= 1);
 }
 
-// derived-doc: design/mock/index.html:1012, :1032, :1236 (every control off while a write waits).
+// derived-doc: design/mock/index.html:1012, :1032, :1237 (every control off while a write waits).
 #[test]
 fn every_control_disabled_while_a_write_waits() {
     let rig = state("touch-pending");
@@ -384,7 +384,7 @@ fn cycle_failed_still_the_shown_cycle() {
     assert!(p.cycle.retry.is_some());
 }
 
-// derived-doc: design/mock/index.html:912, :1029, :1074 (`!isLiveish` disables every control).
+// derived-doc: design/mock/index.html:911, :1029, :1074 (`!isLiveish` disables every control).
 #[test]
 fn controls_stale_disabled() {
     let rig = state("stale");
@@ -460,4 +460,105 @@ mod snapshots {
             results.extend(rig.take_snapshot_results());
         }
     }
+}
+
+// derived-doc: design/mock/index.html:997-1002, :914 (`linkBanner` on every Galaxy sub page) and
+// the Noise page's "as of" (Task 6): a value from before the link was lost says when.
+#[test]
+fn stale_page_says_when_its_values_are_from() {
+    let mut rig = state("stale");
+    let p = page(&rig.device().clone(), &Writes::new());
+    assert!(p.panel.iter().all(|r| r.stale.is_some()));
+    assert!(p.touch.sides.iter().all(|r| r.stale.is_some()));
+    assert!(p.cycle.stale.is_some());
+    rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyControls));
+    // Two switch rows, two touch rows and the two cycle rows.
+    assert_eq!(painted(&rig, "as of 14:29"), 6, "{:?}", rig.painted_texts());
+}
+
+#[test]
+fn live_page_has_no_as_of() {
+    let mut rig = state("");
+    rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyControls));
+    assert!(rig.painted_texts().iter().all(|t| !t.0.contains("as of")));
+    let p = base_page();
+    assert!(p.panel.iter().all(|r| r.stale.is_none()));
+}
+
+#[test]
+fn link_banner_is_drawn_by_the_shared_frame_on_every_page() {
+    // derived-doc: design/mock/index.html:914 (`linkBanner(d)` before every `pageGSub`).
+    for page in [
+        dc_app::route::SubPage::GalaxyControls,
+        dc_app::route::SubPage::GalaxySound,
+        dc_app::route::SubPage::GalaxyNoise,
+    ] {
+        let mut rig = state("stale");
+        rig.show(Screen::Sub(page));
+        let banners = rig
+            .painted_texts()
+            .iter()
+            .filter(|t| t.0.starts_with("Connection lost at 14:29."))
+            .count();
+        assert_eq!(banners, 1, "{page:?}");
+    }
+    let mut rig = state("");
+    rig.show(Screen::Sub(dc_app::route::SubPage::GalaxySound));
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .all(|t| !t.0.starts_with("Connection lost"))
+    );
+}
+
+#[test]
+fn controls_page_has_no_interim_notice() {
+    let mut rig = state("");
+    rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyControls));
+    assert_eq!(
+        painted(
+            &rig,
+            "Settings for this model aren't in the app yet; use the `dc` CLI"
+        ),
+        0
+    );
+}
+
+// derived-doc: design/mock/index.html:1262-1267 (a refused toggle returns before `gwrite`).
+#[test]
+fn refused_toggle_writes_no_bytes_and_a_valid_one_writes() {
+    let mut refused = Rig::state_before_ui("galaxy-controls.dark.cycle-refused");
+    let before = refused.written_chunks().len();
+    refused.click("Right earbud: Noise Cancelling");
+    refused.advance_ms(10_000);
+    assert_eq!(refused.written_chunks().len(), before, "nothing was sent");
+
+    let mut valid = Rig::state_before_ui("galaxy-controls.dark.cycle-pending");
+    let before = valid.written_chunks().len();
+    valid.click("Left earbud: Off");
+    valid.advance_ms(1_000);
+    // The cycle setter of the fixture's `out` line at 1000 ms (derived-upstream, BudsLink
+    // galaxyBudsSocket.js; see `gen_galaxy.py`): the first chunk the click made.
+    let sent = valid.written_chunks();
+    assert_eq!(
+        sent.get(before),
+        Some(&vec![
+            0xfd, 0x09, 0x00, 0x79, 0x01, 0x01, 0x01, 0x00, 0x01, 0x01, 0xf8, 0x15, 0xdd
+        ])
+    );
+}
+
+// derived-doc: design/mock/index.html:1237, :1266 (the next `gwrite` replaces `S.pending`).
+#[test]
+fn refusal_clears_on_the_next_write_and_on_leaving_the_page() {
+    let mut rig = state("cycle-refused");
+    assert_eq!(painted(&rig, CYCLE_REFUSED), 1);
+    rig.click("Right earbud: Ambient Sound");
+    assert_eq!(painted(&rig, CYCLE_REFUSED), 0, "a later write");
+
+    let mut rig = state("cycle-refused");
+    assert_eq!(painted(&rig, CYCLE_REFUSED), 1);
+    rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyNoise));
+    rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyControls));
+    assert_eq!(painted(&rig, CYCLE_REFUSED), 0, "leaving the page");
 }

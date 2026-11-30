@@ -10,7 +10,7 @@
 use dc_api::{DeviceSnapshot, GalaxySetting, Setting};
 use egui::{Id, Ui};
 
-use super::{grp, notice};
+use super::grp;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
@@ -22,6 +22,7 @@ use crate::view::galaxy::controls::{
     TOUCH_AND_HOLD, TOUCH_NOTE, TOUCH_PANEL, TouchBody, TouchSide, page, why,
 };
 use crate::view::galaxy::{Cell, Side};
+use crate::view::time::{Now, clock_time};
 use crate::widgets::chips::{ChipSpec, chips};
 use crate::widgets::galley;
 use crate::widgets::row::{RowSpec, row_with};
@@ -42,6 +43,20 @@ enum Click {
     Refused,
 }
 
+/// "as of 14:29" for a value that went stale (the link dropped), or `None` (as the Noise page).
+fn as_of(stale: Option<dc_core::Timestamp>, now: &Now) -> Option<String> {
+    stale.map(|at| format!("as of {}", clock_time(at, &now.tz)))
+}
+
+/// `a` and `b` on one line, with the mock's separator, whichever of them there is.
+fn joined(a: Option<&str>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(format!("{a} \u{b7} {b}")),
+        (Some(a), None) => Some(a.to_owned()),
+        (None, b) => b,
+    }
+}
+
 /// Draws the page into the page's column (see [`super::super`]).
 pub fn show(
     ui: &mut Ui,
@@ -50,7 +65,8 @@ pub fn show(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    notice(ui, device, svgs, pal);
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
     let key = refused_key(device);
     if crate::widgets::page_entered(ui.ctx()) {
         ui.data_mut(|d| d.remove_temp::<bool>(key));
@@ -58,9 +74,9 @@ pub fn show(
     let refused = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
     let model = page(device, &core.writes).with_cycle_refused(refused);
     let tone = if model.live { GALAXY_TONE } else { OFF_TONE };
-    let click = panel_group(ui, svgs, &model, pal)
-        .or_else(|| touch_group(ui, svgs, &model, tone, pal))
-        .or_else(|| cycle_group(ui, svgs, &model, tone, pal));
+    let click = panel_group(ui, svgs, &model, &now, pal)
+        .or_else(|| touch_group(ui, svgs, &model, &now, tone, pal))
+        .or_else(|| cycle_group(ui, svgs, &model, &now, tone, pal));
     match click? {
         Click::Write(write) => {
             ui.data_mut(|d| d.remove_temp::<bool>(key));
@@ -76,7 +92,13 @@ pub fn show(
 }
 
 /// "Touch panel": the two switches.
-fn panel_group(ui: &mut Ui, svgs: &mut Svgs, model: &ControlsPage, pal: &Palette) -> Option<Click> {
+fn panel_group(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    model: &ControlsPage,
+    now: &Now,
+    pal: &Palette,
+) -> Option<Click> {
     let mut click = None;
     let retry = grp(
         ui,
@@ -84,7 +106,7 @@ fn panel_group(ui: &mut Ui, svgs: &mut Svgs, model: &ControlsPage, pal: &Palette
         pal,
         |ui| {
             for row in &model.panel {
-                if let Some(write) = switch_row(ui, svgs, row, pal) {
+                if let Some(write) = switch_row(ui, svgs, row, now, pal) {
                     click = Some(Click::Write(write));
                 }
             }
@@ -103,6 +125,7 @@ fn touch_group(
     ui: &mut Ui,
     svgs: &mut Svgs,
     model: &ControlsPage,
+    now: &Now,
     tone: egui::Color32,
     pal: &Palette,
 ) -> Option<Click> {
@@ -113,7 +136,7 @@ fn touch_group(
         pal,
         |ui| {
             for side in &model.touch.sides {
-                if let Some(index) = touch_row(ui, svgs, side, model, tone, pal)
+                if let Some(index) = touch_row(ui, svgs, side, model, now, tone, pal)
                     && let Some(write) = model.touch.write(side.side, index)
                 {
                     click = Some(Click::Write(write));
@@ -134,6 +157,7 @@ fn cycle_group(
     ui: &mut Ui,
     svgs: &mut Svgs,
     model: &ControlsPage,
+    now: &Now,
     tone: egui::Color32,
     pal: &Palette,
 ) -> Option<Click> {
@@ -145,7 +169,9 @@ fn cycle_group(
         |ui| match &model.cycle.body {
             CycleBody::Chips { left, right } => {
                 for (side, items) in [(Side::Left, left), (Side::Right, right)] {
-                    let Some(chip) = cycle_row(ui, svgs, side, items, tone, pal) else {
+                    let Some(chip) =
+                        cycle_row(ui, svgs, (side, items), model.cycle.stale, now, tone, pal)
+                    else {
                         continue;
                     };
                     match model.cycle.toggle(chip.side, chip.mode) {
@@ -182,13 +208,15 @@ fn switch_row(
     ui: &mut Ui,
     svgs: &mut Svgs,
     row: &SwitchRow,
+    now: &Now,
     pal: &Palette,
 ) -> Option<GalaxySetting> {
     let reason = why(&row.cell);
+    let sub = joined(reason.as_deref(), as_of(row.stale, now));
     let spec = RowSpec {
         icon: None,
         title: row.title,
-        sub: reason.as_deref(),
+        sub: sub.as_deref(),
         value: reason.as_ref().map(|_| DASH),
         chevron: false,
         danger: false,
@@ -213,6 +241,7 @@ fn touch_row(
     svgs: &mut Svgs,
     side: &TouchSide,
     model: &ControlsPage,
+    now: &Now,
     tone: egui::Color32,
     pal: &Palette,
 ) -> Option<usize> {
@@ -238,10 +267,11 @@ fn touch_row(
             let labels: Vec<&str> = options.iter().map(|o| o.label).collect();
             let on = options.iter().position(|o| o.on);
             let pending = options.iter().position(|o| o.pending);
+            let sub = joined(value_line.as_deref(), as_of(side.stale, now));
             let spec = RowSpec {
                 icon: None,
                 title: side.title,
-                sub: value_line.as_deref(),
+                sub: sub.as_deref(),
                 value: None,
                 chevron: false,
                 danger: false,
@@ -274,13 +304,14 @@ fn touch_row(
     }
 }
 
-/// One earbud's chips (mock `cycle`, :1072). Returns the chip clicked. Each chip is named by its
+/// One earbud's chips (mock `cycle`, :1073). Returns the chip clicked. Each chip is named by its
 /// earbud ("Left earbud: Off"), since the two earbuds' chips read alike.
 fn cycle_row<'a>(
     ui: &mut Ui,
     svgs: &mut Svgs,
-    side: Side,
-    items: &'a [Chip],
+    (side, items): (Side, &'a [Chip]),
+    stale: Option<dc_core::Timestamp>,
+    now: &Now,
     tone: egui::Color32,
     pal: &Palette,
 ) -> Option<&'a Chip> {
@@ -293,15 +324,16 @@ fn cycle_row<'a>(
             enabled: c.enabled,
         })
         .collect();
+    let title = crate::view::galaxy::controls::side_title(side);
+    let sub = as_of(stale, now);
     let spec = RowSpec {
         icon: None,
-        title: crate::view::galaxy::controls::side_title(side),
-        sub: None,
+        title,
+        sub: sub.as_deref(),
         value: None,
         chevron: false,
         danger: false,
     };
-    let title = crate::view::galaxy::controls::side_title(side);
     let title_width = galley(ui, title, ROW_TITLE, pal.text, f32::INFINITY)
         .size()
         .x;

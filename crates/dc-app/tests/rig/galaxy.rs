@@ -306,8 +306,9 @@ fn write_of(field: &str) -> Option<Write> {
 /// The data fixture of a variant that only changes what the earbuds report.
 fn data_fixture(variant: &str) -> Option<&'static str> {
     Some(match variant {
-        "" | "idle" | "stale" | "reconnecting" | "forget" => "galaxy_mock_base_derived.txt",
+        "" | "stale" | "reconnecting" | "forget" => "galaxy_mock_base_derived.txt",
         "snapshot" => "galaxy_mock_snapshot_derived.txt",
+        "idle" => "galaxy_mock_idle_derived.txt",
         "one-case" => "galaxy_mock_one_case_derived.txt",
         "both-closed" => "galaxy_mock_both_closed_derived.txt",
         "bud-off" => "galaxy_mock_bud_off_derived.txt",
@@ -431,8 +432,6 @@ pub fn plan_of(id: &str) -> Option<Plan> {
             plan.fixture = data_fixture(variant)?;
             plan.steps.extend([
                 Step::Show(Screen::Sub(SubPage::GalaxyControls)),
-                // The right earbud's chips are below the fold of the window.
-                Step::Scroll(300.0),
                 Step::Click(label::CYCLE_RIGHT_ANC),
             ]);
             return Some(plan);

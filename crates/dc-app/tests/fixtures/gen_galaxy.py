@@ -253,6 +253,7 @@ def fixtures():
         lines=session(b, live=False))
     add('one_case', 'right earbud in the case, lid open (m-gwear oneCase)', with_(b, wear_r=3))
     add('both_closed', 'both earbuds in the closed case (m-gwear bothClosed)', with_(b, wear_l=4, wear_r=4))
+    add('idle', 'right earbud out of the ear and out of the case (m-gwear: Idle, "Out of the case, not worn")', with_(b, wear_r=2))
     add('bud_off', 'right earbud not reported: battery 0, wear Not connected (m-gwear budOff)', with_(b, right=0, wear_r=0))
     add('case_nr', 'case battery 0, which is not a reading (m-gwear caseNR)', with_(b, case=0))
     add('low_bud', 'left earbud at 12 % (m-gwear lowBud)', with_(b, left=12))

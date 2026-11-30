@@ -10,8 +10,10 @@ use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::tokens::Palette;
-use crate::view::device::{model_label, settings_notice};
+use crate::view::device::{Scope, model_label};
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
+use crate::view::headphones::{BannerTone, link_banner};
+use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
@@ -38,6 +40,9 @@ pub fn show(
     if gs_about(ui, device, svgs, pal) {
         return None;
     }
+    // The link's banner opens every Galaxy sub page, once, here (mock :914, `linkBanner`;
+    // :997-1002), so no page has to remember to draw it.
+    link_banner_of(ui, core, device, page, svgs, pal);
     match page {
         SubPage::GalaxyNoise => noise::show(ui, core, device, svgs, pal),
         SubPage::GalaxySound => sound::show(ui, core, device, svgs, pal),
@@ -50,11 +55,25 @@ pub fn show(
     }
 }
 
-/// The banner a page opens with when the device's settings are not all drawn (the interim
-/// `settings_notice`; none on a device whose settings are all drawn).
-pub(crate) fn notice(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) {
-    if let Some(text) = settings_notice(device) {
-        banner(ui, BannerKind::Info, text, "", svgs, pal);
+/// The banner of the device's link (mock `linkBanner`) over the values the page draws, if the
+/// link has one.
+fn link_banner_of(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    page: SubPage,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
+    if let Some(note) = link_banner(device, &now, Scope::Sub(page)) {
+        let kind = match note.tone {
+            BannerTone::Warn => BannerKind::Warn,
+            BannerTone::Info => BannerKind::Info,
+            BannerTone::Err => BannerKind::Err,
+        };
+        banner(ui, kind, &note.bold, &note.rest, svgs, pal);
     }
 }
 

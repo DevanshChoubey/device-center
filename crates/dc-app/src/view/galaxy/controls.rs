@@ -13,8 +13,9 @@ use dc_api::{
     ApiError, CycleSet, DeviceSnapshot, GalaxyReadings, GalaxySetting, NoiseCycle, Setting,
     TouchAction, TouchHold,
 };
-use dc_core::{LinkState, ReadError, Reading, WriteState};
+use dc_core::{LinkState, ReadError, Reading, Timestamp, WriteState};
 
+use super::noise::stale_of;
 use super::{
     CYCLE_REFUSED, Cell, CycleMode, Field, Side, WriteLine, can_change, cell, cycle_toggle,
     field_of, out_of_range, unrecognised, write_line,
@@ -62,6 +63,18 @@ pub fn why<T>(cell: &Cell<T>) -> Option<String> {
     }
 }
 
+/// A reading's value, or the words that say why it has none: [`why`] for the arms without a value,
+/// as a total match.
+fn split<T>(cell: Cell<T>) -> Result<T, String> {
+    match cell {
+        Cell::Value(v) => Ok(v),
+        Cell::Unrecognised(n) => Err(unrecognised(n)),
+        Cell::OutOfRange(n) => Err(out_of_range(n)),
+        Cell::Missing(text) => Err(text.to_owned()),
+        Cell::Unsupported(text) | Cell::Error(text) => Err(text),
+    }
+}
+
 /// One switch row of the touch panel (mock `gSwitch`, :1029-1031).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitchRow {
@@ -76,6 +89,8 @@ pub struct SwitchRow {
     /// The write a click makes: the confirmed value flipped. `None` while the switch cannot be
     /// used, and when there is no value to flip.
     pub write: Option<GalaxySetting>,
+    /// When the value went stale (the link dropped), if it did: the row says "as of" it.
+    pub stale: Option<Timestamp>,
 }
 
 /// One option of a touch and hold control (mock `tOpts`, :1074).
@@ -117,6 +132,8 @@ pub struct TouchSide {
     pub title: &'static str,
     /// What the row draws.
     pub body: TouchBody,
+    /// When the value went stale (the link dropped), if it did.
+    pub stale: Option<Timestamp>,
 }
 
 /// The touch and hold group.
@@ -158,7 +175,7 @@ impl TouchGroup {
     }
 }
 
-/// One chip of the noise control cycle (mock `cycBtn`, :1071).
+/// One chip of the noise control cycle (mock `cycBtn`, :1072).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chip {
     /// Which earbud.
@@ -200,6 +217,8 @@ pub struct CycleGroup {
     pub line: WriteLine,
     /// What "Try again" sends, when the line offers it.
     pub retry: Option<GalaxySetting>,
+    /// When the cycle went stale (the link dropped), if it did: each earbud's row says "as of" it.
+    pub stale: Option<Timestamp>,
     /// The cycle the chips show (what the earbuds confirmed), if there is one and it can be
     /// changed.
     changeable: Option<NoiseCycle>,
@@ -237,7 +256,7 @@ pub struct ControlsPage {
     /// The noise control cycle group.
     pub cycle: CycleGroup,
     /// Whether the link is connected: the page's tone is the device's when it is, grey when not
-    /// (mock :912).
+    /// (mock :911).
     pub live: bool,
 }
 
@@ -335,6 +354,7 @@ fn switch_row(
         pending: pending_request(r).is_some(),
         enabled,
         write,
+        stale: stale_of(r),
     }
 }
 
@@ -353,7 +373,12 @@ fn touch_option(
 }
 
 /// The row of one earbud, from the action the earbuds confirmed for it and the one asked for.
-fn touch_side(side: Side, shown: TouchAction, asked: Option<TouchAction>) -> TouchSide {
+fn touch_side(
+    side: Side,
+    shown: TouchAction,
+    asked: Option<TouchAction>,
+    stale: Option<Timestamp>,
+) -> TouchSide {
     let (own, own_label, other_label, other) = match side {
         Side::Left => (
             TouchAction::OtherLeft,
@@ -403,6 +428,7 @@ fn touch_side(side: Side, shown: TouchAction, asked: Option<TouchAction>) -> Tou
             value_line,
             note,
         },
+        stale,
     }
 }
 
@@ -410,23 +436,18 @@ fn touch_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Touch
     let r = &g.touch_and_hold;
     let enabled = can_change(s, r, writes);
     let asked = pending_request(r);
-    let sides = match cell(r) {
-        Cell::Value(shown) => [
-            touch_side(Side::Left, shown.left, asked.map(|a| a.left)),
-            touch_side(Side::Right, shown.right, asked.map(|a| a.right)),
+    let stale = stale_of(r);
+    let sides = match split(cell(r)) {
+        Ok(shown) => [
+            touch_side(Side::Left, shown.left, asked.map(|a| a.left), stale),
+            touch_side(Side::Right, shown.right, asked.map(|a| a.right), stale),
         ],
-        other @ (Cell::Unrecognised(_)
-        | Cell::OutOfRange(_)
-        | Cell::Missing(_)
-        | Cell::Unsupported(_)
-        | Cell::Error(_)) => {
-            let reason = why(&other).unwrap_or_default();
-            [Side::Left, Side::Right].map(|side| TouchSide {
-                side,
-                title: side_title(side),
-                body: TouchBody::Missing(reason.clone()),
-            })
-        }
+        Err(reason) => [Side::Left, Side::Right].map(|side| TouchSide {
+            side,
+            title: side_title(side),
+            body: TouchBody::Missing(reason.clone()),
+            stale: None,
+        }),
     };
     let fields = [Field::Touch];
     TouchGroup {
@@ -473,19 +494,15 @@ fn cycle_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Cycle
     let r = &g.noise_cycle;
     let enabled = can_change(s, r, writes);
     let asked = pending_request(r);
-    let (body, changeable) = match cell(r) {
-        Cell::Value(shown) => (
+    let (body, changeable) = match split(cell(r)) {
+        Ok(shown) => (
             CycleBody::Chips {
                 left: chips_of(Side::Left, shown.left, asked.map(|a| a.left), enabled),
                 right: chips_of(Side::Right, shown.right, asked.map(|a| a.right), enabled),
             },
             enabled.then_some(shown),
         ),
-        other @ (Cell::Unrecognised(_)
-        | Cell::OutOfRange(_)
-        | Cell::Missing(_)
-        | Cell::Unsupported(_)
-        | Cell::Error(_)) => (CycleBody::Missing(why(&other).unwrap_or_default()), None),
+        Err(reason) => (CycleBody::Missing(reason), None),
     };
     let fields = [Field::Cycle];
     CycleGroup {
@@ -494,6 +511,7 @@ fn cycle_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Cycle
         retry: given_up(r)
             .filter(|_| enabled)
             .map(GalaxySetting::NoiseCycle),
+        stale: stale_of(r),
         changeable,
     }
 }
