@@ -12,6 +12,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::raw::PnpId;
+
 /// The deepest nesting accepted, counting the record's own sequence as level 1 (rule D5).
 const MAX_DEPTH: usize = 8;
 /// Data element type of sequences.
@@ -34,22 +36,6 @@ const DEVICE_ID_CLASS: u16 = 0x1200;
 const BASE_UUID_TAIL: [u8; 12] = [
     0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB,
 ];
-
-/// A device's Device ID (`PnP`) record.
-///
-/// Same shape as `raw::PnpId` from the transport adapter work; after the two branches merge this
-/// definition is replaced by `use crate::raw::PnpId`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PnpId {
-    /// Vendor-ID source (1 Bluetooth SIG, 2 USB-IF).
-    pub source: u16,
-    /// Vendor ID.
-    pub vendor: u16,
-    /// Product ID.
-    pub product: u16,
-    /// Product version.
-    pub version: u16,
-}
 
 /// One SDP data element.
 #[derive(Debug, Clone, PartialEq, Eq)]
