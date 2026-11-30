@@ -297,7 +297,7 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:731 (the sub line, "No timer." only where it is true).
+    // derived-doc: design/mock/index.html:731 (the sub line, "No timer." only where it is true), commit 2428585.
     #[test]
     fn the_no_timer_line_is_not_said_of_a_timer() {
         let taken_off = power_off_sub(power_off_view(AutoPowerOff::WhenTakenOff));

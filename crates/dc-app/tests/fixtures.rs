@@ -2,7 +2,7 @@
 //! device API on a paused clock, without the app: the values of the mock, the battery variants,
 //! and the three answers to a write.
 //!
-//! Expected values are the mock's (derived-doc: design/mock/index.html:444-451, commit 2428585, commit
+//! Expected values are the mock's (derived-doc: design/mock/index.html:444-451, commit
 //! 2428585 of this repository, the approved mock), never what a run printed.
 
 use std::sync::Arc;

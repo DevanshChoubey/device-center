@@ -105,8 +105,8 @@ cargo run -p dc-app
 
 On Linux it talks to the headphones over BlueZ, so BlueZ must be running. If another app holds
 the headphones' control channel, stop it first (for example `systemctl --user stop sonyd`) and
-start it again afterwards (`systemctl --user start sonyd`). Closing the window releases the
-channel, so a phone can connect again.
+start it again afterwards (`systemctl --user start sonyd`). Closing the window is meant to release the
+channel, so a phone can connect again (not yet checked on hardware).
 
 To try it without a device, replay recorded sessions (dev builds only; a release is built with
 `--no-default-features` and has no `--replay`):

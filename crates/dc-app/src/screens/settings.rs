@@ -76,6 +76,8 @@ pub fn show(ui: &mut Ui, _core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opt
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, HEAD));
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(egui::accesskit::Role::Heading);
+        // The mock's `<h1>` (design/mock/index.html:751, commit 2428585).
+        node.set_level(1);
         node.set_label(HEAD);
     });
     ui.painter().galley(rect.min, head, pal.text);

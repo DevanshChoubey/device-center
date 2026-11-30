@@ -563,14 +563,11 @@ impl Rig {
     /// When no widget, or more than one, has this label.
     pub fn click(&mut self, label: &str) {
         // A row's switch has the row's title for its name, so the title's own text is a second
-        // widget with this label (so is a page head with the gear's name): the click goes to the
-        // one that is not plain text or a heading.
-        let named = self.harness.query_all_by_label(label).filter(|n| {
-            !matches!(
-                n.accesskit_node().role(),
-                egui::accesskit::Role::Label | egui::accesskit::Role::Heading
-            )
-        });
+        // widget with this label: the click goes to the one that is not plain text.
+        let named = self
+            .harness
+            .query_all_by_label(label)
+            .filter(|n| n.accesskit_node().role() != egui::accesskit::Role::Label);
         let mut named = named.collect::<Vec<_>>();
         if named.len() == 1 {
             if let Some(node) = named.pop() {

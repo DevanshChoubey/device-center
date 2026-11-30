@@ -1974,7 +1974,7 @@ fn modes_two_blocks_in_one_ui_answer_only_their_own_clicks() {
     );
 }
 
-/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347, commit 2428585, commit 2428585,
+/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347,
 /// :348, :356, commit 2428585: `.tray` 330 less padding 8 each side, `.tray-dev` padding 10 each
 /// side, so 294 for `.tray-dev`'s content; `.modes` margin-left 44 leaves a 250 px pill.
 fn tray_harness<'a>(block: ModeBlock, pal: Palette) -> Harness<'a, ()> {

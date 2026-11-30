@@ -292,7 +292,7 @@ fn battery_view(
         label: label.clone(),
         percent: None,
         charging: false,
-        // design/mock/index.html:556: no bar is drawn, so the level only says old or not.
+        // design/mock/index.html:557: no bar is drawn, so the level only says old or not.
         level: if link_up { Level::Ok } else { Level::Old },
         note: Some(note),
     };
@@ -317,7 +317,7 @@ fn battery_view(
     }
 }
 
-/// design/mock/index.html:553: low at 15% or less, mid at 30% or less; old wins over both.
+/// design/mock/index.html:554: low at 15% or less, mid at 30% or less; old wins over both.
 fn level(percent: u8, old: bool) -> Level {
     if old {
         Level::Old
@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(only(&s).note.as_deref(), Some("no battery on this model"));
     }
 
-    // derived-doc: design/mock/index.html:553 (<= 15 low, <= 30 mid), commit 2428585.
+    // derived-doc: design/mock/index.html:554 (<= 15 low, <= 30 mid), commit 2428585.
     #[test]
     fn battery_low_and_mid() {
         assert_eq!(only(&studio_cans(12)).level, Level::Low);
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(only(&studio_cans(0)).percent, Some(0), "a real 0 stays 0");
     }
 
-    // derived-doc: design/mock/index.html:551,553 (stale -> "old"), commit 2428585.
+    // derived-doc: design/mock/index.html:552,554 (stale -> "old"), commit 2428585.
     #[test]
     fn stale_battery_is_old() {
         let mut s = studio_cans(72);

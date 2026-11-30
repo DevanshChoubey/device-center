@@ -44,6 +44,11 @@ fn settings_dark_copy() {
         1,
         "the gear"
     );
+    assert_eq!(
+        rig.count("Settings"),
+        2,
+        "the head and the gear, and nothing else"
+    );
     assert_eq!(rig.count(PRIVACY), 1);
     for r in PRIVACY_ROWS {
         assert_eq!(rig.count(r.title), 1, "{}", r.title);

@@ -229,6 +229,28 @@ fn dsee_switch_pending_dimmed() {
     assert!(!drawn.pending && drawn.on && drawn.enabled, "{drawn:?}");
 }
 
+// One request at a time (G22), as on the headphones page: while one setting's write waits, every
+// other switch is drawn disabled, not enabled with a click that is silently dropped (T18 M4).
+#[test]
+fn a_switch_is_drawn_disabled_while_another_settings_write_waits() {
+    let mut rig = on_sub("xm4_mock_write_dsee_never_derived.txt", SubPage::Sound);
+    let id = rig.device().id;
+    assert!(switch_drawn(&rig, "DSEE Extreme").enabled);
+    rig.click("DSEE Extreme");
+    rig.advance_ms(10);
+    assert!(rig.core().write_pending(id));
+    rig.show(Screen::Sub(SubPage::Controls));
+    let other = switch_drawn(&rig, "Speak-to-Chat");
+    assert!(!other.enabled, "{other:?}");
+    rig.show(Screen::Sub(SubPage::Battery));
+    let other = switch_drawn(&rig, "Auto power off");
+    assert!(!other.enabled, "{other:?}");
+    // The write is given up: the switches are usable again.
+    rig.at("14:28:07");
+    assert!(!rig.core().write_pending(id));
+    assert!(switch_drawn(&rig, "Auto power off").enabled);
+}
+
 // derived-doc (commit 2428585): design/mock/index.html:731 (the Auto power off row). The XM4 has no timer: on is
 // "when taken off", off is off (docs/m2-mock-gaps.md G8).
 #[test]

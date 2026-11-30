@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn card_lines() {
-        // derived-doc: design/mock/index.html:589, commit 2428585 (mode name), :537/:540/:542 (short freshness).
+        // derived-doc: design/mock/index.html:589, commit 2428585 (mode name), :539/:542/:544 (short freshness).
         let h = home(&[studio_cans(72), lost(commute_buds()), gym_buds()], &now());
         assert_eq!(h.connected[0].mode_line, "Noise Cancelling");
         assert_eq!(h.connected[0].fresh.text, "Connected");

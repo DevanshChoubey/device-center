@@ -276,7 +276,7 @@ fn mix_rounds_a_tie_half_up() {
 #[test]
 fn off_tone() {
     // derived-doc: mock :216 (.hero.off). A dimmed sidebar item uses the same grey: navHtml sets
-    // the tone inline (design/mock/index.html:790, `--tone:#7d8293`), which wins over
+    // the tone inline (design/mock/index.html:788, `--tone:#7d8293`), which wins over
     // `.nav-item.dim { --tone: #8b90a0 }` (:122), so that second grey is never drawn.
     assert_eq!(OFF_TONE, hex(&css(".hero.off", "--tone")));
 }
