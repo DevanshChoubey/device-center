@@ -3,6 +3,7 @@
 //! It must never panic. Run: `cargo +nightly fuzz run cambridge_frame` from the repo root.
 
 use dc_protocol::cambridge::frame::Decoder;
+use dc_protocol::cambridge::messages::decode;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -12,7 +13,9 @@ fuzz_target!(|data: &[u8]| {
     while let Some((&len, tail)) = rest.split_first() {
         let n = usize::from(len).min(tail.len());
         let (chunk, next) = tail.split_at(n);
-        for _frame in decoder.push(chunk).into_iter().flatten() {}
+        for frame in decoder.push(chunk).into_iter().flatten() {
+            let _ = decode(&frame);
+        }
         rest = next;
     }
 });

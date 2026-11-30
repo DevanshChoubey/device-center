@@ -5,5 +5,7 @@
 //! profile, with Qualcomm and Cambridge vendor commands.
 
 pub mod frame;
+pub mod messages;
 pub mod models;
+pub mod touch;
 pub mod values;
