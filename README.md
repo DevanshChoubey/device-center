@@ -18,13 +18,39 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 | Area | State |
 | :--- | :--- |
-| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware) |
-| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1. A Sony protocol v2 device and a Galaxy Buds Pro are listed with their battery and connection, but their settings are not in the app yet (use `dc`); the other Galaxy models are recognised but not supported yet. See [CHANGELOG.md](CHANGELOG.md) |
-| Samsung Galaxy Buds | On main for the Buds Pro, untested on hardware; the other 12 models are detection only |
+| `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware). `dc scan` and `dc pair` add a device (Linux only) |
+| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dc`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
+| Samsung Galaxy Buds | Controls for the Buds Pro only, untested on hardware; the other 12 models are recognised and nothing more |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
 
 Brands and roadmap: [docs/brands.md](docs/brands.md).
+
+## Adding a device
+
+Pairing from device-center works on Linux with BlueZ only. On Windows and macOS the Add device page
+says adding devices is not available on this system yet; pair the device in the system Bluetooth
+settings and it then appears in the sidebar.
+
+In the app: put the device in pairing mode, open **Add device**, and pick it from the list. The
+list shows a guess at the model from the name ("Likely Galaxy Buds Pro"), and by default only
+devices that look like audio devices; "Show all nearby" lists the rest. The app then shows what it
+is about to do (the device, the model guess, what controls it would get, and that it pairs the
+device with this computer, marks it trusted and connects it) and pairs only after you confirm. If
+the device needs a code, the app asks you to compare it, type it, or type the one shown on the
+device. Pairing stops by itself after 60 seconds, and cancelling removes anything half-paired.
+After pairing, the app checks the model the device reports; the guess from the name is never shown
+as the model.
+
+On the command line:
+
+```bash
+cargo run -p dc-cli -- scan                  # nearby devices: short id, name, model guess
+cargo run -p dc-cli -- pair a1b2c3d4         # short id from `dc scan`, or the exact name
+```
+
+`dc pair` prints the same facts as the app and asks `[y/N]` before it pairs anything; it needs a
+terminal. Controls for a newly paired device are the ones listed under [Status](#status).
 
 ## Principles
 
