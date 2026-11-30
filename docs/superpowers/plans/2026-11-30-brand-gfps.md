@@ -676,3 +676,11 @@ transports exist.
 - [ ] **Step 5: Observed fixture.** Commit it as `gfps_<model>_observed.txt` with
   `provenance: observed`, model, firmware, OS and date; add one replay test; mark the row
   Verified (Linux) in `devices.md`.
+
+## Owner rulings (cross-brand, binding on this plan)
+
+- CLI: settings of brands ported after Galaxy nest under the brand, `dc set <device> <brand> ...`.
+  Fast Pair is `dc set <device> fast-pair noise-control off|transparency|adaptive|anc`.
+- Precedence: a brand module always wins; Fast Pair is the last fallback (an unported Galaxy model
+  that also advertises Fast Pair stays Galaxy); the Pixel Buds Maestro UUID is refused.
+- No owner device: everything here is Untested until a contributor runs the hardware check.

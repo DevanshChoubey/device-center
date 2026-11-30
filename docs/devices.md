@@ -177,7 +177,7 @@ version and date in the table above.
 2. A device no brand module claims. Run `dc --trace-frames record <id> --out <scratch>/gfps.txt`.
    Note whether a battery arrives on connect, how many bytes it has, whether a `0x13` answers the
    GET, and whether ACK frames (`ff 01`) appear.
-3. Write. `dc set <id> fast-pair-noise transparency` prints `Confirmed`, and the device audibly
+3. Write. `dc set <id> fast-pair noise-control transparency` prints `Confirmed`, and the device audibly
    changes mode. Note whether the device pushes a `0x13` after the SET (plan call 4 risk).
 4. Privacy. Grep the recording for the address (text and both byte orders) and the device name;
    `dc record` reports `unmasked 0`.

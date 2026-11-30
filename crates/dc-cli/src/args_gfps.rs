@@ -7,21 +7,20 @@ use crate::Failure;
 
 /// A Fast Pair setting to change.
 ///
-/// The name is prefixed with `fast-pair` so it cannot collide with another brand's `set`
-/// subcommand.
+/// Nested under `dc set <device> fast-pair`, like every brand ported after Galaxy.
 #[derive(Debug, Subcommand)]
 pub(crate) enum GfpsChange {
     /// Fast Pair noise control: off, transparency, adaptive or anc. The device accepts only the
     /// modes it lists in `dc status`.
-    FastPairNoise {
+    NoiseControl {
         /// The mode.
-        mode: FastPairNoiseArg,
+        mode: NoiseControlArg,
     },
 }
 
 /// A noise control mode on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum FastPairNoiseArg {
+pub(crate) enum NoiseControlArg {
     /// Noise control off.
     Off,
     /// Transparency (ambient sound).
@@ -32,7 +31,7 @@ pub(crate) enum FastPairNoiseArg {
     Anc,
 }
 
-impl FastPairNoiseArg {
+impl NoiseControlArg {
     fn state(self) -> AncState {
         match self {
             Self::Off => AncState::Off,
@@ -51,7 +50,7 @@ impl GfpsChange {
     )]
     pub(crate) fn setting(&self) -> Result<Setting, Failure> {
         match self {
-            Self::FastPairNoise { mode } => {
+            Self::NoiseControl { mode } => {
                 Ok(Setting::Gfps(GfpsSetting::NoiseControl(mode.state())))
             }
         }
@@ -66,13 +65,13 @@ mod tests {
     #[test]
     fn every_word_is_one_state() {
         for (arg, state) in [
-            (FastPairNoiseArg::Off, AncState::Off),
-            (FastPairNoiseArg::Transparency, AncState::Transparency),
-            (FastPairNoiseArg::Adaptive, AncState::Adaptive),
-            (FastPairNoiseArg::Anc, AncState::NoiseCancelling),
+            (NoiseControlArg::Off, AncState::Off),
+            (NoiseControlArg::Transparency, AncState::Transparency),
+            (NoiseControlArg::Adaptive, AncState::Adaptive),
+            (NoiseControlArg::Anc, AncState::NoiseCancelling),
         ] {
             assert_eq!(
-                GfpsChange::FastPairNoise { mode: arg }.setting().ok(),
+                GfpsChange::NoiseControl { mode: arg }.setting().ok(),
                 Some(Setting::Gfps(GfpsSetting::NoiseControl(state)))
             );
         }

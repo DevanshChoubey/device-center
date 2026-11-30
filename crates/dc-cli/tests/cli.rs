@@ -1537,7 +1537,8 @@ fn gfps_set_noise_confirmed() {
         path(&fixture),
         "set",
         "Trail Buds",
-        "fast-pair-noise",
+        "fast-pair",
+        "noise-control",
         "transparency",
     ]);
     let text = stdout(&out);
@@ -1561,7 +1562,8 @@ fn gfps_set_unsettable_exits_1() {
         path(&fixture),
         "set",
         "Trail Buds",
-        "fast-pair-noise",
+        "fast-pair",
+        "noise-control",
         "adaptive",
     ]);
     assert_eq!(out.status.code(), Some(1));
@@ -1583,7 +1585,8 @@ fn gfps_set_not_confirmed_exits_3() {
         path(&fixture),
         "set",
         "Trail Buds",
-        "fast-pair-noise",
+        "fast-pair",
+        "noise-control",
         "transparency",
     ]);
     assert_eq!(out.status.code(), Some(3));
@@ -1603,7 +1606,8 @@ fn gfps_set_before_any_notification_says_it_has_not_reported() {
         path(&fixture),
         "set",
         "Desk Cans",
-        "fast-pair-noise",
+        "fast-pair",
+        "noise-control",
         "off",
     ]);
     assert_eq!(out.status.code(), Some(1));

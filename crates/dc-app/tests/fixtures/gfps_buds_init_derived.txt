@@ -1,5 +1,6 @@
 # provenance: derived-upstream
 # upstream: gfpsSocket.js :48-165 (processData, _parseData, _initialize), gfpsDevice.js :59-85, c7d169b
+# derived-doc: the 03 01 (model ID) and 03 09 (firmware) frame layouts, https://developers.google.com/nearby/fast-pair/specifications/extensions/deviceinformation (read 2026-11-30)
 # protocol: gfps
 # address: 02:00:00:00:00:01
 # name: Trail Buds

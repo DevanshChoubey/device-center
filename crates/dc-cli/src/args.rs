@@ -142,8 +142,11 @@ pub(crate) enum Change {
     #[command(flatten)]
     Galaxy(GalaxyChange),
     /// Google Fast Pair settings.
-    #[command(flatten)]
-    Gfps(GfpsChange),
+    FastPair {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: GfpsChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.

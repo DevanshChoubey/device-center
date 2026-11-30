@@ -7,8 +7,8 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
-- Google Fast Pair message stream in `dc`: battery, noise control (`dc set <device>
-  fast-pair-noise off|transparency|adaptive|anc`, confirmed writes), firmware and model ID for
+- Google Fast Pair message stream in `dc`: battery, noise control (`dc set <device> fast-pair
+  noise-control off|transparency|adaptive|anc`, confirmed writes), firmware and model ID for
   devices no brand module claims. Untested on hardware.
 
 ## 0.1.0

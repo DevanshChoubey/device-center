@@ -214,5 +214,21 @@ models stay Untested.
 - Windows and macOS transports (neither has a Bluetooth backend yet, so Fast Pair is Linux only).
 - App screens for Fast Pair devices, after a mock exists (rule F6); the app lists the device with
   its battery and the CLI notice only.
-- The CLI word is `fast-pair-noise`; re-check it against the other brand branches at merge so no
-  flattened `set` subcommand collides.
+- Platform type (`03 08`), multipoint and spatial audio messages are neither read nor sent (spec
+  only; derived-doc when ported).
+- The Maestro UUID constant: `GOOGLE_MAESTRO_UUID` (here) and the Pixel branch's `MAESTRO_UUID` are
+  the same UUID. Whichever branch merges second keeps one constant, used by both `match_pixel` and
+  `match_gfps`.
+- At every brand merge into main: check that the brand's "not mine" path ends in the
+  `NotSupported => not_recognised_or_gfps` arm (a brand that returns `NotRecognised` itself would
+  hide Fast Pair), and keep Fast Pair snapshots at brand `None` (never `Brand::Google`; a Fast Pair
+  device's maker is unknown).
+- Add device: a Fast Pair device is reported as "matches no model Device Center supports ... shows
+  no controls" though `dc` reads and sets it. It needs a mock state, then a `Recognition` variant.
+- Battery count change mid-link: the owner check (Task 12) should note whether any device changes
+  the count. Re-learning the parts would be a deviation decided on observed evidence.
+- A `0x13` that answers a refresh GET settles a pending write as not confirmed (truthful but
+  spurious); either skip refresh while a write is pending or test the race.
+- Plan hygiene: give `docs/superpowers/plans/2026-11-30-brand-gfps.md` an "Owner rulings" section
+  naming the cross-brand rulings it is bound by (nested CLI, brand-first precedence, no owner
+  device so Untested).
