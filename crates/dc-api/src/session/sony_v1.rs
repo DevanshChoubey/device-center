@@ -39,13 +39,17 @@
 //!   after it; a report received before the device sent its ACK of the SET does not decide the write.
 //!   Upstream sets and forgets.
 //! - Write ordering (rule A5): before a write is built, every chunk already received is handled;
-//!   the SET is then built from the readings and sent with nothing handled in between. A write
-//!   waits for a GET of its setting that is still owed, and is refused as `StateUnknown` when
-//!   that GET's 5 s passed unanswered: its late reply could not be told from the read-back's
-//!   (the protocol has no request identity). Each reply pays off one owed GET, never several, and
-//!   an expired GET stays owed. Residual: a GET the device dropped keeps writes of that setting
-//!   refused until the link restarts; and a notification that the device sent
-//!   after the read-back GET but before it handled our SET.
+//!   the SET is then built from the readings and sent with nothing handled in between. Owed
+//!   replies never hold or refuse a write. The protocol has no request identity, so the write
+//!   remembers how many replies of its setting were owed when it went out; each reply pays off
+//!   one owed GET, oldest first, never several, and an expired GET stays owed. Only the reply to
+//!   the write's own read-back GET, which is the first after every owed one is paid, decides it;
+//!   earlier replies and notifications are held, not applied. A write not decided in its window
+//!   ends `NotConfirmed`. Residual: a GET the device dropped costs one spurious `NotConfirmed`
+//!   (the next write's reply pays the dropped one off and the write's own request is forgiven),
+//!   then writes work normally; a slow device whose own reply arrives after that forgiveness
+//!   can settle the write after it; owed counts start at 0 on every link. A notification the
+//!   device sent after the read-back GET but before it handled our SET is not told apart.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
@@ -135,12 +139,6 @@ const SETTING_READS: [Want; 7] = [
     Want::SpeakToChatConfig,
     Want::PairedHosts,
 ];
-
-/// When the reply to a request sent now stops counting as its reply.
-fn reply_due() -> Instant {
-    let now = Instant::now();
-    now.checked_add(REPLY_WAIT).unwrap_or(now)
-}
 
 /// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -365,6 +363,23 @@ enum Stop {
     Closed,
 }
 
+/// What decides the write in flight. The protocol has no request ids, so the reply to the
+/// write's read-back GET is told by counting: `remaining` replies were owed when the SET went
+/// out, each reply of the setting pays one off (oldest first) and is not the answer; the reply
+/// after those is. Until then no report of the setting, pushed or not, changes its reading.
+#[derive(Debug)]
+struct WriteGate {
+    want: Want,
+    /// Replies owed when the SET went out and not paid off yet.
+    remaining: u32,
+    /// The read-back GET is on the wire (or about to be), so a reply can be its answer.
+    armed: bool,
+    /// A reply was paid off during the write.
+    paid: bool,
+    /// The answer to the read-back GET arrived.
+    decided: bool,
+}
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -388,6 +403,8 @@ struct Session {
     asm_type: Option<u8>,
     replies: Replies,
     write: Option<PendingWrite>,
+    /// What decides the write in flight, see [`WriteGate`].
+    gate: Option<WriteGate>,
     /// The init exchange completed on this link at least once.
     initialised: bool,
     /// Set when a support list arrived that could not be read; init then ends with this error
@@ -419,6 +436,7 @@ impl Session {
             asm_type: None,
             replies: Replies::default(),
             write: None,
+            gate: None,
             initialised: false,
             support_error: None,
         }
@@ -598,7 +616,7 @@ impl Session {
     async fn ask(&mut self, request: &Request, want: Want) -> Result<bool, Stop> {
         for attempt in 1..=INIT_ATTEMPTS {
             let before = self.replies.get(want);
-            self.replies.expect(want, reply_due());
+            self.replies.expect(want);
             let deadline = self.send_request(request).await?;
             if self
                 .pump_until(deadline, |s| s.replies.get(want) != before)
@@ -650,7 +668,7 @@ impl Session {
         let mut deadline = Instant::now();
         for (request, want) in requests {
             wanted.push((want, self.replies.get(want)));
-            self.replies.expect(want, reply_due());
+            self.replies.expect(want);
             deadline = self.send_request(&request).await?;
         }
         self.pump_until(deadline, |s| {
@@ -999,8 +1017,32 @@ impl Session {
         }
     }
 
+    /// Whether a report of `want` must leave its reading alone: a write of it waits for the
+    /// answer to its read-back GET, and this report is not it. Called once per report.
+    fn hold_report(&mut self, want: Want, pushed: bool) -> bool {
+        let Some(gate) = self.gate.as_mut().filter(|g| g.want == want && !g.decided) else {
+            return false;
+        };
+        if pushed {
+            return true;
+        }
+        if gate.remaining > 0 {
+            gate.remaining = gate.remaining.saturating_sub(1);
+            gate.paid = true;
+            return true;
+        }
+        if gate.armed {
+            gate.decided = true;
+            return false;
+        }
+        true
+    }
+
     fn apply_listening(&mut self, setting: NcAsmSetting, pushed: bool, now: Timestamp) {
-        if self.listening_on() {
+        let held = self.hold_report(Want::Listening, pushed);
+        if held {
+            debug!("noise-control report held: a write waits for its read-back");
+        } else if self.listening_on() {
             self.state
                 .send_modify(|s| observe(&mut s.listening, setting, freshness(pushed, now)));
         } else {
@@ -1019,7 +1061,10 @@ impl Session {
         now: Timestamp,
         pick: fn(&mut DeviceSnapshot) -> &mut Reading<WriteState<T>>,
     ) {
-        if has_setting(self.model, want) {
+        let held = self.hold_report(want, pushed);
+        if held {
+            debug!("setting report held: a write waits for its read-back");
+        } else if has_setting(self.model, want) {
             let freshness = freshness(pushed, now);
             self.state
                 .send_modify(|s| observe(pick(s), value, freshness));
@@ -1037,7 +1082,9 @@ impl Session {
         error: ReadError,
         pick: fn(&mut DeviceSnapshot) -> &mut Reading<T>,
     ) {
-        if has_setting(self.model, want) {
+        if self.hold_report(want, false) {
+            debug!("undecodable reply held: a write waits for its read-back");
+        } else if has_setting(self.model, want) {
             self.state.send_modify(|s| *pick(s) = Reading::Error(error));
         }
         self.replies.bump(want);
@@ -1098,7 +1145,9 @@ impl Session {
     }
 
     fn apply_equalizer(&mut self, equalizer: Equalizer, pushed: bool, now: Timestamp) {
-        if self.equalizer_on() {
+        if self.hold_report(Want::Equalizer, pushed) {
+            debug!("equalizer report held: a write waits for its read-back");
+        } else if self.equalizer_on() {
             self.state
                 .send_modify(|s| observe(&mut s.equalizer, equalizer, freshness(pushed, now)));
         } else {
@@ -1143,14 +1192,18 @@ impl Session {
                 }
             }
             Failed::Listening => {
-                if self.listening_on() {
+                if self.hold_report(Want::Listening, false) {
+                    debug!("undecodable reply held: a write waits for its read-back");
+                } else if self.listening_on() {
                     self.state
                         .send_modify(|s| s.listening = Reading::Error(reading_error));
                 }
                 self.replies.bump(Want::Listening);
             }
             Failed::Equalizer => {
-                if self.equalizer_on() {
+                if self.hold_report(Want::Equalizer, false) {
+                    debug!("undecodable reply held: a write waits for its read-back");
+                } else if self.equalizer_on() {
                     self.state
                         .send_modify(|s| s.equalizer = Reading::Error(reading_error));
                 }

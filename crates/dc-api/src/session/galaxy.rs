@@ -32,12 +32,15 @@
 //! - A write sends its SET once and then one 0x61, and counts only when the device reports the
 //!   value (plan call 1; see `write`). It is never re-sent, there is one at a time, and a setting
 //!   asked for while the init still waits for the first status is held until it arrives.
-//! - Write ordering (rule A5): a write waits for a 0x61 still in flight, then handles every frame
-//!   already received (the channel and the decoded frames), and only then builds the SET from the
-//!   readings, marks it pending and sends it. A 0x61 has no identity on the wire, so while one
-//!   is owed (sent, no extended status paid it off) a write is refused as `StateUnknown`;
-//!   each extended status pays off one request, never several. Residual: a 0x61 the device
-//!   dropped keeps writes refused until the link restarts.
+//! - Write ordering (rule A5): a write handles every frame already received (the channel and the
+//!   decoded frames), and only then builds the SET from the readings, marks it pending and sends
+//!   it. Owed replies never hold or refuse a write. A 0x61 has no identity on the wire, so the
+//!   write remembers how many were owed when it went out and is decided only by a report that
+//!   comes after every one of them is paid off (each extended status pays one, oldest first);
+//!   until then the owed statuses and the update pushes are held, not applied. A write the
+//!   device does not answer in time ends `NotConfirmed`. Residual: a device that drops one reply
+//!   costs one spurious `NotConfirmed` (the next write's reply pays the dropped one off), then
+//!   works normally; owed counts start at 0 on every link.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -118,9 +121,9 @@ struct Session {
     status_due: Option<Instant>,
     /// How many 0x61 we sent that no extended status has paid off yet, however long ago. A 0x61
     /// has no identity on the wire, so a reply that comes after its 5 s cannot be told from the
-    /// answer to a later one: each extended status pays off one, and a write is not started
-    /// while this is not 0. An expired request stays owed until a status pays it (a 0x61 the
-    /// device pushed unasked pays one too: the wire cannot tell).
+    /// answer to a later one: each extended status pays off one, oldest first, and a write
+    /// carries the count it found as its gate. An expired request stays owed until a status
+    /// pays it (a 0x61 the device pushed unasked pays one too: the wire cannot tell).
     status_owed: u32,
     /// How many extended statuses arrived on this link.
     status_count: u32,
@@ -379,14 +382,37 @@ impl Session {
         }
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
-        let model = self.model;
-        self.state
-            .send_modify(|s| apply_extended(s, model, status, freshness));
+        if self.pays_off_owed_status() {
+            debug!("extended status held: it answers a request sent before the write");
+        } else {
+            let model = self.model;
+            self.state
+                .send_modify(|s| apply_extended(s, model, status, freshness));
+        }
         if !self.manager_info_sent {
             self.manager_info_sent = true;
             self.send(&Request::ManagerInfo).await?;
         }
         Ok(())
+    }
+
+    /// Whether the extended status that just arrived pays off a 0x61 sent before the write in
+    /// flight, and so is not its answer: the readings the write waits on stay as they are.
+    fn pays_off_owed_status(&mut self) -> bool {
+        match self.write.as_mut() {
+            Some(write) if write.remaining > 0 => {
+                write.remaining = write.remaining.saturating_sub(1);
+                write.paid = true;
+                true
+            }
+            Some(_) | None => false,
+        }
+    }
+
+    /// Whether the write in flight still waits for an extended status that pays off an older
+    /// 0x61: until then no push changes the readings it waits on.
+    fn holds_pushes(&self) -> bool {
+        self.write.as_ref().is_some_and(|write| write.remaining > 0)
     }
 
     /// A push or reply other than the extended status.
@@ -401,6 +427,14 @@ impl Session {
             Message::Status(update) => self
                 .state
                 .send_modify(|s| apply_status_update(s, model, update, freshness)),
+            Message::NoiseControl(_)
+            | Message::AmbientLevel(_)
+            | Message::TouchLock(_)
+            | Message::Touch(_)
+                if self.holds_pushes() =>
+            {
+                debug!("push held: a write waits for the answer to its own 0x61");
+            }
             Message::NoiseControl(mode) => self
                 .state
                 .send_modify(|s| apply_noise_control(s, model, mode, freshness)),

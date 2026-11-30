@@ -22,6 +22,9 @@ const ACK_IN_0: &str = "3e 01 00 00 00 00 00 01 3c";
 const ACK_IN_1: &str = "3e 01 01 00 00 00 00 02 3c";
 // SET ambient level 10 (our seq 1), its read-back GET (seq 0), and the replies.
 const SET_AMBIENT_10: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0a 9d 3c";
+// The same frames without a time stamp, for fixtures that give their own.
+const SET_AMBIENT_10_BODY: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0a 9d 3c";
+const SET_AMBIENT_12_BODY: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c";
 const GET_AMBIENT: &str = "3e 0c 00 00 00 00 02 66 02 76 3c";
 const RET_AMBIENT_12_SEQ_0: &str = "3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c";
 const RET_AMBIENT_12_SEQ_1: &str = "3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c";
@@ -69,14 +72,16 @@ async fn the_reply_to_the_previous_read_back_does_not_settle_the_next_write() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// S1 scenario B. W1's read-back GET is never answered in time (NotConfirmed at 6010). W2 at 6100
-// is refused: the GET is still owed, and its late reply would be taken for W2's. The late reply
-// (6200) is shown as what it is; the retry (6300) is decided by its own read-back (6330).
+// S1 scenario B, under the 2026-12-01 amendment. W1's read-back GET is never answered in time
+// (NotConfirmed at 6010) and stays owed. W2 at 6100 is not refused or held: its SET and GET go
+// out at once. The late reply to W1's GET (6200) pays that owed request off, is held, and so does
+// not settle W2: the reading is not changed by it. W2's own reply (6330) decides. This test used
+// to expect W2 to be refused (StateUnknown) until the late reply arrived.
 #[tokio::test(start_paused = true)]
 async fn a_late_reply_to_an_expired_read_back_does_not_settle_the_next_write() {
     let text = format!(
-        "{INIT}{SET_AMBIENT_12}6200 in {RET_AMBIENT_12_SEQ_1}\n6200 out {ACK_OUT_0}\n\
-         6300 out {SET_AMBIENT_10}\n6310 in {ACK_IN_0}\n6310 out {GET_AMBIENT}\n6320 in {ACK_IN_1}\n\
+        "{INIT}{SET_AMBIENT_12}6100 out {SET_AMBIENT_10_BODY}\n6110 in {ACK_IN_0}\n6110 out {GET_AMBIENT}\n\
+         6120 in {ACK_IN_1}\n6200 in {RET_AMBIENT_12_SEQ_1}\n6200 out {ACK_OUT_0}\n\
          6330 in {RET_AMBIENT_10_SEQ_0}\n6330 out {ACK_OUT_1}\n"
     );
     let mut h = start(&text, xm4(), None).await;
@@ -85,25 +90,47 @@ async fn a_late_reply_to_an_expired_read_back_does_not_settle_the_next_write() {
     let first = h.set(Setting::Listening(ambient_12())).await;
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     h.at(6100).await;
-    let refused = h.set(Setting::Listening(ambient(10))).await;
-    assert_eq!(
-        refused.await.unwrap(),
-        Err(ApiError::StateUnknown {
-            feature: "noise control"
-        })
-    );
+    let second = h.set(Setting::Listening(ambient(10))).await;
     h.at(6250).await;
-    assert_eq!(
+    // the late reply (level 12) is held: the write is still pending on its own value
+    assert!(matches!(
         h.state.borrow().listening,
         Reading::Value {
-            value: WriteState::Confirmed(ambient_12()),
-            freshness: snapshot_at(6200),
+            value: WriteState::Pending { .. },
+            ..
         }
-    );
-    h.at(6300).await;
-    let second = h.set(Setting::Listening(ambient(10))).await;
+    ));
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(h.state.borrow().listening, confirmed_listening(10, 6330));
+    h.at(30_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A dropped reply, then two writes (amendment). W1's GET is answered by nobody: NotConfirmed at
+// 6010, one reply owed. W2 (6100) goes out at once and gets one reply (6200): it pays off W1's
+// GET, so it is not W2's answer, and W2 ends NotConfirmed; the request it answered is forgiven.
+// W3 (11200) works normally: its reply (11300) decides. A device that dropped one reply costs one
+// spurious NotConfirmed.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
+    let text = format!(
+        "{INIT}{SET_AMBIENT_12}6100 out {SET_AMBIENT_10_BODY}\n6110 in {ACK_IN_0}\n6110 out {GET_AMBIENT}\n\
+         6120 in {ACK_IN_1}\n6200 in {RET_AMBIENT_10_SEQ_1}\n6200 out {ACK_OUT_0}\n\
+         11200 out {SET_AMBIENT_12_BODY}\n11210 in {ACK_IN_0}\n11210 out {GET_AMBIENT}\n\
+         11220 in {ACK_IN_1}\n11300 in {RET_AMBIENT_12_SEQ_0}\n11300 out {ACK_OUT_1}\n"
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let first = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6100).await;
+    let second = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(11_200).await;
+    let third = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, confirmed_listening(12, 11_300));
     h.at(30_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -164,25 +191,21 @@ async fn a_notification_unread_in_the_channel_is_applied_before_the_set_is_built
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// Two GETs of one setting owed, then a write. W1's read-back GET is never answered (NotConfirmed
-// at 6010); a refresh (6100) asks for the noise control again and is not answered either, so two
-// replies are owed. One late reply (30000) pays off one: a write asked for then (30050) is still
-// refused. The second (30500) pays off the other, and only then does the retry go out and be
-// decided by its own read-back reply (30540). Frames: W1's, the refresh's own GETs (the `out`
-// lines of `REFRESH`, whose seq starts at 1 as here), then replies as above.
+// Two GETs of one setting owed, then a write whose replies equal its target (amendment). W1 and
+// W2 each end NotConfirmed with their read-back GET unanswered (6010, 11100): two replies are
+// owed. W3 (ambient 10, asked at 11200) goes out at once. Three replies all show level 10: the
+// first two (11300, 11400) pay off the owed GETs, are held and do not settle W3, which is still
+// pending at 11500; the third (11600) is the first after both are paid, and decides.
 #[tokio::test(start_paused = true)]
-async fn one_late_reply_does_not_pay_off_two_owed_reads() {
-    let refresh_outs: Vec<&str> = REFRESH
-        .lines()
-        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
-        .collect();
-    let refresh_outs = refresh_outs.join("\n") + "\n";
+async fn two_owed_replies_equal_to_the_target_are_not_the_answer() {
     let text = format!(
-        "{INIT}{SET_AMBIENT_12}{refresh_outs}\
-         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
-         30500 in {RET_AMBIENT_12_SEQ_0}\n30500 out {ACK_OUT_1}\n\
-         30510 out {SET_AMBIENT_10}\n30520 in {ACK_IN_0}\n30520 out {GET_AMBIENT}\n\
-         30530 in {ACK_IN_1}\n30540 in {RET_AMBIENT_10_SEQ_1}\n30540 out {ACK_OUT_0}\n"
+        "{INIT}{SET_AMBIENT_12}6100 out {SET_AMBIENT_12_BODY}\n6110 in {ACK_IN_0}\n6110 out {GET_AMBIENT}\n\
+         6120 in {ACK_IN_1}\n\
+         11200 out {SET_AMBIENT_10_BODY}\n11210 in {ACK_IN_0}\n11210 out {GET_AMBIENT}\n\
+         11220 in {ACK_IN_1}\n\
+         11300 in {RET_AMBIENT_10_SEQ_1}\n11300 out {ACK_OUT_0}\n\
+         11400 in {RET_AMBIENT_10_SEQ_0}\n11400 out {ACK_OUT_1}\n\
+         11600 in {RET_AMBIENT_10_SEQ_1}\n11600 out {ACK_OUT_0}\n"
     );
     let mut h = start(&text, xm4(), None).await;
     h.init_done().await;
@@ -190,19 +213,42 @@ async fn one_late_reply_does_not_pay_off_two_owed_reads() {
     let first = h.set(Setting::Listening(ambient_12())).await;
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     h.at(6100).await;
-    h.commands.send(SessionCommand::Refresh).await.unwrap();
-    h.at(30_050).await;
-    let refused = h.set(Setting::Listening(ambient(10))).await;
-    assert_eq!(
-        refused.await.unwrap(),
-        Err(ApiError::StateUnknown {
-            feature: "noise control"
-        })
-    );
-    h.at(30_501).await;
-    let second = h.set(Setting::Listening(ambient(10))).await;
-    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.state.borrow().listening, confirmed_listening(10, 30_540));
-    h.at(50_000).await;
+    let second = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(11_200).await;
+    let third = h.set(Setting::Listening(ambient(10))).await;
+    h.at(11_500).await;
+    assert!(matches!(
+        h.state.borrow().listening,
+        Reading::Value {
+            value: WriteState::Pending { .. },
+            ..
+        }
+    ));
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, confirmed_listening(10, 11_600));
+    h.at(30_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Owed counts reset at link start (amendment). Link 1 ends with W1's read-back GET unanswered
+// (NotConfirmed, one reply owed); link 2 starts from link 1's snapshot and its one write is
+// decided by its one reply. This cannot fail first: the count lives in the session, which is new
+// for every link; the test guards that it stays so.
+#[tokio::test(start_paused = true)]
+async fn owed_replies_do_not_survive_a_reconnect() {
+    let mut first = start(&format!("{INIT}{SET_AMBIENT_12}"), xm4(), None).await;
+    first.init_done().await;
+    first.at(1000).await;
+    let write = first.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    first.commands.send(SessionCommand::Close).await.unwrap();
+    let (link1, _) = first.ended().await;
+
+    let text = format!("{INIT}{SET_AMBIENT_12}{RET_AMBIENT_12}");
+    let mut second = start_seeded(&text, xm4(), None, |_| link1).await;
+    second.init_done().await;
+    second.at(1000).await;
+    let write = second.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
 }

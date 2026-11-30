@@ -6,7 +6,6 @@
 use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
-use tokio::time::Instant;
 
 /// Something the session waits to hear from the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,10 +46,11 @@ pub(super) struct Replies {
     auto_power_off: u32,
     voice_notifications: u32,
     paired_hosts: u32,
-    /// The GETs asked for whose reply has not come, each with when its 5 s end. A GET has no
+    /// The GETs asked for whose reply has not come, oldest first. A GET has no
     /// identity on the wire, so a reply after its 5 s cannot be told from the answer to a later
-    /// GET or to a write's read-back: a write waits for it, or is refused (rule A5).
-    owed: Vec<(Want, Instant)>,
+    /// GET or to a write's read-back: a write is decided only by the reply that comes after every
+    /// reply owed when it was sent (rule A5). Owed GETs never block a write.
+    owed: Vec<Want>,
 }
 
 impl Replies {
@@ -97,11 +97,11 @@ impl Replies {
     }
 
     /// A reply (or an undecodable report, which may be one) arrived: counted, and it pays off
-    /// one owed GET of `want`, the oldest. An expired GET stays owed until a reply pays it, and
-    /// one reply never pays off several.
+    /// the oldest owed GET of `want`. An expired GET stays owed until a reply pays it, and one
+    /// reply never pays off several.
     pub(super) fn bump(&mut self, want: Want) {
         self.bump_push(want);
-        if let Some(at) = self.owed.iter().position(|(owed, _)| *owed == want) {
+        if let Some(at) = self.owed.iter().position(|owed| *owed == want) {
             self.owed.remove(at);
         }
     }
@@ -121,20 +121,24 @@ impl Replies {
         }
     }
 
-    /// A GET of `want` is about to go out; its reply is owed until `due`. Call before sending,
-    /// as the reply can come before the send returns.
-    pub(super) fn expect(&mut self, want: Want, due: Instant) {
-        self.owed.push((want, due));
+    /// A GET of `want` is about to go out; its reply is owed. Call before sending, as the reply
+    /// can come before the send returns.
+    pub(super) fn expect(&mut self, want: Want) {
+        self.owed.push(want);
     }
 
-    /// When the last reply still owed for `want` is due (it may have passed); `None` when
-    /// nothing is owed.
-    pub(super) fn owed_until(&self, want: Want) -> Option<Instant> {
-        self.owed
-            .iter()
-            .filter(|(owed, _)| *owed == want)
-            .map(|(_, due)| *due)
-            .max()
+    /// How many replies of `want` are owed.
+    pub(super) fn owed(&self, want: Want) -> u32 {
+        let count = self.owed.iter().filter(|owed| **owed == want).count();
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    /// The newest owed GET of `want` is given up: a write's own read-back whose window closed
+    /// while an older reply was paid, which means the device dropped one request of the two.
+    pub(super) fn forgive_newest(&mut self, want: Want) {
+        if let Some(at) = self.owed.iter().rposition(|owed| *owed == want) {
+            self.owed.remove(at);
+        }
     }
 }
 

@@ -9,7 +9,6 @@ use dc_protocol::sony::v1::{
     AutoPowerOff, ListeningMode, MessageError, NcAsmSetting, Request, SpeakToChatConfig,
 };
 use tokio::sync::oneshot;
-use tokio::time::Instant;
 use tracing::debug;
 
 use super::protocol::Protocol;
@@ -18,7 +17,7 @@ use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting, reply_due,
+    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, WriteGate, has_setting,
 };
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
@@ -84,38 +83,18 @@ pub(super) struct PendingWrite {
 impl Session {
     /// One write: refuse it, or mark it pending, send the SET once, read it back and answer.
     ///
-    /// Order (rule A5): drain what the device already sent, wait for a GET of this setting that
-    /// is still owed (a late reply to it could not be told from the read-back's), drain again,
-    /// and only then build the SET from the readings, mark it pending and send it. The read-back
-    /// GET always follows the ACK window; only a report that arrives after it decides the write.
+    /// Order (rule A5): drain what the device already sent, then build the SET from the
+    /// readings, mark it pending and send it, with nothing handled in between. Owed replies
+    /// never hold or refuse the write. It is decided only by the reply to its own read-back GET,
+    /// which is the one after every reply owed when the SET went out; reports before it, pushed
+    /// or late replies, do not change the reading. If the window closes first the write ends
+    /// `NotConfirmed`.
     pub(super) async fn set(
         &mut self,
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
         self.drain().await?;
-        let want = match self.prepare(setting) {
-            Ok((_, _, _, want)) => want,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return Ok(());
-            }
-        };
-        if let Some(due) = self
-            .replies
-            .owed_until(want)
-            .filter(|due| Instant::now() < *due)
-        {
-            self.pump_until(due, |s| s.replies.owed_until(want).is_none())
-                .await?;
-        }
-        self.drain().await?;
-        if self.replies.owed_until(want).is_some() {
-            // Its 5 s passed unanswered; the reply may still come, and would be taken for the
-            // answer to this write's read-back. Refused until the device answers it.
-            let _ = reply.send(Err(Self::current_unknown(state_name(setting))));
-            return Ok(());
-        }
         // Built from the readings as they are now; nothing is awaited from here to the send.
         let (target, payload, kind, want) = match self.prepare(setting) {
             Ok(prepared) => prepared,
@@ -129,6 +108,13 @@ impl Session {
             return Ok(());
         }
         self.write = Some(PendingWrite { target, reply });
+        self.gate = Some(WriteGate {
+            want,
+            remaining: self.replies.owed(want),
+            armed: false,
+            paid: false,
+            decided: false,
+        });
         self.send_payload(kind, payload).await?;
         let read_back = match want {
             Want::Equalizer => Request::Equalizer,
@@ -146,15 +132,16 @@ impl Session {
             Want::VoiceNotifications => Request::VoiceNotifications,
             Want::PairedHosts => Request::PairedHosts,
         };
-        // A report in the ACK window was sent before the device acknowledged the SET: it does
-        // not decide the write. Only a report after the read-back GET went out does.
-        let before = self.replies.get(want);
-        self.replies.expect(want, reply_due());
+        // The read-back GET goes out after the SET's ACK window. Only the reply to it decides.
+        self.replies.expect(want);
+        if let Some(gate) = self.gate.as_mut() {
+            gate.armed = true;
+        }
         let deadline = self.send_request(&read_back).await?;
-        let reported = self
-            .pump_until(deadline, |s| s.replies.get(want) != before)
+        let decided = self
+            .pump_until(deadline, |s| s.gate.as_ref().is_some_and(|g| g.decided))
             .await?;
-        self.conclude(reported);
+        self.conclude(decided);
         Ok(())
     }
 
@@ -391,6 +378,15 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        if let Some(gate) = self.gate.take()
+            && !gate.decided
+            && gate.paid
+        {
+            // A reply was paid off but none answered the read-back: the device dropped one of
+            // the requests. The read-back is given up so that it does not stay owed for the
+            // link: one write ended `NotConfirmed`, the next works normally.
+            self.replies.forgive_newest(gate.want);
+        }
         let outcome = if reported {
             let snapshot = self.state.borrow();
             let confirmed = match write.target {

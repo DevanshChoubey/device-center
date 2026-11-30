@@ -17,7 +17,10 @@
 //! asked for; it does not claim the SET changed anything.
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on
-//! this link.
+//! this link. A 0x61 still owed never refuses or holds a write: the write carries the count owed
+//! when it went out (`remaining`) and only a report after those are paid decides it; one that
+//! ends undecided after a status was paid forgives its own request (a dropped reply costs one
+//! `NotConfirmed`).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold};
@@ -61,6 +64,11 @@ const AMBIENT_CUSTOM: &str = "custom ambient sound";
 pub(super) struct PendingWrite {
     /// The request that went out; its value is what a report must show.
     request: Request,
+    /// 0x61 owed when the SET went out and not paid off yet: the extended statuses that pay
+    /// them off come before the answer to this write's own 0x61 and are not it.
+    pub(super) remaining: u32,
+    /// An extended status was paid off during the write.
+    pub(super) paid: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -340,12 +348,9 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
-        // Wait first: a 0x61 asked for earlier (a refresh, or the one of the write before) may
-        // be answered with values that predate this SET, and two replies cannot be told apart.
-        // Wait for it, up to its 5 s; other settings asked for meanwhile are held. Then drain:
-        // every frame already received is handled before the SET is built, so none is read
-        // after the write is pending (rule A5).
-        if let Err(stop) = self.settle_before_write().await {
+        // Drain: every frame already received is handled before the SET is built, so none is
+        // read after the write is pending (rule A5). Owed replies never hold the write.
+        if let Err(stop) = self.drain().await {
             // The write is not in flight yet, so `finish` cannot answer it: say why it will
             // never run (a lost link is not a shutdown).
             let _ = reply.send(Err(match stop {
@@ -363,6 +368,8 @@ impl Session {
         };
         self.write = Some(PendingWrite {
             request: request.clone(),
+            remaining: self.status_owed,
+            paid: false,
             reply,
         });
         self.send(&request).await?;
@@ -370,16 +377,6 @@ impl Session {
         let reported = self.pump_until(deadline, Self::settled).await?;
         self.conclude(reported);
         Ok(())
-    }
-
-    /// The wait and the drain that come before a write is built.
-    async fn settle_before_write(&mut self) -> Result<(), Stop> {
-        if let Some(due) = self.status_due.filter(|_| self.status_in_flight())
-            && self.status_owed > 0
-        {
-            self.pump_until(due, |s| s.status_owed == 0).await?;
-        }
-        self.drain().await
     }
 
     /// Checks the setting and, if it can be written, marks it pending, in one step.
@@ -404,7 +401,6 @@ impl Session {
         };
         let now = self.clock.now();
         let model = self.model;
-        let owed = self.status_owed > 0;
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
         });
@@ -413,14 +409,6 @@ impl Session {
                 return false;
             };
             result = request_for(&galaxy, g, model).and_then(|request| {
-                // A 0x61 whose 5 s passed without an answer may still be answered; that late
-                // reply could not be told from the answer to the 0x61 this write sends, so no
-                // write starts now (after the refusals above, which are more specific).
-                if owed {
-                    return Err(ApiError::StateUnknown {
-                        feature: "settings",
-                    });
-                }
                 let mut slot =
                     slot(g, model, &request).ok_or(ApiError::InvalidValue { what: "setting" })?;
                 slot.start(now)?;
@@ -458,6 +446,12 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        if !reported && write.paid {
+            // A status was paid off but none answered this write: the device dropped one of the
+            // requests. This write's own 0x61 is given up so that it does not stay owed for the
+            // link: one write ended `NotConfirmed`, the next works normally.
+            self.status_owed = self.status_owed.saturating_sub(1);
+        }
         let model = self.model;
         let mut confirmed = false;
         self.state.send_modify(|s| {

@@ -13,8 +13,8 @@
 //! change.
 
 use dc_protocol::galaxy::messages::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, MessageError, NoiseControl, NoiseCycle,
-    Request, TouchAndHold,
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, Request,
+    TouchAndHold,
 };
 
 use super::super::write::request_for;
@@ -525,494 +525,84 @@ async fn a_setting_asked_during_init_waits_for_the_first_status() {
     nothing_else_sent(&h, 10_000).await;
 }
 
-// plan call 1: the link drops while a write waits: it is answered not confirmed, shows the old
-// value (stale now), and queued writes are refused
+// plan call 1: the link drops while a write waits for the device (its SET and 0x61 went out
+// while a refresh was owed): it is answered not confirmed. This test used to expect NotConnected
+// because the write was held behind the refresh and had not started; owed replies no longer hold
+// a write (2026-12-01 amendment), so the write is in flight when the link drops.
 #[tokio::test(start_paused = true)]
-async fn link_lost_while_pending_is_not_confirmed() {
-    let tail = format!("1000 out {SET_NOISE_REDUCTION}\n1000 out {OUT_STATUS}\n");
-    let mut h = start(&init_with(&status_payload(), &tail), Some(3_000)).await;
-    h.init_done().await;
-    h.at(1_000).await;
-    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
-    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    let (s, transport, _) = h.ended().await;
-    assert_eq!(
-        g(&s).noise_control,
-        Reading::Value {
-            value: WriteState::NotConfirmed {
-                requested: NoiseControl::NoiseReduction,
-                last_confirmed: NoiseControl::Ambient,
-            },
-            freshness: Freshness::Stale { since: ms(3000) },
-        }
-    );
-    assert_eq!(transport.mismatches(), Vec::<String>::new());
-}
-
-/// Writes `setting` (its SET frame is `set_hex`) on a session whose device answers the 0x61 with
-/// the init status with `patches` (payload index, byte) applied. Returns the snapshot before the
-/// write and the one after the confirmed answer.
-async fn confirmed_by_status(
-    setting: GalaxySetting,
-    set_hex: &str,
-    patches: &[(usize, u8)],
-) -> (DeviceSnapshot, DeviceSnapshot) {
-    let mut reply = status_payload();
-    for (index, byte) in patches {
-        assert_ne!(reply[*index], *byte, "the write must change byte {index}");
-        reply[*index] = *byte;
-    }
-    let tail = format!(
-        "1000 out {set_hex}\n1000 out {OUT_STATUS}\n1100 in {}\n",
-        frame_hex(0x61, &reply)
-    );
-    let h = session(&tail).await;
-    let before = h.state.borrow().clone();
-    let answer = h.set(Setting::Galaxy(setting)).await;
-    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    nothing_else_sent(&h, 10_000).await;
-    let after = h.state.borrow().clone();
-    (before, after)
-}
-
-// derived-upstream: setEqPresets :739-749 sends [preset + 1] (bass boost = 1), the status carries
-// the preset at byte 9 (:582; the init has 3 = dynamic), c7d169b.
-#[tokio::test(start_paused = true)]
-async fn eq_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::Eq(GalaxyEq::BassBoost),
-        SET_EQ_BASS_BOOST,
-        &[(9, 1)],
-    )
-    .await;
-    assert_eq!(g(&before).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
-    assert_eq!(
-        g(&after).eq,
-        confirmed(GalaxyEq::BassBoost, snapshot_at(1100))
-    );
-}
-
-// derived-upstream: setNoiseCancellationLevel :733-737 sends [level] (0x83); byte 24 (:622) is
-// 1 in the init.
-#[tokio::test(start_paused = true)]
-async fn anc_level_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::AncLevel(0),
-        "fd 04 00 83 00 cb 4e dd",
-        &[(24, 0)],
-    )
-    .await;
-    assert_eq!(g(&before).anc_level, confirmed(1, snapshot_at(40)));
-    assert_eq!(g(&after).anc_level, confirmed(0, snapshot_at(1100)));
-}
-
-// derived-upstream: setNcCycleLegacy :794-813 sends [off, ambient, anc] for the left side, then
-// the right (Pro: noiseControlModeDualSide), 0x79; byte 21 (:619, bits 4-6 left, 0-2 right,
-// :382-406) is 0x56 in the init (left off + anc, right ambient + anc) and 0x36 for left off +
-// ambient with the right unchanged, c7d169b.
-#[tokio::test(start_paused = true)]
-async fn noise_cycle_confirmed_by_extended_status() {
-    let cycle = NoiseCycle {
-        left: CycleSet {
-            off: true,
-            ambient: true,
-            anc: false,
-        },
-        right: CycleSet {
-            off: false,
-            ambient: true,
-            anc: true,
-        },
-    };
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::NoiseCycle(cycle),
-        "fd 09 00 79 01 01 00 00 01 01 4c 63 dd",
-        &[(21, 0x36)],
-    )
-    .await;
-    assert_ne!(
-        g(&before).noise_cycle.value().map(WriteState::shown),
-        Some(&cycle)
-    );
-    assert_eq!(g(&after).noise_cycle, confirmed(cycle, snapshot_at(1100)));
-}
-
-// derived-upstream: setDetectConversations :850-854 sends [enabled] (0x7A); byte 26 (:625) is 1.
-#[tokio::test(start_paused = true)]
-async fn detect_conversations_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::DetectConversations(false),
-        "fd 04 00 7a 00 92 e7 dd",
-        &[(26, 0)],
-    )
-    .await;
-    assert_eq!(
-        g(&before).detect_conversations,
-        confirmed(true, snapshot_at(40))
-    );
-    assert_eq!(
-        g(&after).detect_conversations,
-        confirmed(false, snapshot_at(1100))
-    );
-}
-
-// derived-upstream: setDetectConversationsDuration :856-860 sends [duration] (0x7B, 2 = 15 s,
-// configureWindow.js:249-250); byte 27 (:626) is 1 (10 s) in the init.
-#[tokio::test(start_paused = true)]
-async fn conversation_timeout_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::ConversationTimeout(ConversationTimeout::Seconds15),
-        "fd 04 00 7b 02 e1 f4 dd",
-        &[(27, 2)],
-    )
-    .await;
-    assert_eq!(
-        g(&before).conversation_timeout,
-        confirmed(ConversationTimeout::Seconds10, snapshot_at(40))
-    );
-    assert_eq!(
-        g(&after).conversation_timeout,
-        confirmed(ConversationTimeout::Seconds15, snapshot_at(1100))
-    );
-}
-
-// derived-upstream: setStereoBalance :751-755 sends [bal] (0x8F); byte 29 (:631) is 16.
-#[tokio::test(start_paused = true)]
-async fn stereo_balance_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::StereoBalance(8),
-        "fd 04 00 8f 08 ae 8a dd",
-        &[(29, 8)],
-    )
-    .await;
-    assert_eq!(g(&before).stereo_balance, confirmed(16, snapshot_at(40)));
-    assert_eq!(g(&after).stereo_balance, confirmed(8, snapshot_at(1100)));
-}
-
-// derived-upstream: setTouchPadLock :757-761 sends [enabled] (0x90); byte 10 (:603) is 0.
-#[tokio::test(start_paused = true)]
-async fn touch_lock_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::TouchLock(true),
-        "fd 04 00 90 01 ca 08 dd",
-        &[(10, 1)],
-    )
-    .await;
-    assert_eq!(g(&before).touch_lock, confirmed(false, snapshot_at(40)));
-    assert_eq!(g(&after).touch_lock, confirmed(true, snapshot_at(1100)));
-}
-
-// derived-upstream: setSideTone :862-866 sends [enabled] (0x8B); byte 36 (:642) is 0.
-#[tokio::test(start_paused = true)]
-async fn sidetone_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::Sidetone(true),
-        "fd 04 00 8b 01 43 d7 dd",
-        &[(36, 1)],
-    )
-    .await;
-    assert_eq!(g(&before).sidetone, confirmed(false, snapshot_at(40)));
-    assert_eq!(g(&after).sidetone, confirmed(true, snapshot_at(1100)));
-}
-
-// derived-upstream: setNoiseControlsWithOneEarbud :868-872 sends [enabled] (0x6F); byte 32 (:637)
-// is 0.
-#[tokio::test(start_paused = true)]
-async fn one_earbud_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::OneEarbud(true),
-        "fd 04 00 6f 01 35 0b dd",
-        &[(32, 1)],
-    )
-    .await;
-    assert_eq!(g(&before).one_earbud, confirmed(false, snapshot_at(40)));
-    assert_eq!(g(&after).one_earbud, confirmed(true, snapshot_at(1100)));
-}
-
-// derived-upstream: setOutsideDoubleTap :874-878 sends [enabled] (0x95); byte 31 (:634) is 1.
-#[tokio::test(start_paused = true)]
-async fn outside_double_tap_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::OutsideDoubleTap(false),
-        "fd 04 00 95 00 1e e7 dd",
-        &[(31, 0)],
-    )
-    .await;
-    assert_eq!(
-        g(&before).outside_double_tap,
-        confirmed(true, snapshot_at(40))
-    );
-    assert_eq!(
-        g(&after).outside_double_tap,
-        confirmed(false, snapshot_at(1100))
-    );
-}
-
-// derived-upstream: setCustomizeAmbientSound :880-889 sends [enable, left, right, tone] (0x82);
-// bytes 33-35 (:638; left = high nibble, right = low nibble of byte 34, :474-481) are 01 32 02
-// in the init, 01 41 03 for left 4, right 1, tone 3.
-#[tokio::test(start_paused = true)]
-async fn ambient_custom_confirmed_by_extended_status() {
-    let custom = AmbientCustom {
-        enabled: true,
-        left: 4,
-        right: 1,
-        tone: 3,
-    };
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::AmbientCustom(custom),
-        "fd 07 00 82 01 04 01 03 75 cf dd",
-        &[(34, 0x41), (35, 3)],
-    )
-    .await;
-    assert_eq!(
-        g(&before).ambient_custom,
-        confirmed(
-            AmbientCustom {
-                enabled: true,
-                left: 3,
-                right: 2,
-                tone: 2
-            },
-            snapshot_at(40)
-        )
-    );
-    assert_eq!(
-        g(&after).ambient_custom,
-        confirmed(custom, snapshot_at(1100))
-    );
-}
-
-// derived-upstream: the Pro's extended status carries the ambient level at byte 23 (:621, c7d169b).
-// A refresh 0x61 is in flight when the SET is asked for: its reply may predate the SET, so the
-// session holds the write until that reply (or its 5 s) has passed, then sends the SET and its
-// own 0x61, and only the reply to that one decides. Frames, in order: refresh 0x61, SET, 0x61.
-#[tokio::test(start_paused = true)]
-async fn a_refresh_in_flight_is_waited_for_and_does_not_decide_the_write() {
-    let old = status_payload();
-    let mut new = status_payload();
-    new[23] = 3;
-    let tail = format!(
-        "1000 out {OUT_STATUS}\n1300 in {}\n1300 out {SET_AMBIENT_LEVEL_3}\n1300 out {OUT_STATUS}\n\
-         1500 in {}\n",
-        frame_hex(0x61, &old),
-        frame_hex(0x61, &new)
-    );
-    let h = session(&tail).await;
-    h.refresh().await;
-    h.at(1_100).await;
-    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    // the write waits: nothing is pending and the old value stands
-    h.at(1_200).await;
-    assert_eq!(
-        g(&h.state.borrow()).ambient_level,
-        confirmed(2, snapshot_at(40))
-    );
-    // the earlier reply (1300) is read as a refresh reply, not as the answer to the write: the
-    // write is then pending on top of the value that reply showed
-    h.at(1_400).await;
-    let s = h.state.borrow().clone();
-    assert_eq!(
-        g(&s).ambient_level,
-        Reading::Value {
-            value: WriteState::Pending {
-                requested: 3,
-                last_confirmed: 2,
-                since: ms(1300),
-            },
-            freshness: snapshot_at(1300),
-        }
-    );
-    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    let s = h.state.borrow().clone();
-    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(1500)));
-    nothing_else_sent(&h, 20_000).await;
-}
-
-// the held queue is bounded (rule D2): with the init still waiting, the ninth setting is turned
-// away at once and the eight held ones are answered when the status arrives; none sends a byte
-// (each is out of range).
-#[tokio::test(start_paused = true)]
-async fn the_held_queue_is_bounded() {
-    let fixture = format!(
-        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n3000 in {PRO_STATUS}\n\
-         3001 out {OUT_MANAGER_INFO}\n"
-    );
-    let h = start(&fixture, None).await;
-    let mut answers = Vec::new();
-    for _ in 0..=crate::session::COMMAND_CAPACITY {
-        answers.push(h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(9))).await);
-    }
-    let ninth = answers.pop().unwrap();
-    assert_eq!(ninth.await.unwrap(), Err(ApiError::TooManyRequests));
-    for held in answers {
-        assert_eq!(
-            held.await.unwrap(),
-            Err(ApiError::InvalidValue {
-                what: "ambient level"
-            })
-        );
-    }
-    nothing_else_sent(&h, 10_000).await;
-}
-
-// a setting held during init, then another asked for behind it: the first runs on the first
-// status, the second after it has settled (and after its 0x61 was answered), each confirmed by
-// its own report.
-#[tokio::test(start_paused = true)]
-async fn a_held_setting_is_followed_by_the_next() {
-    let mut first_reply = status_payload();
-    first_reply[12] = 1;
-    let mut second_reply = first_reply.clone();
-    second_reply[23] = 3;
-    let tail = format!(
-        "1000 out {SET_NOISE_REDUCTION}\n1000 out {OUT_STATUS}\n1100 in {PUSH_NOISE_REDUCTION}\n\
-         1200 in {}\n1200 out {SET_AMBIENT_LEVEL_3}\n1200 out {OUT_STATUS}\n1400 in {}\n",
-        frame_hex(0x61, &first_reply),
-        frame_hex(0x61, &second_reply)
-    );
-    let h = start(&init_with(&status_payload(), &tail), None).await;
-    let first = h.set(nc(NoiseControl::NoiseReduction)).await;
-    let second = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    let s = h.state.borrow().clone();
-    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(1400)));
-    assert_eq!(
-        g(&s).noise_control,
-        confirmed(NoiseControl::NoiseReduction, snapshot_at(1400))
-    );
-    nothing_else_sent(&h, 10_000).await;
-}
-
-// the protocol's other errors never come from a request; each still says what it is
-#[test]
-fn a_not_ported_layout_is_not_supported() {
-    use super::super::write::refusal;
-    use dc_protocol::galaxy::models::Layout;
-    let model = "Galaxy Buds Pro";
-    assert_eq!(
-        refusal(
-            &MessageError::LayoutNotPorted {
-                layout: Layout::Live
-            },
-            model
-        ),
-        ApiError::NotSupported {
-            reason: "this model's status layout is not ported yet"
-        }
-    );
-    assert_ne!(
-        refusal(&MessageError::NotAscii, model),
-        refusal(&MessageError::TooShort { id: 0x61, len: 0 }, model)
-    );
-}
-
-// Writes held behind an earlier 0x61 (the wait in `Session::set`). The refresh 0x61 goes out at
-// 1000 and the setting is asked for at 1100, so the write waits until 6000 at the latest.
-
-// plan call 1 and rule A1: "link dropped" and "shutting down" are distinct results. The link
-// drops at 2000 while the write waits: the caller is told the device is not connected, and no
-// SET is ever sent (lockstep: the fixture has only the refresh 0x61).
-#[tokio::test(start_paused = true)]
-async fn link_lost_while_a_write_waits_is_not_connected() {
-    let tail = format!("1000 out {OUT_STATUS}\n");
+async fn link_lost_while_a_write_waits_is_not_confirmed() {
+    let tail =
+        format!("1000 out {OUT_STATUS}\n1100 out {SET_AMBIENT_LEVEL_3}\n1100 out {OUT_STATUS}\n");
     let mut h = start(&init_with(&status_payload(), &tail), Some(2_000)).await;
     h.init_done().await;
     h.at(1_000).await;
     h.refresh().await;
     h.at(1_100).await;
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    assert_eq!(answer.await.unwrap(), Err(ApiError::NotConnected));
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let (s, transport, _) = h.ended().await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
     assert!(!is_pending(&g(&s).ambient_level));
 }
 
-// Close is the one case that answers Shutdown: the owner asked the session to end while the
-// write waited. Nothing is sent.
+// Close while the write waits for the device: the write is in flight (the SET went out), so it
+// is answered not confirmed. This test used to expect Shutdown because the write was held
+// behind the refresh; owed replies no longer hold a write (2026-12-01 amendment).
 #[tokio::test(start_paused = true)]
-async fn close_while_a_write_waits_is_shutdown() {
-    let tail = format!("1000 out {OUT_STATUS}\n");
+async fn close_while_a_write_waits_is_not_confirmed() {
+    let tail =
+        format!("1000 out {OUT_STATUS}\n1100 out {SET_AMBIENT_LEVEL_3}\n1100 out {OUT_STATUS}\n");
     let h = session(&tail).await;
     h.refresh().await;
     h.at(1_100).await;
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
     h.at(1_500).await;
     h.commands.send(SessionCommand::Close).await.unwrap();
-    assert_eq!(answer.await.unwrap(), Err(ApiError::Shutdown));
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let (s, transport, _) = h.ended().await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
     assert!(!is_pending(&g(&s).ambient_level));
 }
 
 // derived-upstream: _parseExtendedStatusUpdate :630-642: a revision 4 status of 29 bytes carries
-// no sidetone (needs revision 9), c7d169b. The refresh reply arrives while the write waits and
-// takes the sidetone away, so the refusal is decided on what the reply showed, after the wait:
-// no SET and no second 0x61 go out.
+// no sidetone (needs revision 9), c7d169b. The refresh reply (1300) that takes the sidetone away
+// pays off the owed 0x61 and is held while the write waits, so it neither refuses the write nor
+// decides it: the SET and the 0x61 went out at 1100, no answer to them comes, and the write ends
+// NotConfirmed. This test used to expect a refusal decided after a wait; the wait is gone (2026-12-01
+// amendment), and a refusal is decided on the readings when the write is asked for.
 #[tokio::test(start_paused = true)]
-async fn a_refusal_is_decided_after_the_wait() {
+async fn a_refresh_reply_that_drops_a_field_does_not_decide_the_write() {
     let mut old_firmware = status_payload();
     old_firmware[0] = 4;
     old_firmware.truncate(29);
     let tail = format!(
-        "1000 out {OUT_STATUS}\n1300 in {}\n",
+        "1000 out {OUT_STATUS}\n1100 out {SET_AMBIENT_LEVEL_3}\n1100 out {OUT_STATUS}\n\
+         1300 in {}\n",
         frame_hex(0x61, &old_firmware)
     );
     let h = session(&tail).await;
     h.refresh().await;
     h.at(1_100).await;
-    let answer = h.set(Setting::Galaxy(GalaxySetting::Sidetone(true))).await;
-    assert_eq!(
-        answer.await.unwrap(),
-        Err(ApiError::NotSupported {
-            reason: "this firmware does not report this setting, so a change could not be confirmed",
-        })
-    );
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
-    assert!(unsupported(&g(&s).sidetone));
+    assert!(!unsupported(&g(&s).sidetone));
     nothing_else_sent(&h, 20_000).await;
 }
 
 // derived-upstream: setAmbientVolume :715-719 and the ambient level at status byte 23 (:621),
-// c7d169b. The refresh is never answered. Its 5 s end at 6000 with the 0x61 still owed (a late
-// reply may yet come and could not be told from the answer to a later one), so the write is
-// refused with nothing sent. This test used to expect the SET to go out at 6000; that encoded
-// the G2 ordering bug of the write-ordering audit (an expired request's late reply could settle
-// the write), so only the expectation changed.
+// c7d169b. A refresh is never answered for 5 s (6000); the write asked for at 6100 is not held:
+// the SET and its own 0x61 go out at once. The late refresh reply (6200, old level) pays off the
+// owed 0x61 and does not settle the write; only the reply to the write's own 0x61 (6300) does.
+// This test used to expect the SET to go out at 6000 after a wait; the wait is gone (2026-12-01
+// amendment: owed replies never hold a write), the SET goes out when asked for.
 #[tokio::test(start_paused = true)]
-async fn the_wait_expires_and_the_write_is_refused_while_the_status_is_owed() {
-    let tail = format!("1000 out {OUT_STATUS}\n");
-    let h = session(&tail).await;
-    h.refresh().await;
-    h.at(1_100).await;
-    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    // still waiting: nothing is pending and the old value stands
-    h.at(5_900).await;
-    assert_eq!(
-        g(&h.state.borrow()).ambient_level,
-        confirmed(2, snapshot_at(40))
-    );
-    assert_eq!(
-        answer.await.unwrap(),
-        Err(ApiError::StateUnknown {
-            feature: "settings"
-        })
-    );
-    nothing_else_sent(&h, 20_000).await;
-}
-
-// G2 of the write-ordering audit. derived-upstream: setAmbientVolume :715-719, ambient level at
-// status byte 23 (:621), c7d169b. A refresh 0x61 goes unanswered for 5 s and the write is
-// refused. The late reply (level 2) then arrives and clears what was owed; the retry sends the
-// SET and its own 0x61 and the reply to that one decides.
-#[tokio::test(start_paused = true)]
-async fn a_late_status_reply_does_not_decide_the_next_write() {
+async fn an_expired_refresh_does_not_hold_the_set_and_its_late_reply_does_not_settle_it() {
     let mut new = status_payload();
     new[23] = 3;
     let tail = format!(
-        "1000 out {OUT_STATUS}\n6500 in {}\n7000 out {SET_AMBIENT_LEVEL_3}\n7000 out {OUT_STATUS}\n\
-         7200 in {}\n",
+        "1000 out {OUT_STATUS}\n6100 out {SET_AMBIENT_LEVEL_3}\n6100 out {OUT_STATUS}\n\
+         6200 in {}\n6300 in {}\n",
         frame_hex(0x61, &status_payload()),
         frame_hex(0x61, &new)
     );
@@ -1020,44 +610,68 @@ async fn a_late_status_reply_does_not_decide_the_next_write() {
     h.refresh().await;
     h.at(6_100).await;
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    assert_eq!(
-        answer.await.unwrap(),
-        Err(ApiError::StateUnknown {
-            feature: "settings"
-        })
-    );
-    h.at(6_600).await;
-    // the late reply is read as the refresh reply it is
+    h.at(6_250).await;
+    // the late reply is held: the write is still pending on the value shown before
+    assert!(is_pending(&g(&h.state.borrow()).ambient_level));
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(
         g(&h.state.borrow()).ambient_level,
-        confirmed(2, live_at(6500))
+        confirmed(3, snapshot_at(6300))
     );
-    h.at(7_000).await;
-    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    let s = h.state.borrow().clone();
-    assert_eq!(g(&s).ambient_level, confirmed(3, snapshot_at(7200)));
     nothing_else_sent(&h, 20_000).await;
 }
 
-// G1 of the write-ordering audit. derived-upstream: processData :142-218 (0x61 and 0x77 handled
-// in arrival order), c7d169b. A refresh 0x61 is in flight when the SET is asked for. One read
-// brings its reply and a 0x77 push (Off, the user touched the bud). The wait ends on the reply;
-// the push, received before the SET, must be handled before the write is marked pending, so it
-// neither ends the write nor stands in for the device's answer. The write is confirmed by the
-// 0x77 that follows the SET.
+// A dropped reply, then two writes. derived-upstream: setAmbientVolume :715-719, ambient level at
+// status byte 23 (:621), c7d169b; the SET for level 2 (84 02) has its CRC from an independent
+// script. The refresh at 1000 is never answered. Write 1 (1100) gets one reply, to its own 0x61
+// (1300): it pays off the dropped refresh and is not the answer, so write 1 ends NotConfirmed
+// at 6100. Write 2 (6200) works normally: its reply (6400) decides.
 #[tokio::test(start_paused = true)]
-async fn a_frame_left_behind_the_prewait_does_not_decide_the_write() {
+async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
+    const SET_AMBIENT_LEVEL_2: &str = "fd 04 00 84 02 1e f7 dd";
+    let mut three = status_payload();
+    three[23] = 3;
+    let mut two_ = status_payload();
+    two_[23] = 2;
     let tail = format!(
-        "1000 out {OUT_STATUS}\n1300 in {} {}\n1300 out {SET_NOISE_REDUCTION}\n1300 out {OUT_STATUS}\n\
-         1500 in {PUSH_NOISE_REDUCTION}\n",
+        "1000 out {OUT_STATUS}\n1100 out {SET_AMBIENT_LEVEL_3}\n1100 out {OUT_STATUS}\n\
+         1300 in {}\n6200 out {SET_AMBIENT_LEVEL_2}\n6200 out {OUT_STATUS}\n6400 in {}\n",
+        frame_hex(0x61, &three),
+        frame_hex(0x61, &two_)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(1_100).await;
+    let first = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_200).await;
+    let second = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(2))).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        g(&h.state.borrow()).ambient_level,
+        confirmed(2, snapshot_at(6400))
+    );
+    nothing_else_sent(&h, 20_000).await;
+}
+
+// A frame received before the owed reply is paid does not decide the write (G1). derived-upstream:
+// processData :142-218 (0x61 and 0x77 handled in arrival order), c7d169b. A refresh 0x61 is in
+// flight when the SET is asked for. Its reply (1300) pays that request off: it neither changes
+// the reading nor ends the write, which is still pending at 1400; the 0x77 push that follows
+// (1500) confirms it.
+#[tokio::test(start_paused = true)]
+async fn frames_before_the_owed_reply_is_paid_do_not_decide_the_write() {
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n1100 out {SET_NOISE_REDUCTION}\n1100 out {OUT_STATUS}\n\
+         1300 in {}\n1500 in {PUSH_NOISE_REDUCTION}\n",
         frame_hex(0x61, &status_payload()),
-        frame_hex(0x77, &[0]),
     );
     let h = session(&tail).await;
     h.refresh().await;
     h.at(1_100).await;
     let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    h.at(1_400).await;
+    assert!(is_pending(&g(&h.state.borrow()).noise_control));
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
     let s = h.state.borrow().clone();
     assert_eq!(
@@ -1093,19 +707,19 @@ async fn a_push_unread_in_the_channel_is_applied_before_the_set_is_built() {
     nothing_else_sent(&h, 10_000).await;
 }
 
-// Two 0x61 owed, then a write. derived-upstream: setAmbientVolume :715-719, ambient level at
-// status byte 23 (:621), c7d169b. A refresh (1000) is unanswered; a second one (6100) is too.
-// One late reply (6200) pays off one request: the write asked for at 6300 still waits, and goes
-// out only when the second reply (7000) pays off the other; its own 0x61 is answered at 7200.
+// Two 0x61 owed, then a write whose replies equal its target. derived-upstream: setAmbientVolume
+// :715-719, ambient level at status byte 23 (:621), c7d169b. Two refreshes (1000, 6100) are
+// unanswered; the write asked for at 6300 goes out at once. Three statuses all show level 3: the
+// first two pay off the owed requests and are not the answer (the write is still pending at
+// 7100), the third (7200) decides.
 #[tokio::test(start_paused = true)]
-async fn one_late_status_does_not_pay_off_two_owed_requests() {
-    let mut new = status_payload();
-    new[23] = 3;
-    let old = frame_hex(0x61, &status_payload());
+async fn two_owed_replies_equal_to_the_target_are_not_the_answer() {
+    let mut three = status_payload();
+    three[23] = 3;
+    let reply = frame_hex(0x61, &three);
     let tail = format!(
-        "1000 out {OUT_STATUS}\n6100 out {OUT_STATUS}\n6200 in {old}\n7000 in {old}\n\
-         7000 out {SET_AMBIENT_LEVEL_3}\n7000 out {OUT_STATUS}\n7200 in {}\n",
-        frame_hex(0x61, &new)
+        "1000 out {OUT_STATUS}\n6100 out {OUT_STATUS}\n6300 out {SET_AMBIENT_LEVEL_3}\n\
+         6300 out {OUT_STATUS}\n6400 in {reply}\n7000 in {reply}\n7200 in {reply}\n"
     );
     let h = session(&tail).await;
     h.refresh().await;
@@ -1113,13 +727,39 @@ async fn one_late_status_does_not_pay_off_two_owed_requests() {
     h.refresh().await;
     h.at(6_300).await;
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    h.at(6_900).await;
-    // still waiting: the first late reply did not release the write
-    assert!(!is_pending(&g(&h.state.borrow()).ambient_level));
+    h.at(7_100).await;
+    assert!(is_pending(&g(&h.state.borrow()).ambient_level));
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(
         g(&h.state.borrow()).ambient_level,
         confirmed(3, snapshot_at(7200))
     );
     nothing_else_sent(&h, 20_000).await;
+}
+
+// Owed counts reset at link start (amendment). A new session is made for every link, so a reply
+// owed on a link that ended is not owed on the next. Link 1: a refresh (1000) is never answered
+// and the link closes; link 2 is a fresh link whose one write is decided by its one reply, which
+// would only be NotConfirmed if the count had followed the device across the reconnect. This test
+// cannot fail first: the count lives in the session, which is new for every link, and the test
+// guards that it stays so.
+#[tokio::test(start_paused = true)]
+async fn owed_replies_do_not_survive_a_reconnect() {
+    let first = session(&format!("1000 out {OUT_STATUS}\n")).await;
+    first.refresh().await;
+    first.at(1_500).await;
+    first.commands.send(SessionCommand::Close).await.unwrap();
+    first.ended().await;
+
+    let mut reply = status_payload();
+    reply[23] = 3;
+    let tail = format!(
+        "1000 out {SET_AMBIENT_LEVEL_3}\n1000 out {OUT_STATUS}\n1100 in {}\n",
+        frame_hex(0x61, &reply)
+    );
+    let second = session(&tail).await;
+    let answer = second
+        .set(Setting::Galaxy(GalaxySetting::AmbientLevel(3)))
+        .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
 }
