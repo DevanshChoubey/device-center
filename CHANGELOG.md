@@ -11,10 +11,15 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
 
 - `device-center`, the desktop app (egui):
   - Home: a card per paired device, and a "Needs attention" list.
-  - A headphones page: battery levels, the link state, and "Listening mode" (the modes the model
-    reports, such as noise cancelling, ambient sound, wind noise reduction and off). Below it, a
-    "More" list summarises the equalizer, DSEE, Speak-to-Chat and auto power off values the device
-    reported.
+  - A headphones page: battery levels, the link state and "Listening mode" (the modes the model
+    reports, such as noise cancelling, ambient sound, wind noise reduction and off), with a
+    "More" list that opens four pages:
+    - Sound: equalizer preset (five presets are offered), the six band sliders and
+      Clear Bass, and DSEE.
+    - Controls: Speak-to-Chat on or off.
+    - Battery: auto power off.
+    - About: model and firmware.
+    A page shows only the settings the model has.
   - Forget This Device, after a confirmation that names the device.
   - Settings, which for now only states the privacy facts of this build.
   - Follows the system light or dark theme.
@@ -38,9 +43,10 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
   check is still open, so expect rough edges.
 - Only one program can hold the headphones' control channel. Another app or daemon that holds it
   (for example `sonyd`) makes the headphones show as busy until you stop it.
-- The app has no tray icon, no start at login and no alerts. Only the listening mode and Forget
-  can be changed in the app; the pages behind the "More" rows (Sound, Controls, Battery, About)
-  are not drawn yet. Use `dc set` for the equalizer, DSEE, Speak-to-Chat and the other settings.
+- The app has no tray icon, no start at login and no alerts. It cannot yet change the other
+  Speak-to-Chat options, pause when taken off or voice notifications; use `dc set` for those.
+  Equalizer presets beyond the five the Sound page offers are shown by name but not selectable
+  there.
 - Prebuilt binaries are not signed, and there is no automatic update.
 - The window is drawn with wgpu, so it needs a working Vulkan or OpenGL driver.
 - The prebuilt binaries leave out the `--replay` option (running on recorded sessions), which is

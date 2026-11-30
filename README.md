@@ -19,7 +19,7 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 | Area | State |
 | :--- | :--- |
 | `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds |
-| Desktop app | Home, headphones page (listening mode, Forget) and Settings for Sony protocol v1; the Sound, Controls, Battery and About pages are not drawn yet. See [CHANGELOG.md](CHANGELOG.md) |
+| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1. See [CHANGELOG.md](CHANGELOG.md) |
 | Sony protocol v2, Samsung Galaxy Buds | Ported on branches, waiting for review and hardware checks |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
@@ -61,7 +61,7 @@ with wgpu and needs a working Vulkan or OpenGL driver.
 The binaries are **unsigned**. The checksum only shows that the file matches the one in the
 release; it does not show who built it. To be sure what you run, [build it
 yourself](#building). The archive also holds the licences (`LICENSE`, `LICENSING.md`, `NOTICE`,
-and `licenses/` for the embedded Inter font).
+`THIRD-PARTY-LICENSES.md` and `licenses/` with the notices of the Inter font and of every crate linked in).
 
 ## Building
 

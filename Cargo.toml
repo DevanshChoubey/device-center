@@ -63,6 +63,7 @@ must_use_candidate = "allow"
 lto = "thin"
 codegen-units = 1
 debug = "line-tables-only"
+strip = "symbols"
 overflow-checks = true
 
 [profile.dev.package."*"]

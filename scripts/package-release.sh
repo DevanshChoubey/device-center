@@ -6,6 +6,10 @@
 #   LICENSE, LICENSING.md, NOTICE           our licence and the upstream notices
 #   README.md, CHANGELOG.md
 #   licenses/Inter-OFL-1.1.txt              licence of the embedded Inter font
+#   THIRD-PARTY-LICENSES.md                 every crate linked into the binaries, with its SPDX id
+#   licenses/third-party/<crate>-<version>/ the crate's LICENSE*, COPYING*, NOTICE* files
+# (the last two come from scripts/third-party-licenses.py, which fails the packaging when a crate
+# has neither a licence file nor an SPDX expression).
 # Every file under assets/fonts and crates/dc-app/assets that the app embeds must be covered by a
 # licence entry below; a new asset without one fails the build instead of shipping unlicensed.
 #
@@ -71,6 +75,10 @@ for entry in "${third_party_licences[@]}"; do
   install -m 0644 "$root/${entry%%:*}" "$dir/${entry##*:}"
 done
 
+(cd "$root" && python3 scripts/third-party-licenses.py "$target" "$dir")
+find "$dir" -type d -exec chmod 0755 {} +
+find "$dir" -type f ! -name device-center ! -name dc -exec chmod 0644 {} +
+
 # Reproducible archive: sorted names, fixed owner, mtime from the last commit (or SOURCE_DATE_EPOCH).
 epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || echo 0)}
 tarball="$out_dir/$name.tar.gz"
@@ -80,17 +88,22 @@ tarball="$out_dir/$name.tar.gz"
     | gzip -n -9 > "$tarball"
 )
 
-# Check what was written: everything promised is there, and the binaries are executable.
+# Check what was written (no `grep -q` here: it can SIGPIPE the printf under pipefail): everything promised is there, and the binaries are executable.
 listing=$(tar -tvzf "$tarball")
 for want in device-center dc LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
-  licenses/Inter-OFL-1.1.txt; do
-  if ! printf '%s\n' "$listing" | grep -qE " ${name}/${want}\$"; then
+  licenses/Inter-OFL-1.1.txt THIRD-PARTY-LICENSES.md; do
+  if ! printf '%s\n' "$listing" | grep -E " ${name}/${want}\$" > /dev/null; then
     echo "archive is missing $want" >&2
     exit 1
   fi
 done
+if ! printf '%s\n' "$listing" | grep -E " ${name}/licenses/third-party/[^/]+/[^/]+\$" > /dev/null; then
+  echo "archive has no third-party licence files" >&2
+  exit 1
+fi
+echo "third-party licence files in the archive: $(printf '%s\n' "$listing" | grep -cE " ${name}/licenses/third-party/[^/]+/[^/]+\$")" >&2
 for bin in device-center dc; do
-  if ! printf '%s\n' "$listing" | grep -E " ${name}/${bin}\$" | grep -q '^-rwxr-xr-x'; then
+  if ! printf '%s\n' "$listing" | grep -E " ${name}/${bin}\$" | grep '^-rwxr-xr-x' > /dev/null; then
     echo "$bin is not executable in the archive" >&2
     exit 1
   fi
