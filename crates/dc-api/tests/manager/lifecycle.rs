@@ -272,3 +272,304 @@ async fn old_supervisor_ending_does_not_unmark_the_new_entry() {
     // 1300, after this check.
     assert_eq!(scripted.opens(), vec![0, 200]);
 }
+
+// Behaviour defined here (review C1, rule A1): an open the OS refuses is tried once per
+// connection and says why. The `Scripted` double already has `open_error`, `forget_error`,
+// `forget_calls` and `inject`.
+const NO_CLASSIC: &str = "this Bluetooth adapter has no classic Bluetooth, which headphones use";
+
+// Generic, because `battery` holds `Reading<Battery>` and `listening` holds
+// `Reading<WriteState<NcAsmSetting>>`: one `Reading` value cannot equal both.
+fn is_unsupported<T>(r: &Reading<T>, reason: &str) -> bool {
+    matches!(r, Reading::Unsupported { reason: r } if r == reason)
+}
+
+fn shows_reason(s: &DeviceSnapshot, text: &str) -> bool {
+    !s.battery.is_empty()
+        && s.battery.iter().all(|p| is_unsupported(&p.reading, text))
+        && is_unsupported(&s.listening, text)
+}
+
+fn shows_refusal(s: &DeviceSnapshot, reason: &str) -> bool {
+    matches!(s.link, dc_core::LinkState::Connected { .. })
+        && shows_reason(s, &format!("{reason} {}", dc_api::REFUSAL_RETRY_HINT))
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_unsupported_is_tried_once_and_shows_why() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::Unsupported { reason: NO_CLASSIC });
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .expect("the manager spun without yielding: the refused open is being retried");
+    assert_eq!(scripted.opens(), vec![0]);
+    let s = &h.devices()[0];
+    assert!(shows_refusal(s, NO_CLASSIC), "{s:?}");
+    assert_eq!(
+        answer(&h.manager().set(&s.id, Setting::EqBands([0; 6]))).await,
+        Err(ApiError::NotSupported { reason: NO_CLASSIC })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_permission_denied_is_tried_once_and_shows_why() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .expect("the manager spun without yielding: the refused open is being retried");
+    assert_eq!(scripted.opens(), vec![0]);
+    assert!(
+        shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED),
+        "{:?}",
+        h.devices()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connected_event_allows_exactly_one_more_open() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    scripted.inject(TransportEvent::Connected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    assert_eq!(scripted.opens(), vec![0, 1_000]); // still refused: one try, not a loop
+    // permission granted, then the device reconnects: the session starts normally
+    *scripted.open_error.lock().unwrap() = None;
+    scripted.inject(TransportEvent::Connected(ADDR)).await;
+    let mut h = h;
+    let s = h.first("init", init_done).await;
+    assert_eq!(s.model, Some("WH-1000XM4"));
+    assert_eq!(scripted.opens().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listing_that_reports_disconnected_clears_the_refusal() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    scripted.inner.set_connected(false);
+    scripted.inject(TransportEvent::Disconnected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    assert!(matches!(
+        h.devices()[0].link,
+        dc_core::LinkState::NotConnected { .. }
+    ));
+    // `Changed` only triggers the relist; it does not clear a refusal itself (see the next
+    // test), so this open happens only if the disconnected listing cleared it.
+    scripted.inner.set_connected(true);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    assert_eq!(scripted.opens(), vec![0, 2_000]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_event_does_not_clear_the_refusal() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    for _ in 0..3 {
+        scripted.inject(TransportEvent::Changed(ADDR)).await; // still connected throughout
+    }
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    assert_eq!(scripted.opens(), vec![0]);
+    assert!(
+        shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED),
+        "{:?}",
+        h.devices()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listing_that_recovers_from_an_error_clears_the_refusal() {
+    // Access granted while the headphones stay connected. On macOS the listing fails while
+    // access is denied, so its recovery is the signal.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.list_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    scripted.inject(TransportEvent::Changed(ADDR)).await; // this listing fails
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    assert_eq!(scripted.opens(), vec![0]);
+    *scripted.list_error.lock().unwrap() = None; // the user allowed Bluetooth
+    *scripted.open_error.lock().unwrap() = None;
+    scripted.inject(TransportEvent::Changed(ADDR)).await; // this listing succeeds
+    let mut h = h;
+    let s = h.first("init", init_done).await;
+    assert_eq!(s.model, Some("WH-1000XM4"));
+    assert_eq!(scripted.opens(), vec![0, 2_000]); // `Changed` alone would leave it at [0]
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_event_stream_shows_a_refused_device_as_not_connected() {
+    // With no events and no supervisor, nothing would ever relist a refused device.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    assert!(shows_refusal(
+        &h.devices()[0],
+        dc_transport::PERMISSION_DENIED
+    ));
+    scripted.close_events();
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(
+            s.link,
+            dc_core::LinkState::NotConnected { last_seen: Some(_) }
+        ),
+        "{s:?}"
+    );
+    let why = format!(
+        "{} {}",
+        dc_transport::PERMISSION_DENIED,
+        dc_api::EVENTS_CLOSED_HINT
+    );
+    assert!(shows_reason(s, &why), "{s:?}");
+    assert_eq!(scripted.opens(), vec![0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_that_arrives_after_the_event_stream_closed_shows_not_connected() {
+    // The `upsert` half of the closed-stream rule: the stream ends while the open is still in
+    // flight, so no refusal exists yet for the stream's end to mark; the listing that follows the
+    // refusal must.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    scripted.open_delay_ms.store(500, Ordering::SeqCst);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(100)).await.unwrap();
+    scripted.close_events();
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(
+            s.link,
+            dc_core::LinkState::NotConnected { last_seen: Some(_) }
+        ),
+        "{s:?}"
+    );
+    let why = format!(
+        "{} {}",
+        dc_transport::PERMISSION_DENIED,
+        dc_api::EVENTS_CLOSED_HINT
+    );
+    assert!(shows_reason(s, &why), "{s:?}");
+    assert_eq!(scripted.opens(), vec![0]);
+}
+
+// Review round 1. A refusal that is cleared must not leave the snapshot describing it.
+fn shows_no_refusal(s: &DeviceSnapshot) -> bool {
+    !s.battery
+        .iter()
+        .any(|p| matches!(p.reading, Reading::Unsupported { .. }))
+        && !matches!(s.listening, Reading::Unsupported { .. })
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connected_event_racing_a_disconnect_leaves_the_device_not_connected() {
+    // review probe 1
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    scripted.inner.set_connected(false);
+    scripted.inject(TransportEvent::Connected(ADDR)).await;
+    scripted.inject(TransportEvent::Disconnected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(5_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(s.link, dc_core::LinkState::NotConnected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+    assert_eq!(scripted.opens(), vec![0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_switched_off_before_access_is_granted_is_not_connected() {
+    // review probe 2: the macOS path, the listing recovers while the headphones are off
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.list_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    scripted.inner.set_connected(false);
+    *scripted.list_error.lock().unwrap() = None;
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(5_000)).await.unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(s.link, dc_core::LinkState::NotConnected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_retry_after_a_cleared_refusal_does_not_show_the_old_refusal() {
+    // review probe 3
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.open_error.lock().unwrap() = Some(TransportError::NotPaired);
+    scripted.inject(TransportEvent::Connected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(3_000)).await.unwrap();
+    assert!(scripted.opens().len() >= 2, "{:?}", scripted.opens());
+    let s = &h.devices()[0];
+    assert!(
+        !matches!(s.link, dc_core::LinkState::Connected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+    // the device goes away: it ends not connected, still without the refusal
+    scripted.inner.set_connected(false);
+    scripted.inject(TransportEvent::Disconnected(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    let s = &h.devices()[0];
+    assert!(
+        matches!(s.link, dc_core::LinkState::NotConnected { .. }),
+        "{s:?}"
+    );
+    assert!(shows_no_refusal(s), "{s:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_match_change_keeps_the_refusal() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    *scripted.modalias.lock().unwrap() = None; // the OS withholds the modalias for a moment
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
+    *scripted.modalias.lock().unwrap() = Some(XM4_MODALIAS.to_owned());
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    timeout(Duration::from_secs(60), h.at(10_000))
+        .await
+        .unwrap();
+    assert_eq!(scripted.opens(), vec![0]);
+    assert!(
+        shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED),
+        "{:?}",
+        h.devices()
+    );
+}

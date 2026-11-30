@@ -24,27 +24,29 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dc_core::{Brand, Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
-use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
-};
-use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
+use dc_core::{Clock, DeviceId};
+use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
-use tracing::{debug, info, info_span, warn};
+use tracing::{debug, info, warn};
 
 use crate::confirm::{Confirmation, FORGET_EFFECT};
-use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, Tap};
 use crate::session::SessionCommand;
-use crate::snapshot::listening_modes_of;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod kind;
+mod refusal;
 mod start;
 mod supervisor;
+mod table;
+
+use kind::Kind;
+use refusal::{clear_refusals, mark_refused_events_closed, refusal};
+use table::relist;
 
 pub use start::SYSTEM_START_TIMEOUT;
 
@@ -57,6 +59,13 @@ const MIN_BACKOFF_MS: u64 = 100;
 
 /// Readings of a Sony device whose protocol v2 is not ported.
 pub(crate) const SONY_V2_REASON: &str = "Sony protocol v2 is not ported yet";
+/// Appended to a refusal's reason: how to make device-center try again.
+pub const REFUSAL_RETRY_HINT: &str =
+    "If this stays after you fix it, switch the headphones off and on to try again.";
+
+/// Appended to a refused device's reason once the OS event stream has ended.
+pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth connection events, so it cannot tell whether this device is connected; restart device-center to check again.";
+
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
 
 /// How the manager runs.
@@ -112,114 +121,6 @@ impl fmt::Debug for ManagerConfig {
     }
 }
 
-/// What the model table says about a paired device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// No Sony UUID, or no table entry matches.
-    NotRecognised,
-    /// A Sony UUID, but the OS has not reported the modalias yet (re-checked on every event).
-    NeedsModalias,
-    /// A Sony protocol v2 model (not ported).
-    SonyV2(&'static ModelEntry),
-    /// A Sony protocol v1 model: a session can run.
-    SonyV1 {
-        model: &'static ModelEntry,
-        profile: Uuid128,
-    },
-}
-
-impl Kind {
-    fn of(device: &PairedDevice) -> Self {
-        let facts = DeviceFacts {
-            name: device.name.as_deref(),
-            modalias: device.modalias.as_deref(),
-            uuids: &device.uuids,
-        };
-        match match_device(&facts) {
-            MatchResult::NotSupported => Self::NotRecognised,
-            MatchResult::NeedsModalias => Self::NeedsModalias,
-            MatchResult::Matched(ModelMatch {
-                model,
-                family: Family::SonyV2,
-                ..
-            }) => Self::SonyV2(model),
-            MatchResult::Matched(ModelMatch {
-                model,
-                family: Family::SonyV1,
-                profile_uuid,
-            }) => Self::SonyV1 {
-                model,
-                profile: profile_uuid,
-            },
-        }
-    }
-
-    /// The snapshot of a device of this kind that has no session: model readings, and the link
-    /// as the OS reports it (`connected_since` is when it was first seen connected).
-    fn snapshot(
-        self,
-        id: DeviceId,
-        name: Option<String>,
-        connected_since: Option<Timestamp>,
-    ) -> DeviceSnapshot {
-        let link = connected_since.map_or(LinkState::NotConnected { last_seen: None }, |since| {
-            LinkState::Connected { since }
-        });
-        match self {
-            Self::NotRecognised | Self::NeedsModalias => {
-                let mut s = DeviceSnapshot::not_connected(id, name, None, None);
-                s.link = link;
-                s.listening = Reading::Error(ReadError::ModelNotRecognised);
-                s.equalizer = Reading::Error(ReadError::ModelNotRecognised);
-                s.firmware = Reading::Error(ReadError::ModelNotRecognised);
-                s.speak_to_chat = Reading::Error(ReadError::ModelNotRecognised);
-                s.speak_to_chat_config = Reading::Error(ReadError::ModelNotRecognised);
-                s.dsee = Reading::Error(ReadError::ModelNotRecognised);
-                s.pause_when_taken_off = Reading::Error(ReadError::ModelNotRecognised);
-                s.auto_power_off = Reading::Error(ReadError::ModelNotRecognised);
-                s.voice_notifications = Reading::Error(ReadError::ModelNotRecognised);
-                s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
-                s
-            }
-            Self::SonyV2(model) => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.link = link;
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
-                s.battery = model
-                    .parts
-                    .iter()
-                    .map(|part| dc_core::PartReading {
-                        part: *part,
-                        reading: v2_unsupported(),
-                    })
-                    .collect();
-                s.listening = v2_unsupported();
-                s.equalizer = v2_unsupported();
-                s.firmware = v2_unsupported();
-                s.speak_to_chat = v2_unsupported();
-                s.speak_to_chat_config = v2_unsupported();
-                s.dsee = v2_unsupported();
-                s.pause_when_taken_off = v2_unsupported();
-                s.auto_power_off = v2_unsupported();
-                s.voice_notifications = v2_unsupported();
-                s.paired_hosts = v2_unsupported();
-                s
-            }
-            // The supervisor takes the link from here once the device is connected.
-            Self::SonyV1 { model, .. } => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
-                s.listening_modes = listening_modes_of(&model.caps);
-                s
-            }
-        }
-    }
-}
-
 /// A transport error for logs: its kind only. `Os` text can carry OS device paths, which hold
 /// the address (rule D7), so it is never logged.
 pub(crate) fn error_kind(error: &TransportError) -> &'static str {
@@ -231,12 +132,8 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::ProfileBusy => "profile busy",
         TransportError::Timeout => "timeout",
         TransportError::Os(_) => "OS Bluetooth stack error",
-    }
-}
-
-fn v2_unsupported<T>() -> Reading<T> {
-    Reading::Unsupported {
-        reason: SONY_V2_REASON.to_owned(),
+        TransportError::Unsupported { .. } => "unsupported",
+        TransportError::PermissionDenied => "permission denied",
     }
 }
 
@@ -264,6 +161,8 @@ pub(crate) enum Control {
     Idle,
     /// Another program holds the channel.
     Busy,
+    /// The OS refused the open; requests are answered `NotSupported` with this reason.
+    Refused(&'static str),
     /// A session runs; requests go here.
     Session(mpsc::Sender<SessionCommand>),
 }
@@ -276,6 +175,14 @@ struct Entry {
     /// Whether the OS reported the device connected at the last listing.
     os_connected: watch::Sender<bool>,
     supervised: bool,
+    /// Why the OS refused to open the control channel, while that refusal stands. While it is
+    /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
+    /// by a listing that reports the device disconnected, and by a listing that succeeds after
+    /// one that failed. `Changed` does not clear it: the OS sends it for any property update, and
+    /// neither does a model-match change. A `Connected` event that arrives after the supervisor
+    /// ended but before the manager has stored its refusal is lost; it most likely belongs to the
+    /// connection just refused.
+    refused: Option<&'static str>,
 }
 
 /// State shared by the manager task, the supervisors and the front-end handle.
@@ -501,7 +408,9 @@ impl DeviceManager {
     /// retried: a failure answers with its error and the device stays paired.
     ///
     /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
-    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`], and [`ApiError::Transport`] if the OS refused.
+    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`],
+    /// [`ApiError::NotSupported`] if this OS cannot unpair a device (the reason says where to do
+    /// it), and [`ApiError::Transport`] if the OS refused.
     /// A mismatched confirmation is refused before the transport is touched.
     pub fn forget(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<()> {
         // The token is for this effect only: a dialog that named another sentence (a ring, a
@@ -532,6 +441,9 @@ impl DeviceManager {
                     // was lost, or the list is out of date. List again so it leaves.
                     shared.relist.notify_one();
                     Err(ApiError::DeviceUnknown)
+                }
+                Some(Err(TransportError::Unsupported { reason })) => {
+                    Err(ApiError::NotSupported { reason })
                 }
                 Some(Err(error)) => {
                     debug!(device = %device, error = error_kind(&error), "forget failed");
@@ -579,13 +491,18 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::SonyV1 { .. } => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::Refused(reason) => Err(ApiError::NotSupported { reason }),
             Control::Idle => Err(ApiError::NotConnected),
         },
     }
 }
 
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
-type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>)>;
+type Supervisors = JoinSet<(
+    DeviceId,
+    watch::Sender<DeviceSnapshot>,
+    Option<&'static str>,
+)>;
 
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
@@ -595,8 +512,15 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
     let mut events = shared.transport.events();
     let mut events_open = true;
     let mut supervisors = Supervisors::new();
+    // Whether the last listing failed: the next one that succeeds retries refused opens.
+    let mut listing_failed = false;
     async {
-        let first = or_cancelled(&mut cancel, relist(&shared, &mut supervisors)).await;
+        let first = or_cancelled(
+            &mut cancel,
+            relist(&shared, &mut supervisors, listing_failed, events_open),
+        )
+        .await;
+        listing_failed = matches!(first, Some(Err(_)));
         shared
             .listed
             .send_replace(Some(first.unwrap_or(Err(ApiError::Shutdown))));
@@ -607,34 +531,41 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
                     // Only the entry this supervisor served: a device removed and listed again
                     // is a new entry with its own supervisor.
-                    if let Ok((id, state)) = done
+                    if let Ok((id, state, refused)) = done
                         && let Some(entry) = shared.devices().get_mut(&id)
                         && entry.state.same_channel(&state)
                     {
                         entry.supervised = false;
-                        entry.control = Control::Idle;
+                        entry.refused = refused;
+                        entry.control = refused.map_or(Control::Idle, Control::Refused);
                     }
                 }
                 // The OS unpaired a device on our request: list again without waiting for its
                 // own event, which a lost one would never deliver.
                 () = shared.relist.notified() => {}
                 event = events.recv(), if events_open => match event {
-                    Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
-                        | TransportEvent::Changed(_)) => {}
+                    // A new connection allows one more open of a refused device.
+                    Some(TransportEvent::Connected(addr)) => clear_refusals(&shared, addr),
+                    Some(TransportEvent::Disconnected(_) | TransportEvent::Changed(_)) => {}
                     None => {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
                         events_open = false;
+                        // A refused device has no supervisor, so nothing would list it again.
+                        mark_refused_events_closed(&shared);
                         continue;
                     }
                 },
             }
             // An event, or a supervisor ended (the device may have come back meanwhile).
-            if or_cancelled(&mut cancel, relist(&shared, &mut supervisors))
-                .await
-                .is_none()
-            {
+            let listed = or_cancelled(
+                &mut cancel,
+                relist(&shared, &mut supervisors, listing_failed, events_open),
+            )
+            .await;
+            let Some(listed) = listed else {
                 return;
-            }
+            };
+            listing_failed = listed.is_err();
         }
     }
     .await;
@@ -647,181 +578,6 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
     if let Ok(completer) = shutdown.try_recv() {
         completer.complete(Ok(()));
     }
-}
-
-/// Lists paired devices and brings the device table in line: adds and removes devices, updates
-/// names and model matches, and starts a supervisor for every connected Sony v1 device without
-/// one.
-async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
-    let list = match shared.transport.paired_devices().await {
-        Ok(list) => list,
-        Err(error) => {
-            debug!(error = error_kind(&error), "listing paired devices failed");
-            return Err(ApiError::Transport(error.to_string()));
-        }
-    };
-    let now = shared.clock.now();
-    let mut changed = Vec::new();
-    let mut start = Vec::new();
-    {
-        let mut devices = shared.devices();
-        let seen: Vec<DeviceId> = list
-            .iter()
-            .map(|d| device_id(&shared.config.id_key, d.addr))
-            .collect();
-        devices.retain(|id, entry| {
-            let keep = seen.contains(id);
-            if !keep {
-                entry.os_connected.send_replace(false);
-                changed.push(*id);
-            }
-            keep
-        });
-        for (device, id) in list.iter().zip(seen) {
-            if let Some(ready) = upsert(shared, &mut devices, device, id, now, &mut changed) {
-                start.push(ready);
-            }
-        }
-    }
-    // Added and removed devices; later snapshot changes come through `forward_changes`.
-    if !changed.is_empty() {
-        for id in changed {
-            shared.hub.changed(id);
-        }
-        (shared.repaint)();
-    }
-    for (id, addr, kind, state, os_connected) in start {
-        let span = info_span!("device", device = %id.short());
-        let last_seen = supervisor::connecting(&state);
-        supervisors.spawn(supervisor::run(
-            Arc::clone(shared),
-            supervisor::Target {
-                id,
-                addr,
-                kind,
-                last_seen,
-            },
-            state,
-            os_connected,
-            span,
-        ));
-    }
-    Ok(())
-}
-
-type Start = (
-    DeviceId,
-    BtAddr,
-    supervisor::SessionKind,
-    watch::Sender<DeviceSnapshot>,
-    watch::Receiver<bool>,
-);
-
-/// Adds or updates one listed device. Returns what a new supervisor needs, if one should start.
-fn upsert(
-    shared: &Arc<Shared>,
-    devices: &mut BTreeMap<DeviceId, Entry>,
-    device: &PairedDevice,
-    id: DeviceId,
-    now: Timestamp,
-    changed: &mut Vec<DeviceId>,
-) -> Option<Start> {
-    let kind = Kind::of(device);
-    let since = device.connected.then_some(now);
-    let entry = devices.entry(id).or_insert_with(|| {
-        debug!(device = %id.short(), ?kind, "device listed");
-        changed.push(id);
-        let state = watch::Sender::new(kind.snapshot(id, device.name.clone(), since));
-        forward_changes(shared, id, &state);
-        Entry {
-            addr: device.addr,
-            kind,
-            state,
-            control: Control::Idle,
-            os_connected: watch::Sender::new(device.connected),
-            supervised: false,
-        }
-    });
-    entry.os_connected.send_replace(device.connected);
-    if entry.kind != kind && !entry.supervised {
-        debug!(device = %id.short(), ?kind, "model match changed");
-        entry.kind = kind;
-        entry
-            .state
-            .send_replace(kind.snapshot(id, device.name.clone(), since));
-    }
-    let name = device.name.clone();
-    entry.state.send_if_modified(|s| {
-        let renamed = s.name != name;
-        if renamed {
-            s.name = name;
-        }
-        renamed
-    });
-    match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias | Kind::SonyV2(_) => {
-            entry
-                .state
-                .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-            None
-        }
-        Kind::SonyV1 { model, profile } => {
-            if device.connected && !entry.supervised {
-                entry.supervised = true;
-                Some((
-                    id,
-                    entry.addr,
-                    supervisor::SessionKind::SonyV1 { model, profile },
-                    entry.state.clone(),
-                    entry.os_connected.subscribe(),
-                ))
-            } else {
-                None
-            }
-        }
-    }
-}
-
-/// The link of a device without a session follows what the OS reports. Returns whether it
-/// changed.
-fn os_link(link: &mut LinkState, connected: bool, now: Timestamp) -> bool {
-    let next = match (*link, connected) {
-        (LinkState::Connected { .. }, true) | (LinkState::NotConnected { .. }, false) => {
-            return false;
-        }
-        (
-            LinkState::Connecting
-            | LinkState::Reconnecting { .. }
-            | LinkState::Lost { .. }
-            | LinkState::NotConnected { .. },
-            true,
-        ) => LinkState::Connected { since: now },
-        (
-            LinkState::Connected { .. }
-            | LinkState::Connecting
-            | LinkState::Reconnecting { .. }
-            | LinkState::Lost { .. },
-            false,
-        ) => LinkState::NotConnected {
-            last_seen: Some(now),
-        },
-    };
-    *link = next;
-    true
-}
-
-/// Reports every change of the device's snapshot to subscribers and the front end, until the
-/// device is removed.
-fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<DeviceSnapshot>) {
-    let mut rx = state.subscribe();
-    let hub = Arc::clone(&shared.hub);
-    let repaint = Arc::clone(&shared.repaint);
-    shared.runtime.spawn(async move {
-        while rx.changed().await.is_ok() {
-            hub.changed(id);
-            repaint();
-        }
-    });
 }
 
 #[cfg(test)]

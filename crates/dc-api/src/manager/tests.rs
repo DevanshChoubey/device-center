@@ -1,6 +1,7 @@
 //! Unit tests of the manager's backoff, configuration and first listing.
 
 use super::*;
+use dc_core::LinkState;
 
 #[test]
 fn backoff_repeats_the_last_delay() {
@@ -59,7 +60,9 @@ async fn a_connected_v1_device_is_connecting_once_listed() {
         ManagerConfig::new([0; 32]),
     );
     let mut supervisors = JoinSet::new();
-    relist(&manager.shared, &mut supervisors).await.unwrap();
+    relist(&manager.shared, &mut supervisors, false, true)
+        .await
+        .unwrap();
     let devices = manager.devices();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].model, Some("WH-1000XM4"));
@@ -90,7 +93,9 @@ async fn xm4_snapshot_brand_and_modes() {
         ManagerConfig::new([0; 32]),
     );
     let mut supervisors = JoinSet::new();
-    relist(&manager.shared, &mut supervisors).await.unwrap();
+    relist(&manager.shared, &mut supervisors, false, true)
+        .await
+        .unwrap();
     let devices = manager.devices();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].brand, Some(dc_core::Brand::Sony));
