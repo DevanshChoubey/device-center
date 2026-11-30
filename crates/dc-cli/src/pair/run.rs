@@ -211,6 +211,17 @@ async fn read(
     }
 }
 
+/// A typed code as it is sent: this CLI shows a passkey grouped ("482 915"), so a user types it
+/// that way. ASCII spaces are not part of any code and are dropped; anything else is sent as
+/// typed and the transport judges it.
+fn typed_code(line: &str) -> String {
+    line.chars()
+        .filter(|c| *c != ' ')
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 /// Asks what `prompt` asks and sends the answer.
 async fn ask(
     pairing: &mut Pairing,
@@ -249,8 +260,8 @@ async fn ask(
             );
             // Never logged, never printed back (rule D7).
             match read(pairing, prompt, t, interrupt).await {
-                Read::Line(Ok(code)) if !code.trim().is_empty() => {
-                    pairing.answer(Answer::Code(code.trim().to_owned()));
+                Read::Line(Ok(code)) if !typed_code(&code).is_empty() => {
+                    pairing.answer(Answer::Code(typed_code(&code)));
                 }
                 Read::Line(Ok(_) | Err(_)) => pairing.cancel(),
                 Read::Interrupted => return Asked::Interrupted,
@@ -456,6 +467,11 @@ async fn finish(
 ) -> u8 {
     for line in paired_lines(done, name) {
         outln(t, &line);
+    }
+    // Never connected: services never resolved, so the device could not report a model and none
+    // is awaited (the app's `done_view` and `watch_model` do the same).
+    if !done.connected {
+        return DONE;
     }
     let mut recognised = done.recognised;
     if recognised == Recognition::Checking && !interrupt.has_fired() {

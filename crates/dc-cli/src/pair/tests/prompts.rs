@@ -106,3 +106,35 @@ async fn show_prompt_names_the_code() {
         t.out
     );
 }
+
+/// M1 (delta review 5/13): the CLI prints a passkey as "482 915", so a user types it that way.
+/// The spaces are dropped before the code is sent.
+#[tokio::test(start_paused = true)]
+async fn a_passkey_typed_with_its_space_is_accepted() {
+    let r = buds_radio(prompt_steps(
+        Prompt::EnterCode {
+            kind: CodeKind::Passkey,
+        },
+        Expect::Code("482915".to_owned()),
+    ));
+    let m = start(r);
+    let mut t = Fake::answering(&["y", " 482 915 "]);
+    assert_eq!(pair(&m, "Galaxy Buds Pro", &mut t).await, 0, "{}", t.all());
+    assert!(!t.all().contains("482"), "the typed code is never printed");
+}
+
+/// Input that is still not the right digits after the spaces go is sent as typed and ends the
+/// pairing as before (the transport calls it malformed).
+#[tokio::test(start_paused = true)]
+async fn a_passkey_with_a_letter_is_still_sent_and_rejected() {
+    let r = buds_radio(prompt_steps(
+        Prompt::EnterCode {
+            kind: CodeKind::Passkey,
+        },
+        Expect::Code("482915".to_owned()),
+    ));
+    let m = start(r);
+    let mut t = Fake::answering(&["y", "48a915"]);
+    assert_eq!(pair(&m, "Galaxy Buds Pro", &mut t).await, 1, "{}", t.all());
+    assert!(t.err.contains("Pairing was rejected."), "{}", t.err);
+}

@@ -211,6 +211,10 @@ fn tag(row: &NearbyRow) -> String {
     }
 }
 
+/// dc-transport's text for discovery that stays stuck after one recovery
+/// (`dc-transport/src/bluez_scan.rs` `STUCK`, commit 73d2ea8). dc-cli cannot import it.
+const DISCOVERY_STUCK: &str = "Bluetooth discovery is stuck; restart Device Center";
+
 /// Why nothing can be scanned or paired, adapted from the mock's empty states
 /// (design/mock/index.html:1157-1159, commit ad7aa27; G62 for a build without a backend), or
 /// `None` when the adapter is fine or not known yet.
@@ -224,6 +228,12 @@ fn adapter_notice(adapter: &AdapterView) -> Option<String> {
             "No Bluetooth adapter found. Connect a Bluetooth adapter or check that it is enabled."
                 .to_owned(),
         ),
+        // dc-api carries only text for this (`error: String`, no typed cause), so the transport's
+        // stuck-discovery sentence is told apart by an exact match, the narrowest check there is.
+        // There the service runs and Device Center is what needs a restart.
+        AdapterView::ServiceUnavailable { error } if error == DISCOVERY_STUCK => {
+            Some("Bluetooth discovery is stuck. Restart Device Center, then try again.".to_owned())
+        }
         AdapterView::ServiceUnavailable { error } => Some(format!(
             "The Bluetooth service is not running. Start it from your system, then try again. \
              Bluetooth error: {error}."
