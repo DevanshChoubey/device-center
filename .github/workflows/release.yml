@@ -1,0 +1,143 @@
+name: release
+# A pushed tag v* builds both Linux targets and creates a DRAFT GitHub release. Nothing here ever
+# publishes a release: the owner reviews the draft and publishes it by hand.
+# Pull requests that touch this file or the manifests, and manual runs, do the same build and
+# packaging and keep the tarballs as workflow artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/**
+      - Cargo.toml
+      - "**/Cargo.toml"
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - id: v
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(scripts/workspace-version.sh)
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::tag $REF_NAME does not match the Cargo version $version (expected v$version)"
+            exit 1
+          fi
+          # The release notes come from CHANGELOG.md; fail early if the entry is missing.
+          scripts/changelog-section.sh "$version" > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ubuntu-22.04 images have an older glibc than ubuntu-latest, so the binaries run on more
+          # systems. The glibc floor of each build is printed in the job summary.
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      # A release build never reads a cache a pull request could have written.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
+        with:
+          key: release-${{ matrix.target }}
+      # No replay or test seams: the shipped binaries talk to BlueZ only.
+      - run: cargo build --release --locked --no-default-features -p dc-app -p dc-cli
+      - name: Smoke test (needs no device)
+        run: |
+          ./target/release/device-center --help
+          ./target/release/dc --help
+          ./target/release/device-center --version
+          ./target/release/dc --version
+      - name: Record the glibc floor
+        run: |
+          for bin in device-center dc; do
+            floor=$(objdump -T "target/release/$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+            echo "$bin (${{ matrix.target }}) needs ${floor:-no versioned glibc symbols} on ${{ matrix.os }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: scripts/package-release.sh "$VERSION" "${{ matrix.target }}" target/release dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-center-${{ needs.version.outputs.version }}-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  # Runs on pull requests and manual runs too, so the checksum step is proven before a tag.
+  checksums:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: device-center-*-unknown-linux-gnu
+          merge-multiple: true
+      - run: scripts/write-checksums.sh dist 2
+      - run: cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-center-${{ needs.version.outputs.version }}-SHA256SUMS
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only a pushed tag gets here. contents: write is for creating the draft and nothing else.
+  release:
+    if: github.ref_type == 'tag'
+    needs: [version, checksums]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: device-center-*
+          merge-multiple: true
+      - name: Check what will be attached
+        working-directory: dist
+        run: |
+          ls -l
+          sha256sum --check SHA256SUMS
+      - name: Create the draft release (never published here)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          scripts/changelog-section.sh "$VERSION" > notes.md
+          gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
+            --draft --verify-tag \
+            --title "device-center $VERSION" \
+            --notes-file notes.md

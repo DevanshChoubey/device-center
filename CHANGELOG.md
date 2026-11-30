@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
+been checked on real hardware yet (see `docs/devices.md`).
+
+## 0.1.0
+
+First release. Linux only, Sony headphones and earbuds that speak Sony protocol v1, over BlueZ.
+
+### Added
+
+- `device-center`, the desktop app (egui):
+  - Home: a card per paired device, and a "Needs attention" list.
+  - A headphones page: battery levels, the link state, and "Listening mode" (the modes the model
+    reports, such as noise cancelling, ambient sound, wind noise reduction and off). Below it, a
+    "More" list summarises the equalizer, DSEE, Speak-to-Chat and auto power off values the device
+    reported.
+  - Forget This Device, after a confirmation that names the device.
+  - Settings, which for now only states the privacy facts of this build.
+  - Follows the system light or dark theme.
+- `dc`, the command line: `list`, `status`, `set` (mode, eq, eq-bands, speak-to-chat,
+  speak-to-chat-config, dsee, pause-when-taken-off, auto-power-off, voice-notifications), `watch`
+  and `record`.
+- Device values are shown with how fresh they are. Unknown is shown as unknown, and a
+  disconnected device never shows its last values as live.
+- A setting counts as changed only when the device confirms it; the app and `dc set` wait for the
+  confirmation and report it when it does not come.
+- Local only: no network access, no account, no telemetry.
+
+### Known limits
+
+- Linux only. The Bluetooth backend is BlueZ over D-Bus, so BlueZ must be running. Windows and
+  macOS have no Bluetooth backend yet and are not part of this release.
+- Sony protocol v1 only. Sony models that use protocol v2 (for example WH-1000XM5 and WH-1000XM6)
+  are not supported yet. Samsung Galaxy Buds and every other brand are not supported yet, even
+  though some of them show up in `dc list` as "not recognised".
+- Nothing is marked Verified on hardware. The target model is the Sony WH-1000XM4; its hardware
+  check is still open, so expect rough edges.
+- Only one program can hold the headphones' control channel. Another app or daemon that holds it
+  (for example `sonyd`) makes the headphones show as busy until you stop it.
+- The app has no tray icon, no start at login and no alerts. Only the listening mode and Forget
+  can be changed in the app; the pages behind the "More" rows (Sound, Controls, Battery, About)
+  are not drawn yet. Use `dc set` for the equalizer, DSEE, Speak-to-Chat and the other settings.
+- Prebuilt binaries are not signed, and there is no automatic update.
+- The window is drawn with wgpu, so it needs a working Vulkan or OpenGL driver.
+- The prebuilt binaries leave out the `--replay` option (running on recorded sessions), which is
+  for tests and development.

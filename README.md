@@ -14,12 +14,12 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 ## Status
 
-**Pre-alpha. Not ready for everyday use, and there are no releases yet.**
+**Pre-alpha. Not ready for everyday use. Prebuilt binaries (Linux only) are on the releases page once a release is published; see [Install](#install).**
 
 | Area | State |
 | :--- | :--- |
 | `dc` command line | Works on Linux for Sony protocol v1 headphones and earbuds |
-| Desktop app | In development (first window with the Home screen is next) |
+| Desktop app | Home, headphones page (listening mode, Forget) and Settings for Sony protocol v1; the Sound, Controls, Battery and About pages are not drawn yet. See [CHANGELOG.md](CHANGELOG.md) |
 | Sony protocol v2, Samsung Galaxy Buds | Ported on branches, waiting for review and hardware checks |
 | Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
@@ -34,6 +34,34 @@ Brands and roadmap: [docs/brands.md](docs/brands.md).
 - Local only: no account, no cloud, no telemetry.
 
 The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
+
+## Install
+
+Prebuilt binaries are Linux only (x86_64 and aarch64) and need a running BlueZ (`bluetoothd`), the
+usual Linux Bluetooth service. What they support is listed in [CHANGELOG.md](CHANGELOG.md).
+
+1. Download `device-center-<version>-<target>.tar.gz` for your CPU (`x86_64-unknown-linux-gnu` or
+   `aarch64-unknown-linux-gnu`) and `SHA256SUMS` from the
+   [releases page](https://github.com/DevanshChoubey/device-center/releases).
+2. Check the download: `sha256sum --check --ignore-missing SHA256SUMS` must print `OK` for your
+   file.
+3. Extract and run:
+
+   ```bash
+   tar -xzf device-center-<version>-<target>.tar.gz
+   cd device-center-<version>-<target>
+   ./device-center          # the desktop app
+   ./dc list                # the command line
+   ```
+
+Before you start, stop any other app that holds the headphones' control channel (RFCOMM), for
+example `systemctl --user stop sonyd`; only one program can hold it at a time. The window is drawn
+with wgpu and needs a working Vulkan or OpenGL driver.
+
+The binaries are **unsigned**. The checksum only shows that the file matches the one in the
+release; it does not show who built it. To be sure what you run, [build it
+yourself](#building). The archive also holds the licences (`LICENSE`, `LICENSING.md`, `NOTICE`,
+and `licenses/` for the embedded Inter font).
 
 ## Building
 
