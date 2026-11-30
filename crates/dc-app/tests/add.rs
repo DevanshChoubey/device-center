@@ -9,7 +9,7 @@ mod rig;
 
 use std::sync::Arc;
 
-use dc_api::testing::{AdapterState, FakeRadio, PairError, RadioScript, RelayOpts};
+use dc_api::testing::{AdapterState, FakeRadio, PairError, RadioScript, RelayOpts, ScanEvent};
 use rig::add::{
     adapter_script, addr_of, asks_for, compares, empty_script, fails, galaxy_pairs, names,
     pairs_after, pairs_not_connected, pairs_to_no_match, pairs_unresolved, script,
@@ -633,7 +633,7 @@ fn paired_but_not_connected_when_the_channel_closes() {
         &rig,
         &[
             "Paired with this computer",
-            "Not connected yet. Connect it from its page in the sidebar.",
+            "Not connected yet. Connect it from your system's Bluetooth settings.",
             "Add another device",
             "Open Galaxy Buds Pro",
         ],
@@ -678,7 +678,7 @@ fn paired_but_not_connected_and_not_listed_uses_g64() {
     hides(
         &rig,
         &[
-            "Not connected yet. Connect it from its page in the sidebar.",
+            "Not connected yet. Connect it from your system's Bluetooth settings.",
             "Open Galaxy Buds Pro",
             "Nothing was paired.",
         ],
@@ -1077,6 +1077,104 @@ fn try_again_reopens_the_confirmation() {
     assert_eq!(radio.pair_calls(), 1, "one attempt, until confirmed again");
     rig.add_click("Cancel");
     assert!(rig.says("Nearby"));
+}
+
+// Round 3, D12 I1 (gap G90): after a failure the row may be gone (the device left pairing mode and
+// stopped advertising). "Try again" must not re-pair a stale row: it goes back to the list.
+#[test]
+fn try_again_does_not_re_pair_a_row_that_left_the_scan() {
+    let mut s = script(false, vec![(GBP, fails(PairError::Rejected))]);
+    let stopped = s.scan.len().saturating_sub(1);
+    s.scan
+        .insert(stopped, (5_000, ScanEvent::Gone(addr_of(GBP))));
+    let (mut rig, radio) = on(s);
+    pair(&mut rig, "Pair Galaxy Buds Pro");
+    assert!(matches!(rig.add_view(), AddView::Failed { .. }));
+    rig.add_run_ms(20_000);
+    rig.add_click("Try again");
+    hides(&rig, &["Pair Galaxy Buds Pro with this computer?"]);
+    assert!(
+        matches!(rig.add_view(), AddView::Scanning { .. }),
+        "back on the list of scanned devices"
+    );
+    assert!(rig.says(
+        "Galaxy Buds Pro is not seen nearby any more. Put it in pairing mode. It appears here when it is seen."
+    ));
+    hides(&rig, &["This device can't be paired from here."]);
+    assert_eq!(radio.pair_calls(), 1, "no second attempt on a stale row");
+}
+
+// The same when the scan itself has ended: no scan can supply the device (G90).
+#[test]
+fn try_again_with_no_scan_says_to_put_it_in_pairing_mode_and_scan_again() {
+    let mut s = script_scan_ends();
+    s.pairs = vec![(addr_of(GBP), fails(PairError::Rejected))];
+    let (mut rig, radio) = on(s);
+    pair(&mut rig, "Pair Galaxy Buds Pro");
+    assert!(matches!(rig.add_view(), AddView::Failed { .. }));
+    rig.add_run_ms(8_000);
+    rig.add_click("Try again");
+    hides(&rig, &["Pair Galaxy Buds Pro with this computer?"]);
+    assert!(rig.says(
+        "Galaxy Buds Pro is not seen nearby any more. Put it in pairing mode and scan again."
+    ));
+    shows(&rig, &["Scan again"]);
+    assert_eq!(radio.pair_calls(), 1);
+}
+
+// Round 3, M1 (app): the passkey is shown as "482 915"; typed that way it is the same code.
+// A code that still is not six or fewer digits is malformed and does not pair.
+#[test]
+fn a_passkey_typed_with_a_space_is_accepted() {
+    let (mut rig, _) = on(script(
+        false,
+        vec![(XM5, asks_for("482915", sony_pairs(0)))],
+    ));
+    pair(&mut rig, "Pair WH-1000XM5");
+    rig.add_type("482 915");
+    rig.add_click("Continue");
+    rig.add_run_ms(1000);
+    shows(&rig, &["Recognised as Sony WH-1000XM5"]);
+}
+
+#[test]
+fn a_passkey_that_is_not_digits_is_still_malformed() {
+    let (mut rig, _) = on(script(
+        false,
+        vec![(XM5, asks_for("482915", sony_pairs(0)))],
+    ));
+    pair(&mut rig, "Pair WH-1000XM5");
+    rig.add_type("48x 915");
+    rig.add_click("Continue");
+    rig.add_run_ms(1000);
+    hides(&rig, &["Recognised as Sony WH-1000XM5"]);
+    assert!(
+        matches!(rig.add_view(), AddView::Failed { .. }),
+        "a code with a letter in it does not pair"
+    );
+}
+
+// Round 3, M2 (app): discovery stuck is not "the service is not running" (G91).
+#[test]
+fn stuck_discovery_says_to_restart_device_center() {
+    let (rig, _) = on(adapter_script(AdapterState::ServiceUnavailable {
+        error: "Bluetooth discovery is stuck; restart Device Center".to_owned(),
+    }));
+    assert!(matches!(rig.add_view(), AddView::BtUnavailable { .. }));
+    shows(
+        &rig,
+        &[
+            "Bluetooth discovery is stuck",
+            "Restart Device Center, then try again.",
+        ],
+    );
+    hides(
+        &rig,
+        &[
+            "The Bluetooth service is not running",
+            "Start it from your system",
+        ],
+    );
 }
 
 #[test]

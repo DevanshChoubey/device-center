@@ -273,6 +273,9 @@ pub enum AddView {
     BtUnavailable {
         /// `"Bluetooth error: <what>."`
         error: String,
+        /// Discovery is stuck and the service is running: the page says to restart Device Center
+        /// (G91).
+        stuck: bool,
     },
     /// This build cannot scan or pair (G62).
     NotOnThisPlatform,
@@ -286,6 +289,9 @@ pub enum AddView {
         cancelled: Option<String>,
         /// The sentence of a refused `pair` call (ruling 20).
         refused: Option<String>,
+        /// "Try again" found the device gone from the scan (G90): the banner's bold line and
+        /// the rest.
+        not_seen: Option<(String, String)>,
         /// The scan ended: nothing is scanning, and "Scan again" starts a new one (G76).
         ended: bool,
     },
@@ -575,6 +581,7 @@ fn list_view(flow: &AddFlow) -> AddView {
         AdapterView::ServiceUnavailable { error } => {
             return AddView::BtUnavailable {
                 error: format!("Bluetooth error: {error}."),
+                stuck: error.as_str() == STUCK_DISCOVERY,
             };
         }
         AdapterView::NotOnThisPlatform => return AddView::NotOnThisPlatform,
@@ -583,14 +590,34 @@ fn list_view(flow: &AddFlow) -> AddView {
     }
     let rows = rows_of(&scan, flow.all(), flow);
     let ended = flow.scan_ended();
-    let (cancelled, refused) = match flow.notice() {
-        Some(Notice::Cancelled(name)) => (Some(name.clone()), None),
-        Some(Notice::Refused(sentence)) => (None, Some(sentence.clone())),
-        None => (None, None),
+    let (cancelled, refused, not_seen) = match flow.notice() {
+        Some(Notice::Cancelled(name)) => (Some(name.clone()), None, None),
+        Some(Notice::Refused(sentence)) => (None, Some(sentence.clone()), None),
+        Some(Notice::NotSeen(name)) => {
+            let rest = if ended {
+                NOT_SEEN_NO_SCAN
+            } else {
+                NOT_SEEN_SCANNING
+            };
+            (
+                None,
+                None,
+                Some((
+                    format!("{name} is not seen nearby any more."),
+                    rest.to_owned(),
+                )),
+            )
+        }
+        None => (None, None, None),
     };
     // "No devices found yet" is true only when the scan listed nothing. Devices the audio filter
     // hides are still found: the list stays, with its "Show all nearby" line (gap G72).
-    if scan.rows.is_empty() && cancelled.is_none() && refused.is_none() && !ended {
+    if scan.rows.is_empty()
+        && cancelled.is_none()
+        && refused.is_none()
+        && not_seen.is_none()
+        && !ended
+    {
         return AddView::ScanEmpty;
     }
     AddView::Scanning {
@@ -598,6 +625,7 @@ fn list_view(flow: &AddFlow) -> AddView {
         all: flow.all(),
         cancelled,
         refused,
+        not_seen,
         ended,
     }
 }
@@ -835,8 +863,16 @@ pub const CANCEL_FOOTNOTE: &str = "Cancelling stops the attempt and removes anyt
 const IN_SIDEBAR: &str = "It is now in the sidebar";
 /// The sub line of a device the manager does not list yet (G64).
 const NOT_LISTED: &str = "Not in the sidebar yet. It appears when Bluetooth reports it.";
+/// What dc-transport reports when BlueZ discovery stays busy after one recovery
+/// (`crates/dc-transport/src/bluez_scan.rs`, `STUCK`). dc-api carries only the text, so the page
+/// matches it exactly; any other text keeps the generic "service is not running" page (G91).
+const STUCK_DISCOVERY: &str = "Bluetooth discovery is stuck; restart Device Center";
+/// The rest of the "not seen nearby" line while a scan runs (G90).
+const NOT_SEEN_SCANNING: &str = "Put it in pairing mode. It appears here when it is seen.";
+/// The rest of the "not seen nearby" line when no scan runs (G90).
+const NOT_SEEN_NO_SCAN: &str = "Put it in pairing mode and scan again.";
 /// The sub line of a device that is paired but not connected (G68).
-const NOT_CONNECTED: &str = "Not connected yet. Connect it from its page in the sidebar.";
+const NOT_CONNECTED: &str = "Not connected yet. Connect it from your system's Bluetooth settings.";
 /// The last step while the app reads the device (mock :1167).
 const CONNECTING: &str = "Connecting to read battery and settings";
 
@@ -1249,7 +1285,7 @@ mod tests {
     }
 
     // Provenance: coordinator ruling (gap row for a pairing that ended not connected): step
-    // "Paired with this computer", sub "Not connected yet. Connect it from its page in the sidebar."
+    // "Paired with this computer", sub "Not connected yet. Connect it from your system's Bluetooth settings."
     #[test]
     fn a_pairing_that_ended_not_connected_says_so() {
         let target = Target {
@@ -1269,7 +1305,7 @@ mod tests {
         assert_eq!(page.steps[0].title, "Paired with this computer");
         assert_eq!(
             page.steps[0].sub.as_deref(),
-            Some("Not connected yet. Connect it from its page in the sidebar.")
+            Some("Not connected yet. Connect it from your system's Bluetooth settings.")
         );
     }
 
