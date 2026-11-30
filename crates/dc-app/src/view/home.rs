@@ -762,6 +762,31 @@ mod tests {
         assert_eq!(connected, "Connected · values from 14:29");
     }
 
+    // R1: on a connected link a card shows a stale mode as "not read yet", so the mode does not
+    // date its line. The batteries are from 14:00, the mode from 14:20: the line says 14:00.
+    #[test]
+    fn a_connected_card_does_not_date_its_line_by_the_mode_it_hides() {
+        let mut s = lost(studio_cans(72));
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = Freshness::Stale {
+                    since: at("2026-11-25T14:00:00Z"),
+                };
+            }
+        }
+        if let Reading::Value { freshness, .. } = &mut s.listening {
+            *freshness = Freshness::Stale {
+                since: at("2026-11-25T14:20:00Z"),
+            };
+        }
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        let h = home(&[s], &now());
+        let card = h.connected.iter().chain(&h.not_connected).next().unwrap();
+        assert_eq!(card.fresh.text, "Connected · values from 14:00");
+    }
+
     #[test]
     fn unknown_battery_is_none_not_zero() {
         // derived-doc: NOTES.md, "Unknown battery shows — with not reported, never 0%".

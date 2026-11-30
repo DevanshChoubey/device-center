@@ -389,6 +389,32 @@ mod tests {
         );
     }
 
+    // R1: the Earlier row draws no mode, so the mode does not date it (batteries 14:00, mode
+    // 14:20).
+    #[test]
+    fn an_earlier_row_does_not_date_its_line_by_a_mode_it_does_not_draw() {
+        let mut s = lost(studio_cans(72));
+        for r in &mut s.battery {
+            if let Reading::Value { freshness, .. } = &mut r.reading {
+                *freshness = dc_core::Freshness::Stale {
+                    since: at("2026-11-25T14:00:00Z"),
+                };
+            }
+        }
+        if let Reading::Value { freshness, .. } = &mut s.listening {
+            *freshness = dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:20:00Z"),
+            };
+        }
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:31:30Z"),
+        };
+        assert_eq!(
+            first(&[s]).sub,
+            NavSub::Warn("Connected · values from 14:00".to_owned())
+        );
+    }
+
     #[test]
     fn ring_rules() {
         // derived-doc: design/mock/index.html:773-776, commit 2428585 (red at <= 15, orange at <= 30, else

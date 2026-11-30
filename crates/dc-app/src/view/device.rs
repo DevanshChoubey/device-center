@@ -66,8 +66,8 @@ pub enum Scope {
     /// The device page: the batteries, the listening mode and the readings behind the "More"
     /// rows.
     Device,
-    /// A Home card and a sidebar row: the batteries and the listening mode, which are all they
-    /// draw.
+    /// A Home card and a sidebar row: the batteries, and the listening mode on a link that is not
+    /// connected (on a connected link neither draws an old mode).
     Summary,
     /// A sub page: the readings it draws.
     Sub(SubPage),
@@ -89,6 +89,11 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
                 freshness_of(&snapshot.firmware),
             ])
             .collect(),
+        // A card and a row draw the mode only while no link is connected; on a connected link a
+        // stale mode is "not read yet" (card) or absent (row), so it does not date the line.
+        Scope::Summary if matches!(snapshot.link, LinkState::Connected { .. }) => {
+            batteries.collect()
+        }
         Scope::Summary => batteries
             .chain([freshness_of(&snapshot.listening)])
             .collect(),
@@ -117,8 +122,9 @@ pub fn drawn_since(snapshot: &DeviceSnapshot, scope: Scope) -> Option<Timestamp>
         .max()
 }
 
-/// The link and values of `snapshot` as one [`LinkView`], for the device page, Home and the
-/// sidebar.
+/// The link and values of `snapshot` as one [`LinkView`] dated by what the device page draws.
+/// Home and the sidebar use [`link_view_for`] with [`Scope::Summary`] for their lines; they call
+/// this one only to group devices, where the scope makes no difference.
 pub fn link_view(snapshot: &DeviceSnapshot) -> LinkView {
     link_view_for(snapshot, Scope::Device)
 }
