@@ -17,19 +17,6 @@ fn unsupported<T>(model: &str) -> Reading<T> {
 
 const QCUE_NAME: &str = "QuietComfort Ultra Earbuds";
 
-/// The init of the QCUE fixture, applied up to its last reply.
-async fn qcue_init(text: &str) -> (Harness, DeviceSnapshot) {
-    let mut h = start(text, BoseModelId::QcUltraEarbuds, None).await;
-    let s = h
-        .until("the voice prompts", |s| {
-            s.bose
-                .as_ref()
-                .is_some_and(|b| b.voice_prompts.value().is_some())
-        })
-        .await;
-    (h, s)
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "one assertion per reading, each with its own provenance"

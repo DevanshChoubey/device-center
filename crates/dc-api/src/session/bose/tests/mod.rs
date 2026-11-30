@@ -30,6 +30,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod writes;
 
 pub(super) const QCUE: &str =
     include_str!("../../../../tests/fixtures/qc_ultra_earbuds_init_derived.txt");
@@ -156,7 +157,6 @@ impl Harness {
         sleep_until(self.start.checked_add(Duration::from_millis(t)).unwrap()).await;
     }
 
-    #[expect(dead_code, reason = "the write tests of Task 9 use it")]
     pub(super) async fn set(
         &self,
         setting: Setting,
@@ -181,6 +181,32 @@ impl Harness {
         let snapshot = self.state.borrow().clone();
         (snapshot, self.transport, end)
     }
+}
+
+/// The init of the QCUE fixture `text`, applied up to its last reply.
+pub(super) async fn qcue_init(text: &str) -> (Harness, DeviceSnapshot) {
+    let mut h = start(text, BoseModelId::QcUltraEarbuds, None).await;
+    let s = h
+        .until("the voice prompts", |s| {
+            s.bose
+                .as_ref()
+                .is_some_and(|b| b.voice_prompts.value().is_some())
+        })
+        .await;
+    (h, s)
+}
+
+/// The init of the QC35 II fixture `text`, applied up to its last reply.
+pub(super) async fn qc35_init(text: &str) -> (Harness, DeviceSnapshot) {
+    let mut h = start(text, BoseModelId::Qc35Ii, None).await;
+    let s = h
+        .until("the auto power off", |s| {
+            s.bose
+                .as_ref()
+                .is_some_and(|b| b.auto_power_off.value().is_some())
+        })
+        .await;
+    (h, s)
 }
 
 #[test]

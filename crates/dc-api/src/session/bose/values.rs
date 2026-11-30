@@ -69,6 +69,32 @@ pub(crate) fn field_of(function: u16) -> Option<Field> {
     })
 }
 
+/// The function a message is about, if it is about one.
+pub(crate) fn function_of(message: &Message) -> u16 {
+    match message {
+        Message::Firmware(_) => f::FIRMWARE,
+        Message::Battery(_) => f::BATTERY,
+        Message::Charging(_) => f::CHARGING,
+        Message::InEar { .. } => f::IN_EAR,
+        Message::Eq(_) => f::EQ,
+        Message::Anr(_) => f::ANR,
+        Message::AudioMode(_) => f::AUDIO_MODE_CURRENT,
+        Message::Cnc(_) => f::CNC,
+        Message::Spatial(_) => f::SPATIAL,
+        Message::DualConnection(_) => f::DUAL_CONNECTION,
+        Message::Sidetone(_) => f::SIDETONE,
+        Message::AutoAnswer(_) => f::AUTO_ANSWER,
+        Message::AutoPause(_) => f::AUTO_PAUSE,
+        Message::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
+        Message::VoicePrompts(_) => f::VOICE_PROMPTS,
+        Message::AutoPowerOff(_) => f::AUTO_POWER_OFF,
+        Message::Notifications(_) => f::NOTIFICATIONS,
+        Message::DeviceError { function, .. }
+        | Message::Ignored { function, .. }
+        | Message::Unknown { function, .. } => *function,
+    }
+}
+
 /// A pass over readings.
 pub(crate) trait Visitor {
     /// A reading that cannot be written.

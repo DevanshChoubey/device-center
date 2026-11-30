@@ -39,9 +39,11 @@ use tracing::{Instrument as _, debug, info, info_span, trace};
 
 mod queue;
 mod values;
+mod write;
 
 use self::queue::Queue;
 use self::values::{NoReply, NotBusy, Stale, Unavailable, apply, field_of, visit, visit_field};
+use self::write::PendingWrite;
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::bose_snapshot::{Has, bose_unreadable};
@@ -115,6 +117,8 @@ struct Session {
     queue: Queue,
     /// The last charging report, held until the level it belongs to arrives (plan call 9).
     charging: Option<bool>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
     /// A reading arrived on this link.
     initialised: bool,
 }
@@ -138,6 +142,7 @@ impl Session {
             commands,
             queue: Queue::default(),
             charging: None,
+            write: None,
             initialised: false,
         }
     }
@@ -185,7 +190,13 @@ impl Session {
                 self.handle_frame(&frame);
                 continue;
             }
-            let deadline = self.queue.deadline();
+            let deadline = [
+                self.queue.deadline(),
+                self.write.as_ref().and_then(PendingWrite::due),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -209,7 +220,11 @@ impl Session {
             match encode_request(&request, &self.model.caps) {
                 Ok(bytes) => {
                     self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
-                    self.queue.sent(request, Instant::now());
+                    let now = Instant::now();
+                    self.queue.sent(request, now);
+                    if let Some(write) = self.write.as_mut() {
+                        write.sent(request, now);
+                    }
                     return Ok(());
                 }
                 Err(error) => debug!(%error, "request not sent"),
@@ -221,7 +236,9 @@ impl Session {
     /// The request in flight ran out of time: a GET stays unanswered ("no reply"), though a late
     /// reply still applies.
     fn expire(&mut self) {
-        let Some(flight) = self.queue.expire(Instant::now()) else {
+        let now = Instant::now();
+        self.write_timed_out(now);
+        let Some(flight) = self.queue.expire(now) else {
             return;
         };
         debug!(function = flight.function, "no reply within the queue time");
@@ -235,13 +252,9 @@ impl Session {
 
     fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
-            SessionCommand::Set(_, reply) => {
-                let _ = reply.send(Err(ApiError::NotSupported {
-                    reason: "Bose settings are not enabled yet",
-                }));
-            }
-            // A read is already under way.
-            SessionCommand::Refresh if !self.queue.is_idle() => {}
+            SessionCommand::Set(setting, reply) => self.set(setting, reply),
+            // A read is already under way, or a write waits on the replies a read would race.
+            SessionCommand::Refresh if !self.queue.is_idle() || self.write.is_some() => {}
             SessionCommand::Refresh => {
                 for request in reads(self.model) {
                     self.queue.push(request);
@@ -282,6 +295,7 @@ impl Session {
         match &message {
             Message::DeviceError { function, code } => {
                 debug!(function, ?code, "the device reported an error");
+                self.write_error(*function);
                 if flight.is_some_and(|f| f.is_get)
                     && let Some(field) = field_of(*function)
                 {
@@ -318,12 +332,17 @@ impl Session {
             | Message::AutoPowerOff(_) => {
                 trace!(function = frame.function, "reading applied");
                 self.initialised = true;
-                let model = self.model;
-                let charging = &mut self.charging;
-                self.state
-                    .send_modify(|s| apply(s, model, &message, freshness, charging));
+                self.apply_report(&message, freshness);
             }
         }
+    }
+
+    /// Applies a reading to the snapshot.
+    fn apply_reading(&mut self, message: &Message, freshness: Freshness) {
+        let model = self.model;
+        let charging = &mut self.charging;
+        self.state
+            .send_modify(|s| apply(s, model, message, freshness, charging));
     }
 
     /// The session ends: every value turns stale and queued writes are refused.
@@ -339,6 +358,7 @@ impl Session {
             s.link = link;
             visit(s, &mut Stale(now));
         });
+        self.abandon_write();
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             match command {
