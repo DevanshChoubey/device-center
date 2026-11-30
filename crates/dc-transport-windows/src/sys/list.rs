@@ -6,16 +6,19 @@ use windows::Devices::Enumeration::DeviceInformation;
 use windows::Storage::Streams::DataReader;
 
 use super::adapter::checked_adapter;
+use tokio::runtime::Handle;
+
 use super::cancel::awaited;
-use super::win_error;
+use super::{timeout, win_error};
 use crate::addr::addr_from_u64;
-use crate::error::WinError;
+use crate::error::{WinError, from_bluetooth_error};
 use crate::guid::uuid_from_guid_u128;
 use crate::listing::{
-    device_removed, merge_uuids, needs_uncached_requery, pick_pnp, rfcomm_status,
+    device_removed, identity_read, merge_uuids, needs_uncached_requery, pick_pnp, rfcomm_status,
 };
-use crate::raw::{PnpId, RawDevice};
+use crate::raw::{PnpId, REQUERY_TIMEOUT, RawDevice};
 use crate::sdp::{device_id, parse_record, service_class_uuids};
+use crate::stream::E_UNEXPECTED;
 
 /// What one cache mode told us about a device.
 #[derive(Default)]
@@ -24,9 +27,11 @@ struct Gathered {
     rfcomm: Vec<[u8; 16]>,
     sdp: Vec<[u8; 16]>,
     pnp: Vec<PnpId>,
+    /// The RFCOMM status was `DeviceNotConnected`: Windows had nothing to read for the device.
+    not_connected: bool,
 }
 
-pub(super) async fn paired_devices() -> Result<Vec<RawDevice>, WinError> {
+pub(super) async fn paired_devices(handle: &Handle) -> Result<Vec<RawDevice>, WinError> {
     checked_adapter().await?;
     let selector =
         BluetoothDevice::GetDeviceSelectorFromPairingState(true).map_err(|e| win_error(&e))?;
@@ -44,7 +49,7 @@ pub(super) async fn paired_devices() -> Result<Vec<RawDevice>, WinError> {
             Err(e) if device_removed(e.code().0.cast_unsigned()) => continue,
             Err(e) => return Err(win_error(&e)),
         };
-        if let Some(raw) = describe(&device).await? {
+        if let Some(raw) = describe(handle, &device).await? {
             devices.push(raw);
         }
     }
@@ -52,7 +57,10 @@ pub(super) async fn paired_devices() -> Result<Vec<RawDevice>, WinError> {
 }
 
 /// `Ok(None)` only for an address that is not a Bluetooth address (rule A1: nothing to show).
-async fn describe(device: &BluetoothDevice) -> Result<Option<RawDevice>, WinError> {
+async fn describe(
+    handle: &Handle,
+    device: &BluetoothDevice,
+) -> Result<Option<RawDevice>, WinError> {
     let raw_addr = device.BluetoothAddress().map_err(|e| win_error(&e))?;
     let Some(addr) = addr_from_u64(raw_addr) else {
         return Ok(None);
@@ -63,20 +71,42 @@ async fn describe(device: &BluetoothDevice) -> Result<Option<RawDevice>, WinErro
         == BluetoothConnectionStatus::Connected;
 
     let mut found = gather(device, BluetoothCacheMode::Cached).await?;
+    let mut timed_out = false;
     if connected && needs_uncached_requery(found.sdp_records, found.rfcomm.len()) {
-        // Once per listing, never in a loop.
-        let again = gather(device, BluetoothCacheMode::Uncached).await?;
-        found.sdp_records = found.sdp_records.saturating_add(again.sdp_records);
-        found.rfcomm.extend(again.rfcomm);
-        found.sdp.extend(again.sdp);
-        found.pnp.extend(again.pnp);
+        // Once per listing, never in a loop, and bounded: a device that does not answer must not
+        // hold the whole listing. A timeout is not a failed listing (a cold cache would then
+        // break every listing): the device is listed as "not identified yet".
+        let requery = timeout(
+            handle,
+            REQUERY_TIMEOUT,
+            gather(device, BluetoothCacheMode::Uncached),
+        )
+        .await;
+        if let Ok(again) = requery {
+            let again = again?;
+            found.sdp_records = found.sdp_records.saturating_add(again.sdp_records);
+            found.rfcomm.extend(again.rfcomm);
+            found.sdp.extend(again.sdp);
+            found.pnp.extend(again.pnp);
+            found.not_connected = again.not_connected;
+        } else {
+            timed_out = true;
+            tracing::debug!("uncached service query timed out; identity not read");
+        }
     }
+    let identity_read = identity_read(
+        found.not_connected,
+        timed_out,
+        found.sdp_records,
+        found.rfcomm.len(),
+    );
     Ok(Some(RawDevice {
         addr,
         name,
         pnp: pick_pnp(&found.pnp),
         uuids: merge_uuids(found.rfcomm, found.sdp),
         connected,
+        identity_read,
     }))
 }
 
@@ -86,13 +116,13 @@ async fn gather(device: &BluetoothDevice, mode: BluetoothCacheMode) -> Result<Ga
     let mut out = Gathered::default();
     let result =
         awaited!(device.GetRfcommServicesWithCacheModeAsync(mode)).map_err(|e| win_error(&e))?;
-    out.rfcomm = rfcomm_uuids(&result)?;
+    (out.rfcomm, out.not_connected) = rfcomm_uuids(&result)?;
     let records = device.SdpRecords().map_err(|e| win_error(&e))?;
     for buf in &records {
         out.sdp_records = out.sdp_records.saturating_add(1);
         let len = buf.Length().map_err(|e| win_error(&e))?;
         let mut bytes =
-            vec![0u8; usize::try_from(len).map_err(|_| WinError::Hresult(0x8007_000E))?];
+            vec![0u8; usize::try_from(len).map_err(|_| WinError::Hresult(E_UNEXPECTED))?];
         DataReader::FromBuffer(&buf)
             .and_then(|r| r.ReadBytes(&mut bytes))
             .map_err(|e| win_error(&e))?;
@@ -105,8 +135,11 @@ async fn gather(device: &BluetoothDevice, mode: BluetoothCacheMode) -> Result<Ga
     Ok(out)
 }
 
-fn rfcomm_uuids(result: &RfcommDeviceServicesResult) -> Result<Vec<[u8; 16]>, WinError> {
-    rfcomm_status(result.Error().map_err(|e| win_error(&e))?.0)?;
+/// The service UUIDs, and whether the status was `DeviceNotConnected`.
+fn rfcomm_uuids(result: &RfcommDeviceServicesResult) -> Result<(Vec<[u8; 16]>, bool), WinError> {
+    let status = result.Error().map_err(|e| win_error(&e))?.0;
+    rfcomm_status(status)?;
+    let not_connected = from_bluetooth_error(status) == Some(WinError::NotConnected);
     let services = result.Services().map_err(|e| win_error(&e))?;
     let mut uuids = Vec::new();
     for service in &services {
@@ -116,5 +149,5 @@ fn rfcomm_uuids(result: &RfcommDeviceServicesResult) -> Result<Vec<[u8; 16]>, Wi
             .map_err(|e| win_error(&e))?;
         uuids.push(uuid_from_guid_u128(guid.to_u128()));
     }
-    Ok(uuids)
+    Ok((uuids, not_connected))
 }

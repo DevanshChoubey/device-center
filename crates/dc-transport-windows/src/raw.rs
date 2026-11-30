@@ -7,6 +7,13 @@ use tokio::sync::mpsc;
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bytes read from the socket per chunk.
 pub const READ_CHUNK: usize = 1024;
+/// [`READ_CHUNK`] as the `u32` the WinRT read takes.
+pub const READ_CHUNK_U32: u32 = 1024;
+const _: () = assert!(READ_CHUNK == 1024 && READ_CHUNK_U32 == 1024);
+/// How long the uncached service re-query of one device may take before the listing goes on with
+/// that device marked "not identified yet". Our choice: a connected device answers an SDP query in
+/// well under a second; `pending` until hardware step W-1 (cold cache).
+pub const REQUERY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Capacity of each direction of a [`RawLink`].
 pub const LINK_CAPACITY: usize = 64;
 /// Capacity of the event queue.
@@ -38,6 +45,10 @@ pub struct RawDevice {
     pub uuids: Vec<[u8; 16]>,
     /// Whether Windows says it is connected.
     pub connected: bool,
+    /// Whether the service records were read. `false` means `uuids` and `pnp` are empty because
+    /// they are unread (a cold cache on a disconnected device, or a timed-out query), not
+    /// because the device has none.
+    pub identity_read: bool,
 }
 
 /// A change Windows reports about a device.

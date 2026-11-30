@@ -45,6 +45,9 @@ pub enum WinError {
     /// A `DeviceUnpairingResultStatus` we do not map specially.
     #[error("Windows could not remove the device (status {0})")]
     UnpairStatus(i32),
+    /// The backend was used outside a running tokio runtime, which its link and watcher tasks need.
+    #[error("device-center's async runtime is not running")]
+    NoRuntime,
     /// A `RadioState` that is neither on nor off (Unknown or an unlisted value).
     #[error("Windows radio state {0}")]
     RadioState(i32),
@@ -161,6 +164,10 @@ mod tests {
         assert_eq!(
             WinError::Hresult(0x5).to_string(),
             "Windows error 0x00000005"
+        );
+        assert_eq!(
+            WinError::NoRuntime.to_string(),
+            "device-center's async runtime is not running"
         );
     }
 }

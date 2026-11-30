@@ -5,11 +5,13 @@ use windows::Devices::Bluetooth::BluetoothAdapter;
 use super::cancel::awaited;
 use super::{is_null_result, win_error};
 use crate::error::WinError;
-use crate::listing::radio_state;
+use crate::listing::{adapter_lookup_error, radio_state};
 
-/// The default adapter; an error or a null result is `AdapterMissing`.
+/// The default adapter. A null result is `AdapterMissing`; any other failure keeps its own typed
+/// mapping (`adapter_lookup_error`).
 pub(super) async fn default_adapter() -> Result<BluetoothAdapter, WinError> {
-    awaited!(BluetoothAdapter::GetDefaultAsync()).map_err(|_| WinError::AdapterMissing)
+    awaited!(BluetoothAdapter::GetDefaultAsync())
+        .map_err(|e| adapter_lookup_error(e.code().0.cast_unsigned()))
 }
 
 /// The default adapter, after checking classic support and the radio, at the start of every

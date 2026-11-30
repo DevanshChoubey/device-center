@@ -30,8 +30,6 @@ pub fn read_outcome(result: Result<Vec<u8>, u32>) -> ReadOutcome {
 /// The step of the write path that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteStep {
-    /// Creating the data writer on the output stream.
-    Setup,
     /// `DataWriter.WriteBytes`.
     WriteBytes,
     /// `DataWriter.StoreAsync`.
@@ -50,6 +48,13 @@ pub enum EndReason {
     ReadFailed(u32),
     /// A write step failed with this HRESULT.
     WriteFailed(WriteStep, u32),
+    /// `StoreAsync` stored fewer bytes than were written to the data writer.
+    ShortWrite {
+        /// Bytes `StoreAsync` reported.
+        stored: u32,
+        /// Bytes handed to the data writer.
+        expected: usize,
+    },
     /// The host dropped the receiving half of the link.
     HostDroppedRx,
     /// The host dropped the sending half of the link.
@@ -62,10 +67,36 @@ impl std::fmt::Display for EndReason {
             Self::Eof => write!(f, "eof (zero-length read)"),
             Self::ReadFailed(code) => write!(f, "read failed ({code:#010x})"),
             Self::WriteFailed(step, code) => write!(f, "write failed at {step:?} ({code:#010x})"),
+            Self::ShortWrite { stored, expected } => {
+                write!(f, "short write ({stored} of {expected} bytes)")
+            }
             Self::HostDroppedRx => write!(f, "host dropped the receiver"),
             Self::HostDroppedTx => write!(f, "host dropped the sender"),
         }
     }
+}
+
+/// `E_UNEXPECTED`: reported when Windows hands back a length that cannot be right.
+pub const E_UNEXPECTED: u32 = 0x8000_FFFF;
+
+/// The length of a completed read as a `usize`, checked against the `requested` size: a read
+/// longer than the request is not data we asked for.
+///
+/// # Errors
+/// [`E_UNEXPECTED`] when `len` is above `requested`.
+pub fn read_len(len: u32, requested: u32) -> Result<usize, u32> {
+    if len > requested {
+        return Err(E_UNEXPECTED);
+    }
+    usize::try_from(len).map_err(|_| E_UNEXPECTED)
+}
+
+/// The reason a write ends the link when `StoreAsync` stored `stored` of `expected` bytes, or
+/// `None` when every byte was stored (defence in depth: the protocol layer confirms writes, A5).
+#[must_use]
+pub fn store_end_reason(stored: u32, expected: usize) -> Option<EndReason> {
+    (usize::try_from(stored).ok() != Some(expected))
+        .then_some(EndReason::ShortWrite { stored, expected })
 }
 
 /// The reason a read completion ends the link, or `None` when it carries data.
@@ -103,13 +134,11 @@ pub enum Half {
 pub struct Teardown {
     /// The tasks still alive, which must be aborted.
     pub abort: Vec<Half>,
-    /// Whether the socket is closed (always). Closing releases the OS channel; whether it also
-    /// ends a pending read is `pending` until hardware step W-6, so the reader is aborted anyway.
-    pub close_socket: bool,
 }
 
-/// The teardown for `end`: every task still alive is aborted, the ended one is not, and the
-/// socket is always closed.
+/// The teardown for `end`: every task still alive is aborted, the ended one is not. The socket is
+/// always closed afterwards (closing releases the OS channel; whether it also ends a pending read
+/// is `pending` until hardware step W-6, so the reader is aborted anyway).
 #[must_use]
 pub fn teardown(end: LinkEnd) -> Teardown {
     let abort = match end {
@@ -117,10 +146,7 @@ pub fn teardown(end: LinkEnd) -> Teardown {
         LinkEnd::Writer => vec![Half::Reader],
         LinkEnd::HostClosed => vec![Half::Reader, Half::Writer],
     };
-    Teardown {
-        abort,
-        close_socket: true,
-    }
+    Teardown { abort }
 }
 
 #[cfg(test)]
@@ -149,6 +175,46 @@ mod tests {
     }
 
     #[test]
+    fn a_single_zero_byte_is_data_not_eof() {
+        // M7 of the W4a review: only an empty completion is end of stream.
+        assert_eq!(read_outcome(Ok(vec![0])), ReadOutcome::Data(vec![0]));
+        let full = vec![7u8; 1024];
+        assert_eq!(read_outcome(Ok(full.clone())), ReadOutcome::Data(full));
+    }
+
+    #[test]
+    fn read_length_is_checked_against_the_request() {
+        // M4 of the W4a review: a length that cannot be right is reported with its own code
+        // (E_UNEXPECTED), never as an out-of-memory error the OS did not give.
+        assert_eq!(read_len(0, 1024), Ok(0));
+        assert_eq!(read_len(1024, 1024), Ok(1024));
+        assert_eq!(read_len(1025, 1024), Err(E_UNEXPECTED));
+        assert_eq!(read_len(u32::MAX, 1024), Err(E_UNEXPECTED));
+    }
+
+    #[test]
+    fn a_short_store_ends_the_link() {
+        // M6 of the W4a review: `StoreAsync` must report every byte written.
+        assert_eq!(store_end_reason(5, 5), None);
+        assert_eq!(
+            store_end_reason(3, 5),
+            Some(EndReason::ShortWrite {
+                stored: 3,
+                expected: 5
+            })
+        );
+        assert_eq!(
+            EndReason::ShortWrite {
+                stored: 3,
+                expected: 5
+            }
+            .to_string(),
+            "short write (3 of 5 bytes)"
+        );
+        assert_eq!(store_end_reason(0, 0), None);
+    }
+
+    #[test]
     fn end_reason_text_carries_the_code_and_step() {
         assert_eq!(EndReason::Eof.to_string(), "eof (zero-length read)");
         assert_eq!(
@@ -165,26 +231,11 @@ mod tests {
     fn every_link_end_closes_both_halves() {
         // Rule D4: dropping either half of the Link, or the device closing, closes the OS channel.
         // The ended half is never aborted again; each live half always is.
+        assert_eq!(teardown(LinkEnd::Reader).abort, vec![Half::Writer]);
+        assert_eq!(teardown(LinkEnd::Writer).abort, vec![Half::Reader]);
         assert_eq!(
-            teardown(LinkEnd::Reader),
-            Teardown {
-                abort: vec![Half::Writer],
-                close_socket: true
-            }
-        );
-        assert_eq!(
-            teardown(LinkEnd::Writer),
-            Teardown {
-                abort: vec![Half::Reader],
-                close_socket: true
-            }
-        );
-        assert_eq!(
-            teardown(LinkEnd::HostClosed),
-            Teardown {
-                abort: vec![Half::Reader, Half::Writer],
-                close_socket: true
-            }
+            teardown(LinkEnd::HostClosed).abort,
+            vec![Half::Reader, Half::Writer]
         );
     }
 }

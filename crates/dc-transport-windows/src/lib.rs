@@ -9,6 +9,7 @@ pub mod pending;
 pub mod raw;
 pub mod sdp;
 pub mod stream;
+pub mod watch_rule;
 
 pub use addr::*;
 pub use error::*;
@@ -17,6 +18,7 @@ pub use listing::*;
 pub use pending::*;
 pub use raw::*;
 pub use stream::*;
+pub use watch_rule::*;
 
 #[cfg(windows)]
 mod sys;
