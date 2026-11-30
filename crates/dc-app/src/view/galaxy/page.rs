@@ -320,6 +320,9 @@ fn refusal_for<'a>(
     }
 }
 
+/// The mode line while the link is connected but the mode is not yet read again (gap G84).
+const MODE_CONNECTED_STALE: &str = "Last known mode. Waiting for the earbuds to report it.";
+
 /// The mode block: the buttons and the status line under them (mock :671-685), and the mode a
 /// "Try again" writes.
 fn mode_block(
@@ -348,6 +351,10 @@ fn mode_block(
     let refusal = refusal_for(s, writes, &[Field::Mode]);
     let status = if let Some(note) = mode_note(g) {
         ModeStatus::Note(note)
+    } else if !live && matches!(s.link, LinkState::Connected { .. }) {
+        // The link is up but the mode is still the value from before (the capsule says
+        // "Connected"), so "Connect the device" would be wrong. No mock copy: gap G84.
+        ModeStatus::Note(MODE_CONNECTED_STALE.to_owned())
     } else if !live {
         ModeStatus::LastKnown
     } else {
@@ -383,6 +390,7 @@ fn mode_block(
         ModeBlock {
             buttons,
             status,
+            retry_enabled: can,
             ambient: None,
         },
         retry,

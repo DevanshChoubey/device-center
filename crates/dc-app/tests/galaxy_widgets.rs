@@ -342,6 +342,7 @@ fn block(pending_enabled: bool) -> ModeBlock {
         status: ModeStatus::Waiting {
             mode: ListeningMode::Ambient,
         },
+        retry_enabled: true,
         ambient: None,
     }
 }

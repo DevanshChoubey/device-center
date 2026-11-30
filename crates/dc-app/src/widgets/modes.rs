@@ -502,7 +502,7 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
         vec2(retry_width, BTN_SMALL_HEIGHT),
     );
     ui.scope_builder(UiBuilder::new().max_rect(button), |ui| {
-        btn_small_inked(ui, "Try again", ink, pal).clicked()
+        btn_small_inked(ui, "Try again", ink, block.retry_enabled, pal).clicked()
     })
     .inner
 }

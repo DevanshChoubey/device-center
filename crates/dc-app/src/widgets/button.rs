@@ -43,13 +43,19 @@ pub fn btn(
 /// A small plain button whose text takes `ink` instead of `--text`: the mock's `.btn` sets no text
 /// colour, so a button inside a coloured line takes that line's colour (`.mode-status.err .btn`
 /// is red, design/mock/index.html:272, :615).
-pub fn btn_small_inked(ui: &mut Ui, text: &str, ink: Color32, pal: &Palette) -> Response {
+pub fn btn_small_inked(
+    ui: &mut Ui,
+    text: &str,
+    ink: Color32,
+    enabled: bool,
+    pal: &Palette,
+) -> Response {
     draw(
         ui,
         text,
         (BtnKind::Plain, BTN_SMALL),
         Some(ink),
-        true,
+        enabled,
         pal,
         |text_width| vec2(text_width + 2.0 * BTN_SMALL_PAD_X, BTN_SMALL_HEIGHT),
     )

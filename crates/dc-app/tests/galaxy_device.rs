@@ -857,12 +857,12 @@ fn wear_from_before_a_reconnect_is_marked_while_other_values_are_live() {
 fn polled_settings_are_not_drawn_live() {
     // design/mock/index.html:607 ("Connected · last read …", grey dot) for the snapshot state:
     // the settings answer our 0x61 once and are never pushed, so a battery push does not make
-    // the page live (rule A2). Task 14 mismatch 1. The fixture reads them at 14:28:00.1; the rig
-    // stands at 14:30:00, so the capsule's minutes are floored to 1.
+    // the page live (rule A2). Task 14 mismatch 1. The replay reads them at 14:28:00.1 and the
+    // rig stands at 14:30:01, so the capsule says "2 min ago" as the mock does (:972).
     let rig = state("snapshot");
     let p = page_of(&rig, rig.device());
     assert_eq!(p.hero.fresh.kind, dc_app::view::device::FreshKind::Plain);
-    assert_eq!(p.hero.fresh.text, "Connected \u{b7} last read 1 min ago");
+    assert_eq!(p.hero.fresh.text, "Connected \u{b7} last read 2 min ago");
     assert!(!rig.has("live, updated"));
     // A page whose values are all pushed stays live (mock :606).
     let base = state("");
@@ -927,4 +927,45 @@ fn mode_try_again_sends_nothing_while_another_write_waits() {
     }
     let mode = page_of(&rig, &device).mode.expect("the mode group");
     assert_eq!(mode.mode_retry, None);
+}
+
+#[test]
+fn mode_try_again_is_drawn_disabled_while_another_write_waits() {
+    // Review wf4 N1. The page model says the mode block's "Try again" cannot be used while
+    // another write waits, and while nothing waits it can.
+    let rig = state("mode-failed");
+    let mut device = rig.device().clone();
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert!(mode.block.retry_enabled, "offered while nothing waits");
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    if let Reading::Value { value, .. } = &mut g.eq {
+        let shown = *value.shown();
+        *value = WriteState::Pending {
+            requested: shown,
+            last_confirmed: shown,
+            since: Timestamp::from_millis(0),
+        };
+    }
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert!(matches!(mode.block.status, ModeStatus::Failed { .. }));
+    assert!(!mode.block.retry_enabled, "gated while another write waits");
+}
+
+#[test]
+fn mode_line_over_stale_values_on_a_connected_link_does_not_say_connect() {
+    // Review wf4 N2, gap G84. The link is connected (the capsule says so) and the noise control
+    // is still the value from before: the line must not tell the user to connect.
+    let rig = state("mode-failed");
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    if let Reading::Value { freshness, .. } = &mut g.noise_control {
+        *freshness = Freshness::Stale {
+            since: Timestamp::from_millis(0),
+        };
+    }
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    let text = mode.block.status_text("Buds Pro");
+    assert!(!text.contains("Connect the device"), "{text}");
+    assert!(text.starts_with("Last known mode."), "{text}");
+    assert!(mode.block.buttons.iter().all(|b| !b.enabled));
 }
