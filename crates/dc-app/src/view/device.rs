@@ -649,6 +649,8 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
+        Brand::Google => "Google",
     }
 }
 
@@ -984,6 +986,14 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-upstream: googleBuds/googleBudsDevice.js:92 (the device is named "Pixel Buds"), c7d169b.
+    // "Google" is the maker's name as a factual compatibility label (rule F5); the mock has no
+    // Pixel copy, so there is no mock line to match (recorded in docs/m2-mock-gaps.md).
+    #[test]
+    fn brand_label_google() {
+        assert_eq!(brand_label(Brand::Google), "Google");
     }
 
     #[test]
