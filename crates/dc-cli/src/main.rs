@@ -85,13 +85,9 @@ fn install_log(level: LogLevel) {
         LogLevel::Info => LevelFilter::INFO,
         LogLevel::Debug => LevelFilter::DEBUG,
     };
-    let targets = Targets::new()
-        .with_target("dc_api", level)
-        .with_target("dc_transport", level)
-        .with_target("dc_transport_windows", level)
-        .with_target("dc_transport_macos", level)
-        .with_target("dc_protocol", level)
-        .with_target("dc_cli", level);
+    let targets = dc_api::LOG_TARGETS
+        .iter()
+        .fold(Targets::new(), |t, target| t.with_target(*target, level));
     let layer = fmt::layer()
         .with_ansi(false)
         .with_writer(io::stderr)
