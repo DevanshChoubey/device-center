@@ -450,7 +450,6 @@ impl PairMachine {
     }
 
     /// Whether the bond exists.
-    #[cfg(test)]
     pub(crate) fn is_bonded(&self) -> bool {
         self.phase == Phase::Bonded
     }
@@ -484,7 +483,8 @@ struct Shared {
     machine: Mutex<PairMachine>,
     /// Where the user's answer to the open prompt goes.
     pending: Mutex<Option<oneshot::Sender<Resolution>>>,
-    events: mpsc::Sender<PairEvent>,
+    /// `None` once the attempt has ended: then `events` is closed for the handle's holder.
+    events: Mutex<Option<mpsc::Sender<PairEvent>>>,
     runtime: Handle,
 }
 
@@ -513,12 +513,28 @@ impl Shared {
 
     /// Sends `events` in order. Returns `false` when nobody listens any more.
     async fn emit(&self, events: Vec<PairEvent>) -> bool {
+        let tx = self
+            .events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(tx) = tx else {
+            return false;
+        };
         for event in events {
-            if self.events.send(event).await.is_err() {
+            if tx.send(event).await.is_err() {
                 return false;
             }
         }
         true
+    }
+
+    /// Closes `events`: the attempt is over, whoever still holds the handle sees the end.
+    fn close(&self) {
+        self.events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 
     /// Hands the user's resolved answer to the agent call waiting for it.
@@ -683,10 +699,39 @@ fn setup_error(e: &bluer::Error) -> PairError {
     }
 }
 
+/// The device calls an attempt makes; [`bluer::Device`] in production, a script in tests.
+trait Dev: Clone + Send + Sync + 'static {
+    /// `Device::pair()`. Dropping the future cancels the pairing.
+    fn pair(&self) -> PairFuture;
+    fn set_trusted(&self) -> BoxFuture<'_, bluer::Result<()>>;
+    fn connect(&self) -> BoxFuture<'_, bluer::Result<()>>;
+    fn is_paired(&self) -> BoxFuture<'_, bluer::Result<bool>>;
+    fn is_services_resolved(&self) -> BoxFuture<'_, bluer::Result<bool>>;
+}
+
+impl Dev for bluer::Device {
+    fn pair(&self) -> PairFuture {
+        let device = self.clone();
+        Box::pin(async move { device.pair().await })
+    }
+    fn set_trusted(&self) -> BoxFuture<'_, bluer::Result<()>> {
+        Box::pin(bluer::Device::set_trusted(self, true))
+    }
+    fn connect(&self) -> BoxFuture<'_, bluer::Result<()>> {
+        Box::pin(bluer::Device::connect(self))
+    }
+    fn is_paired(&self) -> BoxFuture<'_, bluer::Result<bool>> {
+        Box::pin(bluer::Device::is_paired(self))
+    }
+    fn is_services_resolved(&self) -> BoxFuture<'_, bluer::Result<bool>> {
+        Box::pin(bluer::Device::is_services_resolved(self))
+    }
+}
+
 type DeviceEvents = std::pin::Pin<Box<dyn Stream<Item = DeviceEvent> + Send>>;
 type PairFuture = std::pin::Pin<Box<dyn std::future::Future<Output = bluer::Result<()>> + Send>>;
 
-/// How long to wait on `fut`, or forever when there is none.
+/// Waits until `deadline`, or forever when there is none.
 async fn until(deadline: Option<Instant>) {
     match deadline {
         Some(at) => sleep_until(at).await,
@@ -724,40 +769,30 @@ pub(crate) fn pair<'a>(
         let shared = Arc::new(Shared {
             machine: Mutex::new(PairMachine::new(addr)),
             pending: Mutex::new(None),
-            events,
+            events: Mutex::new(Some(events)),
             runtime: runtime.clone(),
         });
         let agent = session
             .register_agent(build_agent(&shared))
             .await
             .map_err(|e| setup_error(&e))?;
-        let attempt = Attempt {
-            device: device.clone(),
-            shared,
-            answers,
-            cancel,
-            dev_events,
-            pair_fut: Some(Box::pin(async move { device.pair().await })),
-            cancelled_at: None,
-        };
-        runtime.spawn(async move {
-            // Held for the attempt's whole life; dropped (unregistering, freeing the slot) at the end.
-            let _held = (slot_guard, agent);
-            attempt.run().await;
-        });
+        let attempt = Attempt::new(device, shared, answers, cancel, dev_events);
+        attempt.start(runtime, (slot_guard, agent));
         Ok(handle)
     })
 }
 
 /// One pairing attempt's task state.
-struct Attempt {
-    device: bluer::Device,
+struct Attempt<D: Dev> {
+    device: D,
     shared: Arc<Shared>,
     answers: mpsc::Receiver<Answer>,
     cancel: tokio::sync::watch::Receiver<bool>,
     dev_events: DeviceEvents,
     pair_fut: Option<PairFuture>,
     cancelled_at: Option<Instant>,
+    /// Whether `dev_events` is still polled; bluer ends it when any device interface goes away.
+    events_open: bool,
 }
 
 /// Whether the attempt goes on.
@@ -767,7 +802,39 @@ enum Flow {
     End,
 }
 
-impl Attempt {
+impl<D: Dev> Attempt<D> {
+    fn new(
+        device: D,
+        shared: Arc<Shared>,
+        answers: mpsc::Receiver<Answer>,
+        cancel: tokio::sync::watch::Receiver<bool>,
+        dev_events: DeviceEvents,
+    ) -> Self {
+        let pair_fut = Some(device.pair());
+        Self {
+            device,
+            shared,
+            answers,
+            cancel,
+            dev_events,
+            pair_fut,
+            cancelled_at: None,
+            events_open: true,
+        }
+    }
+
+    /// Runs the attempt on `runtime`. `held` (the slot guard and the agent) lives as long as the
+    /// attempt and is released, then `events` is closed, when it ends, whether or not the caller
+    /// still holds the handle.
+    fn start(self, runtime: &Handle, held: impl Send + 'static) {
+        runtime.spawn(async move {
+            let shared = self.shared.clone();
+            self.run().await;
+            drop(held);
+            shared.close();
+        });
+    }
+
     async fn run(mut self) {
         let mut cancel_open = true;
         let mut answers_open = true;
@@ -794,10 +861,16 @@ impl Attempt {
                 result = poll_pair(&mut self.pair_fut), if self.pair_fut.is_some() => {
                     self.paired(result).await
                 }
-                event = self.dev_events.next() => match event {
-                    Some(e) => self.device_event(e).await,
-                    None => Flow::End,
-                },
+                event = self.dev_events.next(), if self.events_open => {
+                    if let Some(e) = event {
+                        self.device_event(e).await
+                    } else {
+                        // bluer ends this stream when any interface of the device goes away. That
+                        // is not the end of the pairing: stop reading it, never drop `pair_fut`.
+                        self.events_open = false;
+                        self.stream_ended()
+                    }
+                }
                 () = until(deadline), if deadline.is_some() => self.watch_expired().await,
             };
             if flow == Flow::End {
@@ -806,12 +879,22 @@ impl Attempt {
         }
     }
 
+    /// The device's event stream ended. Once the bond is reported nothing more can say the
+    /// services resolved, so the attempt ends; before that it carries on.
+    fn stream_ended(&self) -> Flow {
+        if self.shared.machine(|m| m.is_bonded()) {
+            Flow::End
+        } else {
+            Flow::Continue
+        }
+    }
+
     /// Sends `events`; holds no borrow of `self` across the await (the stream and the pair
     /// future inside it are `Send` but not `Sync`).
     fn send(
         &self,
         events: Vec<PairEvent>,
-    ) -> impl std::future::Future<Output = Flow> + Send + use<> {
+    ) -> impl std::future::Future<Output = Flow> + Send + use<D> {
         let shared = self.shared.clone();
         async move {
             if shared.emit(events).await {
@@ -868,7 +951,7 @@ impl Attempt {
             biased;
             _ = self.cancel.changed() => None,
             r = async {
-                let trusted = device.set_trusted(true).await;
+                let trusted = device.set_trusted().await;
                 let connected = device.connect().await;
                 (trusted, connected)
             } => Some(r),
@@ -888,9 +971,16 @@ impl Attempt {
         }
         if self.device.is_services_resolved().await.unwrap_or(false) {
             let resolved = self.shared.machine(PairMachine::on_services_resolved);
-            return self.send(resolved).await;
+            self.send(resolved).await;
+            // Done and ServicesResolved are both out: nothing is left to report.
+            return Flow::End;
         }
-        Flow::Continue
+        if self.events_open {
+            Flow::Continue
+        } else {
+            // Nothing can announce `ServicesResolved` any more.
+            Flow::End
+        }
     }
 
     #[expect(
@@ -909,8 +999,9 @@ impl Attempt {
             }
             _ => return Flow::Continue,
         };
-        let late_bond = events.contains(&PairEvent::BondedAfterCancel);
-        if self.send(events).await == Flow::End || late_bond {
+        let last = events.contains(&PairEvent::BondedAfterCancel)
+            || events.contains(&PairEvent::ServicesResolved);
+        if self.send(events).await == Flow::End || last {
             Flow::End
         } else {
             Flow::Continue
@@ -977,6 +1068,193 @@ mod tests {
 
     fn show(c: &str, entered: Option<u16>) -> PairEvent {
         PairEvent::Prompt(code(c, entered))
+    }
+
+    /// A scripted device: the pair future waits for `pair_tx`, and says whether it was dropped
+    /// (which is what makes bluer send `CancelPairing`).
+    #[derive(Clone)]
+    struct FakeDev {
+        pair_rx: Arc<Mutex<Option<oneshot::Receiver<bluer::Result<()>>>>>,
+        pair_dropped: Arc<std::sync::atomic::AtomicBool>,
+        paired: bool,
+        resolved: bool,
+    }
+
+    struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl Dev for FakeDev {
+        fn pair(&self) -> PairFuture {
+            let rx = self.pair_rx.lock().unwrap().take();
+            let flag = DropFlag(self.pair_dropped.clone());
+            Box::pin(async move {
+                let _flag = flag;
+                match rx {
+                    Some(rx) => match rx.await {
+                        Ok(r) => r,
+                        Err(_) => std::future::pending().await,
+                    },
+                    None => std::future::pending().await,
+                }
+            })
+        }
+        fn set_trusted(&self) -> BoxFuture<'_, bluer::Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn connect(&self) -> BoxFuture<'_, bluer::Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn is_paired(&self) -> BoxFuture<'_, bluer::Result<bool>> {
+            let paired = self.paired;
+            Box::pin(async move { Ok(paired) })
+        }
+        fn is_services_resolved(&self) -> BoxFuture<'_, bluer::Result<bool>> {
+            let resolved = self.resolved;
+            Box::pin(async move { Ok(resolved) })
+        }
+    }
+
+    struct Rig {
+        handle: PairSession,
+        slot: PairSlot,
+        dev_tx: Option<mpsc::Sender<DeviceEvent>>,
+        pair_tx: oneshot::Sender<bluer::Result<()>>,
+        pair_dropped: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    /// An `Attempt` over a scripted device, started as `pair()` starts it.
+    fn rig(paired: bool, resolved: bool) -> Rig {
+        let (handle, backend) = pair_session();
+        let PairBackend {
+            events,
+            answers,
+            cancel,
+        } = backend;
+        let shared = Arc::new(Shared {
+            machine: Mutex::new(PairMachine::new(A)),
+            pending: Mutex::new(None),
+            events: Mutex::new(Some(events)),
+            runtime: Handle::current(),
+        });
+        let slot = PairSlot::default();
+        let guard = slot.acquire().unwrap();
+        let (dev_tx, dev_rx) = mpsc::channel(8);
+        let stream: DeviceEvents = Box::pin(futures_util::stream::unfold(dev_rx, |mut rx| async {
+            rx.recv().await.map(|e| (e, rx))
+        }));
+        let (pair_tx, pair_rx) = oneshot::channel();
+        let pair_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let dev = FakeDev {
+            pair_rx: Arc::new(Mutex::new(Some(pair_rx))),
+            pair_dropped: pair_dropped.clone(),
+            paired,
+            resolved,
+        };
+        Attempt::new(dev, shared, answers, cancel, stream).start(&Handle::current(), guard);
+        Rig {
+            handle,
+            slot,
+            dev_tx: Some(dev_tx),
+            pair_tx,
+            pair_dropped,
+        }
+    }
+
+    fn dropped(rig: &Rig) -> bool {
+        rig.pair_dropped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_device_stream_ending_does_not_cancel_the_pairing() {
+        let mut rig = rig(false, false);
+        // bluer ends the stream when any interface of the device is removed.
+        rig.dev_tx.take();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !dropped(&rig),
+            "pair() was dropped, which sends CancelPairing"
+        );
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(Paired {
+                trusted: true,
+                connected: true
+            })))
+        );
+        // The stream is gone, so nothing can announce ServicesResolved: the attempt ends.
+        assert_eq!(rig.handle.events.recv().await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_ending_in_the_bond_watch_still_reads_is_paired() {
+        let mut rig = rig(true, false);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        rig.handle.cancel();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(dropped(&rig), "a cancel drops pair()");
+        rig.dev_tx.take();
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::BondedAfterCancel)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_attempt_ends_after_success_while_the_handle_is_held() {
+        let mut rig = rig(true, true);
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert!(matches!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(_)))
+        ));
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::ServicesResolved)
+        );
+        assert_eq!(
+            rig.handle.events.recv().await,
+            None,
+            "events closes by itself"
+        );
+        assert!(rig.slot.acquire().is_ok(), "the slot is free");
+        drop(rig.handle);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_attempt_ends_when_services_resolve_later() {
+        let mut rig = rig(true, false);
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        assert!(matches!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(_)))
+        ));
+        // Still watching until ServicesResolved.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(rig.slot.acquire().is_err(), "still held while it waits");
+        rig.dev_tx
+            .as_ref()
+            .unwrap()
+            .send(DeviceEvent::PropertyChanged(
+                DeviceProperty::ServicesResolved(true),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::ServicesResolved)
+        );
+        assert_eq!(rig.handle.events.recv().await, None);
+        assert!(rig.slot.acquire().is_ok());
+        drop(rig.handle);
     }
 
     #[test]
