@@ -28,7 +28,7 @@ use std::convert::Infallible;
 use std::future::pending;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
-use dc_protocol::cambridge::frame::{Decoder, Frame, encode};
+use dc_protocol::cambridge::frame::{Decoder, Frame, FrameError, encode};
 use dc_protocol::cambridge::messages::{
     Message, MessageError, NOTIFICATION_FEATURES, Op, Request, decode,
 };
@@ -44,7 +44,7 @@ mod values;
 mod write;
 
 use self::queue::{InFlight, Purpose, Queued, TxQueue};
-use self::values::{Local, Settle, apply, fail_request, not_yet};
+use self::values::{Local, Settle, apply, battery_answered, fail_request, not_yet, slot_confirmed};
 use self::write::{Step, Target, WritePlan, plan_for};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
@@ -61,6 +61,9 @@ const GESTURES: [Gesture; 4] = [
 
 /// The feature named when a Cambridge session is asked for a setting of another brand.
 const FEATURE_OTHER: &str = "settings of another brand";
+
+/// The command id of a gesture reply (`QcRsp`, 0x1704).
+const GESTURE_REPLY: u16 = 0x1704;
 
 /// Drives one Cambridge Audio device over `link` until the link closes or
 /// [`SessionCommand::Close`] arrives (or every command sender is dropped).
@@ -91,6 +94,16 @@ enum Stop {
     Closed,
 }
 
+/// A received frame waiting to be handled.
+enum Inbound {
+    Frame(Frame),
+    /// A frame with the checksum flag: its payload was not read, only its vendor and command.
+    Unverified {
+        vendor: u16,
+        command: u16,
+    },
+}
+
 /// The write in flight.
 struct PendingWrite {
     target: Target,
@@ -106,7 +119,7 @@ struct Session {
     tx: mpsc::Sender<Vec<u8>>,
     decoder: Decoder,
     /// Frames decoded from received bytes and not handled yet, in arrival order.
-    inbox: VecDeque<Frame>,
+    inbox: VecDeque<Inbound>,
     model: &'static CambridgeModel,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
@@ -222,8 +235,12 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         loop {
-            if let Some(frame) = self.inbox.pop_front() {
-                self.handle_frame(&frame);
+            // Everything already received is handled before the next frame goes out or a command
+            // is looked at (cross-brand ruling): a notification that waits must not be overtaken
+            // by a write built on what it changes.
+            self.drain()?;
+            if let Some(inbound) = self.inbox.pop_front() {
+                self.handle_inbound(inbound);
                 continue;
             }
             let now = Instant::now();
@@ -245,7 +262,11 @@ impl Session {
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
-                    Some(command) => self.command(command),
+                    Some(command) => {
+                        self.drain()?;
+                        self.handle_inbox();
+                        self.command(command);
+                    }
                     None => return Err(Stop::Closed),
                 },
                 () = async {
@@ -258,15 +279,46 @@ impl Session {
         }
     }
 
+    /// Takes every chunk that is already waiting on the link, without waiting for more.
+    fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(mpsc::error::TryRecvError::Empty) => return Ok(()),
+                Err(mpsc::error::TryRecvError::Disconnected) => return self.receive(None),
+            }
+        }
+    }
+
+    /// Handles every frame received so far, in order.
+    fn handle_inbox(&mut self) {
+        while let Some(inbound) = self.inbox.pop_front() {
+            self.handle_inbound(inbound);
+        }
+    }
+
+    fn handle_inbound(&mut self, inbound: Inbound) {
+        match inbound {
+            Inbound::Frame(frame) => self.handle_frame(&frame),
+            Inbound::Unverified { vendor, command } => self.unverified(vendor, command),
+        }
+    }
+
     fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
         let Some(bytes) = chunk else {
             return Err(Stop::LinkLost);
         };
         for result in self.decoder.push(&bytes) {
             match result {
-                Ok(frame) => self.inbox.push_back(frame),
+                Ok(frame) => self.inbox.push_back(Inbound::Frame(frame)),
                 // Vendor and command only: nothing from the payload goes to a log.
-                Err(error) => debug!(%error, "frame dropped"),
+                Err(error) => {
+                    debug!(%error, "frame dropped");
+                    if let FrameError::ChecksumNotVerified { vendor, command } = error {
+                        self.inbox
+                            .push_back(Inbound::Unverified { vendor, command });
+                    }
+                }
             }
         }
         Ok(())
@@ -352,6 +404,11 @@ impl Session {
             feature: "settings",
         })?;
         let plan = plan_for(&setting, &readings, self.model, &self.local)?;
+        // A read of what the write is built on, or of what it changes, is still out: its reply may
+        // say the device is not where the readings think it is (cross-brand ruling).
+        if plan.steps.iter().any(|step| self.queue.has(&step.get)) {
+            return Err(ApiError::WritePending);
+        }
         let now = self.clock.now();
         let target = plan.target.clone();
         let mut result = Ok(());
@@ -390,21 +447,49 @@ impl Session {
                     command,
                     len, "reply does not fit its layout; nothing applied"
                 );
-                self.bad_reply(key, command, len);
+                self.bad_reply(key, command, &frame.payload);
             }
         }
     }
 
-    /// A reply that did not decode: the GET it answers, if any, ends with `InvalidValue`.
-    fn bad_reply(&mut self, key: (u16, u16), command: u16, len: usize) {
-        let Some(flight) = self.queue.take_reply(key, |_| true) else {
-            return;
+    /// A reply that did not decode: the GET it answers, if any, ends with `InvalidValue`. A
+    /// gesture reply names its gesture in its first payload byte, when it has one.
+    fn bad_reply(&mut self, key: (u16, u16), command: u16, payload: &[u8]) {
+        let named = match (key.1, payload.first()) {
+            (GESTURE_REPLY, Some(raw)) => Gesture::from_raw(*raw),
+            _ => None,
         };
         let error = ReadError::InvalidValue {
             what: "reply length",
-            raw: u32::try_from(len).unwrap_or(u32::MAX),
+            raw: u32::try_from(payload.len()).unwrap_or(u32::MAX),
         };
         debug!(command, "get answered with a reply that does not fit");
+        self.fail_reply(key, named, &error);
+    }
+
+    /// A frame with the checksum flag: its payload is not read, so a GET it may answer ends with a
+    /// typed error, not with a wait for a reply that has already come (coordinator ruling, fix
+    /// round 1). With no GET waiting for it, it changes nothing.
+    fn unverified(&mut self, vendor: u16, command: u16) {
+        let error = ReadError::InvalidValue {
+            what: "checksum not verified",
+            raw: 0,
+        };
+        self.fail_reply((vendor, command), None, &error);
+    }
+
+    /// Ends the oldest awaited GET of reply key `key` (of `gesture`, when one is named) with
+    /// `error`.
+    fn fail_reply(&mut self, key: (u16, u16), gesture: Option<Gesture>, error: &ReadError) {
+        let Some(flight) = self
+            .queue
+            .take_reply(key, |request| match (gesture, request) {
+                (Some(want), Request::GetGesture(got)) => want == *got,
+                (Some(_) | None, _) => true,
+            })
+        else {
+            return;
+        };
         let InFlight {
             request, purpose, ..
         } = flight;
@@ -412,7 +497,7 @@ impl Session {
             Purpose::WriteGet => self.conclude(false, false),
             Purpose::Read | Purpose::WriteSet => {
                 self.state.send_modify(|s| {
-                    fail_request(s, &mut self.local, &request, &error);
+                    fail_request(s, &mut self.local, &request, error);
                 });
             }
         }
@@ -461,6 +546,7 @@ impl Session {
                 self.initialised = true;
                 let freshness = Freshness::Snapshot { read_at: now };
                 self.state.send_modify(|s| {
+                    battery_answered(s, model, &message);
                     apply(s, model, &mut self.local, message, freshness, Settle::No);
                 });
             }
@@ -489,8 +575,29 @@ impl Session {
             None => self.conclude(false, false),
             // The slot step of a two-step equalizer write went through: the bands follow.
             Some(true) if more => {
+                let slot = match &message {
+                    Message::EqSlot(slot) => Some(*slot),
+                    Message::AppVersion(_)
+                    | Message::Battery(_)
+                    | Message::StatusBattery { .. }
+                    | Message::EqBands(_)
+                    | Message::EqBandsChanged
+                    | Message::Gesture { .. }
+                    | Message::GestureChanged(_)
+                    | Message::NoiseControl { .. }
+                    | Message::VoicePrompt { .. }
+                    | Message::AutoPowerOff { .. }
+                    | Message::Toggle { .. }
+                    | Message::Ldac(_)
+                    | Message::Unknown { .. } => None,
+                };
                 self.state.send_modify(|s| {
                     apply(s, model, &mut self.local, message, freshness, Settle::No);
+                    // The device has said it is on this slot: a later time-out must not show the
+                    // old one as the last confirmed value.
+                    if let Some(slot) = slot {
+                        slot_confirmed(s, slot);
+                    }
                 });
                 self.next_step();
             }
@@ -610,10 +717,47 @@ fn reply_op(message: &Message) -> Option<Op> {
 /// Whether `message` can be the reply to `request` beyond the reply key: a gesture reply names
 /// its gesture.
 fn answers(request: &Request, message: &Message) -> bool {
-    match (request, message) {
-        (Request::GetGesture(want), Message::Gesture { gesture, .. }) => want == gesture,
-        (Request::GetGesture(_), _) => false,
-        _ => true,
+    match request {
+        Request::GetGesture(want) => match message {
+            Message::Gesture { gesture, .. } => want == gesture,
+            Message::AppVersion(_)
+            | Message::Battery(_)
+            | Message::StatusBattery { .. }
+            | Message::EqSlot(_)
+            | Message::EqBands(_)
+            | Message::EqBandsChanged
+            | Message::GestureChanged(_)
+            | Message::NoiseControl { .. }
+            | Message::VoicePrompt { .. }
+            | Message::AutoPowerOff { .. }
+            | Message::Toggle { .. }
+            | Message::Ldac(_)
+            | Message::Unknown { .. } => false,
+        },
+        Request::CsrHello
+        | Request::SetTransportInfo
+        | Request::RegisterNotification(_)
+        | Request::GetAppVersion
+        | Request::GetBattery
+        | Request::GetEqSlot
+        | Request::GetEqBands
+        | Request::SetEqSlot(_)
+        | Request::SetEqBands(_)
+        | Request::SetGesture(..)
+        | Request::GetNoiseControl
+        | Request::SetNoiseControl(_)
+        | Request::GetVoicePrompt
+        | Request::SetVoicePrompt(_)
+        | Request::GetAutoPowerOff
+        | Request::SetAutoPowerOff(_)
+        | Request::GetDynamicEq
+        | Request::GetGamingMode
+        | Request::GetWearDetection
+        | Request::GetMono
+        | Request::GetSleep
+        | Request::SetToggle(..)
+        | Request::GetCodecs
+        | Request::SetLdac(_) => true,
     }
 }
 

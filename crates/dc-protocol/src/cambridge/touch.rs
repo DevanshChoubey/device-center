@@ -122,6 +122,8 @@ mod tests {
         );
     }
 
+    // derived-upstream: cambridgeBudsConfig.js `gestureEntriesToAction` (:178-188): no entry of the
+    // side's is `None`, whose expected list is empty (`TouchActions.none`), c7d169b.
     #[test]
     fn empty_is_none() {
         assert_eq!(action_of(&[], Side::Left), TouchAction::None);
@@ -129,6 +131,8 @@ mod tests {
         assert_eq!(action_of(&[0x4100], Side::Left), TouchAction::None);
     }
 
+    // derived-upstream: `gestureEntriesToAction` (:178-188) returns no action when the side's
+    // sorted entries match none of the lists, c7d169b; we call that `Custom` (plan call 8).
     #[test]
     fn unmatched_is_custom() {
         // left: context 1 id 2 plus an unlisted entry

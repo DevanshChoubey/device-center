@@ -396,7 +396,7 @@ mod tests {
         }
     }
 
-    // derived-upstream: setEqGains multiplies a dB gain by 60 (cambridgeBudsSocket.js :313-322,
+    // derived-upstream: setEqGains multiplies a dB gain by 60 (cambridgeBudsSocket.js :311-322,
     // c7d169b); in tenths that is six raw units to a tenth, so -1.7 dB is -102 (the A100 Rock
     // preset's last band, MelomaniaA100.js :15-22).
     #[test]

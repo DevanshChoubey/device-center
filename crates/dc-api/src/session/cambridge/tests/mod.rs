@@ -29,7 +29,9 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod overlap;
 mod reads;
+mod replies;
 mod writes;
 
 pub(super) const INIT: &str = include_str!("../../../../tests/fixtures/a100_init_derived.txt");

@@ -17,7 +17,7 @@ use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading
 use dc_protocol::cambridge::messages::{Message, Request, ValueError};
 use dc_protocol::cambridge::models::CambridgeModel;
 use dc_protocol::cambridge::touch::action_of;
-use dc_protocol::cambridge::values::{EqGains, EqSlot, Gesture, Side};
+use dc_protocol::cambridge::values::{BatteryId, EqGains, EqSlot, Gesture, Side};
 
 use crate::DeviceSnapshot;
 use crate::cambridge_snapshot::{CambridgeEq, CambridgeReadings, parts};
@@ -204,6 +204,53 @@ fn touch_mut(
         .map(|t| &mut t.action)
 }
 
+/// The reply to our battery GET omits the parts it does not report. A part that has no answer on
+/// this link yet (not read yet, or only a value of the previous link) is then not reported; a part
+/// this link already answered keeps its reading (plan call 4). A push or anything but a battery
+/// reply changes nothing here.
+pub(super) fn battery_answered(s: &mut DeviceSnapshot, model: &CambridgeModel, message: &Message) {
+    let Message::Battery(levels) = message else {
+        return;
+    };
+    for part in parts(model).iter().copied() {
+        let named = levels.iter().any(|(id, _)| match id {
+            BatteryId::Left => part == Part::Left,
+            BatteryId::Right => part == Part::Right,
+            BatteryId::Case => part == Part::Case,
+            BatteryId::Single | BatteryId::Unknown(_) => false,
+        });
+        if named {
+            continue;
+        }
+        let unanswered = s.battery.iter().find(|p| p.part == part).is_none_or(|p| {
+            matches!(
+                p.reading,
+                Reading::Error(ReadError::NotReadYet)
+                    | Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    }
+            )
+        });
+        if unanswered {
+            set_part(s, model, part, Reading::Error(ReadError::NotReported));
+        }
+    }
+}
+
+/// The device reported the equalizer slot `slot` as the first step of a write: a pending
+/// equalizer reading now has that slot as its last confirmed value (the bands are the ones last
+/// confirmed), so a time-out after this step does not show the old slot.
+pub(super) fn slot_confirmed(s: &mut DeviceSnapshot, slot: EqSlot) {
+    if let Some(Reading::Value {
+        value: WriteState::Pending { last_confirmed, .. },
+        ..
+    }) = s.cambridge.as_mut().map(|c| &mut c.eq)
+    {
+        last_confirmed.slot = slot;
+    }
+}
+
 /// Applies a decoded message to the snapshot. `freshness` is `Snapshot` for the reply to a GET we
 /// sent and `Live` for a push or a reply nobody waits for.
 #[expect(
@@ -233,7 +280,6 @@ pub(super) fn apply(
         }
         Message::Battery(levels) => {
             for (id, level) in levels {
-                use dc_protocol::cambridge::values::BatteryId;
                 let part = match id {
                     BatteryId::Left => Part::Left,
                     BatteryId::Right => Part::Right,
@@ -442,13 +488,15 @@ fn fail_toggle(
     }
 }
 
-/// A new link starts: a reading that said the device was not connected, or that another app held
-/// the channel, is now "not read yet". Values of the previous link stay (they are stale).
+/// A new link starts: a reading that said the device was not connected, that another app held
+/// the channel, or that the device did not report it, is now "not read yet" (this link asks again). Values of the previous link stay (they are stale).
 pub(super) fn not_yet(s: &mut DeviceSnapshot) {
     fn retry<T>(reading: &mut Reading<T>) {
         if matches!(
             reading,
-            Reading::Error(ReadError::NotConnected | ReadError::ControlChannelBusy)
+            Reading::Error(
+                ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NotReported
+            )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
         }

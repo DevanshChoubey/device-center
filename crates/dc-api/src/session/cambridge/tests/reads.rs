@@ -102,6 +102,10 @@ async fn init_reads_every_reading_as_snapshot() {
             freshness: snapshot_at(1120)
         }
     );
+    // derived-upstream: the replies of the init fixture (cambridgeBudsSocket.js :100-265, c7d169b):
+    // noise control 02, voice prompt 01, auto power off 01 00 00 (60 min), toggles 01 00 01 00 00,
+    // codecs with LDAC, gestures 00/01/05/06 as `touch.rs` decodes them (config :146-195); the
+    // values are synthetic, each time is its reply's line in the fixture.
     let r = c(&s);
     assert_eq!(
         r.noise_control,
@@ -201,6 +205,9 @@ async fn status_push_is_live() {
     }
 }
 
+// derived-upstream: the status push layout (levels at payload 4, 5, 6; cambridgeBudsSocket.js
+// :212-216) and upstream's own reading of 0xff and above 100 as "disconnected" (:246-250), c7d169b;
+// we show them as `NotReported` and `InvalidValue` instead of 0 (plan call 4). Values synthetic.
 #[tokio::test(start_paused = true)]
 async fn battery_ff_and_over_100_are_not_a_level() {
     // a status push: left 0xff, right 101, case 40 (payload bytes 4, 5, 6)
@@ -234,6 +241,8 @@ async fn battery_ff_and_over_100_are_not_a_level() {
     ));
 }
 
+// derived-upstream: the battery reply is pairs of (id, level), :156-160, c7d169b; a part a reply
+// leaves out keeps what this link already answered (plan call 4). Values synthetic (case 0x11 = 17).
 #[tokio::test(start_paused = true)]
 async fn a_part_missing_from_a_battery_reply_keeps_its_reading() {
     // a battery reply with the case only, at 3000 ms (GET reply with nothing awaited: live)
@@ -404,6 +413,8 @@ async fn disconnect_makes_values_stale() {
     assert!(end.initialised);
 }
 
+// derived-upstream: the read requests are those of the init (postConnectInitialization :37-63),
+// c7d169b; a refresh sends them again, each once (plan call 7).
 #[tokio::test(start_paused = true)]
 async fn refresh_requeues_reads() {
     // 17 GETs: firmware, battery, EQ slot and bands, four gestures, nine Cambridge settings; the

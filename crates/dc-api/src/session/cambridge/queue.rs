@@ -205,6 +205,7 @@ mod tests {
         now.checked_add(Duration::from_millis(ms)).unwrap()
     }
 
+    // derived-upstream: TX_INTERVAL_MS = 100 (cambridgeBudsSocket.js :15, :87-98), c7d169b.
     #[tokio::test(start_paused = true)]
     async fn frames_leave_one_per_interval() {
         let t0 = Instant::now();
@@ -218,6 +219,7 @@ mod tests {
         assert_eq!(q.next_send(), None);
     }
 
+    // synthetic, from plan call 7: upstream has no reply timeout, ours is 5 s from the send.
     #[tokio::test(start_paused = true)]
     async fn a_get_waits_from_the_moment_it_is_sent() {
         let t0 = Instant::now();
@@ -235,6 +237,9 @@ mod tests {
         assert_eq!(gone[0].request, Request::GetBattery);
     }
 
+    // derived-upstream: a GET reply id is its request id + 0x0100 (cambridgeBudsConfig.js :23-34
+    // QcCmd, :36-42 QcRsp: 0x1A01 -> 0x1B01), vendor Qualcomm 0x001D, c7d169b; matching to the
+    // oldest GET of the key is plan call 1.
     #[tokio::test(start_paused = true)]
     async fn a_reply_goes_to_the_oldest_get_of_its_key() {
         let t0 = Instant::now();
@@ -255,6 +260,8 @@ mod tests {
         assert!(q.take_reply(key, |_| true).is_none());
     }
 
+    // synthetic, from plan call 7 and the notification handling (a second 0x0A82 queues no second
+    // read): upstream queues one per notification.
     #[tokio::test(start_paused = true)]
     async fn a_read_is_not_queued_twice() {
         let t0 = Instant::now();
@@ -268,6 +275,8 @@ mod tests {
         assert_eq!(q.next_send(), None);
     }
 
+    // derived-upstream: reply ids are request id + 0x0100, `CaCmd.GET_NOISE_CONTROL` 0x000D ->
+    // 0x010D under vendor 0x0B9E (cambridgeBudsConfig.js :60-96), c7d169b.
     #[test]
     fn only_gets_have_a_reply_key() {
         assert_eq!(reply_key(&Request::CsrHello), None);

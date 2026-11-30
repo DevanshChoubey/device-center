@@ -396,6 +396,9 @@ mod tests {
         assert_eq!(encode(&bad), Err(FrameError::PayloadTooLong));
     }
 
+    // derived-upstream: cambridgeBudsSocket.js `processData` waits for 4 bytes, then for the whole
+    // header (wide length: one more byte) before it reads the length (:112-123), c7d169b; the byte
+    // strings are synthetic.
     #[test]
     fn frame_len_waits_for_the_header() {
         assert_eq!(frame_len(&hex("ff 04 00")), None);

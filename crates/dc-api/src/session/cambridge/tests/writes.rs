@@ -6,7 +6,7 @@
 //! the settling time proves nothing was re-sent (and, for a refusal, that nothing was sent).
 //!
 //! Frames are laid out per the upstream setters (`cambridgeBudsSocket.js` :272-322) and command
-//! ids (`cambridgeBudsConfig.js` :32-81), c7d169b, with lengths counted by hand. Every value
+//! ids (`cambridgeBudsConfig.js` :23-81), c7d169b, with lengths counted by hand. Every value
 //! written differs from what the init reports, so a confirmation is a change. A write starts at
 //! 3100 ms: the SET leaves then, the GET 100 ms later (call 1).
 
@@ -20,8 +20,8 @@ use crate::cambridge_snapshot::{CambridgeEq, CambridgeReadings, CambridgeSetting
 
 const ROCK: EqGains = EqGains([84, 288, 66, 24, 84, 48, -102]);
 const FLAT: EqGains = EqGains([0; 7]);
-// derived-upstream: setEqGains :313-322 ([0, bands-1, 7 x i16 big endian]) under SET_USER_EQ_BANDS
-// 0x0a06 (config :32-41), c7d169b.
+// derived-upstream: setEqGains :311-322 ([0, bands-1, 7 x i16 big endian]) under SET_USER_EQ_BANDS
+// 0x0a06 (config :23-34, `QcCmd`), c7d169b.
 const SET_BANDS_ROCK: &str =
     "ff 04 00 10 00 1d 0a 06 00 06 00 54 01 20 00 42 00 18 00 54 00 30 ff 9a";
 const SET_BANDS_FLAT: &str =
@@ -146,7 +146,7 @@ async fn auto_power_off_30_confirmed() {
     nothing_else_sent(&h, 9_000).await;
 }
 
-// derived-upstream: setToggle :276-290 (mono -> SET 0x0208 [01]), GET 0x0209, reply 0x0309
+// derived-upstream: setToggle :276-286 (mono -> SET 0x0208 [01]), GET 0x0209, reply 0x0309
 // (config :60-81), c7d169b.
 #[tokio::test(start_paused = true)]
 async fn mono_on_confirmed() {
@@ -205,7 +205,7 @@ fn init_then_of(base: &str, tail: &str) -> String {
 }
 
 // derived-upstream: SET_SELECTED_EQ_PRESET 0x0a03 [3f] then GET 0x0a02 and its reply 0x0b02
-// (config :32-41, handlers), then the bands step, c7d169b; plan call 2.
+// (config :23-34, `QcCmd`; handlers), then the bands step, c7d169b; plan call 2.
 #[tokio::test(start_paused = true)]
 async fn eq_on_builtin_slot_switches_slot_then_bands() {
     let slot = "3100 out ff 04 00 01 00 1d 0a 03 3f\n\
@@ -255,7 +255,7 @@ async fn eq_slot_not_confirmed_sends_no_bands() {
 }
 
 // derived-upstream: setGesture :304-309 (payload [gesture, 0, entries as u16 big endian]) under
-// SET_GESTURE_CONFIG 0x1605, GET 0x1604, reply 0x1704 (config :32-41); entries 0x8010 (volume up,
+// SET_GESTURE_CONFIG 0x1605, GET 0x1604, reply 0x1704 (config :23-34, `QcCmd`, and `QcRsp`); entries 0x8010 (volume up,
 // left) and 0x4083 (previous, right), c7d169b. `applyTouchAction` (config :146-195) keeps the other side's entries, then appends the new ones.
 #[tokio::test(start_paused = true)]
 async fn touch_double_left_volume_up_confirmed() {
@@ -337,7 +337,7 @@ async fn custom_and_out_of_range_are_refused() {
 }
 
 // derived-upstream: the limit is the model's +-6 dB range, 360 raw at 60 per dB (models, plan call
-// 6); 360 = 0x0168 and -360 = 0xfe98 as i16 big endian.
+// 5); 360 = 0x0168 and -360 = 0xfe98 as i16 big endian.
 #[tokio::test(start_paused = true)]
 async fn eq_gain_at_the_limit_is_sent() {
     let text = init_then(

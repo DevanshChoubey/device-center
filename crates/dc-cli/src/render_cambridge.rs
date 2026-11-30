@@ -216,6 +216,8 @@ mod tests {
         assert_eq!(gain(-3), "-0.1");
     }
 
+    // derived-upstream: the Rock gains (MelomaniaA100.js :15-22, c7d169b) as raw 1/60 dB; the text
+    // is our own wording (plan call 5), the tenths are the raw values over six, rounded.
     #[test]
     fn a_preset_is_named_and_custom_bands_say_so() {
         let rock = CambridgeEq {
@@ -237,6 +239,9 @@ mod tests {
         assert!(eq(None, rock).starts_with("Custom ("));
     }
 
+    // synthetic, from plan call 2 (a built-in slot's own gains are not the user bands, so none are
+    // shown); slot byte 0x01 as in the built-in fixture (`a100_builtin_eq_derived.txt`). The text is
+    // our own wording.
     #[test]
     fn a_builtin_slot_says_the_bands_are_not_in_use() {
         let builtin = CambridgeEq {

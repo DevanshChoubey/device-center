@@ -353,7 +353,7 @@ mod tests {
         }
     }
 
-    // derived-upstream: cambridgeBudsDevice.js:55-58 (SppUUid required), c7d169b.
+    // derived-upstream: cambridgeBudsDevice.js:60-61 (SppUUid required), c7d169b.
     #[test]
     fn missing_spp_is_not_cambridge() {
         let uuids = QUALCOMM_VENDOR_UUIDS.to_vec();
