@@ -7,6 +7,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the older run: only the head's result decides a
+# merge, and the old run would hold runners the new one waits for. Pushes to main are never
+# cancelled (each main commit keeps its own result).
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
