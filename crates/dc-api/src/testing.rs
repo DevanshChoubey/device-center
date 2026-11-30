@@ -490,4 +490,6 @@ mod tests {
 }
 
 #[cfg(feature = "fake-radio")]
-pub mod radio;
+mod radio;
+#[cfg(feature = "fake-radio")]
+pub use radio::{Expect, FakeRadio, PairScript, PairStep, RadioScript, radio};
