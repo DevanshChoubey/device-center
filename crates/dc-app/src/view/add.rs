@@ -119,7 +119,7 @@ impl Target {
         match self.hint {
             None => ArtKind::Mic,
             Some(h) => match h.brand {
-                Brand::Samsung => ArtKind::Earbuds,
+                Brand::Samsung | Brand::Soundcore => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -135,6 +135,8 @@ impl Target {
             Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
+                // The mock has no Soundcore tone, and nothing yet produces a Soundcore hint.
+                Brand::Soundcore => ToneKind::Neutral,
                 Brand::Sony => ToneKind::Sony,
             },
             None => ToneKind::Neutral,
@@ -1276,6 +1278,24 @@ impl std::fmt::Debug for AddView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-soundcore.md Task 1: the mock has no
+    // Soundcore art or tone, so a Soundcore hint draws neutral earbuds.
+    #[test]
+    fn soundcore_hint_is_neutral_earbuds() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Trail Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Liberty 4 NC",
+                brand: Brand::Soundcore,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(target.art(), ArtKind::Earbuds);
+        assert_eq!(target.tone(), ToneKind::Neutral);
+    }
 
     #[test]
     fn six_digit_codes_are_spaced_in_the_middle() {
