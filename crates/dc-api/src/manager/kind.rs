@@ -139,6 +139,7 @@ impl Kind {
         match self {
             Self::NotIdentifiedYet => {
                 let mut s = DeviceSnapshot::not_connected(id, name, None, None);
+                s.identified = false;
                 s.link = link;
                 s.listening = Reading::Error(ReadError::NotReadYet);
                 s.equalizer = Reading::Error(ReadError::NotReadYet);

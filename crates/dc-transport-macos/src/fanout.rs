@@ -25,6 +25,16 @@ impl<E: Copy> Fanout<E> {
         rx
     }
 
+    /// Adds a subscriber whose channel the caller made (the receiver stays on the caller's side).
+    pub fn attach(&mut self, tx: mpsc::Sender<E>) {
+        self.subscribers.push(tx);
+    }
+
+    /// Removes every subscriber whose receiver is gone, without sending anything.
+    pub fn prune(&mut self) {
+        self.subscribers.retain(|tx| !tx.is_closed());
+    }
+
     /// Sends `e` to every subscriber. A full subscriber loses the event; a closed one is removed.
     pub fn emit(&mut self, e: E) {
         self.subscribers.retain(|tx| match tx.try_send(e) {
@@ -61,6 +71,22 @@ mod tests {
         assert!(!fanout.is_empty());
         drop(slow);
         fanout.emit(99);
+        assert!(fanout.is_empty());
+    }
+
+    #[tokio::test]
+    async fn attach_adds_a_caller_made_channel_and_prune_drops_closed_ones() {
+        // M4b review I13: the caller makes the bounded channel; a gone receiver is pruned
+        // without waiting for the next event.
+        let mut fanout = Fanout::<u8>::default();
+        let (tx, mut rx) = mpsc::channel(EVENT_CAPACITY);
+        fanout.attach(tx);
+        fanout.emit(5);
+        assert_eq!(rx.try_recv().ok(), Some(5));
+        fanout.prune();
+        assert!(!fanout.is_empty());
+        drop(rx);
+        fanout.prune();
         assert!(fanout.is_empty());
     }
 }

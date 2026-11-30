@@ -1,8 +1,8 @@
 //! The macOS (IOBluetooth) backend's entry point. The backend itself lives in
 //! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
-//! Listing, forgetting and `open` (an RFCOMM channel) work; `events` comes with the notification
-//! track (M4b). `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
+//! Listing, forgetting, `open` (an RFCOMM channel) and `events` (connect and disconnect
+//! notifications; macOS reports no pairing changes) work. `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
 
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
@@ -69,8 +69,20 @@ impl Transport for MacTransport {
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
-        // No notifications yet: the sender is dropped, so the receiver is closed.
-        let (_sender, receiver) = mpsc::channel(EVENT_CAPACITY);
+        let (sender, receiver) = mpsc::channel(EVENT_CAPACITY);
+        let mut raw = self.bluetooth.events();
+        // Without a runtime nothing could forward: the sender drops and the stream is closed,
+        // which dc-api handles.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                // Ends when the host drops its receiver or the IOBluetooth thread ends the stream.
+                while let Some(event) = raw.recv().await {
+                    if sender.send(to_event(event)).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
         receiver
     }
 }
@@ -148,8 +160,8 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
 
 /// Maps an IOBluetooth event to a [`TransportEvent`].
 #[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the IOBluetooth events come in M4b")
+    not(any(test, target_os = "macos")),
+    expect(dead_code, reason = "only the macOS transport calls it")
 )]
 pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
     match e {

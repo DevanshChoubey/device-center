@@ -3,6 +3,7 @@
 
 mod delegate;
 mod list;
+mod notify;
 mod open;
 pub mod probe;
 mod runloop;

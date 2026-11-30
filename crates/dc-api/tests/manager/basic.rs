@@ -81,6 +81,10 @@ async fn device_with_unread_identity_is_not_identified_yet() {
     let mut h = start(Arc::new(transport));
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, None);
+    assert!(
+        !s.identified,
+        "I3: the snapshot says the device is not identified yet"
+    );
     assert_eq!(s.listening, Reading::Error(ReadError::NotReadYet));
     assert_eq!(s.equalizer, Reading::Error(ReadError::NotReadYet));
     assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
