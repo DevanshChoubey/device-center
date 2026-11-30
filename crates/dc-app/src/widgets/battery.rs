@@ -12,7 +12,7 @@ use egui::{
     pos2, vec2,
 };
 
-use super::{baseline, count, galley, paint_icon, radius, square};
+use super::{baseline, count, galley, half_leading_lift, paint_icon, radius, square};
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::size::{
     BATT_BAR_HEIGHT, BATT_BAR_MARGIN_BOTTOM, BATT_BAR_MARGIN_TOP, BATT_BAR_RADIUS, BATT_BOLT,
@@ -50,6 +50,8 @@ fn spoken(part: &BatteryView) -> String {
 /// One part's text, measured.
 struct Column {
     number: Arc<Galley>,
+    /// How far the numeral is drawn above its line box ([`half_leading_lift`]).
+    lift: f32,
     unit: Option<Arc<Galley>>,
     label: Arc<Galley>,
 }
@@ -72,8 +74,10 @@ fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
         Some(note) => format!("{} · {note}", part.label),
         None => part.label.clone(),
     };
+    let numeral = galley(ui, &number, BATT_NUM, ink, f32::INFINITY);
     Column {
-        number: galley(ui, &number, BATT_NUM, ink, f32::INFINITY),
+        lift: half_leading_lift(ui, &number, BATT_NUM, &numeral),
+        number: numeral,
         unit: part
             .percent
             .map(|_| galley(ui, "%", BATT_NUM_UNIT, pal.text_2, f32::INFINITY)),
@@ -128,10 +132,12 @@ fn paint_column(
 ) {
     let base = baseline(&column.number);
     let mut x = rect.left() + column.number.size().x;
-    ui.painter().galley(rect.min, column.number, pal.text);
+    let lift = column.lift;
+    ui.painter()
+        .galley(rect.min - vec2(0.0, lift), column.number, pal.text);
     if let Some(unit) = column.unit {
         x += BATT_NUM_GAP;
-        let origin = pos2(x, rect.top() + base - baseline(&unit));
+        let origin = pos2(x, rect.top() + base - lift - baseline(&unit));
         x += unit.size().x;
         ui.painter().galley(origin, unit, pal.text_2);
     }

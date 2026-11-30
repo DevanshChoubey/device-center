@@ -344,3 +344,22 @@ fn an_intent_from_a_screen_is_applied_after_drawing() {
     rig.inject_intent(Intent::Go(Route::Sub(id, SubPage::About)));
     assert_eq!(rig.route(), Route::Sub(id, SubPage::About));
 }
+
+// derived-doc: design/mock/index.html:96-98, :795-797, commit 2428585. Layout observed in Google
+// Chrome 142 (Linux) on 2026-11-30, `getBoundingClientRect` in the 1140 x 780 `#window`: Home
+// 99..139, the "Connected" `.nav-label` 139..178, the first device row 178..230, the
+// "Not connected" label 230+ (one device connected here: the XM4's row).
+#[test]
+fn sidebar_labels_follow_the_rows_above_them() {
+    let rig = Rig::state("headphones.dark");
+    let home = rig.rect_of("Home");
+    assert_eq!((home.top(), home.bottom()), (99.0, 139.0));
+    let connected = rig.rect_of("Connected 1");
+    assert_eq!(connected.top(), 139.0, "Connected starts where Home ends");
+    let not_connected = rig.rect_of("Not connected 0");
+    assert_eq!(
+        not_connected.top(),
+        connected.bottom() + 52.0,
+        "Not connected follows the one 52 px device row"
+    );
+}
