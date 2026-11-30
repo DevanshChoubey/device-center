@@ -14,7 +14,7 @@ use dc_app::view::galaxy::controls::{CYCLE_NOTE, CycleBody, TOUCH_NOTE, TouchBod
 use dc_app::view::galaxy::{CYCLE_REFUSED, CycleMode, Side, WriteLine};
 use dc_app::writes::Writes;
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use rig::{Rig, Screen, ThemeMode};
+use rig::{Painted, Rig, Screen, ThemeMode, painted_screen};
 
 fn device(fixture: &str) -> DeviceSnapshot {
     device_at(fixture, "14:28:02")
@@ -738,4 +738,75 @@ fn refusal_clears_on_the_next_write_and_on_leaving_the_page() {
     rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyNoise));
     rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyControls));
     assert_eq!(painted(&rig, CYCLE_REFUSED), 0, "leaving the page");
+}
+
+/// What `galaxy_sub::show` paints for `page` of `device`, with the rig's clock.
+fn painted_galaxy(rig: &Rig, device: &DeviceSnapshot, page: dc_app::route::SubPage) -> Painted {
+    painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::galaxy_sub::show(ui, rig.core(), device, page, svgs, pal);
+    })
+}
+
+const GALAXY_PAGES: [dc_app::route::SubPage; 5] = [
+    dc_app::route::SubPage::GalaxyNoise,
+    dc_app::route::SubPage::GalaxySound,
+    dc_app::route::SubPage::GalaxyAmbient,
+    dc_app::route::SubPage::GalaxyControls,
+    dc_app::route::SubPage::About,
+];
+
+// derived-doc: docs/m2-mock-gaps.md G8, as Sony's
+// `values_from_an_earlier_link_are_marked_old_on_every_sub_page` (tests/sub.rs; screens/sub.rs
+// draws the line). Review wb-app I2: the link is back, nothing is read on it yet, and every value
+// a Galaxy page draws is from the link that dropped at 14:29 (the rig's `stale` state).
+#[test]
+fn connected_over_earlier_values_is_marked_on_every_galaxy_page() {
+    let rig = Rig::state("galaxy-device.dark.stale");
+    let mut device = rig.device().clone();
+    device.link = dc_core::LinkState::Connected { since: rig.now() };
+    for page in GALAXY_PAGES {
+        let p = painted_galaxy(&rig, &device, page);
+        let lines = p
+            .texts
+            .iter()
+            .filter(|t| *t == "Connected \u{b7} values from 14:29")
+            .count();
+        assert_eq!(lines, 1, "{page:?}: {:?}", p.texts);
+    }
+}
+
+// derived-doc: docs/m2-mock-gaps.md G8 and G40, as Sony's
+// `a_single_old_reading_on_a_current_link_is_marked_on_its_page` (tests/sub.rs). Review wb-app
+// I2: on a live link one reading a page draws is still from before a drop; its page says so.
+#[test]
+fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
+    use dc_app::route::SubPage;
+    fn old<T>(r: &mut Reading<T>, since: Timestamp) {
+        if let Reading::Value { freshness, .. } = r {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    let rig = state("");
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    let marked = |p: &Painted| p.texts.iter().any(|t| t.starts_with("Values from "));
+    for page in GALAXY_PAGES {
+        let mut device = rig.device().clone();
+        let g = device.galaxy.as_mut().expect("galaxy readings");
+        match page {
+            SubPage::GalaxyNoise => old(&mut g.detect_conversations, since),
+            SubPage::GalaxySound => old(&mut g.eq, since),
+            SubPage::GalaxyAmbient => old(&mut g.sidetone, since),
+            SubPage::GalaxyControls => old(&mut g.touch_lock, since),
+            SubPage::About => old(&mut device.firmware, since),
+            SubPage::Sound | SubPage::Controls | SubPage::Battery => continue,
+        }
+        assert!(
+            marked(&painted_galaxy(&rig, &device, page)),
+            "{page:?} marks the old reading"
+        );
+        assert!(
+            !marked(&painted_galaxy(&rig, rig.device(), page)),
+            "{page:?} marks nothing when every reading is current"
+        );
+    }
 }

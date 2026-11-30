@@ -10,11 +10,12 @@ use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::tokens::Palette;
-use crate::view::device::{Scope, model_label};
+use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
 use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
 use crate::view::headphones::{BannerTone, hero_tone, link_banner};
-use crate::view::time::Now;
+use crate::view::sub::stale_since;
+use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
@@ -67,8 +68,8 @@ pub(crate) fn page_tone(core: &AppCore, device: &DeviceSnapshot) -> egui::Color3
     hero_tone(core.devices(), device)
 }
 
-/// The banner of the device's link (mock `linkBanner`) over the values the page draws, if the
-/// link has one.
+/// The banners of the device's link (mock `linkBanner`, and the old-values line of G8, G40) over
+/// the values the page draws, if the link has them.
 fn link_banner_of(
     ui: &mut Ui,
     core: &AppCore,
@@ -81,6 +82,29 @@ fn link_banner_of(
     let now = Now { at, tz };
     if let Some(note) = link_banner(device, &now, Scope::Sub(page)) {
         draw_banner(ui, note.tone, &note.bold, &note.rest, svgs, pal);
+    }
+    // G8, G40, as a Sony sub page draws them (`screens::sub`): a sub page has no capsule, so on a
+    // live link over values from an earlier one it draws the device page's line, and on a current
+    // link a reading it draws that is still from an earlier link is marked the same way. A
+    // connection attempt over old values is marked by `link_banner` above (G41).
+    let link = link_view_for(device, Scope::Sub(page));
+    match link {
+        LinkView::Earlier { .. } => {
+            let text = fresh_line(&link, &now, false);
+            banner(ui, BannerKind::Warn, &text.text, "", svgs, pal);
+        }
+        LinkView::Live { .. } | LinkView::Snapshot { .. } => {
+            if let Some(since) = stale_since(page, device) {
+                let text = format!("Values from {}", day_time(since, &now));
+                banner(ui, BannerKind::Warn, &text, "", svgs, pal);
+            }
+        }
+        LinkView::Lost { .. }
+        | LinkView::Reconnecting { .. }
+        | LinkView::NotConnected { .. }
+        | LinkView::Busy
+        | LinkView::NoValues
+        | LinkView::Connecting { .. } => {}
     }
 }
 
