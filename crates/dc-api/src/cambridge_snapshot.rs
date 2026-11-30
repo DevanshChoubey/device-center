@@ -8,7 +8,7 @@
 //! `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::cambridge::models::CambridgeModel;
+use dc_protocol::cambridge::models::{CAMBRIDGE_MODELS, CambridgeModel};
 
 pub use dc_protocol::cambridge::messages::Toggle;
 pub use dc_protocol::cambridge::values::{
@@ -37,6 +37,15 @@ impl CambridgeEq {
     pub fn preset(&self, model: &CambridgeModel) -> Option<EqPreset> {
         model.caps.eq.as_ref()?.preset_of(&self.gains)
     }
+}
+
+/// The named preset the user bands of `eq` equal on the Cambridge model called `model` (its name as
+/// the snapshot gives it), or `None` for custom bands, an unknown model name or a model with no
+/// equalizer. A front end names the preset with this, as it never sees the model table.
+#[must_use]
+pub fn eq_preset_of(model: &str, eq: &CambridgeEq) -> Option<EqPreset> {
+    let model = CAMBRIDGE_MODELS.iter().find(|m| m.name == model)?;
+    eq.preset(model)
 }
 
 /// What one touch gesture on one earbud does.
@@ -333,5 +342,16 @@ mod tests {
             gains: EqGains([1, 0, 0, 0, 0, 0, 0]),
         };
         assert_eq!(off.preset(model), None);
+    }
+
+    // derived-upstream: MelomaniaA100.js :15-22 (Rock, dB x 60), c7d169b.
+    #[test]
+    fn eq_preset_of_looks_the_model_up_by_name() {
+        let rock = CambridgeEq {
+            slot: EqSlot::User,
+            gains: EqGains([84, 288, 66, 24, 84, 48, -102]),
+        };
+        assert_eq!(eq_preset_of("Melomania A100", &rock), Some(EqPreset::Rock));
+        assert_eq!(eq_preset_of("Melomania A200", &rock), None);
     }
 }

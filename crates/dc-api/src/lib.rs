@@ -29,7 +29,7 @@ pub mod cambridge {
     pub use crate::cambridge_snapshot::CambridgeSetting;
     pub use crate::cambridge_snapshot::{
         CambridgeEq, CambridgeReadings, EqGains, EqPreset, EqSlot, Gesture, NoiseControl,
-        PowerOffMinutes, Side, Toggle, TouchAction, TouchReading, VoicePrompt,
+        PowerOffMinutes, Side, Toggle, TouchAction, TouchReading, VoicePrompt, eq_preset_of,
     };
 }
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
