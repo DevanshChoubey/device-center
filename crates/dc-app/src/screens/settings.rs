@@ -1,13 +1,97 @@
-//! The app's settings (Task 19). A stub: the shell routes here and the screen draws nothing yet.
+//! The app's settings (Task 19): the head and the Privacy group.
+//!
+//! The mock's General group (tray, login, alerts) belongs to M4 and is not drawn (G13). The
+//! Privacy rows are facts about this build (no network, no update check, what the log never
+//! holds), so they are drawn as they are, with no chevron: their sub screens are not in the mock.
 
-use egui::Ui;
+use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::Intent;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::theme::text::HOME_TITLE;
 use crate::theme::tokens::Palette;
+use crate::widgets::galley;
+use crate::widgets::group::{group, group_title};
+use crate::widgets::row::{RowSpec, row};
 
-/// Draws the screen into the page's column (see [`super`]).
-pub fn show(_ui: &mut Ui, _core: &AppCore, _svgs: &mut Svgs, _pal: &Palette) -> Option<Intent> {
+/// The page head (`.home-head h1`).
+pub const HEAD: &str = "Settings";
+/// The title of the group.
+pub const PRIVACY: &str = "Privacy";
+
+/// One row of the Privacy group: its title and the value or the line under the title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrivacyRow {
+    /// The row's title.
+    pub title: &'static str,
+    /// The value at the right.
+    pub value: Option<&'static str>,
+    /// The line under the title.
+    pub sub: Option<&'static str>,
+}
+
+/// The Privacy rows, in the mock's order.
+// derived-doc: design/mock/index.html:757-760, commit 2428585
+pub const PRIVACY_ROWS: [PrivacyRow; 3] = [
+    PrivacyRow {
+        title: "Network",
+        value: Some("None · works fully offline"),
+        sub: None,
+    },
+    PrivacyRow {
+        title: "Check for updates",
+        value: Some("Off"),
+        sub: None,
+    },
+    PrivacyRow {
+        title: "Diagnostics log",
+        value: None,
+        sub: Some("Device addresses and names are never written in full"),
+    },
+];
+
+/// `.home-head`: padding 26 px 4 px 0, then the h1.
+// derived-doc: design/mock/index.html:278-279, commit 2428585
+const HEAD_PAD_TOP: f32 = 26.0;
+const HEAD_PAD_SIDE: f32 = 4.0;
+
+/// Draws the screen into the page's column (see [`super`]). It shows no state of a device, so it
+/// reads nothing from `core` and asks for nothing.
+pub fn show(ui: &mut Ui, _core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    ui.add_space(HEAD_PAD_TOP);
+    let available = ui.available_width();
+    let head = galley(
+        ui,
+        HEAD,
+        HOME_TITLE,
+        pal.text,
+        available - 2.0 * HEAD_PAD_SIDE,
+    );
+    let (outer, _) = ui.allocate_exact_size(vec2(available, head.size().y), Sense::hover());
+    let rect = Rect::from_min_size(outer.min + vec2(HEAD_PAD_SIDE, 0.0), head.size());
+    let response = ui.interact(rect, ui.id().with("dc-settings-head"), Sense::hover());
+    response
+        .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("Heading: {HEAD}")));
+    ui.painter().galley(rect.min, head, pal.text);
+
+    group_title(ui, PRIVACY, pal);
+    group(ui, pal, |ui| {
+        for r in PRIVACY_ROWS {
+            row(
+                ui,
+                svgs,
+                &RowSpec {
+                    icon: None,
+                    title: r.title,
+                    sub: r.sub,
+                    value: r.value,
+                    chevron: false,
+                    danger: false,
+                },
+                pal,
+            );
+        }
+    });
     None
 }
