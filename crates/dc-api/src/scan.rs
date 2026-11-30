@@ -12,7 +12,7 @@ use std::sync::Arc;
 use dc_core::{Brand, DeviceId};
 use dc_protocol::hint::{NameMatch, sony_family_by_model};
 use dc_protocol::model::Family;
-use dc_transport::{AdapterState, BtAddr, Nearby, ScanEvent};
+use dc_transport::{AdapterState, BtAddr, Nearby, ScanEvent, ScanSession};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tracing::debug;
@@ -375,31 +375,48 @@ async fn run(
         list: Vec::new(),
     };
     loop {
-        tokio::select! {
-            biased;
-            changed = pause.changed() => {
-                if changed.is_err() {
-                    // The registry dropped this scan: a newer one replaced it.
-                    debug!("the scan was replaced; its rows are stale");
-                    end(&shared, generation, &tx, &mut rows);
-                    return;
-                }
-                session.set_discovering(!*pause.borrow_and_update());
-            }
-            () = cancelled(&mut shutdown) => {
-                debug!("the manager is shutting down; the scan's rows are stale");
+        match next(&mut pause, &mut shutdown, &mut session).await {
+            Next::Pause(on) => session.set_discovering(!on),
+            Next::Event(event) => apply(&shared, generation, &tx, &mut rows, event),
+            Next::End(why) => {
+                debug!("{why}; the scan's rows are stale");
                 end(&shared, generation, &tx, &mut rows);
                 return;
             }
-            event = session.events.recv() => {
-                let Some(event) = event else {
-                    debug!("the scan's event channel closed; its rows are stale");
-                    end(&shared, generation, &tx, &mut rows);
-                    return;
-                };
-                apply(&shared, generation, &tx, &mut rows, event);
+        }
+    }
+}
+
+/// What the scan task waits for next.
+enum Next {
+    /// Discovery is to be paused (`true`) or resumed.
+    Pause(bool),
+    /// The transport reported something.
+    Event(ScanEvent),
+    /// The scan is over, for this reason.
+    End(&'static str),
+}
+
+async fn next(
+    pause: &mut watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+    session: &mut ScanSession,
+) -> Next {
+    tokio::select! {
+        biased;
+        changed = pause.changed() => {
+            if changed.is_err() {
+                // The registry dropped this scan: a newer one replaced it.
+                Next::End("the scan was replaced")
+            } else {
+                Next::Pause(*pause.borrow_and_update())
             }
         }
+        () = cancelled(shutdown) => Next::End("the manager is shutting down"),
+        event = session.events.recv() => match event {
+            Some(event) => Next::Event(event),
+            None => Next::End("the scan's event channel closed"),
+        },
     }
 }
 
