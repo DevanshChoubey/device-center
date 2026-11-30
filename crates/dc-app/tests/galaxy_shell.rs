@@ -34,8 +34,9 @@ fn shell_routes_galaxy_pages() {
     // The sidebar row's label starts with the name and goes on with the charge and mode.
     rig.click_containing(&format!("{}, ", display_name(rig.device())));
     assert_eq!(rig.route(), Route::Device(rig.device().id));
-    // `galaxy::owns` is false until Task 4: the interim page, with its notice.
-    assert_eq!(rig.count(NOTICE), 1, "the interim notice, once");
+    // `is_galaxy` is true since Task 4: the device page draws, not the interim notice.
+    assert!(rig.has("Listening mode"), "the Galaxy device page");
+    assert_eq!(rig.count(NOTICE), 0, "no interim notice");
     rig.show(Screen::Sub(SubPage::GalaxySound));
     assert_eq!(
         rig.route(),
@@ -78,8 +79,7 @@ fn add_device_button_opens_add_page() {
 
 #[test]
 fn galaxy_sub_page_on_a_sony_device_redirects() {
-    // The other direction (a Sony page on a Galaxy device that `galaxy::owns`) needs `owns` true
-    // and is Task 4's test.
+    // The other direction (a Sony page on a Galaxy device) is in `galaxy_device.rs`.
     let mut rig = Rig::new(
         "xm4_mock_base_derived.txt",
         ReplayOptions::default(),
