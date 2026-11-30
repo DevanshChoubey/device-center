@@ -27,14 +27,72 @@
 //! - A scan never lists devices as nearby once the adapter is off or gone: the adapter state is
 //!   emitted, then a `Gone` for every listed row.
 //! - Discovery ending by itself is `Stopped`, never "no devices".
+//! - While discovery is paused (the session's wish is off), a listed row is never unlisted
+//!   because its RSSI went away, and after a resume [`RESUME_GRACE`] passes before RSSI loss
+//!   counts again, counted from discovery's restart: BlueZ invalidates every RSSI when the last discovery client goes (src/adapter.c
+//!   `discovery_cleanup`, commit 79162c10, read 2026-11-30), and a row that vanished behind the
+//!   pairing screen would make a Retry fail (whole-branch review A, I2, and its ruling). A row
+//!   whose BlueZ device object is removed, or that loses its Class, is still `Gone` at once.
+//! - Only named errors reach the screen as themselves: `org.bluez.Error.NotReady` is the adapter
+//!   (BlueZ answers it when the adapter is not powered), the D-Bus and systemd errors of a missing,
+//!   stopped or masked bluetooth.service are the mock's "the Bluetooth service did not answer",
+//!   and anything else shows that same generic line, its text going only to the log (I3 ruling).
 //!
-//! Privacy (rule D7): nothing here logs. No address or name reaches an error string.
+//! Privacy (rule D7): the one log line is an unnamed BlueZ error, with addresses masked
+//! ([`sanitize`]), once per distinct text. No address or name reaches an error string.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use crate::radio::{AdapterState, Nearby, ScanEvent};
 use crate::{ADAPTER_POLL, BtAddr};
+
+/// How long after a resume a listed row's missing RSSI is not yet held against it: the 10 s
+/// dc-api's `LISTED_WITHIN` gives (whole-branch review A, I2 ruling). dc-transport cannot name
+/// dc-api's constant, so the value is repeated here.
+pub(crate) const RESUME_GRACE: Duration = Duration::from_secs(10);
+
+/// Whether a listed row that has no RSSI is unlisted for it. Pure; the time is passed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RssiHold {
+    /// Discovery is wanted and past the grace: RSSI loss unlists.
+    Counts,
+    /// Discovery is paused: BlueZ invalidated every RSSI, which says nothing about range.
+    Paused,
+    /// Resumed: RSSI loss counts again from `until`.
+    Grace {
+        /// The end of the grace.
+        until: Instant,
+    },
+}
+
+impl RssiHold {
+    /// The rule after the session's wish turns `on` (or off) at `now`.
+    pub(crate) fn wish(self, on: bool, now: Instant) -> Self {
+        if !on {
+            return Self::Paused;
+        }
+        match self {
+            Self::Paused => match now.checked_add(RESUME_GRACE) {
+                Some(until) => Self::Grace { until },
+                // Past the clock's range: there is no grace to give.
+                None => Self::Counts,
+            },
+            Self::Counts | Self::Grace { .. } => self,
+        }
+    }
+
+    /// Whether a missing RSSI is held (not unlisted) at `now`.
+    pub(crate) fn held(self, now: Instant) -> bool {
+        match self {
+            Self::Counts => false,
+            Self::Paused => true,
+            Self::Grace { until } => now < until,
+        }
+    }
+}
 
 /// What BlueZ says about one device, as the filter needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,10 +110,24 @@ pub(crate) struct SeenFilter {
 }
 
 impl SeenFilter {
-    /// A device was added or one of its properties changed.
-    pub(crate) fn update(&mut self, facts: Facts) -> Option<ScanEvent> {
+    /// A device was added or one of its properties changed. With `rssi_held` (paused, or in the
+    /// grace after a resume) a listed row with no RSSI stays listed with the facts it had, except
+    /// its paired flag, which follows BlueZ (the pairing that caused the pause bonds it): with no
+    /// RSSI only the RSSI, Class and Paired are read, so the rest is kept, not overwritten.
+    pub(crate) fn update(&mut self, facts: Facts, rssi_held: bool) -> Option<ScanEvent> {
         let Facts { nearby, rssi } = facts;
         let key = nearby.addr.0;
+        if rssi.is_none()
+            && nearby.class.is_some()
+            && rssi_held
+            && let Some(kept) = self.listed.get_mut(&key)
+        {
+            if kept.paired == nearby.paired {
+                return None;
+            }
+            kept.paired = nearby.paired;
+            return Some(ScanEvent::Changed(kept.clone()));
+        }
         // In range (RSSI) and a Class of Device: BR/EDR inquiry reports Class, LE-only devices
         // never have one: unverified, pending the observed fixture (see the module doc).
         if rssi.is_none() || nearby.class.is_none() {
@@ -103,20 +175,31 @@ pub(crate) enum LookupFailure {
     ServiceUnknown,
     /// There is no adapter.
     NoAdapter,
-    /// Anything else; the text has its addresses masked.
+    /// BlueZ answered `org.bluez.Error.NotReady`: the adapter is not powered.
+    NotReady,
+    /// Anything else; the text has its addresses masked. It is logged, never shown.
     Other(String),
 }
 
+/// The mock's copy for a Bluetooth service that is not there or did not answer, and for any
+/// error without a named arm: "Bluetooth error: the Bluetooth service did not answer."
+/// (design/mock/index.html:1159, commit ad7aa27).
+const SERVICE_DID_NOT_ANSWER: &str = "the Bluetooth service did not answer";
+
 /// The adapter state for the result of "is the default adapter powered?".
-pub(crate) fn adapter_from(lookup: Result<bool, LookupFailure>) -> AdapterState {
+pub(crate) fn adapter_from(lookup: &Result<bool, LookupFailure>) -> AdapterState {
     match lookup {
         Ok(true) => AdapterState::Ready,
-        Ok(false) => AdapterState::PoweredOff,
+        // BlueZ answers NotReady exactly when the adapter is not powered (src/adapter.c
+        // `start_discovery` and `set_discovery_filter`, commit 79162c10, read 2026-11-30).
+        Ok(false) | Err(LookupFailure::NotReady) => AdapterState::PoweredOff,
         Err(LookupFailure::NoAdapter) => AdapterState::NoAdapter,
-        Err(LookupFailure::ServiceUnknown) => AdapterState::ServiceUnavailable {
-            error: "the Bluetooth service did not answer".to_owned(),
-        },
-        Err(LookupFailure::Other(error)) => AdapterState::ServiceUnavailable { error },
+        // An unnamed error's text is for the log (`Run::adapter_state`), never the screen.
+        Err(LookupFailure::ServiceUnknown | LookupFailure::Other(_)) => {
+            AdapterState::ServiceUnavailable {
+                error: SERVICE_DID_NOT_ANSWER.to_owned(),
+            }
+        }
     }
 }
 
@@ -186,6 +269,8 @@ pub(crate) enum SupInput {
     SetDiscovering(bool),
     /// The start succeeded: a discovery stream is installed.
     Started,
+    /// BlueZ answered the start (or a read) with `NotReady`.
+    NotReady,
     /// BlueZ answered the start with busy.
     StartBusy,
 }
@@ -296,6 +381,15 @@ impl ScanSupervisor {
                 }
             }
             SupInput::Started => self.retried = false,
+            SupInput::NotReady => {
+                // Look at the adapter again, which tells powered off from anything else; a
+                // restart waits for the next poll tick, so a NotReady that a Ready lookup follows
+                // cannot spin.
+                self.discovering = false;
+                self.hold = true;
+                out.push(SupAction::CheckAdapter);
+                out.push(SupAction::PollIn(ADAPTER_POLL));
+            }
             SupInput::StartBusy => self.busy(&mut out),
             SupInput::SetDiscovering(on) => {
                 self.wish = on;
@@ -359,9 +453,20 @@ use crate::radio::{SCAN_EVENTS, ScanSession};
 
 type Boxed<T> = Pin<Box<dyn Stream<Item = T> + Send>>;
 
-/// The D-Bus errors that mean `org.bluez` is not there or did not answer.
-const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
-const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
+/// The D-Bus errors that mean `org.bluez` is not there, cannot be started or did not answer.
+///
+/// derived-upstream: libdbus `dbus/dbus-protocol.h` (vendored in libdbus-sys 0.2.7):
+/// `DBUS_ERROR_SERVICE_UNKNOWN`, `DBUS_ERROR_NAME_HAS_NO_OWNER`, `DBUS_ERROR_NO_REPLY`; systemd
+/// v259 src/libsystemd/sd-bus/bus-common-errors.h: `BUS_ERROR_NO_SUCH_UNIT`,
+/// `BUS_ERROR_UNIT_MASKED`; read 2026-11-30. That D-Bus activation of a disabled or masked
+/// bluetooth.service answers with the systemd names is pending owner check 13.
+const SERVICE_GONE: [&str; 5] = [
+    "org.freedesktop.DBus.Error.ServiceUnknown",
+    "org.freedesktop.DBus.Error.NameHasNoOwner",
+    "org.freedesktop.DBus.Error.NoReply",
+    "org.freedesktop.systemd1.NoSuchUnit",
+    "org.freedesktop.systemd1.UnitMasked",
+];
 
 /// How long one D-Bus call may take before the scan counts the Bluetooth service as not
 /// answering (bluer's own limit is 120 s, far too long for a screen that shows live rows).
@@ -380,12 +485,15 @@ const OUTBOX_LIMIT: usize = 1024;
 fn classify(e: &bluer::Error) -> LookupFailure {
     match &e.kind {
         ErrorKind::NotFound | ErrorKind::DoesNotExist => LookupFailure::NoAdapter,
+        // bluer 0.17.4 `lib.rs` maps `org.bluez.Error.NotReady` to this kind.
+        ErrorKind::NotReady => LookupFailure::NotReady,
         ErrorKind::Internal(InternalErrorKind::DBus(name))
-            if name == SERVICE_UNKNOWN || name == NO_REPLY =>
+            if SERVICE_GONE.contains(&name.as_str()) =>
         {
             LookupFailure::ServiceUnknown
         }
         ErrorKind::Internal(InternalErrorKind::DBusConnectionLost) => LookupFailure::ServiceUnknown,
+        // The last resort, over a foreign enum: logged, never shown (see `adapter_from`).
         _ => LookupFailure::Other(sanitize(&e.to_string())),
     }
 }
@@ -403,7 +511,8 @@ async fn call<T>(fut: impl Future<Output = bluer::Result<T>>) -> Result<T, Looku
 fn device_is_gone(failure: &LookupFailure) -> bool {
     match failure {
         LookupFailure::NoAdapter | LookupFailure::Other(_) => true,
-        LookupFailure::ServiceUnknown => false,
+        // About the adapter or the service, not this device.
+        LookupFailure::ServiceUnknown | LookupFailure::NotReady => false,
     }
 }
 
@@ -597,8 +706,13 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
         modalias: None,
         paired: false,
     };
-    // A row the filter will not list needs no more than these two reads.
-    if rssi.is_some() && class.is_some() {
+    if class.is_none() {
+        // A row the filter will not list needs no more than these two reads.
+        return Ok(Some(Facts { nearby, rssi }));
+    }
+    // A row held through a pause (no RSSI) still follows its Paired property (wf2 review N1).
+    nearby.paired = read!(device.is_paired());
+    if rssi.is_some() {
         nearby.name = read!(device.name());
         let mut uuids: Vec<Uuid128> = read!(device.uuids())
             .unwrap_or_default()
@@ -610,10 +724,9 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
         // A malformed modalias is an unknown one.
         nearby.modalias = match call(device.modalias()).await {
             Ok(m) => m.map(|m| modalias_string(&m.source, m.vendor, m.product, m.device)),
-            Err(LookupFailure::ServiceUnknown) => return Err(LookupFailure::ServiceUnknown),
+            Err(f @ (LookupFailure::ServiceUnknown | LookupFailure::NotReady)) => return Err(f),
             Err(LookupFailure::NoAdapter | LookupFailure::Other(_)) => None,
         };
-        nearby.paired = read!(device.is_paired());
     }
     Ok(Some(Facts { nearby, rssi }))
 }
@@ -665,6 +778,10 @@ struct Run {
     starting: Option<oneshot::Receiver<StartResult>>,
     /// When the start in flight counts as "did not answer" (it is left to finish all the same).
     start_deadline: Option<Pin<Box<Sleep>>>,
+    /// Whether a missing RSSI unlists a row now (paused, or the grace after a resume).
+    rssi: RssiHold,
+    /// The last unnamed error text logged, so a failure that persists is logged once.
+    logged: Option<String>,
 }
 
 /// What the loop reacts to.
@@ -684,7 +801,39 @@ impl Run {
     }
 
     async fn lookup(&mut self) -> AdapterState {
-        adapter_from(self.backend.lookup().await)
+        let lookup = self.backend.lookup().await;
+        self.adapter_state(&lookup)
+    }
+
+    /// [`adapter_from`], logging an unnamed error's (masked) text once per distinct text: it is
+    /// never shown, so the log is the only place it goes.
+    fn adapter_state(&mut self, lookup: &Result<bool, LookupFailure>) -> AdapterState {
+        match lookup {
+            Err(LookupFailure::Other(text)) => {
+                if self.logged.as_ref() != Some(text) {
+                    tracing::warn!(
+                        error = %text,
+                        "BlueZ call failed with an unnamed error; shown as the service not answering"
+                    );
+                    self.logged = Some(text.clone());
+                }
+            }
+            Ok(_) => self.logged = None,
+            Err(
+                LookupFailure::ServiceUnknown | LookupFailure::NoAdapter | LookupFailure::NotReady,
+            ) => {}
+        }
+        adapter_from(lookup)
+    }
+
+    /// The supervisor input for a failed call: `NotReady` looks at the adapter again.
+    fn failed(&mut self, failure: LookupFailure) -> SupInput {
+        match failure {
+            LookupFailure::NotReady => SupInput::NotReady,
+            LookupFailure::ServiceUnknown | LookupFailure::NoAdapter | LookupFailure::Other(_) => {
+                SupInput::Lookup(self.adapter_state(&Err(failure)))
+            }
+        }
     }
 
     /// Starts BR/EDR discovery in its own task, which is never cancelled: a start dropped after
@@ -717,11 +866,13 @@ impl Run {
         let input = match result {
             Ok(StartResult::Stream(stream)) => {
                 self.discovery = Some(stream);
+                // The grace after a pause runs from here, not from the wish (wf2 review m3).
+                self.rssi = self.rssi.wish(true, Instant::now());
                 SupInput::Started
             }
             Ok(StartResult::Busy) => SupInput::StartBusy,
-            Ok(StartResult::Failed(failure)) => SupInput::Lookup(adapter_from(Err(failure))),
-            Err(_) => SupInput::Lookup(adapter_from(Err(LookupFailure::ServiceUnknown))),
+            Ok(StartResult::Failed(failure)) => self.failed(failure),
+            Err(_) => SupInput::Lookup(adapter_from(&Err(LookupFailure::ServiceUnknown))),
         };
         self.inputs.push_back(input);
     }
@@ -779,9 +930,10 @@ impl Run {
         let facts = match self.backend.facts(address).await {
             Ok(facts) => facts,
             Err(failure) => {
-                // BlueZ did not answer: say so, which also unlists every row.
-                self.feed(SupInput::Lookup(adapter_from(Err(failure))))
-                    .await;
+                // BlueZ did not answer (which also unlists every row), or the adapter is not
+                // ready (which looks at it again).
+                let input = self.failed(failure);
+                self.feed(input).await;
                 return;
             }
         };
@@ -792,7 +944,7 @@ impl Run {
                     self.devices.push(stream);
                 }
             }
-            self.filter.update(facts)
+            self.filter.update(facts, self.rssi.held(Instant::now()))
         } else {
             self.tracked.remove(&address);
             self.filter.removed(BtAddr(address.0))
@@ -804,7 +956,14 @@ impl Run {
 
     async fn handle(&mut self, ev: Ev) {
         match ev {
-            Ev::Wish(on) => self.feed(SupInput::SetDiscovering(on)).await,
+            Ev::Wish(on) => {
+                // Before the stream is dropped: the pause invalidates every RSSI. A resume is
+                // held until discovery has actually restarted (`start_returned`).
+                if !on {
+                    self.rssi = self.rssi.wish(false, Instant::now());
+                }
+                self.feed(SupInput::SetDiscovering(on)).await;
+            }
             Ev::Adapter(Some(AdapterEvent::DeviceAdded(address))) | Ev::Device(address) => {
                 self.refresh(address).await;
             }
@@ -933,6 +1092,8 @@ async fn run(
         tracker: StartTracker::default(),
         starting: None,
         start_deadline: None,
+        rssi: RssiHold::Counts,
+        logged: None,
     };
     let mut sweep = interval(ADAPTER_POLL);
     sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -976,7 +1137,7 @@ async fn run(
                 () = timer_fired(&mut run.timer) => Ev::Timer,
                 () = timer_fired(&mut run.start_deadline) => {
                     run.start_deadline = None;
-                    run.inputs.push_back(SupInput::Lookup(adapter_from(Err(
+                    run.inputs.push_back(SupInput::Lookup(adapter_from(&Err(
                         LookupFailure::ServiceUnknown,
                     ))));
                     continue;
@@ -1034,8 +1195,8 @@ mod tests {
     #[test]
     fn remembered_devices_are_not_listed_until_seen() {
         let mut f = SeenFilter::default();
-        assert_eq!(f.update(facts(None)), None);
-        let found = f.update(facts(Some(-60)));
+        assert_eq!(f.update(facts(None), false), None);
+        let found = f.update(facts(Some(-60)), false);
         assert_eq!(found, Some(ScanEvent::Found(facts(None).nearby)));
         assert_eq!(f.listed(), vec![ADDR]);
     }
@@ -1043,12 +1204,12 @@ mod tests {
     #[test]
     fn gone_removes_the_row() {
         let mut f = SeenFilter::default();
-        f.update(facts(Some(-60)));
+        f.update(facts(Some(-60)), false);
         assert_eq!(f.removed(ADDR), Some(ScanEvent::Gone(ADDR)));
         assert_eq!(f.removed(ADDR), None);
 
-        f.update(facts(Some(-60)));
-        assert_eq!(f.update(facts(None)), Some(ScanEvent::Gone(ADDR)));
+        f.update(facts(Some(-60)), false);
+        assert_eq!(f.update(facts(None), false), Some(ScanEvent::Gone(ADDR)));
         assert_eq!(f.listed(), Vec::new());
     }
 
@@ -1061,7 +1222,7 @@ mod tests {
     #[test]
     fn a_public_address_device_with_a_class_and_rssi_is_listed() {
         let mut f = SeenFilter::default();
-        let found = f.update(facts(Some(-45)));
+        let found = f.update(facts(Some(-45)), false);
         assert_eq!(found, Some(ScanEvent::Found(facts(None).nearby)));
         assert_eq!(f.listed(), vec![ADDR]);
     }
@@ -1071,29 +1232,29 @@ mod tests {
         let mut f = SeenFilter::default();
         let mut le = facts(Some(-40));
         le.nearby.class = None;
-        assert_eq!(f.update(le), None);
+        assert_eq!(f.update(le, false), None);
         assert_eq!(f.listed(), Vec::new());
     }
 
     #[test]
     fn a_listed_device_that_loses_its_class_is_gone() {
         let mut f = SeenFilter::default();
-        f.update(facts(Some(-45)));
+        f.update(facts(Some(-45)), false);
         let mut lost = facts(Some(-45));
         lost.nearby.class = None;
-        assert_eq!(f.update(lost), Some(ScanEvent::Gone(ADDR)));
+        assert_eq!(f.update(lost, false), Some(ScanEvent::Gone(ADDR)));
     }
 
     #[test]
     fn a_changed_listed_device_is_changed_once() {
         let mut f = SeenFilter::default();
-        f.update(facts(Some(-60)));
+        f.update(facts(Some(-60)), false);
         // an RSSI-only change is not a change of the row
-        assert_eq!(f.update(facts(Some(-50))), None);
+        assert_eq!(f.update(facts(Some(-50)), false), None);
         let mut renamed = facts(Some(-50));
         renamed.nearby.name = Some("Buds Pro".to_owned());
         assert_eq!(
-            f.update(renamed.clone()),
+            f.update(renamed.clone(), false),
             Some(ScanEvent::Changed(renamed.nearby))
         );
     }
@@ -1101,31 +1262,112 @@ mod tests {
     #[test]
     fn leaving_ready_unlists_every_row() {
         let mut f = SeenFilter::default();
-        f.update(facts(Some(-60)));
+        f.update(facts(Some(-60)), false);
         assert_eq!(f.drain_gone(), vec![ScanEvent::Gone(ADDR)]);
         assert_eq!(f.listed(), Vec::new());
         assert_eq!(f.drain_gone(), Vec::new());
     }
 
-    // derived-doc: Task 9 "BlueZ scan rules" (spec §5.1) and mock :1159, commit ad7aa27.
+    // I2 ruling: a held missing RSSI keeps a listed row exactly as it was.
+    #[test]
+    fn a_held_row_without_rssi_stays_untouched() {
+        let mut f = SeenFilter::default();
+        f.update(facts(Some(-60)), false);
+        let mut partial = facts(None);
+        partial.nearby.name = None;
+        assert_eq!(f.update(partial.clone(), true), None);
+        assert_eq!(f.listed(), vec![ADDR]);
+        // the paired flag still follows BlueZ while held (wf2 review N1), the rest is kept
+        let mut bonded = partial.clone();
+        bonded.nearby.paired = true;
+        let mut kept = facts(Some(-60)).nearby;
+        kept.paired = true;
+        assert_eq!(f.update(bonded, true), Some(ScanEvent::Changed(kept)));
+        partial.nearby.paired = true;
+        let mut paired_back = facts(Some(-55));
+        paired_back.nearby.paired = true;
+        // the RSSI back with the same facts is no change
+        assert_eq!(f.update(paired_back, true), None);
+        // a row never listed is not listed for being held
+        let mut g = SeenFilter::default();
+        assert_eq!(g.update(facts(None), true), None);
+        assert_eq!(g.listed(), Vec::new());
+        // losing the Class, or the object, is still Gone while held
+        let mut lost = facts(None);
+        lost.nearby.class = None;
+        assert_eq!(f.update(lost, true), Some(ScanEvent::Gone(ADDR)));
+        f.update(facts(Some(-60)), false);
+        assert_eq!(f.removed(ADDR), Some(ScanEvent::Gone(ADDR)));
+        // not held: unlisted
+        f.update(facts(Some(-60)), false);
+        assert_eq!(f.update(partial, false), Some(ScanEvent::Gone(ADDR)));
+    }
+
+    // I2 ruling: paused holds; a resume holds for RESUME_GRACE (10 s, dc-api LISTED_WITHIN).
+    #[test]
+    fn rssi_hold_follows_the_wish_and_the_grace() {
+        assert_eq!(RESUME_GRACE, Duration::from_secs(10));
+        let t0 = Instant::now();
+        let at = |s: u64| t0.checked_add(Duration::from_secs(s)).unwrap();
+        let on = RssiHold::Counts;
+        assert!(!on.held(t0));
+        assert_eq!(
+            on.wish(true, t0),
+            RssiHold::Counts,
+            "no grace without a pause"
+        );
+        let paused = on.wish(false, t0);
+        assert!(paused.held(at(1000)));
+        let resumed = paused.wish(true, at(30));
+        assert!(resumed.held(at(39)));
+        assert!(!resumed.held(at(40)));
+        // a second resume signal does not extend the grace
+        assert_eq!(resumed.wish(true, at(35)), resumed);
+        assert_eq!(resumed.wish(false, at(35)), RssiHold::Paused);
+    }
+
+    #[test]
+    fn not_ready_looks_again_and_waits_for_the_next_poll() {
+        let mut s = ScanSupervisor::new();
+        assert_eq!(
+            s.on(SupInput::Lookup(AdapterState::Ready)),
+            vec![adapter(AdapterState::Ready), SupAction::StartDiscovery]
+        );
+        assert_eq!(
+            s.on(SupInput::NotReady),
+            vec![SupAction::CheckAdapter, SupAction::PollIn(ADAPTER_POLL)]
+        );
+        // a Ready lookup right after does not start again at once
+        assert_eq!(s.on(SupInput::Lookup(AdapterState::Ready)), Vec::new());
+        assert_eq!(s.on(SupInput::Tick), vec![SupAction::CheckAdapter]);
+        assert_eq!(
+            s.on(SupInput::Lookup(AdapterState::Ready)),
+            vec![SupAction::StartDiscovery]
+        );
+    }
+
+    // derived-doc: Task 9 "BlueZ scan rules" (spec §5.1) and mock :1159, commit ad7aa27; the
+    // `Other` case: the I3 ruling.
     #[test]
     fn adapter_lookups_map_to_states() {
-        assert_eq!(adapter_from(Ok(true)), AdapterState::Ready);
-        assert_eq!(adapter_from(Ok(false)), AdapterState::PoweredOff);
+        assert_eq!(adapter_from(&Ok(true)), AdapterState::Ready);
+        assert_eq!(adapter_from(&Ok(false)), AdapterState::PoweredOff);
         assert_eq!(
-            adapter_from(Err(LookupFailure::NoAdapter)),
+            adapter_from(&Err(LookupFailure::NoAdapter)),
             AdapterState::NoAdapter
         );
         assert_eq!(
-            adapter_from(Err(LookupFailure::ServiceUnknown)),
+            adapter_from(&Err(LookupFailure::ServiceUnknown)),
             AdapterState::ServiceUnavailable {
                 error: "the Bluetooth service did not answer".to_owned()
             }
         );
+        // The I3 ruling (whole-branch review A) replaces the raw text this used to expect:
+        // an unnamed error is logged, and the screen gets the mock's generic line.
         assert_eq!(
-            adapter_from(Err(LookupFailure::Other("boom".to_owned()))),
+            adapter_from(&Err(LookupFailure::Other("boom".to_owned()))),
             AdapterState::ServiceUnavailable {
-                error: "boom".to_owned()
+                error: "the Bluetooth service did not answer".to_owned()
             }
         );
     }
@@ -1145,11 +1387,11 @@ mod tests {
     fn bluer_errors_are_sorted_for_the_adapter_lookup() {
         let dbus = |name: &str| ErrorKind::Internal(InternalErrorKind::DBus(name.to_owned()));
         assert_eq!(
-            classify(&err(dbus(SERVICE_UNKNOWN), "")),
+            classify(&err(dbus("org.freedesktop.DBus.Error.ServiceUnknown"), "")),
             LookupFailure::ServiceUnknown
         );
         assert_eq!(
-            classify(&err(dbus(NO_REPLY), "")),
+            classify(&err(dbus("org.freedesktop.DBus.Error.NoReply"), "")),
             LookupFailure::ServiceUnknown
         );
         assert_eq!(
@@ -1368,6 +1610,10 @@ mod tests {
         Busy,
         /// Opens a discovery stream that yields these events and then ends.
         Ends(Vec<AdapterEvent>),
+        /// Opens a discovery stream that yields these events and stays open.
+        Yields(Vec<AdapterEvent>),
+        /// BlueZ answers the start with this error.
+        Error(bluer::Error),
     }
 
     /// A discovery stream that yields its events, then ends (`ends`) or stays open, and logs
@@ -1434,6 +1680,8 @@ mod tests {
         adapter: Mutex<bool>,
         /// What reading any device gives.
         device: Mutex<Option<Facts>>,
+        /// What a lookup says the adapter's `Powered` is.
+        powered: Mutex<bool>,
     }
 
     impl Fake {
@@ -1443,6 +1691,7 @@ mod tests {
                 script: Mutex::new(script.into()),
                 adapter: Mutex::new(false),
                 device: Mutex::new(None),
+                powered: Mutex::new(true),
             })
         }
 
@@ -1471,12 +1720,22 @@ mod tests {
         fn set_adapter(&self, on: bool) {
             self.adapter.lock().map(|mut a| *a = on).ok();
         }
+
+        /// What reading the device gives from now on (`None`: BlueZ removed its object).
+        fn set_device(&self, device: Option<Facts>) {
+            self.device.lock().map(|mut d| *d = device).ok();
+        }
+
+        fn set_powered(&self, on: bool) {
+            self.powered.lock().map(|mut p| *p = on).ok();
+        }
     }
 
     impl Backend for Arc<Fake> {
         fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>> {
             self.set_adapter(true);
-            Box::pin(async { Ok(true) })
+            let powered = self.powered.lock().is_ok_and(|p| *p);
+            Box::pin(async move { Ok(powered) })
         }
 
         fn start(&self) -> BoxFuture<'static, StartResult> {
@@ -1501,6 +1760,13 @@ mod tests {
                         events: events.into(),
                         ends: true,
                     })),
+                    Some(Step::Yields(events)) => StartResult::Stream(Box::pin(Live {
+                        fake: me,
+                        events: events.into(),
+                        ends: false,
+                    })),
+                    // As the bluer backend sorts a failed start.
+                    Some(Step::Error(e)) => StartResult::Failed(classify(&e)),
                     None => StartResult::Failed(LookupFailure::ServiceUnknown),
                 }
             })
@@ -1712,5 +1978,302 @@ mod tests {
             1,
             "nothing of the scan holds the backend"
         );
+    }
+
+    // ---- I2 (whole-branch review A): RSSI loss while discovery is paused -------------------
+    //
+    // derived-upstream: BlueZ src/adapter.c at 79162c1089110c896cb48118c3f7eb0db1fa0f2b, read
+    // 2026-11-30: when the last discovery client goes (`discovery_remove`), `discovery_cleanup`
+    // runs `invalidate_rssi_and_tx_power` (`device_set_rssi(dev, 0)`) over every device found,
+    // so a pause invalidates the RSSI of every listed row. The expected behaviour is the
+    // controller's I2 ruling: while paused, RSSI loss never unlists; after resume a grace of
+    // 10 s (`LISTED_WITHIN`) passes before it counts; a removed device object is still Gone.
+
+    fn device_added() -> AdapterEvent {
+        AdapterEvent::DeviceAdded(Address::new(ADDR.0))
+    }
+
+    /// A scan with the device listed, on a stream that stays open, and the clock stepped so the
+    /// sweep runs. Returns the session with its events drained.
+    async fn listed_scan(fake: &Arc<Fake>) -> ScanSession {
+        let mut session = spawn_scan(Arc::new(Arc::clone(fake)), &Handle::current());
+        settle().await;
+        assert_eq!(
+            drain(&mut session),
+            vec![
+                ScanEvent::Adapter(AdapterState::Ready),
+                ScanEvent::Found(listed_device().nearby),
+            ]
+        );
+        session
+    }
+
+    /// Steps the paused clock by `polls` sweeps, letting the scan task run after each one.
+    async fn polls(polls: u32) {
+        for _ in 0..polls {
+            tokio::time::advance(ADAPTER_POLL).await;
+            settle().await;
+        }
+    }
+
+    /// The device as BlueZ reads it after a pause: in its object still, with no RSSI. The other
+    /// facts are not read without an RSSI (see `read_facts`).
+    fn rssi_lost() -> Facts {
+        let mut f = facts(None);
+        f.nearby.name = None;
+        f
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_never_unlists_a_row_whose_rssi_went_away() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(Some(rssi_lost()));
+        polls(15).await;
+        assert_eq!(drain(&mut session), Vec::new(), "30 s paused");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_resume_rssi_loss_counts_only_after_the_grace() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(Some(rssi_lost()));
+        polls(3).await;
+        session.set_discovering(true);
+        settle().await;
+        // 8 s after the resume: still within the 10 s grace
+        polls(4).await;
+        assert_eq!(drain(&mut session), Vec::new(), "within the grace");
+        // past it, at the next sweep
+        polls(2).await;
+        assert_eq!(drain(&mut session), vec![ScanEvent::Gone(ADDR)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rssi_back_within_the_grace_changes_nothing() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(Some(rssi_lost()));
+        polls(3).await;
+        session.set_discovering(true);
+        settle().await;
+        polls(1).await;
+        fake.set_device(Some(listed_device()));
+        polls(10).await;
+        assert_eq!(drain(&mut session), Vec::new());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_removed_device_object_is_gone_while_paused() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(None);
+        polls(1).await;
+        assert_eq!(drain(&mut session), vec![ScanEvent::Gone(ADDR)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_adapter_leaving_ready_while_paused_unlists_every_row() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(Some(rssi_lost()));
+        fake.set_powered(false);
+        polls(1).await;
+        assert_eq!(
+            drain(&mut session),
+            vec![
+                ScanEvent::Adapter(AdapterState::PoweredOff),
+                ScanEvent::Gone(ADDR)
+            ]
+        );
+    }
+
+    // wf2 review N1: a row held through the pause still follows its Paired property (the
+    // pairing that caused the pause bonds it), so it never shows `paired: false` as current.
+    #[tokio::test(start_paused = true)]
+    async fn a_held_row_follows_its_paired_flag() {
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Stream],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        let mut bonded = rssi_lost();
+        bonded.nearby.paired = true;
+        fake.set_device(Some(bonded));
+        polls(1).await;
+        let mut kept = listed_device().nearby;
+        kept.paired = true;
+        assert_eq!(drain(&mut session), vec![ScanEvent::Changed(kept)]);
+        polls(3).await;
+        assert_eq!(drain(&mut session), Vec::new(), "changed once");
+    }
+
+    // wf2 review m3: the grace runs from discovery actually restarting, not from the wish.
+    #[tokio::test(start_paused = true)]
+    async fn the_grace_starts_when_discovery_restarts() {
+        let (gate, gated) = tokio::sync::oneshot::channel();
+        let fake = Fake::with_device(
+            vec![Step::Yields(vec![device_added()]), Step::Gated(gated)],
+            listed_device(),
+        );
+        let mut session = listed_scan(&fake).await;
+        session.set_discovering(false);
+        settle().await;
+        fake.set_device(Some(rssi_lost()));
+        polls(1).await;
+        session.set_discovering(true);
+        settle().await;
+        // the restart takes 4 s (within CALL_TIMEOUT)
+        polls(2).await;
+        gate.send(()).ok();
+        settle().await;
+        // 12 s after the wish, 8 s after the restart: still within the grace
+        polls(4).await;
+        assert_eq!(drain(&mut session), Vec::new(), "8 s into the grace");
+        polls(2).await;
+        assert_eq!(drain(&mut session), vec![ScanEvent::Gone(ADDR)]);
+    }
+
+    // ---- I3 (whole-branch review A): error names and the copy they give --------------------
+
+    /// A bluer error as bluer builds it from a D-Bus error reply.
+    fn dbus_error(name: &str, message: &str) -> bluer::Error {
+        bluer::Error::from(dbus::Error::new_custom(name, message))
+    }
+
+    /// The service-unavailable state with the mock's copy: "Bluetooth error: the Bluetooth
+    /// service did not answer." (design/mock/index.html:1159, commit ad7aa27).
+    fn the_service_did_not_answer() -> AdapterState {
+        AdapterState::ServiceUnavailable {
+            error: "the Bluetooth service did not answer".to_owned(),
+        }
+    }
+
+    // derived-upstream: the D-Bus names from libdbus `dbus/dbus-protocol.h` (vendored in
+    // libdbus-sys 0.2.7: `DBUS_ERROR_SERVICE_UNKNOWN`, `DBUS_ERROR_NAME_HAS_NO_OWNER`,
+    // `DBUS_ERROR_NO_REPLY`), and the systemd names from systemd v259
+    // src/libsystemd/sd-bus/bus-common-errors.h (`BUS_ERROR_NO_SUCH_UNIT`,
+    // `BUS_ERROR_UNIT_MASKED`), read 2026-11-30. That D-Bus activation of a disabled or masked
+    // bluetooth.service answers with the systemd names is the review's scenario (I3), pending
+    // owner check 13. The copy each gives is the I3 ruling.
+    #[test]
+    fn a_stopped_or_masked_service_gives_the_mock_copy() {
+        for name in [
+            "org.freedesktop.systemd1.NoSuchUnit",
+            "org.freedesktop.systemd1.UnitMasked",
+            "org.freedesktop.DBus.Error.ServiceUnknown",
+            "org.freedesktop.DBus.Error.NameHasNoOwner",
+            "org.freedesktop.DBus.Error.NoReply",
+        ] {
+            let e = dbus_error(name, "Unit dbus-org.bluez.service not found.");
+            assert_eq!(
+                adapter_from(&Err(classify(&e))),
+                the_service_did_not_answer(),
+                "{name}"
+            );
+        }
+    }
+
+    // The I3 ruling: an error with no named arm is logged, never shown; the screen gets the
+    // mock's generic line (design/mock/index.html:1159, commit ad7aa27).
+    #[test]
+    fn an_unnamed_error_shows_the_generic_line_not_its_text() {
+        for e in [
+            dbus_error(
+                "org.bluez.Error.Failed",
+                "Operation failed with 02:00:00:00:00:01",
+            ),
+            dbus_error("org.example.Strange", "boom"),
+            err(ErrorKind::Failed, "boom"),
+        ] {
+            assert_eq!(
+                adapter_from(&Err(classify(&e))),
+                the_service_did_not_answer()
+            );
+        }
+    }
+
+    // derived-upstream: BlueZ src/error.c (`btd_error_not_ready`: "org.bluez.Error.NotReady",
+    // "Resource Not Ready") and src/adapter.c (`start_discovery` and `set_discovery_filter`
+    // return it when `!btd_adapter_get_powered(adapter)`), commit 79162c10, read 2026-11-30.
+    // bluer 0.17.4 `lib.rs` maps the org.bluez.Error. prefix to `ErrorKind::NotReady`.
+    #[test]
+    fn not_ready_is_the_adapter_not_a_service_error() {
+        let e = dbus_error("org.bluez.Error.NotReady", "Resource Not Ready");
+        assert_eq!(e.kind, ErrorKind::NotReady);
+        assert_eq!(adapter_from(&Err(classify(&e))), AdapterState::PoweredOff);
+    }
+
+    // The I3 ruling: NotReady at start means look at the adapter again, which tells powered off
+    // from a service error (src/adapter.c, as above).
+    #[tokio::test(start_paused = true)]
+    async fn a_start_answered_not_ready_checks_the_adapter() {
+        let fake = Fake::new(vec![
+            Step::Error(dbus_error("org.bluez.Error.NotReady", "Resource Not Ready")),
+            Step::Stream,
+        ]);
+        let mut session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+        settle().await;
+        // the adapter was powered off as the start went out
+        fake.set_powered(false);
+        polls(1).await;
+        let events = drain(&mut session);
+        assert_eq!(
+            events.first(),
+            Some(&ScanEvent::Adapter(AdapterState::Ready)),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().all(|e| !matches!(
+                e,
+                ScanEvent::Adapter(AdapterState::ServiceUnavailable { .. })
+            )),
+            "{events:?}"
+        );
+        assert!(
+            events.contains(&ScanEvent::Adapter(AdapterState::PoweredOff)),
+            "{events:?}"
+        );
+    }
+
+    // A start answered NotReady while the lookup says powered (BlueZ not yet up) is retried at
+    // most once per ADAPTER_POLL, never in a tight loop.
+    #[tokio::test(start_paused = true)]
+    async fn not_ready_starts_are_throttled_to_one_per_poll() {
+        let not_ready =
+            || Step::Error(dbus_error("org.bluez.Error.NotReady", "Resource Not Ready"));
+        let fake = Fake::new((0..40).map(|_| not_ready()).collect());
+        let _session = spawn_scan(Arc::new(Arc::clone(&fake)), &Handle::current());
+        settle().await;
+        polls(10).await;
+        let starts = fake.count("start");
+        assert!((1..=12).contains(&starts), "{starts} starts in 10 polls");
     }
 }
