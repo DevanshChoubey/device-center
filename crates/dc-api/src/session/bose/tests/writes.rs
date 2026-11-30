@@ -482,7 +482,8 @@ async fn a_write_queued_behind_a_refresh_is_not_refused() {
                 hex_line(&reply.bytes)
             )
         })
-        .collect::<String>();
+        .collect::<Vec<String>>()
+        .concat();
     let text = format!("{QCUE}{extra}2000 out 01 0b 02 02 01 01\n2020 in 01 0b 03 02 01 01\n");
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
@@ -517,7 +518,8 @@ async fn a_dropped_get_then_two_writes() {
                 )
             }
         })
-        .collect::<String>();
+        .collect::<Vec<String>>()
+        .concat();
     let text = format!(
         "{QCUE}{extra}2000 out 05 0f 02 01 01\n2020 in 05 0f 03 01 01\n40000 out 05 0f 02 01 00\n40020 in 05 0f 03 01 00\n"
     );
