@@ -57,8 +57,8 @@ pub struct AppCore {
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
-    /// Counts the pages shown, so each page's scroll area starts at the top.
-    pages: u32,
+    /// A new page was shown and its scroll area has not been reset yet.
+    scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
     scrolled: bool,
     /// Height a test adds below the page, so a page that draws little can be scrolled.
@@ -82,7 +82,7 @@ impl AppCore {
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
-            pages: 0,
+            scroll_reset: false,
             scrolled: false,
             #[cfg(feature = "test-seams")]
             extra_content: 0.0,
@@ -137,40 +137,34 @@ impl AppCore {
     }
 
     /// Goes to a page. A different page starts at the top and unscrolled (design/mock/index.html:
-    /// 875, :881); the same page is left as it is.
+    /// :881); the same page is left as it is (gap G31).
     pub fn go(&mut self, route: Route) {
         if route != self.route {
             self.route = route;
-            self.pages = self.pages.wrapping_add(1);
+            self.scroll_reset = true;
             self.scrolled = false;
         }
     }
 
-    /// Which page of the session is shown: changes with every [`AppCore::go`] to another page.
-    pub fn page_number(&self) -> u32 {
-        self.pages
+    /// Whether a page was shown since the last call: the shell resets the scroll then.
+    pub(crate) fn take_scroll_reset(&mut self) -> bool {
+        std::mem::take(&mut self.scroll_reset)
     }
 
     /// Whether the device page is scrolled far enough to show its name in the main bar.
-    pub fn scrolled(&self) -> bool {
+    pub(crate) fn scrolled(&self) -> bool {
         self.scrolled
     }
 
     /// Records whether the device page is scrolled far enough to show its name.
-    pub fn set_scrolled(&mut self, scrolled: bool) {
+    pub(crate) fn set_scrolled(&mut self, scrolled: bool) {
         self.scrolled = scrolled;
     }
 
-    /// Height added below the page: nothing, except in tests.
-    pub fn extra_content(&self) -> f32 {
-        #[cfg(feature = "test-seams")]
-        {
-            self.extra_content
-        }
-        #[cfg(not(feature = "test-seams"))]
-        {
-            0.0
-        }
+    /// Height added below the page, so a page that draws little can be scrolled.
+    #[cfg(feature = "test-seams")]
+    pub(crate) fn extra_content(&self) -> f32 {
+        self.extra_content
     }
 
     /// Asks the manager to close its links (rule D4), and says when the window may close.

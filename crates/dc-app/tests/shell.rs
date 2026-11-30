@@ -76,7 +76,7 @@ fn back_capsule_returns_to_device() {
     let mut rig = Rig::state("sound.dark");
     assert_eq!(rig.route(), Route::Sub(rig.device().id, SubPage::Sound));
     let back = rig.rect_of(&format!("Back to {}", name(&rig)));
-    let title = rig.rect_of("Sound");
+    let title = rig.rect_of("Page title: Sound");
     // derived-doc: design/mock/index.html:142-143, :147, :152, commit 2428585 (`.main-bar`
     // `top: 12px; left: 20px; gap: 10px; height: 40px`, capsules 36 px high, centred in it;
     // `.main` starts after the 272 px column).
@@ -89,7 +89,7 @@ fn back_capsule_returns_to_device() {
     rig.click(&format!("Back to {}", name(&rig)));
     assert_eq!(rig.route(), Route::Device(rig.device().id));
     // The device page has no back capsule and no title until it is scrolled.
-    assert_eq!(rig.count("Sound"), 0);
+    assert_eq!(rig.count("Page title: Sound"), 0);
     assert!(!rig.has("Back to"));
 }
 
@@ -99,7 +99,7 @@ fn title_capsule_after_150px() {
     // device page puts the device's name in the bar).
     let mut rig = Rig::state("headphones.dark");
     rig.set_extra_content(1200.0);
-    let title = name(&rig);
+    let title = format!("Page title: {}", name(&rig));
     assert_eq!(rig.count(&title), 0, "not scrolled");
     rig.scroll(100.0);
     assert_eq!(rig.count(&title), 0, "100 px is not past 150");
@@ -119,6 +119,34 @@ fn title_capsule_after_150px() {
     rig.show(Screen::Home);
     rig.show(Screen::Device);
     assert_eq!(rig.count(&title), 0, "a page starts at the top");
+}
+
+#[test]
+fn page_column_is_700_wide_centred_and_padded() {
+    // derived-doc: design/mock/index.html:155-156, commit 2428585 (`.content` padding 22px
+    // 28px 48px; `.content-inner` max-width 700px, margin 0 auto), in the 868 px `.main`
+    // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column.
+    let mut rig = Rig::state("headphones.dark");
+    rig.set_extra_content(1200.0);
+    let (start, _) = rig.screen_probe().expect("the screen was drawn");
+    assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
+    assert_eq!(start.width(), 700.0);
+    assert_eq!(start.top(), 22.0);
+    // Scrolled to the end, 48 px of padding are left under the content.
+    rig.scroll(5000.0);
+    let (_, end) = rig.screen_probe().expect("the screen was drawn");
+    assert_eq!(end.bottom(), 780.0 - 48.0);
+}
+
+#[test]
+fn page_column_starts_at_64_below_a_bar() {
+    // derived-doc: design/mock/index.html:157, commit 2428585 (`.main-bar:not(:empty) +
+    // .content { padding-top: 64px }`).
+    let rig = Rig::state("sound.dark");
+    let (start, _) = rig.screen_probe().expect("the screen was drawn");
+    assert_eq!(start.top(), 64.0);
+    assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
+    assert_eq!(start.width(), 700.0);
 }
 
 #[test]

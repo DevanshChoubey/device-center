@@ -2,9 +2,12 @@
 
 use egui::Ui;
 
+use super::Intent;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 
 /// Draws the screen into the page's column (see [`super`]).
-pub fn show(_ui: &mut Ui, _core: &mut AppCore, _svgs: &mut Svgs, _pal: &Palette) {}
+pub fn show(_ui: &mut Ui, _core: &AppCore, _svgs: &mut Svgs, _pal: &Palette) -> Option<Intent> {
+    None
+}

@@ -12,7 +12,7 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, vec2,
 };
 
-use super::{headphones, home, settings, sub};
+use super::{Intent, headphones, home, settings, sub};
 use crate::core::AppCore;
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::{Icon, Svgs};
@@ -29,9 +29,9 @@ use crate::theme::size::{
     FOOT_PAD, GEAR_BTN_SIZE, GEAR_ICON, MAIN_BAR_GAP, MAIN_BAR_HEIGHT, MAIN_BAR_SIDE, MAIN_BAR_TOP,
     NAV_BADGE_HEIGHT, NAV_CHIP_GLYPH, NAV_HOME_CHIP_SIZE, NAV_HOME_MIN_HEIGHT, NAV_HOME_PAD_LEFT,
     NAV_ITEM_GAP, NAV_ITEM_PAD_RIGHT, NAV_ITEM_PAD_Y, NAV_LABEL_PAD_BOTTOM, NAV_LABEL_PAD_TOP,
-    NAV_LABEL_PAD_X, NAV_PAD_BOTTOM, NAV_PAD_X, SCROLLED_AFTER, SEARCH_GAP, SEARCH_HEIGHT,
-    SEARCH_ICON, SEARCH_MARGIN_BOTTOM, SEARCH_MARGIN_TOP, SEARCH_MARGIN_X, SEARCH_PAD_X,
-    SIDEBAR_BORDER_RADIUS, SIDEBAR_BORDER_WIDTH, SIDEBAR_COL, SIDEBAR_MARGIN_BOTTOM,
+    NAV_LABEL_PAD_X, NAV_PAD_BOTTOM, NAV_PAD_X, SCROLLBAR_INSET_X, SCROLLED_AFTER, SEARCH_GAP,
+    SEARCH_HEIGHT, SEARCH_ICON, SEARCH_MARGIN_BOTTOM, SEARCH_MARGIN_TOP, SEARCH_MARGIN_X,
+    SEARCH_PAD_X, SIDEBAR_BORDER_RADIUS, SIDEBAR_BORDER_WIDTH, SIDEBAR_COL, SIDEBAR_MARGIN_BOTTOM,
     SIDEBAR_MARGIN_LEFT, SIDEBAR_MARGIN_TOP, TITLEBAR_HEIGHT, TITLEBAR_PAD_X, WINDOW_BORDER_RADIUS,
 };
 use crate::theme::text::{BACK, BODY, BTN, MAIN_TITLE, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME};
@@ -44,9 +44,6 @@ use crate::widgets::badge::badge;
 use crate::widgets::nav_item::{nav_item, paint_background};
 use crate::widgets::{baseline, count, galley, paint_icon, radius, square, to_u8};
 
-/// The accessible names of the titlebar dots. The mock's dots are inert drawings with no names
-/// (gap G29).
-const DOT_NAMES: [&str; 3] = ["Close", "Minimize", "Maximize"];
 /// The search field's text (design/mock/index.html:394).
 const SEARCH_TEXT: &str = "Search";
 /// The Add device button's text (design/mock/index.html:397).
@@ -78,9 +75,23 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
     let route = *core.route();
     // What was clicked is applied once both halves are drawn, so one frame shows one page.
     let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal);
-    let back = main_area(ui, main_rect, core, svgs, pal);
-    if let Some(route) = went.or(back) {
+    let (back, intent) = main_area(ui, main_rect, core, svgs, pal);
+    let screen = intent.map(|intent| match intent {
+        Intent::Go(route) => route,
+        Intent::Back => back_of(route),
+    });
+    if let Some(route) = went.or(back).or(screen) {
         core.go(route);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is only on
+/// sub pages, design/mock/index.html:881; the rule keeps every route answerable).
+fn back_of(route: Route) -> Route {
+    match route {
+        Route::Sub(id, _) => Route::Device(id),
+        Route::Home | Route::Device(_) | Route::Settings => Route::Home,
     }
 }
 
@@ -177,34 +188,63 @@ fn titlebar(ui: &mut Ui, _svgs: &mut Svgs, _pal: &Palette) {
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    let colors = [DOT_CLOSE, DOT_MINIMIZE, DOT_MAXIMIZE];
-    for (i, (name, color)) in DOT_NAMES.iter().zip(colors).enumerate() {
+    for (i, dot) in Dot::ALL.into_iter().enumerate() {
         let x = bar.left() + TITLEBAR_PAD_X + count(i) * (DOT_SIZE + DOTS_GAP);
-        let dot = Rect::from_min_size(pos2(x, bar.center().y - DOT_SIZE / 2.0), square(DOT_SIZE));
+        let rect = Rect::from_min_size(pos2(x, bar.center().y - DOT_SIZE / 2.0), square(DOT_SIZE));
         let response = ui
-            .interact(dot, ui.id().with(("dc-dot", i)), Sense::click())
+            .interact(rect, ui.id().with(("dc-dot", i)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, *name));
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, dot.name()));
         ui.painter()
-            .circle_filled(dot.center(), DOT_SIZE / 2.0, color);
+            .circle_filled(rect.center(), DOT_SIZE / 2.0, dot.color());
         if response.clicked() {
-            dot_clicked(ui.ctx(), i);
+            dot.clicked(ui.ctx());
         }
     }
 }
 
-/// What a dot does: close starts the close flow (`DcApp` answers the close request and waits for
-/// the links to close), minimise, and toggle maximise.
-fn dot_clicked(ctx: &egui::Context, dot: usize) {
-    let command = match dot {
-        0 => ViewportCommand::Close,
-        1 => ViewportCommand::Minimized(true),
-        _ => {
-            let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
-            ViewportCommand::Maximized(!maximized)
+/// One of the titlebar's three dots, left to right.
+#[derive(Clone, Copy)]
+enum Dot {
+    Close,
+    Minimize,
+    Maximize,
+}
+
+impl Dot {
+    const ALL: [Self; 3] = [Self::Close, Self::Minimize, Self::Maximize];
+
+    /// The accessible name; the mock's dots have none (gap G29).
+    fn name(self) -> &'static str {
+        match self {
+            Self::Close => "Close",
+            Self::Minimize => "Minimize",
+            Self::Maximize => "Maximize",
         }
-    };
-    ctx.send_viewport_cmd(command);
+    }
+
+    /// The dot's colour (design/mock/index.html:90-92).
+    fn color(self) -> Color32 {
+        match self {
+            Self::Close => DOT_CLOSE,
+            Self::Minimize => DOT_MINIMIZE,
+            Self::Maximize => DOT_MAXIMIZE,
+        }
+    }
+
+    /// What it does: close starts the close flow (`DcApp` answers the close request and waits for
+    /// the links to close), minimise, and toggle maximise.
+    fn clicked(self, ctx: &egui::Context) {
+        let command = match self {
+            Self::Close => ViewportCommand::Close,
+            Self::Minimize => ViewportCommand::Minimized(true),
+            Self::Maximize => {
+                let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+                ViewportCommand::Maximized(!maximized)
+            }
+        };
+        ctx.send_viewport_cmd(command);
+    }
 }
 
 /// The search field, drawn and inactive (design/mock/index.html:394; gap G12).
@@ -476,23 +516,31 @@ fn main_area(
     core: &mut AppCore,
     svgs: &mut Svgs,
     pal: &Palette,
-) -> Option<Route> {
+) -> (Option<Route>, Option<Intent>) {
     let bar = bar_of(core);
     let top = if matches!(bar, Bar::Empty) {
         CONTENT_PAD_TOP
     } else {
         CONTENT_PAD_TOP_WITH_BAR
     };
-    content(ui, rect, top, core, svgs, pal);
+    let intent = content(ui, rect, top, core, svgs, pal);
     let bar_rect = Rect::from_min_size(
         rect.min + vec2(MAIN_BAR_SIDE, MAIN_BAR_TOP),
         vec2(rect.width() - 2.0 * MAIN_BAR_SIDE, MAIN_BAR_HEIGHT),
     );
-    main_bar(ui, bar_rect, &bar, svgs, pal)
+    (main_bar(ui, bar_rect, &bar, svgs, pal), intent)
 }
 
-/// `.content`: the scrolling page, its padding, and the centred column of at most 700 px.
-fn content(ui: &mut Ui, rect: Rect, top: f32, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
+/// `.content`: the scrolling page, its padding, and the centred column of at most 700 px. Returns
+/// what the screen asked for.
+fn content(
+    ui: &mut Ui,
+    rect: Rect,
+    top: f32,
+    core: &mut AppCore,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
     let route = *core.route();
     let mut area = ui.new_child(
         UiBuilder::new()
@@ -501,31 +549,44 @@ fn content(ui: &mut Ui, rect: Rect, top: f32, core: &mut AppCore, svgs: &mut Svg
             .layout(Layout::top_down(Align::Min)),
     );
     area.set_clip_rect(rect.intersect(ui.clip_rect()));
-    let output = ScrollArea::vertical()
-        .id_salt(("dc-content", core.page_number()))
+    // One scroll area per kind of page; a new page starts at the top (design/mock/index.html:881).
+    let mut scroll = ScrollArea::vertical()
+        .id_salt(("dc-content", route_kind(route)))
         .auto_shrink([false, false])
-        .show(&mut area, |ui| {
-            egui::Frame::NONE
-                .inner_margin(Margin {
-                    left: margin(CONTENT_PAD_X),
-                    right: margin(CONTENT_PAD_X),
-                    top: margin(top),
-                    bottom: margin(CONTENT_PAD_BOTTOM),
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    let available = ui.available_width();
-                    let column = available.min(CONTENT_MAX);
-                    ui.horizontal_top(|ui| {
-                        ui.add_space((available - column) / 2.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(column);
-                            screen(ui, route, core, svgs, pal);
+        // The bar stays clear of the window's rounded corners.
+        .scroll_bar_rect(rect.shrink2(vec2(SCROLLBAR_INSET_X, WINDOW_BORDER_RADIUS)));
+    if core.take_scroll_reset() {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    let mut intent = None;
+    let output = scroll.show(&mut area, |ui| {
+        egui::Frame::NONE
+            .inner_margin(Margin {
+                left: margin(CONTENT_PAD_X),
+                right: margin(CONTENT_PAD_X),
+                top: margin(top),
+                bottom: margin(CONTENT_PAD_BOTTOM),
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                let available = ui.available_width();
+                let column = available.min(CONTENT_MAX);
+                ui.horizontal_top(|ui| {
+                    ui.add_space((available - column) / 2.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(column);
+                        #[cfg(feature = "test-seams")]
+                        let given = ui.max_rect();
+                        intent = screen(ui, route, core, svgs, pal);
+                        #[cfg(feature = "test-seams")]
+                        {
                             ui.add_space(core.extra_content());
-                        });
+                            crate::testing::record_screen(ui.ctx(), given, ui.min_rect());
+                        }
                     });
                 });
-        });
+            });
+    });
     // The device page names itself in the bar once scrolled past 150 px (design/mock/index.html:
     // 898-901); no other page does.
     let scrolled = matches!(route, Route::Device(_)) && output.state.offset.y > SCROLLED_AFTER;
@@ -533,14 +594,31 @@ fn content(ui: &mut Ui, rect: Rect, top: f32, core: &mut AppCore, svgs: &mut Svg
         core.set_scrolled(scrolled);
         ui.ctx().request_repaint();
     }
+    intent
 }
 
-/// The screen of a route (design/mock/index.html:841-856).
-fn screen(ui: &mut Ui, route: Route, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
+/// Which scroll area a route uses: one per kind of page.
+fn route_kind(route: Route) -> u8 {
+    match route {
+        Route::Home => 0,
+        Route::Device(_) => 1,
+        Route::Sub(..) => 2,
+        Route::Settings => 3,
+    }
+}
+
+/// The screen of a route, given what it needs of the route (design/mock/index.html:841-856).
+fn screen(
+    ui: &mut Ui,
+    route: Route,
+    core: &AppCore,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
     match route {
         Route::Home => home::show(ui, core, svgs, pal),
-        Route::Device(_) => headphones::show(ui, core, svgs, pal),
-        Route::Sub(..) => sub::show(ui, core, svgs, pal),
+        Route::Device(id) => headphones::show(ui, core, id, svgs, pal),
+        Route::Sub(id, page) => sub::show(ui, core, id, page, svgs, pal),
         Route::Settings => settings::show(ui, core, svgs, pal),
     }
 }
@@ -583,7 +661,11 @@ fn title_capsule(ui: &mut Ui, at: Pos2, text: &str, pal: &Palette) -> f32 {
         vec2(width, BACK_HEIGHT),
     );
     let response = ui.interact(rect, ui.id().with(("dc-title", text)), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    // Named apart from the page's own headings, so a page that draws the same words is not
+    // mistaken for the bar (and assistive tools hear where the words are).
+    response.widget_info(|| {
+        WidgetInfo::labeled(WidgetType::Label, true, format!("Page title: {text}"))
+    });
     capsule_frame(ui, rect, pal);
     let at = pos2(
         rect.left() + CAPSULE_BORDER_WIDTH + CAPSULE_PAD_X,

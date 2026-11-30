@@ -518,6 +518,11 @@ impl Rig {
             .is_disabled()
     }
 
+    /// The column the screen was given and the space its content took, in the last frame.
+    pub fn screen_probe(&self) -> Option<(egui::Rect, egui::Rect)> {
+        dc_app::testing::screen_probe(&self.harness.ctx)
+    }
+
     /// Whether some widget's label contains this text.
     pub fn has(&self, text: &str) -> bool {
         self.harness
@@ -539,6 +544,11 @@ impl Rig {
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         });
+        // A long scroll animates over many frames.
+        self.harness.state_mut().core_mut().tick();
+        self.harness.run_steps(60);
+        // The pointer is not part of the page (it would show in a snapshot).
+        self.harness.remove_cursor();
         self.settle();
     }
 

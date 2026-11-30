@@ -216,5 +216,5 @@ fn has_finds_only_what_is_drawn() {
     // a label nothing draws is not found.
     let rig = Rig::state("home.dark");
     assert!(rig.has("Studio Cans"));
-    assert!(!rig.has("Not drawn anywhere"));
+    assert!(!rig.has("Back to"));
 }

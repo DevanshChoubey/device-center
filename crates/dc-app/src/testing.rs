@@ -35,3 +35,17 @@ impl AppCore {
         self.extra_content = height;
     }
 }
+
+/// Where the shell leaves what it gave the screen, for [`screen_probe`].
+const SCREEN_PROBE: &str = "dc-screen-probe";
+
+/// What the screen was given in the last frame: the rectangle of its column when it started, and
+/// the rectangle its content took when it ended (the shell's padding lies outside it).
+pub fn screen_probe(ctx: &egui::Context) -> Option<(egui::Rect, egui::Rect)> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SCREEN_PROBE)))
+}
+
+/// Records the probe: the shell calls this with the column and its content.
+pub(crate) fn record_screen(ctx: &egui::Context, start: egui::Rect, end: egui::Rect) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_PROBE), (start, end)));
+}
