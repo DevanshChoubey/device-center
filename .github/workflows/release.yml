@@ -123,7 +123,13 @@ jobs:
           "$BIN_DIR/dc$exe" --version
       - name: Check the cross-compiled binaries' architecture
         if: ${{ !matrix.native }}
-        run: lipo -archs "$BIN_DIR/device-center" "$BIN_DIR/dc" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          # lipo -archs takes one file at a time.
+          for bin in device-center dc; do
+            arch=$(lipo -archs "$BIN_DIR/$bin")
+            echo "$bin ($TARGET) is $arch" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$arch" = x86_64 ]
+          done
       - name: Record the glibc floor
         if: runner.os == 'Linux'
         run: |
