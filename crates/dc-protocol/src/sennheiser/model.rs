@@ -31,6 +31,8 @@ pub enum AudioMode {
     Personalized,
     /// The parametric equaliser (4, HDB 630 only). Read and shown; its bands are not ported.
     Peq,
+    /// A mode number this table does not know (the raw wire byte). Never in [`Caps::audio_modes`].
+    Unknown(u8),
 }
 
 /// An auto power off setting (`deviceConfigs/MomentumWireless4.js:50`, minutes `[0, 15, 30, 60]`).

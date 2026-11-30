@@ -6,5 +6,11 @@
 
 /// The frame codec.
 pub mod frame;
+/// Decoding frames into messages.
+pub mod message;
 /// The model table and model-id parsing.
 pub mod model;
+/// Requests and writes.
+pub mod request;
+/// Typed values carried by messages.
+pub mod values;
