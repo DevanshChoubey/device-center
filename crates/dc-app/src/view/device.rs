@@ -683,6 +683,7 @@ mod tests {
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, now, percent, read_at, studio_cans,
     };
+    use dc_core::Brand;
 
     // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
     #[test]
@@ -996,6 +997,67 @@ mod tests {
         s.brand = Some(Brand::Xiaomi);
         s.model = Some("Redmi Buds 6 Pro");
         assert_eq!(model_label(&s), "Xiaomi Redmi Buds 6 Pro");
+    }
+
+    /// A hand-built Xiaomi snapshot: the device page of a model with a session but no screens in
+    /// the app (plan, Xiaomi Task 11). Left 80% read at 14:30, the other parts not read.
+    fn xiaomi_buds() -> DeviceSnapshot {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([5; 16]),
+            Some("Studio Buds".to_owned()),
+            Some("Redmi Buds 6 Pro"),
+            Some(DeviceClass::Earbuds),
+        );
+        s.brand = Some(Brand::Xiaomi);
+        s.settings = dc_api::SettingsSupport::CliOnly;
+        s.link = LinkState::Connected {
+            since: at("2026-11-25T14:00:00Z"),
+        };
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.battery = vec![PartReading {
+            part: Part::Left,
+            reading: Reading::Value {
+                value: percent(80, Some(false)),
+                freshness: read_at("2026-11-25T14:30:00Z"),
+            },
+        }];
+        s
+    }
+
+    // our rule A1 and the Sony v2 CliOnly path: a Xiaomi device shows its battery and says its
+    // settings are in `dc`, and the app draws no control for them.
+    #[test]
+    fn xiaomi_page_shows_battery_and_cli_notice() {
+        let s = xiaomi_buds();
+        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert!(!settings_in_app(&s));
+        assert_eq!(model_label(&s), "Xiaomi Redmi Buds 6 Pro");
+        let parts: Vec<_> = batteries(&s)
+            .into_iter()
+            .map(|b| (b.label, b.percent))
+            .collect();
+        assert_eq!(
+            parts,
+            vec![
+                ("Left".to_owned(), Some(80)),
+                ("Right".to_owned(), None),
+                ("Case".to_owned(), None)
+            ]
+        );
+        // the card has no mode line: the Sony `listening` reading is not this device's
+        assert_eq!(crate::view::home::mode_line(&s), "");
+    }
+
+    #[test]
+    fn xiaomi_unidentified_uses_its_name() {
+        let mut s = xiaomi_buds();
+        s.model = None;
+        s.parts = &[];
+        s.battery = Vec::new();
+        assert_eq!(display_name(&s), "Studio Buds");
+        assert_eq!(art_for(s.class), Art::Earbuds);
+        s.name = None;
+        assert_eq!(display_name(&s), "Unrecognised device");
     }
 
     #[test]
