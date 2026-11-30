@@ -129,9 +129,20 @@ Every edit is additive. Each is listed again in the task that makes it.
 
 **Cross-brand precedence (integration reviewer):** a Xiaomi/Redmi device may also advertise the
 Google Fast Pair UUID (the GFPS plan). This plan puts the `XIAOMI_UUID` check in `Kind::of` after
-Galaxy and before Sony. If the GFPS plan also lands a UUID check, Xiaomi must come before it: the
-brand protocol carries the settings, Fast Pair does not. Test: Task 9
+Galaxy and before Sony. Owner ruling (cross-brand rule): **a brand module always wins over Fast
+Pair**, so if the GFPS plan also lands a UUID check, the Xiaomi check comes before it. Test: Task 9
 `xiaomi_uuid_wins_over_other_families`.
+
+## Owner rulings (2026-11-30)
+
+- Brand label "Xiaomi" and model labels without a repeated "Xiaomi " (call 9): accepted.
+- Handshake vectors are derived-upstream only because they are reproducible: the generator script
+  is committed (Task 2, Step 1) and cited in each vector's provenance comment.
+- The 26 battery-and-firmware-only models: accepted.
+- Ring / find my buds: deferred (no read-back, so never confirmable under rule A5).
+- Xiaomi UUID wins over Fast Pair: brand module always wins.
+- Status Untested; the `docs/devices.md` first-capture checklist stays (Task 12).
+- CLI convention across brands: brand settings nest as `dc set <device> xiaomi …` (Task 10).
 
 ## Calls made in this plan (owner to check)
 
@@ -213,7 +224,7 @@ brand protocol carries the settings, Fast Pair does not. Test: Task 9
    "FlipBuds Pro" as "Xiaomi FlipBuds Pro". `RedmiBuds8Pro.js:4` names itself "Redmi Buds 6 Pro"
    (a copy-paste slip in a file whose PIDs differ); we name it "Redmi Buds 8 Pro".
    `XiaomiOpenWear.js:4` "Xiaomi open Wear" becomes "Open Wear". Deviation rows. The label
-   "Xiaomi" has no mock text yet (owner).
+   "Xiaomi" is accepted by the owner (rulings above).
 10. **Redmi Buds 7s reports the left bud only.** Its config has no `batteryMutiple` or
     `batteryCase` (they are inside its comment block, `RedmiBuds7s.js:9-92`), so upstream shows
     battery 1 as the device's battery. Battery 1 is the left bud (`_parseBatteryInfo` :387), so
@@ -241,8 +252,8 @@ brand protocol carries the settings, Fast Pair does not. Test: Task 9
   logged at debug. No raw frames in logs unless `--trace-frames`.
 - **Provenance:** every expected value in a test carries a comment in one of these forms:
   - `// derived-upstream: <file>:<lines or function>, c7d169b`, with ", computed by hand from the
-    algorithm" for bytes worked out by hand, or ", computed by running the upstream function under
-    Node (Gio import removed, scratch script not committed)" for the handshake vectors.
+    algorithm" for bytes worked out by hand, or ", computed by `fixtures/xiaomi/gen_auth_vectors.mjs`
+    (the upstream function under Node, Gio import removed)" for the handshake vectors.
   - `// derived-doc: …` or `// observed: …`. Our own output is never an expected value.
 - **Synthetic inputs:** the values in the derived fixtures (battery levels, modes, firmware bytes,
   the challenges) are inputs chosen by us. Each fixture header says so.
@@ -354,6 +365,8 @@ Tasks 1 and 3; whichever lands second adds its `mod` line.
 
 **Files:**
 - Create: `crates/dc-protocol/src/xiaomi/auth.rs`
+- Create: `fixtures/xiaomi/gen_auth_vectors.mjs` (the vector generator, committed so the vectors are
+  reproducible)
 - Test: `auth.rs` tests
 
 **Interfaces:**
@@ -373,8 +386,20 @@ Tasks 1 and 3; whichever lands second adds its `mod` line.
   - Bit `i` of `PATTERN` picks XOR/EXP (set) or ADD/LOG (clear) per byte; the round-2 pre-mix
     (:121-128) uses the plaintext `SEQ`.
 
-- [ ] **Step 1: Write the failing tests.** Each:
-  `// derived-upstream: redmiBudsAuthenticator.js computeChallengeResponse (:177-180), c7d169b, computed by running the upstream function under Node (Gio import removed, scratch script not committed)`.
+- [ ] **Step 1: Commit the vector generator.** `fixtures/xiaomi/gen_auth_vectors.mjs`:
+  - Header: `SPDX-License-Identifier: GPL-3.0-or-later`, the upstream licence notice, and
+    "Generated from BudsLink `src/lib/devices/redmiBuds/redmiBudsAuthenticator.js` at
+    `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5`; only the `Gio` import and the `getRandomChallenge` helper
+    (:2, :169-175) are removed; every table and function is copied unchanged".
+  - Body: the upstream tables, `keySchedule`, `encrypt` and `computeChallengeResponse` verbatim,
+    then a loop that prints `challenge response` in hex for the four challenges below.
+  - Run: `node fixtures/xiaomi/gen_auth_vectors.mjs` (plain Node, no packages; `.mjs` because upstream is an ES module). Its output must equal
+    the table below byte for byte; paste the run command and Node version into the commit message.
+  - A short `fixtures/xiaomi/README.md` line says what the script is and how to rerun it. It is not
+    run by CI (no Node in the gates); the Rust tests hold the values.
+  - `docs/upstream-sync.md` (Task 12) lists the script as a ported file, so an upstream sync reruns it.
+- [ ] **Step 2: Write the failing tests.** Each vector:
+  `// derived-upstream: redmiBudsAuthenticator.js computeChallengeResponse (:177-180), c7d169b, computed by fixtures/xiaomi/gen_auth_vectors.mjs`.
   - `response_vectors`:
 
     | Challenge | Response |
@@ -391,10 +416,10 @@ Tasks 1 and 3; whichever lands second adds its `mod` line.
     The tables are inverse: `LOG_TAB[EXP_TAB[i]] == i` for every `i` (a property of the upstream
     tables, checked by reading them, not by our code).
   - proptest `deterministic`: any challenge gives the same response twice.
-- [ ] **Step 2:** FAIL. **Step 3:** implement, with the port header naming
+- [ ] **Step 3:** FAIL. **Step 4:** implement, with the port header naming
   `redmiBudsAuthenticator.js`.
-- [ ] **Step 4:** PASS; clippy. Interface-requests row for `xiaomi::auth::challenge_response`.
-- [ ] **Step 5:** Commit `dc-protocol: Xiaomi handshake response (pure, derived vectors)`.
+- [ ] **Step 5:** PASS; clippy. Interface-requests row for `xiaomi::auth::challenge_response`.
+- [ ] **Step 6:** Commit `dc-protocol: Xiaomi handshake response (pure, reproducible vectors)`.
 
 ### Task 3: dc-protocol: model table, caps and the Xiaomi UUID
 
