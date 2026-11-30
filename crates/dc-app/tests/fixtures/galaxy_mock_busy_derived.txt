@@ -1,0 +1,7 @@
+# provenance: derived-upstream
+# upstream: galaxyBudsSocket.js :128-135, :142-232, :507-690, :715-889, galaxyBudsConfig.js :49-, c7d169b; values design/mock/index.html:515-522, ad7aa27
+# model: Galaxy Buds Pro
+# address: 02:00:00:00:00:01
+# name: Galaxy Buds Pro
+# replay: busy
+# note: another app holds the control channel: every open is busy (m-glink busy)

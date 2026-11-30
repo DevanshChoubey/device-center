@@ -172,3 +172,7 @@ pub const FOOT_ACTIVE_BG_PERCENT: u8 = 25;
 /// `.add-btn.active, .gear-btn.active border-color`: the accent's share, in percent
 /// (design/mock/index.html:138).
 pub const FOOT_ACTIVE_BORDER_PERCENT: u8 = 45;
+
+/// `.chip[aria-pressed="true"] background`: the tone's percent over transparent
+/// (design/mock/index.html:377, commit ad7aa27).
+pub const CHIP_ON_FILL_PERCENT: u8 = 22;
