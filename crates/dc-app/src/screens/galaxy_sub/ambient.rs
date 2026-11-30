@@ -6,7 +6,7 @@
 use dc_api::{DeviceSnapshot, GalaxySetting, Setting};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2};
 
-use super::grp;
+use super::grp_gated;
 use super::noise::switch_row;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
@@ -134,7 +134,7 @@ pub fn show(
     crate::testing::clear_drawn_switches(ui.ctx());
     ui.push_id(("galaxy-ambient", device.id), |ui| {
         let custom = &model.custom;
-        let retry = grp(
+        let retry = grp_gated(
             ui,
             CUSTOM_GROUP,
             pal,
@@ -151,7 +151,7 @@ pub fn show(
                     }
                 }
             },
-            &custom.line.line,
+            (&custom.line.line, custom.line.retry_enabled),
             Some(FOOTNOTE),
         );
         if retry
@@ -160,7 +160,7 @@ pub fn show(
         {
             intent = Some(write(*setting));
         }
-        let retry = grp(
+        let retry = grp_gated(
             ui,
             CALLS_GROUP,
             pal,
@@ -170,7 +170,7 @@ pub fn show(
                     intent = Some(write(GalaxySetting::Sidetone(!on)));
                 }
             },
-            &model.sidetone_line.line,
+            (&model.sidetone_line.line, model.sidetone_line.retry_enabled),
             None,
         );
         if retry

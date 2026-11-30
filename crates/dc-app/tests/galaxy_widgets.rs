@@ -20,7 +20,7 @@ use dc_app::view::labels::{ModeBlock, ModeButton, ModeStatus};
 use dc_app::widgets::chips::{ChipSpec, chips};
 use dc_app::widgets::modes::{ModesOutcome, modes, modes_galaxy};
 use dc_app::widgets::seg::{GalaxySeg, seg_galaxy};
-use dc_app::widgets::status_line::{StatusLine, status_line};
+use dc_app::widgets::status_line::{Retry, StatusLine, status_line};
 use egui::{Color32, Shape, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -303,7 +303,7 @@ fn the_status_line_is_red_for_an_error_and_reports_try_again() {
                 text: "Galaxy Buds Pro did not confirm Equalizer.",
                 error,
                 spinning: false,
-                retry,
+                retry: if retry { Retry::On } else { Retry::None },
             };
             if status_line(ui, &l, &dark()) {
                 *clicked = true;

@@ -356,6 +356,8 @@ fn ambient_pending_keeps_the_confirmed_set() {
         .find(|s| s.title == "Custom ambient sound")
         .expect("the switch");
     assert!(custom.pending && !custom.on);
+    // Left volume, right volume and tone (mock :1086): an empty list would pass `all`.
+    assert_eq!(rig.sliders().len(), 3, "the three sliders are drawn");
     assert!(rig.sliders().iter().all(|s| s.1), "the sliders are off");
     assert!(disabled_switches(&rig).contains(&"Sidetone".to_owned()));
 }
@@ -394,5 +396,57 @@ fn galaxy_noise_ambient_states() {
         let mut rig = Rig::state(&id);
         rig.snapshot(&format!("{}_{variant}_{theme}", page.replace('-', "_")));
         results.extend(rig.take_snapshot_results());
+    }
+}
+
+/// A rig on the write `fixture`, whose `click` on `page` at 14:28:01 is given up at 14:28:07
+/// (the session's 5 s wait), checked to offer "Try again" while connected; then the link drops
+/// at 14:28:20 and the device stays away (rig at 14:28:30).
+fn failed_then_dropped(fixture: &str, page: dc_app::route::SubPage, click: &str) -> Rig {
+    let opts = ReplayOptions {
+        disconnect_at_ms: Some(20_000),
+        gone_at_ms: Some(20_000),
+        ..ReplayOptions::default()
+    };
+    let mut rig = Rig::new(fixture, opts, ThemeMode::Dark);
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(page));
+    rig.click(click);
+    rig.at("14:28:07");
+    assert!(!rig.disabled("Try again"), "offered while connected");
+    rig.at("14:28:30");
+    rig
+}
+
+/// "Try again" is drawn disabled and a click on it sends nothing.
+fn try_again_is_off(rig: &mut Rig) {
+    // Every line's "Try again" is off, not only the first one's.
+    assert!(rig.all_disabled("Try again"));
+    // What an earlier write still sends is sent first.
+    rig.advance_ms(1_000);
+    let before = rig.written_chunks().len();
+    assert!(rig.click_each("Try again") > 0);
+    rig.advance_ms(1_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
+// Plan :727, mock :1012, :1024. Review wb-app I3: on Noise and Ambient a "Try again" whose click
+// was already dropped while the link is down is now also drawn disabled.
+#[test]
+fn noise_and_ambient_try_again_are_off_after_the_link_drops() {
+    for (fixture, page, click) in [
+        (
+            "galaxy_mock_write_detect_never_derived.txt",
+            SubPage::GalaxyNoise,
+            "Voice detection",
+        ),
+        (
+            "galaxy_mock_write_sidetone_never_derived.txt",
+            SubPage::GalaxyAmbient,
+            "Sidetone",
+        ),
+    ] {
+        let mut rig = failed_then_dropped(fixture, page, click);
+        try_again_is_off(&mut rig);
     }
 }

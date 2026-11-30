@@ -78,6 +78,9 @@ pub enum AlertKind {
     BatteryLow,
     /// The link dropped (and may be reconnecting).
     LinkLost,
+    /// Another app holds the device's control channel: it is connected for audio, but nothing
+    /// can be read or changed (design/mock/index.html:990, the red warning triangle).
+    ChannelBusy,
     /// A change was sent and the device did not confirm it.
     NotConfirmed,
     /// The charging case does not report its battery.
