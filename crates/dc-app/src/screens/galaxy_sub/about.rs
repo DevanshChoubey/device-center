@@ -12,6 +12,7 @@ use crate::screens::Intent;
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::WriteLine;
 use crate::view::galaxy::about::{FOOTNOTE, Firmware, about};
+use crate::view::time::clock_time;
 use crate::widgets::row::{RowSpec, row};
 
 /// Draws the page into the page's column (see [`super::super`]).
@@ -22,8 +23,16 @@ pub fn show(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let _ = core;
     let page = about(device);
+    let (_, tz) = core.now();
+    // "as of 14:29" for a version from a link that dropped (mock :1045, as the other Galaxy
+    // pages mark their old values).
+    let as_of = match &page.firmware {
+        Firmware::Version {
+            stale: Some(at), ..
+        } => Some(format!("as of {}", clock_time(*at, &tz))),
+        Firmware::Version { stale: None, .. } | Firmware::Missing(_) => None,
+    };
     grp(
         ui,
         "About",
@@ -39,7 +48,9 @@ pub fn show(
             };
             row(ui, svgs, &plain("Model", None, Some(&page.model)), pal);
             let firmware = match &page.firmware {
-                Firmware::Version(v) => plain("Firmware", None, Some(v)),
+                Firmware::Version { version, .. } => {
+                    plain("Firmware", as_of.as_deref(), Some(version))
+                }
                 Firmware::Missing(why) => plain("Firmware", Some(why), Some("\u{2014}")),
             };
             row(ui, svgs, &firmware, pal);

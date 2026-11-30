@@ -611,6 +611,19 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Clicks every widget with this label, one after another, drawing frames until the app is
+    /// idle after each. Returns how many it clicked.
+    pub fn click_each(&mut self, label: &str) -> usize {
+        let count = self.harness.query_all_by_label(label).count();
+        for n in 0..count {
+            if let Some(node) = self.harness.query_all_by_label(label).nth(n) {
+                node.click();
+            }
+            self.settle_spinning();
+        }
+        count
+    }
+
     /// Scrolls the page to its end and clicks "Forget This Device…", as a user does.
     pub fn open_forget(&mut self) {
         self.scroll(500.0);
@@ -968,6 +981,12 @@ impl Rig {
             .get_by_label(label)
             .accesskit_node()
             .is_disabled()
+    }
+
+    /// Whether at least one widget has this label and every one of them is disabled.
+    pub fn all_disabled(&self, label: &str) -> bool {
+        let nodes = self.harness.query_all_by_label(label).collect::<Vec<_>>();
+        !nodes.is_empty() && nodes.iter().all(|n| n.accesskit_node().is_disabled())
     }
 
     /// The column the screen was given and the space its content took, in the last frame.

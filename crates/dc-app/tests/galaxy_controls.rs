@@ -14,7 +14,7 @@ use dc_app::view::galaxy::controls::{CYCLE_NOTE, CycleBody, TOUCH_NOTE, TouchBod
 use dc_app::view::galaxy::{CYCLE_REFUSED, CycleMode, Side, WriteLine};
 use dc_app::writes::Writes;
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use rig::{Rig, Screen, ThemeMode};
+use rig::{Painted, Rig, Screen, ThemeMode, painted_screen};
 
 fn device(fixture: &str) -> DeviceSnapshot {
     device_at(fixture, "14:28:02")
@@ -440,6 +440,180 @@ fn every_controls_state_builds() {
     }
 }
 
+/// A rig on the write `fixture`, whose `click` on `page` at 14:28:01 is given up at 14:28:07
+/// (the session's 5 s wait), checked to offer "Try again" while connected; then the link drops
+/// at 14:28:20 and the device stays away (rig at 14:28:30).
+fn failed_then_dropped(fixture: &str, page: dc_app::route::SubPage, click: &str) -> Rig {
+    let opts = ReplayOptions {
+        disconnect_at_ms: Some(20_000),
+        gone_at_ms: Some(20_000),
+        ..ReplayOptions::default()
+    };
+    let mut rig = Rig::new(fixture, opts, ThemeMode::Dark);
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(page));
+    rig.click(click);
+    rig.at("14:28:07");
+    assert!(!rig.disabled("Try again"), "offered while connected");
+    rig.at("14:28:30");
+    rig
+}
+
+/// "Try again" is drawn disabled and a click on it sends nothing.
+fn try_again_is_off(rig: &mut Rig) {
+    // Every line's "Try again" is off, not only the first one's.
+    assert!(rig.all_disabled("Try again"));
+    // What an earlier write still sends is sent first.
+    rig.advance_ms(1_000);
+    let before = rig.written_chunks().len();
+    assert!(rig.click_each("Try again") > 0);
+    rig.advance_ms(1_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
+// Plan :727, mock :1012, :1024. Review wb-app I3: the touchpad lock was not confirmed, then the
+// link dropped.
+#[test]
+fn controls_try_again_is_off_after_the_link_drops() {
+    let mut rig = failed_then_dropped(
+        "galaxy_mock_write_lock_never_derived.txt",
+        dc_app::route::SubPage::GalaxyControls,
+        "Lock the touchpad",
+    );
+    try_again_is_off(&mut rig);
+}
+
+// derived-doc: design/mock/index.html:1014-1017 (`gTarget` rings the value asked for), :1075
+// (`gSeg(d, "touch." + sd, ...)`). derived-upstream: one 0x92 set carries both earbuds' actions
+// (galaxyBudsSocket.js c7d169b; the fixture's `05 02`), so the earbud that keeps its action
+// rings it too. Task 14 mismatch 7.
+#[test]
+fn touch_pending_rings_both_earbuds() {
+    let p = page(&state("touch-pending").device().clone(), &Writes::new());
+    let ringed = |i: usize| match &p.touch.sides[i].body {
+        TouchBody::Options { options, .. } => options
+            .iter()
+            .filter(|o| o.pending)
+            .map(|o| o.label)
+            .collect::<Vec<_>>(),
+        TouchBody::Missing(_) => Vec::new(),
+    };
+    assert_eq!(ringed(0), vec!["Other (left action)"]);
+    assert_eq!(ringed(1), vec!["Noise control"]);
+}
+
+// derived-doc: design/mock/index.html:1266 (a refused toggle returns before `gwrite`, so the
+// chips keep `D.gbp.cycle`, the confirmed value). The fixture `cycle_one` confirms Noise
+// Cancelling only on the right (gen_galaxy.py), so the right's Ambient Sound is unticked by the
+// earbuds, not by the refused click. Task 14 mismatch 6.
+#[test]
+fn refused_cycle_keeps_the_confirmed_chips() {
+    let rig = state("cycle-refused");
+    assert_eq!(painted(&rig, CYCLE_REFUSED), 1);
+    let p = page(&rig.device().clone(), &Writes::new());
+    let CycleBody::Chips { left, right } = &p.cycle.body else {
+        panic!("chips");
+    };
+    let on = |chips: &[dc_app::view::galaxy::controls::Chip]| {
+        chips.iter().map(|c| c.on).collect::<Vec<_>>()
+    };
+    assert_eq!(on(left), vec![false, true, true]);
+    assert_eq!(on(right), vec![false, false, true]);
+    assert_eq!(rig.selected("Right earbud: Noise Cancelling"), Some(true));
+    assert_eq!(rig.selected("Right earbud: Ambient Sound"), Some(false));
+}
+
+/// Every colour the Galaxy sub `page` paints for `device`, on a bare context.
+fn colours_of(
+    rig: &Rig,
+    device: &DeviceSnapshot,
+    page: dc_app::route::SubPage,
+) -> Vec<egui::Color32> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "test code: the walk keeps only the shapes that carry a colour"
+    )]
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Color32>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+            egui::Shape::LineSegment { stroke, .. } => out.push(stroke.color),
+            egui::Shape::Path(p) => {
+                out.push(p.fill);
+                if let egui::epaint::ColorMode::Solid(c) = p.stroke.color {
+                    out.push(c);
+                }
+            }
+            egui::Shape::Rect(r) => {
+                out.push(r.fill);
+                out.push(r.stroke.color);
+            }
+            egui::Shape::Circle(c) => {
+                out.push(c.fill);
+                out.push(c.stroke.color);
+            }
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal =
+        dc_app::theme::tokens::palette(ThemeMode::Dark, dc_app::theme::tokens::Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(700.0, 1400.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        dc_app::screens::galaxy_sub::show(ui, rig.core(), device, page, &mut svgs, &pal);
+    });
+    output.textures_delta.clear();
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+// derived-doc: design/mock/index.html:911 (`--tone` is grey when `!isLiveish(d)`, on every
+// page). Review wb-app M1: a link that is up over values kept from before a drop is not live,
+// so no Galaxy sub page draws the live Galaxy blue, as the device page's hero does not.
+#[test]
+fn every_galaxy_sub_page_is_grey_when_not_live() {
+    use dc_app::theme::effect::{DISABLED_OPACITY, MODE_DISABLED_OPACITY};
+    use dc_app::theme::tokens::{GALAXY_TONE, OFF_TONE};
+    // A tone as drawn: full, or dimmed as a disabled control (`.switch:disabled`, mock :185).
+    let drawn = |colours: &[egui::Color32], tone: egui::Color32| {
+        [1.0, DISABLED_OPACITY, MODE_DISABLED_OPACITY]
+            .into_iter()
+            .any(|o| colours.contains(&tone.gamma_multiply(o)))
+    };
+    let rig = state("");
+    let mut old = rig.device().clone();
+    let link = old.link;
+    old.make_stale(Timestamp::from_millis(rig.now().as_millis() - 60_000));
+    old.link = link;
+    assert!(matches!(old.link, dc_core::LinkState::Connected { .. }));
+    for sub in [
+        dc_app::route::SubPage::GalaxyNoise,
+        dc_app::route::SubPage::GalaxySound,
+        dc_app::route::SubPage::GalaxyAmbient,
+        dc_app::route::SubPage::GalaxyControls,
+    ] {
+        let colours = colours_of(&rig, &old, sub);
+        assert!(!drawn(&colours, GALAXY_TONE), "{sub:?} draws the live tone");
+    }
+    // The chips that are on draw their border in the page's tone (mock :378).
+    let controls = dc_app::route::SubPage::GalaxyControls;
+    assert!(drawn(&colours_of(&rig, &old, controls), OFF_TONE));
+    assert!(
+        drawn(&colours_of(&rig, rig.device(), controls), GALAXY_TONE),
+        "live: the Galaxy tone"
+    );
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -487,11 +661,14 @@ fn live_page_has_no_as_of() {
 
 #[test]
 fn link_banner_is_drawn_by_the_shared_frame_on_every_page() {
-    // derived-doc: design/mock/index.html:914 (`linkBanner(d)` before every `pageGSub`).
+    // derived-doc: design/mock/index.html:914 (`linkBanner(d)` before every `pageGSub`), on all
+    // five Galaxy sub pages (review wb-app L3).
     for page in [
         dc_app::route::SubPage::GalaxyControls,
         dc_app::route::SubPage::GalaxySound,
         dc_app::route::SubPage::GalaxyNoise,
+        dc_app::route::SubPage::GalaxyAmbient,
+        dc_app::route::SubPage::About,
     ] {
         let mut rig = state("stale");
         rig.show(Screen::Sub(page));
@@ -561,4 +738,75 @@ fn refusal_clears_on_the_next_write_and_on_leaving_the_page() {
     rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyNoise));
     rig.show(Screen::Sub(dc_app::route::SubPage::GalaxyControls));
     assert_eq!(painted(&rig, CYCLE_REFUSED), 0, "leaving the page");
+}
+
+/// What `galaxy_sub::show` paints for `page` of `device`, with the rig's clock.
+fn painted_galaxy(rig: &Rig, device: &DeviceSnapshot, page: dc_app::route::SubPage) -> Painted {
+    painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::galaxy_sub::show(ui, rig.core(), device, page, svgs, pal);
+    })
+}
+
+const GALAXY_PAGES: [dc_app::route::SubPage; 5] = [
+    dc_app::route::SubPage::GalaxyNoise,
+    dc_app::route::SubPage::GalaxySound,
+    dc_app::route::SubPage::GalaxyAmbient,
+    dc_app::route::SubPage::GalaxyControls,
+    dc_app::route::SubPage::About,
+];
+
+// derived-doc: docs/m2-mock-gaps.md G8, as Sony's
+// `values_from_an_earlier_link_are_marked_old_on_every_sub_page` (tests/sub.rs; screens/sub.rs
+// draws the line). Review wb-app I2: the link is back, nothing is read on it yet, and every value
+// a Galaxy page draws is from the link that dropped at 14:29 (the rig's `stale` state).
+#[test]
+fn connected_over_earlier_values_is_marked_on_every_galaxy_page() {
+    let rig = Rig::state("galaxy-device.dark.stale");
+    let mut device = rig.device().clone();
+    device.link = dc_core::LinkState::Connected { since: rig.now() };
+    for page in GALAXY_PAGES {
+        let p = painted_galaxy(&rig, &device, page);
+        let lines = p
+            .texts
+            .iter()
+            .filter(|t| *t == "Connected \u{b7} values from 14:29")
+            .count();
+        assert_eq!(lines, 1, "{page:?}: {:?}", p.texts);
+    }
+}
+
+// derived-doc: docs/m2-mock-gaps.md G8 and G40, as Sony's
+// `a_single_old_reading_on_a_current_link_is_marked_on_its_page` (tests/sub.rs). Review wb-app
+// I2: on a live link one reading a page draws is still from before a drop; its page says so.
+#[test]
+fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
+    use dc_app::route::SubPage;
+    fn old<T>(r: &mut Reading<T>, since: Timestamp) {
+        if let Reading::Value { freshness, .. } = r {
+            *freshness = Freshness::Stale { since };
+        }
+    }
+    let rig = state("");
+    let since = Timestamp::from_millis(rig.now().as_millis() - 60_000);
+    let marked = |p: &Painted| p.texts.iter().any(|t| t.starts_with("Values from "));
+    for page in GALAXY_PAGES {
+        let mut device = rig.device().clone();
+        let g = device.galaxy.as_mut().expect("galaxy readings");
+        match page {
+            SubPage::GalaxyNoise => old(&mut g.detect_conversations, since),
+            SubPage::GalaxySound => old(&mut g.eq, since),
+            SubPage::GalaxyAmbient => old(&mut g.sidetone, since),
+            SubPage::GalaxyControls => old(&mut g.touch_lock, since),
+            SubPage::About => old(&mut device.firmware, since),
+            SubPage::Sound | SubPage::Controls | SubPage::Battery => continue,
+        }
+        assert!(
+            marked(&painted_galaxy(&rig, &device, page)),
+            "{page:?} marks the old reading"
+        );
+        assert!(
+            !marked(&painted_galaxy(&rig, rig.device(), page)),
+            "{page:?} marks nothing when every reading is current"
+        );
+    }
 }

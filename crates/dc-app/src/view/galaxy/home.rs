@@ -137,9 +137,9 @@ pub fn alerts(s: &DeviceSnapshot, now: &Now) -> Vec<Alert> {
     };
     let mut out = Vec::new();
     if st == GalaxyStatus::Busy {
-        // design/mock/index.html:990
+        // design/mock/index.html:990 (`I.warn`, `var(--red)`)
         out.push(row(
-            AlertKind::LinkLost,
+            AlertKind::ChannelBusy,
             format!("{name} is in use by another app"),
             BUSY_SUB,
         ));

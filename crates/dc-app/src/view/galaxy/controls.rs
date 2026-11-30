@@ -102,7 +102,9 @@ pub struct TouchOption {
     pub label: &'static str,
     /// The earbud's confirmed action is this one.
     pub on: bool,
-    /// A write of this option waits for the earbuds (`.seg button.pending`).
+    /// A write of this option waits for the earbuds (`.seg button.pending`). One write sets both
+    /// earbuds (0x92), so the earbud that keeps its action rings that action too (mock `gTarget`,
+    /// :1014-1017, which compares the value asked for and not whether it differs).
     pub pending: bool,
 }
 
@@ -255,8 +257,8 @@ pub struct ControlsPage {
     pub touch: TouchGroup,
     /// The noise control cycle group.
     pub cycle: CycleGroup,
-    /// Whether the link is connected: the page's tone is the device's when it is, grey when not
-    /// (mock :911).
+    /// Whether the link is connected. The page's tone follows the hero's rule instead
+    /// (`screens::galaxy_sub::page_tone`, mock :911): a link that is up over old values is grey.
     pub live: bool,
 }
 
@@ -368,7 +370,7 @@ fn touch_option(
         action,
         label,
         on: action == shown,
-        pending: asked == Some(action) && action != shown,
+        pending: asked == Some(action),
     }
 }
 

@@ -132,6 +132,9 @@ fn busy_alert_and_nav_note() {
         n.connected[0].sub.text(),
         "\u{2014} \u{b7} Control channel in use"
     );
+    // mock :990 draws it with `I.warn` in `var(--red)`, not the lost link's orange `I.link`
+    // (Task 14 mismatch 9).
+    assert_eq!(h.alerts[0].kind, AlertKind::ChannelBusy);
 }
 
 // mock :991: the stale row and the reconnecting row

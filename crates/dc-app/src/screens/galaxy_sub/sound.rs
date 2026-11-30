@@ -8,13 +8,13 @@
 use std::f32::consts::FRAC_PI_2;
 
 use dc_api::{DeviceSnapshot, GalaxyEq, GalaxySetting, Setting};
-use dc_core::{LinkState, Timestamp};
+use dc_core::Timestamp;
 use egui::{
     Align, Color32, CursorIcon, Layout, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder,
     WidgetInfo, WidgetType, pos2, text::LayoutJob, vec2,
 };
 
-use super::grp;
+use super::grp_gated;
 use crate::core::AppCore;
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
@@ -28,11 +28,11 @@ use crate::theme::size::{
     SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
 };
 use crate::theme::text::{self, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TextSpec};
-use crate::theme::tokens::{GALAXY_TONE, OFF_TONE, Palette};
+use crate::theme::tokens::Palette;
 use crate::view::galaxy::sound::{
     BALANCE_MAX, Balance, EQ_NOTE, Equalizer, balance, equalizer, retry_balance, retry_eq,
 };
-use crate::view::galaxy::{Field, field_of, write_line};
+use crate::view::galaxy::{Field, can_change, field_of, write_line};
 use crate::view::time::{Now, clock_time};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::slider::{RangeOutcome, range};
@@ -124,11 +124,11 @@ pub fn show(
             }
         })
     };
-    let tone = if matches!(device.link, LinkState::Connected { .. }) {
-        GALAXY_TONE
-    } else {
-        OFF_TONE
-    };
+    let tone = super::page_tone(core, device);
+    // "Try again" follows every other control: off while the link is not live or any write
+    // waits (plan :727).
+    let eq_can = can_change(device, &g.eq, &core.writes);
+    let bal_can = can_change(device, &g.stereo_balance, &core.writes);
     let (at, tz) = core.now();
     let now = Now { at, tz };
     let eq = equalizer(device, g, &core.writes);
@@ -136,7 +136,7 @@ pub fn show(
 
     let mut picked: Option<GalaxySetting> = None;
     let eq_line = write_line(device, g, refusal(Field::Eq), &[Field::Eq]);
-    let retry = grp(
+    let retry = grp_gated(
         ui,
         "Equalizer",
         pal,
@@ -148,25 +148,31 @@ pub fn show(
                 mode_status(ui, text, pal);
             }
         },
-        &eq_line,
+        (&eq_line, eq_can),
         Some(EQ_NOTE),
     );
     if retry && picked.is_none() {
-        picked = retry_eq(g);
+        picked = retry_eq(g).filter(|_| eq_can);
     }
 
     let mut released = None;
     let bal_line = write_line(device, g, refusal(Field::Bal), &[Field::Bal]);
-    let retry = grp(
+    let retry = grp_gated(
         ui,
         "Balance",
         pal,
         |ui| released = balance_group(ui, svgs, &bal, &now, pal),
-        &bal_line,
+        (&bal_line, bal_can),
         None,
     );
     if picked.is_none() {
-        picked = released.or_else(|| if retry { retry_balance(g) } else { None });
+        picked = released.or_else(|| {
+            if retry && bal_can {
+                retry_balance(g)
+            } else {
+                None
+            }
+        });
     }
     picked.map(|s| Intent::Write(device.id, Setting::Galaxy(s)))
 }
