@@ -3,10 +3,10 @@
 /// The `Modalias` string BlueZ builds from a `PnP` ID record (`bt_modalias`): `bluetooth:` for
 /// vendor-ID source 1, `usb:` for 2, `None` for anything else.
 #[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos", test)),
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows", test)),
     expect(
         dead_code,
-        reason = "used by the BlueZ backend; the WinRT adapter calls it once written"
+        reason = "used by the BlueZ, WinRT and IOBluetooth backends"
     )
 )]
 pub(crate) fn modalias_from_pnp(

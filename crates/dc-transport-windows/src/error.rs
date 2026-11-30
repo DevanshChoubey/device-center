@@ -45,6 +45,9 @@ pub enum WinError {
     /// A `DeviceUnpairingResultStatus` we do not map specially.
     #[error("Windows could not remove the device (status {0})")]
     UnpairStatus(i32),
+    /// A `RadioState` that is neither on nor off (Unknown or an unlisted value).
+    #[error("Windows radio state {0}")]
+    RadioState(i32),
 }
 
 /// Maps a `BluetoothError` value; `None` is `Success`.
