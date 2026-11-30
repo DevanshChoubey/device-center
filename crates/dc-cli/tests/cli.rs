@@ -844,6 +844,7 @@ fn paired_devices_line_has_no_address() {
 /// [`INIT`] with every frame from the battery reply on (80 ms) delayed by `by_ms`, so the first
 /// answers arrive and the battery's does not for a while. Only the times change: the frames and
 /// the header (`derived-upstream`, commit c7d169b) are the fixture's own.
+#[cfg(unix)]
 fn init_with_delayed_battery(by_ms: u64) -> String {
     INIT.lines()
         .map(|line| {
