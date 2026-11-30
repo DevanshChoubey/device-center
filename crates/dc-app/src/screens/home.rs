@@ -1,5 +1,5 @@
 //! The Home screen: the head, Needs attention and the device cards
-//! (design/mock/index.html:277-301, :577-600).
+//! (design/mock/index.html:277-301, :583-602).
 //!
 //! The screen reads the devices through [`AppCore`], builds the [`HomeView`] (every word and
 //! every decision of what is current lives in `view::home`) and draws it. A click on a card or on
@@ -32,9 +32,9 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::{count, galley, radius};
 
-/// `.home-head padding`, top (design/mock/index.html:277).
+/// `.home-head padding`, top (design/mock/index.html:278).
 const HEAD_PAD_TOP: f32 = 26.0;
-/// `.home-head padding`, left and right (design/mock/index.html:277).
+/// `.home-head padding`, left and right (design/mock/index.html:278).
 const HEAD_PAD_X: f32 = 4.0;
 /// `.home-head p margin`, top (design/mock/index.html:280).
 const HEAD_SUB_MARGIN_TOP: f32 = 4.0;
@@ -51,15 +51,15 @@ const CARD_FRESH_MARGIN_TOP: f32 = 8.0;
 /// `.card.off .card-art` opacity (design/mock/index.html:293).
 const OFF_ART_OPACITY: f32 = 0.5;
 
-/// `.card` border: `color-mix(in srgb, var(--tone) 30%, var(--line))` (:285).
+/// `.card` border: `color-mix(in srgb, var(--tone) 30%, var(--line))` (:284).
 const BORDER_TONE_PERCENT: u8 = 30;
-/// `.card:hover` border: `color-mix(in srgb, var(--tone) 60%, transparent)` (:289).
+/// `.card:hover` border: `color-mix(in srgb, var(--tone) 60%, transparent)` (:288).
 const BORDER_HOVER_PERCENT: u8 = 60;
-/// `.card` background base: `color-mix(in srgb, var(--tone) 8%, var(--card))` (:286).
+/// `.card` background base: `color-mix(in srgb, var(--tone) 8%, var(--card))` (:285).
 const BASE_TONE_PERCENT: u8 = 8;
-/// The gradient's first stop: `color-mix(in srgb, var(--tone) 38%, transparent)` (:286).
+/// The gradient's first stop: `color-mix(in srgb, var(--tone) 38%, transparent)` (:285).
 const GLOW_TONE_PERCENT: u8 = 38;
-/// The gradient's end, as a fraction of its radius: `transparent 65%` (:286).
+/// The gradient's end, as a fraction of its radius: `transparent 65%` (:285).
 const GLOW_END: f32 = 0.65;
 /// `.card-art --card` in dark: `color-mix(in srgb, var(--tone) 55%, #0c0e16)` (:290).
 const ART_CARD_PERCENT: u8 = 55;
@@ -75,16 +75,19 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let (at, tz) = core.now();
     let view =
         home(core.devices(), &Now { at, tz }).with_boot_error(core.boot_error().map(str::to_owned));
-    draw(ui, &view, core.devices(), core.booting(), svgs, pal)
+    // No manager means nothing was listed: while it starts and after it failed, "0 connected" would
+    // be a guess (docs/m2-mock-gaps.md G8).
+    let counted = !core.booting() && core.boot_error().is_none();
+    draw(ui, &view, core.devices(), counted, svgs, pal)
 }
 
-/// Draws `view`; `devices` gives each card its drawing, and `booting` hides the count while the
-/// manager has not listed anything yet (a count of 0 then would be a guess).
+/// Draws `view`; `devices` gives each card its drawing, and `counted` says whether the count line
+/// is drawn (it is not while no manager has listed anything).
 fn draw(
     ui: &mut Ui,
     view: &HomeView,
     devices: &[DeviceSnapshot],
-    booting: bool,
+    counted: bool,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -92,7 +95,7 @@ fn draw(
         // G8: the `ApiError` text is the banner's; the mock draws no error banner.
         banner(ui, BannerKind::Err, error, "", svgs, pal);
     }
-    head(ui, &view.head, booting, pal);
+    head(ui, &view.head, counted, pal);
     let mut intent = None;
     for group_kind in view.visible_groups() {
         group_title(ui, group_kind.title(), pal);
@@ -117,16 +120,16 @@ fn head_line(ui: &mut Ui, text: &str, spec: crate::theme::text::TextSpec, ink: C
 }
 
 /// `.home-head`: the title and the count line.
-fn head(ui: &mut Ui, counts: &str, booting: bool, pal: &Palette) {
+fn head(ui: &mut Ui, counts: &str, counted: bool, pal: &Palette) {
     ui.add_space(HEAD_PAD_TOP);
     head_line(ui, "Your devices", HOME_TITLE, pal.text);
-    if !booting {
+    if counted {
         ui.add_space(HEAD_SUB_MARGIN_TOP);
         head_line(ui, counts, HOME_SUB, pal.text_2);
     }
 }
 
-/// The icon and its colour of an alert row (design/mock/index.html:590-594).
+/// The icon and its colour of an alert row (design/mock/index.html:593-596).
 fn alert_icon(kind: AlertKind, pal: &Palette) -> (Icon, Color32) {
     match kind {
         AlertKind::BatteryLow => (Icon::Battery, pal.red),
@@ -352,4 +355,113 @@ fn paint_art(ui: &Ui, rect: Rect, art: Art, card: &Card, svgs: &mut Svgs, pal: &
         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
         Color32::WHITE.gamma_multiply(opacity),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use dc_api::ListeningMode;
+    use dc_core::{Reading, WriteState};
+    use egui::accesskit::Role;
+    use egui::{Rect, UiBuilder, vec2};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    use super::*;
+    use crate::theme::tokens::{Material, ThemeMode, palette};
+    use crate::view::fixtures::{commute_buds, gym_buds, live_at, now, setting, studio_cans};
+
+    /// The page column (design/mock/index.html:156, commit 2428585).
+    const COLUMN: f32 = 700.0;
+
+    /// Draws Home for `devices` in a 700 point column and keeps the intent the screen returns.
+    fn harness(devices: Vec<DeviceSnapshot>) -> (Harness<'static>, Rc<Cell<Option<Intent>>>) {
+        let view = home(&devices, &now());
+        let pal = palette(ThemeMode::Dark, Material::Solid);
+        let intent = Rc::new(Cell::new(None));
+        let out = Rc::clone(&intent);
+        let mut svgs = Svgs::default();
+        let mut h = Harness::builder()
+            .with_size(vec2(900.0, 1000.0))
+            .with_pixels_per_point(1.0)
+            .build_ui(move |ui| {
+                let origin = ui.max_rect().min;
+                ui.scope_builder(
+                    UiBuilder::new().max_rect(Rect::from_min_size(origin, vec2(COLUMN, 3000.0))),
+                    |ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                        if let Some(i) = draw(ui, &view, &devices, true, &mut svgs, &pal) {
+                            out.set(Some(i));
+                        }
+                    },
+                );
+            });
+        crate::theme::fonts::install(&h.ctx);
+        h.run();
+        (h, intent)
+    }
+
+    fn unconfirmed_cans() -> DeviceSnapshot {
+        let mut s = studio_cans(72);
+        s.listening = Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: setting(ListeningMode::Off),
+                last_confirmed: setting(ListeningMode::NoiseCancelling),
+            },
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        s
+    }
+
+    #[test]
+    fn an_unconfirmed_change_is_a_link_row_that_opens_the_device() {
+        // derived-doc: design/mock/index.html:595, commit 2428585 (`did not confirm a change`,
+        // `Still on <mode>`, a link row to the device).
+        let cans = unconfirmed_cans();
+        let id = cans.id;
+        let view = home(std::slice::from_ref(&cans), &now());
+        assert_eq!(
+            view.alerts[0].sub.text(),
+            Some("Still on Noise Cancelling"),
+            "the sub line the screen draws"
+        );
+        let (mut h, intent) = harness(vec![cans]);
+        let row = h.get_by_label("Studio Cans did not confirm a change");
+        assert_eq!(row.accesskit_node().role(), Role::Button, "a link row");
+        row.click();
+        h.run();
+        assert_eq!(intent.get(), Some(Intent::Go(Route::Device(id))));
+    }
+
+    #[test]
+    fn the_case_row_is_not_a_link() {
+        // derived-doc: design/mock/index.html:596, commit 2428585 (`link: false`).
+        let (mut h, intent) = harness(vec![commute_buds()]);
+        let row = h.get_by_label("Commute Buds case: battery not reported");
+        assert_ne!(row.accesskit_node().role(), Role::Button);
+        row.click();
+        h.run();
+        assert_eq!(intent.get(), None);
+    }
+
+    #[test]
+    fn two_devices_fill_two_columns_of_one_row() {
+        // derived-doc: design/mock/index.html:281-283, commit 2428585 (two equal columns, 12 px
+        // gap; a grid row is as tall as its tallest card). Gym Buds is the Not connected group.
+        let cans = studio_cans(72);
+        let (h, _) = harness(vec![cans, commute_buds(), gym_buds()]);
+        let first = h.get_by_label("Studio Cans card, Noise Cancelling").rect();
+        let second = h.get_by_label("Commute Buds card, Ambient Sound").rect();
+        let column = (COLUMN - 12.0) / 2.0;
+        assert_eq!(first.width(), column);
+        assert_eq!(second.width(), column);
+        assert_eq!(second.left(), first.right() + 12.0);
+        assert_eq!(first.top(), second.top());
+        assert_eq!(first.height(), second.height());
+        let off = h.get_by_label_contains("Gym Buds card").rect();
+        assert_eq!(off.left(), first.left(), "the off card starts its own grid");
+        assert!(off.top() > first.bottom());
+    }
 }

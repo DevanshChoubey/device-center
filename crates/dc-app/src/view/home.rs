@@ -1,5 +1,5 @@
 //! The Home screen: the head, Needs attention, and the cards of connected and not-connected
-//! devices (design/mock/index.html:577-600).
+//! devices (design/mock/index.html:583-602).
 
 use dc_api::DeviceSnapshot;
 use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
@@ -13,19 +13,19 @@ use super::time::{Now, at_phrase};
 use crate::route::Route;
 use crate::theme::tokens::{OFF_TONE, tone_for};
 
-/// A battery at or below this percentage is low (design/mock/index.html:591, `<= 15`).
+/// A battery at or below this percentage is low (design/mock/index.html:593, `<= 15`).
 const LOW_AT: u8 = 15;
 
 /// The line under a link-lost alert while a reconnect runs: the mock's full sub line
-/// (design/mock/index.html:592).
+/// (design/mock/index.html:594).
 const RECONNECTING_SUB: &str = "Values are from before then. Reconnecting automatically.";
 
 /// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
-/// (design/mock/index.html:592). `LinkState::Lost` is "no reconnect is running" (dc-core
+/// (design/mock/index.html:594). `LinkState::Lost` is "no reconnect is running" (dc-core
 /// link.rs:20), so the second sentence would be false (owner decision 2026-11-30, gap G16).
 const LOST_SUB: &str = "Values are from before then.";
 
-/// The line under a case that does not report its battery (design/mock/index.html:594).
+/// The line under a case that does not report its battery (design/mock/index.html:596).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
 
 /// A setting other than the listening mode that can fail to confirm.
@@ -53,7 +53,7 @@ pub enum AlertSub {
     /// Text the mock, NOTES or a gap row fixes.
     Text(String),
     /// A "did not confirm a change" row for a setting that no source gives a label for (the mock
-    /// has "Still on" only for the listening mode, :593). The text is the owner's to give (gap
+    /// has "Still on" only for the listening mode, :595). The text is the owner's to give (gap
     /// G18); the row says which setting it is, so two such rows are not identical.
     Unworded(Setting),
 }
@@ -90,7 +90,7 @@ pub struct Alert {
     pub title: String,
     /// The row's second line.
     pub sub: AlertSub,
-    /// Where a click goes; `None` for a row that is not a link (design/mock/index.html:594).
+    /// Where a click goes; `None` for a row that is not a link (design/mock/index.html:596).
     pub target: Option<Route>,
 }
 
@@ -125,7 +125,7 @@ pub enum Group {
 }
 
 impl Group {
-    /// The group title (design/mock/index.html:597-599).
+    /// The group title (design/mock/index.html:599-601).
     pub fn title(self) -> &'static str {
         match self {
             Group::NeedsAttention => "Needs attention",
@@ -138,7 +138,7 @@ impl Group {
 /// What the Home page shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HomeView {
-    /// "1 connected · 0 not connected" (design/mock/index.html:596).
+    /// "1 connected · 0 not connected" (design/mock/index.html:598).
     pub head: String,
     /// Needs attention, in the mock's order.
     pub alerts: Vec<Alert>,
@@ -198,7 +198,7 @@ pub(super) fn is_live(link: &LinkView) -> bool {
 }
 
 /// Whether the device is listed under Connected. A link that dropped stays there, as in the mock
-/// (design/mock/index.html:578, only `off` leaves it); a connection attempt has not connected.
+/// (design/mock/index.html:584, only `off` leaves it); a connection attempt has not connected.
 pub(super) fn in_connected_group(link: &LinkView) -> bool {
     match link {
         LinkView::Live { .. }
@@ -213,7 +213,7 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
 }
 
 /// The tone of the device at `position`: its own when live, the not-live grey otherwise
-/// (design/mock/index.html:581, inline `--tone`).
+/// (design/mock/index.html:586, inline `--tone`).
 pub(super) fn tone(position: usize, live: bool) -> Color32 {
     if live { tone_for(position) } else { OFF_TONE }
 }
@@ -230,7 +230,7 @@ fn link_is_connected(snapshot: &DeviceSnapshot) -> bool {
 
 /// The line that says what the device is set to, or why it says nothing.
 ///
-/// - A listening mode the device reported: its name (design/mock/index.html:587), also the last
+/// - A listening mode the device reported: its name (design/mock/index.html:589), also the last
 ///   known one on a card that is not live.
 /// - On a connected link, a mode left over from an earlier link is not shown: the device has not
 ///   said it again yet, so the line is the `ReadError::NotReadYet` message.
@@ -262,7 +262,7 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         name: display_name(snapshot),
         mode_line: mode_line(snapshot),
         batteries: batteries(snapshot),
-        // design/mock/index.html:586: the card uses the short freshness line.
+        // design/mock/index.html:590: the card uses the short freshness line.
         fresh: fresh_line(&link, now, true),
         off: !live,
         tone: tone(position, live),
@@ -270,7 +270,7 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
 }
 
 /// Needs attention for these devices: all the low batteries, then all the lost links, then all
-/// the unconfirmed changes, then the cases that do not report (design/mock/index.html:591-594).
+/// the unconfirmed changes, then the cases that do not report (design/mock/index.html:593-596).
 pub(super) fn alerts(devices: &[&DeviceSnapshot], now: &Now) -> Vec<Alert> {
     let mut out = Vec::new();
     out.extend(devices.iter().filter_map(|d| battery_low(d, now)));
@@ -308,9 +308,9 @@ fn battery_low(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
     }
     Some(Alert {
         kind: AlertKind::BatteryLow,
-        // design/mock/index.html:591
+        // design/mock/index.html:593
         title: format!("{} battery is low ({percent}%)", display_name(d)),
-        // design/mock/index.html:591; G11 for a polled value.
+        // design/mock/index.html:593; G11 for a polled value.
         sub: AlertSub::Text(if live {
             format!("Reported live {}", at_phrase(when, now))
         } else {
@@ -330,7 +330,7 @@ fn link_lost(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
     };
     Some(Alert {
         kind: AlertKind::LinkLost,
-        // design/mock/index.html:592
+        // design/mock/index.html:594
         title: format!("{} lost connection {}", display_name(d), at_phrase(at, now)),
         sub: AlertSub::Text(sub.to_owned()),
         target: Some(Route::Device(d.id)),
@@ -364,7 +364,7 @@ fn not_confirmed(d: &DeviceSnapshot) -> Vec<Alert> {
     }
     let row = |sub: AlertSub| Alert {
         kind: AlertKind::NotConfirmed,
-        // design/mock/index.html:593
+        // design/mock/index.html:595
         title: format!("{} did not confirm a change", display_name(d)),
         sub,
         target: Some(Route::Device(d.id)),
@@ -376,7 +376,7 @@ fn not_confirmed(d: &DeviceSnapshot) -> Vec<Alert> {
     } = &d.listening
         && !is_old(*freshness)
     {
-        // design/mock/index.html:593: "Still on" and the label of the mode it was on.
+        // design/mock/index.html:595: "Still on" and the label of the mode it was on.
         out.push(row(AlertSub::Text(format!(
             "Still on {}",
             mode_label(last_confirmed.mode)
@@ -418,7 +418,7 @@ fn part_not_reported(d: &DeviceSnapshot) -> Option<Alert> {
     });
     case_silent.then(|| Alert {
         kind: AlertKind::PartNotReported,
-        // design/mock/index.html:594
+        // design/mock/index.html:596
         title: format!("{} case: battery not reported", display_name(d)),
         sub: AlertSub::Text(CASE_NOT_REPORTED_SUB.to_owned()),
         target: None,
@@ -439,7 +439,7 @@ pub fn home(devices: &[DeviceSnapshot], now: &Now) -> HomeView {
         }
     }
     HomeView {
-        // design/mock/index.html:596
+        // design/mock/index.html:598
         head: format!(
             "{} connected · {} not connected",
             connected.len(),
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn home_head_counts() {
-        // derived-doc: design/mock/index.html:596 `${live.length} connected · ${off.length} not
+        // derived-doc: design/mock/index.html:598 `${live.length} connected · ${off.length} not
         // connected`; the mock's own default state has 4 connected and 1 not connected, the
         // lone XM4 here is 1 and 0.
         assert_eq!(
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn low_battery_alert() {
-        // derived-doc: design/mock/index.html:591 (title and the live sub line).
+        // derived-doc: design/mock/index.html:593 (title and the live sub line).
         let h = home(&[studio_cans(12)], &now());
         let a = &h.alerts[0];
         assert_eq!(a.kind, AlertKind::BatteryLow);
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn low_battery_threshold_is_15_and_current_only() {
-        // derived-doc: design/mock/index.html:591 `<= 15`; plan call 9 (live or snapshot only).
+        // derived-doc: design/mock/index.html:593 `<= 15`; plan call 9 (live or snapshot only).
         assert_eq!(home(&[studio_cans(15)], &now()).alerts.len(), 1);
         assert_eq!(home(&[studio_cans(16)], &now()).alerts.len(), 0);
         // A low value from before the link dropped is not a low battery now.
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn link_lost_alert() {
-        // derived-doc: design/mock/index.html:592 for `reconnecting`: the full sub line.
+        // derived-doc: design/mock/index.html:594 for `reconnecting`: the full sub line.
         let h = home(&[reconnecting(studio_cans(72))], &now());
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].kind, AlertKind::LinkLost);
@@ -557,8 +557,8 @@ mod tests {
 
     #[test]
     fn lost_alert_does_not_claim_reconnecting() {
-        // The title is the mock's (:592). The sub is only the mock's first sentence
-        // (derived-doc: design/mock/index.html:592): dc-core link.rs:20 says `Lost` means "no
+        // The title is the mock's (:594). The sub is only the mock's first sentence
+        // (derived-doc: design/mock/index.html:594): dc-core link.rs:20 says `Lost` means "no
         // reconnect is running", so "Reconnecting automatically." is dropped (owner decision
         // 2026-11-30, gap G16).
         let h = home(&[lost(studio_cans(72))], &now());
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn unconfirmed_alert() {
-        // derived-doc: design/mock/index.html:593 (`did not confirm a change`, `Still on` and
+        // derived-doc: design/mock/index.html:595 (`did not confirm a change`, `Still on` and
         // the label of the mode the device last confirmed).
         let mut s = studio_cans(72);
         s.listening = Reading::Value {
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn case_not_reported_alert() {
-        // derived-doc: design/mock/index.html:594; the row is not a link.
+        // derived-doc: design/mock/index.html:596; the row is not a link.
         let h = home(&[commute_buds()], &now());
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].kind, AlertKind::PartNotReported);
@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn alert_order_follows_the_mock() {
-        // derived-doc: design/mock/index.html:591-594: battery, link, unconfirmed, case.
+        // derived-doc: design/mock/index.html:593-596: battery, link, unconfirmed, case.
         let mut unconfirmed = studio_cans(72);
         unconfirmed.id = DeviceId::from_bytes([7; 16]);
         unconfirmed.listening = Reading::Value {
@@ -666,7 +666,7 @@ mod tests {
 
     #[test]
     fn cards_group_by_link_and_go_grey_when_not_live() {
-        // derived-doc: design/mock/index.html:577-584 (`off` = not live; stale and reconnecting
+        // derived-doc: design/mock/index.html:583-590 (`off` = not live; stale and reconnecting
         // stay under Connected, only `off` is Not connected), NOTES.md ("a device that is not
         // live drops to grey"); tones by position (plan call 7).
         let devices = [
@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn card_lines() {
-        // derived-doc: design/mock/index.html:587 (mode name), :537/:540/:542 (short freshness).
+        // derived-doc: design/mock/index.html:589 (mode name), :537/:540/:542 (short freshness).
         let h = home(&[studio_cans(72), lost(commute_buds()), gym_buds()], &now());
         assert_eq!(h.connected[0].mode_line, "Noise Cancelling");
         assert_eq!(h.connected[0].fresh.text, "Connected");
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn v2_model_has_no_controls_and_says_why() {
-        // derived-doc: design/mock/index.html:587 shows "No controls for this model" for a
+        // derived-doc: design/mock/index.html:589 shows "No controls for this model" for a
         // device without a listening mode; the card carries the reason the reading gives
         // and no mode name.
         const REASON: &str = "No controls for this model";
@@ -761,7 +761,7 @@ mod tests {
 
     #[test]
     fn empty_groups_are_hidden() {
-        // derived-doc: docs/m2-mock-gaps.md G9; titles design/mock/index.html:597-599.
+        // derived-doc: docs/m2-mock-gaps.md G9; titles design/mock/index.html:599-601.
         let only = home(&[studio_cans(72)], &now());
         assert_eq!(only.visible_groups(), [Group::Connected]);
         assert_eq!(home(&[], &now()).visible_groups(), []);
