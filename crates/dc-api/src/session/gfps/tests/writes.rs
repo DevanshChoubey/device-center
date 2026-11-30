@@ -111,10 +111,12 @@ async fn write_to_unsettable_mode_is_refused() {
     ));
 }
 
-// our plan call 4: another state is not confirmation, and the reported one is shown
+// our plan call 4: another state is not confirmation, and the reported one is shown. The device
+// reports a state that is neither the request (transparency) nor the last confirmed one
+// (noise cancelling), so "shows the reported state" cannot pass as "shows the last confirmed"
 #[tokio::test(start_paused = true)]
 async fn other_state_is_not_confirmed() {
-    let notify = frame_hex(0x08, 0x13, &[0x01, 0xe8, 0xe8, 0x08]);
+    let notify = frame_hex(0x08, 0x13, &[0x01, 0xe8, 0xe8, 0x20]);
     let text = buds_with(&format!(
         "100 out {OUT_SET_TRANSPARENCY}\n200 in {notify}\n"
     ));
@@ -128,7 +130,7 @@ async fn other_state_is_not_confirmed() {
         value(
             WriteState::NotConfirmed {
                 requested: AncState::Transparency,
-                last_confirmed: AncState::NoiseCancelling,
+                last_confirmed: AncState::Off,
             },
             live_at(200)
         )

@@ -62,6 +62,28 @@ fn brand_wins_over_fast_pair() {
     );
 }
 
+// derived-upstream: galaxyBudsDetector.js (MEP + SPP + colour id 0x0116 is a Buds Live, a model
+// whose session is not ported), c7d169b: a recognised-but-unported brand model that also
+// advertises Fast Pair stays Galaxy; it does not fall back to Fast Pair (plan call 1)
+#[test]
+fn unported_galaxy_model_with_fast_pair_stays_galaxy() {
+    let live = device(
+        vec![
+            GALAXY_MEP_UUID,
+            SPP_UUID,
+            Uuid128::parse("d908aab5-7a90-4cbe-8641-86a553db0116").unwrap(),
+            GFPS_UUID,
+        ],
+        Some("Pocket Buds"),
+        None,
+    );
+    assert!(
+        matches!(Kind::of(&live), Kind::Galaxy(..)),
+        "{:?}",
+        Kind::of(&live)
+    );
+}
+
 // derived-upstream: enhancedDeviceSupportManager.js:184-191 (a `pending` answer stops the loop),
 // c7d169b
 #[test]

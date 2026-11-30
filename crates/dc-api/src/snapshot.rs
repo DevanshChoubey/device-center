@@ -477,8 +477,8 @@ mod tests {
         assert_eq!(s.listening_modes, []);
     }
 
-    // our rule A2: a Fast Pair device's readings turn stale with its link, a pending noise
-    // control write ends as not confirmed (as for Galaxy)
+    // our rule A2: a Fast Pair device's readings turn stale with its link (a pending noise
+    // control write is covered by `make_stale_times_out_a_pending_gfps_write`)
     #[test]
     fn make_stale_stales_gfps() {
         let live = Freshness::Live { received_at: t(5) };
@@ -503,5 +503,34 @@ mod tests {
         assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
+    }
+
+    // our rule A5: a pending Fast Pair noise control write is never left pending on a dropped
+    // link; it ends as not confirmed (swapping `stale_write` for `stale` would leave it pending)
+    #[test]
+    fn make_stale_times_out_a_pending_gfps_write() {
+        use crate::AncState;
+        let mut s = crate::gfps_snapshot::gfps_snapshot(DeviceId::from_bytes([4; 16]), None);
+        let mut g = s.gfps.take().unwrap();
+        g.noise_control = Reading::Value {
+            value: WriteState::Pending {
+                requested: AncState::Transparency,
+                last_confirmed: AncState::Off,
+                since: t(4),
+            },
+            freshness: Freshness::Live { received_at: t(5) },
+        };
+        s.gfps = Some(g);
+        s.make_stale(t(9));
+        assert_eq!(
+            s.gfps.unwrap().noise_control,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: AncState::Transparency,
+                    last_confirmed: AncState::Off,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
     }
 }

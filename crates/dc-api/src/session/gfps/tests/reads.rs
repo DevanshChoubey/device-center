@@ -152,6 +152,40 @@ async fn battery_count_change_is_invalid() {
     assert_eq!(s.battery, parts_value(invalid(), invalid(), invalid()));
 }
 
+// our plan calls 2 and 3: the parts are learned once per link, so a later message with the
+// original count restores the levels (nothing from the invalid message is kept)
+#[tokio::test(start_paused = true)]
+async fn battery_count_restored_shows_the_new_levels() {
+    let buds = frame_hex(0x03, 0x03, &[0x57, 0x41, 0x7f]);
+    let single = frame_hex(0x03, 0x03, &[0x52]);
+    let again = frame_hex(0x03, 0x03, &[0x50, 0xc0, 0x7f]);
+    let text = format!(
+        "# provenance: derived-upstream\n10 in {buds}\n11 out {OUT_GET}\n20 in {single}\n30 in {again}\n"
+    );
+    let mut h = start(&text, None).await;
+    h.until("the count change", |s| {
+        part_battery(s, Part::Left)
+            .is_some_and(|r| matches!(r, Reading::Error(ReadError::InvalidValue { .. })))
+    })
+    .await;
+    let s = h
+        .until("the restored count", |s| {
+            part_battery(s, Part::Left).is_some_and(|r| matches!(r, Reading::Value { .. }))
+                && part_battery(s, Part::Left) != Some(&value(battery(87, false), live_at(10)))
+        })
+        .await;
+    assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+    assert_eq!(
+        s.battery,
+        parts_value(
+            value(battery(80, false), live_at(30)),
+            // 0xc0: charging flag set, 64%
+            value(battery(64, true), live_at(30)),
+            error(ReadError::NotReported),
+        )
+    );
+}
+
 // derived-upstream: gfpsSocket.js:_parseData :84-150 (0x7f is unknown; the charging flag is
 // bit 7), c7d169b; the value above 100 is our plan call 3
 #[tokio::test(start_paused = true)]
