@@ -131,23 +131,29 @@ impl DeviceSnapshot {
     /// changed. Front ends call it when they must show a device whose manager has gone, and the
     /// sessions call it when a link drops, so both mark the same readings.
     pub fn make_stale(&mut self, since: Timestamp) {
+        use crate::session::reading::time_out;
         fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
             *reading = old.make_stale(since);
+        }
+        // A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
+        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
+            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+            *reading = time_out(old).make_stale(since);
         }
         for part in &mut self.battery {
             stale(&mut part.reading, since);
         }
         stale(&mut self.firmware, since);
-        stale(&mut self.listening, since);
-        stale(&mut self.equalizer, since);
-        stale(&mut self.speak_to_chat, since);
-        stale(&mut self.speak_to_chat_config, since);
-        stale(&mut self.dsee, since);
-        stale(&mut self.pause_when_taken_off, since);
-        stale(&mut self.auto_power_off, since);
-        stale(&mut self.voice_notifications, since);
         stale(&mut self.paired_hosts, since);
+        stale_write(&mut self.listening, since);
+        stale_write(&mut self.equalizer, since);
+        stale_write(&mut self.speak_to_chat, since);
+        stale_write(&mut self.speak_to_chat_config, since);
+        stale_write(&mut self.dsee, since);
+        stale_write(&mut self.pause_when_taken_off, since);
+        stale_write(&mut self.auto_power_off, since);
+        stale_write(&mut self.voice_notifications, since);
         if let Some(g) = self.galaxy.as_mut() {
             visit_galaxy(g, &mut Stale(since));
         }
@@ -371,6 +377,47 @@ mod tests {
                 freshness: Freshness::Stale { since: t(9) },
             }
         );
+    }
+
+    // Rule A5: a Sony write is never shown as applied; a dropped link times a pending write out.
+    #[test]
+    fn make_stale_times_out_pending_sony_writes() {
+        let mut s = DeviceSnapshot::not_connected(DeviceId::from_bytes([3; 16]), None, None, None);
+        let live = Freshness::Live { received_at: t(5) };
+        s.dsee = Reading::Value {
+            value: WriteState::Pending {
+                requested: true,
+                last_confirmed: false,
+                since: t(4),
+            },
+            freshness: live,
+        };
+        s.speak_to_chat = Reading::Value {
+            value: WriteState::Pending {
+                requested: false,
+                last_confirmed: true,
+                since: t(4),
+            },
+            freshness: live,
+        };
+        s.make_stale(t(9));
+        assert_eq!(
+            s.dsee,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: true,
+                    last_confirmed: false,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert!(matches!(
+            s.speak_to_chat,
+            Reading::Value {
+                value: WriteState::NotConfirmed { .. },
+                freshness: Freshness::Stale { .. },
+            }
+        ));
     }
 
     fn modes_of(model: &str) -> &'static [ListeningMode] {

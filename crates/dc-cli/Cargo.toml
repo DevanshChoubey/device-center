@@ -1,6 +1,6 @@
 [package]
 name = "dc-cli"
-description = "dc: the device-center command-line tool (list, status, set, watch, record)."
+description = "dc: the device-center command-line tool (list, status, set, watch, record, scan, pair)."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -31,6 +31,8 @@ tokio = { workspace = true, features = ["signal"] }
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
 dc-api = { path = "../dc-api", features = ["fake-radio"] }
 tempfile = "3"
+# Paused clock for the scan and pairing tests.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
