@@ -277,7 +277,6 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
         // G8 has no freshness copy for these: the mock's plain "Connected". Each value says
         // for itself that it is not read; a busy channel is a banner (`busy_note`).
         LinkView::NoValues | LinkView::Busy => fresh(FreshKind::Plain, "Connected".to_owned()),
-<<<<<<< HEAD
         // G41: over values from an earlier link the capsule is the mock's Reconnecting one.
         LinkView::Connecting { earlier: None } => fresh(FreshKind::Plain, "Connecting…".to_owned()),
         // design/mock/index.html:543
@@ -287,11 +286,7 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
             FreshKind::Stale,
             format!("Reconnecting… · values from {}", day_time(from, now)),
         ),
-        // design/mock/index.html:540
-=======
-        LinkView::Connecting => fresh(FreshKind::Plain, "Connecting…".to_owned()),
         // design/mock/index.html:542
->>>>>>> origin/m2-app
         LinkView::Lost { at } if short => {
             fresh(FreshKind::Stale, format!("Link lost {}", day_time(at, now)))
         }
@@ -597,7 +592,6 @@ mod tests {
         assert_eq!(line(off, true), "Last seen yesterday, 19:05");
     }
 
-<<<<<<< HEAD
     // derived-doc: design/mock/index.html:543 (`Reconnecting… · values from 14:29`, `.fresh.stale`),
     // commit 2428585; G41: a connection attempt over kept values draws it, the card's short form
     // included (the mock's capsule has no short form), styled as stale; with none kept, G8's
@@ -664,10 +658,7 @@ mod tests {
         assert_eq!(time(&s, Scope::Sub(SubPage::About)), None);
     }
 
-    // derived-doc: design/mock/index.html:537-542 (the style class of each line), commit 3c2d043.
-=======
     // derived-doc: design/mock/index.html:539-544 (the style class of each line), commit 2428585.
->>>>>>> origin/m2-app
     #[test]
     fn fresh_kinds_match_mock() {
         let kind = |l: LinkView| fresh_line(&l, &now(), false).kind;
