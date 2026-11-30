@@ -5,6 +5,9 @@ use tokio::sync::mpsc;
 
 /// How long an `open` may take before it answers a timeout.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one job may take on the run-loop thread before its caller answers a timeout (D2).
+/// Behaviour defined here; the docs give no figure.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bytes read from the socket per chunk.
 pub const READ_CHUNK: usize = 1024;
 /// Capacity of each direction of a [`RawLink`].
@@ -44,6 +47,18 @@ pub fn pnp_from_numbers(
         product: u16::try_from(product?).ok()?,
         version: u16::try_from(version?).ok()?,
     })
+}
+
+/// Picks the Device ID a listing reports, as W3's `pick_pnp` does (M3 review m8). Device ID
+/// Profile 1.3 allows a `VendorIDSource` other than 1 (Bluetooth SIG) and 2 (USB-IF); such a
+/// record is never preferred, so it cannot be matched as a vendor (rule A1). With no known-source
+/// record the first one is kept as is.
+#[must_use]
+pub fn pick_pnp(ids: &[PnpId]) -> Option<PnpId> {
+    ids.iter()
+        .find(|p| matches!(p.source, 1 | 2))
+        .or(ids.first())
+        .copied()
 }
 
 /// A device name from an optional macOS string: nil and empty are both no name.
@@ -140,5 +155,19 @@ mod tests {
             device_name(Some("Studio".to_owned())),
             Some("Studio".to_owned())
         );
+    }
+
+    #[test]
+    fn a_known_vendor_source_is_preferred() {
+        // Behaviour defined here, mirroring dc-transport-windows `pick_pnp` (M3 review m8).
+        let id = |source| PnpId {
+            source,
+            vendor: 1,
+            product: 2,
+            version: 3,
+        };
+        assert_eq!(pick_pnp(&[]), None);
+        assert_eq!(pick_pnp(&[id(7), id(2), id(1)]), Some(id(2)));
+        assert_eq!(pick_pnp(&[id(7), id(8)]), Some(id(7)));
     }
 }

@@ -1,0 +1,319 @@
+//! Opening an RFCOMM channel: the service-record lookup, the open, the writer task and the
+//! thread's registry of open channels.
+//!
+//! Every IOBluetooth object here lives on the `dc-iobluetooth` thread: the registry is
+//! thread-local and only jobs run there reach it. The async side holds only a channel id.
+
+use super::delegate::DcRfcommDelegate;
+use super::list::{MacBluetooth, check_ready};
+use super::runloop::Job;
+use crate::addr::address_string;
+use crate::bridge::Bridge;
+use crate::error::{MacError, from_ioreturn};
+use crate::open_state::{OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, sdp_next};
+use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, RawLink};
+use crate::sink::{LinkSink, write_chunks};
+use crate::writer::{WriterJob, run_writer};
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_foundation::NSString;
+use objc2_io_bluetooth::{IOBluetoothDevice, IOBluetoothRFCOMMChannel, IOBluetoothSDPUUID};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Instant, sleep, timeout};
+
+/// The next channel id. Ids are allocated on the async side, so a close guard exists before the
+/// open job is queued; the guard's close job then always runs after the open job.
+static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(1);
+
+/// An open (or opening) channel and the delegate that serves it.
+struct OpenChannel {
+    channel: Retained<IOBluetoothRFCOMMChannel>,
+    delegate: Retained<DcRfcommDelegate>,
+}
+
+thread_local! {
+    /// The channels this thread has open, by id. Touched only by jobs and delegate callbacks,
+    /// which all run on the `dc-iobluetooth` thread.
+    static CHANNELS: RefCell<HashMap<u64, OpenChannel>> = RefCell::new(HashMap::new());
+}
+
+/// Turns an `IOReturn` into a result.
+fn io_result(status: i32) -> Result<(), MacError> {
+    from_ioreturn(status).map_or(Ok(()), Err)
+}
+
+/// The paired, connected device at `addr`.
+fn paired_connected_device(addr: [u8; 6]) -> Result<Retained<IOBluetoothDevice>, MacError> {
+    check_ready()?;
+    let text = NSString::from_str(&address_string(addr));
+    // SAFETY: a class method taking a live string; nil (no such device) is read as `None`.
+    let device = unsafe { IOBluetoothDevice::deviceWithAddressString(Some(&text)) }
+        .ok_or(MacError::NotPaired)?;
+    // SAFETY: a plain property read on a live device object.
+    if !unsafe { device.isPaired() } {
+        return Err(MacError::NotPaired);
+    }
+    // SAFETY: a plain property read on a live device object.
+    if !unsafe { device.isConnected() } {
+        return Err(MacError::NotConnected);
+    }
+    Ok(device)
+}
+
+/// Reads the cached service record for `service`: its RFCOMM channel ID, or `None` when macOS has
+/// no such record yet.
+fn sdp_lookup(addr: [u8; 6], service: [u8; 16]) -> Result<Option<u8>, MacError> {
+    let device = paired_connected_device(addr)?;
+    // SAFETY: `service` is a live 16-byte buffer and the length says 16, so the read stays inside
+    // it. Whether the call copies the bytes is not stated by the binding (objc2-io-bluetooth
+    // 0.3.2 `IOBluetoothSDPUUID.rs`, read 2026-12-01); `service` outlives the call either way.
+    let uuid = unsafe { IOBluetoothSDPUUID::uuidWithBytes_length(service.as_ptr().cast(), 16) }
+        .ok_or(MacError::ServiceNotFound)?;
+    // SAFETY: a lookup on a live device with a live UUID object; reads the cached records.
+    let Some(record) = (unsafe { device.getServiceRecordForUUID(Some(&uuid)) }) else {
+        return Ok(None);
+    };
+    let mut channel_id: u8 = 0;
+    // SAFETY: `channel_id` is a live, writable `u8`, which is what `BluetoothRFCOMMChannelID` is
+    // (derived-doc: objc2-io-bluetooth 0.3.2 `Bluetooth.rs:6039` and `IOBluetoothSDPServiceRecord.rs`
+    // `getRFCOMMChannelID:`, read 2026-12-01).
+    let status = unsafe { record.getRFCOMMChannelID(&raw mut channel_id) };
+    io_result(status)?;
+    Ok(Some(channel_id))
+}
+
+/// Starts one asynchronous SDP query. With no target, macOS makes no callback; `open` polls the
+/// cache instead (derived-doc: `IOBluetoothDevice performSDPQuery:`, read 2026-12-01).
+fn sdp_query(addr: [u8; 6]) -> Result<(), MacError> {
+    let device = paired_connected_device(addr)?;
+    // SAFETY: a plain call on a live device; a nil target is documented as allowed, with no
+    // callback (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothDevice.rs` `performSDPQuery:`,
+    // read 2026-12-01).
+    let status = unsafe { device.performSDPQuery(None) };
+    io_result(status)
+}
+
+/// Starts opening RFCOMM channel `rfcomm_id` and registers it under `id`. The outcome arrives on
+/// the delegate, which answers through `answer`.
+fn open_channel(
+    id: u64,
+    addr: [u8; 6],
+    rfcomm_id: u8,
+    sink: LinkSink,
+    answer: oneshot::Sender<OpenStep>,
+) -> Result<(), MacError> {
+    let device = paired_connected_device(addr)?;
+    let delegate = DcRfcommDelegate::new(id, sink, answer);
+    let mut channel: Option<Retained<IOBluetoothRFCOMMChannel>> = None;
+    let as_object: &AnyObject = &delegate;
+    // SAFETY: `channel` is a live out-parameter that objc2 writes back with the autoreleasing
+    // convention; `as_object` is a live delegate implementing the channel delegate methods. The
+    // open runs asynchronously and its outcome reaches the delegate on this thread's run loop
+    // (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothDevice.rs` `openRFCOMMChannelAsync:`
+    // header text, read 2026-12-01).
+    let status = unsafe {
+        device.openRFCOMMChannelAsync_withChannelID_delegate(
+            Some(&mut channel),
+            rfcomm_id,
+            Some(as_object),
+        )
+    };
+    io_result(status)?;
+    let channel = channel.ok_or(MacError::NotConnected)?;
+    let entry = OpenChannel { channel, delegate };
+    let registered = CHANNELS.with(|channels| {
+        channels
+            .try_borrow_mut()
+            .map(|mut map| map.insert(id, entry))
+            .is_ok()
+    });
+    if registered {
+        Ok(())
+    } else {
+        Err(MacError::Stopped)
+    }
+}
+
+/// Closes channel `id` and forgets it; a no-op for an unknown id.
+///
+/// The host's `rx` ends first, then the delegate is detached so no late callback reaches a
+/// released object, then the channel closes.
+pub(super) fn teardown(id: u64) {
+    release_channel(id, true);
+}
+
+/// Forgets channel `id` after the device or system closed it (`rfcommChannelClosed:`): ends the
+/// host's `rx` and detaches the delegate, but does not call `closeChannel` on a channel that is
+/// already closing, from inside its own callback.
+pub(super) fn forget_closed(id: u64) {
+    release_channel(id, false);
+}
+
+fn release_channel(id: u64, close: bool) {
+    let entry = CHANNELS.with(|channels| {
+        channels
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut map| map.remove(&id))
+    });
+    let Some(entry) = entry else {
+        return;
+    };
+    entry.delegate.close_sink();
+    // SAFETY: a plain call on a live channel; nil clears the delegate, so the delegate we are
+    // about to release is not messaged again. Our assumption, not stated by the header text
+    // (objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, `setDelegate:`, read 2026-12-01):
+    // pending hardware check HW-M.
+    let detached = unsafe { entry.channel.setDelegate(None) };
+    if let Err(error) = io_result(detached) {
+        tracing::debug!(kind = ?error, "detaching the RFCOMM delegate failed");
+    }
+    if close {
+        // SAFETY: a plain call on a live channel; "Close the channel", returning an `IOReturn`
+        // (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, `closeChannel`,
+        // read 2026-12-01).
+        let closed = unsafe { entry.channel.closeChannel() };
+        if let Err(error) = io_result(closed) {
+            tracing::debug!(kind = ?error, "closing the RFCOMM channel failed");
+        }
+    }
+}
+
+/// Writes `data` to channel `id`, one `writeSync` per MTU-sized chunk. A failed write closes the
+/// channel, which ends the host's `rx`; writes are never retried (A5).
+///
+/// `writeSync` blocks the run loop until the hardware has taken one frame of at most MTU bytes
+/// (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs` `writeSync:length:`,
+/// read 2026-12-01), and host frames are short protocol messages, so the pause is brief.
+fn write_job(id: u64, data: &[u8]) {
+    let channel = CHANNELS.with(|channels| {
+        channels
+            .try_borrow()
+            .ok()
+            .and_then(|map| map.get(&id).map(|entry| entry.channel.clone()))
+    });
+    let Some(channel) = channel else {
+        // Already closed; the writer sees the channel end and stops.
+        return;
+    };
+    // SAFETY: a plain property read on a live channel.
+    let mtu = unsafe { channel.getMTU() };
+    for chunk in write_chunks(data, mtu) {
+        let Ok(length) = u16::try_from(chunk.len()) else {
+            teardown(id);
+            return;
+        };
+        // SAFETY: `chunk` is a live buffer of `length` bytes, at most the channel MTU. The
+        // parameter is `*mut c_void` only by the header's signature: IOBluetooth reads the
+        // buffer and never writes it (review m9; the header text calls it "the data buffer to be
+        // sent", objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, read 2026-12-01).
+        let status =
+            unsafe { channel.writeSync_length(chunk.as_ptr().cast_mut().cast::<c_void>(), length) };
+        if let Err(error) = io_result(status) {
+            tracing::debug!(kind = ?error, "an RFCOMM write failed; closing the channel");
+            teardown(id);
+            return;
+        }
+    }
+}
+
+/// Closes channel `id` when dropped, unless disarmed. It covers a timed-out open and a dropped
+/// `open` future (D4); the close job runs after the open job, which was queued first.
+struct CloseOnDrop {
+    bridge: Bridge<Job>,
+    id: u64,
+    armed: bool,
+}
+
+impl CloseOnDrop {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            let id = self.id;
+            if let Err(error) = self.bridge.send(Box::new(move || teardown(id))) {
+                tracing::debug!(kind = ?error, "could not queue the close of an unfinished RFCOMM open");
+            }
+        }
+    }
+}
+
+/// What the writer asks of the thread, as a job.
+fn writer_job(id: u64, job: WriterJob) -> Job {
+    match job {
+        WriterJob::Write(data) => Box::new(move || write_job(id, &data)),
+        WriterJob::Close => Box::new(move || teardown(id)),
+    }
+}
+
+impl MacBluetooth {
+    /// Finds the RFCOMM channel ID of `service` in the device's service records: one SDP query
+    /// if it is not cached, then a wait for the records until [`SDP_TIMEOUT`].
+    async fn rfcomm_channel_id(&self, addr: [u8; 6], service: [u8; 16]) -> Result<u8, MacError> {
+        let started = Instant::now();
+        let mut queried = false;
+        loop {
+            let found = self.call(move || sdp_lookup(addr, service)).await?;
+            match sdp_next(found, queried, started.elapsed() >= SDP_TIMEOUT) {
+                SdpLookup::Found(id) => return Ok(id),
+                SdpLookup::QueryOnce => {
+                    self.call(move || sdp_query(addr)).await?;
+                    queried = true;
+                }
+                SdpLookup::Wait => sleep(SDP_POLL).await,
+                SdpLookup::NotFound => return Err(MacError::ServiceNotFound),
+            }
+        }
+    }
+
+    /// Opens the RFCOMM channel of `service` on the paired, connected device at `addr`.
+    ///
+    /// Dropping the returned future, a timeout, or dropping either half of the [`RawLink`] closes
+    /// the OS channel (D4). The link ends (`rx` yields `None`) when the device or an overflow
+    /// closes it.
+    ///
+    /// # Errors
+    /// `NotPaired`, `NotConnected`, `ServiceNotFound`, `Timeout`, or the open's own error.
+    pub async fn open_rfcomm(&self, addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, MacError> {
+        let rfcomm_id = self.rfcomm_channel_id(addr, service).await?;
+        let id = NEXT_CHANNEL.fetch_add(1, Ordering::Relaxed);
+        let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
+        let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
+        let (sink, ended) = LinkSink::new(to_host.clone());
+        let (answer, opened) = oneshot::channel();
+        let mut guard = CloseOnDrop {
+            bridge: self.bridge.clone(),
+            id,
+            armed: true,
+        };
+        self.call(move || open_channel(id, addr, rfcomm_id, sink, answer))
+            .await?;
+        match timeout(OPEN_TIMEOUT, opened).await {
+            Err(_elapsed) => return Err(MacError::Timeout),
+            Ok(Err(_dropped)) => return Err(MacError::Stopped),
+            Ok(Ok(OpenStep::Failed(error))) => return Err(error),
+            Ok(Ok(OpenStep::Closed)) => return Err(MacError::NotConnected),
+            Ok(Ok(OpenStep::Opened)) => {}
+        }
+        guard.disarm();
+        let bridge = self.bridge.clone();
+        tokio::spawn(async move {
+            let outcome = run_writer(from_host, to_host, ended, move |job| {
+                bridge.send(writer_job(id, job))
+            })
+            .await;
+            if let Err(error) = outcome {
+                tracing::debug!(kind = ?error, "an RFCOMM writer ended with an error");
+            }
+        });
+        Ok(RawLink { rx, tx })
+    }
+}
