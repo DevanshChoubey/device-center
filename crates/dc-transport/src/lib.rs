@@ -9,8 +9,13 @@
 #[cfg(target_os = "linux")]
 mod bluez;
 mod fixture;
+pub mod iobluetooth;
 mod link;
+mod modalias;
 mod recorded;
+mod redact;
+mod system;
+pub mod winrt;
 
 #[cfg(target_os = "linux")]
 pub use bluez::BluezTransport;
@@ -20,3 +25,4 @@ pub use link::{
     TransportError, TransportEvent,
 };
 pub use recorded::RecordedTransport;
+pub use system::{system_backend, system_transport};

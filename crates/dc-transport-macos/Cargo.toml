@@ -1,0 +1,99 @@
+[package]
+name = "dc-transport-macos"
+description = "IOBluetooth backend for device-center (RFCOMM)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", default-features = false }
+block2 = { version = "0.6.2", default-features = false }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSData",
+  "NSDictionary",
+  "NSString",
+  "NSValue",
+  "NSObject",
+  "NSRunLoop",
+  "NSThread",
+  "NSDate",
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "CFRunLoop",
+  "block2",
+] }
+objc2-io-bluetooth = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "objc2",
+  "objc2-foundation",
+  "Bluetooth",
+  "IOBluetoothDevice",
+  "IOBluetoothRFCOMMChannel",
+  "IOBluetoothSDPServiceRecord",
+  "IOBluetoothSDPUUID",
+  "IOBluetoothSDPDataElement",
+  "IOBluetoothHostController",
+  "IOBluetoothUserNotification",
+  "IOBluetoothObject",
+] }
+objc2-core-bluetooth = { version = "0.3.2", default-features = false, features = ["std", "CBManager"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+
+# The workspace lint table, verbatim, except `unsafe_code = "deny"` (the FFI module allows it) and
+# three added unsafe lints. scripts/check-ffi-lints.sh keeps this in step with the root table.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+unused_must_use = "deny"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Rule B2: library code must not panic on outside input (every byte from a device).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "warn"
+# Rule A8: no floats outside app layout (dc-app allows it with a reason).
+float_arithmetic = "deny"
+float_cmp = "deny"
+cast_precision_loss = "deny"
+# Rule A3: no wildcard arms over our own enums.
+wildcard_enum_match_arm = "deny"
+match_wildcard_for_single_variants = "deny"
+# Rule B5: every allow needs a reason.
+allow_attributes_without_reason = "deny"
+# Rule C4: complexity limits (values in clippy.toml).
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+too_many_arguments = "warn"
+type_complexity = "warn"
+# Logging goes through tracing.
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "deny"
+# Pedantic lints that are noise for this codebase.
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

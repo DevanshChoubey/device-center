@@ -300,9 +300,20 @@ fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
-#[cfg(not(unix))]
+/// On Windows the handler is installed before this returns, so a Ctrl-C after "ready" is caught.
+#[cfg(windows)]
 fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
-    Ok(async {
-        let _ = tokio::signal::ctrl_c().await;
+    let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    Ok(async move {
+        let _ = ctrl_c.recv().await;
     })
+}
+
+/// Other systems have no Ctrl-C handler here; report it rather than pretend to have interrupted.
+#[cfg(not(any(unix, windows)))]
+fn interrupt_listener() -> std::io::Result<std::future::Ready<()>> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no Ctrl-C handling on this operating system",
+    ))
 }

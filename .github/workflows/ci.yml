@@ -112,6 +112,8 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo check --workspace --all-targets --target ${{ matrix.target }}
+      # cfg-gated OS code is linted too, not just type-checked.
+      - run: cargo clippy --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
 
   boundaries:
     runs-on: ubuntu-latest
@@ -135,6 +137,8 @@ jobs:
           if [ -d crates/dc-protocol ] && cargo tree -p dc-protocol -e normal --prefix none | grep -E '^(tokio|async-std|bluer|zbus|windows|objc2|btleplug) '; then
             echo "dc-protocol must stay pure (no I/O, async or OS crates)"; exit 1
           fi
+      # Rule B1: unsafe only in dc-transport-macos's src/sys/, with its lint table kept in step.
+      - run: scripts/check-ffi-lints.sh
 
   dco:
     # Developer Certificate of Origin: every commit in a pull request must carry a

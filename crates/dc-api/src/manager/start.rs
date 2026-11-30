@@ -5,12 +5,32 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::Clock;
-use dc_transport::Transport;
+use dc_transport::{Transport, TransportError};
 
 use crate::{ApiError, DeviceManager, ManagerConfig, Repaint};
 
 /// How long [`DeviceManager::start_system`] waits for the OS Bluetooth service.
 pub const SYSTEM_START_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The [`ApiError`] for a transport that could not start: `Unsupported` is a refusal, anything
+/// else a transport failure.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "used as the `map_err` function, which hands over the error by value"
+)]
+fn api_error(e: TransportError) -> ApiError {
+    match e {
+        TransportError::Unsupported { reason } => ApiError::NotSupported { reason },
+        TransportError::AdapterMissing
+        | TransportError::AdapterOff
+        | TransportError::NotPaired
+        | TransportError::NotConnected
+        | TransportError::ProfileBusy
+        | TransportError::Timeout
+        | TransportError::Os(_)
+        | TransportError::PermissionDenied => ApiError::Transport(e.to_string()),
+    }
+}
 
 impl DeviceManager {
     /// Starts the manager on its own runtime (2 worker threads) and a `dc-api` thread.
@@ -31,43 +51,28 @@ impl DeviceManager {
     }
 
     /// Starts the manager on the operating system's Bluetooth stack, as [`DeviceManager::start`]
-    /// does with a transport: BlueZ over D-Bus on Linux. The connection to BlueZ is made on the
-    /// manager's runtime, and this call blocks until it is made or fails, for up to
-    /// [`SYSTEM_START_TIMEOUT`]. Call it off the UI thread (rule D1), for example from a
-    /// start-up thread whose result the UI polls; never on the UI thread, which must not block.
+    /// does with a transport: BlueZ over D-Bus on Linux, WinRT on Windows, IOBluetooth on macOS
+    /// (`dc_transport::system_transport`). The connection is made on the manager's runtime, and
+    /// this call blocks until it is made or fails, for up to [`SYSTEM_START_TIMEOUT`]. Call it off
+    /// the UI thread (rule D1), for example from a start-up thread whose result the UI polls;
+    /// never on the UI thread, which must not block.
     ///
     /// # Errors
-    /// - [`ApiError::Transport`] if BlueZ cannot be reached (no system bus, no answer in time).
+    /// - [`ApiError::Transport`] if the stack cannot be reached (no system bus, no answer in time).
     /// - [`ApiError::Startup`] if the runtime or its thread cannot be created.
-    /// - [`ApiError::NotSupported`] on Windows and macOS, whose Bluetooth backends are not
-    ///   written yet.
+    /// - [`ApiError::NotSupported`] if this operating system or build has no working Bluetooth
+    ///   backend (the backend says why).
     pub fn start_system(
         clock: Clock,
         repaint: Repaint,
         config: ManagerConfig,
     ) -> Result<Self, ApiError> {
-        #[cfg(target_os = "linux")]
-        {
-            Self::start_built(
-                || async {
-                    let bluez = dc_transport::BluezTransport::new()
-                        .await
-                        .map_err(|e| ApiError::Transport(e.to_string()))?;
-                    let transport: Arc<dyn Transport> = Arc::new(bluez);
-                    Ok(transport)
-                },
-                clock,
-                repaint,
-                config,
-            )
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (clock, repaint, config);
-            Err(ApiError::NotSupported {
-                reason: "device-center reaches Bluetooth devices only on Linux so far",
-            })
-        }
+        Self::start_built(
+            || async { dc_transport::system_transport().await.map_err(api_error) },
+            clock,
+            repaint,
+            config,
+        )
     }
 
     /// Starts the manager with the transport `build` makes on the manager's runtime.
@@ -210,7 +215,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     #[test]
     fn start_system_is_not_supported_off_linux() {
         let result = DeviceManager::start_system(
@@ -219,5 +224,41 @@ mod tests {
             ManagerConfig::new([0; 32]),
         );
         assert!(matches!(result, Err(ApiError::NotSupported { .. })));
+    }
+
+    #[test]
+    fn start_maps_unsupported_to_not_supported() {
+        // Behaviour defined here (Calls made item 3).
+        assert!(matches!(
+            api_error(TransportError::Unsupported {
+                reason: "no backend"
+            }),
+            ApiError::NotSupported {
+                reason: "no backend"
+            }
+        ));
+        assert!(matches!(
+            api_error(TransportError::AdapterOff),
+            ApiError::Transport(m) if m == "the Bluetooth adapter is switched off"
+        ));
+        let result = DeviceManager::start_built(
+            || async {
+                Err(api_error(TransportError::Unsupported {
+                    reason: "no backend",
+                }))
+            },
+            Clock::system(),
+            Arc::new(|| {}),
+            ManagerConfig::new([0; 32]),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(ApiError::NotSupported {
+                    reason: "no backend"
+                })
+            ),
+            "{result:?}"
+        );
     }
 }
