@@ -1,0 +1,18 @@
+# provenance: derived-upstream
+# upstream: galaxyBudsSocket.js :128-135, :142-232, :507-690, :715-889, galaxyBudsConfig.js :49-, c7d169b; values design/mock/index.html:515-522, ad7aa27
+# model: Galaxy Buds Pro
+# address: 02:00:00:00:00:01
+# name: Galaxy Buds Pro
+# note: the user sets Ambient Sound and the earbuds confirm
+0 out fd 03 00 61 87 7c dd
+40 in fd 28 00 61 09 00 40 3d 01 00 11 52 00 03 00 22 01 00 00 00 00 00 00 00 00 66 00 02 01 00 00 01 00 10 00 01 01 00 22 02 00 18 75 dd
+41 out fd 06 00 88 01 01 22 da 58 dd
+900 in fd 0b 00 60 00 40 3d 00 00 11 52 00 88 58 dd
+920 in fd 13 00 68 00 00 52 31 39 30 58 58 55 30 41 57 41 31 5d 01 28 94 dd
+940 in fd 04 00 77 01 ef 81 dd
+960 in fd 28 00 61 09 00 40 3d 01 00 11 52 00 03 00 22 01 00 00 00 00 00 00 00 00 66 00 02 01 00 00 01 00 10 00 01 01 00 22 02 00 18 75 dd
+1000 out fd 04 00 78 02 b2 a1 dd
+1001 out fd 03 00 61 87 7c dd
+1040 in fd 04 00 42 78 31 94 dd
+1050 in fd 04 00 77 02 8c b1 dd
+1060 in fd 28 00 61 09 00 40 3d 01 00 11 52 00 03 00 22 02 00 00 00 00 00 00 00 00 66 00 02 01 00 00 01 00 10 00 01 01 00 22 02 00 c4 bb dd
