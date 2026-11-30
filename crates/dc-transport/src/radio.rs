@@ -23,6 +23,10 @@ pub const SCAN_EVENTS: usize = 64;
 pub const ADAPTER_POLL: Duration = Duration::from_secs(2);
 /// The capacity of a [`PairSession`]'s event channel.
 pub const PAIR_EVENTS: usize = 16;
+/// The capacity of a [`PairSession`]'s answer queue. A backend has at most one prompt open, so a
+/// correct caller never has more than one answer in flight. 4 leaves room for a stale answer to a
+/// prompt that was already closed.
+pub const PAIR_ANSWERS: usize = 4;
 /// How long after a cancel a late bond is still reported as [`PairEvent::BondedAfterCancel`].
 pub const BOND_WATCH: Duration = Duration::from_secs(5);
 
@@ -64,8 +68,8 @@ pub struct Nearby {
 impl fmt::Debug for Nearby {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Nearby")
-            // `BtAddr`'s own `Debug` is masked. dc-transport has no key for a short id (a hash of
-            // a 48-bit address without one can be brute-forced back), so nothing of it is shown.
+            // `BtAddr`'s own `Debug` is fully masked. dc-transport has no key for a short id (an
+            // unkeyed hash of a 48-bit address can be brute-forced back), so none of it is shown.
             .field("addr", &self.addr)
             .field("name", &self.name.as_deref().map(Redacted::Name))
             .field("class", &self.class)
@@ -271,45 +275,81 @@ impl fmt::Debug for PairEvent {
     }
 }
 
-/// What a [`PairSession`] is told to do.
-#[allow(dead_code, reason = "sent by PairSession, read by Tasks 9 and 10")]
-#[derive(Debug)]
-pub(crate) enum PairCtl {
-    /// The user's answer to the open prompt.
-    Answer(Answer),
-    /// Cancel the pairing.
-    Cancel,
-}
-
 /// A pairing in progress. Dropping it, or [`cancel`](Self::cancel), before
 /// [`PairEvent::Bonded`] cancels the attempt; after `Bonded` it only stops watching.
+///
+/// Built only by `pair_session`, which pins the capacities, so no backend picks them.
 #[derive(Debug)]
 pub struct PairSession {
     /// The pairing's events, in order. Closed when it ends.
     pub events: mpsc::Receiver<PairEvent>,
-    ctl: mpsc::Sender<PairCtl>,
+    answers: mpsc::Sender<Answer>,
+    cancel: watch::Sender<bool>,
+}
+
+/// The backend's ends of a [`PairSession`]. Built only by [`pair_session`].
+///
+/// Rules for a backend:
+/// - Treat `cancel` becoming `true` as Cancel. It is a latch: it cannot be lost or fill up.
+/// - When the `cancel` watch closes because the handle was dropped: before `Bonded`, cancel;
+///   after `Bonded`, stop watching. So never keep a clone of the cancel sender (there is none).
+/// - Check `cancel` before acting on each answer. An answer waiting in the queue never wins over
+///   a Cancel that came after it.
+#[allow(dead_code, reason = "read by Tasks 9 and 10, which build the backends")]
+#[derive(Debug)]
+pub(crate) struct PairBackend {
+    /// Where the backend reports; capacity [`PAIR_EVENTS`].
+    pub(crate) events: mpsc::Sender<PairEvent>,
+    /// The user's answers to the open prompt; capacity [`PAIR_ANSWERS`].
+    pub(crate) answers: mpsc::Receiver<Answer>,
+    /// `false`, then `true` for good once the user cancels.
+    pub(crate) cancel: watch::Receiver<bool>,
+}
+
+/// Builds both ends of a pairing with the pinned capacities. The only way to make a
+/// [`PairSession`].
+#[allow(
+    dead_code,
+    reason = "called by Tasks 9 and 10 and by this module's tests"
+)]
+pub(crate) fn pair_session() -> (PairSession, PairBackend) {
+    let (events_tx, events) = mpsc::channel(PAIR_EVENTS);
+    let (answers, answers_rx) = mpsc::channel(PAIR_ANSWERS);
+    let (cancel, cancel_rx) = watch::channel(false);
+    (
+        PairSession {
+            events,
+            answers,
+            cancel,
+        },
+        PairBackend {
+            events: events_tx,
+            answers: answers_rx,
+            cancel: cancel_rx,
+        },
+    )
 }
 
 impl PairSession {
-    /// A session over `events`, steered through `ctl`. A closed `ctl` (this handle dropped)
-    /// means cancel before `Bonded`, otherwise stop watching.
-    #[allow(
-        dead_code,
-        reason = "built by Tasks 9 and 10, not by the type definitions"
-    )]
-    pub(crate) fn new(events: mpsc::Receiver<PairEvent>, ctl: mpsc::Sender<PairCtl>) -> Self {
-        Self { events, ctl }
-    }
-
-    /// Answers the open prompt. Never blocks: an answer that finds the control queue full or the
-    /// pairing over is dropped, because there is nothing left to answer.
+    /// Answers the open prompt. Never blocks.
+    ///
+    /// A backend has one prompt open at a time, so a correct caller has at most one answer in
+    /// flight. If the queue is full the answer is dropped (it can only be an answer to no open
+    /// prompt) and a `debug!` line says so, without naming a code. If the backend has ended
+    /// there is nothing left to answer, and nothing happens.
     pub fn answer(&self, a: Answer) {
-        self.ctl.try_send(PairCtl::Answer(a)).ok();
+        match self.answers.try_send(a) {
+            Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                tracing::debug!("pairing answer dropped: the answer queue is full");
+            }
+        }
     }
 
-    /// Cancels the pairing (before `Bonded`; afterwards it only stops watching). Never blocks.
+    /// Cancels the pairing (before `Bonded`; afterwards it only stops watching). Never blocks and
+    /// is never lost: it sets a latch, so it works however many answers are queued.
     pub fn cancel(&self) {
-        self.ctl.try_send(PairCtl::Cancel).ok();
+        self.cancel.send_replace(true);
     }
 }
 
@@ -337,5 +377,47 @@ impl fmt::Debug for Redacted<'_> {
             Self::Name(name) => write!(f, "<{} chars>", name.chars().count()),
             Self::Secret => f.write_str("***"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_is_never_lost_with_a_full_answer_queue() {
+        let (session, backend) = pair_session();
+        for _ in 0..PAIR_ANSWERS + 3 {
+            session.answer(Answer::Yes);
+        }
+        session.cancel();
+        assert!(*backend.cancel.borrow(), "the latch was not set");
+        // The queue kept exactly its capacity; the extra answers were dropped, not queued.
+        let mut backend = backend;
+        let mut queued = 0;
+        while backend.answers.try_recv().is_ok() {
+            queued += 1;
+        }
+        assert_eq!(queued, PAIR_ANSWERS);
+    }
+
+    #[test]
+    fn dropping_the_handle_closes_cancel() {
+        let (session, mut backend) = pair_session();
+        drop(session);
+        assert!(!*backend.cancel.borrow());
+        assert!(
+            backend.cancel.has_changed().is_err(),
+            "the cancel watch stayed open"
+        );
+        assert!(backend.answers.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_answer_after_the_backend_ended_is_ignored() {
+        let (session, backend) = pair_session();
+        drop(backend);
+        session.answer(Answer::No);
+        session.cancel();
     }
 }
