@@ -360,15 +360,20 @@ impl Session {
                 trace!(function, "reading applied");
                 self.initialised = true;
                 self.apply_report(message, freshness);
-                if was_get
-                    && matches!(freshness, Freshness::Snapshot { .. })
-                    && let Message::Battery(records) = message
-                {
-                    let model = self.model;
-                    self.state
-                        .send_modify(|s| battery_unnamed(s, model, records));
-                }
+                self.battery_answered(message, freshness, was_get);
             }
+        }
+    }
+
+    /// A battery reply that answered our GET: the parts it did not name are "not reported".
+    fn battery_answered(&mut self, message: &Message, freshness: Freshness, was_get: bool) {
+        if was_get
+            && matches!(freshness, Freshness::Snapshot { .. })
+            && let Message::Battery(records) = message
+        {
+            let model = self.model;
+            self.state
+                .send_modify(|s| battery_unnamed(s, model, records));
         }
     }
 
