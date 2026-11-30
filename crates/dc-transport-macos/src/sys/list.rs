@@ -16,10 +16,10 @@
 
 use super::runloop::{Job, spawn};
 use crate::addr::parse_address_string;
-use crate::bridge::Bridge;
+use crate::bridge::{Bridge, answer_within};
 use crate::error::{MacError, from_authorization, from_power_state};
 use crate::host::host_from_env;
-use crate::raw::{PnpId, RawDevice, device_name, pnp_from_numbers};
+use crate::raw::{CALL_TIMEOUT, PnpId, RawDevice, device_name, pick_pnp, pnp_from_record};
 use crate::uuid::expand_uuid;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -27,7 +27,7 @@ use objc2_core_bluetooth::CBManager;
 use objc2_foundation::NSString;
 use objc2_io_bluetooth::{
     IOBluetoothDevice, IOBluetoothHostController, IOBluetoothSDPDataElement,
-    IOBluetoothSDPServiceRecord, IOBluetoothSDPUUID,
+    IOBluetoothSDPServiceRecord,
 };
 use tokio::sync::oneshot;
 
@@ -35,10 +35,6 @@ use tokio::sync::oneshot;
 ///
 /// derived-doc: Bluetooth Assigned Numbers, SDP attribute IDs (read 2026-11-30).
 const ATTR_SERVICE_CLASS_ID_LIST: u16 = 0x0001;
-/// The Device ID (`PnP` information) service class.
-///
-/// derived-doc: Device ID Profile 1.3 (read 2026-11-30): service class 0x1200.
-const PNP_SERVICE_CLASS: u16 = 0x1200;
 /// `VendorID` attribute.
 const ATTR_VENDOR_ID: u16 = 0x0201;
 /// `ProductID` attribute.
@@ -51,7 +47,7 @@ const ATTR_VENDOR_ID_SOURCE: u16 = 0x0205;
 /// A handle to the IOBluetooth thread. Cheap to clone; holds only the job bridge.
 #[derive(Clone)]
 pub struct MacBluetooth {
-    bridge: Bridge<Job>,
+    pub(super) bridge: Bridge<Job>,
 }
 
 impl MacBluetooth {
@@ -70,8 +66,14 @@ impl MacBluetooth {
         Ok(Self { bridge })
     }
 
-    /// Runs `work` on the run-loop thread and awaits its answer.
-    async fn call<T: Send + 'static>(
+    /// Runs `work` on the run-loop thread and awaits its answer for at most [`CALL_TIMEOUT`].
+    ///
+    /// A call that times out may still run later; its answer is then dropped, so a job with a
+    /// lasting effect must be undone by its caller (the RFCOMM open does, with a close guard).
+    ///
+    /// # Errors
+    /// `Timeout` when the thread does not answer in time, `Stopped` when it is gone.
+    pub(super) async fn call<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> Result<T, MacError> + Send + 'static,
     ) -> Result<T, MacError> {
@@ -81,7 +83,7 @@ impl MacBluetooth {
             let _ = answer.send(work());
         });
         self.bridge.send(job)?;
-        wait.await.map_err(|_| MacError::Stopped)?
+        answer_within(wait, CALL_TIMEOUT).await
     }
 
     /// Lists the paired devices, sorted by address.
@@ -102,7 +104,7 @@ impl MacBluetooth {
 }
 
 /// The authorization check, then the adapter's power state.
-fn check_ready() -> Result<(), MacError> {
+pub(super) fn check_ready() -> Result<(), MacError> {
     // SAFETY: a class method with no arguments (a documented replacement for the deprecated
     // `-authorization`); derived-doc
     // https://developer.apple.com/documentation/corebluetooth/cbmanager/authorization-swift.type.property
@@ -189,33 +191,38 @@ fn service_uuids(device: &IOBluetoothDevice) -> Option<Vec<[u8; 16]>> {
     let services = unsafe { device.services() }?;
     let mut out = Vec::new();
     for object in &services {
-        let Some(record) = object.downcast_ref::<IOBluetoothSDPServiceRecord>() else {
-            continue;
-        };
-        // SAFETY: a lookup on a live service record.
-        let Some(list) = (unsafe { record.getAttributeDataElement(ATTR_SERVICE_CLASS_ID_LIST) })
-        else {
-            continue;
-        };
-        // SAFETY: a plain read on a live data element.
-        let Some(items) = (unsafe { list.getArrayValue() }) else {
-            continue;
-        };
-        for item in &items {
-            let Some(element) = item.downcast_ref::<IOBluetoothSDPDataElement>() else {
-                continue;
-            };
-            // SAFETY: a plain read on a live data element; `None` unless it is a UUID.
-            let Some(uuid) = (unsafe { element.getUUIDValue() }) else {
-                continue;
-            };
-            // `IOBluetoothSDPUUID` is an `NSData` subclass holding the UUID's 2, 4 or 16 bytes.
-            if let Some(full) = expand_uuid(&uuid.to_vec()) {
-                out.push(full);
-            }
+        if let Some(record) = object.downcast_ref::<IOBluetoothSDPServiceRecord>() {
+            out.extend(record_class_uuids(record));
         }
     }
     Some(out)
+}
+
+/// The UUIDs in one record's `ServiceClassIDList`.
+fn record_class_uuids(record: &IOBluetoothSDPServiceRecord) -> Vec<[u8; 16]> {
+    let mut out = Vec::new();
+    // SAFETY: a lookup on a live service record.
+    let Some(list) = (unsafe { record.getAttributeDataElement(ATTR_SERVICE_CLASS_ID_LIST) }) else {
+        return out;
+    };
+    // SAFETY: a plain read on a live data element.
+    let Some(items) = (unsafe { list.getArrayValue() }) else {
+        return out;
+    };
+    for item in &items {
+        let Some(element) = item.downcast_ref::<IOBluetoothSDPDataElement>() else {
+            continue;
+        };
+        // SAFETY: a plain read on a live data element; `None` unless it is a UUID.
+        let Some(uuid) = (unsafe { element.getUUIDValue() }) else {
+            continue;
+        };
+        // `IOBluetoothSDPUUID` is an `NSData` subclass holding the UUID's 2, 4 or 16 bytes.
+        if let Some(full) = expand_uuid(&uuid.to_vec()) {
+            out.push(full);
+        }
+    }
+    out
 }
 
 /// A numeric attribute of a service record, if present and numeric.
@@ -227,16 +234,25 @@ fn number_attribute(record: &IOBluetoothSDPServiceRecord, id: u16) -> Option<u64
     Some(number.unsignedLongLongValue())
 }
 
-/// The `PnP` ID from the cached Device ID record, if all four attributes fit 16 bits.
+/// The `PnP` ID of the cached Device ID records (class 0x1200 only, review I2; there may be
+/// several), picked by [`pick_pnp`].
 fn pnp_id(device: &IOBluetoothDevice) -> Option<PnpId> {
-    // SAFETY: a class method taking a plain integer.
-    let class = unsafe { IOBluetoothSDPUUID::uuid16(PNP_SERVICE_CLASS) }?;
-    // SAFETY: a lookup on a live device with a live UUID object; reads the cached records.
-    let record = unsafe { device.getServiceRecordForUUID(Some(&class)) }?;
-    pnp_from_numbers(
-        number_attribute(&record, ATTR_VENDOR_ID_SOURCE),
-        number_attribute(&record, ATTR_VENDOR_ID),
-        number_attribute(&record, ATTR_PRODUCT_ID),
-        number_attribute(&record, ATTR_VERSION),
-    )
+    // SAFETY: a plain property read on a live device object; `None` when no SDP query ran.
+    let services = unsafe { device.services() }?;
+    let ids: Vec<PnpId> = services
+        .iter()
+        .filter_map(|object| {
+            let record = object.downcast_ref::<IOBluetoothSDPServiceRecord>()?;
+            pnp_from_record(
+                &record_class_uuids(record),
+                [
+                    number_attribute(record, ATTR_VENDOR_ID_SOURCE),
+                    number_attribute(record, ATTR_VENDOR_ID),
+                    number_attribute(record, ATTR_PRODUCT_ID),
+                    number_attribute(record, ATTR_VERSION),
+                ],
+            )
+        })
+        .collect();
+    pick_pnp(&ids)
 }

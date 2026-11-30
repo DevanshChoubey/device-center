@@ -1,8 +1,8 @@
 //! The macOS (IOBluetooth) backend's entry point. The backend itself lives in
 //! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
-//! Listing and forgetting work; `open` and `events` come with the RFCOMM and notification tracks
-//! (M4a, M4b). `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
+//! Listing, forgetting and `open` (an RFCOMM channel) work; `events` comes with the notification
+//! track (M4b). `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
 
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
@@ -15,7 +15,8 @@ use dc_transport_macos::{EVENT_CAPACITY, MacBluetooth};
 #[cfg(target_os = "macos")]
 use tokio::sync::mpsc;
 
-/// The IOBluetooth transport: paired-device listing and forget (which macOS refuses).
+/// The IOBluetooth transport: paired-device listing, RFCOMM `open`, and forget (which macOS
+/// refuses).
 #[cfg(target_os = "macos")]
 #[derive(Clone)]
 pub struct MacTransport {
@@ -49,10 +50,16 @@ impl Transport for MacTransport {
         addr: crate::BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
-        let _ = (addr, profile);
-        Box::pin(async {
-            Err(TransportError::Unsupported {
-                reason: "device-center cannot open this device on macOS yet",
+        Box::pin(async move {
+            let LinkProfile::Rfcomm { service } = profile;
+            let raw = self
+                .bluetooth
+                .open_rfcomm(addr.0, service.0)
+                .await
+                .map_err(map_error)?;
+            Ok(Link {
+                rx: raw.rx,
+                tx: raw.tx,
             })
         })
     }

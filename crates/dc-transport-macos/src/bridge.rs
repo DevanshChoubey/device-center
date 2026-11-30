@@ -181,6 +181,22 @@ impl<J> BridgeQueue<J> {
     }
 }
 
+/// Awaits a job's answer for at most `limit`.
+///
+/// # Errors
+/// `Timeout` when the run-loop thread has not answered in time (D2); `Stopped` when the answer was
+/// dropped unsent. Otherwise the job's own result.
+pub async fn answer_within<T>(
+    wait: tokio::sync::oneshot::Receiver<Result<T, MacError>>,
+    limit: std::time::Duration,
+) -> Result<T, MacError> {
+    match tokio::time::timeout(limit, wait).await {
+        Err(_elapsed) => Err(MacError::Timeout),
+        Ok(Err(_dropped)) => Err(MacError::Stopped),
+        Ok(Ok(result)) => result,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,5 +325,21 @@ mod tests {
         drop(second);
         assert_eq!(woke.load(SeqCst), 1);
         assert!(queue.is_closed());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_run_loop_answers_timeout() {
+        // M3 review m4 / D2: a call has a time bound.
+        let limit = std::time::Duration::from_secs(10);
+        let (answer, wait) = oneshot::channel::<Result<u8, MacError>>();
+        let pending = tokio::spawn(answer_within(wait, limit));
+        assert_eq!(pending.await.unwrap(), Err(MacError::Timeout));
+        drop(answer);
+        let (answer, wait) = oneshot::channel::<Result<u8, MacError>>();
+        drop(answer);
+        assert_eq!(answer_within(wait, limit).await, Err(MacError::Stopped));
+        let (answer, wait) = oneshot::channel::<Result<u8, MacError>>();
+        answer.send(Err(MacError::AdapterOff)).unwrap();
+        assert_eq!(answer_within(wait, limit).await, Err(MacError::AdapterOff));
     }
 }

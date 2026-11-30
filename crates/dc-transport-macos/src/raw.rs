@@ -1,10 +1,14 @@
 //! Plain data the IOBluetooth layer hands to the transport adapter, free of macOS types.
 
+use crate::uuid::expand_uuid;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
 /// How long an `open` may take before it answers a timeout.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one job may take on the run-loop thread before its caller answers a timeout (D2).
+/// Behaviour defined here; the docs give no figure.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bytes read from the socket per chunk.
 pub const READ_CHUNK: usize = 1024;
 /// Capacity of each direction of a [`RawLink`].
@@ -44,6 +48,32 @@ pub fn pnp_from_numbers(
         product: u16::try_from(product?).ok()?,
         version: u16::try_from(version?).ok()?,
     })
+}
+
+/// The `PnP` ID of one service record, only if its `ServiceClassIDList` names the Device ID class
+/// 0x1200, as W3 does (review I2, carry m8): attributes 0x0201..0x0205 mean something else in
+/// other classes (a HID record would otherwise report a bogus vendor). `numbers` are the
+/// `VendorIDSource`, `VendorID`, `ProductID` and `Version` attributes, in that order.
+#[must_use]
+pub fn pnp_from_record(class_uuids: &[[u8; 16]], numbers: [Option<u64>; 4]) -> Option<PnpId> {
+    let did = expand_uuid(&[0x12, 0x00])?;
+    if !class_uuids.contains(&did) {
+        return None;
+    }
+    let [source, vendor, product, version] = numbers;
+    pnp_from_numbers(source, vendor, product, version)
+}
+
+/// Picks the Device ID a listing reports, as W3's `pick_pnp` does (M3 review m8). Device ID
+/// Profile 1.3 allows a `VendorIDSource` other than 1 (Bluetooth SIG) and 2 (USB-IF); such a
+/// record is never preferred, so it cannot be matched as a vendor (rule A1). With no known-source
+/// record the first one is kept as is.
+#[must_use]
+pub fn pick_pnp(ids: &[PnpId]) -> Option<PnpId> {
+    ids.iter()
+        .find(|p| matches!(p.source, 1 | 2))
+        .or(ids.first())
+        .copied()
 }
 
 /// A device name from an optional macOS string: nil and empty are both no name.
@@ -140,5 +170,45 @@ mod tests {
             device_name(Some("Studio".to_owned())),
             Some("Studio".to_owned())
         );
+    }
+
+    #[test]
+    fn a_known_vendor_source_is_preferred() {
+        // Behaviour defined here, mirroring dc-transport-windows `pick_pnp` (M3 review m8).
+        let id = |source| PnpId {
+            source,
+            vendor: 1,
+            product: 2,
+            version: 3,
+        };
+        assert_eq!(pick_pnp(&[]), None);
+        assert_eq!(pick_pnp(&[id(7), id(2), id(1)]), Some(id(2)));
+        assert_eq!(pick_pnp(&[id(7), id(8)]), Some(id(7)));
+    }
+
+    #[test]
+    fn only_a_device_id_record_gives_a_pnp_id() {
+        // Review I2 / carry m8, as W3 does: attributes 0x0201..0x0205 mean something else in other
+        // classes. derived-doc: HID Profile 1.1 SDP table (0x0201 HIDParserVersion, 0x0202
+        // HIDDeviceSubclass, 0x0203 HIDCountryCode, 0x0205 HIDReconnectInitiate, a boolean) and
+        // Device ID Profile 1.3 (class 0x1200), both read 2026-12-01 from the specs' attribute
+        // tables as cited in dc-transport-windows `sdp.rs`.
+        let did = expand_uuid(&[0x12, 0x00]).unwrap();
+        let hid = expand_uuid(&[0x11, 0x24]).unwrap();
+        let hid_numbers = [Some(1), Some(0x0111), Some(0x40), Some(0)];
+        assert_eq!(pnp_from_record(&[hid], hid_numbers), None);
+        assert_eq!(
+            pnp_from_record(
+                &[hid, did],
+                [Some(1), Some(0x054C), Some(0x0D58), Some(0x0C00)]
+            ),
+            Some(PnpId {
+                source: 1,
+                vendor: 0x054C,
+                product: 0x0D58,
+                version: 0x0C00
+            })
+        );
+        assert_eq!(pnp_from_record(&[did], [None, None, None, None]), None);
     }
 }
