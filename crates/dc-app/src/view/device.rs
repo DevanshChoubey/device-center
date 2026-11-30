@@ -430,6 +430,24 @@ mod tests {
     use super::*;
     use crate::view::fixtures::{at, live_at, now, percent, read_at, studio_cans};
 
+    // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
+    #[test]
+    fn art_for_draws_the_mocks_art_for_each_class() {
+        let cases = [
+            (Some(DeviceClass::Headphones), Art::Headphones),
+            (Some(DeviceClass::Earbuds), Art::Earbuds),
+            (Some(DeviceClass::Watch), Art::Watch),
+            (Some(DeviceClass::Band), Art::Watch),
+            (Some(DeviceClass::Mic), Art::Mic),
+            (Some(DeviceClass::Ring), Art::Mic),
+            (Some(DeviceClass::Other), Art::Mic),
+            (None, Art::Mic),
+        ];
+        for (class, art) in cases {
+            assert_eq!(art_for(class), art, "{class:?}");
+        }
+    }
+
     /// `ReadError::NotReadYet`'s message (dc-core reading.rs).
     const NOT_READ_YET: &str = "not read from the device yet";
 

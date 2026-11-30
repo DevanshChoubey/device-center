@@ -845,6 +845,21 @@ mod snapshots {
     /// Draws `draw` on the theme's window colour and checks it against
     /// `tests/snapshots/widgets_<name>_<theme>.png`.
     fn shot(name: &str, size: Vec2, draw: impl Fn(&mut egui::Ui, &mut Svgs, &Palette)) {
+        shot_steps(name, size, false, draw);
+    }
+
+    /// As [`shot`] for a drawing that asks for a repaint every frame (a spinner): the harness
+    /// takes four fixed steps instead of waiting for it to settle.
+    fn shot_animated(name: &str, size: Vec2, draw: impl Fn(&mut egui::Ui, &mut Svgs, &Palette)) {
+        shot_steps(name, size, true, draw);
+    }
+
+    fn shot_steps(
+        name: &str,
+        size: Vec2,
+        animated: bool,
+        draw: impl Fn(&mut egui::Ui, &mut Svgs, &Palette),
+    ) {
         let mut results = egui_kittest::SnapshotResults::new();
         for (theme, pal) in [("dark", dark()), ("light", light())] {
             let mut svgs = Svgs::default();
@@ -859,7 +874,11 @@ mod snapshots {
                     draw(ui, &mut svgs, &pal);
                 });
             fonts::install(&h.ctx);
-            h.run();
+            if animated {
+                h.run_steps(4);
+            } else {
+                h.run();
+            }
             h.snapshot(format!("widgets_{name}_{theme}"));
             results.extend_harness(&mut h);
         }
@@ -1003,6 +1022,229 @@ mod snapshots {
                 ui.add_space(10.0);
             }
         });
+    }
+
+    fn three(
+        on: ListeningMode,
+        pending: Option<ListeningMode>,
+        enabled: bool,
+        status: ModeStatus,
+        ambient: Option<AmbientView>,
+    ) -> ModeBlock {
+        mode_block(on, pending, enabled, status, ambient)
+    }
+
+    #[test]
+    fn batteries_and_mini_batteries() {
+        shot("batteries", vec2(420.0, 420.0), |ui, svgs, pal| {
+            let two = [
+                part("Left", Some(72), false, Level::Ok),
+                part("Right", Some(12), false, Level::Low),
+            ];
+            batteries(ui, &two, svgs, pal);
+            let more = [
+                part("Left", Some(40), true, Level::Ok),
+                part("Case", None, false, Level::Ok),
+                part("Right", Some(25), false, Level::Mid),
+            ];
+            batteries(ui, &more, svgs, pal);
+            batteries(
+                ui,
+                &[part("Headphones", Some(61), false, Level::Old)],
+                svgs,
+                pal,
+            );
+            mini_batteries(ui, &two, false, pal);
+            mini_batteries(ui, &more, false, pal);
+            mini_batteries(ui, &two, true, pal);
+            mini_batteries(
+                ui,
+                &[part("Headphones", Some(72), false, Level::Ok)],
+                false,
+                pal,
+            );
+        });
+    }
+
+    #[test]
+    fn rings() {
+        shot("rings", vec2(330.0, 60.0), |ui, _, pal| {
+            let views = [
+                ring_view(Some(88), RingColor::Green, false),
+                ring_view(Some(25), RingColor::Orange, false),
+                ring_view(Some(12), RingColor::Red, false),
+                ring_view(Some(60), RingColor::Grey, false),
+                ring_view(None, RingColor::Grey, true),
+                ring_view(Some(100), RingColor::Green, false),
+            ];
+            let mut x = 30.0;
+            for view in &views {
+                ring(ui.painter(), Pos2::new(x, 30.0), view, pal);
+                x += 52.0;
+            }
+        });
+    }
+
+    #[test]
+    fn nav_items() {
+        shot("nav_items", vec2(256.0, 460.0), |ui, svgs, pal| {
+            let full = ring_view(Some(72), RingColor::Green, false);
+            let low = ring_view(Some(12), RingColor::Red, false);
+            let grey = ring_view(Some(72), RingColor::Grey, false);
+            let nothing = ring_view(None, RingColor::Grey, true);
+            for (item, active) in [
+                (nav(status(), false, false, full), true),
+                (nav(status(), false, true, low), false),
+                (
+                    nav(
+                        NavSub::Warn("Link lost at 14:29".to_owned()),
+                        true,
+                        false,
+                        grey,
+                    ),
+                    false,
+                ),
+                (
+                    nav(
+                        NavSub::Seen("Last seen 19:05".to_owned()),
+                        true,
+                        false,
+                        nothing,
+                    ),
+                    false,
+                ),
+                (
+                    nav(
+                        NavSub::Status {
+                            percent: None,
+                            what: "Noise Cancelling, with a very long name".to_owned(),
+                        },
+                        false,
+                        false,
+                        nothing,
+                    ),
+                    false,
+                ),
+            ] {
+                nav_item(ui, svgs, &item, active, pal);
+                ui.add_space(4.0);
+            }
+            badge(ui, 3, pal);
+            ui.add_space(4.0);
+            badge(ui, 1234, pal);
+        });
+    }
+
+    #[test]
+    fn modes_states() {
+        shot_animated("modes", vec2(700.0, 900.0), |ui, svgs, pal| {
+            let nc = ListeningMode::NoiseCancelling;
+            let failed = ModeStatus::Failed {
+                requested: ListeningMode::Ambient,
+                still: nc,
+            };
+            let blocks = [
+                three(nc, None, true, confirmed(nc), None),
+                three(
+                    nc,
+                    Some(ListeningMode::Ambient),
+                    true,
+                    ModeStatus::Waiting {
+                        mode: ListeningMode::Ambient,
+                    },
+                    None,
+                ),
+                three(nc, None, true, failed, None),
+                three(nc, None, false, ModeStatus::LastKnown, None),
+                three(
+                    ListeningMode::Ambient,
+                    None,
+                    true,
+                    confirmed(ListeningMode::Ambient),
+                    Some(ambient_view(true, false)),
+                ),
+                three(
+                    ListeningMode::Ambient,
+                    None,
+                    false,
+                    ModeStatus::LastKnown,
+                    Some(ambient_view(false, false)),
+                ),
+            ];
+            for block in &blocks {
+                group(ui, pal, |ui| {
+                    modes(ui, block, "Studio Cans", TONE, false, svgs, pal);
+                });
+                ui.add_space(8.0);
+            }
+        });
+    }
+
+    #[test]
+    fn modes_compact_states() {
+        shot_animated("modes_compact", vec2(340.0, 150.0), |ui, svgs, pal| {
+            let nc = ListeningMode::NoiseCancelling;
+            modes(
+                ui,
+                &three(nc, None, true, confirmed(nc), None),
+                "Studio Cans",
+                TONE,
+                true,
+                svgs,
+                pal,
+            );
+            modes(
+                ui,
+                &three(
+                    nc,
+                    Some(ListeningMode::Ambient),
+                    true,
+                    ModeStatus::Waiting {
+                        mode: ListeningMode::Ambient,
+                    },
+                    None,
+                ),
+                "Studio Cans",
+                TONE,
+                true,
+                svgs,
+                pal,
+            );
+        });
+    }
+
+    fn dialog_shot(name: &str, body: &[(&str, bool)]) {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (theme, pal) in [("dark", dark()), ("light", light())] {
+            let mut svgs = Svgs::default();
+            let mut h = Harness::builder()
+                .with_size(vec2(520.0, 560.0))
+                .with_pixels_per_point(1.0)
+                .wgpu()
+                .build_ui(|ui| {
+                    ui.painter()
+                        .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, pal.window);
+                    let spec = DialogSpec {
+                        body,
+                        ..forget_spec(&pal)
+                    };
+                    dialog(ui.ctx(), &spec, &mut svgs, &pal);
+                });
+            fonts::install(&h.ctx);
+            h.run();
+            h.snapshot(format!("widgets_{name}_{theme}"));
+            results.extend_harness(&mut h);
+        }
+    }
+
+    #[test]
+    fn dialog_forget() {
+        dialog_shot("dialog_forget", &FORGET_BODY);
+    }
+
+    #[test]
+    fn dialog_find() {
+        dialog_shot("dialog_find", &FIND_BODY);
     }
 }
 
@@ -1398,6 +1640,44 @@ fn modes_geometry_and_colours() {
     assert_eq!(ink, Color32::WHITE);
     let (ink, ..) = text_named(&h, "Off").unwrap();
     assert_eq!(ink, pal.text_2);
+}
+
+// derived-doc: design/mock/index.html:256 (`grid-template-columns: repeat(n, 1fr)`, gap 4): the
+// segments come from the view model, so four buttons (NC, Wind, Ambient, Off) get four equal
+// columns. Wind has no mock icon (docs/m2-mock-gaps.md G2), so none is drawn for it.
+#[test]
+fn modes_lays_out_four_segments_and_draws_no_icon_for_wind() {
+    let pal = dark();
+    let buttons = [
+        ListeningMode::NoiseCancelling,
+        ListeningMode::Wind,
+        ListeningMode::Ambient,
+        ListeningMode::Off,
+    ]
+    .map(|mode| mode_button(mode, mode == ListeningMode::NoiseCancelling, false, true))
+    .to_vec();
+    let block = ModeBlock {
+        buttons,
+        status: confirmed(ListeningMode::NoiseCancelling),
+        ambient: None,
+    };
+    let h = modes_harness(block, false, pal);
+    let rects = rect_shapes(&h);
+    let pill = rects
+        .iter()
+        .find(|r| r.fill == pal.fill && r.rect.height() == 58.0)
+        .expect("the pill");
+    let on: Vec<_> = rects.iter().filter(|r| r.fill == TONE).collect();
+    assert_eq!(on.len(), 1, "one segment is on");
+    assert!((on[0].rect.width() - (pill.rect.width() - 2.0 - 10.0 - 12.0) / 4.0).abs() < 0.5);
+    for label in [
+        "Noise Cancelling",
+        "Wind Noise Reduction",
+        "Ambient Sound",
+        "Off",
+    ] {
+        assert!(text_named(&h, label).is_some(), "{label} is drawn");
+    }
 }
 
 // derived-doc: design/mock/index.html:269 (`.mode:disabled { opacity: .45 }`): 255 x .45 = 114.75,

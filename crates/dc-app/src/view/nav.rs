@@ -226,6 +226,38 @@ mod tests {
         at, commute_buds, gym_buds, live_at, lost, now, percent, read_at, setting, studio_cans,
     };
 
+    // derived-doc: design/mock/index.html:784 (`<b>72%</b> · what`).
+    #[test]
+    fn sub_parts_split_the_bold_charge_from_the_rest() {
+        let status = |percent, what: &str| NavSub::Status {
+            percent,
+            what: what.to_owned(),
+        };
+        assert_eq!(
+            status(Some(72), "Noise Cancelling").parts(),
+            (Some("72%".to_owned()), " · Noise Cancelling".to_owned())
+        );
+        assert_eq!(
+            status(None, "Noise Cancelling").parts(),
+            (
+                Some(UNKNOWN_PERCENT.to_owned()),
+                " · Noise Cancelling".to_owned()
+            )
+        );
+        assert_eq!(
+            status(Some(5), "").parts(),
+            (Some("5%".to_owned()), String::new())
+        );
+        assert_eq!(
+            NavSub::Warn("Link lost at 14:29".to_owned()).parts(),
+            (None, "Link lost at 14:29".to_owned())
+        );
+        assert_eq!(
+            NavSub::Seen("Last seen 19:05".to_owned()).parts(),
+            (None, "Last seen 19:05".to_owned())
+        );
+    }
+
     fn phone() -> DeviceSnapshot {
         DeviceSnapshot::not_connected(
             DeviceId::from_bytes([9; 16]),

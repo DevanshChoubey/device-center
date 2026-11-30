@@ -256,6 +256,9 @@ fn segments(
     let n = super::count(block.buttons.len().max(1));
     let each = (inner.width() - gap * (n - 1.0)) / n;
     let mut picked = None;
+    // One auto id per block, so two blocks in the same `Ui` never share segment ids.
+    let base = ui.next_auto_id();
+    ui.skip_ahead_auto_ids(1);
     for (index, button) in block.buttons.iter().enumerate() {
         let left = inner.left() + (each + gap) * super::count(index);
         let rect = Rect::from_min_size(pos2(left, inner.top()), vec2(each, form.height));
@@ -264,7 +267,7 @@ fn segments(
         } else {
             button.label
         };
-        let response = ui.interact(rect, ui.id().with(("dc-mode", index)), Sense::click());
+        let response = ui.interact(rect, base.with(("dc-mode", index)), Sense::click());
         response.widget_info(|| {
             WidgetInfo::selected(
                 WidgetType::RadioButton,

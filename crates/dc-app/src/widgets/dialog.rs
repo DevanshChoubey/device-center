@@ -175,7 +175,8 @@ fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) 
     let gap = DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP);
     let (area, _) = ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
     ui.painter().galley(
-        pos2(area.center().x - body.size().x / 2.0, area.top()),
+        // `halign: Center` already puts the galley's rect around its anchor x.
+        pos2(area.center().x, area.top()),
         body,
         pal.text_2,
     );

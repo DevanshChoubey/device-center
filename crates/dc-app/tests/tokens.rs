@@ -703,6 +703,11 @@ fn widget_effects_match_mock_css() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "one table of mock-CSS-vs-constant pairs; splitting it would only scatter the table"
+)]
 fn widget_kit_ii_sizes_match_mock_css() {
     // derived-doc: design/mock/index.html:99-128, :228-240, :254-275, :298-307, :327-340,
     // :355-358 (each constant's line cite is on it in size.rs).
