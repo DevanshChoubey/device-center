@@ -7,3 +7,5 @@
 
 pub mod hdlc;
 pub mod models;
+pub mod proto;
+pub mod rpc;
