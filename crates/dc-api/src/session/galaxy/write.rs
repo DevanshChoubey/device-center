@@ -33,6 +33,8 @@ use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
+/// The feature named when a Galaxy session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -376,6 +378,13 @@ impl Session {
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
         let galaxy = match setting {
             Setting::Galaxy(galaxy) => galaxy,
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_GFPS,
+                    model: self.model.name,
+                });
+            }
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)

@@ -10,7 +10,8 @@
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
-//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`), and addresses, identifiers and
+//! unknown payloads inside Fast Pair frames (`dc_protocol::gfps::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
@@ -23,7 +24,8 @@ use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::gfps::scrub::GfpsScrubber;
+use dc_protocol::model::{DeviceFacts, GFPS_UUID, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -39,6 +41,9 @@ pub const PROTOCOL_HEADER: &str = "protocol";
 /// The only value of [`PROTOCOL_HEADER`]: the device advertises the Sony v2 service. An absent
 /// header means v1.
 pub const PROTOCOL_V2: &str = "v2";
+
+/// The value of [`PROTOCOL_HEADER`] for a device that speaks the Google Fast Pair message stream.
+pub const PROTOCOL_GFPS: &str = "gfps";
 
 /// The address a recording uses instead of the device's (rule E8: locally administered range).
 pub const RECORDING_ADDRESS: &str = "02:00:00:00:00:01";
@@ -347,6 +352,7 @@ impl Transport for Tap {
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -392,6 +398,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Google Fast Pair message stream frames.
+    Gfps(GfpsScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +407,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Gfps(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +415,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Gfps(s) => s.finish(),
         }
     }
 }
@@ -605,5 +615,17 @@ mod tests {
         let want = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"Desk Laptop"));
         assert_eq!(seen[0].bytes, want);
         assert_eq!(seen[0].masked, 1);
+    }
+
+    // derived-doc: https://developers.google.com/nearby/fast-pair/specifications/extensions/deviceinformation
+    // (`03 02` carries the BLE address), read 2026-11-30: on the Fast Pair service the frame is
+    // read as a message stream and its address bytes are zeroed.
+    #[tokio::test(start_paused = true)]
+    async fn gfps_link_uses_the_gfps_scrubber() {
+        let frame = [0x03, 0x02, 0x00, 0x06, 0x02, 0x00, 0x00, 0x00, 0x00, 0x07];
+        let seen = recorded_on(GFPS_UUID, &frame).await;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, [0x03, 0x02, 0x00, 0x06, 0, 0, 0, 0, 0, 0]);
+        assert_eq!((seen[0].masked, seen[0].unmasked), (1, 0));
     }
 }

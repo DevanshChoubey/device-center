@@ -1,0 +1,104 @@
+//! The device manager's Fast Pair decisions: which devices are Fast Pair, and that a brand
+//! module always wins over Fast Pair (plan "Recognition and precedence").
+
+use dc_protocol::model::{
+    GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
+};
+
+use super::*;
+
+fn device(uuids: Vec<Uuid128>, name: Option<&str>, modalias: Option<&str>) -> PairedDevice {
+    PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 9]),
+        name: name.map(str::to_owned),
+        modalias: modalias.map(str::to_owned),
+        uuids,
+        connected: true,
+    }
+}
+
+// derived-upstream: enhancedDeviceSupportManager.js:102-207 (GFPS is the last check, the first
+// match wins), c7d169b
+#[test]
+fn fast_pair_alone_is_gfps() {
+    let d = device(vec![GFPS_UUID], None, None);
+    assert_eq!(Kind::of(&d), Kind::Gfps(GFPS_UUID));
+}
+
+// derived-upstream: enhancedDeviceSupportManager.js:102-207, c7d169b: a brand check earlier in
+// the list answers first, whether or not the model has a ported session (plan call 1)
+#[test]
+fn brand_wins_over_fast_pair() {
+    // derived-upstream: cfg/WH-1000XM5.js modaliasPrefix, c7d169b
+    let xm5 = device(
+        vec![SONY_V2_UUID, GFPS_UUID],
+        Some("Studio Cans"),
+        Some("bluetooth:v054Cp0DF0d0C00"),
+    );
+    assert!(
+        matches!(Kind::of(&xm5), Kind::SonyV2 { .. }),
+        "{:?}",
+        Kind::of(&xm5)
+    );
+
+    // derived-upstream: galaxyBudsDetector.js (MEP + SPP + colour id 0x012A is a Buds Pro), c7d169b
+    let pro_uuids = |extra: &str| {
+        vec![
+            GALAXY_MEP_UUID,
+            SPP_UUID,
+            Uuid128::parse(extra).unwrap(),
+            GFPS_UUID,
+        ]
+    };
+    let pro = device(
+        pro_uuids("d908aab5-7a90-4cbe-8641-86a553db012a"),
+        Some("Pocket Buds"),
+        None,
+    );
+    assert!(
+        matches!(Kind::of(&pro), Kind::Galaxy(..)),
+        "{:?}",
+        Kind::of(&pro)
+    );
+}
+
+// derived-upstream: enhancedDeviceSupportManager.js:184-191 (a `pending` answer stops the loop),
+// c7d169b
+#[test]
+fn sony_waiting_for_modalias_is_not_fast_pair() {
+    let d = device(vec![SONY_V1_UUID, GFPS_UUID], Some("Studio Cans"), None);
+    assert_eq!(Kind::of(&d), Kind::NeedsModalias);
+}
+
+// derived-upstream: enhancedDeviceSupportManager.js:102-207 (`isSonyV1` says no, the loop goes
+// on to `isGfps`), c7d169b
+#[test]
+fn sony_uuid_without_table_entry_falls_back() {
+    let d = device(
+        vec![SONY_V1_UUID, GFPS_UUID],
+        Some("Studio Cans"),
+        Some("bluetooth:v0000p0000d0000"),
+    );
+    assert_eq!(Kind::of(&d), Kind::Gfps(GFPS_UUID));
+}
+
+// derived-upstream: gfpsDevice.js:17-19 (the Maestro UUID is skipped), c7d169b
+#[test]
+fn maestro_uuid_is_not_fast_pair() {
+    let d = device(vec![GFPS_UUID, GOOGLE_MAESTRO_UUID], None, None);
+    assert_eq!(Kind::of(&d), Kind::NotRecognised);
+}
+
+#[test]
+fn gfps_snapshot_lists_without_session() {
+    let id = DeviceId::from_bytes([3; 16]);
+    let s = Kind::Gfps(GFPS_UUID).snapshot(id, None, None);
+    assert_eq!(s.model, Some("Fast Pair device"));
+    assert_eq!(s.brand, None);
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
+    assert_eq!(
+        s.gfps.as_ref().map(|g| g.noise_control.clone()),
+        Some(Reading::Error(ReadError::NotConnected))
+    );
+    assert!(matches!(&s.listening, Reading::Unsupported { .. }));
+}
