@@ -1,0 +1,287 @@
+//! The Home screen on the XM4 session of the rig.
+//!
+//! Expected copy, sizes and behaviour come from the mock (`derived-doc:
+//! design/mock/index.html:<line>, commit 2428585`) and the gap rows of `docs/m2-mock-gaps.md`,
+//! never from the app's own output.
+
+mod rig;
+
+use std::sync::Arc;
+
+use dc_api::Repaint;
+use dc_api::testing::ReplayOptions;
+use dc_app::DcApp;
+use dc_app::boot::{Boot, Source};
+use dc_app::core::AppCore;
+use dc_app::route::Route;
+use dc_core::{Clock, Freshness, LinkState, Reading, Timestamp};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use rig::{Rig, ThemeMode};
+
+/// The Studio Cans card as assistive tools name it: the name, "card", and the mode line.
+const CARD: &str = "Studio Cans card, Noise Cancelling";
+
+/// The page column: the screen is given at most 700 points (`.content-inner`,
+/// design/mock/index.html:156).
+const COLUMN: f32 = 700.0;
+/// `.cards gap` (design/mock/index.html:281).
+const CARDS_GAP: f32 = 12.0;
+
+#[test]
+fn home_dark_lists_the_connected_xm4_and_nothing_to_attend_to() {
+    // derived-doc: design/mock/index.html:583-602, commit 2428585 (`pageHome`): h1, the count line, the card with
+    // its mode, battery and freshness; the Needs attention group is hidden when it has no rows
+    // (docs/m2-mock-gaps.md G9). The mock's own list has four connected devices; the app lists
+    // the XM4 only (plan call 8), so the line reads 1 and 0.
+    let rig = Rig::state("home.dark");
+    assert_eq!(rig.count("Your devices"), 1);
+    assert_eq!(rig.count("1 connected · 0 not connected"), 1);
+    assert_eq!(rig.count(CARD), 1, "the card of Studio Cans names its mode");
+    // The card's small battery and freshness line (design/mock/index.html:298-301, :537, commit 2428585).
+    assert_eq!(rig.count("Headphones 72%"), 1);
+    // Two nodes: the sidebar's group title and the card's line.
+    assert_eq!(rig.count("Connected"), 2);
+    // G9: no group, so no title and no sidebar badge.
+    assert_eq!(rig.count("Needs attention"), 0);
+    // The groups with no devices are hidden too.
+    assert_eq!(rig.count("Not connected"), 0);
+}
+
+#[test]
+fn the_page_column_holds_the_head_and_the_card() {
+    // derived-doc: design/mock/index.html:156, :281-283, commit 2428585 (`.content-inner max-width: 700px`; two
+    // equal columns with a 12 px gap: one card is (700 - 12) / 2 wide, at the column's left).
+    let rig = Rig::state("home.dark");
+    let (given, end) = rig.screen_probe().expect("the shell recorded the screen");
+    assert_eq!(given.width(), COLUMN);
+    assert!(
+        given.contains_rect(end),
+        "the content {end:?} lies inside the column {given:?}"
+    );
+    let head = rig.rect_of("Your devices");
+    assert_eq!(head.left(), given.left());
+    assert_eq!(head.width(), COLUMN);
+    let card = rig.rect_of(CARD);
+    assert_eq!(card.left(), given.left());
+    assert_eq!(card.width(), (COLUMN - CARDS_GAP) / 2.0);
+    // derived-doc: design/mock/index.html:283-290, commit 2428585: 18 px padding and a 1 px border round the 68 px drawing at least.
+    assert!(
+        card.height() >= 68.0 + 2.0 * (18.0 + 1.0),
+        "{:?}",
+        card.height()
+    );
+}
+
+#[test]
+fn a_click_on_the_card_opens_the_device() {
+    // derived-doc: design/mock/index.html:586, :872-875, commit 2428585 (`data-dev` opens the device page).
+    let mut rig = Rig::state("home.dark");
+    let id = rig.device().id;
+    rig.click(CARD);
+    assert_eq!(rig.route(), Route::Device(id));
+}
+
+#[test]
+fn stale_home_says_the_link_was_lost_and_shows_the_values_as_old() {
+    // derived-doc: design/mock/index.html:542, :594 and :786, commit 2428585 (short freshness "Link lost 14:29";
+    // the alert; the sidebar's "Link lost at 14:29"). The alert's second line is G16's: no
+    // reconnect runs, so only the first sentence.
+    let mut rig = Rig::state("home.dark.stale");
+    assert_eq!(rig.count("Studio Cans lost connection at 14:29"), 1);
+    assert_eq!(rig.count("Link lost 14:29"), 1, "the card's freshness line");
+    assert!(rig.has("Link lost at 14:29"), "the sidebar's line");
+    assert_eq!(
+        rig.count("Needs attention"),
+        2,
+        "the group title and the badge"
+    );
+    // derived-doc: design/mock/index.html:589, commit 2428585: the mock keeps the mode on a card whose link was lost; the orange line
+    // says the values are from before.
+    assert_eq!(rig.count(CARD), 1);
+    assert_eq!(
+        rig.count("Connected"),
+        1,
+        "only the sidebar's title: no live line"
+    );
+    // The alert is a link row: it opens the device.
+    let id = rig.device().id;
+    rig.click("Studio Cans lost connection at 14:29");
+    assert_eq!(rig.route(), Route::Device(id));
+}
+
+#[test]
+fn reconnecting_home_keeps_the_full_mock_line() {
+    // derived-doc: design/mock/index.html:543, :594, commit 2428585 ("Reconnecting… · values from 14:29"; the
+    // alert's full sub line).
+    let rig = Rig::state("home.dark.reconnecting");
+    assert_eq!(rig.count("Reconnecting… · values from 14:29"), 1);
+    assert!(rig.has("Studio Cans lost connection at 14:29"));
+}
+
+#[test]
+fn a_low_battery_is_listed_and_counted() {
+    // derived-doc: design/mock/index.html:593 and :795, commit 2428585 (the row; the badge counts the rows).
+    let mut rig = Rig::state("home.dark.batt-low");
+    assert_eq!(rig.count("Studio Cans battery is low (12%)"), 1);
+    assert_eq!(
+        rig.count("Needs attention"),
+        2,
+        "the group title and the badge"
+    );
+    assert_eq!(rig.count("Headphones 12%"), 1);
+    let id = rig.device().id;
+    rig.click("Studio Cans battery is low (12%)");
+    assert_eq!(rig.route(), Route::Device(id));
+}
+
+#[test]
+fn reconnected_device_shows_nothing_old_as_live() {
+    // G8: after a drop and a reopen, before the first reply, the link is up but every value is
+    // from the earlier link. The card draws the 72% as old and says where it is from; never "live".
+    let mut rig = Rig::with_backoff(
+        "xm4_mock_base_derived.txt",
+        ReplayOptions {
+            disconnect_at_ms: Some(60_000),
+            ..ReplayOptions::default()
+        },
+        Some(vec![1_000]),
+        ThemeMode::Dark,
+    );
+    rig.at("14:29:01");
+    rig.show(rig::Screen::Home);
+    // The precondition: connected again, the battery not read on this link yet.
+    let device = rig.device();
+    assert!(
+        matches!(device.link, LinkState::Connected { .. }),
+        "{:?}",
+        device.link
+    );
+    let battery = &device.battery.first().expect("a battery part").reading;
+    assert!(
+        matches!(
+            battery,
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+        ),
+        "{battery:?}"
+    );
+    assert_eq!(
+        rig.count("Connected · values from 14:29"),
+        1,
+        "the card says where its values are from"
+    );
+    // The one "Connected" left is the sidebar's group title: the card has no plain line.
+    assert_eq!(rig.count("Connected"), 1, "no plain, live-looking line");
+    assert_eq!(rig.count("Headphones 72%"), 1, "the value is still drawn");
+    // ... and drawn Old: the card is in the off style and its battery bar is the old colour.
+    let now = dc_app::view::time::Now {
+        at: rig.now(),
+        tz: jiff::tz::TimeZone::UTC,
+    };
+    let view = dc_app::view::home::home(std::slice::from_ref(rig.device()), &now);
+    let card = view.connected.first().expect("the card is in Connected");
+    assert!(card.off, "the card is drawn in the off style");
+    assert_eq!(card.batteries[0].percent, Some(72));
+    assert_eq!(card.batteries[0].level, dc_app::view::device::Level::Old);
+    assert_eq!(rig.count("Studio Cans card, Noise Cancelling"), 0);
+}
+
+/// An app on a boot that `source` decides; the harness is run once, without waiting for it.
+fn app_on(source: impl FnOnce() -> Source + Send + 'static) -> Harness<'static, DcApp> {
+    let clock = Clock::fixed(Timestamp::from_millis(1_764_081_120_000));
+    let mut harness = Harness::<DcApp>::builder()
+        .with_size(egui::vec2(1140.0, 780.0))
+        .with_pixels_per_point(1.0)
+        .with_theme(egui::Theme::Dark)
+        .build_eframe(move |cc| {
+            dc_app::theme::fonts::install(&cc.egui_ctx);
+            let ctx = cc.egui_ctx.clone();
+            let repaint: Repaint = Arc::new(move || ctx.request_repaint());
+            let boot = Boot::start(source(), clock.clone(), repaint);
+            DcApp::from_core(AppCore::new(boot, clock, jiff::tz::TimeZone::UTC))
+        });
+    harness.state_mut().core_mut().tick();
+    harness.run();
+    harness
+}
+
+/// An app whose manager cannot start: the boot fails with `error`.
+fn failed_boot(error: &'static str) -> Harness<'static, DcApp> {
+    let mut harness = app_on(move || Source::Built(Box::new(move || Err(error.to_owned()))));
+    for _ in 0..1000 {
+        harness.state_mut().core_mut().tick();
+        if harness.state().core().boot_error().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    harness.run();
+    harness
+}
+
+/// The count line with no manager behind it: a guess, never drawn (G8).
+const NO_COUNT: &str = "0 connected · 0 not connected";
+
+#[test]
+fn no_count_line_while_the_manager_is_starting() {
+    // G8 (docs/m2-mock-gaps.md): "no count line while starting". The boot waits until the test
+    // lets it go, so the app is still starting when it is drawn.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let mut harness = app_on(move || {
+        Source::Built(Box::new(move || {
+            held.recv().ok();
+            Err("released".to_owned())
+        }))
+    });
+    assert!(harness.state().core().booting());
+    assert_eq!(harness.query_all_by_label("Your devices").count(), 1);
+    assert_eq!(harness.query_all_by_label(NO_COUNT).count(), 0);
+    drop(release);
+    harness.run();
+}
+
+#[test]
+fn boot_error_banner() {
+    // G8 (docs/m2-mock-gaps.md): BlueZ unavailable shows a `.banner.err` with the error text, above
+    // the head (design/mock/index.html:242-252, :583-602, commit 2428585).
+    let error = "Bluetooth is not available on this computer";
+    let harness = failed_boot(error);
+    assert_eq!(harness.state().core().boot_error(), Some(error));
+    let banner = harness.get_by_label(error).rect();
+    let head = harness.get_by_label("Your devices").rect();
+    assert!(
+        banner.bottom() <= head.top(),
+        "the banner {banner:?} is above the head {head:?}"
+    );
+    // No manager ever listed anything: a count of 0 would be a guess (G8).
+    assert_eq!(harness.query_all_by_label(NO_COUNT).count(), 0);
+    // No device was listed, so no group is drawn.
+    assert_eq!(harness.query_all_by_label("Connected").count(), 0);
+    assert_eq!(harness.query_all_by_label("Needs attention").count(), 0);
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    /// The Home states of Task 1 that do not need a write, in both themes, against
+    /// `tests/snapshots/`. `home.*.failed` needs Task 17's mode buttons and is added with it.
+    #[test]
+    fn home_states() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (variant, suffix) in [
+            (".stale", "stale"),
+            (".reconnecting", "reconnecting"),
+            (".batt-low", "batt_low"),
+        ] {
+            for theme in ["dark", "light"] {
+                let mut rig = Rig::state(&format!("home.{theme}{variant}"));
+                rig.snapshot(&format!("home_{suffix}_{theme}"));
+                results.extend(rig.take_snapshot_results());
+            }
+        }
+    }
+}
