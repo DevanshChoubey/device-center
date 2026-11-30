@@ -513,6 +513,60 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
 
+// derived-upstream: redmiBudsSocket.js _parseSerial :787-797 and _encode :134-147, c7d169b, computed by
+// hand from the algorithm: a config-27 reply with the fictional serial "1234" and the same frame
+// with its data zeroed. The device advertises the Xiaomi UUID `0000fd2d-…` (redmiBudsDevice.js:20).
+#[tokio::test(start_paused = true)]
+async fn xiaomi_link_uses_the_xiaomi_scrubber() {
+    use dc_protocol::model::XIAOMI_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let serial: Vec<u8> = vec![
+        0xfe, 0xdc, 0xba, 0x04, 0xf3, 0x00, 0x09, 0x00, 0x08, 0x05, 0x00, 0x27, 0x31, 0x32, 0x33,
+        0x34, 0xef,
+    ];
+    let clean: Vec<u8> = vec![
+        0xfe, 0xdc, 0xba, 0x04, 0xf3, 0x00, 0x07, 0x00, 0x08, 0x04, 0x00, 0x0b, 0x01, 0x0a, 0xef,
+    ];
+    let mut masked = serial.clone();
+    for b in masked.iter_mut().skip(12).take(4) {
+        *b = 0;
+    }
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0A]);
+    for (incoming, want, masked_count) in [(serial, masked, 1), (clean.clone(), clean, 0)] {
+        let device = PairedDevice {
+            addr,
+            name: Some("Studio Buds".to_owned()),
+            modalias: None,
+            uuids: vec![XIAOMI_UUID],
+            connected: true,
+        };
+        let inner: ReplayTransport = Arc::new(OneChunk { device, incoming });
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let sink_records = Arc::clone(&records);
+        let sink =
+            FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+        let tapped = testing::tapped(inner, sink, [7; 32]);
+        tapped.paired_devices().await.unwrap();
+        let mut link = tapped
+            .open(
+                addr,
+                LinkProfile::Rfcomm {
+                    service: XIAOMI_UUID,
+                },
+            )
+            .await
+            .unwrap();
+        while link.rx.recv().await.is_some() {}
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let seen = records.lock().unwrap().clone();
+        let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+        assert_eq!(bytes, want);
+        assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), masked_count);
+        assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+    }
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,

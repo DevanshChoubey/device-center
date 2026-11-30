@@ -98,7 +98,7 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, FrameError> {
 /// Length of the whole frame at the start of `buf`, which must begin at a header.
 ///
 /// Returns `Ok(None)` while fewer than 7 bytes are present.
-fn frame_len(buf: &[u8]) -> Result<Option<usize>, FrameError> {
+pub(super) fn frame_len(buf: &[u8]) -> Result<Option<usize>, FrameError> {
     let [_, _, _, kind, _, hi, lo, ..] = buf else {
         return Ok(None);
     };

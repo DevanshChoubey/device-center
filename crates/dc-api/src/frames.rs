@@ -23,8 +23,9 @@ use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID, XIAOMI_UUID};
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
+use dc_protocol::xiaomi::scrub::XiaomiScrubber;
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
     TransportError, TransportEvent, render,
@@ -347,6 +348,9 @@ impl Transport for Tap {
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    None if service == XIAOMI_UUID => {
+                        TapScrubber::Xiaomi(XiaomiScrubber::new(rules))
+                    }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -392,6 +396,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Xiaomi and Redmi frames.
+    Xiaomi(XiaomiScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +405,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Xiaomi(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +413,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Xiaomi(s) => s.finish(),
         }
     }
 }
