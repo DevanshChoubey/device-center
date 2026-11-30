@@ -23,9 +23,10 @@
 mod add;
 mod galaxy;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use dc_api::frames::{FrameDirection, FrameSink};
 use dc_api::testing::{self, ForgetProbe, ReplayOptions};
 use dc_api::{DeviceSnapshot, ManagerConfig, Repaint};
 use dc_app::DcApp;
@@ -313,6 +314,8 @@ pub struct Rig {
     midnight_ms: i64,
     /// What the transport saw of forgets, in a rig made by [`Rig::state_probed`].
     probe: ForgetProbe,
+    /// Every chunk the app wrote to the device, across all links ([`Rig::written_chunks`]).
+    written: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 impl Rig {
@@ -347,6 +350,8 @@ impl Rig {
     ) -> Rig {
         let probe = ForgetProbe::default();
         let probe_of_transport = probe.clone();
+        let written: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        let written_by_manager = Arc::clone(&written);
         let text = fixture_text(fixture);
         let rt = Builder::new_current_thread()
             .enable_time()
@@ -380,6 +385,14 @@ impl Rig {
                 }
                 .map_err(|e| e.to_string())?;
                 let mut config = ManagerConfig::new(REPLAY_ID_KEY);
+                config.frames = Some(FrameSink::new(move |record| {
+                    if record.direction == FrameDirection::ToDevice {
+                        written_by_manager
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .push(record.bytes.clone());
+                    }
+                }));
                 if let Some(backoff) = backoff_ms {
                     config.reconnect_backoff_ms = backoff;
                 }
@@ -400,6 +413,7 @@ impl Rig {
             clock,
             midnight_ms,
             probe,
+            written,
         };
         rig.wait_for_boot();
         rig
@@ -467,6 +481,15 @@ impl Rig {
     /// refusable ([`Rig::refuse_forgets`]).
     pub fn state_probed(id: &str) -> Rig {
         Rig::build(id, true, true)
+    }
+
+    /// Every chunk the app has written to the device so far, in order (the frames the manager's
+    /// tap saw going out): what a test counts to show that nothing was sent.
+    pub fn written_chunks(&self) -> Vec<Vec<u8>> {
+        self.written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// How many times the manager asked the transport to forget a device (a rig of
