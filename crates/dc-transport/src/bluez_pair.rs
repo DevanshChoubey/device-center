@@ -115,7 +115,8 @@ impl fmt::Debug for Resolution {
 pub(crate) enum CancelOutcome {
     /// Drop the `pair()` future (this is what cancels it) and start the bond watch.
     DropPair(Vec<PairEvent>),
-    /// The bond exists: only stop watching.
+    /// The handle was dropped after the bond: stop watching. (An explicit cancel after the bond
+    /// is ignored: trust, connect and `Done` still run, then the attempt ends.)
     StopWatching,
     /// Already cancelled or over.
     Nothing,
@@ -378,8 +379,17 @@ impl PairMachine {
                 self.we_cancelled = true;
                 CancelOutcome::DropPair(self.end_prompts())
             }
-            Phase::Bonded => CancelOutcome::StopWatching,
-            Phase::Cancelled | Phase::Over => CancelOutcome::Nothing,
+            // An explicit cancel after the bond is ignored: trust, connect and `Done` still run.
+            Phase::Bonded | Phase::Cancelled | Phase::Over => CancelOutcome::Nothing,
+        }
+    }
+
+    /// The handle was dropped: a cancel before the bond, and a stop after it.
+    pub(crate) fn on_handle_closed(&mut self) -> CancelOutcome {
+        if self.phase == Phase::Bonded {
+            CancelOutcome::StopWatching
+        } else {
+            self.on_cancel()
         }
     }
 
@@ -843,12 +853,17 @@ impl<D: Dev> Attempt<D> {
             let flow = tokio::select! {
                 biased;
                 changed = self.cancel.changed(), if cancel_open => {
-                    // Closed (the handle was dropped) is a cancel before Bonded and a stop after
-                    // it, which is what `on_cancel` answers either way.
-                    let closed = changed.is_err();
-                    cancel_open = false;
-                    let flow = self.cancel_now().await;
-                    if closed { Flow::End } else { flow }
+                    // An explicit cancel is acted on before Bonded and ignored after it. A closed
+                    // watch (the handle was dropped) cancels before Bonded and stops watching
+                    // after it.
+                    if changed.is_err() {
+                        cancel_open = false;
+                        let outcome = self.shared.machine(PairMachine::on_handle_closed);
+                        self.apply_cancel(outcome).await;
+                        Flow::End
+                    } else {
+                        self.cancel_now().await
+                    }
                 }
                 answer = self.answers.recv(), if answers_open => {
                     if let Some(a) = answer {
@@ -949,7 +964,8 @@ impl<D: Dev> Attempt<D> {
         let device = &self.device;
         let outcome = tokio::select! {
             biased;
-            _ = self.cancel.changed() => None,
+            // Only a dropped handle stops this; an explicit cancel does not.
+            () = async { while self.cancel.changed().await.is_ok() {} } => None,
             r = async {
                 let trusted = device.set_trusted().await;
                 let connected = device.connect().await;
@@ -1078,6 +1094,7 @@ mod tests {
         pair_dropped: Arc<std::sync::atomic::AtomicBool>,
         paired: bool,
         resolved: bool,
+        gate: Option<Arc<tokio::sync::Notify>>,
     }
 
     struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
@@ -1104,7 +1121,13 @@ mod tests {
             })
         }
         fn set_trusted(&self) -> BoxFuture<'_, bluer::Result<()>> {
-            Box::pin(async { Ok(()) })
+            let gate = self.gate.clone();
+            Box::pin(async move {
+                if let Some(gate) = gate {
+                    gate.notified().await;
+                }
+                Ok(())
+            })
         }
         fn connect(&self) -> BoxFuture<'_, bluer::Result<()>> {
             Box::pin(async { Ok(()) })
@@ -1129,6 +1152,11 @@ mod tests {
 
     /// An `Attempt` over a scripted device, started as `pair()` starts it.
     fn rig(paired: bool, resolved: bool) -> Rig {
+        rig_gated(paired, resolved, None)
+    }
+
+    /// Like `rig`; with a `gate`, `set_trusted` waits for `gate.notify_one()`.
+    fn rig_gated(paired: bool, resolved: bool, gate: Option<&Arc<tokio::sync::Notify>>) -> Rig {
         let (handle, backend) = pair_session();
         let PairBackend {
             events,
@@ -1154,6 +1182,7 @@ mod tests {
             pair_dropped: pair_dropped.clone(),
             paired,
             resolved,
+            gate: gate.cloned(),
         };
         Attempt::new(dev, shared, answers, cancel, stream).start(&Handle::current(), guard);
         Rig {
@@ -1226,6 +1255,64 @@ mod tests {
         );
         assert!(rig.slot.acquire().is_ok(), "the slot is free");
         drop(rig.handle);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_during_trust_and_connect_still_reports_done() {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let mut rig = rig_gated(true, true, Some(&gate));
+        rig.pair_tx.send(Ok(())).unwrap();
+        assert_eq!(rig.handle.events.recv().await, Some(PairEvent::Bonded));
+        rig.handle.cancel();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        gate.notify_one();
+        assert!(matches!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::Done(Ok(_)))
+        ));
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::ServicesResolved)
+        );
+        assert_eq!(rig.handle.events.recv().await, None);
+        drop(rig.handle);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_while_waiting_for_services_is_ignored() {
+        let mut rig = rig(true, false);
+        rig.pair_tx.send(Ok(())).unwrap();
+        let _ = rig.handle.events.recv().await;
+        let _ = rig.handle.events.recv().await;
+        rig.handle.cancel();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(rig.slot.acquire().is_err(), "still watching");
+        rig.dev_tx
+            .as_ref()
+            .unwrap()
+            .send(DeviceEvent::PropertyChanged(
+                DeviceProperty::ServicesResolved(true),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            rig.handle.events.recv().await,
+            Some(PairEvent::ServicesResolved)
+        );
+        assert_eq!(rig.handle.events.recv().await, None);
+        drop(rig.handle);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dropping_the_handle_after_bond_stops_watching() {
+        let mut rig = rig(true, false);
+        rig.pair_tx.send(Ok(())).unwrap();
+        let _ = rig.handle.events.recv().await;
+        let _ = rig.handle.events.recv().await;
+        assert!(rig.slot.acquire().is_err());
+        drop(rig.handle);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(rig.slot.acquire().is_ok(), "the slot is free");
     }
 
     #[tokio::test(start_paused = true)]
@@ -1673,11 +1760,23 @@ mod tests {
         assert_eq!(m.on_cancel(), CancelOutcome::Nothing);
     }
 
+    // Controller ruling (Task 10 fix round 1, replaces `cancel_after_bond_only_stops_watching`):
+    // an explicit cancel after Bonded is ignored; only a dropped handle stops watching.
     #[test]
-    fn cancel_after_bond_only_stops_watching() {
+    fn an_explicit_cancel_after_bond_is_ignored() {
         let mut m = machine();
         let _ = m.on_pair_result(Ok(()));
-        assert_eq!(m.on_cancel(), CancelOutcome::StopWatching);
+        assert_eq!(m.on_cancel(), CancelOutcome::Nothing);
+        assert!(m.is_bonded());
+    }
+
+    #[test]
+    fn a_dropped_handle_after_bond_stops_watching_and_before_it_cancels() {
+        let mut m = machine();
+        let _ = m.on_pair_result(Ok(()));
+        assert_eq!(m.on_handle_closed(), CancelOutcome::StopWatching);
+        let mut m = machine();
+        assert_eq!(m.on_handle_closed(), CancelOutcome::DropPair(Vec::new()));
     }
 
     #[test]
