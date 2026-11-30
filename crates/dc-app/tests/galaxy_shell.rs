@@ -72,7 +72,7 @@ fn add_device_button_opens_add_page() {
     let mut rig = galaxy();
     let button = egui::accesskit::Role::Button;
     assert_eq!(rig.selected_with_role(button, "Add device"), Some(false));
-    rig.click("Add device");
+    rig.add_click("Add device");
     assert_eq!(rig.route(), Route::AddDevice);
     assert_eq!(rig.selected_with_role(button, "Add device"), Some(true));
     assert!(rig.has("Add a device"));

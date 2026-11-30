@@ -246,7 +246,7 @@ fn add_device_is_active_and_opens_the_add_page() {
     let button = egui::accesskit::Role::Button;
     assert!(!rig.disabled("Add device"), "drawn and takes a click");
     assert_eq!(rig.selected_with_role(button, "Add device"), Some(false));
-    rig.click("Add device");
+    rig.add_click("Add device");
     assert_eq!(rig.route(), Route::AddDevice);
     assert_eq!(rig.selected_with_role(button, "Add device"), Some(true));
 }
