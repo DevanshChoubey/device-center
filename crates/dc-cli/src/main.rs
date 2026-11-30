@@ -11,10 +11,12 @@
 mod app;
 mod args;
 mod args_galaxy;
+mod args_gfps;
 mod follow;
 mod pair;
 mod render;
 mod render_galaxy;
+mod render_gfps;
 mod select;
 
 use std::fmt::Write as _;
@@ -301,6 +303,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Gfps(change) => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -367,8 +370,8 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
-        Setting::Gfps(_) => match &s.gfps {
-            Some(readings) => confirmed(&readings.noise_control, |v| format!("{v:?}")),
+        Setting::Gfps(gfps) => match &s.gfps {
+            Some(readings) => render_gfps::confirmed_value(readings, gfps),
             None => Err("the device has no Fast Pair readings".to_owned()),
         },
     };
