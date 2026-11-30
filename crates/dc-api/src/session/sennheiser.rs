@@ -126,6 +126,9 @@ struct Session {
     paid_old: bool,
     /// The device named a model no table entry knows.
     unrecognised: bool,
+    /// The model id was asked for again on this link because the first answer named no model
+    /// while the last link's model was still on show.
+    model_retried: bool,
 }
 
 impl Session {
@@ -152,6 +155,7 @@ impl Session {
             owed: Vec::new(),
             paid_old: false,
             unrecognised: false,
+            model_retried: false,
         }
     }
 
@@ -431,7 +435,20 @@ impl Session {
     /// The device answered the model id request with an error or an empty reply: the model is
     /// not known and will not be named by this answer. The readings say so; a good reply that
     /// comes later still names the model and starts the init.
+    ///
+    /// On a later link, with the last link's model still shown (stale), the first such answer
+    /// is not taken as the end of the matter: the model id is asked for once more and the
+    /// readings stay stale meanwhile. If that answer fails too, the readings say so; if it is not
+    /// answered, they say `NoReply` after their wait. They never stay stale for the link.
     fn model_unreadable(&mut self) {
+        let remembered = self.state.borrow().model.is_some();
+        if remembered && !self.model_retried {
+            debug!("the model id request was answered without a model, asking once more");
+            self.model_retried = true;
+            self.queue.clear();
+            self.queue.push_back(Request::ModelId);
+            return;
+        }
         debug!("the model id request was answered without a model");
         self.unrecognised = true;
         self.queue.clear();

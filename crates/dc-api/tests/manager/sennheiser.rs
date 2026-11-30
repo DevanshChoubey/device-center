@@ -8,6 +8,7 @@
 
 use crate::helpers::*;
 
+mod reconnect;
 mod writes;
 
 use std::sync::Arc;
