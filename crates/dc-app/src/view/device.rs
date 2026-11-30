@@ -683,6 +683,28 @@ mod tests {
         at, commute_buds, gym_buds, live_at, now, percent, read_at, studio_cans,
     };
 
+    // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
+    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // from the first battery message (earbuds for three parts) and is drawn as the mic until then
+    #[test]
+    fn gfps_device_lists_battery_and_cli_notice() {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([7; 16]),
+            None,
+            Some("Fast Pair device"),
+            Some(DeviceClass::Earbuds),
+        );
+        s.settings = dc_api::SettingsSupport::CliOnly;
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        assert_eq!(model_label(&s), "Fast Pair device");
+        assert_eq!(display_name(&s), "Fast Pair device");
+        assert!(!settings_in_app(&s));
+        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert_eq!(art_for(s.class), Art::Earbuds);
+        s.class = None;
+        assert_eq!(art_for(s.class), Art::Mic);
+    }
+
     // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
     #[test]
     fn art_for_draws_the_mocks_art_for_each_class() {
