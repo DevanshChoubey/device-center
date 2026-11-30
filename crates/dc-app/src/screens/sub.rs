@@ -23,7 +23,7 @@ use crate::theme::size::{
 use crate::theme::text::{EQ_FREQ, EQ_VALUE, FOOTNOTE, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    LinkView, can_write, fresh_line, link_view, model_label, settings_notice,
+    LinkView, Scope, can_write, fresh_line, link_view_for, model_label, settings_notice,
 };
 use crate::view::headphones::{BannerTone, eq_preset_label, link_banner};
 use crate::view::sub::{
@@ -76,7 +76,7 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         // The link banner first (:850), drawn from the same view data as the device page's.
-        if let Some(note) = link_banner(device, &now) {
+        if let Some(note) = link_banner(device, &now, Scope::Sub(page)) {
             let kind = match note.tone {
                 BannerTone::Warn => BannerKind::Warn,
                 BannerTone::Info => BannerKind::Info,
@@ -94,7 +94,9 @@ pub fn show(
         // so. A sub page has no capsule: it draws the same line, from the same view data, as a
         // note, so no old value (About's firmware included) reads as current. On a link that is
         // current, a single reading still from an earlier link is marked the same way (G40).
-        let link = link_view(device);
+        // A connection attempt over values kept from an earlier link is marked by `link_banner`
+        // above (G41), so its arm below draws nothing more.
+        let link = link_view_for(device, Scope::Sub(page));
         match link {
             LinkView::Earlier { .. } => {
                 let text = fresh_line(&link, &now, false);
@@ -111,7 +113,7 @@ pub fn show(
             | LinkView::NotConnected { .. }
             | LinkView::Busy
             | LinkView::NoValues
-            | LinkView::Connecting => {}
+            | LinkView::Connecting { .. } => {}
         }
         let page_ctx = Page { core, device, pal };
         match page {
