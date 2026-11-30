@@ -39,7 +39,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
 | Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
 | Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
-| Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
+| Google Fast Pair (cross-brand) | Supported (Untested) | BudsLink `gfps/` at `c7d169b` | RFCOMM (Fast Pair message stream UUID) | M6 (rest); plan `2026-11-30-brand-gfps` | No model list; matched by service UUID. Any device advertising the Fast Pair message stream that no brand module claims: battery, noise control (confirmed writes), firmware and model ID in `dc`; the app lists battery and link only. Ported, derived fixtures, not verified on hardware (Untested). Pixel Buds Maestro is excluded |
 | Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
 | OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |
 | Realme | Planned | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models |
@@ -58,6 +58,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
 | Technics and Panasonic | Research needed | None known | Not known | Later | None |
+
+A device that matches a brand module and Fast Pair is handled by the brand module (plan `2026-11-30-brand-gfps`, Recognition).
 
 No protocol detail is claimed for the Research needed brands. Upstream has no directory for
 them.

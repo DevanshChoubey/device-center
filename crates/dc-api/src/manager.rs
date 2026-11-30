@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
+use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
@@ -38,8 +39,9 @@ use tracing::{debug, info, info_span, warn};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
@@ -136,6 +138,10 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A device that advertises the Google Fast Pair message stream and that no brand module
+    /// claims (the last fallback, `not_recognised_or_gfps`). The UUID is the service the session
+    /// opens.
+    Gfps(Uuid128),
 }
 
 impl Kind {
@@ -153,7 +159,7 @@ impl Kind {
             uuids: &device.uuids,
         };
         match match_device(&facts) {
-            MatchResult::NotSupported => Self::NotRecognised,
+            MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
                 model,
@@ -174,6 +180,21 @@ impl Kind {
         }
     }
 
+    /// The last fallback: a device no brand module claims is Fast Pair if it advertises the
+    /// message stream (and not the Pixel Buds Maestro UUID), else not recognised. A brand
+    /// module always wins over Fast Pair, so this is asked only after every brand said no.
+    fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
+        let facts = DeviceFacts {
+            name: device.name.as_deref(),
+            modalias: device.modalias.as_deref(),
+            uuids: &device.uuids,
+        };
+        match match_gfps(&facts) {
+            Some(service) => Self::Gfps(service),
+            None => Self::NotRecognised,
+        }
+    }
+
     /// Every reading of a device of this kind becomes unreadable because it is not connected,
     /// except what the model lacks or cannot be recognised for (those say why, as at listing).
     fn unreadable(self, s: &mut DeviceSnapshot) {
@@ -183,6 +204,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -253,6 +275,8 @@ impl Kind {
                 }
                 s
             }
+            // The supervisor takes the link from here once the device is connected.
+            Self::Gfps(_) => gfps_snapshot(id, name),
         }
     }
 }
@@ -547,6 +571,7 @@ impl DeviceManager {
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(Kind::Gfps(_)) => Some(PROTOCOL_GFPS),
             Some(
                 Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
             )
@@ -676,11 +701,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Gfps(_) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -909,6 +936,10 @@ fn upsert(
                 .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
             None
         }
+        Kind::Gfps(profile) => {
+            let kind = supervisor::SessionKind::Gfps { profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
         Kind::Galaxy(model, profile) => {
             if !has_session(model) {
                 entry
@@ -1003,6 +1034,9 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 
 #[cfg(test)]
 mod galaxy_tests;
+
+#[cfg(test)]
+mod gfps_tests;
 
 #[cfg(test)]
 mod tests;

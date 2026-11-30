@@ -255,6 +255,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(gfps) = &s.gfps {
+        return crate::render_gfps::lines(gfps);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -331,9 +334,9 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy device has none of the Sony noise control and equalizer lines: its own come
-    // with `settings_lines`.
-    if s.galaxy.is_none() {
+    // A Galaxy or Fast Pair device has none of the Sony noise control and equalizer lines: its
+    // own come with `settings_lines`.
+    if s.galaxy.is_none() && s.gfps.is_none() {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -402,11 +405,15 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
 /// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
 /// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    match &s.galaxy {
-        Some(_) => {
+    match (&s.galaxy, &s.gfps) {
+        (Some(_), _) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
         }
-        None => format!(
+        // provenance: plan wording for Fast Pair (same shape as Galaxy's, no `sonyd`)
+        (None, Some(_)) => {
+            "Another app is using the device's control channel; close it and try again".to_owned()
+        }
+        (None, None) => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
              --user stop sonyd) and try again.",
             device(s)

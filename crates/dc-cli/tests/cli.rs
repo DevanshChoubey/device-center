@@ -1461,3 +1461,159 @@ fn pair_refuses_without_a_terminal() {
     );
     assert_eq!(stdout(&output), "");
 }
+
+// derived-upstream: gfpsSocket.js :48-165 (the init exchange), gfpsDevice.js :59-85, c7d169b; the
+// levels, text and model ID are the fixture's synthetic inputs (see the fixture's note)
+const GFPS_BUDS: &str = include_str!("../../dc-api/tests/fixtures/gfps_buds_init_derived.txt");
+const GFPS_HEADPHONES: &str =
+    include_str!("../../dc-api/tests/fixtures/gfps_headphones_init_derived.txt");
+// derived-upstream: gfpsSocket.js:sendAncState :167-188 (08 12 with the notification's version,
+// UI toggles and settable byte, then the target bit 0x80 for transparency), c7d169b
+const GFPS_SET_TRANSPARENCY: &str = "08 12 00 04 01 e8 e8 80";
+// derived-upstream: gfpsSocket.js:_parseData :129-149 (08 13 reports the state), c7d169b
+const GFPS_NOTIFY_TRANSPARENCY: &str = "08 13 00 04 01 e8 e8 80";
+
+#[test]
+fn gfps_status_shows_every_reading_with_freshness() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", GFPS_BUDS);
+    let out = env.run(&["--replay", path(&fixture), "status", "Trail Buds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Trail Buds (Fast Pair device)"), "{text}");
+    for (label, value, how) in [
+        // pushes are "live", our GET's answer is "read"
+        ("Battery, left", "87%", "live, "),
+        ("Battery, right", "65%", "live, "),
+        ("Noise control", "Noise Cancelling", "read "),
+        (
+            "Noise control modes",
+            "Off, Transparency, Adaptive, Noise Cancelling",
+            "read ",
+        ),
+        ("Fast Pair model ID", "0xAABBCC", "live, "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(
+            shown.starts_with(&format!("{value}  {how}")),
+            "{label}: {shown}"
+        );
+    }
+    // the case level is 0x7f: the device does not know it, which is neither 0% nor a value
+    assert!(
+        galaxy_line(&text, "Battery, case").starts_with("—  "),
+        "{text}"
+    );
+    // none of the Sony or Galaxy lines is shown
+    for other in ["Listening mode", "Focus on voice", "DSEE", "Wear"] {
+        assert!(!text.contains(other), "{other} in {text}");
+    }
+}
+
+#[test]
+fn gfps_without_a_noise_control_answer_says_so() {
+    let env = Env::new();
+    let fixture = env.fixture("cans.txt", GFPS_HEADPHONES);
+    let out = env.run(&["--replay", path(&fixture), "status", "Desk Cans"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(
+        galaxy_line(&text, "Battery").starts_with("82% (charging)  live, "),
+        "{text}"
+    );
+    assert_eq!(
+        galaxy_line(&text, "Noise control"),
+        "—  the device did not reply"
+    );
+}
+
+#[test]
+fn gfps_set_noise_confirmed() {
+    let env = Env::new();
+    let tail = format!("1000 out {GFPS_SET_TRANSPARENCY}\n1100 in {GFPS_NOTIFY_TRANSPARENCY}\n");
+    let fixture = env.fixture("buds.txt", &format!("{GFPS_BUDS}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Trail Buds",
+        "fast-pair",
+        "noise-control",
+        "transparency",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Trail Buds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn gfps_set_unsettable_exits_1() {
+    let env = Env::new();
+    // the settable byte 0x28 lists off and noise cancelling only; the stream holds no
+    // SET frame, so a refusal sends nothing
+    let text = GFPS_BUDS.replace("08 13 00 04 01 e8 e8 08", "08 13 00 04 01 e8 28 08");
+    let fixture = env.fixture("buds.txt", &text);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Trail Buds",
+        "fast-pair",
+        "noise-control",
+        "adaptive",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("Adaptive noise control is not available on Fast Pair device."),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn gfps_set_not_confirmed_exits_3() {
+    let env = Env::new();
+    // the device answers with the unchanged state: Noise Cancelling, not Transparency
+    let tail = format!("1000 out {GFPS_SET_TRANSPARENCY}\n1100 in 08 13 00 04 01 e8 e8 08\n");
+    let fixture = env.fixture("buds.txt", &format!("{GFPS_BUDS}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Trail Buds",
+        "fast-pair",
+        "noise-control",
+        "transparency",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on Noise Cancelling ("),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn gfps_set_before_any_notification_says_it_has_not_reported() {
+    let env = Env::new();
+    let fixture = env.fixture("cans.txt", GFPS_HEADPHONES);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Desk Cans",
+        "fast-pair",
+        "noise-control",
+        "off",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("has not reported its current noise control yet"),
+        "{}",
+        stderr(&out)
+    );
+}

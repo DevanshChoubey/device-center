@@ -507,6 +507,21 @@ async fn a_sony_setting_is_refused() {
     }
 }
 
+// our rule A3: a Galaxy session has no Fast Pair settings; refused with nothing sent
+#[tokio::test(start_paused = true)]
+async fn gfps_setting_is_not_on_galaxy() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Gfps(crate::GfpsSetting::NoiseControl(crate::AncState::Off)),
+        ApiError::FeatureNotOnModel {
+            feature: "Fast Pair settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
+}
+
 // plan call 1: a setting asked for while the init still waits for the first status is held, then
 // done on the status it was waiting for (the manager info goes out first).
 #[tokio::test(start_paused = true)]
