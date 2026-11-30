@@ -1,6 +1,6 @@
 //! A Galaxy device's About page (mock `pageGSub` case `g-about`, design/mock/index.html:1091,
 //! commit ad7aa27): Model and Firmware and the footnote. A state that replaces the settings is
-//! drawn by [`super::gs_about`] before this page is asked.
+//! drawn by `super::gs_about` before this page is asked.
 
 use dc_api::DeviceSnapshot;
 use egui::Ui;
