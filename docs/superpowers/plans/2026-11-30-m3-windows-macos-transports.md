@@ -69,7 +69,8 @@
    - Expected: `Link::rx` yields `None` within one read, every value turns stale (dc-api,
      already tested), and no write is queued or resent.
    - Pinned by M2 `close_ends_the_receiver`, W4a `read_outcome_maps_eof_and_errors` and
-     `every_link_end_closes_both_halves`, M4a `either_link_half_dropping_closes_the_channel`.
+     `every_link_end_closes_both_halves`, M4a `either_link_half_dropping_closes_the_channel` and
+     `power_off_ends_rx_while_the_writer_runs` (the real writer loop with its sender clone).
 3. **A burst larger than the `Link` queue while dc-api is slow** (macOS). Expected: the link
    closes and reconnects. It never blocks the run loop and never delivers a frame with bytes
    missing. Pinned by M2 `overflow_ends_the_receiver_after_the_queued_frame`.
@@ -129,12 +130,14 @@
 Rules: `docs/engineering-rules.md`, especially A1, A3, A6, B1–B8, C1, C3, C8, D1, D4, D5, D7, E2, E4,
 E5 and E8. Templates: the M0+M1 and M2 plans.
 
-**Builds on:** `origin/m2-app` at `162b5c7`. That commit has `Transport::forget`, which the
-local worktree (25 commits behind) does not.
-- Execution starts from `main` after `m2-app` **and** `m2-release` have merged.
-- Task S2 refactors `scripts/package-release.sh`, which exists only on `m2-release`.
-- If `m2-release` has not merged when S1 starts, S1 and both tracks' Tasks 1–4 may start. S2, W5,
-  M5 and R1 wait for it.
+**Builds on:** `origin/m2-app` at `f7daaf3`, after `m2-release` merged into it (PR #20). It
+has `Transport::forget` and `scripts/package-release.sh`. The plan was first written against
+`162b5c7`. `162b5c7..f7daaf3` does not touch `manager.rs`, `supervisor.rs`, `sony_v1.rs` or
+`start.rs`, so the `src` line references below hold for both (re-review N8).
+- Execution starts from `main` after `m2-app` has merged into `main`. `m2-release` reaches
+  `main` with it, so S2, W5, M5 and R1 have nothing more to wait for.
+- Until `m2-app` is on `main`, nothing in this plan starts. As of 2026-11-30 that condition is
+  met on `m2-app` but not on `main`, which is at `2321889` and does not yet contain `m2-app`.
 
 **Branches and commits:**
 - S0 lands on `main` first, then S1.
@@ -230,7 +233,7 @@ local worktree (25 commits behind) does not.
     one-shot `Boot::start` keeps a running manager and recovers once the user fixes them, as on
     Linux where `BluezTransport::new` does not check the adapter either.
 14. **Other settled rulings.** Minimum versions are Windows 10 22H2 and macOS 11; only setups the
-    owner tested count as verified (R2). `m2-release` merges into `main` before S2. The Windows
+    owner tested count as verified (R2). `m2-release` reaches `main` before S2: it merged into `m2-app` at f7daaf3 and lands with it. The Windows
     app builds with the GUI subsystem: no console window. The macOS bundle id is
     `me.devanshchoubey.device-center` (permanent for privacy grants).
 
@@ -265,7 +268,7 @@ local worktree (25 commits behind) does not.
 | `scripts/package-windows.sh`, `.github/workflows/test-build-windows.yml` | W5 | .zip test build |
 | `crates/dc-cli/build.rs`, `packaging/macos/Info.plist.in` | M5 | Usage string for `dc` and the .app |
 | `scripts/package-macos.sh`, `.github/workflows/test-build-macos.yml` | M5 | .app in .dmg test build |
-| `.github/workflows/release.yml`, `scripts/write-checksums.sh` callers, `CHANGELOG.md`, `README.md`, `docs/devices.md`, workspace version | R1, R2 | 0.2.0 |
+| `.github/workflows/release.yml`, `scripts/write-checksums.sh` callers, `CHANGELOG.md`, `README.md`, `docs/devices.md`, `version` in every `crates/*/Cargo.toml` | R1, R2 | 0.2.0 |
 
 After S1 the tracks touch disjoint files:
 - **Windows:** `crates/dc-transport-windows/**`, `crates/dc-transport/src/winrt.rs`, `fuzz/**`,
@@ -292,7 +295,8 @@ S1, because S1's backends return these errors.
   - `crates/dc-transport/src/link.rs` (the two variants);
   - `crates/dc-api/src/manager.rs` (`Entry`, `error_kind` :226-234, `forget` :506-544 and its
     doc comment's Refusals list, the main loop :600-635, `upsert` :721-780, `Control` :260-269
-    and the `Control` match :578-583);
+    `Control` match in `session_of` :570-583, the `join_next` arm :607-617 and the `Supervisors`
+    type :588);
   - `crates/dc-api/src/manager/supervisor.rs` (`Exit` :114, `open_failed` :236-264, `run`'s
     return value, the exit-state mapping :355-385);
   - `crates/dc-api/src/session/sony_v1.rs` (beside `unreadable` :158).
@@ -315,15 +319,29 @@ S1, because S1's backends return these errors.
     the third value is the refusal, if any.
   - `Entry.refused: Option<&'static str>`. Set when a supervisor ends with a refusal. **While it
     is `Some`, `upsert` never spawns a supervisor.** It is cleared, and the next listing may
-    spawn exactly one supervisor, when: a `TransportEvent::Connected(addr)` or
-    `TransportEvent::Changed(addr)` arrives for that entry's address; or a listing reports the
-    device `connected: false` (so a later `true` is a new connection).
+    spawn exactly one supervisor, in exactly two cases (re-review N4):
+    - a `TransportEvent::Connected(addr)` arrives for that entry's address;
+    - a listing reports the device `connected: false`, so a later `true` is a new connection.
+
+    `TransportEvent::Changed` does **not** clear it. Windows and BlueZ send `Changed` on any
+    property update (name, battery, RSSI), and a refusal must not buy an open attempt each time.
   - While `refused` is `Some` there is no supervisor, so `upsert` keeps `link` following the OS
     with `os_link` (as it does for unsupervised kinds). When the listing reports the device
     disconnected, it also sets the readings with `unreadable(.., &ReadError::NotConnected)`, so
     the refusal text never outlives the connection it described (A1).
   - `Control::Refused(&'static str)`: `set` and every other request needing a session answer
-    `ApiError::NotSupported { reason }` while it holds.
+    `ApiError::NotSupported { reason }` while it holds. Where it is set and read (re-review N5):
+    - **Set** only in the `join_next` arm (:607-617). That arm now matches
+      `Ok((id, state, refused))`, sets `entry.refused = refused`, and sets `entry.control` to
+      `refused.map_or(Control::Idle, Control::Refused)`. Today the arm writes `Control::Idle`
+      unconditionally, which would hide the refusal. `type Supervisors` (:588) becomes
+      `JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>, Option<&'static str>)>`.
+    - **Cleared** back to `Control::Idle` wherever `refused` is cleared (the `Connected` event
+      and the disconnected listing above). The shutdown loop (:643-645) sets `Idle` as today.
+    - **Read** in `session_of` (:579-583), which gains the arm
+      `Control::Refused(reason) => Err(ApiError::NotSupported { reason })`. `set` (:459) goes
+      through `session_of`, so without this arm `set` answers `NotConnected` and
+      `open_unsupported_is_tried_once_and_shows_why` fails.
   - On `Exit::Refused(reason)` the snapshot shows the truth: `link` is `LinkState::Connected {
     since }` (the OS does report it connected), and `sony_v1::refused(s, model, reason)` sets
     every reading that `unreadable` sets to `Reading::Unsupported { reason: reason.to_owned() }`
@@ -344,12 +362,17 @@ S1, because S1's backends return these errors.
 // `open_error`, `forget_error`, `forget_calls` and `inject`.
 const NO_CLASSIC: &str = "this Bluetooth adapter has no classic Bluetooth, which headphones use";
 
+// Generic, because `battery` holds `Reading<Battery>` and `listening` holds
+// `Reading<WriteState<NcAsmSetting>>` (re-review N1): one `Reading` value cannot equal both.
+fn is_unsupported<T>(r: &Reading<T>, reason: &str) -> bool {
+    matches!(r, Reading::Unsupported { reason: r } if r == reason)
+}
+
 fn shows_refusal(s: &DeviceSnapshot, reason: &str) -> bool {
-    let why = Reading::Unsupported { reason: reason.to_owned() };
     matches!(s.link, dc_core::LinkState::Connected { .. })
         && !s.battery.is_empty()
-        && s.battery.iter().all(|p| p.reading == why)
-        && s.listening == why
+        && s.battery.iter().all(|p| is_unsupported(&p.reading, reason))
+        && is_unsupported(&s.listening, reason)
 }
 
 #[tokio::test(start_paused = true)]
@@ -409,10 +432,26 @@ async fn a_listing_that_reports_disconnected_clears_the_refusal() {
     scripted.inject(TransportEvent::Disconnected(ADDR)).await;
     timeout(Duration::from_secs(60), h.at(2_000)).await.unwrap();
     assert!(matches!(h.devices()[0].link, dc_core::LinkState::NotConnected { .. }));
+    // `Changed` only triggers the relist; it does not clear a refusal itself (see the next
+    // test), so this open happens only if the disconnected listing cleared it.
     scripted.inner.set_connected(true);
     scripted.inject(TransportEvent::Changed(ADDR)).await;
     timeout(Duration::from_secs(60), h.at(10_000)).await.unwrap();
     assert_eq!(scripted.opens(), vec![0, 2_000]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_event_does_not_clear_the_refusal() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    timeout(Duration::from_secs(60), h.at(1_000)).await.unwrap();
+    for _ in 0..3 {
+        scripted.inject(TransportEvent::Changed(ADDR)).await; // still connected throughout
+    }
+    timeout(Duration::from_secs(60), h.at(10_000)).await.unwrap();
+    assert_eq!(scripted.opens(), vec![0]);
+    assert!(shows_refusal(&h.devices()[0], dc_transport::PERMISSION_DENIED), "{:?}", h.devices());
 }
 
 // crates/dc-api/tests/manager/forget.rs
@@ -439,12 +478,14 @@ lets paused time reach 10 s (the `timeout` fires) or leaves `opens()` far longer
 - [ ] **Step 2: Run them to verify they fail**
 
 Run: `cargo nextest run -p dc-api -E 'test(refus) | test(tried_once) | test(one_more_open) | test(forget_unsupported)'`
+(`test(refus)` also selects `a_changed_event_does_not_clear_the_refusal`.)
 Expected: compile errors (`TransportError::Unsupported`, `PERMISSION_DENIED`).
 
 - [ ] **Step 3: Add the variants, `refusal`, `Exit::Refused`, `Entry.refused`, `Control::Refused`,
   `sony_v1::refused`, and the clearing rules in the main loop and `upsert`.** The main loop's
-  event arm stops ignoring the address: `Connected(addr) | Changed(addr)` clears `refused` on the
-  entry with that `addr` before relisting.
+  event arm stops ignoring the address: `Connected(addr)` clears `refused` (and sets
+  `Control::Idle`) on the entry with that `addr` before relisting. `Disconnected(_)` and
+  `Changed(_)` only relist, as today.
 
 - [ ] **Step 4: Run** the same command, then `cargo nextest run -p dc-api`. Expected: PASS, and
   every existing manager test unchanged and green.
@@ -491,7 +532,12 @@ git commit -s -m "dc-api: a refused open is tried once per connection and shows 
     is boxed with `Box::pin(async move { .. })` after making the bluer session `Send`-safe, or
     the signature becomes `impl Future<Output = ..> + 'static` (dc-api does not need `Send`
     there: `start_built` runs it with `block_on`).
-  - `pub(crate) fn open_system()` in `winrt.rs` and `iobluetooth.rs`, under `cfg(target_os)`.
+  - `pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>,
+    TransportError>>` in `winrt.rs` and `iobluetooth.rs`, under `cfg(target_os)` (re-review
+    N10). This is the same type `system_transport` returns, so each arm is
+    `crate::<backend>::open_system()` with no adapter. The track versions keep this signature
+    and box the `async` constructor: `Box::pin(async { WinBluetooth::new().await.map(..) })` and
+    `Box::pin(async { MacBluetooth::start().await.map(..) })`.
     Until the track lands it returns `Unsupported { reason: "device-center reaches Bluetooth
     devices only on Linux so far" }`: today's `start.rs:68` text, relocated rather than a new
     stub (B4).
@@ -621,8 +667,12 @@ not found).
 - [ ] **Step 3: Create the two crates and wire the workspace**
 
 - `crates/dc-transport-windows/Cargo.toml`:
+  - `version = "0.1.0"`, the same literal as every other `crates/*/Cargo.toml`. The root
+    `[workspace.package]` has no `version`, and `scripts/workspace-version.sh` fails unless every
+    member has the same version, so leaving it out (Cargo's `0.0.0`) breaks W5, M5 and
+    `release.yml`'s `version` job (re-review N3).
   - Description: "WinRT Bluetooth backend for device-center (RFCOMM)." `publish = false`,
-    workspace package fields.
+    workspace package fields (edition, rust-version, license, repository).
   - `[lints] workspace = true`.
   - `[dependencies]`: `thiserror.workspace`, `tokio = { workspace = true, features = ["rt",
     "sync", "time"] }`, `tracing.workspace`.
@@ -634,8 +684,10 @@ not found).
   - `[dev-dependencies]`: `proptest.workspace`, `tokio = { workspace = true, features =
     ["macros", "rt", "test-util"] }`.
 - `crates/dc-transport-macos/Cargo.toml`:
+  - `version = "0.1.0"` and the same package fields as above (re-review N3).
   - Description: "IOBluetooth backend for device-center (RFCOMM)."
-  - `[dependencies]`: thiserror, `tokio` (features `["rt", "sync", "time"]`), tracing.
+  - `[dependencies]`: thiserror, `tokio` (features `["macros", "rt", "sync", "time"]`; `macros`
+    for `select!` in M4a's `run_writer`), tracing.
   - `[dev-dependencies]`: `tokio` (features `["macros", "rt", "test-util"]`).
   - `[target.'cfg(target_os = "macos")'.dependencies]`, all `default-features = false`:
     - `objc2 = "0.6.5"`, `block2 = "0.6.2"`;
@@ -723,7 +775,7 @@ git commit -s -m "dc-transport: system_transport seam and the Windows and macOS 
 
 **Files:**
 - Create: `scripts/stage-release.sh`.
-- Modify: `scripts/package-release.sh` (from `m2-release`).
+- Modify: `scripts/package-release.sh` (on `m2-app` since f7daaf3, PR #20).
 
 **Interfaces:**
 - Produces: `scripts/stage-release.sh <version> <target> <bin-dir> <stage-dir>`.
@@ -1205,10 +1257,17 @@ W-0 and W-1, and `dc --log debug list 2> list-log.txt`. The `listed` line must s
   - `pub enum ReadOutcome { Data(Vec<u8>), Eof, Failed }`;
   - `pub fn read_outcome(result: Result<Vec<u8>, u32>) -> ReadOutcome`: an empty vec is `Eof`,
     `Err` is `Failed`;
-  - `pub enum LinkEnd { Reader, Writer, HostClosed }` and `pub fn teardown(end: LinkEnd) ->
-    Teardown` where `pub struct Teardown { pub abort_other: bool, pub close_socket: bool }`:
-    always `{ true, true }`. It exists so the "either end closes everything" rule (D4) has a test
-    that fails if a branch forgets one half.
+  - `pub enum LinkEnd { Reader, Writer, HostClosed }`, `pub enum Half { Reader, Writer }` and
+    `pub fn teardown(end: LinkEnd) -> Teardown`, where `pub struct Teardown { pub abort: Vec<Half>,
+    pub close_socket: bool }`. The input decides which tasks are still alive and must be aborted
+    (re-review N6):
+    - `Reader` → abort `[Writer]`;
+    - `Writer` → abort `[Reader]`;
+    - `HostClosed` → abort `[Reader, Writer]`.
+
+    `close_socket` is `true` for every end. The supervisor aborts exactly the halves listed,
+    so a wrong mapping either leaves a task running on a closed socket or aborts the task that
+    already ended. The match is exhaustive with no `_ =>` arm (A3).
 - Produces, `cfg(windows)`: `pub async fn open_rfcomm(&self, addr: [u8; 6], service: [u8; 16]) ->
   Result<RawLink, WinError>`. `WinRtTransport` implements `open`; `events` still returns a closed
   receiver with a `debug!` until W4b (the adapter's receiver is created and its sender dropped),
@@ -1232,8 +1291,9 @@ W-0 and W-1, and `dc --log debug list 2> list-log.txt`. The `listed` line must s
   - Writer task: `DataWriter::CreateDataWriter(&socket.OutputStream()?)`, then per chunk
     `WriteBytes`, `StoreAsync()?` and `FlushAsync()?`, each behind `CancelOnDrop`. It ends when
     `tx` drops or a write fails. Writes are never retried (A5).
-  - Supervisor: when either task ends, or the host drops `rx`, it applies `teardown(end)`:
-    aborts the other task and calls `socket.Close()`, which also cancels a pending `ReadAsync`.
+  - Supervisor: when either task ends, or the host drops `rx`, it applies `teardown(end)`. It
+    aborts each `JoinHandle` in `abort` and calls `socket.Close()`, which also cancels a pending
+    `ReadAsync`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1251,9 +1311,13 @@ fn read_outcome_maps_eof_and_errors() {
 #[test]
 fn every_link_end_closes_both_halves() {
     // Rule D4: dropping either half of the Link, or the device closing, closes the OS channel.
-    for end in [LinkEnd::Reader, LinkEnd::Writer, LinkEnd::HostClosed] {
-        assert_eq!(teardown(end), Teardown { abort_other: true, close_socket: true });
-    }
+    // The ended half is never aborted again; each live half always is.
+    assert_eq!(teardown(LinkEnd::Reader), Teardown { abort: vec![Half::Writer], close_socket: true });
+    assert_eq!(teardown(LinkEnd::Writer), Teardown { abort: vec![Half::Reader], close_socket: true });
+    assert_eq!(
+        teardown(LinkEnd::HostClosed),
+        Teardown { abort: vec![Half::Reader, Half::Writer], close_socket: true }
+    );
 }
 ```
 
@@ -1491,7 +1555,12 @@ fn unpair_is_unsupported_with_the_settings_hint() {
       subscribers;
     - `pub fn is_empty(&self) -> bool`.
   - `pub struct LinkSink` over `tokio::sync::mpsc::Sender<Vec<u8>>`:
-    - `LinkSink` holds `Option<Sender>`. `pub fn deliver(&mut self, bytes: &[u8]) -> Delivery`,
+    - `pub fn new(tx: Sender<Vec<u8>>) -> (Self, SinkEnded)`, where `pub type SinkEnded =
+      tokio::sync::oneshot::Receiver<()>`. `LinkSink` holds `Option<Sender>` and
+      `Option<oneshot::Sender<()>>`. Whenever it drops its sender (`close`, `Overflow`, or its
+      own `Drop` when the delegate is freed) it also fires or drops the oneshot. So any other
+      holder of a sender clone (M4a's writer task) learns that the channel has ended and can drop
+      its clone. Without that signal the clone keeps `rx` open (re-review N2). `pub fn deliver(&mut self, bytes: &[u8]) -> Delivery`,
       where `pub enum Delivery { Delivered, Overflow, Closed }`. On `Overflow` it **drops its
       sender** before returning, so the host's `rx` yields the frames already queued and then
       `None`; later calls answer `Closed`. The caller then closes the OS channel (Calls made
@@ -1555,7 +1624,7 @@ async fn overflow_ends_the_receiver_after_the_queued_frame() {
     // Calls made item 6 / Review Focus 3: never a frame with bytes missing, and the host sees
     // the link end (then dc-api reconnects).
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-    let mut sink = LinkSink::new(tx);
+    let (mut sink, _ended) = LinkSink::new(tx);
     assert_eq!(sink.deliver(&[1]), Delivery::Delivered);
     assert_eq!(sink.deliver(&[2]), Delivery::Overflow);
     assert_eq!(sink.deliver(&[3]), Delivery::Closed);
@@ -1566,17 +1635,34 @@ async fn overflow_ends_the_receiver_after_the_queued_frame() {
 async fn close_ends_the_receiver() {
     // Review Focus 2: rfcommChannelClosed -> sink.close() -> Link::rx yields None.
     let (tx, mut rx) = tokio::sync::mpsc::channel(4);
-    let mut sink = LinkSink::new(tx);
+    let (mut sink, _ended) = LinkSink::new(tx);
     assert_eq!(sink.deliver(&[1]), Delivery::Delivered);
     sink.close();
     assert_eq!(rx.recv().await, Some(vec![1]));
     assert_eq!(rx.recv().await, None);
 }
 #[tokio::test]
+async fn close_and_overflow_fire_the_ended_signal() {
+    // Re-review N2: the signal M4a's writer task waits on.
+    let (tx, _rx) = tokio::sync::mpsc::channel(4);
+    let (mut sink, ended) = LinkSink::new(tx);
+    sink.close();
+    assert!(ended.await.is_ok());
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    let (mut sink, ended) = LinkSink::new(tx);
+    sink.deliver(&[1]);
+    assert_eq!(sink.deliver(&[2]), Delivery::Overflow);
+    assert!(ended.await.is_ok());
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    let (sink, ended) = LinkSink::new(tx);
+    drop(sink);
+    assert!(ended.await.is_err()); // dropped, not fired: still seen as ended
+}
+#[tokio::test]
 async fn host_drop_is_seen_without_inbound_data() {
     // Review I13: a silent device must not keep the channel open after the host drops rx.
     let (tx, rx) = tokio::sync::mpsc::channel(1);
-    let mut sink = LinkSink::new(tx);
+    let (mut sink, _ended) = LinkSink::new(tx);
     assert!(!sink.host_closed());
     drop(rx);
     assert!(sink.host_closed());
@@ -1664,13 +1750,25 @@ build on it.
     device's short hash (`DefaultHasher` of the address, 4 hex digits), never the address or
     name (D7).
   - `examples/runloop_probe.rs`: `runloop_probe [seconds]` calls `probe(host_from_env(..),
-    seconds)`.
+    seconds)` inside a `#[cfg(target_os = "macos")] fn main`. A `#[cfg(not(target_os = "macos"))]
+    fn main` prints "runloop_probe runs only on macOS" to stderr and exits with status 2. So the
+    Linux and Windows `clippy --all-targets` and `nextest` runs, which build examples, still
+    compile it (re-review N7a). `sys::probe` is `pub` only under `cfg(target_os = "macos")`.
   - `build.rs`: only when `CARGO_CFG_TARGET_OS == "macos"`, embeds the same usage-string plist as
     `dc` into examples (`cargo::rustc-link-arg-examples=-Wl,-sectcreate,__TEXT,__info_plist,..`),
     so the probe prompts instead of aborting under TCC.
 - `package-macos.sh` takes an optional fifth argument, the probe binary, and puts it at
   `device-center.app/Contents/MacOS/runloop_probe` **only in test builds**; the workflow passes
   it, R1's release step does not.
+  - Signing order (re-review N7b): when the probe is present, `codesign --force --sign -
+    --timestamp=none` runs on `MacOS/runloop_probe` first, then on `MacOS/dc`, then on the
+    `.app`. An unsigned nested binary makes the bundle signature fail ("code object is not
+    signed at all"). `codesign --verify --strict` in M5 step 4 checks it.
+- `.github/workflows/test-build-macos.yml` (re-review N7c): a step after the release build runs
+  `cargo build --release --target aarch64-apple-darwin -p dc-transport-macos --example
+  runloop_probe`. It passes
+  `target/aarch64-apple-darwin/release/examples/runloop_probe` as the fifth argument, and the
+  smoke test also runs `ls device-center.app/Contents/MacOS/runloop_probe`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1778,7 +1876,7 @@ fn pnp_needs_all_four_in_range() {
 
 **Files:**
 - Create: `crates/dc-transport-macos/src/sys/{delegate.rs,open.rs}`,
-  `crates/dc-transport-macos/src/open_state.rs`.
+  `crates/dc-transport-macos/src/open_state.rs`, `crates/dc-transport-macos/src/writer.rs`.
 - Modify: `crates/dc-transport/src/iobluetooth.rs`.
 
 **Interfaces:**
@@ -1794,8 +1892,19 @@ fn pnp_needs_all_four_in_range() {
     not found and not yet queried → `QueryOnce` (one `performSDPQuery`); queried and before the
     deadline → `Wait` (look again on the next `services` change); queried and past the deadline
     → `NotFound` (`ServiceNotFound`).
-  - `pub fn close_job(tx_closed: bool, host_dropped_rx: bool) -> bool`: true when either is true
-    (review I13).
+  - `pub enum WriterStep { Continue, CloseChannel, End }` and `pub fn writer_next(tx_closed:
+    bool, host_dropped_rx: bool, channel_ended: bool) -> WriterStep` (review I13, re-review N2):
+    - `channel_ended` → `End`: the device or an overflow already ended the channel, and the
+      thread closes it, so no `Job::Close` is sent;
+    - otherwise `tx_closed || host_dropped_rx` → `CloseChannel`;
+    - otherwise `Continue`.
+- Produces, cfg-free in `writer.rs` (re-review N2), so the real loop runs in Linux tests:
+  - `pub enum WriterJob { Write(Vec<u8>), Close }`.
+  - `pub async fn run_writer(from_host: mpsc::Receiver<Vec<u8>>, to_host: mpsc::Sender<Vec<u8>>,
+    ended: SinkEnded, job: impl FnMut(WriterJob))`. It `select!`s on `from_host.recv()`,
+    `to_host.closed()` and `ended` (a fired or dropped oneshot both count). Each step goes
+    through `writer_next`. It **owns** `to_host` (the sender clone) and returns on `End` or
+    `CloseChannel`, so the clone is dropped exactly when the loop ends.
 - Produces, `cfg(target_os = "macos")`: `pub async fn open_rfcomm(&self, addr: [u8; 6], service:
   [u8; 16]) -> Result<RawLink, MacError>`; `MacTransport` implements `open`.
 - API calls:
@@ -1815,11 +1924,12 @@ fn pnp_needs_all_four_in_range() {
       `closeChannel()`.
     - `rfcommChannelOpenComplete:status:` → `open_complete`.
     - `rfcommChannelClosed:` → `sink.close()`. `rx` then yields `None`.
-  - Writes and teardown (review I13): one tokio task per link `select!`s on the next `Link::tx`
-    chunk, on `tx` closing (`recv` → `None`) and on the host dropping `rx`
-    (`to_host.closed()`, the clone of the sink's sender). Each chunk becomes `Job::Write(id,
-    chunk)`; when `close_job(..)` is true it sends `Job::Close(id)` and ends. So a silent device
-    never keeps the channel open after either half of the `Link` is dropped (D4).
+  - Writes and teardown (review I13, re-review N2): one tokio task per link runs `run_writer`
+    with the `SinkEnded` that `LinkSink::new` returned for this channel. `WriterJob::Write`
+    becomes `Job::Write(id, chunk)` and `WriterJob::Close` becomes `Job::Close(id)`. So:
+    - a silent device never keeps the channel open after either half of the `Link` is dropped;
+    - after `rfcommChannelClosed:` or an `Overflow`, the task drops its clone, and the host's
+      `rx` yields `None` (D4, Review Focus 2 and 3, HW-M M-7 and M-8).
   - On the thread, `Job::Write` runs `write_chunks(chunk, channel.getMTU())` →
     `writeSync_length(ptr, len)` → `from_ioreturn`. An error closes the channel. Writes are never
     retried (A5). The `// SAFETY:` for `writeSync_length` says the parameter is `*mut c_void`
@@ -1850,15 +1960,48 @@ fn sdp_lookup_queries_once_then_waits_for_the_deadline() {
 }
 #[test]
 fn either_link_half_dropping_closes_the_channel() {
-    // Rule D4 / review I13.
-    assert!(!close_job(false, false));
-    assert!(close_job(true, false));
-    assert!(close_job(false, true));
+    // Rule D4 / review I13, re-review N2.
+    use WriterStep::*;
+    assert_eq!(writer_next(false, false, false), Continue);
+    assert_eq!(writer_next(true, false, false), CloseChannel);
+    assert_eq!(writer_next(false, true, false), CloseChannel);
+    assert_eq!(writer_next(false, false, true), End);
+    assert_eq!(writer_next(true, true, true), End);
+}
+// crates/dc-transport-macos/src/writer.rs
+#[tokio::test(start_paused = true)]
+async fn power_off_ends_rx_while_the_writer_runs() {
+    // Re-review N2: the hazard the M2 sink tests cannot see. The writer holds a clone of the
+    // sink's sender; the device closing the channel must still end the host's rx.
+    let (to_host, mut rx) = tokio::sync::mpsc::channel(4);
+    let (_tx, from_host) = tokio::sync::mpsc::channel::<Vec<u8>>(4); // host keeps tx alive
+    let (mut sink, ended) = LinkSink::new(to_host.clone());
+    let jobs = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&jobs);
+    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| seen.lock().unwrap().push(j)));
+    sink.deliver(&[1]);
+    sink.close(); // rfcommChannelClosed:
+    assert_eq!(rx.recv().await, Some(vec![1]));
+    assert_eq!(timeout(Duration::from_secs(1), rx.recv()).await, Ok(None));
+    writer.await.unwrap();
+    assert!(jobs.lock().unwrap().is_empty()); // no Job::Close for a channel the device closed
+}
+#[tokio::test(start_paused = true)]
+async fn host_dropping_rx_sends_one_close() {
+    let (to_host, rx) = tokio::sync::mpsc::channel(4);
+    let (_tx, from_host) = tokio::sync::mpsc::channel::<Vec<u8>>(4);
+    let (_sink, ended) = LinkSink::new(to_host.clone());
+    let jobs = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&jobs);
+    let writer = tokio::spawn(run_writer(from_host, to_host, ended, move |j| seen.lock().unwrap().push(j)));
+    drop(rx);
+    writer.await.unwrap();
+    assert_eq!(*jobs.lock().unwrap(), vec![WriterJob::Close]);
 }
 ```
 
-- [ ] **Step 2: Run** `cargo nextest run -p dc-transport-macos -E 'test(open_complete) | test(sdp_lookup) | test(link_half)'`. Expected: FAIL.
-- [ ] **Step 3: Implement `open_state.rs`, then `sys/delegate.rs`, `sys/open.rs` and the adapter's
+- [ ] **Step 2: Run** `cargo nextest run -p dc-transport-macos -E 'test(open_complete) | test(sdp_lookup) | test(link_half) | test(power_off) | test(host_dropping)'`. Expected: FAIL.
+- [ ] **Step 3: Implement `open_state.rs` and `writer.rs`, then `sys/delegate.rs`, `sys/open.rs` and the adapter's
   `open`.**
 - [ ] **Step 4: Run** the unit tests, the macOS cross clippy and `scripts/check-ffi-lints.sh`.
   Expected: PASS.
@@ -1989,8 +2132,11 @@ open, battery, mode change, live change, power-off and reconnect.
 **Files:**
 - Modify:
   - `.github/workflows/release.yml`;
-  - root `Cargo.toml` `[workspace.package] version = "0.2.0"` (as `m2-release` set 0.1.0; read
-    by `scripts/workspace-version.sh`);
+  - `version = "0.2.0"` in **every** `crates/*/Cargo.toml`, including the two new crates (re-review
+    N3). The root `[workspace.package]` has no `version`, and each crate sets its own `0.1.0`.
+    `scripts/workspace-version.sh` reads them and fails unless all agree, which is the check
+    that none was missed. Moving to `version.workspace = true` is a separate change, not part
+    of R1.
   - `CHANGELOG.md`, `README.md`, `docs/devices.md`.
 - Delete: `.github/workflows/test-build-windows.yml`, `.github/workflows/test-build-macos.yml`.
   `release.yml` takes over their PR builds.
@@ -2002,7 +2148,9 @@ open, battery, mode change, live change, power-off and reconnect.
    `{ target: x86_64-pc-windows-msvc, os: windows-latest, package: windows }` and
    `{ target: aarch64-apple-darwin, os: macos-latest, package: macos }`. The two Linux rows get
    `package: tar`.
-3. Add `defaults.run.shell: bash` to the job, so the scripts run in Git Bash on Windows.
+3. Keep the existing top-level `defaults: run: shell: bash` (already in `release.yml` at
+   f7daaf3, lines 23-27). It already makes the scripts run in Git Bash on Windows, so there is
+   nothing to add (re-review N9).
 4. Smoke test: on Windows use `target/release/dc.exe` and `device-center.exe`. Run
    `device-center --help` on Windows only if it prints with the GUI subsystem; otherwise only
    `dc.exe`. This is to be decided in the PR from the run log.
@@ -2226,6 +2374,7 @@ None of these is open. They are recorded here so implementers and reviewers do n
 - **Minimum OS versions:** Windows 10 22H2 and macOS 11. Only setups the owner tested count as
   verified.
 - **Narrowed start test:** accepted, with per-OS start tests (Calls made item 11).
-- **Merge order:** `m2-release` merges into `main` first.
+- **Merge order:** `m2-release` merges first. Done: it merged into `m2-app` at f7daaf3 (PR #20)
+  and reaches `main` with `m2-app`.
 - **Windows console:** the GUI app has no console window.
 - **Windows address byte order:** provenance stays `pending` until checklist step W-2.
