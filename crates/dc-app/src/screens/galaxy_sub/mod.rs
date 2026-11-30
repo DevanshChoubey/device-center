@@ -26,7 +26,7 @@ pub mod noise;
 pub mod sound;
 
 /// Draws `page` of a Galaxy `device` into the page's column (see [`super`]). The shell calls it
-/// for the four Galaxy pages, and for About once `galaxy::owns` the device.
+/// for the four Galaxy pages, and for About once `is_galaxy` the device.
 pub fn show(
     ui: &mut Ui,
     core: &AppCore,
@@ -50,7 +50,7 @@ pub fn show(
         SubPage::GalaxyControls => controls::show(ui, core, device, svgs, pal),
         SubPage::About => about::show(ui, core, device, svgs, pal),
         // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
-        // Galaxy device that `galaxy::owns`, so this is never asked to draw them.
+        // Galaxy device that `is_galaxy`, so this is never asked to draw them.
         SubPage::Sound | SubPage::Controls | SubPage::Battery => None,
     }
 }
