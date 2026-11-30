@@ -6,7 +6,8 @@ use dc_api::{
     PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 use dc_core::{
-    Battery, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
+    Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+    WriteState,
 };
 use jiff::tz::TimeZone;
 
@@ -255,6 +256,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(oppo) = &s.oppo {
+        return crate::render_oppo::lines(oppo);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -333,7 +337,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     }
     // A Galaxy device has none of the Sony noise control and equalizer lines: its own come
     // with `settings_lines`.
-    if s.galaxy.is_none() {
+    if s.galaxy.is_none() && s.oppo.is_none() {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -377,11 +381,18 @@ pub(crate) fn name(s: &DeviceSnapshot) -> String {
 
 /// The device and its model, as messages name them: "Studio Cans (WH-1000XM4)".
 pub(crate) fn device(s: &DeviceSnapshot) -> String {
-    format!(
-        "{} ({})",
-        name(s),
-        s.model.unwrap_or("model not recognised")
-    )
+    format!("{} ({})", name(s), model(s))
+}
+
+/// The model as messages name it. An OPPO-family table name carries no brand, so the brand the
+/// earbuds were recognised as goes in front ("Realme Buds Air 7").
+pub(crate) fn model(s: &DeviceSnapshot) -> String {
+    let model = s.model.unwrap_or("model not recognised");
+    match (s.oppo.is_some(), s.brand) {
+        (true, Some(Brand::OnePlus)) => format!("OnePlus {model}"),
+        (true, Some(Brand::Realme)) => format!("Realme {model}"),
+        (true, Some(Brand::Sony | Brand::Samsung) | None) | (false, _) => model.to_owned(),
+    }
 }
 
 pub(crate) fn header(s: &DeviceSnapshot) -> String {
@@ -394,7 +405,8 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
         "{}  {:<20}  {:<16}  {}",
         s.id.short(),
         s.name.as_deref().unwrap_or("(no name)"),
-        s.model.unwrap_or("not recognised"),
+        s.model
+            .map_or_else(|| "not recognised".to_owned(), |_| model(s)),
         link(s.link)
     )
 }
@@ -402,11 +414,11 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
 /// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
 /// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    match &s.galaxy {
-        Some(_) => {
+    match (&s.galaxy, &s.oppo) {
+        (Some(_), _) | (_, Some(_)) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
         }
-        None => format!(
+        (None, None) => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
              --user stop sonyd) and try again.",
             device(s)
@@ -643,5 +655,12 @@ mod tests {
             let (_, text) = lines.iter().find(|(l, _)| l == label).unwrap();
             assert_eq!(text, "—  the device is not connected", "{label}");
         }
+    }
+
+    #[test]
+    fn family_label_shows_before_connect() {
+        let mut s = snapshot();
+        s.model = Some(dc_api::oppo::FAMILY_LABEL);
+        assert_eq!(device(&s), "Studio Cans (OPPO, OnePlus or Realme earbuds)");
     }
 }

@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && oppo_settled(s)
         }
     }
 }
@@ -115,6 +116,26 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.ambient_custom))
 }
 
+/// Whether every OPPO-family reading has this link's answer (a device without them has none to
+/// wait for).
+fn oppo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(o) = &s.oppo else {
+        return true;
+    };
+    !(waiting(&o.noise_control)
+        || waiting(&o.eq_preset)
+        || waiting(&o.bass_level)
+        || waiting(&o.in_ear_detection)
+        || waiting(&o.game_mode)
+        || waiting(&o.dual_connection)
+        || waiting(&o.wind_noise)
+        || waiting(&o.volume_enhancer)
+        || waiting(&o.spatial_audio)
+        || waiting(&o.high_res)
+        || waiting(&o.dynamic_bass)
+        || waiting(&o.auto_answer))
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
@@ -134,22 +155,37 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications);
-    sony || s.galaxy.as_ref().is_some_and(|g| {
-        pending(&g.noise_control)
-            || pending(&g.ambient_level)
-            || pending(&g.anc_level)
-            || pending(&g.noise_cycle)
-            || pending(&g.detect_conversations)
-            || pending(&g.conversation_timeout)
-            || pending(&g.eq)
-            || pending(&g.stereo_balance)
-            || pending(&g.touch_lock)
-            || pending(&g.touch_and_hold)
-            || pending(&g.sidetone)
-            || pending(&g.one_earbud)
-            || pending(&g.outside_double_tap)
-            || pending(&g.ambient_custom)
-    })
+    let oppo = s.oppo.as_ref().is_some_and(|o| {
+        pending(&o.noise_control)
+            || pending(&o.eq_preset)
+            || pending(&o.bass_level)
+            || pending(&o.in_ear_detection)
+            || pending(&o.game_mode)
+            || pending(&o.dual_connection)
+            || pending(&o.wind_noise)
+            || pending(&o.volume_enhancer)
+            || pending(&o.spatial_audio)
+            || pending(&o.high_res)
+            || pending(&o.dynamic_bass)
+            || pending(&o.auto_answer)
+    });
+    sony || oppo
+        || s.galaxy.as_ref().is_some_and(|g| {
+            pending(&g.noise_control)
+                || pending(&g.ambient_level)
+                || pending(&g.anc_level)
+                || pending(&g.noise_cycle)
+                || pending(&g.detect_conversations)
+                || pending(&g.conversation_timeout)
+                || pending(&g.eq)
+                || pending(&g.stereo_balance)
+                || pending(&g.touch_lock)
+                || pending(&g.touch_and_hold)
+                || pending(&g.sidetone)
+                || pending(&g.one_earbud)
+                || pending(&g.outside_double_tap)
+                || pending(&g.ambient_custom)
+        })
 }
 
 /// Whether another app holds the device's control channel.
