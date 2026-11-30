@@ -1,11 +1,11 @@
-//! A Sony protocol v2 device (a WH-1000XM5) through the app's pages. dc-api reads a v2 device but
-//! has no v2 write path yet, so the app draws what the session read and no control it cannot get
-//! the device to confirm (rule B1: a write is applied only when the device confirms it). Every
-//! page says the settings are not available for this model yet.
+//! A Sony protocol v2 device (a WH-1000XM5) through the app's pages. dc-api reads, writes and
+//! confirms a v2 device's settings and the `dc` CLI shows the confirmation, but the approved mock
+//! has no v2 screens or listening-mode list, so the app draws what the session read and no
+//! control (mock first, screen later). Every page says to use the `dc` CLI.
 //!
 //! The session is `fixtures/sony_v2_xm5_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/xm5_init_derived.txt` (derived-upstream, sonySocketV2.js,
-//! c7d169b; its values are synthetic, not observed). The notice is our rule A1 and B1 wording;
+//! c7d169b; its values are synthetic, not observed). The notice is the Galaxy Buds Pro's sentence;
 //! every other expectation is those rules, not output of the app.
 
 mod rig;
@@ -15,7 +15,7 @@ use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a v2 page says in place of the settings.
-const NOTICE: &str = "These settings aren't available for this model yet";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
 
 /// Every control and group a Sony v1 device page draws.
 const SETTINGS_UI: [&str; 9] = [
@@ -40,8 +40,8 @@ fn xm5() -> Rig {
     rig
 }
 
-// our rule B1 and A1: with no v2 write path, no control that writes is drawn, and the page says
-// why instead of drawing an empty group.
+// our rule A1 and the mock-first rule: the mock has no v2 screens, so no control is drawn, and the
+// page says where the settings are (the CLI confirms v2 writes, rule A5) instead of an empty group.
 #[test]
 fn a_v2_device_page_shows_no_writable_controls_and_the_notice() {
     let mut rig = xm5();

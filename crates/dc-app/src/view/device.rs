@@ -393,28 +393,21 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
-/// What a device page says for a Galaxy model dc-api has a session for: its settings differ from
-/// a Sony model's and wait for an approved mock, but the `dc` CLI reads and sets them.
+/// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
+/// model): its settings have no approved mock yet, but the `dc` CLI reads, sets and confirms them.
 pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
 
 /// What a device page says for a Galaxy model dc-api has no session for: neither the app nor the
 /// CLI can read or set it, so the page does not point at the CLI.
 pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported yet";
 
-/// What a device page says for a Sony protocol v2 model: dc-api reads it but has no v2 write
-/// path, so the app draws its readings and no control (a write is applied only when the device
-/// confirms it).
-pub const SETTINGS_UNAVAILABLE_YET: &str = "These settings aren't available for this model yet";
-
-/// Whether the app draws the device's settings: only where dc-api can read and write them. A
-/// Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
+/// Whether the app draws the device's settings: only for a model with an approved mock (Sony
+/// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
 /// [`settings_notice`] and no control.
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,
-        SettingsSupport::ReadingsOnly
-        | SettingsSupport::CliOnly
-        | SettingsSupport::NotSupported => false,
+        SettingsSupport::CliOnly | SettingsSupport::NotSupported => false,
     }
 }
 
@@ -422,7 +415,6 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
     match snapshot.settings {
         SettingsSupport::Full => None,
-        SettingsSupport::ReadingsOnly => Some(SETTINGS_UNAVAILABLE_YET),
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
         SettingsSupport::NotSupported => Some(NOT_SUPPORTED_YET),
     }
