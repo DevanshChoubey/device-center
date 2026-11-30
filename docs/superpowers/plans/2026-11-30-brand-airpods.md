@@ -1072,3 +1072,13 @@ playing.
   - Commit the scrubbed recording as `crates/dc-api/tests/fixtures/<model>_observed.txt`, with
     model, firmware (from the Apple device), OS and date, plus one replay test.
   - Mark that model ✅ Verified (Linux) in `docs/devices.md`.
+
+## Owner rulings (2026-11-30)
+
+These override anything above that disagrees.
+
+1. **Hardware:** no owner device. Every model ships as Supported (Untested); Task 12 is for a contributor who owns AirPods or Beats.
+2. **Byte 7 vs byte 9 (rule G6):** do not consult librepods or MagicPodsCore for this port. Follow upstream, keep the guard (a mismatched index never shows a value or confirms a write), and add a `docs/devices.md` first-capture item to settle the offset on hardware.
+3. **0x34 "turn off listening modes":** never sent (no read-back, so never confirmable, rule A5). Document in `docs/devices.md` that noise-control "off" may not take effect on AirPods 5th Gen and Pro 2nd Gen or later until a capture shows a confirmable path.
+4. **CLI:** brand settings nest as `dc set <device> airpods …` (cross-brand convention).
+5. **L2CAP transport task:** runs only after m3 merges to main; it reuses m3's `Unsupported { reason }` shape and must not add a second platform-unsupported error if m3 already has one.
