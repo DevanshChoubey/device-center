@@ -1,0 +1,1019 @@
+//! Scanning and pairing through the device manager, on `FakeRadio` and tokio's paused clock.
+//!
+//! Provenance: scripts are ours (a scripted radio is not a device); expected values come from the
+//! brief's rulings and the mock (`design/mock/index.html`, commit ad7aa27), the model names from
+//! the model tables (derived-upstream BudsLink c7d169b), and the BlueZ behaviour a `FakeRadio`
+//! mimics from `docs/` spec §5.6. No expected value is copied from our own output.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    clippy::many_single_char_names,
+    clippy::assert_is_empty,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use dc_api::testing::{self, Expect, FakeRadio, PairScript, PairStep, RadioScript, ReplayOptions};
+use dc_api::{
+    AdapterView, Answer, ApiError, CancelReason, DeviceManager, Hint, LISTED_WITHIN, ManagerConfig,
+    NearbyRow, PAIR_EFFECT, PAIR_TIMEOUT, PairConfirmation, PairDone, PairFailure, PairView,
+    Pairing, Prompt, Recognition, Repaint, Scan, ScanView, SettingsSupport, Support,
+    likely_model_by_name,
+};
+use dc_core::{Brand, Clock, Timestamp};
+use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModelId};
+use dc_protocol::model::{GALAXY_MEP_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
+use dc_protocol::sony::models::SONY_MODELS;
+use dc_transport::{
+    AdapterState, BoxFuture, BtAddr, Link, LinkProfile, Nearby, PairError, PairSession,
+    PairedDevice, ScanEvent, ScanSession, Transport, TransportError, TransportEvent,
+};
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, timeout};
+
+/// A scan step far in the future, so a script's scan channel stays open for the whole test.
+const HOLD: u64 = 3_000_000_000;
+
+fn addr(n: u8) -> BtAddr {
+    BtAddr([2, 0, 0, 0, 0, n])
+}
+
+fn nearby(n: u8, name: &str, class: Option<u32>) -> Nearby {
+    Nearby {
+        addr: addr(n),
+        name: Some(name.to_owned()),
+        class,
+        uuids: Vec::new(),
+        modalias: None,
+        paired: false,
+    }
+}
+
+fn found(n: u8, name: &str, class: Option<u32>) -> (u64, ScanEvent) {
+    (0, ScanEvent::Found(nearby(n, name, class)))
+}
+
+/// The scan list with the trailing hold step.
+fn scan_of(mut events: Vec<(u64, ScanEvent)>) -> Vec<(u64, ScanEvent)> {
+    events.push((HOLD, ScanEvent::Stopped));
+    events
+}
+
+const BUDS: &str = "Galaxy Buds Pro (A1B2)";
+const AUDIO_VIDEO: Option<u32> = Some(0x0024_0404);
+
+fn script(scan: Vec<(u64, ScanEvent)>, pairs: Vec<(BtAddr, PairScript)>) -> RadioScript {
+    RadioScript {
+        adapter: Vec::new(),
+        scan: scan_of(scan),
+        pairs,
+        paired: Vec::new(),
+    }
+}
+
+fn steps(steps: Vec<(u64, PairStep)>) -> PairScript {
+    PairScript { steps }
+}
+
+struct Harness {
+    manager: DeviceManager,
+    repaints: Arc<AtomicUsize>,
+}
+
+fn start(transport: Arc<dyn Transport>) -> Harness {
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let repaints = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&repaints);
+    let repaint: Repaint = Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let manager = testing::start_on(
+        &Handle::current(),
+        transport,
+        clock,
+        repaint,
+        ManagerConfig::new([7; 32]),
+    );
+    Harness { manager, repaints }
+}
+
+/// Lets every ready task run, and moves the paused clock on by `d`.
+async fn run_for(d: Duration) {
+    tokio::time::advance(d).await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn scan_until(scan: &mut Scan, what: &str, mut f: impl FnMut(&ScanView) -> bool) -> ScanView {
+    let wait = async {
+        loop {
+            let view = scan.view();
+            if f(&view) {
+                return view;
+            }
+            scan.changed().await;
+        }
+    };
+    timeout(Duration::from_secs(600), wait)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}: {:?}", scan.view()))
+}
+
+async fn pair_until(p: &mut Pairing, what: &str, mut f: impl FnMut(&PairView) -> bool) -> PairView {
+    let wait = async {
+        loop {
+            let view = p.view();
+            if f(&view) {
+                return view;
+            }
+            p.changed().await;
+        }
+    };
+    timeout(Duration::from_secs(600), wait)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}: {:?}", p.view()))
+}
+
+fn is_done(v: &PairView) -> bool {
+    matches!(v, PairView::Done(_))
+}
+
+fn named<'a>(view: &'a ScanView, name: &str) -> &'a NearbyRow {
+    view.rows
+        .iter()
+        .find(|r| r.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("no row named {name}: {view:?}"))
+}
+
+/// Starts a scan on a radio and waits for the row named `name`.
+async fn row(h: &Harness, name: &str) -> (Scan, NearbyRow) {
+    let mut scan = h.manager.scan();
+    let view = scan_until(&mut scan, name, |v| {
+        v.rows.iter().any(|r| r.name.as_deref() == Some(name))
+    })
+    .await;
+    let row = named(&view, name).clone();
+    (scan, row)
+}
+
+fn confirm(row: &NearbyRow) -> PairConfirmation {
+    PairConfirmation::shown(row, PAIR_EFFECT)
+}
+
+fn confirm_prompt() -> PairStep {
+    PairStep::Prompt {
+        prompt: Prompt::ConfirmNumber { passkey: 482_915 },
+        expect: Expect::Yes,
+    }
+}
+
+fn done_ok(v: &PairView) -> Option<PairDone> {
+    match v {
+        PairView::Done(Ok(d)) => Some(d.clone()),
+        PairView::Done(Err(_))
+        | PairView::Starting
+        | PairView::Pairing
+        | PairView::Prompt(_)
+        | PairView::Bonded => None,
+    }
+}
+
+// ---- hints and rows -------------------------------------------------------------------------
+
+// The adapter's words reach the view; the mock draws the service error as
+// "Bluetooth error: the Bluetooth service did not answer." (design/mock/index.html:1159, ad7aa27).
+#[tokio::test(start_paused = true)]
+async fn adapter_states_reach_the_view() {
+    let radio = testing::radio(RadioScript {
+        adapter: vec![
+            (0, AdapterState::PoweredOff),
+            (1000, AdapterState::NoAdapter),
+            (
+                1000,
+                AdapterState::ServiceUnavailable {
+                    error: "the Bluetooth service did not answer".to_owned(),
+                },
+            ),
+            (1000, AdapterState::Ready),
+        ],
+        scan: scan_of(vec![(3500, ScanEvent::Found(nearby(1, BUDS, AUDIO_VIDEO)))]),
+        pairs: Vec::new(),
+        paired: Vec::new(),
+    });
+    let h = start(radio.clone());
+    let mut scan = h.manager.scan();
+    for want in [
+        AdapterView::PoweredOff,
+        AdapterView::NoAdapter,
+        AdapterView::ServiceUnavailable {
+            error: "the Bluetooth service did not answer".to_owned(),
+        },
+    ] {
+        scan_until(&mut scan, "adapter state", |v| v.adapter == want).await;
+        assert!(scan.view().rows.is_empty());
+    }
+    // Ready starts the scan with no new call: the row appears.
+    let view = scan_until(&mut scan, "a row", |v| !v.rows.is_empty()).await;
+    assert_eq!(view.adapter, AdapterView::Ready);
+    assert!(radio.scanning());
+}
+
+#[tokio::test(start_paused = true)]
+async fn rows_have_hints_and_paired_flag() {
+    let mut already = nearby(6, "Old Buds", None);
+    already.paired = true;
+    let radio = testing::radio(script(
+        vec![
+            found(1, BUDS, AUDIO_VIDEO),
+            found(2, "Galaxy Buds2", AUDIO_VIDEO),
+            found(3, "WH-1000XM5", AUDIO_VIDEO),
+            found(4, "WH-1000XM4", AUDIO_VIDEO),
+            found(5, "Speaker 3C", AUDIO_VIDEO),
+            (0, ScanEvent::Found(already)),
+        ],
+        Vec::new(),
+    ));
+    let h = start(radio);
+    let mut scan = h.manager.scan();
+    let view = scan_until(&mut scan, "six rows", |v| v.rows.len() == 6).await;
+    let hint = |n: &str| named(&view, n).hint;
+    let samsung = |model, support| {
+        Some(Hint {
+            model,
+            brand: Brand::Samsung,
+            support,
+        })
+    };
+    let sony = |model, support| {
+        Some(Hint {
+            model,
+            brand: Brand::Sony,
+            support,
+        })
+    };
+    // ruling 16 (support by family)
+    assert_eq!(hint(BUDS), samsung("Galaxy Buds Pro", Support::InApp));
+    assert_eq!(
+        hint("Galaxy Buds2"),
+        samsung("Galaxy Buds2", Support::NotPorted)
+    );
+    assert_eq!(hint("WH-1000XM5"), sony("WH-1000XM5", Support::CliOnly));
+    assert_eq!(hint("WH-1000XM4"), sony("WH-1000XM4", Support::InApp));
+    assert_eq!(hint("Speaker 3C"), None);
+    // first-seen order, and the paired flag from the transport
+    let names: Vec<_> = view.rows.iter().map(|r| r.name.clone().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            BUDS,
+            "Galaxy Buds2",
+            "WH-1000XM5",
+            "WH-1000XM4",
+            "Speaker 3C",
+            "Old Buds"
+        ]
+    );
+    assert!(named(&view, "Old Buds").paired);
+    assert!(!named(&view, BUDS).paired);
+    assert!(
+        h.repaints.load(Ordering::SeqCst) > 0,
+        "a view change repaints"
+    );
+}
+
+// derived-upstream: the "advertises v2 upstream" marks of deviceConfigs/*.js, c7d169b; ruling 16.
+const SONY_V2: [&str; 10] = [
+    "LinkBuds Fit",
+    "LinkBuds S",
+    "WF-1000XM3",
+    "WF-1000XM4",
+    "WF-1000XM5",
+    "WF-1000XM6",
+    "WF-C700N",
+    "WH-1000XM5",
+    "WH-1000XM6",
+    "WH-CH720N",
+];
+
+#[tokio::test(start_paused = true)]
+async fn hint_support_by_family() {
+    for m in &GALAXY_MODELS {
+        // derived-upstream: galaxyBudsDetector.js:82-112 has no name rule for the original
+        // Galaxy Buds, which is found by its legacy UUID only (c7d169b). A name gives no hint.
+        let hint = if m.id == GalaxyModelId::Buds {
+            assert_eq!(likely_model_by_name(m.name), None);
+            None
+        } else {
+            let hint =
+                likely_model_by_name(m.name).unwrap_or_else(|| panic!("no hint for {}", m.name));
+            assert_eq!(hint.model, m.name);
+            assert_eq!(hint.brand, Brand::Samsung);
+            // ruling 16: only the Buds Pro has a session.
+            let want = if m.name == "Galaxy Buds Pro" {
+                Support::InApp
+            } else {
+                Support::NotPorted
+            };
+            assert_eq!(hint.support, want, "{}", m.name);
+            Some(hint)
+        };
+        // ... and a model hinted NotPorted is exactly one whose snapshot is NotSupported.
+        let text = format!("# address: 02:00:00:00:00:01\n# model: {}\n", m.name);
+        let transport = testing::recorded(&text, ReplayOptions::default()).unwrap();
+        let mut h = start(transport);
+        let listed = h.manager.listed();
+        while listed.poll().is_none() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let devices = h.manager.devices();
+        let snapshot = devices.first().unwrap();
+        assert_eq!(
+            snapshot.settings == SettingsSupport::NotSupported,
+            hint.is_none_or(|h| h.support == Support::NotPorted),
+            "{}",
+            m.name
+        );
+        drop(std::mem::replace(&mut h.manager, dead_manager()));
+    }
+    for m in &SONY_MODELS {
+        let hint = likely_model_by_name(m.name).unwrap_or_else(|| panic!("no hint for {}", m.name));
+        assert_eq!(hint.brand, Brand::Sony);
+        assert_eq!(hint.model, m.name);
+        let want = if SONY_V2.contains(&m.name) {
+            Support::CliOnly
+        } else {
+            Support::InApp
+        };
+        assert_eq!(hint.support, want, "{}", m.name);
+    }
+}
+
+/// A manager over a radio that does nothing, to replace one that is dropped.
+fn dead_manager() -> DeviceManager {
+    start(testing::radio(RadioScript::default())).manager
+}
+
+#[tokio::test(start_paused = true)]
+async fn audio_looking_by_class_or_hint() {
+    let radio = testing::radio(script(
+        vec![
+            found(1, "Speaker 3C", AUDIO_VIDEO),
+            // mock :1112 (Living room TV: a peripheral class, listed but not audio looking)
+            found(2, "Living room TV", Some(0x0000_0540)),
+            found(3, BUDS, None),
+            found(4, "Mystery", None),
+        ],
+        Vec::new(),
+    ));
+    let h = start(radio);
+    let mut scan = h.manager.scan();
+    let view = scan_until(&mut scan, "four rows", |v| v.rows.len() == 4).await;
+    assert!(named(&view, "Speaker 3C").audio_looking);
+    assert!(!named(&view, "Living room TV").audio_looking);
+    assert!(named(&view, BUDS).audio_looking);
+    assert!(!named(&view, "Mystery").audio_looking);
+}
+
+#[tokio::test(start_paused = true)]
+async fn confirmation_names_device_model_part_effect() {
+    let h = start(testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        Vec::new(),
+    )));
+    let (_scan, row) = row(&h, BUDS).await;
+    let c = PairConfirmation::shown(&row, PAIR_EFFECT);
+    assert_eq!(c.device(), row.id);
+    assert_eq!(c.model(), Some("Galaxy Buds Pro"));
+    assert_eq!(c.effect(), PAIR_EFFECT);
+    // mock :1200
+    assert_eq!(
+        PAIR_EFFECT,
+        "Pairs it with this computer, marks it trusted and connects it. You can unpair it later."
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn debug_redacts_rows_confirmations_and_views() {
+    let h = start(testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        Vec::new(),
+    )));
+    let (_scan, row) = row(&h, BUDS).await;
+    let c = confirm(&row);
+    for text in [format!("{row:?}"), format!("{c:?}")] {
+        assert!(!text.contains("Galaxy"), "{text}");
+        assert!(!text.contains("Buds"), "{text}");
+        assert!(!text.contains("A1B2"), "{text}");
+        assert!(!text.contains("02:00"), "{text}");
+    }
+    let view = PairView::Prompt(Prompt::ConfirmNumber { passkey: 482_915 });
+    assert!(!format!("{view:?}").contains("482915"));
+    let done = PairView::Done(Ok(PairDone {
+        device: row.id,
+        listed: true,
+        connected: true,
+        recognised: Recognition::Checking,
+    }));
+    assert!(!format!("{done:?}").contains(&row.id.to_string()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn not_on_this_platform() {
+    let transport =
+        testing::recorded("# address: 02:00:00:00:00:01\n", ReplayOptions::default()).unwrap();
+    let h = start(transport);
+    let mut scan = h.manager.scan();
+    let view = scan_until(&mut scan, "the adapter", |v| {
+        v.adapter == AdapterView::NotOnThisPlatform
+    })
+    .await;
+    assert!(view.rows.is_empty());
+}
+
+// Task 17: when the scan's event channel closes, every row is stale and the list is cleared.
+#[tokio::test(start_paused = true)]
+async fn a_closed_scan_clears_its_rows() {
+    let radio = testing::radio(RadioScript {
+        adapter: Vec::new(),
+        scan: vec![found(1, BUDS, AUDIO_VIDEO), (1000, ScanEvent::Stopped)],
+        pairs: Vec::new(),
+        paired: Vec::new(),
+    });
+    let h = start(radio);
+    let mut scan = h.manager.scan();
+    scan_until(&mut scan, "a row", |v| !v.rows.is_empty()).await;
+    scan_until(&mut scan, "no rows", |v| v.rows.is_empty()).await;
+}
+
+// ---- pairing --------------------------------------------------------------------------------
+
+#[tokio::test(start_paused = true)]
+async fn checking_until_services_resolved() {
+    // A script that pairs with no UUIDs and resolves the services 3 s later.
+    let pair = steps(vec![
+        (0, PairStep::Bond),
+        (0, PairStep::Trust(true)),
+        (0, PairStep::Connect(Some(0))),
+        (3000, PairStep::ServicesResolved),
+    ]);
+    let h = start(testing::radio(script(
+        vec![found(1, "Speaker 3C", AUDIO_VIDEO)],
+        vec![(addr(1), pair)],
+    )));
+    let (_scan, r) = row(&h, "Speaker 3C").await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "done", |v| done_ok(v).is_some()).await;
+    let d = done_ok(&v).unwrap();
+    assert_eq!(
+        d.recognised,
+        Recognition::Checking,
+        "Kind::of says NotRecognised, but not yet"
+    );
+    assert!(d.connected && d.listed);
+    run_for(Duration::from_millis(2900)).await;
+    assert_eq!(
+        done_ok(&p.view()).unwrap().recognised,
+        Recognition::Checking
+    );
+    let v = pair_until(&mut p, "no match", |v| {
+        done_ok(v).is_some_and(|d| d.recognised == Recognition::NoMatch)
+    })
+    .await;
+    assert!(done_ok(&v).is_some());
+}
+
+fn galaxy_uuids() -> Vec<Uuid128> {
+    vec![GALAXY_MEP_UUID, SPP_UUID]
+}
+
+fn bond_connect_resolve(uuids: Vec<Uuid128>) -> PairScript {
+    steps(vec![
+        (0, PairStep::Uuids(uuids)),
+        (0, PairStep::Bond),
+        (0, PairStep::Trust(true)),
+        (0, PairStep::Connect(Some(0))),
+        (0, PairStep::ServicesResolved),
+    ])
+}
+
+#[tokio::test(start_paused = true)]
+async fn success_recognises_by_kind() {
+    // derived-upstream: galaxyBudsDetector.js (MEP and SPP UUIDs with the name), c7d169b.
+    let h = start(testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), bond_connect_resolve(galaxy_uuids()))],
+    )));
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "a model", |v| {
+        done_ok(v).is_some_and(|d| d.recognised != Recognition::Checking)
+    })
+    .await;
+    assert_eq!(
+        done_ok(&v).unwrap().recognised,
+        Recognition::Model {
+            name: "Galaxy Buds Pro",
+            brand: Brand::Samsung,
+            support: Support::InApp
+        }
+    );
+    // A speaker advertises A2DP only: audio sink 0x110B on the Bluetooth base UUID (provenance
+    // pending: the SIG assigned-numbers page was not fetched in this session).
+    let a2dp = Uuid128::parse("0000110b-0000-1000-8000-00805f9b34fb").unwrap();
+    let h = start(testing::radio(script(
+        vec![found(2, "Speaker 3C", AUDIO_VIDEO)],
+        vec![(addr(2), bond_connect_resolve(vec![a2dp]))],
+    )));
+    let (_scan, r) = row(&h, "Speaker 3C").await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "no match", |v| {
+        done_ok(v).is_some_and(|d| d.recognised != Recognition::Checking)
+    })
+    .await;
+    assert_eq!(done_ok(&v).unwrap().recognised, Recognition::NoMatch);
+}
+
+fn sony_script(modalias_after: Option<u64>) -> PairScript {
+    let mut s = vec![
+        (0, PairStep::Uuids(vec![SONY_V2_UUID])),
+        (0, PairStep::Bond),
+        (0, PairStep::Trust(true)),
+        (0, PairStep::Connect(Some(0))),
+        (0, PairStep::ServicesResolved),
+    ];
+    if let Some(ms) = modalias_after {
+        // derived-upstream: deviceConfigs/WH-1000XM5.js modaliasPrefix 'v054Cp0DF0', c7d169b.
+        s.push((
+            ms,
+            PairStep::Modalias("bluetooth:v054Cp0DF0d0C00".to_owned()),
+        ));
+    }
+    steps(s)
+}
+
+#[tokio::test(start_paused = true)]
+async fn sony_waits_for_the_modalias() {
+    let h = start(testing::radio(script(
+        vec![found(1, "WH-1000XM5", AUDIO_VIDEO)],
+        vec![(addr(1), sony_script(Some(2000)))],
+    )));
+    let (_scan, r) = row(&h, "WH-1000XM5").await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "done", |v| done_ok(v).is_some()).await;
+    assert_eq!(done_ok(&v).unwrap().recognised, Recognition::Checking);
+    let v = pair_until(&mut p, "a model", |v| {
+        done_ok(v).is_some_and(|d| d.recognised != Recognition::Checking)
+    })
+    .await;
+    assert_eq!(
+        done_ok(&v).unwrap().recognised,
+        Recognition::Model {
+            name: "WH-1000XM5",
+            brand: Brand::Sony,
+            support: Support::CliOnly
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_timer_in_dc_api() {
+    let h = start(testing::radio(script(
+        vec![found(1, "WH-1000XM5", AUDIO_VIDEO)],
+        vec![(addr(1), sony_script(None))],
+    )));
+    let (_scan, r) = row(&h, "WH-1000XM5").await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "done", |v| done_ok(v).is_some()).await;
+    run_for(Duration::from_secs(120)).await;
+    assert_eq!(
+        done_ok(&p.view()).unwrap().recognised,
+        Recognition::Checking
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn compare_no_is_codes_did_not_match() {
+    let h = start(testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    )));
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    assert_eq!(
+        v,
+        PairView::Prompt(Prompt::ConfirmNumber { passkey: 482_915 })
+    );
+    p.answer(Answer::No);
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(
+        v,
+        PairView::Done(Err(PairFailure::Cancelled {
+            reason: CancelReason::CodesDidNotMatch
+        }))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn times_out_after_60_s() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    assert_eq!(PAIR_TIMEOUT, Duration::from_secs(60));
+    run_for(Duration::from_millis(59_900)).await;
+    assert!(matches!(p.view(), PairView::Prompt(_)), "{:?}", p.view());
+    run_for(Duration::from_millis(100)).await;
+    assert_eq!(p.view(), PairView::Done(Err(PairFailure::TimedOut)));
+    assert_eq!(radio.cancels(), 1, "the transport session saw cancel");
+}
+
+// Review Focus 5: a timeout during a prompt ends it and leaves no bond.
+#[tokio::test(start_paused = true)]
+async fn timeout_during_a_prompt_ends_it_and_leaves_no_bond() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![(
+                0,
+                PairStep::Prompt {
+                    prompt: Prompt::EnterCode {
+                        kind: dc_api::CodeKind::Passkey,
+                    },
+                    expect: Expect::Code("123456".to_owned()),
+                },
+            )]),
+        )],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    run_for(PAIR_TIMEOUT).await;
+    assert_eq!(p.view(), PairView::Done(Err(PairFailure::TimedOut)));
+    assert_eq!(radio.forget_calls(), 0);
+    assert!(radio.paired_devices().await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancel_before_bonded_is_cancelled() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    p.cancel();
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(
+        v,
+        PairView::Done(Err(PairFailure::Cancelled {
+            reason: CancelReason::ByUser
+        }))
+    );
+    // The backend ended with no Done and closed its channel: that is Cancelled, not a failure.
+    assert_eq!((radio.cancels(), radio.forget_calls()), (1, 0));
+}
+
+// Review Focus 2: a bond that lands after the cancel is removed, and the result is Cancelled.
+#[tokio::test(start_paused = true)]
+async fn cancel_after_bond_removes_the_half_made_bond() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![
+                (0, confirm_prompt()),
+                (500, PairStep::BondOnCancel),
+                (0, PairStep::Bond),
+            ]),
+        )],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    p.cancel();
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(
+        v,
+        PairView::Done(Err(PairFailure::Cancelled {
+            reason: CancelReason::ByUser
+        }))
+    );
+    assert_eq!(radio.forget_calls(), 1);
+    assert!(radio.paired_devices().await.unwrap().is_empty());
+}
+
+// Review Focus 2: the transport reports the device already paired; a cancel then keeps it.
+#[tokio::test(start_paused = true)]
+async fn already_exists_then_cancel_keeps_the_device() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![(0, PairStep::Fail(PairError::AlreadyPaired))]),
+        )],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(v, PairView::Done(Err(PairFailure::AlreadyPaired)));
+    p.cancel();
+    run_for(Duration::from_secs(10)).await;
+    assert_eq!(radio.forget_calls(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn bond_made_elsewhere_before_pair() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, PairStep::PairedElsewhere)]))],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    assert!(
+        !r.paired,
+        "the scan row was made before the other app bonded it"
+    );
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(v, PairView::Done(Err(PairFailure::AlreadyPaired)));
+    assert_eq!((radio.pair_calls(), radio.forget_calls()), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paired_row_ends_at_once_without_the_transport() {
+    let mut paired = nearby(1, BUDS, AUDIO_VIDEO);
+    paired.paired = true;
+    let radio = testing::radio(script(vec![(0, ScanEvent::Found(paired))], Vec::new()));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let p = h.manager.pair(confirm(&r)).unwrap();
+    assert_eq!(p.view(), PairView::Done(Err(PairFailure::AlreadyPaired)));
+    assert_eq!(radio.pair_calls(), 0);
+}
+
+// Review Focus 2: a connect that stalls never costs the bond, and never times out.
+#[tokio::test(start_paused = true)]
+async fn connect_stalling_past_60_s_keeps_the_bond() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![(5000, PairStep::Bond), (0, PairStep::Connect(None))]),
+        )],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "bonded", |v| *v == PairView::Bonded).await;
+    run_for(Duration::from_secs(120)).await;
+    let v = p.view();
+    assert!(
+        v == PairView::Bonded || done_ok(&v).is_some(),
+        "never TimedOut: {v:?}"
+    );
+    assert_eq!(radio.forget_calls(), 0);
+    assert_eq!(radio.paired_devices().await.unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn discovery_pauses_during_pairing() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![(5000, PairStep::Fail(PairError::Rejected))]),
+        )],
+    ));
+    let h = start(radio.clone());
+    let (scan, r) = row(&h, BUDS).await;
+    assert!(radio.scanning());
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    run_for(Duration::from_millis(100)).await;
+    assert!(!radio.scanning(), "paused while pairing");
+    pair_until(&mut p, "done", is_done).await;
+    run_for(Duration::from_millis(100)).await;
+    assert!(radio.scanning(), "resumed when it ended");
+    drop(scan);
+}
+
+#[tokio::test(start_paused = true)]
+async fn discovery_stays_off_when_the_scan_is_gone() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![(5000, PairStep::Fail(PairError::Rejected))]),
+        )],
+    ));
+    let h = start(radio.clone());
+    let (scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    // The pairing holds the address, so the scan can go without touching it.
+    drop(scan);
+    let v = pair_until(&mut p, "done", is_done).await;
+    assert_eq!(v, PairView::Done(Err(PairFailure::Rejected)));
+    run_for(Duration::from_millis(100)).await;
+    assert!(!radio.scanning());
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_confirmation_refused() {
+    let h = start(testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        Vec::new(),
+    )));
+    let (scan, r) = row(&h, BUDS).await;
+    let old = confirm(&r);
+    drop(scan);
+    assert_eq!(
+        h.manager.pair(old).err(),
+        Some(ApiError::InvalidValue {
+            what: "confirmation"
+        })
+    );
+    // another effect than pairing's
+    let (_scan, r) = row(&h, BUDS).await;
+    let wrong = PairConfirmation::shown(&r, "Unpaired from this computer only");
+    assert_eq!(
+        h.manager.pair(wrong).err(),
+        Some(ApiError::InvalidValue {
+            what: "confirmation"
+        })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn missing_row_is_device_unknown() {
+    let h = start(testing::radio(script(
+        vec![
+            found(1, BUDS, AUDIO_VIDEO),
+            (1000, ScanEvent::Gone(addr(1))),
+        ],
+        Vec::new(),
+    )));
+    let (mut scan, r) = row(&h, BUDS).await;
+    scan_until(&mut scan, "the row gone", |v| v.rows.is_empty()).await;
+    assert_eq!(
+        h.manager.pair(confirm(&r)).err(),
+        Some(ApiError::DeviceUnknown)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn second_pair_is_busy() {
+    let radio = testing::radio(script(
+        vec![
+            found(1, BUDS, AUDIO_VIDEO),
+            found(2, "WH-1000XM4", AUDIO_VIDEO),
+        ],
+        vec![
+            (addr(1), steps(vec![(0, confirm_prompt())])),
+            (addr(2), steps(vec![(0, confirm_prompt())])),
+        ],
+    ));
+    let h = start(radio.clone());
+    let mut scan = h.manager.scan();
+    let view = scan_until(&mut scan, "two rows", |v| v.rows.len() == 2).await;
+    let mut first = h.manager.pair(confirm(named(&view, BUDS))).unwrap();
+    pair_until(&mut first, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    let second = h.manager.pair(confirm(named(&view, "WH-1000XM4"))).unwrap();
+    assert_eq!(second.view(), PairView::Done(Err(PairFailure::Busy)));
+    assert_eq!(radio.pair_calls(), 1);
+    // the first is untouched
+    assert!(matches!(first.view(), PairView::Prompt(_)));
+}
+
+/// A radio whose paired-device list never shows `hidden`, as if the manager could not list it.
+struct Hidden {
+    inner: Arc<FakeRadio>,
+    hidden: BtAddr,
+}
+
+impl Transport for Hidden {
+    fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move {
+            let mut list = self.inner.paired_devices().await?;
+            list.retain(|d| d.addr != self.hidden);
+            Ok(list)
+        })
+    }
+    fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.inner.open(a, p)
+    }
+    fn forget(&self, a: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.forget(a)
+    }
+    fn events(&self) -> mpsc::Receiver<TransportEvent> {
+        self.inner.events()
+    }
+    fn scan(&self) -> BoxFuture<'_, ScanSession> {
+        self.inner.scan()
+    }
+    fn pair(&self, a: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
+        self.inner.pair(a)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn not_listed_within_bound() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(
+            addr(1),
+            steps(vec![
+                (0, PairStep::Bond),
+                (0, PairStep::Trust(true)),
+                (0, PairStep::Connect(Some(0))),
+            ]),
+        )],
+    ));
+    let h = start(Arc::new(Hidden {
+        inner: radio.clone(),
+        hidden: addr(1),
+    }));
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "bonded", |v| *v == PairView::Bonded).await;
+    run_for(LISTED_WITHIN.saturating_sub(Duration::from_millis(100))).await;
+    assert_eq!(
+        p.view(),
+        PairView::Bonded,
+        "the manager is given the whole bound"
+    );
+    run_for(Duration::from_millis(100)).await;
+    let d = done_ok(&p.view()).unwrap();
+    assert!(!d.listed && d.connected);
+    assert_eq!(radio.forget_calls(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_pairing_cancels() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = h.manager.pair(confirm(&r)).unwrap();
+    pair_until(&mut p, "a prompt", |v| matches!(v, PairView::Prompt(_))).await;
+    drop(p);
+    run_for(Duration::from_secs(1)).await;
+    assert_eq!((radio.cancels(), radio.forget_calls()), (1, 0));
+    // the slot is free again
+    let p = h.manager.pair(confirm(&r)).unwrap();
+    assert_ne!(p.view(), PairView::Done(Err(PairFailure::Busy)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_after_success_keeps_the_bond() {
+    for explicit_cancel in [false, true] {
+        let radio = testing::radio(script(
+            vec![found(1, BUDS, AUDIO_VIDEO)],
+            vec![(
+                addr(1),
+                steps(vec![
+                    (0, PairStep::Bond),
+                    (0, PairStep::Trust(true)),
+                    (2000, PairStep::Connect(Some(0))),
+                ]),
+            )],
+        ));
+        let h = start(radio.clone());
+        let (_scan, r) = row(&h, BUDS).await;
+        let mut p = h.manager.pair(confirm(&r)).unwrap();
+        pair_until(&mut p, "bonded", |v| *v == PairView::Bonded).await;
+        if explicit_cancel {
+            // After Bonded the backend ignores it, and so does the pairing: it ends with Done.
+            p.cancel();
+            let v = pair_until(&mut p, "done", is_done).await;
+            assert!(done_ok(&v).is_some(), "never Cancelled after Bonded: {v:?}");
+        } else {
+            drop(p);
+            run_for(Duration::from_secs(30)).await;
+        }
+        assert_eq!(radio.forget_calls(), 0);
+        assert_eq!(h.manager.devices().len(), 1, "the device stays listed");
+    }
+}

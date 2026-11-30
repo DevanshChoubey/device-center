@@ -35,11 +35,13 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
-use crate::confirm::{Confirmation, FORGET_EFFECT};
+use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::pairing::{self, Pairing};
+use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::ticket::{Completer, Repaint, Ticket};
@@ -116,7 +118,7 @@ impl fmt::Debug for ManagerConfig {
 
 /// What the model table says about a paired device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     /// No Sony UUID, or no table entry matches.
     NotRecognised,
     /// A Sony UUID, but the OS has not reported the modalias yet (re-checked on every event).
@@ -137,7 +139,7 @@ enum Kind {
 }
 
 impl Kind {
-    fn of(device: &PairedDevice) -> Self {
+    pub(crate) fn of(device: &PairedDevice) -> Self {
         // Galaxy first, with the same facts and the same call as the frame tap, so a device is
         // never opened as Galaxy and recorded with another scrubber. The reverse is not
         // guaranteed: a stale tap entry can leave a non-Galaxy device recorded with a not-masked
@@ -322,6 +324,8 @@ pub(crate) struct Shared {
     /// devices (a forget): the manager task lists them again. A permit is kept, so a request made
     /// before the task waits is not lost.
     relist: tokio::sync::Notify,
+    /// The live scan and the single pairing slot.
+    scans: Mutex<crate::scan::Registry>,
 }
 
 impl Shared {
@@ -355,6 +359,33 @@ impl Shared {
                 false
             }
         }
+    }
+
+    pub(crate) fn scans(&self) -> MutexGuard<'_, crate::scan::Registry> {
+        self.scans.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn runtime(&self) -> &Handle {
+        &self.runtime
+    }
+
+    pub(crate) fn repaint(&self) -> &Repaint {
+        &self.repaint
+    }
+
+    /// Becomes `true` once the manager is shutting down.
+    pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.cancel.subscribe()
+    }
+
+    /// A change stream of the device table, for a task that waits for a device to be listed.
+    pub(crate) fn subscribe_hub(&self) -> mpsc::Receiver<DeviceEvent> {
+        self.hub.subscribe(&self.runtime)
+    }
+
+    /// Whether the manager lists device `id` now.
+    pub(crate) fn is_listed(&self, id: DeviceId) -> bool {
+        self.devices().contains_key(&id)
     }
 
     pub(crate) fn clock(&self) -> &Clock {
@@ -420,6 +451,7 @@ impl DeviceManager {
             cancel: watch::Sender::new(false),
             listed: watch::Sender::new(None),
             relist: tokio::sync::Notify::new(),
+            scans: Mutex::new(crate::scan::Registry::default()),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -584,6 +616,26 @@ impl DeviceManager {
             completer.complete(result);
         });
         ticket
+    }
+
+    /// Starts scanning for devices to pair. Rows arrive through the [`Scan`]; dropping it stops
+    /// discovery. Only the newest scan can be paired from.
+    pub fn scan(&self) -> Scan {
+        Scan::start(&self.shared)
+    }
+
+    /// Starts pairing the device `confirmation` names, a row of the live scan. A sensitive action
+    /// (rule A4): it needs a [`PairConfirmation`] made by [`PairConfirmation::shown`] once the
+    /// user has seen a dialog naming the device, its likely model and [`PAIR_EFFECT`](crate::PAIR_EFFECT).
+    ///
+    /// # Errors
+    /// [`ApiError::InvalidValue`] (`what: "confirmation"`) for another effect, or when no scan is
+    /// live (the confirmation is for a scan that ended); [`ApiError::DeviceUnknown`] when the row
+    /// left the scan. A row already paired, or a second pairing while one runs, is not an error:
+    /// the [`Pairing`] ends at once with [`PairFailure::AlreadyPaired`] or [`PairFailure::Busy`]
+    /// and the transport is not called.
+    pub fn pair(&self, confirmation: PairConfirmation) -> Result<Pairing, ApiError> {
+        pairing::start(&self.shared, confirmation)
     }
 
     /// Closes every link and stops the manager, cancelling any listing of paired devices in

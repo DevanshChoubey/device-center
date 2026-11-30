@@ -1,0 +1,136 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), galaxyBudsDetector.js (name rules,
+// lines 82-112), sonyConfig.js and deviceConfigs/*.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! A model guess from a device's advertised name alone, for a device that is not paired yet.
+//!
+//! This is a hint, never a recognition: the name can be anything, so the app words it as "likely"
+//! and confirms the model from the UUIDs and modalias once the device is paired.
+
+use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
+use crate::model::{Family, ModelEntry};
+use crate::sony::models::SONY_MODELS;
+
+/// The model a name points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameMatch {
+    /// A Sony model, by its table `name_rule`.
+    Sony(&'static ModelEntry),
+    /// A Galaxy Buds model, by the detector's name rules.
+    Galaxy(&'static GalaxyModel),
+}
+
+/// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
+/// on their table entries). `ModelEntry` has no family field because the family is chosen at
+/// match time by the UUID the device advertises; before pairing only this list is known.
+// derived-upstream: deviceConfigs/LinkBudsFit.js, LinkBudsS.js, WF-1000XM3.js, WF-1000XM4.js,
+// WF-1000XM5.js, WF-1000XM6.js, WF-C700N.js, WH-1000XM5.js, WH-1000XM6.js, WH-CH720N.js, c7d169b.
+const SONY_V2_NAMES: [&str; 10] = [
+    "LinkBuds Fit",
+    "LinkBuds S",
+    "WF-1000XM3",
+    "WF-1000XM4",
+    "WF-1000XM5",
+    "WF-1000XM6",
+    "WF-C700N",
+    "WH-1000XM5",
+    "WH-1000XM6",
+    "WH-CH720N",
+];
+
+/// The protocol family a Sony model advertises, for a device seen only by name.
+#[must_use]
+pub fn sony_family_by_model(model: &ModelEntry) -> Family {
+    if SONY_V2_NAMES.contains(&model.name) {
+        Family::SonyV2
+    } else {
+        Family::SonyV1
+    }
+}
+
+/// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
+/// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order.
+#[must_use]
+pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
+    // A model with no table row is no Galaxy hint (never a panic); the Sony table is then tried.
+    if name.to_lowercase().contains("galaxy")
+        && let Some(id) = model_for_name(name)
+        && let Some(model) = GALAXY_MODELS.iter().find(|m| m.id == id)
+    {
+        return Some(NameMatch::Galaxy(model));
+    }
+    SONY_MODELS
+        .iter()
+        .find(|m| m.name_rule.matches(name))
+        .map(NameMatch::Sony)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::galaxy::models::GalaxyModelId;
+
+    fn galaxy_id(name: &str) -> Option<GalaxyModelId> {
+        match likely_model_by_name(name) {
+            Some(NameMatch::Galaxy(m)) => Some(m.id),
+            Some(NameMatch::Sony(_)) | None => None,
+        }
+    }
+
+    // derived-upstream: galaxyBudsDetector.js:82-112 (the name rules), c7d169b.
+    #[test]
+    fn galaxy_buds_pro_name_hints_pro() {
+        assert_eq!(
+            galaxy_id("Galaxy Buds Pro (A1B2)"),
+            Some(GalaxyModelId::BudsPro)
+        );
+    }
+
+    // derived-upstream: galaxyBudsDetector.js:82-112, "buds2 pro" is tested before "buds2", c7d169b.
+    #[test]
+    fn buds2_pro_before_buds2() {
+        assert_eq!(
+            galaxy_id("Galaxy Buds2 Pro (C3D4)"),
+            Some(GalaxyModelId::Buds2Pro)
+        );
+        assert_eq!(galaxy_id("Galaxy Buds2 (C3D4)"), Some(GalaxyModelId::Buds2));
+    }
+
+    // Review Focus 4: the Galaxy rules need "galaxy" in the name.
+    #[test]
+    fn other_brands_buds_pro_get_no_galaxy_hint() {
+        assert_eq!(likely_model_by_name("Pixel Buds Pro"), None);
+        assert_eq!(likely_model_by_name("Nothing Buds Pro"), None);
+    }
+
+    // derived-upstream: deviceConfigs/WH-1000XM5.js, pattern /.*WH-1000XM5.*/, c7d169b.
+    #[test]
+    fn sony_xm5_by_name() {
+        let Some(NameMatch::Sony(m)) = likely_model_by_name("WH-1000XM5") else {
+            panic!("no Sony match");
+        };
+        assert_eq!(m.name, "WH-1000XM5");
+    }
+
+    // mock design/mock/index.html:1113 (the "Speaker 3C" row has no hint).
+    #[test]
+    fn speaker_gets_none() {
+        assert_eq!(likely_model_by_name("Speaker 3C"), None);
+    }
+
+    // derived-upstream: the "advertises v2 upstream" marks in deviceConfigs/*.js, c7d169b.
+    #[test]
+    fn sony_family_follows_upstream_uuid() {
+        let family = |n: &str| {
+            let m = SONY_MODELS.iter().find(|m| m.name == n);
+            m.map(sony_family_by_model)
+        };
+        assert_eq!(family("WH-1000XM5"), Some(Family::SonyV2));
+        assert_eq!(family("WH-1000XM4"), Some(Family::SonyV1));
+        assert_eq!(family("WF-1000XM5"), Some(Family::SonyV2));
+        assert_eq!(family("WH-CH710N"), None);
+        for name in SONY_V2_NAMES {
+            assert!(SONY_MODELS.iter().any(|m| m.name == name), "{name}");
+        }
+    }
+}
