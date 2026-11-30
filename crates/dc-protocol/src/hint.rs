@@ -23,8 +23,8 @@ pub enum NameMatch {
 /// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
 /// on their table entries). `ModelEntry` has no family field because the family is chosen at
 /// match time by the UUID the device advertises; before pairing only this list is known.
-// derived-upstream: deviceConfigs/LinkBudsFit.js, LinkBudsS.js, WF-1000XM3.js, WF-1000XM4.js,
-// WF-1000XM5.js, WF-1000XM6.js, WF-C700N.js, WH-1000XM5.js, WH-1000XM6.js, WH-CH720N.js, c7d169b.
+// Taken from the "advertises v2 upstream" comments in `sony/models.rs` (themselves derived-upstream
+// from deviceConfigs/<model>.js at c7d169b). The upstream files were not re-read for this list.
 const SONY_V2_NAMES: [&str; 10] = [
     "LinkBuds Fit",
     "LinkBuds S",
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(likely_model_by_name("Speaker 3C"), None);
     }
 
-    // derived-upstream: the "advertises v2 upstream" marks in deviceConfigs/*.js, c7d169b.
+    // The "advertises v2 upstream" comments in sony/models.rs (upstream not re-read).
     #[test]
     fn sony_family_follows_upstream_uuid() {
         let family = |n: &str| {

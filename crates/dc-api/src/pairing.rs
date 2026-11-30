@@ -382,7 +382,12 @@ impl Attempt {
 
     async fn run(mut self) {
         // Right before the transport call: a device bonded elsewhere since the scan is not ours.
-        match self.shared.transport().paired_devices().await {
+        // The listing is under the same deadline as the pairing, so a hung one times out too.
+        let Ok(listing) = timeout_at(self.deadline, self.shared.transport().paired_devices()).await
+        else {
+            return self.fail(PairFailure::TimedOut);
+        };
+        match listing {
             Ok(list) if list.iter().any(|d| d.addr == self.addr) => {
                 self.ours = false;
                 return self.fail(PairFailure::AlreadyPaired);
@@ -439,9 +444,7 @@ impl Attempt {
                 }
                 answer = self.answers.recv(), if self.handle_open => match answer {
                     Some(a) => {
-                        if self.phase == Phase::Running {
-                            session.answer(a);
-                        }
+                        self.on_answer(a, &session);
                         false
                     }
                     None => self.on_handle_dropped(&session),
@@ -470,6 +473,18 @@ impl Attempt {
             if self.phase == Phase::Bonded {
                 self.refresh().await;
             }
+        }
+    }
+
+    /// The user answered. The backend sends no `PromptEnded` for an answered prompt (as the BlueZ
+    /// agent does not), so the question leaves the screen here; a wrong answer ends in `Done`.
+    fn on_answer(&mut self, answer: Answer, session: &PairSession) {
+        if self.phase != Phase::Running {
+            return;
+        }
+        session.answer(answer);
+        if prompt_open(&self.view.borrow()) {
+            self.publish(PairView::Pairing);
         }
     }
 
@@ -560,7 +575,7 @@ impl Attempt {
                 false
             }
             PairEvent::PromptEnded => {
-                let open = matches!(*self.view.borrow(), PairView::Prompt(_));
+                let open = prompt_open(&self.view.borrow());
                 if open && self.phase == Phase::Running {
                     self.publish(PairView::Pairing);
                 }
@@ -578,14 +593,11 @@ impl Attempt {
 
     /// The bond exists. It wins over a cancel that raced it: trust and connect still run.
     fn on_bonded(&mut self) -> bool {
-        if matches!(
-            self.phase,
-            Phase::Settling {
-                cause: Cause::Dropped,
-                ..
-            }
-        ) || !self.handle_open
-        {
+        let nobody_looks = match self.phase {
+            Phase::Settling { cause, .. } => cause == Cause::Dropped,
+            Phase::Running | Phase::Bonded => false,
+        };
+        if nobody_looks || !self.handle_open {
             return true;
         }
         self.phase = Phase::Bonded;
@@ -697,6 +709,14 @@ impl Default for Open {
             transport: true,
             hub: true,
         }
+    }
+}
+
+/// Whether a question is on screen.
+fn prompt_open(view: &PairView) -> bool {
+    match view {
+        PairView::Prompt(_) => true,
+        PairView::Starting | PairView::Pairing | PairView::Bonded | PairView::Done(_) => false,
     }
 }
 

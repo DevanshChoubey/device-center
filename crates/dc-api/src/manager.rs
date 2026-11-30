@@ -632,7 +632,7 @@ impl DeviceManager {
     /// [`ApiError::InvalidValue`] (`what: "confirmation"`) for another effect, or when no scan is
     /// live (the confirmation is for a scan that ended); [`ApiError::DeviceUnknown`] when the row
     /// left the scan. A row already paired, or a second pairing while one runs, is not an error:
-    /// the [`Pairing`] ends at once with [`PairFailure::AlreadyPaired`] or [`PairFailure::Busy`]
+    /// the [`Pairing`] ends at once with [`crate::PairFailure::AlreadyPaired`] or [`crate::PairFailure::Busy`]
     /// and the transport is not called.
     pub fn pair(&self, confirmation: PairConfirmation) -> Result<Pairing, ApiError> {
         pairing::start(&self.shared, confirmation)
