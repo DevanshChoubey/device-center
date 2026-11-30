@@ -286,6 +286,8 @@ fn listening(
             return None;
         }
     };
+    #[cfg(feature = "test-seams")]
+    crate::testing::record_mode_status(ui.ctx(), &block.status);
     group_title(ui, "Listening mode", pal);
     let tone = hero_tone(core.devices(), device);
     let mut outcome = ModesOutcome::None;

@@ -5,6 +5,10 @@
 //! runtime, UTC, and an `egui_kittest::Harness<DcApp>` at 1140 x 780, one pixel per point.
 //! [`Rig::state`] builds any state id of `docs/m2-mock-checklist.md`.
 //!
+//! Frames: `egui_kittest` steps 250 ms a frame by default, longer than a 200 ms slide such as the
+//! switch's, so an animation ends in one frame here and a test cannot tell a slide from a jump.
+//! Pin an animation on a bare context at a real frame step instead (see `tests/headphones.rs`).
+//!
 //! Time: the link opens at 14:28:00 on the rig clock and a fixture's millisecond times count from
 //! then, so t = 1000 ms is 14:28:01. The mock's "now" is 14:32:00.
 
@@ -466,6 +470,11 @@ impl Rig {
         self.harness.state().core()
     }
 
+    /// The status line the headphones page drew under the mode buttons in the last frame.
+    pub fn drawn_mode_status(&self) -> Option<dc_app::view::labels::ModeStatus> {
+        dc_app::testing::mode_status(&self.harness.ctx)
+    }
+
     /// Whether the shell marked the last frame as the first of a page.
     pub fn page_entered(&self) -> bool {
         dc_app::widgets::page_entered(&self.harness.ctx)
@@ -550,13 +559,25 @@ impl Rig {
     /// draws frames until idle.
     ///
     /// # Panics
-    /// Always, unless a spinner is on screen: such a page never settles (rule D9).
+    /// Always: such a page never settles (rule D9).
     pub fn repaint_forever(&mut self) {
         self.harness
             .state_mut()
             .core_mut()
             .set_repaint_forever(true);
         self.settle();
+    }
+
+    /// As [`Rig::repaint_forever`], settling as a step that can leave a write pending does.
+    ///
+    /// # Panics
+    /// Unless a write is pending, whose spinner repaints on purpose.
+    pub fn repaint_forever_spinning(&mut self) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .set_repaint_forever(true);
+        self.settle_spinning();
     }
 
     /// Stores a refusal of `setting` for the device, then draws frames until idle.

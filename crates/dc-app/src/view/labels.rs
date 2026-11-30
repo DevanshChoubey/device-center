@@ -216,7 +216,7 @@ fn build(
     }
 }
 
-/// design/mock/index.html:611-614, in the mock's order: not live, waiting, failed; the refusal
+/// design/mock/index.html:612-616, in the mock's order: not live, waiting, failed; the refusal
 /// (G8) comes after failed and before confirmed.
 fn status(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeStatus {
     if !can {

@@ -25,18 +25,11 @@ fn status(rig: &Rig) -> ModeStatus {
         .status
 }
 
-/// The mode line the page would draw with the refusal stored for the device, as the page reads
-/// it: only a refusal of the listening mode counts.
+/// The mode line the page drew in its last frame, read from the page itself (not rebuilt here),
+/// so a screen that dropped a refusal shows.
 fn refusal_status(rig: &Rig) -> ModeStatus {
-    let error = rig
-        .core()
-        .write_refusal(rig.device().id)
-        .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
-        .map(|(_, error)| error);
-    mode_block(rig.device(), error)
-        .into_block()
-        .expect("the XM4 has listening modes")
-        .status
+    rig.drawn_mode_status()
+        .expect("the headphones page drew its mode line")
 }
 
 /// A rig on `fixture` at 14:28:01 (the fixtures' writes are at t = 1000 ms), on the page.
@@ -316,7 +309,7 @@ fn a_request_refused_while_not_connected_leaves_the_mode_line_last_known() {
 }
 
 // derived-doc: docs/m2-mock-gaps.md G8 (a refusal shows on the mode line of the setting it was
-// for), design/mock/index.html:611-616 (the status lines).
+// for), design/mock/index.html:612-616 (the status lines).
 #[test]
 fn a_connected_device_shows_a_listening_refusal_on_its_mode_line() {
     let mut rig = Rig::state("headphones.dark");
@@ -413,9 +406,12 @@ fn ambient_slider_sends_on_release_only() {
     assert_eq!(block.ambient.map(|a| a.level), Some(12));
 }
 
-// G37 / N6: the first frame of a page shows what is confirmed now.
+// G37 / N6: the shell sets the page-entered flag for the first frame of a page and clears it for
+// the next. This test does not show the knob not sliding: at the kittest step (250 ms a frame,
+// longer than the switch's 200 ms slide) the knob lands in one frame with or without the flag.
+// The slide itself is pinned by the bare-context test below.
 #[test]
-fn a_page_entered_shows_the_current_value_without_animating() {
+fn the_shell_sets_the_page_entered_flag_for_the_first_frame_only() {
     let mut rig = Rig::state("headphones.dark.voice-pending");
     let id = rig.device().id;
     // Leave before the device answers; it turns focus on voice off at 14:28:04.2.
@@ -424,9 +420,7 @@ fn a_page_entered_shows_the_current_value_without_animating() {
     rig.go_one_frame(dc_app::route::Route::Device(id));
     assert!(rig.page_entered(), "the shell marks the first frame");
     assert!(!rig.switch_on("Focus on voice"));
-    // The knob is at the confirmed value on the first frame. (egui 0.36 already snaps an
-    // animation that was not drawn the frame before, so with the flag off this page does not
-    // slide either; the slide itself is what the bare-context test below pins down.)
+    // The knob is at the confirmed value on the first frame.
     rig.step();
     assert!(!rig.page_entered(), "the second frame is an ordinary one");
     assert!(!rig.switch_on("Focus on voice"));
@@ -488,7 +482,7 @@ fn the_busy_channel_is_a_banner_only_while_busy() {
 
 #[test]
 fn the_title_capsule_shows_after_150_px_on_the_real_page() {
-    // derived-doc: design/mock/index.html:853, :899-900 (`scrollTop > 150`).
+    // derived-doc: design/mock/index.html:852, :899-900 (`scrollTop > 150`).
     let mut rig = Rig::state("headphones.dark");
     let title = "Page title: Studio Cans";
     assert_eq!(rig.count(title), 0);

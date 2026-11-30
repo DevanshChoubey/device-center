@@ -71,6 +71,19 @@ pub(crate) fn record_screen(ctx: &egui::Context, start: egui::Rect, end: egui::R
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(SCREEN_PROBE), (start, end)));
 }
 
+/// Where the headphones page leaves the mode line it drew.
+const MODE_STATUS: &str = "dc-mode-status";
+
+/// The status line the headphones page drew under the mode buttons in the last frame (the line is
+/// painted, so it has no label to read).
+pub fn mode_status(ctx: &egui::Context) -> Option<crate::view::labels::ModeStatus> {
+    ctx.data(|d| d.get_temp(egui::Id::new(MODE_STATUS)))
+}
+
+pub(crate) fn record_mode_status(ctx: &egui::Context, status: &crate::view::labels::ModeStatus) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(MODE_STATUS), status.clone()));
+}
+
 /// Where the shell leaves the id the screen's widgets hang from.
 const SCREEN_ID: &str = "dc-screen-id";
 /// Where a test leaves the intent the next screen will return.

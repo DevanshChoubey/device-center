@@ -199,7 +199,7 @@ fn about_sub(snapshot: &DeviceSnapshot) -> String {
 }
 
 /// An equalizer preset's name as the mock writes it: Off, Bright, Excited, Mellow, and Custom
-/// for the first custom slot (design/mock/index.html:448, :640; G3). The other presets the
+/// for the first custom slot (design/mock/index.html:449, :640; G3). The other presets the
 /// XM4 has are named here too, so the Sound row names the one that is on.
 pub fn eq_preset_label(preset: EqPreset) -> String {
     match preset {
