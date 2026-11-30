@@ -15,7 +15,8 @@ use dc_app::view::headphones::more_rows;
 use dc_app::view::labels::{ModeStatus, mode_block};
 use dc_app::widgets::switch::{SwitchState, switch};
 use dc_core::LinkState;
-use rig::{Rig, Screen, ThemeMode};
+use dc_core::Timestamp;
+use rig::{Rig, Screen, ThemeMode, mixed_drops};
 
 /// The status line the page drew (a painted line has no label), read from the page itself and not
 /// rebuilt from the snapshot, so a screen that drew another line shows.
@@ -622,44 +623,10 @@ mod snapshots {
     }
 }
 
-/// The texts a frame of the device page painted on a bare context, for `device`.
-fn painted_device_page(rig: &Rig, device: &dc_api::DeviceSnapshot) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Rect(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_) => {}
-        }
-    }
-    let ctx = egui::Context::default();
-    dc_app::theme::fonts::install(&ctx);
-    let pal = palette(Mode::Dark, Material::Solid);
-    let mut svgs = dc_app::paint::svg::Svgs::default();
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(700.0, 1200.0),
-        )),
-        ..egui::RawInput::default()
-    };
-    let mut output = ctx.run_ui(input, |ui| {
-        dc_app::screens::headphones::show(ui, rig.core(), device, &mut svgs, &pal);
-    });
-    output.textures_delta.clear();
-    let mut out = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut out);
-    }
-    out
+fn paint_device(rig: &Rig, device: &dc_api::DeviceSnapshot) -> rig::Painted {
+    rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::headphones::show(ui, rig.core(), device, svgs, pal);
+    })
 }
 
 // derived-doc: design/mock/index.html:543 (the capsule: "Reconnecting… · values from 14:29") and
@@ -672,20 +639,24 @@ fn connecting_over_old_values_draws_the_reconnecting_marks() {
     let mut device = rig.device().clone();
     assert!(matches!(device.link, LinkState::Lost { .. }));
     device.link = LinkState::Connecting;
-    let texts = painted_device_page(&rig, &device);
+    let painted = paint_device(&rig, &device);
     for want in [
         "Reconnecting… · values from 14:29",
         "Reconnecting… Values below are from 14:29.",
     ] {
-        assert!(texts.iter().any(|t| t == want), "{want:?} in {texts:?}");
+        assert!(painted.has(want), "{want:?} in {:?}", painted.texts);
     }
+    assert!(painted.has_warn_banner());
     assert!(
-        !texts.iter().any(|t| t == "Connecting…"),
-        "the plain capsule is gone: {texts:?}"
+        !painted.has("Connecting…"),
+        "the plain capsule is gone: {:?}",
+        painted.texts
     );
 }
 
-// G8: with no values from an earlier link the capsule stays "Connecting…" and nothing is dated.
+// G41: with no values from an earlier link the capsule stays "Connecting…" and nothing is dated.
+// The guard sees a banner drawn by mistake: the banner is one text that starts with its bold lead,
+// and it is a Warn one.
 #[test]
 fn connecting_with_no_earlier_values_keeps_the_plain_capsule() {
     let rig = Rig::state("headphones.dark.stale");
@@ -693,12 +664,84 @@ fn connecting_with_no_earlier_values_keeps_the_plain_capsule() {
     let mut device =
         dc_api::DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
     device.link = LinkState::Connecting;
-    let texts = painted_device_page(&rig, &device);
-    assert!(texts.iter().any(|t| t == "Connecting…"), "{texts:?}");
+    let painted = paint_device(&rig, &device);
+    assert!(painted.has("Connecting…"), "{:?}", painted.texts);
     assert!(
-        !texts
-            .iter()
-            .any(|t| t.contains("values from") || t.starts_with("Values below")),
-        "{texts:?}"
+        !painted.texts.iter().any(|t| t.starts_with("Reconnecting…")
+            || t.contains("values from")
+            || t.contains("Values below")),
+        "{:?}",
+        painted.texts
     );
+    assert!(!painted.has_warn_banner());
+}
+
+// derived-doc: design/mock/index.html:543 and :629, G41. The device page draws the batteries, the
+// listening mode and the readings behind its rows; its time is the newest of those (14:20,
+// Speak-to-Chat), never the 14:29 of `paired_hosts`, which no page draws.
+#[test]
+fn the_device_page_dates_its_marks_by_the_readings_it_draws() {
+    let rig = Rig::state("headphones.dark.stale");
+    let base = mixed_drops(rig.device(), rig.core().now().0);
+    let t = |s: &str| {
+        Timestamp::from_millis(
+            s.parse::<jiff::Timestamp>()
+                .map_or(0, jiff::Timestamp::as_millisecond),
+        )
+    };
+    for (link, capsule, banner) in [
+        (
+            LinkState::Connecting,
+            "Reconnecting… · values from 14:20",
+            Some("Reconnecting… Values below are from 14:20."),
+        ),
+        (
+            LinkState::Reconnecting {
+                lost_at: t("2026-11-25T14:29:00Z"),
+            },
+            "Reconnecting… · values from 14:20",
+            Some("Reconnecting… Values below are from 14:20."),
+        ),
+        (
+            LinkState::Connected {
+                since: t("2026-11-25T14:31:00Z"),
+            },
+            "Connected · values from 14:20",
+            None,
+        ),
+    ] {
+        let mut device = base.clone();
+        device.link = link;
+        let painted = paint_device(&rig, &device);
+        assert!(
+            painted.has(capsule),
+            "{link:?}: {capsule:?} in {:?}",
+            painted.texts
+        );
+        if let Some(banner) = banner {
+            assert!(
+                painted.has(banner),
+                "{link:?}: {banner:?} in {:?}",
+                painted.texts
+            );
+        }
+    }
+}
+
+#[cfg(feature = "snapshots")]
+mod connecting_snapshots {
+    use super::*;
+
+    // The page-level state: the device page over values kept while connecting again. The window
+    // differs from `headphones.*.reconnecting` in the sidebar (G41); the page is the mock's
+    // Reconnecting state (design/mock/index.html:543, :629).
+    #[test]
+    fn connecting_over_old_values() {
+        let rig = Rig::state("headphones.dark.stale");
+        let mut device = rig.device().clone();
+        device.link = LinkState::Connecting;
+        rig::snapshot_screen("connecting_headphones", 900.0, |ui, svgs, pal| {
+            dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
+        });
+    }
 }

@@ -171,9 +171,13 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         LinkView::Earlier { .. } => NavSub::Warn(fresh_line(link, now, true).text),
         // design/mock/index.html:786
         LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
-        LinkView::Reconnecting { .. } => NavSub::Warn("Reconnecting…".to_owned()),
+        // design/mock/index.html:786 (`Reconnecting…`); G41: a connection attempt over values
+        // kept from an earlier link says the same, as the page does.
+        LinkView::Reconnecting { .. } | LinkView::Connecting { earlier: Some(_) } => {
+            NavSub::Warn("Reconnecting…".to_owned())
+        }
         // design/mock/index.html:786 ("Last seen …"), G8 ("Connecting…").
-        LinkView::Connecting { .. } | LinkView::NotConnected { .. } => {
+        LinkView::Connecting { earlier: None } | LinkView::NotConnected { .. } => {
             NavSub::Seen(fresh_line(link, now, true).text)
         }
     }
@@ -339,6 +343,27 @@ mod tests {
         );
         assert!(item.dim);
         assert_eq!(item.ring.color, RingColor::Grey);
+    }
+
+    // derived-doc: design/mock/index.html:786 (`Reconnecting…` on the sidebar row), commit 2428585;
+    // G41: a connection attempt over kept values says the same, stays in Not connected (it has not
+    // connected), is dimmed and grey, and shows no percentage that looks current.
+    #[test]
+    fn connecting_over_old_values_says_reconnecting_and_is_not_current() {
+        let mut s = lost(studio_cans(72));
+        s.link = LinkState::Connecting;
+        let n = nav(&[s], &now());
+        assert_eq!(n.connected, []);
+        let item = &n.not_connected[0];
+        assert_eq!(item.sub, NavSub::Warn("Reconnecting…".to_owned()));
+        assert!(item.dim);
+        assert!(!item.charging);
+        assert_eq!(item.ring.color, RingColor::Grey);
+        // With nothing kept the row says what it said before.
+        let mut empty =
+            DeviceSnapshot::not_connected(studio_cans(72).id, None, Some("WH-1000XM4"), None);
+        empty.link = LinkState::Connecting;
+        assert_eq!(first(&[empty]).sub, NavSub::Seen("Connecting…".to_owned()));
     }
 
     #[test]

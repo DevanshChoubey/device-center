@@ -14,8 +14,9 @@ use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, AutoPowerOff, EqPreset, Equalizer, Setting};
 use dc_app::route::SubPage;
 use dc_app::theme::tokens::{Material, ThemeMode as Mode, palette};
+use dc_core::Timestamp;
 use dc_core::{LinkState, Reading, WriteState};
-use rig::{Rig, Screen, ThemeMode};
+use rig::{Rig, Screen, ThemeMode, mixed_drops};
 
 /// A rig on `fixture` at 14:28:01 (the fixtures' writes are at t = 1000 ms), on a sub page.
 fn on_sub(fixture: &str, page: SubPage) -> Rig {
@@ -449,6 +450,16 @@ mod snapshots {
     fn about_earlier() {
         pair("about_earlier", "about.earlier");
     }
+
+    // The Sound page over values kept while connecting again (G41), as the mock's Reconnecting
+    // banner (design/mock/index.html:629) over the page.
+    #[test]
+    fn sound_connecting_over_old_values() {
+        let (rig, device) = connecting_over_old_values();
+        rig::snapshot_screen("connecting_sound", 900.0, |ui, svgs, pal| {
+            dc_app::screens::sub::show(ui, rig.core(), &device, SubPage::Sound, svgs, pal);
+        });
+    }
 }
 
 // derived-upstream: the SET is sonySocketV1.js:setEqualizerPreset, c7d169b, bytes in
@@ -638,43 +649,107 @@ fn connecting_over_old_values() -> (Rig, dc_api::DeviceSnapshot) {
     (rig, device)
 }
 
+const SUB_PAGES: [SubPage; 4] = [
+    SubPage::Sound,
+    SubPage::Controls,
+    SubPage::Battery,
+    SubPage::About,
+];
+
+fn paint_sub(rig: &Rig, device: &dc_api::DeviceSnapshot, page: SubPage) -> rig::Painted {
+    rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::sub::show(ui, rig.core(), device, page, svgs, pal);
+    })
+}
+
 // derived-doc: design/mock/index.html:629 (the Reconnecting banner: "Reconnecting…" and "Values
 // below are from 14:29."), commit 2428585. While a connection attempt runs over values from the
 // earlier link, every sub page marks them old with that banner.
 #[test]
 fn connecting_over_old_values_marks_them_old_on_every_sub_page() {
     let (rig, device) = connecting_over_old_values();
-    for page in [
-        SubPage::Sound,
-        SubPage::Controls,
-        SubPage::Battery,
-        SubPage::About,
-    ] {
-        let texts = painted_page(&rig, &device, page);
+    for page in SUB_PAGES {
+        let painted = paint_sub(&rig, &device, page);
         assert!(
-            texts
-                .iter()
-                .any(|t| t == "Reconnecting… Values below are from 14:29."),
-            "{page:?} dates its old values: {texts:?}"
+            painted.has("Reconnecting… Values below are from 14:29."),
+            "{page:?} dates its old values: {:?}",
+            painted.texts
         );
+        assert!(painted.has_warn_banner(), "{page:?} draws a Warn banner");
     }
 }
 
-// With no values from an earlier link there is nothing to mark: a first connection attempt
-// draws no "values from" line (G8).
+// G41: with no values from an earlier link there is nothing to mark. The guard sees a banner
+// drawn by mistake: the banner is one text that starts with its bold lead, and it is a Warn one.
 #[test]
-fn connecting_with_no_earlier_values_marks_nothing() {
+fn connecting_with_no_earlier_values_marks_nothing_on_any_sub_page() {
     let (rig, old) = connecting_over_old_values();
     let mut device =
         dc_api::DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
     device.link = LinkState::Connecting;
-    for page in [SubPage::Sound, SubPage::About] {
-        let texts = painted_page(&rig, &device, page);
+    for page in SUB_PAGES {
+        let painted = paint_sub(&rig, &device, page);
         assert!(
-            !texts
-                .iter()
-                .any(|t| t.contains("values from") || t.starts_with("Values ")),
-            "{page:?} has no old values to mark: {texts:?}"
+            !painted.texts.iter().any(|t| t.starts_with("Reconnecting…")
+                || t.contains("values from")
+                || t.contains("Values below")),
+            "{page:?} has no old values to mark: {:?}",
+            painted.texts
         );
+        assert!(!painted.has_warn_banner(), "{page:?} draws no Warn banner");
     }
+}
+
+// derived-doc: design/mock/index.html:629 and docs/m2-mock-gaps.md G40(h), G41. The time a banner
+// names is the newest of the readings the page draws, never newer: after two drops the readings
+// carry different times, and a reading no page draws (`paired_hosts`) is newer than all of them.
+// Sound draws the equalizer (14:05) and DSEE (14:10), Controls Speak-to-Chat (14:20), Battery
+// auto power off (14:15), About the firmware (14:00).
+#[test]
+fn a_sub_page_dates_its_banner_by_the_readings_it_draws() {
+    let rig = Rig::state("headphones.dark.stale");
+    let base = mixed_drops(rig.device(), rig.core().now().0);
+    let t = |h: &str| Timestamp::from_millis(jiff_ms(h));
+    let cases = [
+        (SubPage::Sound, "14:10"),
+        (SubPage::Controls, "14:20"),
+        (SubPage::Battery, "14:15"),
+        (SubPage::About, "14:00"),
+    ];
+    for (link, banner) in [
+        (
+            LinkState::Connecting,
+            "Reconnecting… Values below are from {}.",
+        ),
+        (
+            LinkState::Reconnecting {
+                lost_at: t("2026-11-25T14:29:00Z"),
+            },
+            "Reconnecting… Values below are from {}.",
+        ),
+        (
+            LinkState::Connected {
+                since: t("2026-11-25T14:31:00Z"),
+            },
+            "Connected · values from {}",
+        ),
+    ] {
+        let mut device = base.clone();
+        device.link = link;
+        for (page, time) in cases {
+            let painted = paint_sub(&rig, &device, page);
+            let want = banner.replace("{}", time);
+            assert!(
+                painted.has(&want),
+                "{link:?} {page:?}: want {want:?} in {:?}",
+                painted.texts
+            );
+        }
+    }
+}
+
+fn jiff_ms(rfc3339: &str) -> i64 {
+    rfc3339
+        .parse::<jiff::Timestamp>()
+        .map_or(0, jiff::Timestamp::as_millisecond)
 }

@@ -699,6 +699,30 @@ mod tests {
         assert_eq!(h.not_connected[0].fresh.text, "Last seen yesterday, 19:05");
     }
 
+    // derived-doc: design/mock/index.html:543 (the Reconnecting line), commit 2428585; G41: a card
+    // connecting over kept values draws that full line (no short form), grey, with its batteries
+    // old and not charging. It stays in Not connected and raises no lost-link alert.
+    #[test]
+    fn a_card_connecting_over_old_values_says_reconnecting_and_draws_batteries_old() {
+        use crate::view::device::{FreshKind, Level};
+        let mut s = lost(studio_cans(72));
+        s.link = LinkState::Connecting;
+        let h = home(&[s], &now());
+        assert_eq!(h.connected, []);
+        assert_eq!(h.alerts, []);
+        let card = &h.not_connected[0];
+        assert_eq!(card.fresh.text, "Reconnecting… · values from 14:29");
+        assert_eq!(card.fresh.kind, FreshKind::Stale);
+        assert!(card.off);
+        assert!(
+            card.batteries
+                .iter()
+                .all(|b| b.level == Level::Old && !b.charging && b.percent == Some(72)),
+            "{:?}",
+            card.batteries
+        );
+    }
+
     #[test]
     fn unknown_battery_is_none_not_zero() {
         // derived-doc: NOTES.md, "Unknown battery shows — with not reported, never 0%".
