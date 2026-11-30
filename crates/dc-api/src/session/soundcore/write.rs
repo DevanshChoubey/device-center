@@ -17,7 +17,7 @@
 //! that arrives while replies are owed to earlier state requests is the reply to one of them,
 //! oldest first, so the write is decided only by the state after every reply owed at its SET
 //! (`owed_states`); owed replies never hold or refuse it. If its window closes first it ends
-//! `NotConfirmed`, and a window that saw the device answer settles the count.
+//! `NotConfirmed`. A reply owed for more than 30 s after its wait is forgotten.
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
@@ -410,7 +410,7 @@ impl Session {
         // Replies owed to earlier state requests (a refresh, the read-back of a write before,
         // one that never came) never hold or refuse this write, but they come first: the
         // device answers in order, so this write is decided only by a state after those.
-        let owed = self.owed_states;
+        let owed = u32::try_from(self.owed()).unwrap_or(u32::MAX);
         let states_before = self.state_count;
         // `begin` and the send are one step: no await, so no frame is handled in between.
         let (request, want) = match self.begin(setting) {
@@ -434,12 +434,6 @@ impl Session {
             self.pump_until(due, move |s| s.state_count != before || s.settled())
                 .await?
         };
-        if !reported && self.state_count != states_before {
-            // The device answered, so the replies still counted as owed are not coming (it
-            // dropped them, or one state paid off the wrong one): the count starts again, and
-            // this write is the one that was lost.
-            self.owed_states = 0;
-        }
         self.conclude(reported);
         Ok(())
     }

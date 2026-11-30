@@ -101,6 +101,10 @@ struct PartialHosts {
     hosts: Vec<SoundcoreHost>,
 }
 
+/// How long after its reply wait a state request stays owed. RFCOMM is ordered and reliable, so a
+/// reply later than this is not a realistic event (accepted residual risk, brief amendment 2).
+const OWED_FORGOTTEN: Duration = Duration::from_secs(30);
+
 /// What a host list page makes of the list being assembled.
 enum Page {
     /// The list goes on.
@@ -123,9 +127,11 @@ struct Session {
     commands: mpsc::Receiver<SessionCommand>,
     /// When the reply to our last state request stops counting as a reply; `None` once it came.
     state_due: Option<Instant>,
-    /// State requests sent on this link that no state has paid off yet, oldest first (a request
-    /// whose wait expired stays owed: its reply may still come).
-    owed_states: u32,
+    /// State requests sent on this link that no state has paid off yet, oldest first, each with
+    /// the time its reply wait ends. An expired one stays owed (its reply may still come) until
+    /// [`OWED_FORGOTTEN`] after that: without request ids a dropped reply cannot be told from a
+    /// late one, so counting alone would never recover.
+    owed_states: VecDeque<Instant>,
     /// How many states arrived on this link.
     state_count: u32,
     /// The same for the LDAC reply.
@@ -167,7 +173,7 @@ impl Session {
             state,
             commands,
             state_due: None,
-            owed_states: 0,
+            owed_states: VecDeque::new(),
             state_count: 0,
             ldac_due: None,
             ldac_count: 0,
@@ -382,6 +388,15 @@ impl Session {
         Ok(())
     }
 
+    /// How many state replies are still owed: requests whose wait ended more than
+    /// [`OWED_FORGOTTEN`] ago are forgotten.
+    fn owed(&mut self) -> usize {
+        let now = Instant::now();
+        self.owed_states
+            .retain(|due| due.checked_add(OWED_FORGOTTEN).is_none_or(|end| end > now));
+        self.owed_states.len()
+    }
+
     /// Takes in whatever has already arrived without waiting.
     fn drain(&mut self) -> Result<(), Stop> {
         loop {
@@ -422,7 +437,7 @@ impl Session {
         match encode(Direction::HostToDevice, &frame) {
             Ok(bytes) => {
                 if matches!(request, Request::GetState) {
-                    self.owed_states = self.owed_states.saturating_add(1);
+                    self.owed_states.push_back(due);
                 }
                 self.tx
                     .send(bytes)
@@ -465,7 +480,7 @@ impl Session {
                 let freshness = self.freshness(self.state_due);
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
-                self.owed_states = self.owed_states.saturating_sub(1);
+                self.owed_states.pop_front();
                 self.initialised = true;
                 self.layout_not_ported = false;
                 self.state
@@ -476,7 +491,7 @@ impl Session {
             Ok(Message::StateLayoutNotPorted { len }) => {
                 self.state_due = None;
                 self.state_count = self.state_count.wrapping_add(1);
-                self.owed_states = self.owed_states.saturating_sub(1);
+                self.owed_states.pop_front();
                 self.initialised = true;
                 self.layout_not_ported = true;
                 self.equalizer = None;
@@ -531,7 +546,7 @@ impl Session {
         match command {
             // an equalizer block that did not decode is not a base for a write either
             0x0101 => {
-                self.owed_states = self.owed_states.saturating_sub(1);
+                self.owed_states.pop_front();
                 self.equalizer = None;
             }
             0x017F => self.ldac_due = None,

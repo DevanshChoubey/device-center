@@ -717,16 +717,17 @@ async fn two_late_replies_do_not_confirm_a_third_write() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_dropped_read_back_costs_one_write_and_then_it_heals() {
-    // re-review I-N1 and N4, amendment of 2026-12-01: the first read-back never comes (that
-    // write is not confirmed). The second write's own reply cannot be told from the owed one, so
-    // it ends not confirmed too; the owed count is then settled and the third write is
+async fn a_dropped_read_back_is_forgotten_after_30_seconds() {
+    // re-review I-N1 and N4, brief amendment 2 (2026-12-01): the first read-back (1250, wait
+    // ends 6250) never comes. A write inside 30 s of that cannot tell its own reply from the
+    // owed one and is not confirmed; its own read-back (6550, wait ends 11550) is owed in turn.
+    // Both are forgotten 30 s after their wait ends (36250, 41550), so a write at 45000 is
     // confirmed by its own reply.
     let report = state_with(body_write(144, 0));
     let text = format!(
         "{}1000 out {SET_TOUCH_TONE_OFF}\n1250 out {OUT_STATE}\n6300 out {SET_TOUCH_TONE_OFF}\n\
-         6550 out {OUT_STATE}\n6600 in {report}\n11600 out {SET_TOUCH_TONE_OFF}\n11850 out {OUT_STATE}\n\
-         11900 in {report}\n",
+         6550 out {OUT_STATE}\n6600 in {report}\n45000 out {SET_TOUCH_TONE_OFF}\n45250 out {OUT_STATE}\n\
+         45300 in {report}\n",
         init()
     );
     let mut h = start(&text, None).await;
@@ -737,10 +738,10 @@ async fn a_dropped_read_back_costs_one_write_and_then_it_heals() {
     h.at(6_300).await;
     let second = h.set(touch_tone_off()).await;
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    h.at(11_600).await;
+    h.at(45_000).await;
     let third = h.set(touch_tone_off()).await;
     assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    h.at(30_000).await;
+    h.at(60_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
