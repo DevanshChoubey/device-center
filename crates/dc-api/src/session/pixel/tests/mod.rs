@@ -161,6 +161,18 @@ pub(super) const W2_OK: &str =
 pub(super) const RB2_13: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 68 81 5e 7d 5d f3 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, ANC state 3 (call id 104).
 pub(super) const RB2_ANC3: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 03 30 00 38 68 1d c7 6d c3 7e";
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script (it reproduces LAST_SAVED_FP and W_SE from their templates); a ReadSetting reply of type SERVER_ERROR, status 9, call id 7 (the last saved EQ).
+pub(super) const LAST_SAVED_SE: &str =
+    "7e 00 2b 03 08 05 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 00 30 09 38 07 9c 9e 87 6e 7e";
+// derived-upstream: same script; a SubscribeRuntimeInfo reply of type SERVER_ERROR, status 9, call id 1.
+pub(super) const RUNTIME_SE: &str =
+    "7e 00 2b 03 08 05 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 00 30 09 38 01 9a 41 94 6c 7e";
+// derived-upstream: same script; a ReadSetting reply of type SERVER_ERROR, status 9, call id 102 (the read-back of the first write).
+pub(super) const RB_SE: &str =
+    "7e 00 2b 03 08 05 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 00 30 09 38 66 52 cf 32 54 7e";
+// derived-upstream: same script; a ReadSetting RESPONSE, status OK, with call id 101 (a write's id).
+pub(super) const READ_AS_WRITE_ID: &str =
+    "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 00 30 00 38 65 85 a8 82 2b 7e";
 
 /// The lines of the init exchange before any push: the buds' software info, our two
 /// subscriptions and the five reads with their replies (the Task 7 fixture, without its pushes).
@@ -273,6 +285,16 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
+    start_seeded(text, disconnect_ms, |_| {}).await
+}
+
+/// Like [`start`], with `seed` run on the snapshot the session finds at link start (what an
+/// earlier link left behind).
+pub(super) async fn start_seeded(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    seed_with: impl FnOnce(&mut DeviceSnapshot),
+) -> Harness {
     let model: &'static PixelModel = &PIXEL_BUDS;
     let device = PairedDevice {
         addr: ADDR,
@@ -306,6 +328,7 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
         Some(dc_core::DeviceClass::Earbuds),
     );
     pixel_unreadable(&mut seed, model, &ReadError::NotConnected);
+    seed_with(&mut seed);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let task = tokio::spawn(run_pixel(link, model, clock, state_tx, rx));

@@ -62,6 +62,18 @@ pub(super) fn setting_name(id: SettingId) -> &'static str {
     }
 }
 
+/// The buds refused the runtime-info subscription: each battery with no value on this link says
+/// so, with the status.
+pub(super) fn apply_runtime_refused(s: &mut DeviceSnapshot, status: Status) {
+    let reason = format!(
+        "the buds refused battery updates (status {})",
+        status_number(status)
+    );
+    for part in &mut s.battery {
+        Refused(&reason).reading(&mut part.reading);
+    }
+}
+
 /// The number of a status, as a reason shows it.
 fn status_number(status: Status) -> u64 {
     match status {
@@ -349,20 +361,68 @@ pub(super) fn visit(s: &mut DeviceSnapshot, v: &mut impl Visit) {
     }
 }
 
-/// The link is up and this session has not been answered yet, so a reading that says the device
-/// is not connected, or that another app holds the control channel, is about an earlier state
-/// and is false now: it goes back to "not read on this link yet" (rule A1). Any other reading is
-/// left alone.
-pub(super) struct NotBusy;
+/// A new link is up and this session has not been answered yet, so what an earlier link left is
+/// about an earlier state (rule A1, cross-brand ruling "reset per-link errors at link start").
+/// A reading that says the device was not connected, that another app held the channel, that it
+/// did not reply, that it did not report the value, that the value was invalid or that the buds
+/// refused it goes back to "not read on this link yet". A value stays (it was made stale just
+/// before). Only what the model can never have stays: `ModelNotRecognised` and
+/// `FeatureNotOnModel`.
+pub(super) struct NewLink;
 
-impl Visit for NotBusy {
+impl Visit for NewLink {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
-        if matches!(
-            reading,
-            Reading::Error(ReadError::ControlChannelBusy | ReadError::NotConnected)
-        ) {
+        let earlier = match reading {
+            Reading::Value { .. } => false,
+            Reading::Unsupported { .. } => true,
+            Reading::Error(error) => match error {
+                ReadError::NotConnected
+                | ReadError::ControlChannelBusy
+                | ReadError::NotReadYet
+                | ReadError::LinkDropped
+                | ReadError::NoReply
+                | ReadError::NotReported
+                | ReadError::InvalidValue { .. } => true,
+                ReadError::ModelNotRecognised | ReadError::FeatureNotOnModel => false,
+            },
+        };
+        if earlier {
             *reading = Reading::Error(ReadError::NotReadYet);
         }
+    }
+}
+
+/// The buds refused the runtime-info subscription: the batteries that have no value on this link
+/// say so (`reason` names the status).
+pub(super) struct Refused<'a>(pub(super) &'a str);
+
+impl Visit for Refused<'_> {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        if unanswered(reading) {
+            *reading = Reading::Unsupported {
+                reason: self.0.to_owned(),
+            };
+        }
+    }
+}
+
+/// Whether a reading has no current value of this link and no reason that is about the device
+/// rather than the link (not reported, invalid value, unsupported).
+fn unanswered<T>(reading: &Reading<T>) -> bool {
+    match reading {
+        Reading::Value { freshness, .. } => matches!(freshness, Freshness::Stale { .. }),
+        Reading::Error(error) => match error {
+            ReadError::NotConnected
+            | ReadError::ControlChannelBusy
+            | ReadError::NotReadYet
+            | ReadError::LinkDropped
+            | ReadError::NoReply => true,
+            ReadError::ModelNotRecognised
+            | ReadError::FeatureNotOnModel
+            | ReadError::NotReported
+            | ReadError::InvalidValue { .. } => false,
+        },
+        Reading::Unsupported { .. } => false,
     }
 }
 
@@ -373,22 +433,7 @@ pub(super) struct NoReply;
 
 impl Visit for NoReply {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
-        let unanswered = match reading {
-            Reading::Value { freshness, .. } => matches!(freshness, Freshness::Stale { .. }),
-            Reading::Error(error) => match error {
-                ReadError::NotConnected
-                | ReadError::ControlChannelBusy
-                | ReadError::NotReadYet
-                | ReadError::LinkDropped
-                | ReadError::NoReply => true,
-                ReadError::ModelNotRecognised
-                | ReadError::FeatureNotOnModel
-                | ReadError::NotReported
-                | ReadError::InvalidValue { .. } => false,
-            },
-            Reading::Unsupported { .. } => false,
-        };
-        if unanswered {
+        if unanswered(reading) {
             *reading = Reading::Error(ReadError::NoReply);
         }
     }

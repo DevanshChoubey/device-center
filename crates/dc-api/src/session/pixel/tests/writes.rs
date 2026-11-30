@@ -296,7 +296,7 @@ async fn volume_eq_off_is_confirmed() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: googleBudsSocket.js:178-190 (the last saved EQ read), c7d169b: the
+// derived-upstream: googleBudsSocket.js:174-187 (the last saved EQ read), c7d169b: the
 // last saved preset writes the bands the buds reported for it ([-1,0,4,2,0] in the fixture).
 #[tokio::test(start_paused = true)]
 async fn last_saved_preset_writes_last_saved_bands() {
@@ -566,4 +566,92 @@ async fn link_drop_during_write_is_not_confirmed() {
         Some(WriteState::NotConfirmed { .. })
     ));
     assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: googleBudsSocket.js:372-398 (the read-back after any reply), c7d169b; ours
+// (cross-brand ruling): a SERVER_ERROR read-back is a refusal, so the write ends `NotConfirmed`
+// at once, not after the 3 s read-back wait.
+#[tokio::test(start_paused = true)]
+async fn server_error_read_back_ends_the_write_at_once() {
+    let text = init(
+        0,
+        &[],
+        &[
+            (500, Dir::Out, W_ANC1),
+            (540, Dir::In, W_OK),
+            (541, Dir::Out, RB_13),
+            (600, Dir::In, RB_SE),
+        ],
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(500).await;
+    let reply = h.set(anc(NoiseMode::Off)).await;
+    assert_eq!(reply.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert!(h.start.elapsed() < Duration::from_millis(1500));
+    let s = h.state.borrow().clone();
+    // the buds showed no value, so what they last reported stands
+    assert_eq!(
+        pixel(&s).noise_control,
+        not_confirmed(known(NoiseMode::Off), known(INIT_ANC), snapshot_at(120))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (cross-brand ruling: a reply is matched on its call id and its method): a ReadSetting
+// reply that carries the write's call id is not the write's reply. The write then sees no reply.
+#[tokio::test(start_paused = true)]
+async fn a_read_reply_with_the_write_call_id_is_not_the_write_reply() {
+    let text = init(
+        0,
+        &[],
+        &[(500, Dir::Out, W_ANC1), (540, Dir::In, READ_AS_WRITE_ID)],
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(500).await;
+    let reply = h.set(anc(NoiseMode::Off)).await;
+    assert_eq!(reply.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    // no read-back was sent: the write never got its reply
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (cross-brand ruling): a refresh asked while a write is in flight is held until the write
+// ends, then runs, not dropped.
+#[tokio::test(start_paused = true)]
+async fn refresh_during_a_write_runs_after_it() {
+    let text = init(
+        0,
+        &[],
+        &[
+            (500, Dir::Out, W_ANC1),
+            (540, Dir::In, W_OK),
+            (541, Dir::Out, RB_13),
+            (600, Dir::In, RB_ANC1),
+            (601, Dir::Out, READ_12),
+            (640, Dir::In, GESTURE),
+            (641, Dir::Out, READ_13),
+            (680, Dir::In, ANC2),
+            (681, Dir::Out, READ_15),
+            (720, Dir::In, VOL_ON),
+            (721, Dir::Out, READ_16),
+            (760, Dir::In, EQ_5300),
+            (761, Dir::Out, READ_18),
+            (800, Dir::In, LAST_SAVED),
+        ],
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(500).await;
+    let reply = h.set(anc(NoiseMode::Off)).await;
+    h.refresh().await;
+    assert_eq!(reply.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.until("the refresh", |s| {
+        matches!(
+            pixel(s).last_saved_eq,
+            Reading::Value { freshness: Freshness::Snapshot { read_at }, .. } if read_at == ms(800)
+        )
+    })
+    .await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

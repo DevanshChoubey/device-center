@@ -517,3 +517,33 @@ fn classify_rules() {
     assert_eq!(classify(&packet_of(STREAM_ANC3)), Inbound::SettingsChange);
     assert_eq!(classify(&packet_of(ANC2)), Inbound::ReadReply);
 }
+
+// ours (cross-brand ruling: an answered read is never left untyped): a SERVER_ERROR answer to a
+// read is a read reply, and one to the runtime-info subscription is a refusal. The packet types
+// are those of googleBudsProtocol.js (RESPONSE 1, SERVER_ERROR 5); upstream ignores both.
+#[test]
+fn classify_server_errors() {
+    let read = packet_of(ANC2);
+    assert_eq!(
+        classify(&RpcPacket {
+            kind: PacketType::ServerError,
+            ..read.clone()
+        }),
+        Inbound::ReadReply
+    );
+    let subscription = RpcPacket {
+        kind: PacketType::ServerError,
+        method: Method::SubscribeRuntimeInfo,
+        call_id: 1,
+        ..read.clone()
+    };
+    assert_eq!(classify(&subscription), Inbound::RuntimeRefused);
+    // a plain RESPONSE to a subscription is only an acknowledgement
+    assert_eq!(
+        classify(&RpcPacket {
+            kind: PacketType::Response,
+            ..subscription
+        }),
+        Inbound::Other
+    );
+}

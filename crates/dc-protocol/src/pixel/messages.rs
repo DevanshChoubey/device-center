@@ -643,10 +643,12 @@ pub enum Inbound {
     SoftwareInfo,
     /// A runtime-info push.
     RuntimeInfo,
-    /// A `ReadSetting` reply.
+    /// A `ReadSetting` reply, a response or a `SERVER_ERROR`.
     ReadReply,
     /// A settings-change push.
     SettingsChange,
+    /// The buds refused the runtime-info subscription (a `SERVER_ERROR` answer to it).
+    RuntimeRefused,
     /// A `WriteSetting` reply.
     WriteReply {
         /// It was a `SERVER_ERROR` packet.
@@ -673,7 +675,9 @@ pub fn classify(packet: &RpcPacket) -> Inbound {
         }
         (PacketType::ServerStream, Method::SubscribeRuntimeInfo) => Inbound::RuntimeInfo,
         (PacketType::ServerStream, Method::SubscribeSettingsChanges) => Inbound::SettingsChange,
-        (PacketType::Response, Method::ReadSetting) => Inbound::ReadReply,
+        // A SERVER_ERROR answer to a read is still an answer: the buds refused it.
+        (PacketType::Response | PacketType::ServerError, Method::ReadSetting) => Inbound::ReadReply,
+        (PacketType::ServerError, Method::SubscribeRuntimeInfo) => Inbound::RuntimeRefused,
         (PacketType::Response, Method::WriteSetting) => Inbound::WriteReply {
             server_error: false,
         },

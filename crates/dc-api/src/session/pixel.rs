@@ -39,7 +39,7 @@ use dc_protocol::pixel::messages::{
     decode_setting, decode_settings_change,
 };
 use dc_protocol::pixel::models::PixelModel;
-use dc_protocol::pixel::rpc::{self, RpcPacket, Status};
+use dc_protocol::pixel::rpc::{self, PacketType, RpcPacket, Status};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -51,8 +51,8 @@ mod write;
 use self::write::{FIRST_WRITE_CALL_ID, PendingWrite};
 
 use self::values::{
-    NoReply, NotBusy, apply_battery, apply_change, apply_firmware, apply_gap, apply_no_reply,
-    apply_value, not_reported, refused, undecodable, visit,
+    NewLink, NoReply, apply_battery, apply_change, apply_firmware, apply_gap, apply_no_reply,
+    apply_runtime_refused, apply_value, not_reported, refused, undecodable, visit,
 };
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -66,9 +66,9 @@ const CHANNEL_WAIT: Duration = Duration::from_secs(5);
 const READ_WAIT: Duration = Duration::from_secs(3);
 /// The call id of the runtime-info subscription (`googleBudsSocket.js:18`).
 const RUNTIME_CALL_ID: u32 = 1;
-/// The call id of the settings-change subscription (`googleBudsSocket.js:24`).
+/// The call id of the settings-change subscription (`googleBudsSocket.js:21`).
 const SETTINGS_CALL_ID: u32 = 4;
-/// The init chain: each setting with its call id (`googleBudsSocket.js:19-23`).
+/// The init chain: each setting with its call id (`googleBudsSocket.js:19-24`).
 const READS: [(SettingId, u32); 5] = [
     (SettingId::AncGestureLoop, 3),
     (SettingId::CurrentAncState, 2),
@@ -97,6 +97,16 @@ pub(crate) async fn run_pixel(
         .await
 }
 
+/// Which kind of reply the session waits for: a reply is taken only when its call id and its
+/// method both match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Awaited {
+    /// The reply to a `ReadSetting`.
+    Read,
+    /// The reply to a `WriteSetting`.
+    Write,
+}
+
 /// Why the session ends.
 #[derive(Debug, Clone, Copy)]
 enum Stop {
@@ -122,14 +132,14 @@ struct Session {
     initialised: bool,
     /// The gesture loop, which the noise modes are derived from.
     gesture: Reading<GestureLoop>,
-    /// A runtime-info push arrived on this link.
+    /// The buds answered the runtime-info subscription on this link, with a push or a refusal.
     runtime_seen: bool,
     /// When the battery stops waiting for a push; `None` once one carried it.
     battery_due: Option<Instant>,
     /// The read chain has to run.
     chain_due: bool,
-    /// The call id of the reply the session waits for.
-    awaiting: Option<u32>,
+    /// The call id and method of the reply the session waits for.
+    awaiting: Option<(u32, Awaited)>,
     /// The reply to [`Self::awaiting`], once it arrived.
     reply: Option<RpcPacket>,
     /// The write in flight, if any.
@@ -137,7 +147,7 @@ struct Session {
     /// The call id of the next write; its read-back takes the next one.
     next_write_id: u32,
     /// Settings asked for while the session waited on the device, in order (bounded by
-    /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
+    /// [`COMMAND_CAPACITY`]). A refresh is held only behind a write.
     deferred: VecDeque<SessionCommand>,
 }
 
@@ -189,8 +199,9 @@ impl Session {
     }
 
     /// Link up. Whatever the caller seeded is not current until the device reports it on this
-    /// link (rule A2), and a reading that said the device is not connected or that another app
-    /// holds the channel is no longer true: it is "not read yet".
+    /// link (rule A2). What an earlier link ended with, an error as much as a value (not
+    /// connected, busy, no reply, not reported, invalid, refused), is not true of this one: it is
+    /// "not read yet", so an old answer never drives a write refusal or a derived preset.
     fn start(&mut self) {
         let now = self.clock.now();
         let model = self.model;
@@ -200,7 +211,7 @@ impl Session {
                 pixel_unreadable(s, model, &ReadError::NotReadYet);
             } else {
                 visit(s, &mut Stale(now));
-                visit(s, &mut NotBusy);
+                visit(s, &mut NewLink);
             }
         });
     }
@@ -329,6 +340,14 @@ impl Session {
                 self.deferred.push_back(command);
                 Ok(())
             }
+            // A refresh asked while a write is in flight is held, like a setting; during the
+            // init or a refresh it is moot, a read is already under way.
+            Some(command @ SessionCommand::Refresh)
+                if self.write.is_some() && self.deferred.len() < COMMAND_CAPACITY =>
+            {
+                self.deferred.push_back(command);
+                Ok(())
+            }
             Some(SessionCommand::Refresh) => Ok(()),
         }
     }
@@ -404,9 +423,21 @@ impl Session {
             {
                 self.settings_change(packet);
             }
-            Inbound::ReadReply | Inbound::WriteReply { .. }
+            Inbound::RuntimeRefused
+                if self.on_channel(packet) && packet.call_id == RUNTIME_CALL_ID =>
+            {
+                self.runtime_refused(packet);
+            }
+            Inbound::ReadReply
                 if self.on_channel(packet)
-                    && self.awaiting == Some(packet.call_id)
+                    && self.awaiting == Some((packet.call_id, Awaited::Read))
+                    && self.reply.is_none() =>
+            {
+                self.reply = Some(packet.clone());
+            }
+            Inbound::WriteReply { .. }
+                if self.on_channel(packet)
+                    && self.awaiting == Some((packet.call_id, Awaited::Write))
                     && self.reply.is_none() =>
             {
                 self.reply = Some(packet.clone());
@@ -424,6 +455,7 @@ impl Session {
             }
             // Not for us: another channel, an answer nobody waits for, or a stale call id.
             Inbound::RuntimeInfo
+            | Inbound::RuntimeRefused
             | Inbound::SettingsChange
             | Inbound::ReadReply
             | Inbound::WriteReply { .. }
@@ -477,6 +509,15 @@ impl Session {
         }
     }
 
+    /// The buds refused the runtime-info subscription: the battery says so at once, and the reads
+    /// need not wait for a push that will not come.
+    fn runtime_refused(&mut self, packet: &RpcPacket) {
+        self.runtime_seen = true;
+        self.battery_due = None;
+        let status = packet.status;
+        self.state.send_modify(|s| apply_runtime_refused(s, status));
+    }
+
     /// A settings-change push: the settings it carries, `Live`.
     fn settings_change(&mut self, packet: &RpcPacket) {
         match decode_settings_change(&packet.payload) {
@@ -513,7 +554,7 @@ impl Session {
     async fn read_one(&mut self, id: SettingId, call_id: u32) -> Result<(), Stop> {
         self.drain().await?;
         self.reply = None;
-        self.awaiting = Some(call_id);
+        self.awaiting = Some((call_id, Awaited::Read));
         self.send(Request::Read(id), call_id).await?;
         let deadline = Instant::now()
             .checked_add(READ_WAIT)
@@ -539,7 +580,7 @@ impl Session {
         let freshness = Freshness::Snapshot {
             read_at: self.clock.now(),
         };
-        let gap = if packet.status == Status::Ok {
+        let gap = if packet.status == Status::Ok && packet.kind != PacketType::ServerError {
             match decode_setting(&packet.payload, id) {
                 Ok(Some(value)) => {
                     let gesture = &mut self.gesture;

@@ -36,7 +36,7 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::values::{apply_value, finish_write};
-use super::{Session, Stop};
+use super::{Awaited, Session, Stop};
 use crate::pixel::{PixelEqPreset, PixelReadings, PixelSetting};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -276,6 +276,9 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        // Whatever the buds already sent is handled first, so the checks below and the request
+        // are built on what they last reported (cross-brand ruling: drain, then `begin`).
+        self.drain().await?;
         let (request, id, expected) = match self.begin(setting) {
             Ok(begun) => begun,
             Err(error) => {
@@ -363,7 +366,8 @@ impl Session {
             debug!("no read-back");
             return Ok(false);
         };
-        let value = if read_back.status == Status::Ok {
+        // A SERVER_ERROR read-back is a refusal: no value, and no waiting for one.
+        let value = if read_back.status == Status::Ok && read_back.kind != PacketType::ServerError {
             decode_setting(&read_back.payload, id).ok().flatten()
         } else {
             None
@@ -393,7 +397,12 @@ impl Session {
     ) -> Result<Option<dc_protocol::pixel::rpc::RpcPacket>, Stop> {
         self.drain().await?;
         self.reply = None;
-        self.awaiting = Some(call_id);
+        let awaited = if matches!(request, Request::Read(_)) {
+            Awaited::Read
+        } else {
+            Awaited::Write
+        };
+        self.awaiting = Some((call_id, awaited));
         self.send(request, call_id).await?;
         let deadline = Instant::now()
             .checked_add(WRITE_WAIT)

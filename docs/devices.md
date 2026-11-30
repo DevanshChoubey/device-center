@@ -181,6 +181,8 @@ Buds plan, and the owner does it; it is not done.
    - Which reads answer, and with what status? Note whether last saved EQ and the gesture loop
      are refused.
    - Is the case reported with the lid closed (call 8)?
+   - Does every runtime push carry all three parts, or only the part that changed? We replace all
+     three parts on each push, so per-part deltas would show the others as not reported.
 3. Writes (call 4). Run `dc set <id> pixel noise-control transparency`, then `eq-preset balanced`,
    then `volume-eq off`.
    - Does each write reply come with status OK, and does each read-back confirm?

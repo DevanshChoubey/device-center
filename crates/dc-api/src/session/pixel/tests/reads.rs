@@ -254,7 +254,7 @@ async fn runtime_push_without_battery_still_times_the_battery_out() {
     );
 }
 
-// derived-upstream: googleBudsSocket.js:183-185, :168-175 (a non-OK status is only logged,
+// derived-upstream: googleBudsSocket.js:174-187 (the last saved EQ read; a non-OK status is only logged, `:183-185`,
 // c7d169b); ours (plan call 7): the reading says the buds do not report it, with the status.
 #[tokio::test(start_paused = true)]
 async fn refused_last_saved_is_unsupported() {
@@ -428,8 +428,8 @@ async fn bad_crc_frame_changes_nothing() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: googleBudsSocket.js:_processPacket :373-376 (only the awaited call id is
-// taken) and :112-119 (the settings stream has call id 4), c7d169b: replies and pushes with
+// derived-upstream: googleBudsSocket.js:_refreshWrittenSetting :373-376 (only the awaited call id is
+// taken) and :189-196 (the settings stream has call id 4, `:21`), c7d169b: replies and pushes with
 // another call id are ignored.
 #[tokio::test(start_paused = true)]
 async fn stale_call_ids_are_ignored() {
@@ -588,4 +588,114 @@ async fn disconnect_makes_values_stale() {
     assert_eq!(p.last_saved_eq, value(bands([-1, 0, 4, 2, 0]), stale));
     assert!(end.initialised);
     assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: googleBudsSocket.js:183-185 (a refused last saved EQ read is only logged,
+// c7d169b); ours (plan call 7, cross-brand ruling): a SERVER_ERROR answer to a read is a typed
+// refusal at once, not a `NoReply` after the 3 s wait.
+#[tokio::test(start_paused = true)]
+async fn server_error_read_reply_is_a_refusal_not_no_reply() {
+    let text = init(0, &[(LAST_SAVED, LAST_SAVED_SE)], &[]);
+    let mut h = start(&text, None).await;
+    let s = h
+        .until("the refusal", |s| {
+            matches!(pixel(s).last_saved_eq, Reading::Unsupported { .. })
+        })
+        .await;
+    assert_eq!(
+        pixel(&s).last_saved_eq,
+        Reading::Unsupported {
+            reason: "the buds do not report last saved equalizer (status 9)".to_owned()
+        }
+    );
+    // it answered at 240, long before the 3 s wait could run out
+    assert!(h.start.elapsed() < Duration::from_millis(1000));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: googleBudsSocket.js:222-244 (the subscriptions), c7d169b; ours (cross-brand
+// ruling): buds that refuse the runtime-info subscription (SERVER_ERROR) answer the battery with a
+// typed refusal at once, and the reads start without waiting out the 3 s.
+#[tokio::test(start_paused = true)]
+async fn refused_runtime_subscription_is_unsupported_battery() {
+    let text = init(0, &[(RUNTIME_FULL, RUNTIME_SE)], &[]);
+    let mut h = start(&text, None).await;
+    let s = h
+        .until("the battery refusal", |s| {
+            part_battery(s, Part::Left).is_some_and(|r| matches!(r, Reading::Unsupported { .. }))
+        })
+        .await;
+    for part in &s.battery {
+        assert_eq!(
+            part.reading,
+            Reading::Unsupported {
+                reason: "the buds refused battery updates (status 9)".to_owned()
+            }
+        );
+    }
+    let s = h.init_done().await;
+    // the chain ran at the pace of the replies, not after a 3 s wait
+    assert_eq!(
+        pixel(&s).noise_control,
+        confirmed(known(NoiseMode::NoiseCancelling), snapshot_at(120))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 7, cross-brand ruling "reset per-link errors at link start"): what the buds
+// refused or did not report on an earlier link says nothing about this one. With no reply on
+// this link every such reading is `NoReply`, and a write is refused as unknown state, not as
+// "the buds do not report this".
+#[tokio::test(start_paused = true)]
+async fn errors_of_an_earlier_link_do_not_survive_into_the_next() {
+    let text = format!(
+        "# provenance: derived-doc\n\
+         0 in {SW_INFO}\n1 out {SUB_RUNTIME}\n2 out {SUB_SETTINGS}\n3 out {READ_12}\n\
+         3003 out {READ_13}\n6003 out {READ_15}\n9003 out {READ_16}\n12003 out {READ_18}\n"
+    );
+    let mut h = start_seeded(&text, None, |s| {
+        let p = s.pixel.as_mut().unwrap();
+        p.volume_eq = Reading::Unsupported {
+            reason: "the buds do not report volume EQ (status 9)".to_owned(),
+        };
+        p.last_saved_eq = Reading::Error(ReadError::NotReported);
+        p.noise_control = Reading::Error(ReadError::InvalidValue {
+            what: "noise control",
+            raw: 9,
+        });
+        for part in &mut s.battery {
+            part.reading = Reading::Error(ReadError::NotReported);
+        }
+    })
+    .await;
+    // right after the link comes up, nothing of the earlier link is left
+    let s = h
+        .until("the link", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+        })
+        .await;
+    assert_eq!(pixel(&s).volume_eq, Reading::Error(ReadError::NotReadYet));
+    assert!(
+        s.battery
+            .iter()
+            .all(|p| p.reading == Reading::Error(ReadError::NotReadYet))
+    );
+    // then each read times out, and says so
+    let s = h
+        .until("the last read to time out", |s| {
+            pixel(s).last_saved_eq == Reading::Error(ReadError::NoReply)
+        })
+        .await;
+    assert_eq!(pixel(&s).volume_eq, Reading::Error(ReadError::NoReply));
+    assert!(
+        s.battery
+            .iter()
+            .all(|p| p.reading == Reading::Error(ReadError::NoReply))
+    );
+    // a write is refused on unknown state, not on another link's refusal
+    let reply = h.set(PixelSetting::VolumeEq(true)).await;
+    assert!(matches!(
+        reply.await.unwrap(),
+        Err(ApiError::StateUnknown { .. })
+    ));
 }
