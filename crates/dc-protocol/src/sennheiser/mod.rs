@@ -12,5 +12,7 @@ pub mod message;
 pub mod model;
 /// Requests and writes.
 pub mod request;
+/// Masking personal data in recordings.
+pub mod scrub;
 /// Typed values carried by messages.
 pub mod values;
