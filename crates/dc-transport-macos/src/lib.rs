@@ -1,12 +1,19 @@
 //! The IOBluetooth backend for device-center. Only the pure helpers exist so far (address, error,
-//! UUID and raw-data seams); the `sys` module and transport come with the macOS track.
+//! UUID, raw-data seams, run-loop bridge, event fan-out and link sink); the `sys` module and
+//! transport come with the macOS track.
 
 pub mod addr;
+pub mod bridge;
 pub mod error;
+pub mod fanout;
 pub mod raw;
+pub mod sink;
 pub mod uuid;
 
 pub use addr::*;
+pub use bridge::*;
 pub use error::*;
+pub use fanout::*;
 pub use raw::*;
+pub use sink::*;
 pub use uuid::*;
