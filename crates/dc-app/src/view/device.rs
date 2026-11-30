@@ -545,7 +545,7 @@ pub fn art_for(class: Option<DeviceClass>) -> Art {
     }
 }
 
-/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:445; Samsung, :516).
+/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:500; Samsung, :516, commit ad7aa27).
 pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
@@ -580,7 +580,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::view::fixtures::{at, live_at, now, percent, read_at, studio_cans};
+    use crate::view::fixtures::{
+        at, commute_buds, gym_buds, live_at, now, percent, read_at, studio_cans,
+    };
 
     // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
     #[test]
@@ -874,6 +876,15 @@ mod tests {
         assert_eq!(link_view(&s), LinkView::NoValues);
         s.listening = Reading::Error(ReadError::ControlChannelBusy);
         assert_eq!(link_view(&s), LinkView::Busy);
+    }
+
+    // derived-doc: design/mock/index.html:516 and :531 (the Galaxy devices' `model: "Samsung ..."`),
+    // commit ad7aa27.
+    #[test]
+    fn galaxy_devices_say_samsung_in_the_model_label() {
+        assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
+        assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
+        assert_eq!(brand_label(Brand::Samsung), "Samsung");
     }
 
     #[test]

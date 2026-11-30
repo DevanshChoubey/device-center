@@ -154,3 +154,10 @@ pub fn format(spec: TextSpec, color: Color32) -> TextFormat {
 pub const NAV_LABEL_COUNT: TextSpec = spec(11.5, 500, 0.0, None);
 /// `.back`: design/mock/index.html:152 (weight 500; the size is the body's).
 pub const BACK: TextSpec = spec(13.0, 500, 0.0, None);
+
+/// `.chip`: design/mock/index.html:376 (12.5 px, weight 600).
+pub const CHIP: TextSpec = spec(12.5, 600, 0.0, None);
+/// `.chip[aria-pressed="true"]::before`, the "✓": design/mock/index.html:378 (11 px).
+pub const CHIP_CHECK: TextSpec = spec(11.0, 600, 0.0, None);
+/// `.status-line`: design/mock/index.html:385 (12 px).
+pub const STATUS_LINE: TextSpec = spec(12.0, 400, 0.0, None);
