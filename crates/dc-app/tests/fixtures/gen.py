@@ -7,7 +7,7 @@ Run from anywhere:
 
 Derives from: crates/dc-api/tests/fixtures/xm4_settings_hosts_derived.txt (hand-derived from
 BudsLink commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5) with the values of
-design/mock/index.html:443-450 (see the HEADER below). The committed fixtures must equal this
+design/mock/index.html:444-451 (see the HEADER below). The committed fixtures must equal this
 script's output byte for byte.
 
 Framing is written from upstream sonySocketBase.js (_encodeSonyMessage: 3e, type, seq, len u32 BE,
@@ -101,7 +101,7 @@ def base_lines(ntfy=True, level=72, charging=0):
     i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\x57\x01')
     ls[i]['payload'] = bytes([0x57, 0x01, 0xa1, 0x06] + [b + 10 for b in bands])
     # noise-control reply 67 02 <on> <wnr/type> <code> 01 <voice> <level>: NC with the stored
-    # ambient level 12 and focus on voice on (mock :447).
+    # ambient level 12 and focus on voice on (mock :448).
     i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\x67\x02')
     assert ls[i]['payload'] == bytes([0x67, 0x02, 0x01, 0x02, 0x02, 0x01, 0x00, 0x00])
     ls[i]['payload'] = bytes([0x67, 0x02, 0x01, 0x02, 0x02, 0x01, 0x01, 0x0c])
@@ -109,7 +109,7 @@ def base_lines(ntfy=True, level=72, charging=0):
     i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\x11\x00')
     assert ls[i]['payload'] == bytes([0x11, 0x00, 0x48, 0x00])
     ls[i]['payload'] = bytes([0x11, 0x00, level, charging])
-    # two paired hosts, both connected (mock :449 multipoint): the second host's connected byte
+    # two paired hosts, both connected (mock :450 multipoint): the second host's connected byte
     # 00 becomes 01 (upstream _parseDeviceList: connected = status !== 0). Payload
     # 37 01 02 <addr 17> <conn> <len> <name> <addr 17> <conn> <len> <name> <trailing>.
     i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\x37\x01')
@@ -118,7 +118,7 @@ def base_lines(ntfy=True, level=72, charging=0):
     assert p[second_conn] == 0x00 and p[second_conn + 1] == 0x0a, p.hex()
     p[second_conn] = 0x01
     ls[i]['payload'] = bytes(p)
-    # DSEE on (mock :449): the DSEE reply e7 01 00 <value>; the checked-in fixture answers off (00).
+    # DSEE on (mock :450): the DSEE reply e7 01 00 <value>; the checked-in fixture answers off (00).
     i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\xe7\x01')
     assert ls[i]['payload'] == bytes([0xe7, 0x01, 0x00, 0x00])
     ls[i]['payload'] = bytes([0xe7, 0x01, 0x00, 0x01])
@@ -190,11 +190,11 @@ ls += [rep, ack]
 fixtures['batt_unknown'] = (ls, "batt_unknown: no NTFY, and the battery reply is delayed to t = 600 s, so for the whole session the battery has not been reported")
 
 fixtures['write_confirms'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450),
-    "write_confirms: after the init exchange and the NTFY, the app writes Ambient (level 12, voice on) at t = 1000 ms and the device confirms in the read-back 450 ms later (mock :865-866)")
+    "write_confirms: after the init exchange and the NTFY, the app writes Ambient (level 12, voice on) at t = 1000 ms and the device confirms in the read-back 450 ms later (mock :868-869)")
 fixtures['write_slow'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 2200),
-    "write_slow: as write_confirms, with the read-back 2200 ms after the write (mock :865-866)")
+    "write_slow: as write_confirms, with the read-back 2200 ms after the write (mock :868-869)")
 fixtures['write_never'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, None),
-    "write_never: the device acknowledges the write and the read-back request but never reports the new mode (mock :865-866)")
+    "write_never: the device acknowledges the write and the read-back request but never reports the new mode (mock :868-869)")
 fixtures['write_retry'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, None)
     + write(7000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450),
     "write_retry: as write_never (the first write at t = 1000 ms is never confirmed); the user's 'Try again' sends the same write once more at t = 7000 ms and the device confirms it 450 ms later")
@@ -223,7 +223,7 @@ HEADER = """# provenance: derived-upstream
 # model: WH-1000XM4
 # address: 02:00:00:00:00:01
 # name: Studio Cans
-# values: values from design/mock/index.html:443-450 (the xm4 device): battery 72 (:446), mode Noise Cancelling with ambient level 12 and focus on voice on (:447), equalizer Custom with Clear Bass 2 and 400 Hz to 16 kHz bands 2 3 0 -1 1 (:448; Custom is preset code a1, Custom1), DSEE on, speak-to-chat off, auto power off when taken off, two connected hosts (:449; the second host's connected byte is changed from 00 to 01), firmware 2.5.0 (:450). Clear Bass is band index 0 (upstream pins it as the 'Bass' slider, configureWindow.js:257); the 400 Hz to 16 kHz bands are indices 1 to 5.
+# values: values from design/mock/index.html:444-451 (the xm4 device): battery 72 (:447), mode Noise Cancelling with ambient level 12 and focus on voice on (:448), equalizer Custom with Clear Bass 2 and 400 Hz to 16 kHz bands 2 3 0 -1 1 (:449; Custom is preset code a1, Custom1), DSEE on, speak-to-chat off, auto power off when taken off, two connected hosts (:450; the second host's connected byte is changed from 00 to 01), firmware 2.5.0 (:451). Clear Bass is band index 0 (upstream pins it as the 'Bass' slider, configureWindow.js:257); the 400 Hz to 16 kHz bands are indices 1 to 5.
 # frames: frames computed by hand from the upstream framing algorithm (sonySocketBase.js _encodeSonyMessage: 3e, type, seq, length as 4 bytes, payload, checksum = sum of type to payload mod 256, 3c; _encodeAck: seq = 1 - seq) with a small independent script that does not use our encoder; every changed frame's checksum is recomputed; the script first reproduced all frames of xm4_settings_hosts_derived.txt exactly. Device and host sequence numbers alternate 0/1 over their data frames in line order; an ack carries 1 - the sequence of the frame it acks.
 # source: starts from crates/dc-api/tests/fixtures/xm4_settings_hosts_derived.txt (the init exchange; DSEE off there, auto power off when taken off, speak-to-chat off, two paired hosts with made-up addresses 02:00:00:aa:00:01 and :02), with the equalizer reply, the noise-control reply, the DSEE reply and the host list changed to the mock's values
 # note: times are milliseconds from the link's open; the init exchange ends at 260 ms. The rig clock starts at 14:28:00Z when the link opens, so t = 1000 ms is 14:28:01. Battery pushes are NTFY frames (opcode 0x13).

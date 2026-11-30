@@ -41,6 +41,9 @@ the same file:
   https://github.com/rsms/inter
   Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
   SIL Open Font License 1.1, see `assets/fonts/LICENSE.txt`.
+  Version 4.1, InterVariable.ttf, sha256
+  4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf (`assets/fonts/InterVariable.ttf`
+  and `design/mock/fonts/InterVariable.ttf` are the same file; a test pins that).
 
 -------------------------------------------------------------------------------------------------
 

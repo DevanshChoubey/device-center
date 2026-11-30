@@ -65,7 +65,7 @@ fn the_dialog_copy_is_the_mocks() {
 
 #[test]
 fn the_row_is_in_its_own_group_under_more_and_enabled_while_connected() {
-    // derived-doc: design/mock/index.html:646-648 (the row alone in a group after "More", then
+    // derived-doc: design/mock/index.html:646-648, commit 2428585 (the row alone in a group after "More", then
     // the footnote); not a link, so no chevron.
     let rig = Rig::state("headphones.dark");
     assert!(rig.has(ROW));

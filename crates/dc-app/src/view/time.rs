@@ -90,7 +90,7 @@ mod tests {
     use super::*;
     use crate::view::fixtures::{at, now};
 
-    // derived-doc: design/mock/index.html:540, commit 3c2d043 ("14:29" is a 24-hour clock time).
+    // derived-doc: design/mock/index.html:542, commit 2428585 ("14:29" is a 24-hour clock time).
     #[test]
     fn clock_time_is_24_hour() {
         assert_eq!(
@@ -103,7 +103,7 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:538, commit 3c2d043 ("2 min ago"); under a minute and
+    // derived-doc: design/mock/index.html:540, commit 2428585 ("2 min ago"); under a minute and
     // the hour-or-more forms are G10 of docs/m2-mock-gaps.md (interim, not in the mock).
     #[test]
     fn ago_copy() {
@@ -125,7 +125,7 @@ mod tests {
         assert_eq!(ago(later, &n), "just now");
     }
 
-    // derived-doc: design/mock/index.html:466 ("yesterday, 19:05"); "2 Nov, 19:05" is G10.
+    // derived-doc: design/mock/index.html:468, commit 2428585 ("yesterday, 19:05"); "2 Nov, 19:05" is G10.
     #[test]
     fn older_times_name_the_day() {
         let n = now();

@@ -458,7 +458,7 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:515, :290.
+    // derived-doc: design/mock/index.html:517, commit 2428585, :290.
     #[test]
     fn card_style_fills_with_the_card_colour() {
         let s = art_source(
@@ -479,7 +479,7 @@ mod tests {
         rest.split('"').next().unwrap().parse().unwrap()
     }
 
-    // derived-doc: design/mock/index.html:217: the hero's `drop-shadow(0 18px 30px rgba(0,0,0,.28))`
+    // derived-doc: design/mock/index.html:217, commit 2428585: the hero's `drop-shadow(0 18px 30px rgba(0,0,0,.28))`
     // is in CSS pixels of the 170 px box; the 120-unit viewBox is 120/170 of that.
     // derived-doc: https://drafts.csswg.org/filter-effects-1/#funcdef-filter-drop-shadow, section
     // 13.1.10 (Editor's Draft of 22 Sep 2026, read 2026-11-30): the equivalent markup is
@@ -623,7 +623,7 @@ mod tests {
         drain(&ctx);
     }
 
-    // derived-doc: design/mock/index.html:493 (commit 3c2d043): `nc` is a ring and a disc of
+    // derived-doc: design/mock/index.html:494 (commit 2428585): `nc` is a ring and a disc of
     // `currentColor` filling the middle of its 26 unit box, so the centre pixel is the colour.
     #[test]
     fn icon_centre_pixel_has_the_colour() {
@@ -653,7 +653,7 @@ mod tests {
         drain(&ctx);
     }
 
-    // derived-doc: design/mock/index.html:290 (`drop-shadow(0 8px 14px rgba(0,0,0,.25))`).
+    // derived-doc: design/mock/index.html:290, commit 2428585 (`drop-shadow(0 8px 14px rgba(0,0,0,.25))`).
     #[test]
     fn card_style_carries_the_mocks_shadow() {
         assert_eq!(

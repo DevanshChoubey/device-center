@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(banner.rest, "");
     }
 
-    // derived-doc: design/mock/index.html:640-644 (the rows without Connection, G4).
+    // derived-doc: design/mock/index.html:640-644, commit 2428585 (the rows without Connection, G4).
     #[test]
     fn more_lists_the_mocks_rows_from_the_snapshot() {
         let rows = more_rows(&studio_cans(72));

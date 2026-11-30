@@ -255,13 +255,13 @@ pub struct FreshLine {
 pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
     let fresh = |kind, text: String| FreshLine { kind, text };
     match *link {
-        // design/mock/index.html:537
+        // design/mock/index.html:539
         LinkView::Live { .. } if short => fresh(FreshKind::Live, "Connected".to_owned()),
         LinkView::Live { at } => fresh(
             FreshKind::Live,
             format!("Connected · live, updated {}", ago(at, now)),
         ),
-        // design/mock/index.html:538
+        // design/mock/index.html:540
         LinkView::Snapshot { at } if short => {
             fresh(FreshKind::Plain, format!("Read {}", ago(at, now)))
         }
@@ -277,6 +277,7 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
         // G8 has no freshness copy for these: the mock's plain "Connected". Each value says
         // for itself that it is not read; a busy channel is a banner (`busy_note`).
         LinkView::NoValues | LinkView::Busy => fresh(FreshKind::Plain, "Connected".to_owned()),
+<<<<<<< HEAD
         // G41: over values from an earlier link the capsule is the mock's Reconnecting one.
         LinkView::Connecting { earlier: None } => fresh(FreshKind::Plain, "Connecting…".to_owned()),
         // design/mock/index.html:543
@@ -287,6 +288,10 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
             format!("Reconnecting… · values from {}", day_time(from, now)),
         ),
         // design/mock/index.html:540
+=======
+        LinkView::Connecting => fresh(FreshKind::Plain, "Connecting…".to_owned()),
+        // design/mock/index.html:542
+>>>>>>> origin/m2-app
         LinkView::Lost { at } if short => {
             fresh(FreshKind::Stale, format!("Link lost {}", day_time(at, now)))
         }
@@ -297,12 +302,12 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
                 at_phrase(at, now)
             ),
         ),
-        // design/mock/index.html:541
+        // design/mock/index.html:543
         LinkView::Reconnecting { lost_at } => fresh(
             FreshKind::Stale,
             format!("Reconnecting… · values from {}", day_time(lost_at, now)),
         ),
-        // design/mock/index.html:542
+        // design/mock/index.html:544
         LinkView::NotConnected { last_seen: None } => {
             fresh(FreshKind::Off, "Not connected".to_owned())
         }
@@ -375,7 +380,7 @@ fn battery_view(
         label: label.clone(),
         percent: None,
         charging: false,
-        // design/mock/index.html:554: no bar is drawn, so the level only says old or not.
+        // design/mock/index.html:557: no bar is drawn, so the level only says old or not.
         level: if link_up { Level::Ok } else { Level::Old },
         note: Some(note),
     };
@@ -400,7 +405,7 @@ fn battery_view(
     }
 }
 
-/// design/mock/index.html:551: low at 15% or less, mid at 30% or less; old wins over both.
+/// design/mock/index.html:554: low at 15% or less, mid at 30% or less; old wins over both.
 fn level(percent: u8, old: bool) -> Level {
     if old {
         Level::Old
@@ -418,7 +423,7 @@ fn level(percent: u8, old: bool) -> Level {
 /// different from 0%. Everything else is G8: the error's own message.
 fn read_error_note(error: &ReadError) -> String {
     match error {
-        // design/mock/index.html:556
+        // design/mock/index.html:558
         ReadError::NotReported => "not reported".to_owned(),
         // The mock has no copy for these: the error's own message.
         ReadError::NotReadYet
@@ -489,7 +494,7 @@ pub fn art_for(class: Option<DeviceClass>) -> Art {
     }
 }
 
-/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:444).
+/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:445).
 fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
@@ -550,7 +555,7 @@ mod tests {
         fresh_line(&link, &now(), short).text
     }
 
-    // derived-doc: design/mock/index.html:537-542, commit 3c2d043.
+    // derived-doc: design/mock/index.html:539-544, commit 2428585.
     #[test]
     fn fresh_lines_match_mock() {
         let live = LinkView::Live {
@@ -592,6 +597,7 @@ mod tests {
         assert_eq!(line(off, true), "Last seen yesterday, 19:05");
     }
 
+<<<<<<< HEAD
     // derived-doc: design/mock/index.html:543 (`Reconnecting… · values from 14:29`, `.fresh.stale`),
     // commit 2428585; G41: a connection attempt over kept values draws it, the card's short form
     // included (the mock's capsule has no short form), styled as stale; with none kept, G8's
@@ -659,6 +665,9 @@ mod tests {
     }
 
     // derived-doc: design/mock/index.html:537-542 (the style class of each line), commit 3c2d043.
+=======
+    // derived-doc: design/mock/index.html:539-544 (the style class of each line), commit 2428585.
+>>>>>>> origin/m2-app
     #[test]
     fn fresh_kinds_match_mock() {
         let kind = |l: LinkView| fresh_line(&l, &now(), false).kind;
@@ -699,7 +708,7 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:537 (the short live form is plain "Connected"). G8 has
+    // derived-doc: design/mock/index.html:539, commit 2428585 (the short live form is plain "Connected"). G8 has
     // no freshness copy for "connected, nothing read" or "control channel busy": the line is the
     // mock's plain "Connected" and each value says for itself that it is not read.
     #[test]
@@ -809,7 +818,7 @@ mod tests {
         assert_eq!(display_name(&s), "Unrecognised device");
     }
 
-    // derived-doc: design/mock/index.html:444 (the hero's model line), commit 3c2d043: brand then
+    // derived-doc: design/mock/index.html:445 (the hero's model line), commit 2428585: brand then
     // model, "Sony WH-1000XM4" (G1).
     #[test]
     fn hero_model_reads_sony_wh_1000xm4() {
@@ -828,7 +837,7 @@ mod tests {
         all.remove(0)
     }
 
-    // derived-doc: design/mock/index.html:549-556, commit 3c2d043 ("—" and "not reported").
+    // derived-doc: design/mock/index.html:551-558, commit 2428585 ("—" and "not reported").
     // `NotReadYet` is the app's own state (Task 2); the mock has no copy for it, so its note is
     // dc-core's `ReadError::NotReadYet` message, distinct from the device's "not reported".
     #[test]
@@ -894,7 +903,7 @@ mod tests {
         assert_eq!(only(&s).note.as_deref(), Some("no battery on this model"));
     }
 
-    // derived-doc: design/mock/index.html:551 (<= 15 low, <= 30 mid), commit 3c2d043.
+    // derived-doc: design/mock/index.html:554 (<= 15 low, <= 30 mid), commit 2428585.
     #[test]
     fn battery_low_and_mid() {
         assert_eq!(only(&studio_cans(12)).level, Level::Low);
@@ -907,7 +916,7 @@ mod tests {
         assert_eq!(only(&studio_cans(0)).percent, Some(0), "a real 0 stays 0");
     }
 
-    // derived-doc: design/mock/index.html:549,551 (stale -> "old"), commit 3c2d043.
+    // derived-doc: design/mock/index.html:552,554 (stale -> "old"), commit 2428585.
     #[test]
     fn stale_battery_is_old() {
         let mut s = studio_cans(72);
@@ -934,7 +943,7 @@ mod tests {
         assert_eq!(only(&s).level, Level::Old);
     }
 
-    // derived-doc: design/mock/index.html:556 (" · charging"), commit 3c2d043.
+    // derived-doc: design/mock/index.html:558 (" · charging"), commit 2428585.
     #[test]
     fn charging_note() {
         let mut s = studio_cans(72);
@@ -952,7 +961,7 @@ mod tests {
     }
 
     // A lost or stale value is not current, so it does not claim "charging" (the mock's template
-    // would, design/mock/index.html:556; the truth rule outranks it).
+    // would, design/mock/index.html:558; the truth rule outranks it).
     #[test]
     fn stale_or_lost_battery_does_not_claim_charging() {
         let charging = |freshness| PartReading {

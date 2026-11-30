@@ -231,7 +231,7 @@ impl Plan {
             }
             Variant::Failed => {
                 // The session gives a write up after its 5 s reply wait (dc-api `REPLY_WAIT`),
-                // not the mock's 2.5 s (mock :866): the state is captured once it has.
+                // not the mock's 2.5 s (mock :868): the state is captured once it has.
                 plan.fixture = "xm4_mock_write_never_derived.txt";
                 plan.steps = click("Ambient Sound", "14:28:07");
             }
@@ -288,6 +288,10 @@ fn epoch_ms(rfc3339: &str) -> i64 {
     let t: jiff::Timestamp = rfc3339.parse().unwrap();
     t.as_millisecond()
 }
+
+/// Where the spinner is frozen in a snapshot (see [`Rig::snapshot`]).
+#[cfg(feature = "snapshots")]
+const SNAPSHOT_SPINNER_SECONDS: f64 = 7.016_666_667;
 
 /// The app on a recorded session. See the module documentation.
 pub struct Rig {
@@ -852,6 +856,32 @@ impl Rig {
         self.harness.query_all_by_label(label).count()
     }
 
+    /// The numeric values of the widgets with exactly this label that have one.
+    pub fn numbers_of(&self, label: &str) -> Vec<f64> {
+        self.harness
+            .query_all_by_label(label)
+            .filter_map(|n| n.accesskit_node().numeric_value())
+            .collect()
+    }
+
+    /// How many widgets have this role and exactly this label.
+    pub fn count_with_role(&self, role: egui::accesskit::Role, label: &str) -> usize {
+        self.harness
+            .query_all_by_role_and_label(role, label)
+            .count()
+    }
+
+    /// The heading level of the one widget with this role and exactly this label; `None` when it
+    /// has none, or when no widget, or more than one, matches.
+    pub fn level_of(&self, role: egui::accesskit::Role, label: &str) -> Option<usize> {
+        let mut nodes = self.harness.query_all_by_role_and_label(role, label);
+        let first = nodes.next()?;
+        if nodes.next().is_some() {
+            return None;
+        }
+        first.accesskit_node().level()
+    }
+
     /// Whether the widget with this exact label is marked selected (a toggle state); `None` when
     /// it has none.
     ///
@@ -860,6 +890,18 @@ impl Rig {
     pub fn selected(&self, label: &str) -> Option<bool> {
         self.harness
             .get_by_label(label)
+            .accesskit_node()
+            .toggled()
+            .map(|t| t != egui::accesskit::Toggled::False)
+    }
+
+    /// As [`Rig::selected`], for the widget with this role and label, when the label is shared.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this role and label.
+    pub fn selected_with_role(&self, role: egui::accesskit::Role, label: &str) -> Option<bool> {
+        self.harness
+            .get_by_role_and_label(role, label)
             .accesskit_node()
             .toggled()
             .map(|t| t != egui::accesskit::Toggled::False)
@@ -987,6 +1029,10 @@ impl Rig {
     pub fn snapshot(&mut self, id: &str) {
         // The pointer of the click that built the state is not part of the page.
         self.harness.remove_cursor();
+        // A pending segment's spinner turns with the frame clock, 0.25 s a frame, so the picture
+        // would depend on how many frames ran, and a loaded machine runs more. The clock is frozen
+        // at the time the committed pictures were taken at (the frame clock read 7.0167 s).
+        dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
         self.settle_spinning();
         self.harness.snapshot(id);
     }

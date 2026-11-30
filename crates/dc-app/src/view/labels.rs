@@ -122,19 +122,19 @@ impl ModeBlock {
     /// The status line's text for the device called `name`.
     pub fn status_text(&self, name: &str) -> String {
         match &self.status {
-            // design/mock/index.html:611
+            // design/mock/index.html:613
             ModeStatus::LastKnown => "Last known mode. Connect the device to change it.".to_owned(),
-            // design/mock/index.html:612
+            // design/mock/index.html:614
             ModeStatus::Waiting { mode } => {
                 format!("Waiting for {name} to confirm {}…", mode_label(*mode))
             }
-            // design/mock/index.html:613
+            // design/mock/index.html:615
             ModeStatus::Failed { requested, still } => format!(
                 "{name} did not confirm {}. Still on {}.",
                 mode_label(*requested),
                 mode_label(*still)
             ),
-            // design/mock/index.html:614
+            // design/mock/index.html:616
             ModeStatus::Confirmed { mode } => {
                 format!("{} · confirmed by the device", mode_label(*mode))
             }
@@ -242,7 +242,7 @@ fn status(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError
     }
 }
 
-/// design/mock/index.html:616: the extra is drawn only while the confirmed mode is Ambient.
+/// design/mock/index.html:618: the extra is drawn only while the confirmed mode is Ambient.
 fn ambient(shown: NcAsmSetting, requested: Option<NcAsmSetting>, can: bool) -> Option<AmbientView> {
     match shown.mode {
         ListeningMode::Ambient => Some(AmbientView {
@@ -311,7 +311,7 @@ mod tests {
         s
     }
 
-    // derived-doc: design/mock/index.html (:479 MODE_LABEL; modes nc, ambient, off), commit 3c2d043;
+    // derived-doc: design/mock/index.html (:480 MODE_LABEL; modes nc, ambient, off), commit 2428585;
     // "Wind Noise Reduction" is G2 of docs/m2-mock-gaps.md.
     #[test]
     fn mode_labels() {
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(mode_label(ListeningMode::Wind), "Wind Noise Reduction");
     }
 
-    // derived-doc: design/mock/index.html:612, commit 3c2d043 ("Waiting for ${d.name} to confirm
+    // derived-doc: design/mock/index.html:614, commit 2428585 ("Waiting for ${d.name} to confirm
     // ${MODE_LABEL[p.value]}…"); the requested button is the pending one, the confirmed one
     // stays on.
     #[test]
@@ -354,7 +354,7 @@ mod tests {
         assert!(!b.status_is_error());
     }
 
-    // derived-doc: design/mock/index.html:613, commit 3c2d043.
+    // derived-doc: design/mock/index.html:615, commit 2428585.
     #[test]
     fn not_confirmed_copy() {
         let s = with(not_confirmed(
@@ -380,7 +380,7 @@ mod tests {
         assert!(b.buttons.iter().all(|x| !x.pending));
     }
 
-    // derived-doc: design/mock/index.html:614, commit 3c2d043.
+    // derived-doc: design/mock/index.html:616, commit 2428585.
     #[test]
     fn confirmed_copy() {
         let b = block(&studio_cans(72));
@@ -409,7 +409,7 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:611-613, commit 3c2d043: `!can` is tested first, so a
+    // derived-doc: design/mock/index.html:613-615, commit 2428585: `!can` is tested first, so a
     // device that is not live shows the last known mode whatever a write was doing.
     #[test]
     fn not_live_is_last_known() {
@@ -538,8 +538,8 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:616-617 (the extra is drawn only when the mode is
-    // ambient), commit 3c2d043.
+    // derived-doc: design/mock/index.html:618-619 (the extra is drawn only when the mode is
+    // ambient), commit 2428585.
     #[test]
     fn ambient_extra_only_in_ambient() {
         assert_eq!(block(&studio_cans(72)).ambient, None);

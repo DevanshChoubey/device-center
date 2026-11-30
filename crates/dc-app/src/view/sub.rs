@@ -253,7 +253,7 @@ mod tests {
     }
 
     // derived-doc: design/mock/index.html:711 (the sign rule of the bands), :712 (Clear Bass
-    // writes "+" whatever the sign: not reproduced, G40).
+    // writes "+" whatever the sign: not reproduced, G40), commit 2428585.
     #[test]
     fn gains_are_signed_like_the_bands() {
         assert_eq!(gain_text(2).as_deref(), Some("+2"));
@@ -285,7 +285,7 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:731 (the sub line, "No timer." only where it is true).
+    // derived-doc: design/mock/index.html:731 (the sub line, "No timer." only where it is true), commit 2428585.
     #[test]
     fn the_no_timer_line_is_not_said_of_a_timer() {
         let taken_off = power_off_sub(power_off_view(AutoPowerOff::WhenTakenOff));

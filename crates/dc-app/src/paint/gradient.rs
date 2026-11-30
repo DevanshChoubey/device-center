@@ -193,7 +193,7 @@ mod tests {
     use egui::{Color32, Pos2, Rect};
 
     // The mock's hero: `radial-gradient(90% 120% at 0% 0%, <tone> 0%, transparent 62%)`.
-    // derived-doc: design/mock/index.html:212, commit 3c2d043
+    // derived-doc: design/mock/index.html:212, commit 2428585
     fn hero() -> Radial {
         Radial {
             w_pct: 90.0,
@@ -241,7 +241,7 @@ mod tests {
     }
 
     // The centre is `at_x_pct`/`at_y_pct` of the box: 100% 100% is the bottom right corner.
-    // derived-doc: design/mock/index.html:213 (`at 100% 100%`), commit 3c2d043
+    // derived-doc: design/mock/index.html:213 (`at 100% 100%`), commit 2428585
     #[test]
     fn centre_follows_at_percentages() {
         let r = RECT();
