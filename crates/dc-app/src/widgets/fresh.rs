@@ -16,7 +16,7 @@ use crate::theme::tokens::Palette;
 use crate::view::device::{FreshKind, FreshLine};
 
 /// Draws the freshness line: a dot and the text. `capsule` is the hero's glass pill (its text is
-/// `--text`; drawn by `paint::glass`, which has no backdrop blur: gaps G15, G20 and G35).
+/// `--text`; drawn by `paint::glass`, which has no backdrop blur: gaps G15, G20 and G36).
 pub fn fresh(ui: &mut Ui, line: &FreshLine, capsule: bool, pal: &Palette) -> Response {
     let ink = match (line.kind, capsule) {
         (FreshKind::Stale, _) => pal.orange,

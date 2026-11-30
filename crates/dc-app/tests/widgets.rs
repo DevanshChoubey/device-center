@@ -865,7 +865,7 @@ fn glass_specs_carry_the_mocks_values() {
     }
 }
 
-// The fallback (gap G35): the panel is a tint over the whole rect with the 1 px border inside it as a
+// The fallback (gap G36): the panel is a tint over the whole rect with the 1 px border inside it as a
 // separate shape (the CSS background runs under the border), and no callback, so it draws the same on
 // every renderer.
 // derived-doc: design/mock/index.html:146-148, commit 2428585 (`.back, .main-title`: height 36, pill,
@@ -943,7 +943,7 @@ mod snapshots {
         }
     }
 
-    // The glass capsules over striped content (gap G35: tint and border, no blur, so the stripes
+    // The glass capsules over striped content (gap G36: tint and border, no blur, so the stripes
     // read through the tint).
     #[test]
     fn glass_capsules() {

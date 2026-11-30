@@ -1,7 +1,7 @@
 //! Glass panels: the fill and border of the mock's `backdrop-filter` surfaces (the main-bar
 //! capsules, design/mock/index.html:146-149, and the hero freshness capsule, /:223-225).
 //!
-//! # No backdrop blur (spike, gap G35)
+//! # No backdrop blur (spike, gap G36)
 //!
 //! The brief asked for a real blur of what lies under the panel, through an egui-wgpu paint
 //! callback. egui-wgpu 0.36.2 cannot give a callback those pixels:

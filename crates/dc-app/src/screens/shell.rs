@@ -694,7 +694,7 @@ fn main_bar(ui: &mut Ui, rect: Rect, bar: &Bar, svgs: &mut Svgs, pal: &Palette) 
 }
 
 /// The glass pill behind a capsule: the float shadow, a base so the page does not read through
-/// (the mock blurs it; no blur, gaps G35 and G20), the glass, the border and the lit top edge.
+/// (the mock blurs it; no blur, gaps G36 and G20), the glass, the border and the lit top edge.
 fn capsule_frame(ui: &Ui, rect: Rect, pal: &Palette) {
     float_panel(ui, rect, pal.window, &GlassSpec::main_bar(pal), pal);
 }
