@@ -25,7 +25,7 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-device.dark.low-bud` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.bud-low.dark.png` | m-gwear: Left bud low (12%) | ✅ match |
 | `galaxy-device.dark.firmware` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.firmware-not-reported.dark.png` | m-gread: Firmware lacks some | ✅ with gap G55 |
 | `galaxy-device.dark.noreply` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer.dark.png` | m-gread: The earbuds did not answer | ✅ with gap G55 |
-| `galaxy-device.dark.noreply2` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer-nothing-pushed.dark.png` | m-gread: The earbuds did not answer (no pushes yet) | ❌ More > About sub line reads "Firmware: the device did not reply"; mock reads "Firmware R190XXU0AWA1" |
+| `galaxy-device.dark.noreply2` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer-nothing-pushed.dark.png` | m-gread: The earbuds did not answer (no pushes yet) | ✅ with gap G68 |
 | `galaxy-device.dark.unrec` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.unrecognised.dark.png` | m-gread: Unrecognised values | ✅ with gap G55 |
 | `galaxy-device.dark.invalid` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.out-of-range.dark.png` | m-gread: Values out of range | ✅ with gap G55 |
 | `galaxy-device.dark.ambient` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.ambient.dark.png` | m-write: Confirms; on the device page click the Listening mode button Ambient Sound | ✅ with gap G47 |
@@ -56,7 +56,7 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-device.light.low-bud` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.bud-low.light.png` | m-gwear: Left bud low (12%) | ✅ match |
 | `galaxy-device.light.firmware` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.firmware-not-reported.light.png` | m-gread: Firmware lacks some | ✅ with gap G55 |
 | `galaxy-device.light.noreply` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer.light.png` | m-gread: The earbuds did not answer | ✅ with gap G55 |
-| `galaxy-device.light.noreply2` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer-nothing-pushed.light.png` | m-gread: The earbuds did not answer (no pushes yet) | ❌ More > About sub line reads "Firmware: the device did not reply"; mock reads "Firmware R190XXU0AWA1" |
+| `galaxy-device.light.noreply2` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.no-answer-nothing-pushed.light.png` | m-gread: The earbuds did not answer (no pushes yet) | ✅ with gap G68 |
 | `galaxy-device.light.unrec` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.unrecognised.light.png` | m-gread: Unrecognised values | ✅ with gap G55 |
 | `galaxy-device.light.invalid` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.out-of-range.light.png` | m-gread: Values out of range | ✅ with gap G55 |
 | `galaxy-device.light.ambient` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.ambient.light.png` | m-write: Confirms; on the device page click the Listening mode button Ambient Sound | ✅ with gap G47 |
@@ -72,38 +72,38 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-device.light.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | ✅ match |
 | `galaxy-device.light.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | ✅ match |
 | `galaxy-device.light.unported-off` | mock :962-987, :997-1003, :1040-1067 | none: ruling 3 (unported model, link off) | blocked: PENDING_REQUEST, no Reading::NotRead on the interface (docs/interface-requests.md) |
-| `galaxy-home.dark` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.dark.png` | m-glink: Control channel in use | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.dark.png` | m-glink: Stale (link dropped) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.low-bud` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-low-battery.dark.png` | m-gwear: Left bud low (12%) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.dark.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.dark.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home); also PENDING_REQUEST |
-| `galaxy-home.light` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.light.png` | m-glink: Control channel in use | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.light.png` | m-glink: Stale (link dropped) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.low-bud` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-low-battery.light.png` | m-gwear: Left bud low (12%) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.light.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) |
-| `galaxy-home.light.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home); also PENDING_REQUEST |
+| `galaxy-home.dark` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.dark.png` | m-glink: Control channel in use | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.dark.png` | m-glink: Stale (link dropped) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.low-bud` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-low-battery.dark.png` | m-gwear: Left bud low (12%) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.dark.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.dark.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home); also PENDING_REQUEST ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.light.png` | m-glink: Control channel in use | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.light.png` | m-glink: Stale (link dropped) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.low-bud` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-low-battery.light.png` | m-gwear: Left bud low (12%) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.light.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home) ; part 2, after Task 5 (PR #48) merges |
+| `galaxy-home.light.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home); also PENDING_REQUEST ; part 2, after Task 5 (PR #48) merges |
 | `galaxy-noise.dark` | mock :1078-1081 | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-noise.dark.firmware` | mock :1078-1081 | m-gread: Firmware lacks some | ✅ match |
 | `galaxy-noise.dark.noreply` | mock :1078-1081 | m-gread: The earbuds did not answer | ✅ match |
 | `galaxy-noise.dark.unrec` | mock :1078-1081 | m-gread: Unrecognised values | ✅ match |
-| `galaxy-noise.dark.stale` | mock :1078-1081 | m-glink: Stale (link dropped) | ❌ stale: app adds "as of 14:29" sub lines the mock does not draw (no recorded gap); banner Reconnect button is G6 |
+| `galaxy-noise.dark.stale` | mock :1078-1081 | m-glink: Stale (link dropped) | ✅ with gap G6, G69 |
 | `galaxy-noise.dark.detect-pending` | mock :1078-1081 | m-write: Never confirms (write waiting) | ✅ match |
 | `galaxy-noise.dark.tmo-failed` | mock :1078-1081 | m-write: Never confirms (after the wait) | ✅ match |
 | `galaxy-noise.light` | mock :1078-1081 | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-noise.light.firmware` | mock :1078-1081 | m-gread: Firmware lacks some | ✅ match |
 | `galaxy-noise.light.noreply` | mock :1078-1081 | m-gread: The earbuds did not answer | ✅ match |
 | `galaxy-noise.light.unrec` | mock :1078-1081 | m-gread: Unrecognised values | ✅ match |
-| `galaxy-noise.light.stale` | mock :1078-1081 | m-glink: Stale (link dropped) | ❌ stale: app adds "as of 14:29" sub lines the mock does not draw (no recorded gap); banner Reconnect button is G6 |
+| `galaxy-noise.light.stale` | mock :1078-1081 | m-glink: Stale (link dropped) | ✅ with gap G6, G69 |
 | `galaxy-noise.light.detect-pending` | mock :1078-1081 | m-write: Never confirms (write waiting) | ✅ match |
 | `galaxy-noise.light.tmo-failed` | mock :1078-1081 | m-write: Never confirms (after the wait) | ✅ match |
 | `galaxy-ambient.dark` | mock :1084-1087; no review screenshot of this sub page (`galaxy.ambient` is the device page) | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
@@ -116,33 +116,33 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-ambient.light.custom-pending` | mock :1084-1087; review `design/mock/review/galaxy.ambient-level-pending.light.png` | m-write: Never confirms (write waiting) | ✅ with gap G22, G67 |
 | `galaxy-ambient.light.custom-failed` | mock :1084-1087; review `design/mock/review/galaxy.ambient-level-failed.light.png` | m-write: Never confirms (after the wait) | ✅ match |
 | `galaxy-ambient.light.sidetone-failed` | mock :1084-1087 | m-write: Never confirms (after the wait) | ✅ match |
-| `galaxy-sound.dark` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
+| `galaxy-sound.dark` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G70 |
 | `galaxy-sound.dark.noreply` | mock :1082-1083 | m-gread: The earbuds did not answer | ✅ match |
-| `galaxy-sound.dark.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
+| `galaxy-sound.dark.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ✅ with gap G70 |
 | `galaxy-sound.dark.invalid` | mock :1082-1083 | m-gread: Values out of range | ✅ match |
-| `galaxy-sound.dark.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ❌ stale: app adds "as of 14:29" sub lines the mock does not draw (no recorded gap); banner Reconnect button is G6; balance value also one line (mock wraps) |
-| `galaxy-sound.dark.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
-| `galaxy-sound.dark.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
-| `galaxy-sound.dark.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: no snapshot, the rig cannot drag a slider with a Step |
-| `galaxy-sound.dark.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: no snapshot, the rig cannot drag a slider with a Step |
-| `galaxy-sound.light` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
+| `galaxy-sound.dark.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ✅ with gap G6, G69 (sound: also G70) |
+| `galaxy-sound.dark.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | ✅ with gap G70 |
+| `galaxy-sound.dark.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | ✅ with gap G70 |
+| `galaxy-sound.dark.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
+| `galaxy-sound.dark.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
+| `galaxy-sound.light` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G70 |
 | `galaxy-sound.light.noreply` | mock :1082-1083 | m-gread: The earbuds did not answer | ✅ match |
-| `galaxy-sound.light.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
+| `galaxy-sound.light.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ✅ with gap G70 |
 | `galaxy-sound.light.invalid` | mock :1082-1083 | m-gread: Values out of range | ✅ match |
-| `galaxy-sound.light.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ❌ stale: app adds "as of 14:29" sub lines the mock does not draw (no recorded gap); banner Reconnect button is G6; balance value also one line (mock wraps) |
-| `galaxy-sound.light.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
-| `galaxy-sound.light.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | ❌ Balance value "16 of 32" is one line; mock wraps it to two ("16 of" / "32", 52 px .val) |
-| `galaxy-sound.light.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: no snapshot, the rig cannot drag a slider with a Step |
-| `galaxy-sound.light.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: no snapshot, the rig cannot drag a slider with a Step |
+| `galaxy-sound.light.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ✅ with gap G6, G69 (sound: also G70) |
+| `galaxy-sound.light.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | ✅ with gap G70 |
+| `galaxy-sound.light.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | ✅ with gap G70 |
+| `galaxy-sound.light.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
+| `galaxy-sound.light.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-controls.dark` | mock :1088-1090 | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-controls.dark.noreply` | mock :1088-1090 | m-gread: The earbuds did not answer | ✅ match |
 | `galaxy-controls.dark.noreply2` | mock :1088-1090 | m-gread: The earbuds did not answer (no pushes yet) | ✅ match |
 | `galaxy-controls.dark.unrec` | mock :1088-1090 | m-gread: Unrecognised values | ✅ match |
-| `galaxy-controls.dark.stale` | mock :1088-1090 | m-glink: Stale (link dropped) | ❌ stale: app adds "as of 14:29" sub lines the mock does not draw (no recorded gap); banner Reconnect button is G6 |
+| `galaxy-controls.dark.stale` | mock :1088-1090 | m-glink: Stale (link dropped) | ✅ with gap G6, G69 |
 | `galaxy-controls.dark.touch-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | ❌ only the Left earbud "Other" is ringed; mock also rings the Right earbud "Noise control" |
 | `galaxy-controls.dark.touch-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ✅ match |
 | `galaxy-controls.dark.cycle-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | ✅ match |
-| `galaxy-controls.dark.cycle-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ❌ "Try again" is one line; mock wraps it to two lines (mock flex shrink, likely a mock quirk) |
+| `galaxy-controls.dark.cycle-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ✅ with gap G70 |
 | `galaxy-controls.dark.cycle-refused` | mock :1088-1090 | on Controls & Gestures clear every chip of one earbud's cycle (:1266): state `refused`; no write is sent, m-write irrelevant | ❌ Right earbud "Ambient Sound" drawn unticked (the refused draft); mock keeps the confirmed ticks and shows only the error |
 | `galaxy-controls.dark.lock-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | ✅ match |
 | `galaxy-controls.dark.lock-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ✅ match |
@@ -150,11 +150,11 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-controls.light.noreply` | mock :1088-1090 | m-gread: The earbuds did not answer | ✅ match |
 | `galaxy-controls.light.noreply2` | mock :1088-1090 | m-gread: The earbuds did not answer (no pushes yet) | ✅ match |
 | `galaxy-controls.light.unrec` | mock :1088-1090 | m-gread: Unrecognised values | ✅ match |
-| `galaxy-controls.light.stale` | mock :1088-1090 | m-glink: Stale (link dropped) | ❌ stale: app adds "as of 14:29" sub lines the mock does not draw (no recorded gap); banner Reconnect button is G6 |
+| `galaxy-controls.light.stale` | mock :1088-1090 | m-glink: Stale (link dropped) | ✅ with gap G6, G69 |
 | `galaxy-controls.light.touch-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | ❌ only the Left earbud "Other" is ringed; mock also rings the Right earbud "Noise control" |
 | `galaxy-controls.light.touch-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ✅ match |
 | `galaxy-controls.light.cycle-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | ✅ match |
-| `galaxy-controls.light.cycle-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ❌ "Try again" is one line; mock wraps it to two lines (mock flex shrink, likely a mock quirk) |
+| `galaxy-controls.light.cycle-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ✅ with gap G70 |
 | `galaxy-controls.light.cycle-refused` | mock :1088-1090 | on Controls & Gestures clear every chip of one earbud's cycle (:1266): state `refused`; no write is sent, m-write irrelevant | ❌ Right earbud "Ambient Sound" drawn unticked (the refused draft); mock keeps the confirmed ticks and shows only the error |
 | `galaxy-controls.light.lock-pending` | mock :1088-1090 | m-write: Never confirms (write waiting) | ✅ match |
 | `galaxy-controls.light.lock-failed` | mock :1088-1090 | m-write: Never confirms (after the wait) | ✅ match |

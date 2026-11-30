@@ -79,3 +79,6 @@ reachable states it does not draw. Each is a row here with what M2 does in the m
 | G63 | reserved: Task 12 | — | open |
 | G64 | reserved: Task 12 | — | open |
 | G65 | reserved: Task 13 | — | open |
+| G68 | The mock's More > About sub line shows the firmware ("Firmware R190XXU0AWA1", mock :1051-1053) when the earbuds did not reply to the firmware read (`galaxy-device.*.noreply2`) | The sub line says "Firmware: the device did not reply". A value that was not read is never shown (rule A1) | Own ruling, rule A1; Task 14 ruling | open |
+| G69 | The mock's Noise Control, Sound and Controls & Gestures sub pages draw no freshness on a stale link (`galaxy-{noise,sound,controls}.*.stale`) | Each row's sub line says "as of 14:29" (the time of the last read); the stale values are never drawn as current (rule A1 rulings in the ledger) | Own ruling, rule A1; tests e.g. `sound_stale_values_say_as_of` | open |
+| G70 | Low: the mock's flex shrink wraps text the app keeps on one line: the Sound Balance value ("16 of" / "32", `.val.wide` 52 px, :273-275, :384) and the "Try again" button beside a long noise control cycle error (`galaxy-sound.*` default, stale, eq-pending, eq-failed, unrec; `galaxy-controls.*.cycle-failed`) | One line in the app. A mock quirk, not a design intent | Own ruling, Task 14 | open |
