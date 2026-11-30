@@ -1,1 +1,1200 @@
-//! The Add a device flow's view models. Empty until Task 12, which owns this file, fills it.
+//! The Add a device flow's view models: what each page of the flow says, worked out from the
+//! flow's state with no egui type, so every line of copy can be tested without a window.
+//!
+//! Mock: `design/mock/index.html:1099-1200`, commit ad7aa27 (`ADD_STATES`, `TARGETS`, `TIPS`,
+//! `pageAdd`, `addDialog`). Where the mock is corrected (gaps G52, G61-G65) the copy is the plan's
+//! copy table. Nothing here keeps state: `add_view` asks the flow again each frame.
+
+use std::fmt;
+
+use dc_api::{
+    AdapterView, CancelReason, Hint, NearbyRow, PairDone, PairFailure, PairView, Prompt,
+    Recognition, ScanView, Support,
+};
+use dc_core::{Brand, DeviceId};
+
+use crate::add::{AddFlow, AddIntent, FlowStep, Notice};
+use crate::view::device::brand_label;
+
+/// The device shown for a page: a scanned row, as the flow's pages name it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Target {
+    /// Its id.
+    pub id: DeviceId,
+    /// The name it advertises; a device with none is "Unnamed device".
+    pub name: String,
+    /// The model its name points at, if any.
+    pub hint: Option<Hint>,
+    /// Whether it looks like an audio device.
+    pub audio_looking: bool,
+}
+
+impl fmt::Debug for Target {
+    /// Rule D7: a name only as its length.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Target")
+            .field("id", &self.id.short())
+            .field(
+                "name",
+                &format_args!("<{} chars>", self.name.chars().count()),
+            )
+            .field("hinted", &self.hint.is_some())
+            .field("audio_looking", &self.audio_looking)
+            .finish()
+    }
+}
+
+/// What a nameless device is called.
+pub const UNNAMED: &str = "Unnamed device";
+
+/// Where a hero's art comes from (mock `TARGETS.cls`, :1109-1113).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtKind {
+    /// `earbuds`.
+    Earbuds,
+    /// `headphones`.
+    Headphones,
+    /// `mic`: a device with no hint.
+    Mic,
+}
+
+/// The hero's tone (mock `TARGETS.tone`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToneKind {
+    /// The Galaxy tone `#ec6aa5`.
+    Galaxy,
+    /// Sony indigo `#6c7bff`.
+    Sony,
+    /// `#93a0b8`.
+    Neutral,
+}
+
+/// The pairing tip a hint selects (mock `TIPS`, :1116-1122).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tip {
+    /// The Galaxy Buds Pro's.
+    Galaxy,
+    /// The WH-1000XM5's.
+    Xm5,
+    /// Every other device.
+    Other,
+}
+
+impl Target {
+    /// The target of a scanned row.
+    #[must_use]
+    pub fn of(row: &NearbyRow) -> Self {
+        Self {
+            id: row.id,
+            name: row
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .unwrap_or(UNNAMED)
+                .to_owned(),
+            hint: row.hint,
+            audio_looking: row.audio_looking,
+        }
+    }
+
+    /// "<brand label> <model>" of the hint, if there is one.
+    #[must_use]
+    pub fn hinted_model(&self) -> Option<String> {
+        self.hint
+            .map(|h| format!("{} {}", brand_label(h.brand), h.model))
+    }
+
+    /// The hero's model line while the device is not paired: "Likely <brand label> <model>"
+    /// (G52, ruling 17) or "Not recognised".
+    #[must_use]
+    pub fn likely_line(&self) -> String {
+        self.hinted_model()
+            .map_or_else(|| "Not recognised".to_owned(), |m| format!("Likely {m}"))
+    }
+
+    /// The hero's drawing.
+    #[must_use]
+    pub fn art(&self) -> ArtKind {
+        match self.hint {
+            None => ArtKind::Mic,
+            Some(h) => match h.brand {
+                Brand::Samsung => ArtKind::Earbuds,
+                // Sony's in-ear models are the WF series, the rest are headbands.
+                Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
+                Brand::Sony => ArtKind::Headphones,
+            },
+        }
+    }
+
+    /// The hero's tone.
+    #[must_use]
+    pub fn tone(&self) -> ToneKind {
+        match self.hint {
+            // A model whose protocol is not ported has the neutral tone (mock `buds2`, :1111).
+            Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
+            Some(h) => match h.brand {
+                Brand::Samsung => ToneKind::Galaxy,
+                Brand::Sony => ToneKind::Sony,
+            },
+            None => ToneKind::Neutral,
+        }
+    }
+
+    /// The tip for this device (keyed by the hint's model).
+    #[must_use]
+    pub fn tip(&self) -> Tip {
+        match self.hint.map(|h| h.model) {
+            Some("Galaxy Buds Pro") => Tip::Galaxy,
+            Some("WH-1000XM5") => Tip::Xm5,
+            Some(_) | None => Tip::Other,
+        }
+    }
+
+    /// Whether it pairs as a normal audio device with no controls: no hint, or a model whose
+    /// protocol is not ported.
+    #[must_use]
+    pub fn audio_only(&self) -> bool {
+        match self.hint.map(|h| h.support) {
+            Some(Support::InApp | Support::CliOnly) => false,
+            Some(Support::NotPorted) | None => true,
+        }
+    }
+}
+
+/// Tag colours (mock `.tag`, `.tag.ok`, `.tag.warn`, `.tag.likely`, :367-374).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagKind {
+    /// `.tag`.
+    Plain,
+    /// `.tag.ok`.
+    Ok,
+    /// `.tag.warn`.
+    Warn,
+    /// `.tag.likely`.
+    Likely,
+}
+
+/// The button of a scanned row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowButton {
+    /// "Pair" (primary).
+    Pair,
+    /// "Pair as audio".
+    PairAsAudio,
+    /// "Open", for a device already paired.
+    Open,
+}
+
+impl RowButton {
+    /// The button's text.
+    #[must_use]
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Pair => "Pair",
+            Self::PairAsAudio => "Pair as audio",
+            Self::Open => "Open",
+        }
+    }
+}
+
+/// One row of the scan list (mock `addRow`, :1129-1133).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowView {
+    /// The device.
+    pub target: Target,
+    /// The tag's text.
+    pub tag: String,
+    /// The tag's colour.
+    pub tag_kind: TagKind,
+    /// The line under the name.
+    pub sub: String,
+    /// The button.
+    pub button: RowButton,
+}
+
+/// What the pairing page waits for (mock `stepRow("busy", ...)`, :1162).
+#[derive(Clone, PartialEq, Eq)]
+pub enum Waiting {
+    /// The device and the system are pairing; no question is open.
+    Pairing,
+    /// The bond exists; the link and the model are being settled.
+    Bonded,
+    /// "Does this code match?" with this code.
+    Compare(String),
+    /// Type a code. `sony`: the device is a Sony, whose guide gives 0000 (ruling 7).
+    Enter {
+        /// Whether the hint says the device is a Sony.
+        sony: bool,
+    },
+    /// Type this code on the device.
+    Show(String),
+}
+
+impl fmt::Debug for Waiting {
+    /// Rule D7: a code is never printed.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pairing => f.write_str("Pairing"),
+            Self::Bonded => f.write_str("Bonded"),
+            Self::Compare(_) => f.write_str("Compare(***)"),
+            Self::Enter { sony } => f.debug_struct("Enter").field("sony", sony).finish(),
+            Self::Show(_) => f.write_str("Show(***)"),
+        }
+    }
+}
+
+/// Why a pairing failed (mock :1182-1185 and G63).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FailWhy {
+    /// The user said the codes did not match.
+    CodesDidNotMatch,
+    /// 60 seconds passed.
+    TimedOut,
+    /// The device or the system refused.
+    Rejected,
+    /// The device could not be reached.
+    NotReached,
+    /// Anything else, as the whole sentence (interim copy, G62 and G63).
+    Other(String),
+}
+
+/// The page of the Add a device flow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddView {
+    /// "Bluetooth is off".
+    BtOff,
+    /// "No Bluetooth adapter found".
+    NoAdapter,
+    /// "The Bluetooth service is not running", with the line under it.
+    BtUnavailable {
+        /// "Bluetooth error: <what>."
+        error: String,
+    },
+    /// This build cannot scan or pair (G62).
+    NotOnThisPlatform,
+    /// The list of nearby devices.
+    Scanning {
+        /// The rows shown.
+        rows: Vec<RowView>,
+        /// Whether every device is shown, not only audio ones.
+        all: bool,
+        /// "Pairing cancelled. <name> was not paired." (the device's name).
+        cancelled: Option<String>,
+        /// The sentence of a refused `pair` call (ruling 20).
+        refused: Option<String>,
+    },
+    /// Scanning, nothing to list yet.
+    ScanEmpty,
+    /// The confirmation dialog over the list.
+    Confirm {
+        /// The device.
+        target: Target,
+        /// Whether it pairs as a normal audio device.
+        audio: bool,
+    },
+    /// Pairing; a question may be open.
+    Pairing {
+        /// The device.
+        target: Target,
+        /// What the page waits for.
+        waiting: Waiting,
+        /// Whether "Cancel" does something: not after the bond, nor while a cancel settles.
+        cancellable: bool,
+    },
+    /// Paired and recognised.
+    Success {
+        /// The device.
+        target: Target,
+        /// The model's name.
+        model: &'static str,
+        /// The maker.
+        brand: Brand,
+        /// What the app can do with it.
+        support: Support,
+        /// Whether the manager lists it.
+        listed: bool,
+    },
+    /// Paired; the link did not come up, so nothing was read (interim copy, G65).
+    NotConnected {
+        /// The device.
+        target: Target,
+        /// Whether the manager lists it.
+        listed: bool,
+    },
+    /// Paired, the model not decided yet.
+    Checking {
+        /// The device.
+        target: Target,
+        /// Whether the manager lists it.
+        listed: bool,
+    },
+    /// Paired, the device's model matches no supported model.
+    NoMatch {
+        /// The device.
+        target: Target,
+        /// Whether the manager lists it.
+        listed: bool,
+    },
+    /// Paired, and the device did not report its model in time.
+    NotReported {
+        /// The device.
+        target: Target,
+        /// Whether the manager lists it.
+        listed: bool,
+    },
+    /// Not paired.
+    Failed {
+        /// The device.
+        target: Target,
+        /// Why.
+        why: FailWhy,
+    },
+}
+
+/// The facts of the confirmation dialog (mock `addDialog`, :1192-1200, with G52).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfirmFacts {
+    /// "Pair <name> with this computer?"
+    pub title: String,
+    /// The paragraph.
+    pub paragraph: &'static str,
+    /// The Model fact.
+    pub model: String,
+    /// The Controls fact.
+    pub controls: &'static str,
+    /// The confirm button.
+    pub button: &'static str,
+}
+
+/// The paragraph (mock :1198).
+pub const CONFIRM_PARAGRAPH: &str = "Make sure it is in pairing mode and close to this computer.";
+/// The Part fact: pairing acts on the whole device (mock :1200).
+pub const PAIR_PART: &str = "Whole device";
+/// Controls of a device whose model is not ported or not recognised (mock :1200).
+pub const CONTROLS_NONE: &str = "None until it is recognised, normal audio device";
+/// Controls of an in-app model (mock :1200).
+pub const CONTROLS_IN_APP: &str =
+    "Only if it is confirmed as that model once paired. Untested on hardware.";
+/// Controls of a command-line-only model (G52, ruling 16).
+pub const CONTROLS_CLI: &str = "In the dc command-line tool for now, once it is confirmed as that model. Untested on hardware.";
+
+impl ConfirmFacts {
+    /// The dialog's text for `target`.
+    #[must_use]
+    pub fn of(target: &Target) -> Self {
+        let model = target.hinted_model().map_or_else(
+            || "Not recognised".to_owned(),
+            |m| format!("Likely {m} (from its name)"),
+        );
+        let controls = match target.hint.map(|h| h.support) {
+            Some(Support::InApp) => CONTROLS_IN_APP,
+            Some(Support::CliOnly) => CONTROLS_CLI,
+            Some(Support::NotPorted) | None => CONTROLS_NONE,
+        };
+        Self {
+            title: format!("Pair {} with this computer?", target.name),
+            paragraph: CONFIRM_PARAGRAPH,
+            model,
+            controls,
+            button: if target.audio_only() {
+                "Pair as Audio"
+            } else {
+                "Pair"
+            },
+        }
+    }
+}
+
+/// Spaces a six-digit code in the middle ("482 915", mock :1203).
+#[must_use]
+pub fn spaced(code: &str) -> String {
+    if code.chars().count() == 6 && code.chars().all(|c| c.is_ascii_digit()) {
+        let (a, b) = code.split_at(3);
+        format!("{a} {b}")
+    } else {
+        code.to_owned()
+    }
+}
+
+/// Adding devices is not available on this system (G62).
+pub const NOT_ON_THIS_PLATFORM: &str = "Adding devices is not available on this system yet. Pair it in the system Bluetooth settings; it then appears in the sidebar.";
+
+/// The sentence of a failure that is not one of the mock's four (G62, G63).
+fn other_sentence(failure: &PairFailure, name: &str) -> String {
+    match failure {
+        PairFailure::Busy => "Another pairing is in progress. Nothing was paired.".to_owned(),
+        PairFailure::AlreadyPaired => {
+            format!("{name} is already paired with this computer. It is in the sidebar.")
+        }
+        PairFailure::NotOnThisPlatform => NOT_ON_THIS_PLATFORM.to_owned(),
+        PairFailure::Bluetooth { error } => {
+            format!("Bluetooth error: {error}. Nothing was paired.")
+        }
+        PairFailure::TimedOut
+        | PairFailure::Rejected
+        | PairFailure::NotReached
+        | PairFailure::Cancelled { .. } => String::new(),
+    }
+}
+
+/// The page of the flow right now.
+#[must_use]
+pub fn add_view(flow: &AddFlow) -> AddView {
+    match flow.step() {
+        FlowStep::List => list_view(flow),
+        FlowStep::Confirm(row) => {
+            let target = Target::of(&row);
+            let audio = target.audio_only();
+            AddView::Confirm { target, audio }
+        }
+        FlowStep::Pairing {
+            row,
+            view,
+            cancelling,
+            not_reported,
+        } => pairing_view(&row, &view, cancelling, not_reported),
+    }
+}
+
+fn pairing_view(row: &NearbyRow, view: &PairView, cancelling: bool, not_reported: bool) -> AddView {
+    let target = Target::of(row);
+    let sony = row.hint.is_some_and(|h| h.brand == Brand::Sony);
+    let pairing = |waiting, cancellable: bool| AddView::Pairing {
+        target: target.clone(),
+        waiting,
+        cancellable: cancellable && !cancelling,
+    };
+    match view {
+        PairView::Starting | PairView::Pairing => pairing(Waiting::Pairing, true),
+        // The bond exists: an explicit cancel changes nothing from here.
+        PairView::Bonded => pairing(Waiting::Bonded, false),
+        PairView::Prompt(prompt) => {
+            let waiting = match prompt {
+                Prompt::ConfirmNumber { passkey } => {
+                    Waiting::Compare(spaced(&format!("{passkey:06}")))
+                }
+                Prompt::EnterCode { .. } => Waiting::Enter { sony },
+                Prompt::ShowCode { code, .. } => Waiting::Show(spaced(code)),
+            };
+            pairing(waiting, true)
+        }
+        PairView::Done(Ok(done)) => done_view(target, done, not_reported),
+        PairView::Done(Err(failure)) => failed_view(target, failure),
+    }
+}
+
+fn done_view(target: Target, done: &PairDone, not_reported: bool) -> AddView {
+    if !done.connected {
+        return AddView::NotConnected {
+            target,
+            listed: done.listed,
+        };
+    }
+    match done.recognised {
+        Recognition::Model {
+            name,
+            brand,
+            support,
+        } => AddView::Success {
+            target,
+            model: name,
+            brand,
+            support,
+            listed: done.listed,
+        },
+        Recognition::NoMatch => AddView::NoMatch {
+            target,
+            listed: done.listed,
+        },
+        Recognition::Checking if not_reported => AddView::NotReported {
+            target,
+            listed: done.listed,
+        },
+        Recognition::Checking => AddView::Checking {
+            target,
+            listed: done.listed,
+        },
+    }
+}
+
+fn failed_view(target: Target, failure: &PairFailure) -> AddView {
+    let why = match failure {
+        PairFailure::TimedOut => FailWhy::TimedOut,
+        PairFailure::Rejected => FailWhy::Rejected,
+        PairFailure::NotReached => FailWhy::NotReached,
+        PairFailure::Cancelled {
+            reason: CancelReason::CodesDidNotMatch,
+        } => FailWhy::CodesDidNotMatch,
+        // A cancel by the user goes back to the list before this is drawn; a page that still
+        // sees one says so plainly.
+        PairFailure::Cancelled {
+            reason: CancelReason::ByUser,
+        } => FailWhy::Other("Pairing was cancelled. Nothing was paired.".to_owned()),
+        PairFailure::Busy
+        | PairFailure::AlreadyPaired
+        | PairFailure::NotOnThisPlatform
+        | PairFailure::Bluetooth { .. } => FailWhy::Other(other_sentence(failure, &target.name)),
+    };
+    AddView::Failed { target, why }
+}
+
+/// The list page the confirmation dialog is drawn over (mock: the scan state, :1186).
+#[must_use]
+pub fn list_behind(flow: &AddFlow) -> AddView {
+    list_view(flow)
+}
+
+fn list_view(flow: &AddFlow) -> AddView {
+    let Some(scan) = flow.scan_view() else {
+        return AddView::ScanEmpty;
+    };
+    match &scan.adapter {
+        AdapterView::PoweredOff => return AddView::BtOff,
+        AdapterView::NoAdapter => return AddView::NoAdapter,
+        AdapterView::ServiceUnavailable { error } => {
+            return AddView::BtUnavailable {
+                error: format!("Bluetooth error: {error}."),
+            };
+        }
+        AdapterView::NotOnThisPlatform => return AddView::NotOnThisPlatform,
+        // `Unknown` has no state in the mock: the plain scan, with no adapter notice.
+        AdapterView::Ready | AdapterView::Unknown => {}
+    }
+    let rows = rows_of(&scan, flow.all());
+    let (cancelled, refused) = match flow.notice() {
+        Some(Notice::Cancelled(name)) => (Some(name.clone()), None),
+        Some(Notice::Refused(sentence)) => (None, Some(sentence.clone())),
+        None => (None, None),
+    };
+    if rows.is_empty() && cancelled.is_none() && refused.is_none() {
+        return AddView::ScanEmpty;
+    }
+    AddView::Scanning {
+        rows,
+        all: flow.all(),
+        cancelled,
+        refused,
+    }
+}
+
+fn rows_of(scan: &ScanView, all: bool) -> Vec<RowView> {
+    scan.rows
+        .iter()
+        .filter(|r| r.audio_looking || all)
+        .map(row_view)
+        .collect()
+}
+
+fn row_view(row: &NearbyRow) -> RowView {
+    let target = Target::of(row);
+    let (tag, tag_kind, sub, button) = if row.paired {
+        (
+            "Paired".to_owned(),
+            TagKind::Ok,
+            "Already paired with this computer. It is in the sidebar.".to_owned(),
+            RowButton::Open,
+        )
+    } else {
+        match row.hint {
+            Some(h) => match h.support {
+                Support::InApp | Support::CliOnly => (
+                    format!("Likely {}", h.model),
+                    TagKind::Likely,
+                    format!(
+                        "From its name only. Confirmed as a {} {}, or not, once it is paired.",
+                        brand_label(h.brand),
+                        h.model
+                    ),
+                    RowButton::Pair,
+                ),
+                Support::NotPorted => (
+                    format!("Likely {}", h.model),
+                    TagKind::Warn,
+                    "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device."
+                        .to_owned(),
+                    RowButton::PairAsAudio,
+                ),
+            },
+            None if row.audio_looking => (
+                "Not recognised".to_owned(),
+                TagKind::Plain,
+                "Its name matches no model Device Center knows. Pairs as a normal audio device."
+                    .to_owned(),
+                RowButton::PairAsAudio,
+            ),
+            None => (
+                "Not an audio device".to_owned(),
+                TagKind::Plain,
+                "Seen in this scan. Does not look like an audio device. Pairs without controls."
+                    .to_owned(),
+                RowButton::PairAsAudio,
+            ),
+        }
+    };
+    RowView {
+        target,
+        tag,
+        tag_kind,
+        sub,
+        button,
+    }
+}
+
+/// The tip under a failure (mock `TIPS`, :1116-1122): its row's title, its text and its source.
+#[must_use]
+pub fn tip_text(tip: Tip) -> (&'static str, &'static str, Option<&'static str>) {
+    match tip {
+        Tip::Galaxy => (
+            "Galaxy Buds Pro",
+            "Put both earbuds in your ears. Touch and hold both touchpads for a few seconds until they enter pairing mode.",
+            Some(
+                "Samsung support, \"How to connect your Samsung Galaxy earbuds\": samsung.com/us/support/answer/ANS10001319 (read 30 Nov 2026).",
+            ),
+        ),
+        Tip::Xm5 => (
+            "Sony WH-1000XM5",
+            "If the headset has no pairing information, turning it on starts pairing mode. Otherwise press and hold the power button for about 5 seconds, until the blue indicator flashes twice in a row, repeatedly, and a voice says \u{201c}Pairing\u{201d}. Pairing mode ends after 5 minutes.",
+            Some(
+                "Sony help guide, \"Pairing and connecting with a Bluetooth device\": helpguide.sony.net/mdr/wh1000xm5/v1/en/contents/TP1000534541.html (read 30 Nov 2026).",
+            ),
+        ),
+        Tip::Other => (
+            "This device",
+            "Check the device's manual for how to start pairing mode, switch it on close to this computer, then try again.",
+            None,
+        ),
+    }
+}
+
+/// The failure banner's bold part and the rest (mock :1182-1185).
+#[must_use]
+pub fn failure_banner(why: &FailWhy, name: &str) -> (String, String) {
+    match why {
+        FailWhy::CodesDidNotMatch => (
+            "You said the codes did not match.".to_owned(),
+            format!("Pairing with {name} was stopped on this computer. Nothing was paired."),
+        ),
+        FailWhy::TimedOut => (
+            "Pairing timed out.".to_owned(),
+            format!("{name} did not finish pairing within 60 seconds. Nothing was paired."),
+        ),
+        FailWhy::Rejected => (
+            "Pairing was rejected.".to_owned(),
+            format!(
+                "{name} refused the pairing, or did not accept the code it was given. Nothing was paired."
+            ),
+        ),
+        FailWhy::NotReached => (
+            format!("Could not reach {name}."),
+            "It may be switched off, out of range or not in pairing mode. Device Center cannot tell which. Nothing was paired."
+                .to_owned(),
+        ),
+        FailWhy::Other(sentence) => (sentence.clone(), String::new()),
+    }
+}
+
+/// Which mark a step has (mock `stepRow`, :1135).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepKind {
+    /// A green check.
+    Done,
+    /// The spinner.
+    Busy,
+    /// A red cross.
+    Bad,
+    /// A dot, the row at 55%.
+    Todo,
+}
+
+/// One step of the progress group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepView {
+    /// Its mark.
+    pub kind: StepKind,
+    /// Its title.
+    pub title: String,
+    /// The line under it.
+    pub sub: Option<String>,
+}
+
+/// The dot of the hero's capsule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapsuleKind {
+    /// `.fresh.live`.
+    Live,
+    /// `.fresh`.
+    Plain,
+    /// `.fresh.stale`.
+    Stale,
+}
+
+/// The hero of a flow page (mock `flowHero`, :1141).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeroView {
+    /// The device's name.
+    pub name: String,
+    /// The line under it.
+    pub model: String,
+    /// The capsule's text.
+    pub capsule: String,
+    /// The capsule's dot.
+    pub capsule_kind: CapsuleKind,
+    /// The tone; `None` draws the hero off (`.hero.off`).
+    pub tone: Option<ToneKind>,
+    /// The drawing.
+    pub art: ArtKind,
+}
+
+/// The tone of a note under the hero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteTone {
+    /// `.banner.info`.
+    Info,
+    /// `.banner.err`.
+    Err,
+}
+
+/// A banner under the hero: bold text, then the rest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteView {
+    /// Its tone.
+    pub tone: NoteTone,
+    /// The bold part.
+    pub bold: String,
+    /// The rest.
+    pub rest: String,
+}
+
+/// One button of `.flow-actions`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowButton {
+    /// Its text.
+    pub text: String,
+    /// Whether it is the primary one.
+    pub primary: bool,
+    /// Whether it can be clicked.
+    pub enabled: bool,
+    /// What a click asks of the flow.
+    pub intent: AddIntent,
+}
+
+/// A page that is not the list: the hero, a note, the steps, the buttons (mock `pageAdd`,
+/// :1161-1185).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowPage {
+    /// The hero.
+    pub hero: HeroView,
+    /// The banner under the hero.
+    pub note: Option<NoteView>,
+    /// The progress group; empty on a failure page.
+    pub steps: Vec<StepView>,
+    /// The tip under a failure.
+    pub tip: Option<Tip>,
+    /// The buttons.
+    pub buttons: Vec<FlowButton>,
+    /// The centred footnote under the buttons.
+    pub footnote: Option<&'static str>,
+}
+
+/// The footnote of the pairing page (mock :1166).
+pub const CANCEL_FOOTNOTE: &str = "Cancelling stops the attempt and removes anything half-paired.";
+/// The sub line of a device that is in the sidebar.
+const IN_SIDEBAR: &str = "It is now in the sidebar";
+/// The sub line of a device the manager does not list yet (G64).
+const NOT_LISTED: &str = "Not in the sidebar yet. It appears when Bluetooth reports it.";
+/// The sub line of a device that is paired but not connected (G65).
+const NOT_CONNECTED: &str = "Not connected yet. Connect it from its page in the sidebar.";
+/// The last step while the app reads the device (mock :1167).
+const CONNECTING: &str = "Connecting to read battery and settings";
+
+fn step(kind: StepKind, title: &str, sub: Option<&str>) -> StepView {
+    StepView {
+        kind,
+        title: title.to_owned(),
+        sub: sub.map(str::to_owned),
+    }
+}
+
+fn button(text: impl Into<String>, primary: bool, enabled: bool, intent: AddIntent) -> FlowButton {
+    FlowButton {
+        text: text.into(),
+        primary,
+        enabled,
+        intent,
+    }
+}
+
+fn hero_of(
+    target: &Target,
+    model: String,
+    capsule: &str,
+    capsule_kind: CapsuleKind,
+    tone: bool,
+) -> HeroView {
+    HeroView {
+        name: target.name.clone(),
+        model,
+        capsule: capsule.to_owned(),
+        capsule_kind,
+        tone: tone.then(|| target.tone()),
+        art: target.art(),
+    }
+}
+
+/// The sub line of the "Recognised as" step (mock :1167, G51, G52).
+fn recognised_sub(support: Support) -> &'static str {
+    match support {
+        Support::InApp => {
+            "Matched by the model information it reported. Controls are untested on hardware."
+        }
+        Support::CliOnly => {
+            "Matched by the model information it reported. Its settings are in the dc command-line tool for now."
+        }
+        Support::NotPorted => "Controls for this model are not ported yet.",
+    }
+}
+
+fn paired_step(listed: bool, not_connected: bool) -> StepView {
+    let sub = match (listed, not_connected) {
+        (false, _) => NOT_LISTED,
+        (true, true) => NOT_CONNECTED,
+        (true, false) => IN_SIDEBAR,
+    };
+    step(StepKind::Done, "Paired with this computer", Some(sub))
+}
+
+/// The buttons of a finished pairing: "Add another device", and "Open <name>" when the device is
+/// listed.
+fn finished_buttons(target: &Target, listed: bool) -> Vec<FlowButton> {
+    let mut buttons = vec![button(
+        "Add another device",
+        false,
+        true,
+        AddIntent::AddAnother,
+    )];
+    if listed {
+        buttons.push(button(
+            format!("Open {}", target.name),
+            true,
+            true,
+            AddIntent::Open(target.id),
+        ));
+    }
+    buttons
+}
+
+fn audio_only_page(
+    target: &Target,
+    listed: bool,
+    model: &str,
+    capsule: &str,
+    note: Option<NoteView>,
+    last: StepView,
+) -> FlowPage {
+    FlowPage {
+        hero: hero_of(target, model.to_owned(), capsule, CapsuleKind::Plain, true),
+        note,
+        steps: vec![paired_step(listed, false), last],
+        tip: None,
+        buttons: vec![button(
+            "Add another device",
+            false,
+            true,
+            AddIntent::AddAnother,
+        )],
+        footnote: None,
+    }
+}
+
+/// The pairing page: found, the pairing step for `waiting`, then connecting.
+fn pairing_page(target: &Target, waiting: &Waiting, cancellable: bool) -> FlowPage {
+    let (second, third) = match waiting {
+        Waiting::Pairing => (
+            step(
+                StepKind::Busy,
+                "Pairing with this computer\u{2026}",
+                Some("Stops by itself after 60 seconds"),
+            ),
+            step(StepKind::Todo, CONNECTING, None),
+        ),
+        Waiting::Bonded => (
+            step(StepKind::Done, "Paired with this computer", None),
+            step(
+                StepKind::Busy,
+                "Connecting to read battery and settings\u{2026}",
+                None,
+            ),
+        ),
+        Waiting::Compare(_) | Waiting::Enter { .. } | Waiting::Show(_) => {
+            let sub = match waiting {
+                Waiting::Compare(_) => "Confirm the code",
+                Waiting::Enter { .. } => "Type the code",
+                Waiting::Show(_) | Waiting::Pairing | Waiting::Bonded => {
+                    "Type the code on the device"
+                }
+            };
+            (
+                step(StepKind::Busy, "Waiting for you\u{2026}", Some(sub)),
+                step(StepKind::Todo, CONNECTING, None),
+            )
+        }
+    };
+    FlowPage {
+        hero: hero_of(
+            target,
+            target.likely_line(),
+            "Pairing\u{2026}",
+            CapsuleKind::Plain,
+            true,
+        ),
+        note: None,
+        steps: vec![
+            step(StepKind::Done, &format!("Found {}", target.name), None),
+            second,
+            third,
+        ],
+        tip: None,
+        buttons: vec![button(
+            "Cancel",
+            false,
+            cancellable,
+            AddIntent::CancelPairing,
+        )],
+        footnote: (*waiting != Waiting::Bonded).then_some(CANCEL_FOOTNOTE),
+    }
+}
+
+/// The success page: paired, recognised, and (for an in-app model) reading its settings.
+fn success_page(
+    target: &Target,
+    model: &str,
+    brand: Brand,
+    support: Support,
+    listed: bool,
+) -> FlowPage {
+    let label = format!("{} {model}", brand_label(brand));
+    let mut steps = vec![
+        paired_step(listed, false),
+        step(
+            StepKind::Done,
+            &format!("Recognised as {label}"),
+            Some(recognised_sub(support)),
+        ),
+    ];
+    // Only a model the app has screens for is read in the app.
+    if support == Support::InApp {
+        steps.push(step(
+            StepKind::Busy,
+            "Connecting to read battery and settings\u{2026}",
+            None,
+        ));
+    }
+    FlowPage {
+        hero: hero_of(target, label, "Paired", CapsuleKind::Live, true),
+        note: None,
+        steps,
+        tip: None,
+        buttons: finished_buttons(target, listed),
+        footnote: None,
+    }
+}
+
+/// The page while the model is not known yet.
+fn checking_page(target: &Target, listed: bool) -> FlowPage {
+    FlowPage {
+        hero: hero_of(
+            target,
+            "Checking the model\u{2026}".to_owned(),
+            "Paired \u{b7} checking the model",
+            CapsuleKind::Plain,
+            true,
+        ),
+        note: None,
+        steps: vec![
+            paired_step(listed, false),
+            step(
+                StepKind::Busy,
+                "Checking the model\u{2026}",
+                Some(
+                    "Waiting for the model information the device reports. Device Center shows no controls until it knows.",
+                ),
+            ),
+        ],
+        tip: None,
+        buttons: vec![button(
+            "Add another device",
+            false,
+            true,
+            AddIntent::AddAnother,
+        )],
+        footnote: None,
+    }
+}
+
+/// The page of a pairing that failed, with its banner and tip.
+fn failed_page(target: &Target, why: &FailWhy) -> FlowPage {
+    let (bold, rest) = failure_banner(why, &target.name);
+    FlowPage {
+        hero: hero_of(
+            target,
+            target.likely_line(),
+            "Not paired",
+            CapsuleKind::Stale,
+            false,
+        ),
+        note: Some(NoteView {
+            tone: NoteTone::Err,
+            bold,
+            rest,
+        }),
+        steps: Vec::new(),
+        tip: Some(target.tip()),
+        buttons: vec![
+            button("Back to nearby devices", false, true, AddIntent::BackToList),
+            button("Try again", true, true, AddIntent::TryAgain),
+        ],
+        footnote: None,
+    }
+}
+
+/// The page of every view that is not the list, the empty states or the dialog: `None` for those.
+#[must_use]
+pub fn flow_page(view: &AddView) -> Option<FlowPage> {
+    match view {
+        AddView::Pairing {
+            target,
+            waiting,
+            cancellable,
+        } => Some(pairing_page(target, waiting, *cancellable)),
+        AddView::Success {
+            target,
+            model,
+            brand,
+            support,
+            listed,
+        } => Some(success_page(target, model, *brand, *support, *listed)),
+        AddView::NotConnected { target, listed } => Some(FlowPage {
+            hero: hero_of(
+                target,
+                "Not connected yet".to_owned(),
+                "Paired \u{b7} not connected",
+                CapsuleKind::Plain,
+                true,
+            ),
+            note: None,
+            steps: vec![paired_step(*listed, true)],
+            tip: None,
+            buttons: finished_buttons(target, *listed),
+            footnote: None,
+        }),
+        AddView::Checking { target, listed } => Some(checking_page(target, *listed)),
+        AddView::NoMatch { target, listed } => Some(audio_only_page(
+            target,
+            *listed,
+            "No supported model",
+            "Paired \u{b7} audio only",
+            Some(NoteView {
+                tone: NoteTone::Info,
+                bold: format!("Paired. {} matches no model Device Center supports.", target.name),
+                rest: "It works as a normal audio device. Device Center shows no controls for it."
+                    .to_owned(),
+            }),
+            step(
+                StepKind::Bad,
+                "No supported model",
+                Some("The model information it reported matches no supported model"),
+            ),
+        )),
+        AddView::NotReported { target, listed } => Some(audio_only_page(
+            target,
+            *listed,
+            "Model not reported",
+            "Paired \u{b7} audio only",
+            Some(NoteView {
+                tone: NoteTone::Info,
+                bold: format!("Paired. {} did not report its model.", target.name),
+                rest: "Device Center cannot tell whether it is supported, so it shows no controls. It works as a normal audio device."
+                    .to_owned(),
+            }),
+            step(
+                StepKind::Bad,
+                "Model information not reported",
+                Some("The device did not send it"),
+            ),
+        )),
+        AddView::Failed { target, why } => Some(failed_page(target, why)),
+        AddView::BtOff
+        | AddView::NoAdapter
+        | AddView::BtUnavailable { .. }
+        | AddView::NotOnThisPlatform
+        | AddView::Scanning { .. }
+        | AddView::ScanEmpty
+        | AddView::Confirm { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn six_digit_codes_are_spaced_in_the_middle() {
+        assert_eq!(spaced("482915"), "482 915");
+        assert_eq!(spaced("0000"), "0000");
+        assert_eq!(spaced("12345a"), "12345a");
+    }
+
+    // Provenance: coordinator ruling (gap row for a pairing that ended not connected): step
+    // "Paired with this computer", sub "Not connected yet. Connect it from its page in the sidebar."
+    #[test]
+    fn a_pairing_that_ended_not_connected_says_so() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Galaxy Buds Pro".to_owned(),
+            hint: None,
+            audio_looking: true,
+        };
+        let page = flow_page(&AddView::NotConnected {
+            target,
+            listed: true,
+        });
+        let Some(page) = page else {
+            panic!("a not-connected pairing has a page");
+        };
+        assert_eq!(page.steps.len(), 1);
+        assert_eq!(page.steps[0].title, "Paired with this computer");
+        assert_eq!(
+            page.steps[0].sub.as_deref(),
+            Some("Not connected yet. Connect it from its page in the sidebar.")
+        );
+    }
+
+    // Provenance: G64 (brief copy table): a recognised, paired device the manager does not list
+    // says "Not in the sidebar yet. It appears when Bluetooth reports it." and has no Open button.
+    #[test]
+    fn a_recognised_device_that_is_not_listed_has_no_open_button() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Galaxy Buds Pro".to_owned(),
+            hint: None,
+            audio_looking: true,
+        };
+        let page = flow_page(&AddView::Success {
+            target,
+            model: "Galaxy Buds Pro",
+            brand: Brand::Samsung,
+            support: Support::InApp,
+            listed: false,
+        });
+        let Some(page) = page else {
+            panic!("a success has a page");
+        };
+        assert_eq!(
+            page.steps[0].sub.as_deref(),
+            Some("Not in the sidebar yet. It appears when Bluetooth reports it.")
+        );
+        let labels: Vec<&str> = page.buttons.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(labels, ["Add another device"]);
+    }
+}

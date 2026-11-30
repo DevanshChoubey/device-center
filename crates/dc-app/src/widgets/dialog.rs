@@ -86,6 +86,22 @@ pub fn dialog(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> DialogOutcome {
+    dialog_with(ctx, spec, svgs, pal, true, |_| {})
+}
+
+/// As [`dialog`], with `body` drawn between the paragraph and the buttons in place of the facts
+/// (the passkey and the code field of the Add flow's dialogs, design/mock/index.html:1203-1215).
+/// A `spec` with an empty `confirm` draws one button, full width (the "show code" dialog); a
+/// `confirm_enabled` of `false` dims the confirm button and takes no click from it (a code not
+/// typed yet). With a `body`, `spec.facts` is not drawn.
+pub fn dialog_with(
+    ctx: &Context,
+    spec: &DialogSpec<'_>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+    confirm_enabled: bool,
+    body: impl FnOnce(&mut Ui),
+) -> DialogOutcome {
     let screen = ctx.content_rect();
     let [r, g, b] = SCRIM_RGB;
     let scrim = Color32::from_rgba_unmultiplied(r, g, b, to_u8(SCRIM_ALPHA * 255.0));
@@ -124,7 +140,7 @@ pub fn dialog(
                 })
                 .shadow(shadow_of(layers[0]));
             let shown = frame.show(ui, |ui| {
-                outcome = contents(ui, spec, svgs, pal);
+                outcome = contents(ui, spec, svgs, pal, confirm_enabled, body);
             });
             ui.painter().set(
                 under,
@@ -142,7 +158,14 @@ pub fn dialog(
 
 /// What is inside the card: the icon, title, paragraph, facts and the two buttons, in the 330 px
 /// the 380 px card leaves.
-fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) -> DialogOutcome {
+fn contents(
+    ui: &mut Ui,
+    spec: &DialogSpec<'_>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+    confirm_enabled: bool,
+    custom: impl FnOnce(&mut Ui),
+) -> DialogOutcome {
     let width = DIALOG_WIDTH - 2.0 * (BORDER + DIALOG_PAD_X);
     ui.set_width(width);
     // The icon, centred.
@@ -181,7 +204,12 @@ fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) 
     job.halign = egui::Align::Center;
     job.wrap.max_width = width;
     let body = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let gap = DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP);
+    // Without facts the body's own margin meets the paragraph's (they collapse).
+    let gap = if spec.facts.is_empty() {
+        DIALOG_BODY_MARGIN_BOTTOM
+    } else {
+        DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP)
+    };
     let (area, response) = ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, body.text()));
     ui.painter().galley(
@@ -190,8 +218,11 @@ fn contents(ui: &mut Ui, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) 
         body,
         pal.text_2,
     );
-    facts(ui, spec, width, pal);
-    actions(ui, spec, width, pal)
+    if !spec.facts.is_empty() {
+        facts(ui, spec, width, pal);
+    }
+    custom(ui);
+    actions(ui, spec, width, confirm_enabled, pal)
 }
 
 /// The facts box: a name at the left and its value, bold, at the right, one row each.
@@ -201,20 +232,24 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         return;
     }
     let inner = width - 2.0 * (BORDER + FACTS_PAD_X);
+    // As the mock's flex row (`justify-content: space-between`, :336): the name keeps its own width
+    // (its longest word is its minimum, and every name is one word), the value takes the rest, and
+    // a value that does not fit wraps in a box that starts after the name, text left-aligned.
     let rows: Vec<_> = spec
         .facts
         .iter()
         .map(|(name, value)| {
-            let value = galley(ui, value, FACTS_VALUE, pal.text, inner - FACTS_GAP);
-            let name = galley(
-                ui,
-                name,
-                FACTS_ROW,
-                pal.text_2,
-                inner - FACTS_GAP - value.size().x,
-            );
+            let name = galley(ui, name, FACTS_ROW, pal.text_2, inner - FACTS_GAP);
+            let avail = inner - FACTS_GAP - name.size().x;
+            let one_line = galley(ui, value, FACTS_VALUE, pal.text, f32::INFINITY);
+            let (value, value_width) = if one_line.size().x <= avail {
+                let width = one_line.size().x;
+                (one_line, width)
+            } else {
+                (galley(ui, value, FACTS_VALUE, pal.text, avail), avail)
+            };
             let height = name.size().y.max(value.size().y) + 2.0 * FACTS_PAD_Y;
-            (name, value, height)
+            (name, (value, value_width), height)
         })
         .collect();
     let separators = super::count(rows.len() - 1);
@@ -224,7 +259,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
     let rect = Rect::from_min_size(area.min, vec2(width, height));
     // One label per fact, name then value, over the row it is drawn in.
     let mut top = rect.top() + BORDER;
-    for (index, (name, value, row)) in rows.iter().enumerate() {
+    for (index, (name, (value, _), row)) in rows.iter().enumerate() {
         top += if index > 0 { BORDER } else { 0.0 };
         let at = Rect::from_min_size(pos2(rect.left(), top), vec2(width, *row));
         let response = ui.interact(at, ui.id().with(("dc-dialog-fact", index)), Sense::hover());
@@ -245,7 +280,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         StrokeKind::Inside,
     );
     let mut y = rect.top() + BORDER;
-    for (index, (name, value, row)) in rows.into_iter().enumerate() {
+    for (index, (name, (value, value_width), row)) in rows.into_iter().enumerate() {
         if index > 0 {
             ui.painter().line_segment(
                 [
@@ -262,7 +297,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         ui.painter()
             .galley(pos2(left, middle - name.size().y / 2.0), name, pal.text_2);
         ui.painter().galley(
-            pos2(right - value.size().x, middle - value.size().y / 2.0),
+            pos2(right - value_width, middle - value.size().y / 2.0),
             value,
             pal.text,
         );
@@ -271,8 +306,29 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
 }
 
 /// The two buttons, each half the width less half the gap.
-fn actions(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) -> DialogOutcome {
+fn actions(
+    ui: &mut Ui,
+    spec: &DialogSpec<'_>,
+    width: f32,
+    confirm_enabled: bool,
+    pal: &Palette,
+) -> DialogOutcome {
     let (area, _) = ui.allocate_exact_size(vec2(width, DIALOG_BTN_HEIGHT), Sense::hover());
+    if spec.confirm.is_empty() {
+        // One button takes the row (`.dialog-actions .btn { flex: 1 }`).
+        let size = vec2(width, DIALOG_BTN_HEIGHT);
+        let only = ui
+            .scope_builder(
+                UiBuilder::new().max_rect(Rect::from_min_size(area.min, size)),
+                |ui| btn_sized(ui, spec.cancel, BtnKind::Plain, size, true, pal).clicked(),
+            )
+            .inner;
+        return if only {
+            DialogOutcome::Cancel
+        } else {
+            DialogOutcome::Open
+        };
+    }
     let each = (width - DIALOG_ACTIONS_GAP) / 2.0;
     let size = vec2(each, DIALOG_BTN_HEIGHT);
     let left = Rect::from_min_size(area.min, size);
@@ -284,7 +340,15 @@ fn actions(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) -> Dia
         .inner;
     let confirm = ui
         .scope_builder(UiBuilder::new().max_rect(right), |ui| {
-            btn_sized(ui, spec.confirm, spec.confirm_kind, size, true, pal).clicked()
+            btn_sized(
+                ui,
+                spec.confirm,
+                spec.confirm_kind,
+                size,
+                confirm_enabled,
+                pal,
+            )
+            .clicked()
         })
         .inner;
     // A click on both in one frame is not possible; Cancel wins if it were.
