@@ -62,7 +62,7 @@ pub struct DeviceSnapshot {
     pub model: Option<&'static str>,
     /// Kind of device, if recognised.
     pub class: Option<DeviceClass>,
-    /// The maker's protocol family, if the model is recognised.
+    /// The maker, if the model is recognised.
     pub brand: Option<Brand>,
     /// The listening modes the model has, in the model's order. Empty when the model is not
     /// recognised or its listening control is not ported. The mode last read is
@@ -159,22 +159,18 @@ impl DeviceSnapshot {
 
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
 /// capabilities): noise cancelling unless `noNoiseCancelling`, wind noise reduction if
-/// `windNoiseReduction`, ambient sound if `ambientSoundControl`, then off.
+/// `windNoiseReduction`, ambient sound, then off. A model without `ambientSoundControl` has no
+/// listening control at all (its session reports `Unsupported`), so it has no modes.
 pub(crate) fn listening_modes_of(caps: &SonyCaps) -> &'static [ListeningMode] {
     use ListeningMode::{Ambient, NoiseCancelling, Off, Wind};
-    match (
-        !caps.no_noise_cancelling,
-        caps.wind_noise_reduction,
-        caps.ambient_sound_control,
-    ) {
-        (true, true, true) => &[NoiseCancelling, Wind, Ambient, Off],
-        (true, true, false) => &[NoiseCancelling, Wind, Off],
-        (true, false, true) => &[NoiseCancelling, Ambient, Off],
-        (true, false, false) => &[NoiseCancelling, Off],
-        (false, true, true) => &[Wind, Ambient, Off],
-        (false, true, false) => &[Wind, Off],
-        (false, false, true) => &[Ambient, Off],
-        (false, false, false) => &[Off],
+    if !caps.ambient_sound_control {
+        return &[];
+    }
+    match (!caps.no_noise_cancelling, caps.wind_noise_reduction) {
+        (true, true) => &[NoiseCancelling, Wind, Ambient, Off],
+        (true, false) => &[NoiseCancelling, Ambient, Off],
+        (false, true) => &[Wind, Ambient, Off],
+        (false, false) => &[Ambient, Off],
     }
 }
 
@@ -286,6 +282,13 @@ mod tests {
             modes_of("WF-C510"),
             &[ListeningMode::Ambient, ListeningMode::Off]
         );
+    }
+
+    // derived-upstream: deviceConfigs/WF-C500.js, c7d169b (no ambientSoundControl, so no listening
+    // control at all; the `SONY_MODELS` entry has the same flags).
+    #[test]
+    fn a_model_without_a_listening_control_has_no_modes() {
+        assert_eq!(modes_of("WF-C500"), &[]);
     }
 
     #[test]
