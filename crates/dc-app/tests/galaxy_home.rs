@@ -304,7 +304,8 @@ mod snapshots {
     use super::*;
 
     /// `galaxy-home.*`, against `tests/snapshots/galaxy_home_<variant>_<theme>.png`. The default
-    /// is `default`; `unread` waits for the pending interface request (`Rig::state` panics).
+    /// is `default`; `failed` waits for the Galaxy device page (Task 4: its mode button makes the
+    /// write) and `unread` waits for the pending interface request (`Rig::state` panics).
     #[test]
     fn galaxy_home_states() {
         let mut results = egui_kittest::SnapshotResults::new();
@@ -313,7 +314,6 @@ mod snapshots {
             (".busy", "busy"),
             (".stale", "stale"),
             (".low-bud", "low_bud"),
-            (".failed", "failed"),
             (".unrec", "unrec"),
             (".noreply2", "noreply2"),
             (".unported", "unported"),
