@@ -1,0 +1,495 @@
+//! Writes: confirmed only by what the device reports, never re-sent, one at a time.
+//!
+//! Every fixture here is an init exchange plus the write lines after it (times from 1000). The
+//! SET bytes are derived-upstream from the setters of boseBudsSocket.js (the layouts of the
+//! plan's Task 4 table); the replies are the STATUS layouts the parse functions read. The
+//! confirmation rule itself is ours (plan call 6, rule A5): upstream confirms nothing.
+
+use dc_core::{Freshness, Reading, WriteState};
+use dc_protocol::bose::messages::{
+    AnrMode, Cnc, EqBand, Language, Sidetone, SpatialMode, VoicePrompts,
+};
+use dc_protocol::bose::models::BoseModelId;
+
+use super::*;
+use crate::GalaxySetting;
+use crate::bose_snapshot::BoseSetting;
+use crate::bose_snapshot::{AudioMode, BoseReadings};
+use crate::session::bose::write::plan_write;
+
+const NAME: &str = "QuietComfort Ultra Earbuds";
+
+fn bose(setting: BoseSetting) -> Setting {
+    Setting::Bose(setting)
+}
+
+/// `text` followed by the frame lines of a write exchange.
+fn with(text: &str, lines: &str) -> String {
+    format!("{text}{lines}")
+}
+
+async fn outcome(
+    rx: oneshot::Receiver<Result<WriteOutcome, ApiError>>,
+) -> Result<WriteOutcome, ApiError> {
+    timeout(Duration::from_secs(120), rx)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn bands(gains: [i8; 3]) -> Vec<EqBand> {
+    gains
+        .iter()
+        .map(|gain| EqBand {
+            min: -8,
+            max: 8,
+            gain: *gain,
+        })
+        .collect()
+}
+
+// derived-upstream: boseBudsSocket.js setCnc :851-855 (SETGET `01 05`, payload [cncMax - level, on]: level
+// 7 of 10 is 3) and the STATUS layout of _parseCnc, c7d169b; the confirmation is ours.
+#[tokio::test(start_paused = true)]
+async fn cnc_write_confirmed() {
+    let text = with(
+        QCUE,
+        "1000 out 01 05 02 02 03 01\n1020 in 01 05 03 03 0a 03 01\n",
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h
+        .set(bose(BoseSetting::NoiseCancelling {
+            level: Some(7),
+            enabled: None,
+        }))
+        .await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().noise_cancelling,
+        confirmed(
+            Cnc {
+                level: 7,
+                enabled: true
+            },
+            snapshot_at(1020)
+        )
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: boseBudsSocket.js setCurrentAudioMode :706-710 (START `1f 03`, payload [index, 0]) and
+// its RESULT reply (`1f 03 06`), c7d169b; the QCUE presets name index 1 "Aware".
+#[tokio::test(start_paused = true)]
+async fn audio_mode_write_confirmed_by_result() {
+    let text = with(QCUE, "1000 out 1f 03 05 02 01 00\n1020 in 1f 03 06 01 01\n");
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::AudioMode(1))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().audio_mode,
+        confirmed(
+            AudioMode {
+                index: 1,
+                name: Some("Aware")
+            },
+            snapshot_at(1020)
+        )
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn anr_write_confirmed() {
+    // derived-upstream: setAnr (SETGET `01 06`, Low is 3 on the QC35 table) and _parseAnr
+    let text = with(QC35II, "1000 out 01 06 02 01 03\n1020 in 01 06 03 01 03\n");
+    let (h, _) = qc35_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Anr(AnrMode::Low))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().anr,
+        confirmed(AnrMode::Low, snapshot_at(1020))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: setEq / _setCustomEq :635-639, :1137-1142 (one SETGET `01 07` per band,
+// payload [gain, band]) and _parseEq (records min, max, gain, id), c7d169b. Only treble differs.
+#[tokio::test(start_paused = true)]
+async fn eq_writes_only_changed_bands() {
+    let text = with(
+        QCUE,
+        "1000 out 01 07 02 02 04 02\n1020 in 01 07 03 0c f8 08 00 00 f8 08 02 01 f8 08 04 02\n",
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Eq([None, Some(2), Some(4)]))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().eq,
+        confirmed(bands([0, 2, 4]), snapshot_at(1020))
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 7): bands go in order, each waiting for its STATUS.
+#[tokio::test(start_paused = true)]
+async fn eq_two_bands_confirmed_in_order() {
+    let text = with(
+        QCUE,
+        "1000 out 01 07 02 02 03 00\n1020 in 01 07 03 0c f8 08 03 00 f8 08 02 01 f8 08 fe 02\n\
+         1021 out 01 07 02 02 04 02\n1040 in 01 07 03 0c f8 08 03 00 f8 08 02 01 f8 08 04 02\n",
+    );
+    let (mut h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Eq([Some(3), None, Some(4)]))).await;
+    // after the first band the write is still pending and shows what the device now holds
+    let s = h
+        .until("the first band", |s| {
+            matches!(
+                s.bose.as_ref().map(|b| &b.eq),
+                Some(Reading::Value {
+                    value: WriteState::Pending { last_confirmed, .. },
+                    ..
+                }) if last_confirmed == &bands([3, 2, -2])
+            )
+        })
+        .await;
+    assert!(matches!(
+        s.bose.unwrap().eq,
+        Reading::Value {
+            value: WriteState::Pending { .. },
+            ..
+        }
+    ));
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().eq,
+        confirmed(bands([3, 2, 4]), snapshot_at(1040))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 7): the first band whose STATUS still shows the old gain stops the sequence;
+// no treble SET goes out (the fixture has no such `out` line, so one would be a mismatch).
+#[tokio::test(start_paused = true)]
+async fn eq_stops_at_first_unconfirmed_band() {
+    let text = with(
+        QCUE,
+        "1000 out 01 07 02 02 03 00\n1020 in 01 07 03 0c f8 08 00 00 f8 08 02 01 f8 08 fe 02\n",
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Eq([Some(3), None, Some(4)]))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    // the device still holds what it held: the reported value is shown
+    assert_eq!(
+        s.bose.unwrap().eq,
+        confirmed(bands([0, 2, -2]), snapshot_at(1020))
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 7): a write equal to the current value sends one EQ GET (`01 07 01 00`) and
+// confirms from its reply.
+#[tokio::test(start_paused = true)]
+async fn eq_unchanged_sends_a_get() {
+    let text = with(
+        QCUE,
+        "1000 out 01 07 01 00\n1020 in 01 07 03 0c f8 08 00 00 f8 08 02 01 f8 08 fe 02\n",
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Eq([Some(0), None, None]))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6): an ERROR frame ends the write as not confirmed; the value shown stays the
+// last confirmed one.
+#[tokio::test(start_paused = true)]
+async fn error_reply_is_not_confirmed() {
+    let text = with(QCUE, "1000 out 01 0b 02 02 01 01\n1020 in 01 0b 04 01 05\n");
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    let b = s.bose.unwrap();
+    assert_eq!(
+        b.sidetone,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: Sidetone::High,
+                last_confirmed: Sidetone::Low
+            },
+            freshness: snapshot_at(230)
+        }
+    );
+    assert_eq!(*b.sidetone.value().unwrap().shown(), Sidetone::Low);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6): a report of another value is not a confirmation, and the SET is not
+// re-sent; the device's value is what is shown.
+#[tokio::test(start_paused = true)]
+async fn other_value_is_not_confirmed_and_not_resent() {
+    let text = with(QCUE, "1000 out 01 18 02 01 00\n1020 in 01 18 03 01 01\n");
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::AutoPause(false))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().auto_pause,
+        confirmed(true, snapshot_at(1020))
+    );
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6): 5 s of silence is not a confirmation; the SET is sent once.
+#[tokio::test(start_paused = true)]
+async fn silence_is_not_confirmed_after_5s() {
+    let text = with(QCUE, "1000 out 05 0f 02 01 01\n");
+    let (mut h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    // pending until the 5 s are up
+    let s = h
+        .until("pending", |s| {
+            matches!(
+                s.bose.as_ref().map(|b| &b.spatial),
+                Some(Reading::Value {
+                    value: WriteState::Pending { .. },
+                    ..
+                })
+            )
+        })
+        .await;
+    assert_eq!(
+        *s.bose.unwrap().spatial.value().unwrap().shown(),
+        SpatialMode::Off
+    );
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    assert!(matches!(
+        s.bose.unwrap().spatial,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: SpatialMode::Still,
+                last_confirmed: SpatialMode::Off
+            },
+            ..
+        }
+    ));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: setVoicePrompts (`01 03`, payload [enabled << 5 | language, announce]) and
+// _parseVoicePrompts, c7d169b. Language and announcement come from the Snapshot (plan call 8).
+#[tokio::test(start_paused = true)]
+async fn voice_prompts_write_keeps_given_parts() {
+    let text = with(
+        QCUE,
+        "1000 out 01 03 02 02 01 00\n1020 in 01 03 03 07 01 00 00 00 03 01 00\n",
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h
+        .set(bose(BoseSetting::VoicePrompts {
+            enabled: Some(false),
+            language: None,
+            battery_announce: None,
+        }))
+        .await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().voice_prompts,
+        confirmed(
+            VoicePrompts {
+                enabled: false,
+                language: Language::EnglishUs,
+                supported: 3,
+                battery_announce: Some(false)
+            },
+            snapshot_at(1020)
+        )
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_off_write_confirmed() {
+    // derived-upstream: setAutoPowerOff (`01 04`, payload [minutes]) and its STATUS
+    let text = with(QC35II, "1000 out 01 04 02 01 3c\n1020 in 01 04 03 01 3c\n");
+    let (h, _) = qc35_init(&text).await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::AutoPowerOff(60))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        s.bose.unwrap().auto_power_off,
+        confirmed(60, snapshot_at(1020))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6, rule A5): the link dropping with a write in flight leaves it not confirmed.
+#[tokio::test(start_paused = true)]
+async fn link_drop_leaves_the_write_not_confirmed() {
+    let text = with(QCUE, "1000 out 01 0a 02 01 00\n");
+    let mut h = start(&text, BoseModelId::QcUltraEarbuds, Some(2000)).await;
+    h.until("the voice prompts", |s| {
+        s.bose
+            .as_ref()
+            .is_some_and(|b| b.voice_prompts.value().is_some())
+    })
+    .await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Multipoint(false))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
+    let (s, transport, _) = h.ended().await;
+    let stale = Freshness::Stale { since: ms(2000) };
+    assert!(matches!(
+        s.bose.unwrap().multipoint,
+        Reading::Value {
+            value: WriteState::NotConfirmed { .. },
+            freshness
+        } if freshness == stale
+    ));
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 8, rule A3): each refusal happens before any byte is sent; the fixture has no
+// `out` line after the init, so a frame would be a mismatch.
+#[tokio::test(start_paused = true)]
+async fn refusals_send_nothing() {
+    let (h, s) = qcue_init(QCUE).await;
+    h.at(1000).await;
+    // a feature the model lacks
+    let rx = h.set(bose(BoseSetting::Anr(AnrMode::Low))).await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "noise reduction",
+            model: NAME
+        })
+    );
+    // outside the band's range
+    let rx = h.set(bose(BoseSetting::Eq([None, None, Some(9)]))).await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::InvalidValue {
+            what: "equalizer gain"
+        })
+    );
+    // a language the device does not list (mask 0x3: UK and US English)
+    let rx = h
+        .set(bose(BoseSetting::VoicePrompts {
+            enabled: None,
+            language: Some(Language::French),
+            battery_announce: None,
+        }))
+        .await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::InvalidValue {
+            what: "voice prompt language"
+        })
+    );
+    // a stale reading and a part not given
+    let mut stale: BoseReadings = s.bose.clone().unwrap();
+    stale.make_stale(ms(900));
+    assert_eq!(
+        plan_write(
+            BoseSetting::NoiseCancelling {
+                level: None,
+                enabled: Some(false)
+            },
+            &stale,
+            crate::session::bose::tests::model(BoseModelId::QcUltraEarbuds),
+        ),
+        Err(ApiError::StateUnknown {
+            feature: "noise cancelling"
+        })
+    );
+    // other families' settings
+    let rx = h.set(Setting::Galaxy(GalaxySetting::TouchLock(true))).await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Galaxy Buds settings",
+            model: NAME
+        })
+    );
+    let rx = h.set(Setting::Dsee(true)).await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Sony headphone settings",
+            model: NAME
+        })
+    );
+    h.at(5_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6): one write at a time; the second is refused and the first goes on.
+#[tokio::test(start_paused = true)]
+async fn a_second_write_while_one_is_pending_is_refused() {
+    let text = with(QCUE, "1000 out 01 1b 02 01 01\n1020 in 01 1b 03 01 01\n");
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let first = h.set(bose(BoseSetting::AutoAnswer(true))).await;
+    let second = h.set(bose(BoseSetting::AutoPause(false))).await;
+    assert_eq!(outcome(second).await, Err(ApiError::WritePending));
+    assert_eq!(outcome(first).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6, review M1): while a read of the same function waits for its reply (here a
+// refresh queued behind nothing but not yet answered), a write is refused, so that read's reply
+// cannot be taken for the write's report. The sidetone reading itself is usable.
+#[tokio::test(start_paused = true)]
+async fn a_write_waits_for_a_pending_read_of_its_function() {
+    let (h, _) = qcue_init(QCUE).await;
+    h.at(1000).await;
+    h.refresh().await;
+    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    assert_eq!(outcome(rx).await, Err(ApiError::TooManyRequests));
+}
+
+// ours (plan call 8): a reading the device never answered cannot be built on.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_reading_cannot_be_written() {
+    let text = QCUE.replace("167 in 01 05 03 03 0a 00 01\n", "");
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    let rx = h
+        .set(bose(BoseSetting::NoiseCancelling {
+            level: None,
+            enabled: Some(false),
+        }))
+        .await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::StateUnknown {
+            feature: "noise cancelling"
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

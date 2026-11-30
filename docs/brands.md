@@ -38,7 +38,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
 | Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
 | Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
-| Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
+| Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 7 models, [devices.md](devices.md). **Settings in `dc`:** QuietComfort Ultra Earbuds, QuietComfort 35, QuietComfort 35 II. **Battery, charging, in-ear and firmware only:** QuietComfort Earbuds II, QuietComfort Ultra Earbuds (2nd Gen), QuietComfort Ultra Headphones and (2nd Gen). Nothing is tested on Bose hardware |
 | Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
 | Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
 | OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |

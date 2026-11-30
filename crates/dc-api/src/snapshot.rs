@@ -8,6 +8,7 @@ use dc_core::{
     Timestamp, WriteState,
 };
 
+use crate::bose_snapshot::{BoseReadings, BoseSetting};
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
@@ -121,6 +122,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only Bose devices have; `None` on every other device. On a Bose device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub bose: Option<BoseReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -157,6 +162,9 @@ impl DeviceSnapshot {
         if let Some(g) = self.galaxy.as_mut() {
             visit_galaxy(g, &mut Stale(since));
         }
+        if let Some(b) = self.bose.as_mut() {
+            b.make_stale(since);
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -190,6 +198,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            bose: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -235,6 +244,8 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// A Bose setting; only a Bose session accepts it.
+    Bose(BoseSetting),
 }
 
 /// How a write ended.

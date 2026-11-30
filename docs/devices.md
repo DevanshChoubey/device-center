@@ -43,6 +43,13 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | — | — | | | not tested on hardware; settings in `dc`, not in the app |
+| Headphones | Bose | QuietComfort 35 | 🟡 | — | — | | | not tested on hardware; settings in `dc`, not in the app |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | — | — | | | not tested on hardware; settings in `dc`, not in the app |
+| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | — | — | | | not tested on hardware; battery, charging, in-ear and firmware only (settings are off upstream) |
+| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging, in-ear and firmware only (settings are off upstream) |
+| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -105,6 +112,38 @@ checked" column says "not tested on hardware" for each):
 - Writes are confirmed by the device or not at all (plan call 1): `dc set` sends the setting once,
   asks for the extended status once, and prints `Confirmed` only when the device reports the
   value. Whether the Buds Pro answers that second request is the first hardware check below.
+
+Notes on the Bose rows (nothing in them has been checked on hardware yet, so the last three
+columns are empty; ported from BudsLink `boseBuds/` at `c7d169b` and run against derived fixtures):
+
+- Seven models are detected (the Bose service UUID, the serial service and a modalias
+  `v009Ep<id>d` naming one of them). Battery, charging, in-ear (earbuds) and firmware are read on
+  all seven.
+- Settings are read and written, in `dc` only (`dc set <device> bose …`, not in the app), on the
+  QuietComfort Ultra Earbuds, QuietComfort 35 and QuietComfort 35 II. The other four have every
+  setting commented out in their upstream config, so they show battery, charging, in-ear and
+  firmware only until upstream enables them. `QC35SE.js` upstream is the QuietComfort 35 II.
+- Not ported: audio-mode lists, names and editing, buttons and gestures, device management
+  (connect, disconnect, remove, routing, pairing mode), serial number. See
+  [m1-follow-ups.md](m1-follow-ups.md).
+- Windows and macOS have no Bluetooth transport yet, so every model is — there.
+- Writes are confirmed by the device or not at all (plan call 6): `dc set` prints `Confirmed`
+  only when the device reports the requested value within 5 s.
+- Hardware checklist for the first Bose owner (record model, firmware, OS and date; then commit a
+  scrubbed `dc record` as an observed fixture; Linux, the device paired):
+  - `dc list` shows the model. Note the modalias BlueZ reports and whether the Bose UUID is listed
+    before or only after the first connect.
+  - The serial channel opens while a phone is connected; note what a busy channel looks like.
+  - `dc --trace-frames record <id> --out bose.txt`, then `dc status`. For each read: is it
+    answered within 250 ms? The real payload lengths (battery record bytes 1-2, CNC byte 0, ANR
+    trailing bytes, voice-prompt length), what the notification reply holds, what INIT returns on
+    a QC35, and whether a lost byte ever desyncs the stream.
+  - Toggle each setting with `dc set <id> bose …` and see `Confirmed`. Does every write come back
+    as a report carrying the value? Does a refused write come back as an error frame?
+  - Grep the recording for the device and phone addresses (text and both byte orders) and names:
+    nothing is found and `dc record` reports `unmasked 0`.
+  - Add `<model>_observed.txt` under `crates/dc-api/tests/fixtures/` with `provenance: observed`,
+    one replay test, and mark the model ✅ in this table.
 
 ## Pairing a device
 

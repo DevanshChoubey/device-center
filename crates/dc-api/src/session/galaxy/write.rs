@@ -391,6 +391,13 @@ impl Session {
                     model: self.model.name,
                 });
             }
+            // Nor Bose settings.
+            Setting::Bose(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: "Bose settings",
+                    model: self.model.name,
+                });
+            }
         };
         let now = self.clock.now();
         let model = self.model;

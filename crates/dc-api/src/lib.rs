@@ -8,6 +8,16 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+mod bose_snapshot;
+
+/// Bose types: its readings, settings and the value types they carry.
+pub mod bose {
+    pub use crate::bose_snapshot::{
+        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
+        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+    };
+}
+
 mod confirm;
 mod device_id;
 mod error;

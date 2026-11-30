@@ -905,10 +905,39 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Sony,
             support: sony_support(Family::SonyV2),
         }),
+        Kind::Bose(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Bose,
+            support: Support::CliOnly,
+        }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+    }
+}
+
+#[cfg(test)]
+mod recognise_tests {
+    use super::*;
+
+    // our rule A1 (plan Task 6): a Bose model is recognised and offered to the CLI only.
+    #[test]
+    fn pairing_recognises_bose_as_cli_only() {
+        let model = dc_protocol::bose::models::model_by_id(
+            dc_protocol::bose::models::BoseModelId::QcUltraEarbuds,
+        );
+        let Some(Recognition::Model {
+            name,
+            brand,
+            support,
+        }) = recognise(Kind::Bose(model))
+        else {
+            panic!("not a model");
+        };
+        assert_eq!(name, "QuietComfort Ultra Earbuds");
+        assert_eq!(brand, Brand::Bose);
+        assert_eq!(support, Support::CliOnly);
     }
 }
