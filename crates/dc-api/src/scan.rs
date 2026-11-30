@@ -397,25 +397,35 @@ async fn run(
                     end(&shared, generation, &tx, &mut rows);
                     return;
                 };
-                match event {
-                    ScanEvent::Adapter(state) => {
-                        let adapter = adapter_view(state);
-                        publish(&shared, generation, &tx, &rows, Some(&adapter));
-                    }
-                    ScanEvent::Found(n) | ScanEvent::Changed(n) => {
-                        rows.upsert(&n);
-                        publish(&shared, generation, &tx, &rows, None);
-                    }
-                    ScanEvent::Gone(addr) => {
-                        rows.remove(addr);
-                        publish(&shared, generation, &tx, &rows, None);
-                    }
-                    // Discovery ended by itself; the rows are not stale yet, and the view has no
-                    // place for it.
-                    ScanEvent::Stopped => {}
-                }
+                apply(&shared, generation, &tx, &mut rows, event);
             }
         }
+    }
+}
+
+/// Applies one scan event to the rows and publishes the result.
+fn apply(
+    shared: &Shared,
+    generation: u64,
+    tx: &watch::Sender<ScanView>,
+    rows: &mut Rows,
+    event: ScanEvent,
+) {
+    match event {
+        ScanEvent::Adapter(state) => {
+            let adapter = adapter_view(state);
+            publish(shared, generation, tx, rows, Some(&adapter));
+        }
+        ScanEvent::Found(n) | ScanEvent::Changed(n) => {
+            rows.upsert(&n);
+            publish(shared, generation, tx, rows, None);
+        }
+        ScanEvent::Gone(addr) => {
+            rows.remove(addr);
+            publish(shared, generation, tx, rows, None);
+        }
+        // Discovery ended by itself; the rows are not stale yet, and the view has no place for it.
+        ScanEvent::Stopped => {}
     }
 }
 
