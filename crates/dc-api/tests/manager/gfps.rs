@@ -14,7 +14,7 @@ use dc_core::{DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Write
 
 const BUDS: &str = include_str!("../fixtures/gfps_buds_init_derived.txt");
 
-// derived-upstream: gfpsSocket.js:80-197, gfpsDevice.js:59-85, c7d169b (the init exchange); the
+// derived-upstream: gfpsSocket.js:48-165, gfpsDevice.js:59-85, c7d169b (the init exchange); the
 // values are the fixture's synthetic inputs
 #[tokio::test(start_paused = true)]
 async fn gfps_device_gets_a_session_on_replay() {

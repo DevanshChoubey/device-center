@@ -1,5 +1,5 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsSocket.js (sendAncState :199-220,
-// the notification that confirms it, _parseData :161-180), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsSocket.js (sendAncState :167-188,
+// the notification that confirms it, _parseData :129-149), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Writes in the Fast Pair session: refuse, mark pending, send once, confirm by what the device

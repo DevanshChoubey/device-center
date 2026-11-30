@@ -1,5 +1,5 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsSocket.js (processData and
-// _isValidPacketStream, lines 63-110; _requestAncState, lines 187-191), commit
+// _isValidPacketStream, lines 31-78; _requestAncState, lines 152-159), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -148,7 +148,7 @@ mod tests {
 
     const BATTERY: [u8; 7] = [0x03, 0x03, 0x00, 0x03, 0x57, 0x41, 0x7f];
 
-    // derived-upstream: gfpsSocket.js _requestAncState :187-191 (group 08, code 11, length 0),
+    // derived-upstream: gfpsSocket.js _requestAncState :152-159 (group 08, code 11, length 0),
     // c7d169b, computed by hand
     #[test]
     fn encodes_anc_get() {
@@ -187,7 +187,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js processData loop :94-102 (several frames in one read),
+    // derived-upstream: gfpsSocket.js processData loop :61-70 (several frames in one read),
     // c7d169b
     #[test]
     fn joined_frames_split() {
@@ -202,7 +202,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js half packet :83-91 (we join across any split, not only
+    // derived-upstream: gfpsSocket.js half packet :50-59, :73-77 (we join across any split, not only
     // 100 bytes), c7d169b
     #[test]
     fn split_frame_joins() {

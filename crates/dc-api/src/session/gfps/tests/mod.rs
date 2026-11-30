@@ -38,7 +38,7 @@ pub(super) const HEADPHONES: &str =
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 const ID: [u8; 16] = [0xcd; 16];
 
-// derived-upstream: gfpsSocket.js:_initialize :193-197 (the 08 11 GET, empty payload), c7d169b
+// derived-upstream: gfpsSocket.js:_initialize :161-165 (the 08 11 GET, empty payload), c7d169b
 pub(super) const OUT_GET: &str = "08 11 00 00";
 
 pub(super) fn ms(t: i64) -> Timestamp {
@@ -182,7 +182,7 @@ impl Harness {
 
 #[test]
 fn fixtures_are_the_task_frames() {
-    // derived-upstream: gfpsSocket.js:_parseData :116-182 (frame layout), c7d169b
+    // derived-upstream: gfpsSocket.js:_parseData :84-150 (frame layout), c7d169b
     for (text, address) in [
         (BUDS, "02:00:00:00:00:01"),
         (HEADPHONES, "02:00:00:00:00:02"),

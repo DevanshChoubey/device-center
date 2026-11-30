@@ -1462,15 +1462,15 @@ fn pair_refuses_without_a_terminal() {
     assert_eq!(stdout(&output), "");
 }
 
-// derived-upstream: gfpsSocket.js :80-197 (the init exchange), gfpsDevice.js :59-85, c7d169b; the
+// derived-upstream: gfpsSocket.js :48-165 (the init exchange), gfpsDevice.js :59-85, c7d169b; the
 // levels, text and model ID are the fixture's synthetic inputs (see the fixture's note)
 const GFPS_BUDS: &str = include_str!("../../dc-api/tests/fixtures/gfps_buds_init_derived.txt");
 const GFPS_HEADPHONES: &str =
     include_str!("../../dc-api/tests/fixtures/gfps_headphones_init_derived.txt");
-// derived-upstream: gfpsSocket.js:sendAncState :199-220 (08 12 with the notification's version,
+// derived-upstream: gfpsSocket.js:sendAncState :167-188 (08 12 with the notification's version,
 // UI toggles and settable byte, then the target bit 0x80 for transparency), c7d169b
 const GFPS_SET_TRANSPARENCY: &str = "08 12 00 04 01 e8 e8 80";
-// derived-upstream: gfpsSocket.js:_parseData :161-180 (08 13 reports the state), c7d169b
+// derived-upstream: gfpsSocket.js:_parseData :129-149 (08 13 reports the state), c7d169b
 const GFPS_NOTIFY_TRANSPARENCY: &str = "08 13 00 04 01 e8 e8 80";
 
 #[test]

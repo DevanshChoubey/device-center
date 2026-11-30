@@ -1,5 +1,5 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsSocket.js (processData :80-110,
-// _parseData :116-182, _initialize :193-197) and gfpsDevice.js (updateInitDevice :59-85), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsSocket.js (processData :48-78,
+// _parseData :84-150, _initialize :161-165) and gfpsDevice.js (updateInitDevice :59-85), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Google Fast Pair session: init, reads, pushes, stale on drop.

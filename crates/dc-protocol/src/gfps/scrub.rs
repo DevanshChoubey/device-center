@@ -1,5 +1,5 @@
 // Uses the frame layout ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsSocket.js
-// (processData, lines 63-110) and the message group and code constants of gfpsConfig.js
+// (processData, lines 31-78) and the message group and code constants of gfpsConfig.js
 // (lines 7-23), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The masking rules are our own
 // design (BudsLink has no recorder).
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!((out.masked, out.unmasked), (1, 0));
     }
 
-    // derived-upstream: gfpsSocket.js _parseData :116-182 (the messages decoded), c7d169b; the
+    // derived-upstream: gfpsSocket.js _parseData :84-150 (the messages decoded), c7d169b; the
     // frames are the Task 2 rows
     #[test]
     fn battery_and_anc_pass_unchanged() {

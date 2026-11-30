@@ -1,6 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), gfpsConfig.js (MessageGroup, codes,
-// ANCMode, lines 7-31), gfpsSocket.js (_parseData lines 116-182, _requestAncState lines 187-191,
-// sendAncState lines 199-220) and gfpsDevice.js (mode buttons, lines 177-224), commit
+// ANCMode, lines 7-31), gfpsSocket.js (_parseData lines 84-150, _requestAncState lines 152-159,
+// sendAncState lines 167-188) and gfpsDevice.js (mode buttons, lines 177-224), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -117,7 +117,7 @@ impl AncModes {
     }
 }
 
-/// A noise control notification (`gfpsSocket.js:161-180`).
+/// A noise control notification (`gfpsSocket.js:129-149`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AncStatus {
     /// The device's noise control protocol version, echoed back in a SET.
@@ -362,7 +362,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js parseComponent :118-128 (bit 0x80 charging, low 7 bits the
+    // derived-upstream: gfpsSocket.js parseComponent :86-96 (bit 0x80 charging, low 7 bits the
     // level), c7d169b, computed by hand: 0xd2 = 0x80 | 82
     #[test]
     fn battery_single_charging() {
@@ -372,7 +372,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js :119 (`0x7f` is disconnected; upstream shows 0, we do not);
+    // derived-upstream: gfpsSocket.js :87-88 (`0x7f` is disconnected; upstream shows 0, we do not);
     // derived-doc batterynotification `0bS1111111` is unknown, read 2026-11-30
     #[test]
     fn battery_unknown_is_not_reported() {
@@ -409,7 +409,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js :138-141 (other lengths are logged and dropped), c7d169b
+    // derived-upstream: gfpsSocket.js :106-109 (other lengths are logged and dropped), c7d169b
     #[test]
     fn battery_bad_length_is_an_error() {
         assert_eq!(
@@ -430,7 +430,7 @@ mod tests {
         })
     }
 
-    // derived-upstream: gfpsSocket.js :161-180, c7d169b
+    // derived-upstream: gfpsSocket.js :129-149, c7d169b
     #[test]
     fn anc_notify_decodes() {
         assert_eq!(
@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js :163-164 (fewer than 4 bytes is dropped), c7d169b
+    // derived-upstream: gfpsSocket.js :131-132 (fewer than 4 bytes is dropped), c7d169b
     #[test]
     fn anc_notify_short_is_an_error() {
         assert_eq!(
@@ -451,7 +451,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js :166-169 (the first four bytes are read), c7d169b; plan call 7
+    // derived-upstream: gfpsSocket.js :134-137 (the first four bytes are read), c7d169b; plan call 7
     #[test]
     fn anc_notify_keeps_first_four() {
         assert_eq!(
@@ -553,13 +553,13 @@ mod tests {
         }
     }
 
-    // derived-upstream: gfpsSocket.js _requestAncState :187-188, c7d169b
+    // derived-upstream: gfpsSocket.js _requestAncState :155-156, c7d169b
     #[test]
     fn get_anc_request() {
         assert_eq!(bytes_of(Request::GetAnc), Ok(vec![0x08, 0x11, 0x00, 0x00]));
     }
 
-    // derived-upstream: gfpsSocket.js sendAncState :199-220, c7d169b, computed by hand
+    // derived-upstream: gfpsSocket.js sendAncState :167-188, c7d169b, computed by hand
     #[test]
     fn set_anc_echoes_last() {
         let last = status(1, 0xe8, 0xe8, AncState::NoiseCancelling);
@@ -572,7 +572,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: gfpsSocket.js sendAncState :201-206 (version and toggles are echoed),
+    // derived-upstream: gfpsSocket.js sendAncState :168-174 (version and toggles are echoed),
     // c7d169b, computed by hand
     #[test]
     fn set_anc_echoes_version_2() {

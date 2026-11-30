@@ -9,7 +9,7 @@ fn noise(state: AncState) -> Setting {
     Setting::Gfps(GfpsSetting::NoiseControl(state))
 }
 
-// derived-upstream: gfpsSocket.js:sendAncState :199-220 (the SET echoes the notification's version,
+// derived-upstream: gfpsSocket.js:sendAncState :167-188 (the SET echoes the notification's version,
 // UI toggles and settable byte, and the target bit), c7d169b
 const OUT_SET_TRANSPARENCY: &str = "08 12 00 04 01 e8 e8 80";
 
@@ -84,7 +84,7 @@ async fn write_before_notify_is_refused_and_sends_nothing() {
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: gfpsSocket.js:_parseData :161-180 (the settable byte lists the accepted
+// derived-upstream: gfpsSocket.js:_parseData :129-149 (the settable byte lists the accepted
 // states), c7d169b; the refusal is our plan call 4
 #[tokio::test(start_paused = true)]
 async fn write_to_unsettable_mode_is_refused() {

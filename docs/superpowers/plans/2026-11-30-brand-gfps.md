@@ -78,7 +78,7 @@ class and parts come from the first battery message (call 2).
 - **`buds2to1BatteryLevel`** (`gfpsDevice.js:246`): the combined single number for the tray. The
   app shows parts; nothing to port.
 - **UI toggles byte** (`payload[1]` of `0x13`): upstream stores it only to echo it back
-  (`gfpsSocket.js:177`, `:203`). We do the same and show nothing for it.
+  (`gfpsSocket.js:145`, `:171`). We do the same and show nothing for it.
 - Everything the spec has and upstream does not: ACK/NAK decoding, remaining battery time
   (`03 04`), active components (`03 05`/`03 06`), platform type (`03 08`), ring/find (a sensitive
   action, rule A4), multipoint, spatial audio. Each is a follow-up in Task 11; none is sent.
@@ -121,7 +121,7 @@ from GFPS to a brand session mid-link.
    want "fall back to GFPS for recognised-but-unported models" later.
 2. **Parts and class come from the first battery message on a link.**
    - One byte → `[Single]`, class `Headphones`; three bytes → `[Left, Right, Case]`, class
-     `Earbuds` (`gfpsSocket.js:148-151`, `gfpsDevice.js:59-66`).
+     `Earbuds` (`gfpsSocket.js:116-119`, `gfpsDevice.js:59-66`).
    - Before the first battery the snapshot has no parts and no class (the app draws the
      generic art). After a drop they stay as last learned (they describe the device, not a
      reading), and the readings turn stale.
@@ -129,17 +129,17 @@ from GFPS to a brand session mid-link.
      every part, and is not applied. Upstream re-reads the length each time.
 3. **Battery values.**
    - Level `0x7F` (either charging bit) is `Error(NotReported)`. Upstream shows 0 and
-     "disconnected" (`gfpsSocket.js:119-120`). Rule A1: unknown is never 0%.
+     "disconnected" (`gfpsSocket.js:87-88`). Rule A1: unknown is never 0%.
    - Level `0x65..=0x7E` (101 to 126) is `Error(InvalidValue { what: "battery level" })`.
      Upstream passes it on.
    - Level 0 is 0% (the spec's range is 0 to 100; `0x7F` is its only unknown).
    - The charging bit gives `charging: Some(bit)`.
    - A payload of any length other than 1 or 3 is a typed error and changes nothing (upstream logs
-     and returns, `:138-141`).
+     and returns, `:106-109`).
    - Every battery message is pushed, so it is `Live`.
 4. **How a noise-control write is confirmed.**
    - The SET is `08 12 00 04 ver ui settable target`, built from the last `0x13` of **this link**
-     (`sendAncState`, `gfpsSocket.js:199-220`). With no `0x13` on this link the write is refused
+     (`sendAncState`, `gfpsSocket.js:167-188`). With no `0x13` on this link the write is refused
      (`StateUnknown`) before a byte is sent. Upstream falls back to `01 E8 E8` (`:56-58`); we never
      build a write from a guess.
    - A target not in the settable toggles is refused (`FeatureNotOnModel`) before a byte is sent
@@ -151,7 +151,7 @@ from GFPS to a brand session mid-link.
    - **Risk:** whether devices push `0x13` after a SET is the first hardware check (Task 12).
 5. **Init follows upstream: no request until the first battery.**
    - On open we send nothing. The first battery message (pushed on connect per spec) sets the
-     parts and releases one GET `08 11 00 00` (`_initialize`, `:193-197`).
+     parts and releases one GET `08 11 00 00` (`_initialize`, `:161-165`).
    - With no battery within 5 s of open, every part known so far is `Error(NoReply)` and noise
      control is `Error(NoReply)`; the session keeps listening, and a late battery runs the init
      then.
@@ -178,7 +178,7 @@ from GFPS to a brand session mid-link.
    (`crates/dc-app/src/view/device.rs:657-662`).
 10. **The decoder is a stream decoder with a 1024-byte payload limit.** Upstream accepts a socket
     read only if it is whole frames, keeps up to 100 bytes as a half frame, and otherwise drops
-    (`:63-110`). We split and join frames across reads. A length above 1024 is `TooLong`, the
+    (`:31-78`). We split and join frames across reads. A length above 1024 is `TooLong`, the
     buffer is dropped (there is no start marker to resync on), and the drop is counted. Deviation
     row.
 
@@ -280,18 +280,18 @@ Depends on nothing. Runs in parallel with Task 3.
   `dropped(&self) -> u64` (bytes dropped after a `TooLong`), and a buffer never larger than
   `4 + MAX_PAYLOAD_BYTES` (rule D5).
 
-Layout (derived-doc messagestream page; derived-upstream `gfpsSocket.js:63-110`): octet 0 group,
+Layout (derived-doc messagestream page; derived-upstream `gfpsSocket.js:31-78`): octet 0 group,
 octet 1 code, octets 2-3 payload length big-endian, then the payload.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `encodes_anc_get`: `{08, 11, []}` → `08 11 00 00` (derived-upstream `_requestAncState` :187-188).
+  - `encodes_anc_get`: `{08, 11, []}` → `08 11 00 00` (derived-upstream `_requestAncState` :155-156).
   - `decodes_one_frame`: `03 03 00 03 57 41 7f` → `{03, 03, [57 41 7f]}` (derived-doc
     deviceinformation battery example).
   - `length_is_big_endian`: `03 09 01 00` + 256 bytes → one frame with 256 bytes (derived-doc).
   - `joined_frames_split`: battery frame then `08 13 00 04 01 e8 e8 08` in one push → two frames
-    in order (derived-upstream `processData` loop :94-102).
+    in order (derived-upstream `processData` loop :61-70).
   - `split_frame_joins`: the battery frame pushed as `03 03` then `00 03 57` then `41 7f` → one
-    frame after the third push, none before (derived-upstream half packet :83-91).
+    frame after the third push, none before (derived-upstream half packet :50-59, :73-77).
   - `too_long_drops_buffer`: `03 09 04 01 …` (1025) → `Err(TooLong { len: 1025 })`, `dropped`
     counts the buffered bytes, and a following valid frame decodes.
   - `empty_payload`: `ff 01 00 00` → `{ff, 01, []}`.
@@ -334,13 +334,13 @@ Bytes (header `group code len_hi len_lo` then payload):
 | Message | Bytes | Decoded | Provenance |
 | --- | --- | --- | --- |
 | battery, 3 parts | `03 03 00 03 57 41 7f` | L 87% not charging, R 65% not charging, case `Unknown { charging: false }` | derived-doc deviceinformation example |
-| battery, 1 part | `03 03 00 01 d2` | `Single(Percent { 82, charging: true })` | derived-upstream `parseComponent` :118-128, computed by hand |
-| battery unknown | `03 03 00 01 ff` | `Single(Unknown { charging: true })` | derived-upstream :119; derived-doc `0bS1111111` |
+| battery, 1 part | `03 03 00 01 d2` | `Single(Percent { 82, charging: true })` | derived-upstream `parseComponent` :86-96, computed by hand |
+| battery unknown | `03 03 00 01 ff` | `Single(Unknown { charging: true })` | derived-upstream :87-88; derived-doc `0bS1111111` |
 | battery 101 | `03 03 00 01 65` | `Single(Invalid { raw: 0x65 })` | derived-doc range 0-100 |
-| battery bad length | `03 03 00 02 50 50` | `Err(BadLength { what: "battery", len: 2 })` | derived-upstream :138-141 |
-| ANC notify | `08 13 00 04 01 e8 e8 08` | `{1, e8, AncModes(e8), NoiseCancelling}` | derived-upstream :161-180 |
-| ANC notify, short | `08 13 00 03 01 e8 e8` | `Err(BadLength { what: "noise control", len: 3 })` | derived-upstream :163-164 |
-| ANC notify, long | `08 13 00 05 02 e8 a8 80 00` | `{2, e8, AncModes(a8), Transparency}` (5th byte ignored) | derived-upstream :166-169 (call 7) |
+| battery bad length | `03 03 00 02 50 50` | `Err(BadLength { what: "battery", len: 2 })` | derived-upstream :106-109 |
+| ANC notify | `08 13 00 04 01 e8 e8 08` | `{1, e8, AncModes(e8), NoiseCancelling}` | derived-upstream :129-149 |
+| ANC notify, short | `08 13 00 03 01 e8 e8` | `Err(BadLength { what: "noise control", len: 3 })` | derived-upstream :131-132 |
+| ANC notify, long | `08 13 00 05 02 e8 a8 80 00` | `{2, e8, AncModes(a8), Transparency}` (5th byte ignored) | derived-upstream :134-137 (call 7) |
 | ANC odd state | `08 13 00 04 01 e8 e8 28` | state `Unknown(0x28)` | call 7 |
 | firmware | `03 09 00 05 31 2e 32 2e 33` | `Firmware("1.2.3")` | derived-doc deviceinformation `0x09` |
 | firmware bad UTF-8 | `03 09 00 01 ff` | `Err(NotUtf8)` | derived-doc |
@@ -349,9 +349,9 @@ Bytes (header `group code len_hi len_lo` then payload):
 | BLE address | `03 02 00 06 02 00 00 00 00 07` | `BleAddressUpdated` | derived-doc `0x02` |
 | FHN EID | `03 0b 00 18` + 24 bytes | `EphemeralId` | derived-doc `0x0B` |
 | ACK | `ff 01 00 02 08 12` | `Unknown { ff, 01, 2 }` | call 6 |
-| GET ANC | `GetAnc` | `08 11 00 00` | derived-upstream :187-188 |
-| SET ANC | last `{01, e8, e8, NoiseCancelling}`, target `Transparency` | `08 12 00 04 01 e8 e8 80` | derived-upstream `sendAncState` :199-220 |
-| SET ANC v2 | last `{02, c8, a8, Off}`, target `NoiseCancelling` | `08 12 00 04 02 c8 a8 08` | derived-upstream :201-206 (echoes the last bytes) |
+| GET ANC | `GetAnc` | `08 11 00 00` | derived-upstream :155-156 |
+| SET ANC | last `{01, e8, e8, NoiseCancelling}`, target `Transparency` | `08 12 00 04 01 e8 e8 80` | derived-upstream `sendAncState` :167-188 |
+| SET ANC v2 | last `{02, c8, a8, Off}`, target `NoiseCancelling` | `08 12 00 04 02 c8 a8 08` | derived-upstream :168-174 (echoes the last bytes) |
 | SET refused | last settable `28`, target `Adaptive` | `Err(NotSettable(Adaptive))` | derived-upstream `gfpsDevice.js:214-216` |
 | SET unknown | target `Unknown(0x10)` | `Err(UnknownTarget(0x10))` | rule A1 |
 
@@ -499,8 +499,8 @@ Depends on Task 5 (and Task 4 for the recording test).
 - The session may change `link`, `battery`, `parts`, `class`, `firmware` and `gfps` (the module
   doc says so: `parts` and `class` are learned, call 2).
 
-Behaviour (port header names `gfpsSocket.js` `processData` :80-110, `_parseData` :116-182,
-`_initialize` :193-197, `gfpsDevice.js` `updateInitDevice` :59-85):
+Behaviour (port header names `gfpsSocket.js` `processData` :48-78, `_parseData` :84-150,
+`_initialize` :161-165, `gfpsDevice.js` `updateInitDevice` :59-85):
 - Sends nothing on open. First battery: set parts/class, apply battery `Live`, send `08 11 00 00`
   once (call 5).
 - `Level::Unknown` → `Error(NotReported)`; `Level::Invalid` → `Error(InvalidValue { what: "battery level", raw })`;
@@ -515,7 +515,7 @@ Behaviour (port header names `gfpsSocket.js` `processData` :80-110, `_parseData`
 - Drop: `make_stale`, `SessionEnd` as the other sessions.
 
 - [ ] **Step 1: Fixtures.** Both `# provenance: derived-upstream`, `# upstream: gfpsSocket.js
-  :80-197, c7d169b`, `# protocol: gfps`, `# address: 02:00:00:00:00:01`, names "Trail Buds" /
+  :48-165, c7d169b`, `# protocol: gfps`, `# address: 02:00:00:00:00:01`, names "Trail Buds" /
   "Desk Cans", and a `# note:` saying the levels, firmware and model ID are our synthetic inputs.
   `gfps_buds_init_derived.txt`:
   ```
@@ -558,7 +558,7 @@ Rules (call 4): the write needs a `0x13` from this link (`StateUnknown` otherwis
 target (`FeatureNotOnModel`), a known target (`InvalidValue`), no write in flight (`WritePending`);
 then `Pending`, one SET, 5 s for a `0x13`.
 
-- [ ] **Step 1: Write the failing tests** (bytes derived-upstream `sendAncState` :199-220):
+- [ ] **Step 1: Write the failing tests** (bytes derived-upstream `sendAncState` :167-188):
   - `write_confirmed_by_notify`: after the buds init, set `Transparency` → sends
     `08 12 00 04 01 e8 e8 80`; reply `08 13 00 04 01 e8 e8 80` → `WriteOutcome::Confirmed`,
     reading `Confirmed(Transparency)` `Live`; `Pending` in between.

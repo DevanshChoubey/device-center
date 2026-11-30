@@ -62,7 +62,7 @@ impl GfpsChange {
 mod tests {
     use super::*;
 
-    // derived-upstream: gfpsSocket.js:sendAncState :199-220 (the four states a SET can carry), c7d169b
+    // derived-upstream: gfpsSocket.js:sendAncState :167-188 (the four states a SET can carry), c7d169b
     #[test]
     fn every_word_is_one_state() {
         for (arg, state) in [

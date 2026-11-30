@@ -11,7 +11,7 @@ const ALL_MODES: [AncState; 4] = [
     AncState::NoiseCancelling,
 ];
 
-// derived-upstream: gfpsSocket.js:_parseData :116-182 and gfpsDevice.js:updateInitDevice :59-85
+// derived-upstream: gfpsSocket.js:_parseData :84-150 and gfpsDevice.js:updateInitDevice :59-85
 // (three battery bytes are left, right and case; the noise control notification carries the
 // settable modes and the state), c7d169b; the levels, text and ID are our synthetic inputs
 #[tokio::test(start_paused = true)]
@@ -43,7 +43,7 @@ async fn buds_init_reads_everything() {
     assert_eq!(g.model_id, value(0x00aa_bbcc, live_at(20)));
 }
 
-// derived-upstream: gfpsSocket.js:_parseData :116-182 (one battery byte), c7d169b; the level is
+// derived-upstream: gfpsSocket.js:_parseData :84-150 (one battery byte), c7d169b; the level is
 // our synthetic input; the 5 s wait is our plan call 5
 #[tokio::test(start_paused = true)]
 async fn headphones_single_battery_and_no_anc_reply() {
@@ -76,7 +76,7 @@ async fn headphones_single_battery_and_no_anc_reply() {
     assert_eq!(s.battery[0].reading, value(battery(82, true), live_at(25)));
 }
 
-// derived-upstream: gfpsSocket.js:_initialize :193-197 (the GET follows the battery, nothing is
+// derived-upstream: gfpsSocket.js:_initialize :161-165 (the GET follows the battery, nothing is
 // sent on open), c7d169b; the 5 s wait is our plan call 5
 #[tokio::test(start_paused = true)]
 async fn nothing_sent_before_first_battery() {
@@ -152,7 +152,7 @@ async fn battery_count_change_is_invalid() {
     assert_eq!(s.battery, parts_value(invalid(), invalid(), invalid()));
 }
 
-// derived-upstream: gfpsSocket.js:_parseData :116-182 (0x7f is unknown; the charging flag is
+// derived-upstream: gfpsSocket.js:_parseData :84-150 (0x7f is unknown; the charging flag is
 // bit 7), c7d169b; the value above 100 is our plan call 3
 #[tokio::test(start_paused = true)]
 async fn battery_unknown_and_above_100() {

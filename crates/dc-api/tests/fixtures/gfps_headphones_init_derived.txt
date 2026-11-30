@@ -1,5 +1,5 @@
 # provenance: derived-upstream
-# upstream: gfpsSocket.js :80-197 (processData, _parseData, _initialize), gfpsDevice.js :59-85, c7d169b
+# upstream: gfpsSocket.js :48-165 (processData, _parseData, _initialize), gfpsDevice.js :59-85, c7d169b
 # protocol: gfps
 # address: 02:00:00:00:00:02
 # name: Desk Cans
