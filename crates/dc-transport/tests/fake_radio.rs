@@ -374,18 +374,138 @@ async fn dropping_the_pair_session_before_bond_cancels() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn cancel_after_bond_only_stops_watching() {
+async fn cancel_after_bond_is_ignored_and_the_done_still_arrives() {
+    // Controller ruling (review I2): the bond exists, so an explicit cancel after Bonded does not
+    // abandon trust and connect; the attempt reports its outcome.
     let radio = FakeRadio::new(pair_script(vec![
         (0, PairStep::Bond),
         (100, PairStep::Trust(true)),
         (100, PairStep::Connect(Some(0))),
+        (10, PairStep::ServicesResolved),
     ]));
     let mut pair = radio.pair(BUDS).await.unwrap();
     assert_eq!(next(&mut pair.events).await, Some(PairEvent::Bonded));
     pair.cancel();
-    assert_eq!(drain(&mut pair).await, Vec::new());
+    assert_eq!(
+        drain(&mut pair).await,
+        vec![
+            PairEvent::Done(Ok(Paired {
+                trusted: true,
+                connected: true
+            })),
+            PairEvent::ServicesResolved
+        ]
+    );
     assert_eq!(radio.cancels(), 0);
     assert_eq!(radio.paired_devices().await.unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_the_handle_after_bond_stops_silently() {
+    let radio = FakeRadio::new(pair_script(vec![
+        (0, PairStep::Bond),
+        (100, PairStep::Trust(true)),
+        (100, PairStep::Connect(None)),
+    ]));
+    let mut pair = radio.pair(BUDS).await.unwrap();
+    assert_eq!(next(&mut pair.events).await, Some(PairEvent::Bonded));
+    drop(pair);
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(radio.cancels(), 0);
+    assert_eq!(radio.paired_devices().await.unwrap().len(), 1);
+    // The run ended, so the radio is free for the next pairing.
+    assert!(radio.pair(BUDS).await.is_ok());
+}
+
+async fn collect(scan: &mut dc_transport::ScanSession, until: Duration) -> Vec<ScanEvent> {
+    let mut out = Vec::new();
+    let end = Instant::now() + until;
+    while let Ok(Some(e)) = tokio::time::timeout_at(end, scan.events.recv()).await {
+        out.push(e);
+    }
+    out
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_device_events_while_discovery_is_paused() {
+    // Review I1: BlueZ sends no device events while discovery is off.
+    let radio = FakeRadio::new(RadioScript {
+        scan: vec![
+            (100, ScanEvent::Found(nearby(false))),
+            (100, ScanEvent::Changed(nearby(false))),
+            (100, ScanEvent::Gone(BUDS)),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    scan.set_discovering(false);
+    let early = collect(&mut scan, Duration::from_millis(150)).await;
+    assert_eq!(early, Vec::new());
+    assert!(!radio.scanning());
+    scan.set_discovering(true);
+    sleep(Duration::from_millis(1)).await;
+    assert!(radio.scanning());
+    let late = collect(&mut scan, Duration::from_secs(1)).await;
+    assert_eq!(
+        late,
+        vec![ScanEvent::Changed(nearby(false)), ScanEvent::Gone(BUDS)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_device_events_while_the_adapter_is_not_ready() {
+    let radio = FakeRadio::new(RadioScript {
+        adapter: vec![(0, AdapterState::PoweredOff), (250, AdapterState::Ready)],
+        scan: vec![
+            (100, ScanEvent::Found(nearby(false))),
+            (200, ScanEvent::Changed(nearby(false))),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    assert!(!radio.scanning(), "off from the first instant");
+    let first = collect(&mut scan, Duration::from_millis(200)).await;
+    assert_eq!(first, vec![ScanEvent::Adapter(AdapterState::PoweredOff)]);
+    assert!(!radio.scanning());
+    let rest = collect(&mut scan, Duration::from_secs(1)).await;
+    assert_eq!(
+        rest,
+        vec![
+            ScanEvent::Adapter(AdapterState::Ready),
+            ScanEvent::Changed(nearby(false))
+        ]
+    );
+    assert!(radio.scanning());
+}
+
+#[tokio::test(start_paused = true)]
+async fn stopped_ends_discovery_until_the_adapter_is_ready_again() {
+    let radio = FakeRadio::new(RadioScript {
+        adapter: vec![(300, AdapterState::Ready)],
+        scan: vec![
+            (100, ScanEvent::Found(nearby(false))),
+            (50, ScanEvent::Stopped),
+            (25, ScanEvent::Changed(nearby(false))),
+            (225, ScanEvent::Gone(BUDS)),
+        ],
+        ..RadioScript::default()
+    });
+    let mut scan = radio.scan().await;
+    let first = collect(&mut scan, Duration::from_millis(200)).await;
+    assert_eq!(
+        first,
+        vec![ScanEvent::Found(nearby(false)), ScanEvent::Stopped]
+    );
+    assert!(!radio.scanning());
+    let rest = collect(&mut scan, Duration::from_secs(1)).await;
+    assert_eq!(
+        rest,
+        vec![
+            ScanEvent::Adapter(AdapterState::Ready),
+            ScanEvent::Gone(BUDS)
+        ]
+    );
+    assert!(radio.scanning());
 }
 
 #[tokio::test(start_paused = true)]

@@ -22,8 +22,9 @@
 //! - A cancel (or a dropped [`PairSession`]) before `Bond` ends the pairing with no `Done`, as the
 //!   BlueZ pair future is dropped and its result lost, and counts in [`FakeRadio::cancels`]. With
 //!   a [`PairStep::BondOnCancel`] step the bond is still made and `BondedAfterCancel` is emitted
-//!   after that step's delay, if the delay is shorter than [`BOND_WATCH`]. After `Bond`, a cancel
-//!   or drop only stops the script and is not counted.
+//!   after that step's delay, if the delay is shorter than [`BOND_WATCH`]. After `Bond`, an explicit
+//!   `cancel()` is ignored: the bond exists, so trust and connect still run and `Done` is sent.
+//!   Only a dropped [`PairSession`] stops the script, silently; neither is counted.
 //! - `Bond` lists the device with the name its scan steps gave and the UUIDs and modalias of the
 //!   `Uuids` and `Modalias` steps before it; later ones update the listing. Each emits
 //!   `TransportEvent::Changed`.
@@ -31,7 +32,12 @@
 //!   is called; a `pair` of it then ends with `Done(Err(AlreadyPaired))`, as BlueZ answers
 //!   `AlreadyExists`. A device with no `PairScript` gives `Err(NotReached)`, and a second `pair`
 //!   while one is running gives `Err(Busy)`.
-//! - Scanning pauses only the [`FakeRadio::scanning`] flag; scripted scan events are still sent.
+//! - Scanning behaves as BlueZ does: while discovery is not wanted (`set_discovering(false)`),
+//!   while the last scripted adapter state is not `Ready`, and after a scripted `Stopped`,
+//!   `scanning()` is false and the scripted `Found`, `Changed` and `Gone` events are dropped, not
+//!   delayed. `Adapter` and `Stopped` events are always delivered. `Adapter(Ready)` or
+//!   `set_discovering(true)` after a pause restarts discovery. Before the adapter script's first
+//!   step with a delay, the adapter is `Ready`, unless a step with no delay says otherwise.
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -295,10 +301,15 @@ impl Transport for FakeRadio {
         Box::pin(async move {
             let (events, rx) = mpsc::channel(SCAN_EVENTS);
             let wish = watch::Sender::new(true);
-            // Counted before the task runs, so `scanning()` is true as soon as `scan` returns.
-            self.inner.discovering.fetch_add(1, Ordering::SeqCst);
-            tokio::spawn(watch_discovering(Arc::clone(&self.inner), wish.subscribe()));
+            let mut state = ScanState::new(
+                Arc::clone(&self.inner),
+                wish.subscribe(),
+                initial_ready(&self.inner.script.adapter),
+            );
+            // Counted before the task runs, so `scanning()` is right as soon as `scan` returns.
+            state.sync();
             tokio::spawn(run_scan(
+                state,
                 self.inner.script.adapter.clone(),
                 self.inner.script.scan.clone(),
                 events,
@@ -344,39 +355,88 @@ impl Drop for BusyGuard {
     }
 }
 
-/// Counts this session in `discovering` while its wish is on, until the session is dropped.
-async fn watch_discovering(inner: Arc<Inner>, mut wish: watch::Receiver<bool>) {
-    // `scan` already counted the session as discovering. The wish may have changed before this
-    // task first ran, so the loop applies the current value before it waits.
-    let mut on = true;
-    loop {
-        let now = *wish.borrow_and_update();
-        if now && !on {
-            inner.discovering.fetch_add(1, Ordering::SeqCst);
-        } else if !now && on {
-            inner.discovering.fetch_sub(1, Ordering::SeqCst);
-        }
-        on = now;
-        if wish.changed().await.is_err() {
+/// Whether the adapter script leaves the adapter `Ready` at the first instant: the last step
+/// with no delay, or `Ready` if there is none.
+fn initial_ready(adapter: &[(u64, AdapterState)]) -> bool {
+    let mut ready = true;
+    for (delay, state) in adapter {
+        if *delay != 0 {
             break;
         }
+        ready = *state == AdapterState::Ready;
     }
-    if on {
-        inner.discovering.fetch_sub(1, Ordering::SeqCst);
+    ready
+}
+
+/// What one scan session wants and has, as BlueZ would: discovery runs only while it is wanted,
+/// the adapter is `Ready` and it has not stopped by itself.
+struct ScanState {
+    inner: Arc<Inner>,
+    wish: watch::Receiver<bool>,
+    wanted: bool,
+    ready: bool,
+    stopped: bool,
+    /// Whether this session is counted in `inner.discovering`.
+    counted: bool,
+}
+
+impl ScanState {
+    fn new(inner: Arc<Inner>, wish: watch::Receiver<bool>, ready: bool) -> Self {
+        Self {
+            inner,
+            wish,
+            wanted: true,
+            ready,
+            stopped: false,
+            counted: false,
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.wanted && self.ready && !self.stopped
+    }
+
+    /// Reads the wish and keeps the shared `scanning` count in step with `active()`. Wanting
+    /// discovery again after it was off restarts it, as BlueZ does.
+    fn sync(&mut self) {
+        let wanted = *self.wish.borrow_and_update();
+        if wanted && !self.wanted {
+            self.stopped = false;
+        }
+        self.wanted = wanted;
+        let active = self.active();
+        if active && !self.counted {
+            self.inner.discovering.fetch_add(1, Ordering::SeqCst);
+        } else if !active && self.counted {
+            self.inner.discovering.fetch_sub(1, Ordering::SeqCst);
+        }
+        self.counted = active;
     }
 }
 
-/// Sends the adapter and scan lists, merged by time, until they run out or the session is gone.
+impl Drop for ScanState {
+    fn drop(&mut self) {
+        if self.counted {
+            self.inner.discovering.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Sends the adapter and scan lists, merged by time, until the session is dropped. Device events
+/// (`Found`, `Changed`, `Gone`) are dropped, as BlueZ sends none, while discovery is not running:
+/// paused, adapter not `Ready`, or after `Stopped`. `Adapter` and `Stopped` always come through.
+/// `Adapter(Ready)` restarts discovery after a `Stopped`.
 async fn run_scan(
+    mut state: ScanState,
     adapter: Vec<(u64, AdapterState)>,
     scan: Vec<(u64, ScanEvent)>,
     events: mpsc::Sender<ScanEvent>,
 ) {
     let mut timeline: Vec<(u64, ScanEvent)> = Vec::new();
     let mut at = 0u64;
-    for (delay, state) in adapter {
+    for (delay, adapter_state) in adapter {
         at = at.saturating_add(delay);
-        timeline.push((at, ScanEvent::Adapter(state)));
+        timeline.push((at, ScanEvent::Adapter(adapter_state)));
     }
     let mut at = 0u64;
     for (delay, event) in scan {
@@ -387,13 +447,44 @@ async fn run_scan(
     timeline.sort_by_key(|(at, _)| *at);
     let start = Instant::now();
     for (at, event) in timeline {
-        tokio::select! {
-            () = sleep(Duration::from_millis(at).saturating_sub(start.elapsed())) => {}
-            () = events.closed() => return,
+        let timer = sleep(Duration::from_millis(at).saturating_sub(start.elapsed()));
+        tokio::pin!(timer);
+        loop {
+            tokio::select! {
+                () = &mut timer => break,
+                () = events.closed() => return,
+                changed = state.wish.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    state.sync();
+                }
+            }
         }
+        state.sync();
+        match &event {
+            ScanEvent::Adapter(adapter_state) => {
+                state.ready = *adapter_state == AdapterState::Ready;
+                if state.ready {
+                    state.stopped = false;
+                }
+            }
+            ScanEvent::Stopped => state.stopped = true,
+            ScanEvent::Found(_) | ScanEvent::Changed(_) | ScanEvent::Gone(_) => {
+                if !state.active() {
+                    continue;
+                }
+            }
+        }
+        state.sync();
         if events.send(event).await.is_err() {
             return;
         }
+    }
+    // The script is over; keep the count right until the session is dropped.
+    drop(events);
+    while state.wish.changed().await.is_ok() {
+        state.sync();
     }
 }
 
@@ -547,38 +638,47 @@ impl Run {
         self.inner.emit(TransportEvent::Changed(self.addr));
     }
 
-    /// Whether the handle cancelled, or was dropped (the cancel watch closed).
+    /// Whether the attempt is cancelled: the handle was dropped (the cancel watch closed), or,
+    /// before `Bonded`, `cancel()` was called. After `Bonded` an explicit cancel is ignored.
     fn cancel_now(&self) -> bool {
-        *self.backend.cancel.borrow() || self.backend.cancel.has_changed().is_err()
+        self.backend.cancel.has_changed().is_err()
+            || (!self.bonded && *self.backend.cancel.borrow())
     }
 
     /// Waits for the answer to the open prompt. A cancel is checked before each answer, so an
     /// answer queued before a cancel never wins over it. A wrong answer ends the script with the
     /// error it earns.
     async fn expect(&mut self, want: &Answer, is_number: bool) -> Result<(), Stop> {
-        if self.cancel_now() {
-            return Err(Stop::Cancel);
-        }
-        tokio::select! {
-            biased;
-            _ = self.backend.cancel.changed() => Err(Stop::Cancel),
-            got = self.backend.answers.recv() => {
-                let Some(got) = got else { return Err(Stop::Cancel) };
-                if self.cancel_now() {
-                    return Err(Stop::Cancel);
+        loop {
+            if self.cancel_now() {
+                return Err(Stop::Cancel);
+            }
+            tokio::select! {
+                biased;
+                changed = self.backend.cancel.changed() => {
+                    // A closed watch is a dropped handle; a change is looked at by `cancel_now`.
+                    if changed.is_err() {
+                        return Err(Stop::Cancel);
+                    }
                 }
-                self.open = false;
-                if got == *want {
-                    return Ok(());
+                got = self.backend.answers.recv() => {
+                    let Some(got) = got else { return Err(Stop::Cancel) };
+                    if self.cancel_now() {
+                        return Err(Stop::Cancel);
+                    }
+                    self.open = false;
+                    if got == *want {
+                        return Ok(());
+                    }
+                    let error = match got {
+                        Answer::No if is_number => PairError::Cancelled {
+                            reason: CancelReason::CodesDidNotMatch,
+                        },
+                        Answer::Yes | Answer::No | Answer::Code(_) => PairError::Rejected,
+                    };
+                    self.send(PairEvent::Done(Err(error))).await?;
+                    return Err(Stop::Finished);
                 }
-                let error = match got {
-                    Answer::No if is_number => PairError::Cancelled {
-                        reason: CancelReason::CodesDidNotMatch,
-                    },
-                    Answer::Yes | Answer::No | Answer::Code(_) => PairError::Rejected,
-                };
-                self.send(PairEvent::Done(Err(error))).await?;
-                Err(Stop::Finished)
             }
         }
     }
@@ -594,7 +694,11 @@ impl Run {
             }
             tokio::select! {
                 biased;
-                _ = self.backend.cancel.changed() => return Err(Stop::Cancel),
+                changed = self.backend.cancel.changed() => {
+                    if changed.is_err() {
+                        return Err(Stop::Cancel);
+                    }
+                }
                 () = &mut timer => return Ok(()),
                 answer = self.backend.answers.recv() => {
                     if answer.is_none() {
