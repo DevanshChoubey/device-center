@@ -438,17 +438,7 @@ impl Session {
         if is_reply && let Some(at) = self.owed.iter().position(|seq| *seq == frame.seq) {
             self.owed.remove(at);
         }
-        if self.wrong_eq_type(frame.kind) {
-            debug!(
-                kind = frame.kind,
-                "equalizer reply of the other kind ignored"
-            );
-            return;
-        }
-        if self.is_set_echo(frame) {
-            // The SET's own state reply proves nothing about the device (it may repeat the
-            // request): never a confirmation, never shown as the device's state.
-            debug!(kind = frame.kind, "echo of our own SET ignored");
+        if self.ignored(frame) {
             return;
         }
         let now = self.clock.now();
@@ -459,8 +449,8 @@ impl Session {
             Freshness::Live { received_at: now }
         };
         if self.cannot_settle(frame) {
-            // It may still be a reading that arrived before the SET (a late reply), or the
-            // device's echo of the SET: it must not decide the write in flight.
+            // It may still be a reading that arrived before the SET (a late reply): it must not
+            // decide the write in flight.
             debug!(kind = frame.kind, "frame cannot settle the write");
             return;
         }
@@ -469,6 +459,24 @@ impl Session {
             Ok(message) => self.apply(message, freshness),
             Err(error) => self.undecodable(frame, error),
         }
+    }
+
+    /// Frames that are not applied at all: an equalizer reply of the kind the model does not use,
+    /// and the state message that echoes one of our own SETs (it may only repeat the request:
+    /// never a confirmation, never shown as the device's state).
+    fn ignored(&self, frame: &Frame) -> bool {
+        if self.wrong_eq_type(frame.kind) {
+            debug!(
+                kind = frame.kind,
+                "equalizer reply of the other kind ignored"
+            );
+            return true;
+        }
+        if self.is_set_echo(frame) {
+            debug!(kind = frame.kind, "echo of our own SET ignored");
+            return true;
+        }
+        false
     }
 
     /// A frame that did not decode: the readings say why (a value is kept).
