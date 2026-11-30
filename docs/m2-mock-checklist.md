@@ -66,7 +66,7 @@ interaction tests, because a still pair shows no interaction. Differs found (all
 failing test first): the sidebar label cursor, the hero title and battery numeral line boxes, the
 mode status box, the wrapped segment label, the Try again colour, the ambient level row, the
 slider rows' flex-shrunk label and track (Ambient level and Clear Bass), the Clear Bass row height
-the EQ bands' slider margins, the EQ band track length (it now fills its slot, 149 px as in Chrome 142) and the disabled slider thumb (the mock fades the whole input, `opacity: .4` at :196, so the thumb is a crisp pale disc that hides its own shadow and the track; checked in `sound.*.stale` and `headphones.*.voice-pending`). G47 (a confirmed write shows polled, not live) is a true gap. G45 (the app keeps the stricter Waiting wording) is for the owner
+the EQ bands' slider margins, the EQ band track length (it now fills its slot, 149 px as in Chrome 142) and the disabled slider thumb (the mock fades the whole input, `opacity: .4` at :196, so the thumb is a crisp pale disc that hides its own shadow and the track; checked in `sound.*.stale`; in `headphones.*.voice-pending` the mock keeps the ambient slider live while the app dims it, gap G67). G47 (a confirmed write shows polled, not live) is a true gap. G45 (the app keeps the stricter Waiting wording) is for the owner
 to accept or to change the mock.
 
 ## Matrix
