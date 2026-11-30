@@ -383,13 +383,13 @@ impl Shared {
         self.hub.subscribe(&self.runtime)
     }
 
-    /// Whether the manager lists device `id` now.
     /// Asks the supervisor to list the OS's devices again (after a change the transport's own
     /// events may not report, such as a forget).
     pub(crate) fn request_relist(&self) {
         self.relist.notify_one();
     }
 
+    /// Whether the manager lists device `id` now.
     pub(crate) fn is_listed(&self, id: DeviceId) -> bool {
         self.devices().contains_key(&id)
     }

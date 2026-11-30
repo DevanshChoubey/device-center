@@ -7,8 +7,9 @@
 //! so a bond that lands after the cancel (`BondedAfterCancel`) is forgotten, and a `Bonded` that
 //! races in after the cancel wins (rule: the bond exists, trust and connect still run).
 //!
-//! Nothing here calls `forget` except for `BondedAfterCancel` on an attempt that is ours (the
-//! device was not paired when the attempt began): a stalled trust or connect never removes a bond.
+//! Nothing here calls `forget` except on an attempt that is ours (the device was not paired when
+//! the attempt began): for a `BondedAfterCancel`, and when the settle bound passes and the OS
+//! lists the device after all. A stalled trust or connect never removes a bond.
 
 use std::fmt;
 use std::future::Future;
@@ -290,12 +291,14 @@ enum Cause {
     User,
     Timeout,
     Dropped,
+    /// The manager shut down while the handle was still held.
+    Shutdown,
 }
 
 impl Cause {
     fn failure(self) -> PairFailure {
         match self {
-            Self::User | Self::Dropped => PairFailure::Cancelled {
+            Self::User | Self::Dropped | Self::Shutdown => PairFailure::Cancelled {
                 reason: CancelReason::ByUser,
             },
             Self::Timeout => PairFailure::TimedOut,
@@ -454,8 +457,8 @@ impl Attempt {
                 }
                 () = cancelled(&mut self.shutdown), if watching => {
                     watching = false;
-                    self.handle_open = false;
-                    Cause::Dropped
+                    // A held handle is told; a dropped one has nobody to tell.
+                    if self.handle_open { Cause::Shutdown } else { Cause::Dropped }
                 }
                 done = timeout_at(self.deadline, &mut call) => {
                     return match done {
@@ -475,7 +478,7 @@ impl Attempt {
     fn stop_starting(&mut self, cause: Cause) {
         match cause {
             Cause::Dropped => self.slot.release(),
-            Cause::User | Cause::Timeout => self.fail(PairFailure::Cancelled {
+            Cause::User | Cause::Timeout | Cause::Shutdown => self.fail(PairFailure::Cancelled {
                 reason: CancelReason::ByUser,
             }),
         }
@@ -653,7 +656,7 @@ impl Attempt {
                 });
             }
             Phase::Settling { cause, .. } => match cause {
-                Cause::User | Cause::Timeout => self.fail(cause.failure()),
+                Cause::User | Cause::Timeout | Cause::Shutdown => self.fail(cause.failure()),
                 Cause::Dropped => self.slot.release(),
             },
             Phase::Bonded => {
@@ -675,7 +678,7 @@ impl Attempt {
     /// A cancelled attempt is over: nobody bonded, or the bond was removed.
     fn end_settled(&mut self, cause: Cause) {
         match cause {
-            Cause::User | Cause::Timeout => self.fail(cause.failure()),
+            Cause::User | Cause::Timeout | Cause::Shutdown => self.fail(cause.failure()),
             // Nobody is looking.
             Cause::Dropped => self.slot.release(),
         }

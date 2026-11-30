@@ -123,9 +123,8 @@ impl fmt::Debug for NearbyRow {
 /// The state of the Bluetooth adapter, as the scan sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdapterView {
-    /// Nothing is known: the transport has not reported the adapter yet, or the scan ended while it
-    /// said "ready" (its
-    /// handle was replaced, the transport closed it, or the manager shut down).
+    /// Nothing is known: the transport has not reported the adapter yet, or the scan ended (it was
+    /// replaced, the transport closed it, or the manager shut down) and the last report is stale.
     Unknown,
     /// An adapter is present and switched on.
     Ready,
@@ -446,12 +445,19 @@ fn apply(
     }
 }
 
-/// The scan is over: every row is stale. "Ready" is a claim that scanning works, so it is
-/// withdrawn; a reason the adapter gave for not scanning (off, missing, not on this platform)
-/// still explains the empty list and stays.
+/// The scan is over: every row is stale, and so is the last adapter report, which came from a
+/// source that is gone. Only "not on this platform" stays: it is a fact about this build, not a
+/// reading, and it is what the transport reports just before it closes the channel.
 fn end(shared: &Shared, generation: u64, tx: &watch::Sender<ScanView>, rows: &mut Rows) {
     rows.list.clear();
-    let withdrawn = (tx.borrow().adapter == AdapterView::Ready).then_some(AdapterView::Unknown);
+    let withdrawn = match tx.borrow().adapter {
+        AdapterView::NotOnThisPlatform => None,
+        AdapterView::Unknown
+        | AdapterView::Ready
+        | AdapterView::PoweredOff
+        | AdapterView::NoAdapter
+        | AdapterView::ServiceUnavailable { .. } => Some(AdapterView::Unknown),
+    };
     publish(shared, generation, tx, rows, withdrawn.as_ref());
 }
 
