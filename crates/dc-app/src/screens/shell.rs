@@ -153,8 +153,9 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 /// a device's family under an open page (`manager::upsert`): a Galaxy page of a device that is
 /// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `galaxy::owns`.
 fn redirect_a_mismatched_route(core: &mut AppCore) {
-    let Route::Sub(id, page) = *core.route() else {
-        return;
+    let (id, page) = match *core.route() {
+        Route::Sub(id, page) => (id, page),
+        Route::Home | Route::Device(_) | Route::Settings | Route::AddDevice => return,
     };
     let Some(device) = device(core, id) else {
         return;
@@ -513,6 +514,9 @@ fn add_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pale
             mix(pal.accent, FOOT_ACTIVE_BG_PERCENT, Mix::Transparent),
             mix(pal.accent, FOOT_ACTIVE_BORDER_PERCENT, Mix::Transparent),
         )
+    } else if response.hovered() {
+        // `.add-btn:hover` (design/mock/index.html:134, commit ad7aa27).
+        (pal.fill_2, pal.line)
     } else {
         (pal.fill, pal.line)
     };

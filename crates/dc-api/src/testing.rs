@@ -489,8 +489,5 @@ mod tests {
     }
 }
 
-/// `FakeRadio` and its scripts (cargo feature `fake-radio`, off by default). Galaxy Task 9 builds
-/// `dc_transport::FakeRadio`; the re-exports and the manager constructors that use it follow
-/// there, so a front end has one module to import.
 #[cfg(feature = "fake-radio")]
-pub mod radio {}
+pub mod radio;

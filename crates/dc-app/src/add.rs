@@ -5,6 +5,8 @@
 //! given `Option<&DeviceManager>`, and with `None` (boot not finished) the flow waits and calls
 //! nothing.
 
+use std::fmt;
+
 use dc_api::DeviceManager;
 use dc_core::DeviceId;
 
@@ -12,7 +14,7 @@ use crate::route::Route;
 
 /// What the Add a device page asks of the flow. App-local, so Task 3 needs no pairing type; Task
 /// 12 maps [`AddAnswer`] to `dc_api::Answer`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum AddIntent {
     /// The user picked this scanned device.
     Pick(DeviceId),
@@ -38,6 +40,26 @@ pub enum AddIntent {
     Answer(AddAnswer),
     /// The user typed this code.
     Code(String),
+}
+
+impl fmt::Debug for AddIntent {
+    /// A typed code is never printed (rule D7).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pick(id) => f.debug_tuple("Pick").field(id).finish(),
+            Self::ConfirmPair => f.write_str("ConfirmPair"),
+            Self::CancelConfirm => f.write_str("CancelConfirm"),
+            Self::CancelPairing => f.write_str("CancelPairing"),
+            Self::BackToList => f.write_str("BackToList"),
+            Self::TryAgain => f.write_str("TryAgain"),
+            Self::AddAnother => f.write_str("AddAnother"),
+            Self::ShowAll => f.write_str("ShowAll"),
+            Self::AudioOnly => f.write_str("AudioOnly"),
+            Self::Open(id) => f.debug_tuple("Open").field(id).finish(),
+            Self::Answer(a) => f.debug_tuple("Answer").field(a).finish(),
+            Self::Code(_) => f.write_str("Code(***)"),
+        }
+    }
 }
 
 /// The user's answer to a numeric comparison.

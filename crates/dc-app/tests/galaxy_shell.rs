@@ -91,3 +91,13 @@ fn galaxy_sub_page_on_a_sony_device_redirects() {
     assert_eq!(rig.route(), Route::Device(id));
     assert!(rig.has("Listening mode"), "the XM4 device page");
 }
+
+#[test]
+fn debug_of_a_typed_code_is_redacted() {
+    // Our rule D7 and the Galaxy global constraint: `Debug` never prints a passkey or code, and
+    // `Intent` derives `Debug` around `AddIntent`.
+    let typed = dc_app::add::AddIntent::Code("482915".to_owned());
+    assert!(!format!("{typed:?}").contains("482915"), "{typed:?}");
+    let intent = dc_app::screens::Intent::Add(typed);
+    assert!(!format!("{intent:?}").contains("482915"), "{intent:?}");
+}

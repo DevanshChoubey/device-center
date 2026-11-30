@@ -5,8 +5,9 @@
 //! backend fills them in on Linux, and the `fake` feature's `FakeRadio` scripts them for tests.
 //!
 //! Privacy (rule D7): the `Debug` of [`Nearby`], [`Prompt`], [`Answer`] and [`PairEvent`] never
-//! prints a device name, a full address or a code. An address is shown as its short hash
-//! (`short_hash`, 8 hex characters), a name as `<n chars>`, and a passkey or code as `***`.
+//! prints a device name, a full address or a code. An address is masked (`BtAddr`'s `Debug`), a
+//! name is `<n chars>`, and a passkey or code is `***`. The keyed short id of a device is dc-api's
+//! (`DeviceId::short`); this crate has no key, so it never shows an address as a hash.
 
 use std::fmt;
 use std::time::Duration;
@@ -63,7 +64,9 @@ pub struct Nearby {
 impl fmt::Debug for Nearby {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Nearby")
-            .field("addr", &format_args!("#{}", short_hash(self.addr)))
+            // `BtAddr`'s own `Debug` is masked. dc-transport has no key for a short id (a hash of
+            // a 48-bit address without one can be brute-forced back), so nothing of it is shown.
+            .field("addr", &self.addr)
             .field("name", &self.name.as_deref().map(Redacted::Name))
             .field("class", &self.class)
             .field("uuids", &self.uuids.len())
@@ -318,17 +321,6 @@ pub(crate) fn not_on_this_platform_scan() -> ScanSession {
         .try_send(ScanEvent::Adapter(AdapterState::NotOnThisPlatform))
         .ok();
     ScanSession::new(rx, watch::Sender::new(false))
-}
-
-/// A short, stable tag of an address for `Debug` and logs: 8 lowercase hex characters of a
-/// 32-bit FNV-1a hash. It tells two addresses apart without revealing either.
-pub(crate) fn short_hash(addr: BtAddr) -> String {
-    let mut hash: u32 = 0x811c_9dc5;
-    for byte in addr.0 {
-        hash ^= u32::from(byte);
-        hash = hash.wrapping_mul(0x0100_0193);
-    }
-    format!("{hash:08x}")
 }
 
 /// What `Debug` prints in place of a name or a secret.
