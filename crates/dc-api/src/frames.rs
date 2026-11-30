@@ -10,7 +10,8 @@
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
-//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`), and serial strings and unknown
+//! fields inside Pixel Buds frames (`dc_protocol::pixel::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
@@ -23,7 +24,8 @@ use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, MAESTRO_UUID, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::pixel::scrub::PixelScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -347,6 +349,10 @@ impl Transport for Tap {
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    // The Maestro UUID belongs to the Pixel family alone, so it decides.
+                    None if service == MAESTRO_UUID => {
+                        TapScrubber::Pixel(PixelScrubber::new(rules))
+                    }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -392,6 +398,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Pixel Buds (Maestro) frames.
+    Pixel(PixelScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +407,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Pixel(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +415,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Pixel(s) => s.finish(),
         }
     }
 }
