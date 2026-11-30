@@ -233,3 +233,86 @@ async fn held_write_is_refused_when_the_link_ends() {
     r.session.finish(Stop::LinkLost);
     assert_eq!(held.await.unwrap(), Err(ApiError::NotConnected));
 }
+
+// review I1: one refresh GET is never answered. Write 1 pays that debt with its own reply and
+// ends NotConfirmed (one spurious NotConfirmed); writes 2 and 3 are then normal, and nothing is
+// owed any more. Amendment 2026-12-01: owed replies heal, they never lock the link.
+#[tokio::test(start_paused = true)]
+async fn dropped_reply_costs_one_write_then_heals() {
+    let mut r = rig().await;
+    r.session.refresh().await.unwrap();
+    assert_eq!(r.sent(), Some(get_frame()));
+    r.wait(5_001).await; // the GET is never answered
+    let w1 = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    r.wait(5_001).await;
+    assert_eq!(w1.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(r.session.owed, 0);
+    for (target, bit) in [(AncState::Off, OFF), (AncState::Transparency, TRANSPARENCY)] {
+        let w = r.set(target).await;
+        assert_eq!(r.sent(), Some(set_frame(0xe8, bit)));
+        r.receive(notify(0xe8, bit)).await;
+        assert_eq!(w.await.unwrap(), Ok(WriteOutcome::Confirmed));
+        assert_eq!(r.session.owed, 0);
+    }
+}
+
+// review I1: a SET the device ignores (no reply) leaves one reply owed; the next write ends
+// NotConfirmed on its own reply, and the one after is normal
+#[tokio::test(start_paused = true)]
+async fn ignored_set_costs_one_write_then_heals() {
+    let mut r = rig().await;
+    let w1 = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.wait(5_001).await;
+    assert_eq!(w1.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(r.session.owed, 1);
+    let w2 = r.set(AncState::Off).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
+    r.receive(notify(0xe8, OFF)).await;
+    r.wait(5_001).await;
+    assert_eq!(w2.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(r.session.owed, 0);
+    let w3 = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert_eq!(w3.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
+// a held write is released by the GET running out, not only by its answer; the late answer is
+// then owed and does not settle the write
+#[tokio::test(start_paused = true)]
+async fn held_write_is_released_when_the_get_runs_out() {
+    let mut r = rig().await;
+    r.session.refresh().await.unwrap();
+    assert_eq!(r.sent(), Some(get_frame()));
+    let mut write = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), None);
+    r.wait(4_000).await;
+    assert_eq!(r.sent(), None, "released before the GET ran out");
+    r.wait(1_001).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, NC)).await; // the GET's late answer
+    assert!(write.try_recv().is_err());
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
+// review M2: a link found closed while a write waits is a disconnect, not a shutdown
+#[tokio::test(start_paused = true)]
+async fn closed_link_found_by_the_drain_answers_not_connected() {
+    let r = rig().await;
+    let Rig {
+        mut session,
+        device,
+        ..
+    } = r;
+    drop(device);
+    let (tx, rx) = oneshot::channel();
+    let end = session
+        .command(SessionCommand::Set(noise(AncState::Transparency), tx))
+        .await;
+    assert!(matches!(end, Err(Stop::LinkLost)));
+    assert_eq!(rx.await.unwrap(), Err(ApiError::NotConnected));
+}

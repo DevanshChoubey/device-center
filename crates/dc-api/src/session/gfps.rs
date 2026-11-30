@@ -23,7 +23,7 @@
 //! - With no battery within 5 s of the open, the noise control readings that nothing has filled
 //!   are `Error(NoReply)`; with no `08 13` within 5 s of the GET the same holds. The session
 //!   listens on either way, and a late message is read as any other.
-//! - Firmware and model ID are `Live` when pushed and `Error(NotReadYet)` before (plan call 8).
+//! - Firmware and model ID are `Live` when pushed, `Error(NotReadYet)` before, and `Error(NotReported)` once init settles (the first GET answered or expired, or no battery in 5 s) without a push; a later push replaces that (plan call 8, rule 3).
 //!   A noise control state we do not name is `Error(InvalidValue)`.
 //! - Acknowledgements and anything else we do not decode are logged by group, code and length
 //!   and change nothing. A message that does not decode changes nothing either.
@@ -124,7 +124,9 @@ struct Session {
     held: Option<HeldWrite>,
     /// Requests (GET or SET) whose wait ran out and whose reply may still come. The device
     /// answers in order and a reply names no request, so the next `08 13` of this link is
-    /// taken as the oldest owed reply: it updates the readings and settles no write.
+    /// taken as the oldest owed reply: it updates the readings and settles no write. A push the
+    /// device sends on its own (a button press) carries no request identity either and can be
+    /// taken as an owed reply; the cost is one spurious `NotConfirmed`, never a `Confirmed`.
     owed: u32,
 }
 
@@ -207,16 +209,22 @@ impl Session {
         if self.battery_due.is_some_and(|due| due <= now) {
             self.battery_due = None;
             debug!("no battery within 5 s");
-            self.state.send_modify(no_reply);
+            self.state.send_modify(|s| {
+                no_reply(s);
+                not_reported_push_only(s);
+            });
         }
         if self.write.as_ref().is_some_and(|w| w.due() <= now) {
             self.write_timed_out();
         }
         if self.get_due.is_some_and(|due| due <= now) && !self.get_expired {
             self.get_expired = true;
-            self.owed = self.owed.saturating_add(1);
+            self.add_owed();
             debug!("no noise control state within 5 s of the request");
-            self.state.send_modify(no_reply);
+            self.state.send_modify(|s| {
+                no_reply(s);
+                not_reported_push_only(s);
+            });
         }
     }
 
@@ -244,6 +252,12 @@ impl Session {
     /// Whether a GET we sent may still be answered.
     fn get_in_flight(&self) -> bool {
         self.get_due.is_some_and(|due| Instant::now() < due)
+    }
+
+    /// One more reply is owed. At most two requests can be outstanding (a GET and a write), so
+    /// no more than two are counted.
+    fn add_owed(&mut self) {
+        self.owed = self.owed.saturating_add(1).min(2);
     }
 
     /// Whether a GET we sent has not been answered and its wait has not run out.
@@ -400,10 +414,17 @@ impl Session {
             true
         } else if self.owed > 0 {
             self.owed = self.owed.saturating_sub(1);
+            if let Some(write) = self.write.as_mut() {
+                write.paid = true;
+            }
             true
         } else {
             false
         };
+        if self.get_open() {
+            // init has settled: the answer came, so what is only ever pushed is not coming
+            self.state.send_modify(not_reported_push_only);
+        }
         self.get_due = None;
         self.get_expired = false;
         self.initialised = true;
@@ -572,6 +593,20 @@ fn apply_anc_keep_pending(g: &mut GfpsReadings, status: AncStatus, freshness: Fr
     }
 }
 
+/// Firmware and model ID are only ever pushed: once init has settled without them they are
+/// `NotReported` for this link (a later push still replaces that).
+fn not_reported_push_only(s: &mut DeviceSnapshot) {
+    fn fix<T>(reading: &mut Reading<T>) {
+        if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
+            *reading = Reading::Error(ReadError::NotReported);
+        }
+    }
+    fix(&mut s.firmware);
+    if let Some(g) = s.gfps.as_mut() {
+        fix(&mut g.model_id);
+    }
+}
+
 /// A reading that said the device was not connected, that another app held the channel or that
 /// it did not reply is "not read yet" on a fresh link.
 fn not_read_yet(s: &mut DeviceSnapshot) {
@@ -579,7 +614,10 @@ fn not_read_yet(s: &mut DeviceSnapshot) {
         if matches!(
             reading,
             Reading::Error(
-                ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NoReply
+                ReadError::NotConnected
+                    | ReadError::ControlChannelBusy
+                    | ReadError::NoReply
+                    | ReadError::NotReported
             )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);

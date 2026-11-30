@@ -120,11 +120,12 @@ async fn no_battery_within_five_seconds_is_no_reply() {
                 .is_some_and(|g| g.noise_control == error(ReadError::NoReply))
         })
         .await;
-    // firmware and model ID are only ever pushed: still "not read yet"
-    assert_eq!(s.firmware, error(ReadError::NotReadYet));
+    // firmware and model ID are only ever pushed: once init has settled without them they are
+    // "not reported" (rule 3: nothing stays "not read yet" for the link)
+    assert_eq!(s.firmware, error(ReadError::NotReported));
     assert_eq!(
         s.gfps.as_ref().unwrap().model_id,
-        error(ReadError::NotReadYet)
+        error(ReadError::NotReported)
     );
 }
 
@@ -301,4 +302,27 @@ async fn drop_makes_everything_stale() {
     assert_eq!(g.noise_modes, value(ALL_MODES.to_vec(), stale));
     assert_eq!(g.model_id, value(0x00aa_bbcc, stale));
     assert_eq!(s.firmware, value("1.2.3".to_owned(), stale));
+}
+
+// review M5 / rule 3: firmware and model ID that the device never pushes end as a typed
+// NotReported once init settles; nothing stays NotReadYet for the link
+#[tokio::test(start_paused = true)]
+async fn unpushed_firmware_and_model_id_become_not_reported() {
+    let single = frame_hex(0x03, 0x03, &[0x52]);
+    let notify = frame_hex(0x08, 0x13, &[0x01, 0xe8, 0xe8, 0x08]);
+    let text = format!(
+        "# provenance: derived-upstream\n10 in {single}\n11 out {OUT_GET}\n20 in {notify}\n"
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    let s = h
+        .until("firmware settled", |s| {
+            s.firmware != error(ReadError::NotReadYet)
+        })
+        .await;
+    assert_eq!(s.firmware, error(ReadError::NotReported));
+    assert_eq!(
+        s.gfps.as_ref().unwrap().model_id,
+        error(ReadError::NotReported)
+    );
 }

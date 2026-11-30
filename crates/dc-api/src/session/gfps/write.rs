@@ -40,6 +40,8 @@ pub(super) struct PendingWrite {
     requested: AncState,
     /// When a report stops counting.
     due: Instant,
+    /// An owed reply arrived while this write waited.
+    pub(super) paid: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -86,16 +88,12 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
-        let permit = loop {
-            self.drain_rx().await?;
-            match self.tx.clone().try_reserve_owned() {
-                Ok(permit) => break permit,
-                Err(mpsc::error::TrySendError::Full(tx)) => {
-                    // Wait for room, then drain again: whatever arrived meanwhile is handled
-                    // before the SET is built.
-                    tx.reserve_owned().await.map_err(|_| Stop::LinkLost)?;
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => return Err(Stop::LinkLost),
+        let permit = match self.reserve_after_drain().await {
+            Ok(permit) => permit,
+            Err(stop) => {
+                // The link ended while the write waited: that is a disconnect.
+                let _ = reply.send(Err(ApiError::NotConnected));
+                return Err(stop);
             }
         };
         let (target, frame) = match self.check(setting) {
@@ -140,10 +138,27 @@ impl Session {
         self.write = Some(PendingWrite {
             requested: target,
             due,
+            paid: false,
             reply,
         });
         permit.send(bytes);
         Ok(())
+    }
+
+    /// Drains what the link delivered and reserves room for one frame. When `tx` is full it
+    /// waits for room and drains again, so whatever arrived meanwhile is handled before the SET
+    /// is built.
+    async fn reserve_after_drain(&mut self) -> Result<mpsc::OwnedPermit<Vec<u8>>, Stop> {
+        loop {
+            self.drain_rx().await?;
+            match self.tx.clone().try_reserve_owned() {
+                Ok(permit) => return Ok(permit),
+                Err(mpsc::error::TrySendError::Full(tx)) => {
+                    tx.reserve_owned().await.map_err(|_| Stop::LinkLost)?;
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return Err(Stop::LinkLost),
+            }
+        }
     }
 
     /// Handles everything the link already delivered.
@@ -236,8 +251,12 @@ impl Session {
         if self.write.is_none() {
             return;
         }
-        // The device may still answer this SET: that reply settles no later write.
-        self.owed = self.owed.saturating_add(1);
+        // The device may still answer this SET: that reply settles no later write. When a reply
+        // arrived in this window it paid off an older debt and the SET's own reply is the one
+        // missing, so nothing more is owed (the link heals after one NotConfirmed).
+        if self.write.as_ref().is_some_and(|w| !w.paid) {
+            self.add_owed();
+        }
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
                 let old = std::mem::replace(
