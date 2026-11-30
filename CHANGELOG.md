@@ -3,6 +3,32 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## 0.1.1
+
+Installers: .deb for Debian/Ubuntu, .dmg for macOS, .exe for Windows; Windows and macOS builds
+cannot reach Bluetooth devices yet.
+
+### Added
+
+- Release installers, built by the release workflow for each target:
+  - Linux (x86_64, aarch64): `device-center_<version>_<arch>.deb`, which installs `device-center`
+    and `dc` to `/usr/bin`, a desktop entry and the app icon. The `.tar.gz` archives stay.
+  - macOS (Apple silicon and Intel): a `.dmg` with `Device Center.app` (signed ad hoc, not
+    notarized) and the `dc` command-line tool next to it, plus a `.tar.gz`.
+  - Windows (x86_64): an Inno Setup `-setup.exe` that installs for the current user, plus a `.zip`.
+- An app icon (a headphone glyph), used by the installers.
+- Every archive and installer carries the licences, `SOURCE` and the third-party licence texts.
+  For crates that ship no licence text in their package (some macOS and Windows dependencies),
+  the upstream licence files are recorded in `packaging/third-party/` with where they came from.
+
+### Known limits
+
+- Windows and macOS builds open, but cannot reach Bluetooth devices yet: the app shows "device-center
+  could not start: device-center reaches Bluetooth devices only on Linux so far", and `dc` prints
+  the same error. Windows and macOS support is in progress. Linux is unchanged from 0.1.0.
+- Nothing is code-signed with a certificate or notarized, so macOS Gatekeeper and Windows
+  SmartScreen warn on first launch.
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

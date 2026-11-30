@@ -1,0 +1,8 @@
+objc2-encode-4.1.0 ships no licence file in its crates.io package (Cargo.toml: license = "MIT").
+LICENSE.md is the upstream repository's licence statement, unchanged, at the commit the crate
+was published from (.cargo_vcs_info.json of the package):
+  https://github.com/madsmtm/objc2/blob/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md
+It names the MIT licence for this crate but does not hold its text. LICENSE-MIT.txt is the MIT
+licence text, unchanged, from the SPDX License List:
+  https://github.com/spdx/license-list-data/blob/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt
+Recorded 2026-11-30.

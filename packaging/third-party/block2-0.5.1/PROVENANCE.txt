@@ -1,0 +1,5 @@
+block2-0.5.1 ships no licence file in its crates.io package (Cargo.toml: license = "MIT").
+LICENSE.txt is the upstream repository's licence file, unchanged, at the commit the crate was
+published from (.cargo_vcs_info.json of the package):
+  https://github.com/madsmtm/objc2/blob/4fc083f1c6d6784577e38b0ee8dbd344481e2fd2/LICENSE.txt
+Recorded 2026-11-30.

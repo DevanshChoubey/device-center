@@ -14,7 +14,7 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 ## Status
 
-**Pre-alpha. Not ready for everyday use. Prebuilt binaries (Linux only) are on the releases page once a release is published; see [Install](#install).**
+**Pre-alpha. Not ready for everyday use. Prebuilt binaries and installers are on the releases page; only the Linux builds reach Bluetooth devices so far. See [Install](#install).**
 
 | Area | State |
 | :--- | :--- |
@@ -63,24 +63,46 @@ The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
 
 ## Install
 
-Prebuilt binaries are Linux only (x86_64 and aarch64) and need a running BlueZ (`bluetoothd`), the
-usual Linux Bluetooth service. What they support is listed in [CHANGELOG.md](CHANGELOG.md).
+Prebuilt binaries are on the [releases page](https://github.com/DevanshChoubey/device-center/releases).
+**Only the Linux builds reach Bluetooth devices**, through a running BlueZ (`bluetoothd`), the
+usual Linux Bluetooth service. The Windows and macOS builds install and open, but cannot reach
+Bluetooth devices yet: the app shows "device-center could not start: device-center reaches
+Bluetooth devices only on Linux so far", and `dc` prints the same error. Windows and macOS support
+is in progress. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
 
-1. Download `device-center-<version>-<target>.tar.gz` for your CPU (`x86_64-unknown-linux-gnu` or
-   `aarch64-unknown-linux-gnu`) and `SHA256SUMS` from the
-   [releases page](https://github.com/DevanshChoubey/device-center/releases).
-2. Check the download: `sha256sum --check --ignore-missing SHA256SUMS` must print `OK` for your
-   file.
-3. Extract and run:
+Check any download first: `sha256sum --check --ignore-missing SHA256SUMS` (macOS:
+`shasum -a 256 --check --ignore-missing SHA256SUMS`) must print `OK` for your file.
 
-   ```bash
-   tar -xzf device-center-<version>-<target>.tar.gz
-   cd device-center-<version>-<target>
-   ./device-center          # the desktop app
-   ./dc list                # the command line
-   ```
+**Debian and Ubuntu** (x86_64 or aarch64):
 
-Before you start, stop any other app that holds the headphones' control channel (RFCOMM), for
+```bash
+sudo apt install ./device-center_<version>_amd64.deb   # or _arm64.deb
+device-center            # the desktop app (also in the applications menu)
+dc list                  # the command line
+```
+
+**Other Linux**: download `device-center-<version>-<target>.tar.gz` for your CPU
+(`x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu`), then:
+
+```bash
+tar -xzf device-center-<version>-<target>.tar.gz
+cd device-center-<version>-<target>
+./device-center          # the desktop app
+./dc list                # the command line
+```
+
+**macOS** (`aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel): open
+`device-center-<version>-<target>.dmg` and drag Device Center to Applications; `dc` is next to it in
+the disk image. The app is signed ad hoc only, so the first launch is blocked: choose Open Anyway
+in System Settings > Privacy & Security. Remember that this build cannot reach Bluetooth devices
+yet.
+
+**Windows** (x86_64): run `device-center-<version>-x86_64-pc-windows-msvc-setup.exe`. It installs
+for the current user, without administrator rights; `dc.exe` is in the installation folder. A
+`.zip` with the same programs is also attached. SmartScreen warns on the first run ("More info",
+then "Run anyway"). Remember that this build cannot reach Bluetooth devices yet.
+
+On Linux, before you start, stop any other app that holds the headphones' control channel (RFCOMM), for
 example `systemctl --user stop sonyd`; only one program can hold it at a time. The window is drawn
 with wgpu and needs a working Vulkan or OpenGL driver.
 
@@ -88,12 +110,14 @@ The binaries are **unsigned**. The checksum only shows that the file matches the
 release; it does not show who built it. To be sure what you run, [build it
 yourself](#building).
 
-Licences and source: the archive holds `LICENSE`, `LICENSING.md` and `NOTICE`;
+Licences and source: every archive and installer holds `LICENSE`, `LICENSING.md` and `NOTICE`;
 `THIRD-PARTY-LICENSES.md`, which lists every crate linked into the binaries and the Rust standard
 library with the licence (SPDX expression) of each; the licence texts under `licenses/` (the Inter
-font, each crate's own files, the Rust standard library's notice file in `licenses/rust-std/`, and
+font, each crate's own files (for a crate that ships none, its upstream licence files recorded in
+`packaging/third-party/`), the Rust standard library's notice file in `licenses/rust-std/`, and
 one shared `Apache-2.0.txt` for the crates that ship no text and are used under Apache-2.0, which
-their row says); and `SOURCE`, which says where the corresponding source is. The release page
+their row says); and `SOURCE`, which says where the corresponding source is (the `.deb` puts
+them in `/usr/share/doc/device-center`, the `.dmg` in its "Licences and source" folder). The release page
 also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
 
 ## Building
