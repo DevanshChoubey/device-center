@@ -17,8 +17,8 @@ pub(crate) mod fixtures {
 
     use dc_api::{DeviceSnapshot, NcAsmSetting};
     use dc_core::{
-        Battery, DeviceClass, DeviceId, Freshness, LinkState, Part, PartReading, Percent, Reading,
-        Timestamp, WriteState,
+        Battery, Brand, DeviceClass, DeviceId, Freshness, LinkState, Part, PartReading, Percent,
+        Reading, Timestamp, WriteState,
     };
     use jiff::tz::TimeZone;
 
@@ -68,6 +68,15 @@ pub(crate) mod fixtures {
         s.link = LinkState::Connected {
             since: at("2026-11-25T14:00:00Z"),
         };
+        // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (ambientSoundControl and
+        // windNoiseReduction), in the model's order.
+        s.brand = Some(Brand::Sony);
+        s.listening_modes = &[
+            dc_api::ListeningMode::NoiseCancelling,
+            dc_api::ListeningMode::Wind,
+            dc_api::ListeningMode::Ambient,
+            dc_api::ListeningMode::Off,
+        ];
         s.parts = &[Part::Single];
         s.battery = vec![PartReading {
             part: Part::Single,

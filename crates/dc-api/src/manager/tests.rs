@@ -67,6 +67,45 @@ async fn a_connected_v1_device_is_connecting_once_listed() {
     supervisors.abort_all();
 }
 
+// derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b: a Sony model with ambient sound control
+// and wind noise reduction, so NC, Wind, Ambient, Off in that order.
+#[tokio::test]
+async fn xm4_snapshot_brand_and_modes() {
+    let device = dc_transport::PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 1]),
+        name: Some("Studio Cans".to_owned()),
+        modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
+        uuids: vec![dc_protocol::model::SONY_V1_UUID],
+        connected: false,
+    };
+    let transport = Arc::new(dc_transport::RecordedTransport::new(
+        device,
+        dc_transport::parse("").unwrap(),
+    ));
+    let (manager, _task) = DeviceManager::build(
+        Handle::current(),
+        transport,
+        Clock::system(),
+        Arc::new(|| {}),
+        ManagerConfig::new([0; 32]),
+    );
+    let mut supervisors = JoinSet::new();
+    relist(&manager.shared, &mut supervisors).await.unwrap();
+    let devices = manager.devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].brand, Some(dc_core::Brand::Sony));
+    assert_eq!(
+        devices[0].listening_modes,
+        &[
+            crate::ListeningMode::NoiseCancelling,
+            crate::ListeningMode::Wind,
+            crate::ListeningMode::Ambient,
+            crate::ListeningMode::Off
+        ]
+    );
+    supervisors.abort_all();
+}
+
 #[test]
 fn config_debug_hides_the_key() {
     let text = format!("{:?}", ManagerConfig::new([0xab; 32]));
