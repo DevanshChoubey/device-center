@@ -87,6 +87,22 @@ fn bose_status_shows_every_reading_with_freshness() {
         "{text}"
     );
     assert!(line(&text, "Firmware").contains("1.2.3"), "{text}");
+    for (label, value) in [
+        ("Battery, left", "70%"),
+        ("Battery, right", "65%"),
+        ("Battery, case", "50% (charging)"),
+        ("In ear", "Left in ear, right in ear"),
+        ("Noise cancelling level", "10 (on)"),
+        ("Spatial audio", "Off"),
+        ("Sidetone", "Low"),
+        ("Auto answer", "Off"),
+        ("Auto pause", "On"),
+        ("Auto transparency", "On"),
+        ("Multipoint", "On"),
+        ("Voice prompts", "on, English (US), battery announce off"),
+    ] {
+        assert!(line(&text, label).contains(value), "{label}: {text}");
+    }
     for label in [
         "In ear",
         "Noise cancelling level",
@@ -115,7 +131,12 @@ fn qc35_ii_status() {
     let out = env.run(&f, &["status", "Studio Cans"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
-    assert!(text.contains("Noise cancelling"), "{text}");
+    assert!(line(&text, "Noise cancelling").contains("High"), "{text}");
+    assert!(
+        line(&text, "Auto power off").contains("after 20 minutes"),
+        "{text}"
+    );
+    assert!(line(&text, "Battery").contains("80%"), "{text}");
     // Features the model lacks are left out, never shown as off.
     assert!(!text.contains("Spatial audio"), "{text}");
     assert!(!text.contains("Equalizer"), "{text}");
@@ -219,6 +240,9 @@ fn eq_preset_expands_to_bands() {
 
 #[test]
 fn sony_and_galaxy_status_unchanged() {
+    // The full golden outputs are pinned in cli.rs: `sony_status_output_unchanged` (Sony XM4) and
+    // `galaxy_status_shows_every_reading_with_freshness` (Galaxy Buds Pro). This keeps the
+    // brand-leak check on the Bose fixtures' side.
     let env = Env::new();
     let f = env.fixture(include_str!(
         "../../dc-api/tests/fixtures/xm4_init_derived.txt"
@@ -227,4 +251,28 @@ fn sony_and_galaxy_status_unchanged() {
     let text = stdout(&out);
     assert!(text.contains("Listening mode"), "{text}");
     assert!(!text.contains("Noise cancelling level"), "{text}");
+}
+
+/// An EQ reply with more bands than the model has releases the queue but cannot be decoded: the
+/// reading must settle as an invalid value at once, not stay "not read yet" until the settle limit.
+#[test]
+fn undecodable_reply_settles_status_promptly() {
+    let env = Env::new();
+    let bad = QCUE.replace(
+        "01 07 03 0c f8 08 00 00 f8 08 02 01 f8 08 fe 02",
+        "01 07 03 0d f8 08 00 00 f8 08 02 01 f8 08 fe 02 00",
+    );
+    assert_ne!(bad, QCUE);
+    let f = env.fixture(&bad);
+    let start = std::time::Instant::now();
+    let out = env.run(&f, &["status", "Pocket Buds"]);
+    let text = stdout(&out);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(10),
+        "{text}"
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let eq = line(&text, "Equalizer");
+    assert!(!eq.contains("not read yet"), "{text}");
+    assert!(eq.contains("invalid"), "{text}");
 }

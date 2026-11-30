@@ -238,6 +238,37 @@ impl Visitor for Unavailable {
     }
 }
 
+/// Why a GET whose reply was not one we read has no reading.
+pub(crate) const NOT_READ_REASON: &str = "the device sent a reply this app does not read";
+
+/// The device answered a GET with a reply that could not be decoded: the reading is an invalid
+/// value, never blank (plan call 2).
+pub(crate) struct Invalid {
+    pub(crate) what: &'static str,
+    pub(crate) raw: u32,
+}
+
+impl Visitor for Invalid {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        *reading = Reading::Error(ReadError::InvalidValue {
+            what: self.what,
+            raw: self.raw,
+        });
+    }
+}
+
+/// The device answered a GET with a reply this app does not read (an empty payload, or an
+/// operator or function it ignores).
+pub(crate) struct NotRead;
+
+impl Visitor for NotRead {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        *reading = Reading::Unsupported {
+            reason: NOT_READ_REASON.to_owned(),
+        };
+    }
+}
+
 /// Which part carries the charging state: the single battery, or the case.
 fn charge_part(model: &BoseModel) -> Part {
     if model.parts.len() == 1 {

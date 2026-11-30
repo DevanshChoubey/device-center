@@ -463,6 +463,7 @@ impl Session {
         }
         let now = self.clock.now();
         let model = self.model;
+        let queue = &self.queue;
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
         });
@@ -471,6 +472,15 @@ impl Session {
                 return false;
             };
             result = plan_write(bose, b, model).and_then(|plan| {
+                // A reply to an earlier read of this function could still arrive and would be
+                // taken for the write's report (review M1): wait for it.
+                if plan
+                    .requests
+                    .first()
+                    .is_some_and(|r| queue.get_unanswered(request_function(r)))
+                {
+                    return Err(ApiError::TooManyRequests);
+                }
                 slot(b, &plan.target).start(now)?;
                 Ok(plan)
             });
@@ -517,19 +527,19 @@ impl Session {
         if function_of(message) != request_function(&write.current) {
             return Report::Other;
         }
-        match (&write.current, message) {
-            (Request::SetEqBand { band, gain }, Message::Eq(bands)) => {
-                let confirmed = bands
-                    .get(usize::from(*band))
-                    .is_some_and(|b| b.gain == *gain);
-                if confirmed && !write.rest.is_empty() {
-                    Report::Step
-                } else {
-                    Report::Final
-                }
+        // Only an equalizer write has intermediate reports; every other request ends at the
+        // first report of its function.
+        if let Request::SetEqBand { band, gain } = &write.current
+            && let Message::Eq(bands) = message
+        {
+            let confirmed = bands
+                .get(usize::from(*band))
+                .is_some_and(|b| b.gain == *gain);
+            if confirmed && !write.rest.is_empty() {
+                return Report::Step;
             }
-            _ => Report::Final,
         }
+        Report::Final
     }
 
     /// Applies a report of a reading, and settles the write if it was about it.

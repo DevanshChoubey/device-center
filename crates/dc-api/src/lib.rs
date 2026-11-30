@@ -9,6 +9,15 @@
 //! applied only when the device confirms it (rule A5).
 
 mod bose_snapshot;
+
+/// Bose types: its readings, settings and the value types they carry.
+pub mod bose {
+    pub use crate::bose_snapshot::{
+        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
+        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+    };
+}
+
 mod confirm;
 mod device_id;
 mod error;
@@ -35,11 +44,9 @@ pub use pairing::{
 };
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
-    AmbientCustom, AnrMode, AudioMode, AutoPowerOff, BoseEqPreset, BoseReadings, BoseSetting, Cnc,
-    ConversationTimeout, CycleSet, DeviceSnapshot, EqBand, EqPreset, Equalizer, GalaxyEq,
-    GalaxyReadings, GalaxySetting, Language, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
-    PairedHost, PowerOffTime, Setting, SettingsSupport, Sidetone, SpatialMode,
-    Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold,
-    VoicePrompts, WearState, WriteOutcome, bose_eq_preset_gains,
+    AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
+    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Speak2ChatSensitivity,
+    Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

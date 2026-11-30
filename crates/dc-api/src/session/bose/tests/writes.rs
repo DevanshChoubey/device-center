@@ -12,9 +12,10 @@ use dc_protocol::bose::messages::{
 use dc_protocol::bose::models::BoseModelId;
 
 use super::*;
+use crate::GalaxySetting;
+use crate::bose_snapshot::BoseSetting;
 use crate::bose_snapshot::{AudioMode, BoseReadings};
 use crate::session::bose::write::plan_write;
-use crate::{BoseSetting, GalaxySetting};
 
 const NAME: &str = "QuietComfort Ultra Earbuds";
 
@@ -458,6 +459,18 @@ async fn a_second_write_while_one_is_pending_is_refused() {
     assert_eq!(outcome(second).await, Err(ApiError::WritePending));
     assert_eq!(outcome(first).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 6, review M1): while a read of the same function waits for its reply (here a
+// refresh queued behind nothing but not yet answered), a write is refused, so that read's reply
+// cannot be taken for the write's report. The sidetone reading itself is usable.
+#[tokio::test(start_paused = true)]
+async fn a_write_waits_for_a_pending_read_of_its_function() {
+    let (h, _) = qcue_init(QCUE).await;
+    h.at(1000).await;
+    h.refresh().await;
+    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    assert_eq!(outcome(rx).await, Err(ApiError::TooManyRequests));
 }
 
 // ours (plan call 8): a reading the device never answered cannot be built on.

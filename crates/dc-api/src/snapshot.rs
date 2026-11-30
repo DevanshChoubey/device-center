@@ -8,10 +8,7 @@ use dc_core::{
     Timestamp, WriteState,
 };
 
-pub use crate::bose_snapshot::{
-    AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone,
-    SpatialMode, VoicePrompts, bose_eq_preset_gains,
-};
+use crate::bose_snapshot::{BoseReadings, BoseSetting};
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,

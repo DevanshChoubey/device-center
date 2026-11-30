@@ -10,8 +10,9 @@ use crate::helpers::*;
 
 use std::sync::Arc;
 
+use dc_api::bose::{BoseSetting, SpatialMode};
 use dc_api::testing::{self, ReplayOptions};
-use dc_api::{ApiError, BoseSetting, Setting, SpatialMode};
+use dc_api::{ApiError, Setting};
 
 const BUDS_PRO_INIT: &str = include_str!("../fixtures/buds_pro_init_derived.txt");
 

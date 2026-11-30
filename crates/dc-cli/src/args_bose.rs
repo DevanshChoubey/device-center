@@ -1,9 +1,9 @@
 //! `dc set <device> bose …`: the Bose settings, and how they become dc-api settings.
 
 use clap::{Subcommand, ValueEnum};
-use dc_api::{
-    AnrMode, BoseEqPreset, BoseSetting, Language, Setting, Sidetone, SpatialMode,
-    bose_eq_preset_gains,
+use dc_api::Setting;
+use dc_api::bose::{
+    AnrMode, BoseEqPreset, BoseSetting, Language, Sidetone, SpatialMode, bose_eq_preset_gains,
 };
 
 use crate::Failure;

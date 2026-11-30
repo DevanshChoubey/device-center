@@ -30,7 +30,7 @@ use std::future::pending;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::bose::frame::{Decoder, Frame, Operator};
-use dc_protocol::bose::messages::{Message, Request, decode, encode_request};
+use dc_protocol::bose::messages::{Message, MessageError, Request, decode, encode_request};
 use dc_protocol::bose::models::BoseModel;
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -42,7 +42,9 @@ mod values;
 mod write;
 
 use self::queue::Queue;
-use self::values::{NoReply, NotBusy, Stale, Unavailable, apply, field_of, visit, visit_field};
+use self::values::{
+    Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, field_of, visit, visit_field,
+};
 use self::write::PendingWrite;
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
@@ -185,9 +187,13 @@ impl Session {
             self.queue.push(request);
         }
         loop {
-            self.flush().await?;
-            if let Some(frame) = self.inbox.pop_front() {
+            // Frames that arrived together are handled before anything is sent, so one that
+            // came before a write's request cannot be taken for its report (review M1).
+            while let Some(frame) = self.inbox.pop_front() {
                 self.handle_frame(&frame);
+            }
+            self.flush().await?;
+            if !self.inbox.is_empty() {
                 continue;
             }
             let deadline = [
@@ -276,6 +282,7 @@ impl Session {
     /// One frame: it releases the request in flight if it answers it, then it is applied
     /// whether or not anything waited for it.
     fn handle_frame(&mut self, frame: &Frame) {
+        self.queue.heard(frame.function);
         let flight = self.queue.release(frame.function);
         let answered = matches!(frame.operator, Operator::Status | Operator::Result);
         let now = self.clock.now();
@@ -284,20 +291,22 @@ impl Session {
         } else {
             Freshness::Live { received_at: now }
         };
-        let Ok(message) = decode(frame, self.model) else {
-            // Only the function: nothing from the payload goes to a log, nothing is applied.
-            debug!(
-                function = frame.function,
-                "message did not decode; nothing changed"
-            );
-            return;
+        let was_get = flight.is_some_and(|f| f.is_get);
+        let message = match decode(frame, self.model) {
+            Ok(message) => message,
+            Err(error) => {
+                // Only the function: nothing from the payload goes to a log.
+                debug!(
+                    function = frame.function,
+                    "message did not decode; nothing applied"
+                );
+                if was_get {
+                    self.unreadable(frame.function, &error);
+                }
+                return;
+            }
         };
-        self.dispatch(
-            frame.function,
-            &message,
-            freshness,
-            flight.is_some_and(|f| f.is_get),
-        );
+        self.dispatch(frame.function, &message, freshness, was_get);
     }
 
     /// Acts on a decoded message: an error or a reading is applied, anything else is logged.
@@ -316,7 +325,13 @@ impl Session {
                 function,
                 operator,
                 len,
-            } => debug!(function, ?operator, len, "message not handled"),
+            } => {
+                debug!(function, ?operator, len, "message not handled");
+                if was_get && let Some(field) = field_of(*function) {
+                    self.state
+                        .send_modify(|s| visit_field(s, field, &mut NotRead));
+                }
+            }
             Message::Firmware(_)
             | Message::Battery(_)
             | Message::Charging(_)
@@ -337,6 +352,22 @@ impl Session {
                 self.initialised = true;
                 self.apply_report(message, freshness);
             }
+        }
+    }
+
+    /// A reply to a GET could not be decoded: its reading says so (never "not read yet").
+    fn unreadable(&mut self, function: u16, error: &MessageError) {
+        let (what, raw) = match *error {
+            MessageError::TooShort { what, len } | MessageError::BadLength { what, len } => {
+                (what, u32::try_from(len).unwrap_or(u32::MAX))
+            }
+            MessageError::OutOfRange { what, raw } => (what, raw.unsigned_abs()),
+            MessageError::BadUtf8 { what } => (what, 0),
+            MessageError::NotOnModel { .. } | MessageError::Frame(_) => return,
+        };
+        if let Some(field) = field_of(function) {
+            self.state
+                .send_modify(|s| visit_field(s, field, &mut Invalid { what, raw }));
         }
     }
 

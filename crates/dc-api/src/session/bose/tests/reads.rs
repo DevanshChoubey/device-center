@@ -394,6 +394,56 @@ async fn charging_before_level_is_held() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// ours (plan calls 1 and 2, review I1): a reply that releases the queue but cannot be decoded
+// must not leave its reading "not read yet". EQ is exact (`bands * 4`): a 13-byte payload
+// (derived-upstream: `_parseEq` :595-633 reads `bandCount * 4`, c7d169b; the extra byte is
+// synthetic) is an InvalidValue, and the next read goes on at its own time.
+#[tokio::test(start_paused = true)]
+async fn undecodable_get_reply_is_an_invalid_value() {
+    let text = QCUE.replace(
+        "125 in 01 07 03 0c f8 08 00 00 f8 08 02 01 f8 08 fe 02",
+        "125 in 01 07 03 0d f8 08 00 00 f8 08 02 01 f8 08 fe 02 00",
+    );
+    let (h, s) = qcue_init(&text).await;
+    let b = s.bose.as_ref().unwrap();
+    assert!(
+        matches!(
+            &b.eq,
+            Reading::Error(ReadError::InvalidValue { what: "eq", .. })
+        ),
+        "{:?}",
+        b.eq
+    );
+    assert_eq!(
+        b.noise_cancelling,
+        confirmed(
+            Cnc {
+                level: 10,
+                enabled: true
+            },
+            snapshot_at(167)
+        )
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (review I1): a reply with no payload is decoded as "not read" by us; the reading says so
+// instead of staying blank. Derived-upstream: `_handleMessage` ignores a payload shorter than 1
+// (boseBudsSocket.js:158-359), c7d169b.
+#[tokio::test(start_paused = true)]
+async fn empty_get_reply_is_unsupported() {
+    let text = QCUE.replace("146 in 1f 03 03 01 00", "146 in 1f 03 03 00");
+    let (h, s) = qcue_init(&text).await;
+    let b = s.bose.as_ref().unwrap();
+    assert_eq!(
+        b.audio_mode,
+        Reading::Unsupported {
+            reason: "the device sent a reply this app does not read".to_owned()
+        }
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // ours (plan call 3): an ERROR frame for a GET reads as Unsupported, and the queue moves on at
 // once (the next reply is a Snapshot at its own fixture time).
 #[tokio::test(start_paused = true)]

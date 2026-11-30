@@ -71,6 +71,9 @@ pub(crate) fn is_get(request: Request) -> bool {
 pub(crate) struct Queue {
     waiting: VecDeque<Request>,
     flight: Option<Flight>,
+    /// Functions of GETs that timed out with no reply at all, until any frame for the function
+    /// arrives.
+    unanswered: Vec<u16>,
 }
 
 impl Queue {
@@ -111,12 +114,38 @@ impl Queue {
         }
     }
 
-    /// The request in flight, if its time is up at `now`.
+    /// The request in flight, if its time is up at `now`. A GET that timed out stays
+    /// unanswered until a frame for its function arrives.
     pub(crate) fn expire(&mut self, now: Instant) -> Option<Flight> {
-        match self.flight {
+        let expired = match self.flight {
             Some(flight) if flight.until <= now => self.flight.take(),
             Some(_) | None => None,
+        };
+        if let Some(flight) = expired
+            && flight.is_get
+            && !self.unanswered.contains(&flight.function)
+        {
+            self.unanswered.push(flight.function);
         }
+        expired
+    }
+
+    /// A frame for `function` arrived, so a timed-out read of it is no longer unanswered.
+    pub(crate) fn heard(&mut self, function: u16) {
+        self.unanswered.retain(|f| *f != function);
+    }
+
+    /// Whether a read of `function` is still waiting for its reply: in flight, queued, or timed
+    /// out and not heard from since.
+    pub(crate) fn get_unanswered(&self, function: u16) -> bool {
+        self.unanswered.contains(&function)
+            || self
+                .flight
+                .is_some_and(|f| f.is_get && f.function == function)
+            || self
+                .waiting
+                .iter()
+                .any(|r| is_get(*r) && request_function(r) == function)
     }
 
     /// When the request in flight stops holding the queue.

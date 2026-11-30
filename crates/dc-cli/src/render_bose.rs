@@ -2,7 +2,7 @@
 //! it has none (rules A1, A2). Labels are stable so `watch` can print only what changed. A
 //! reading the model does not have is left out, as the model's own page would.
 
-use dc_api::{
+use dc_api::bose::{
     AnrMode, AudioMode, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone, SpatialMode,
     VoicePrompts,
 };
