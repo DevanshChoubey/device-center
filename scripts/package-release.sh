@@ -6,6 +6,8 @@
 #   LICENSE, LICENSING.md, NOTICE           our licence and the upstream notices
 #   README.md, CHANGELOG.md
 #   licenses/Inter-OFL-1.1.txt              licence of the embedded Inter font
+#   SOURCE                                  where the corresponding source is (GPL-3.0 section 6)
+#   licenses/Apache-2.0.txt                 verbatim Apache-2.0 text, for crates without their own
 #   THIRD-PARTY-LICENSES.md                 every crate linked into the binaries, with its SPDX id
 #   licenses/third-party/<crate>-<version>/ the crate's LICENSE*, COPYING*, NOTICE* files
 # (the last two come from scripts/third-party-licenses.py, which fails the packaging when a crate
@@ -40,7 +42,9 @@ covered_assets=(
   "assets/fonts/LICENSE.txt"
 )
 
-# Fail when an asset appears that no licence entry accounts for.
+# Fail when an asset appears that no licence entry accounts for. `find` runs first, so a failure
+# (a renamed directory) stops the script instead of passing an empty loop.
+assets=$(cd "$root" && find assets crates/dc-app/assets -type f | LC_ALL=C sort)
 while IFS= read -r asset; do
   case "$asset" in
     crates/dc-app/assets/icons/*.svg | crates/dc-app/assets/art/*.svg) continue ;;
@@ -53,7 +57,7 @@ while IFS= read -r asset; do
     echo "asset $asset has no licence entry in scripts/package-release.sh" >&2
     exit 1
   fi
-done < <(cd "$root" && find assets crates/dc-app/assets -type f | LC_ALL=C sort)
+done <<< "$assets"
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -75,6 +79,29 @@ for entry in "${third_party_licences[@]}"; do
   install -m 0644 "$root/${entry%%:*}" "$dir/${entry##*:}"
 done
 
+repo=$(sed -n 's/^repository = "\(.*\)"$/\1/p' "$root/Cargo.toml")
+tag="v${version}"
+cat > "$dir/SOURCE" <<SRC
+Corresponding source of device-center ${version}
+================================================
+
+device-center is free software under GPL-3.0-or-later (see LICENSE). The complete corresponding
+source of the binaries in this archive is:
+
+  * this project, at tag ${tag}:
+      ${repo}/tree/${tag}
+      ${repo}/archive/refs/tags/${tag}.tar.gz
+  * every dependency, at the exact version pinned in Cargo.lock of that tag. The versions are
+    published on crates.io (https://crates.io/crates/<name>/<version>), including libdbus-sys,
+    whose crate holds the C sources of the libdbus that is linked in (see NOTICE);
+  * the Rust standard library of the Rust 1.100 toolchain named in rust-toolchain.toml.
+
+The release page also carries device-center-${version}-vendor.tar.gz: this project's source at
+${tag} together with all crate sources fetched by 'cargo vendor' (cargo build --release --offline
+works from it after unpacking), so the source is available from the same place as the binaries.
+Build command of the binaries:
+  cargo build --release --locked --no-default-features -p dc-app -p dc-cli
+SRC
 (cd "$root" && python3 scripts/third-party-licenses.py "$target" "$dir")
 find "$dir" -type d -exec chmod 0755 {} +
 find "$dir" -type f ! -name device-center ! -name dc -exec chmod 0644 {} +
@@ -91,7 +118,7 @@ tarball="$out_dir/$name.tar.gz"
 # Check what was written (no `grep -q` here: it can SIGPIPE the printf under pipefail): everything promised is there, and the binaries are executable.
 listing=$(tar -tvzf "$tarball")
 for want in device-center dc LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
-  licenses/Inter-OFL-1.1.txt THIRD-PARTY-LICENSES.md; do
+  licenses/Inter-OFL-1.1.txt THIRD-PARTY-LICENSES.md SOURCE licenses/Apache-2.0.txt; do
   if ! printf '%s\n' "$listing" | grep -E " ${name}/${want}\$" > /dev/null; then
     echo "archive is missing $want" >&2
     exit 1

@@ -14,10 +14,10 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
   - A headphones page: battery levels, the link state and "Listening mode" (the modes the model
     reports, such as noise cancelling, ambient sound, wind noise reduction and off), with a
     "More" list that opens four pages:
-    - Sound: equalizer preset (five presets are offered), the six band sliders and
-      Clear Bass, and DSEE.
+    - Sound: equalizer preset (five presets are offered), six sliders (Clear Bass and five
+      bands), and DSEE.
     - Controls: Speak-to-Chat on or off.
-    - Battery: auto power off.
+    - Battery: auto power off, switched between "when taken off" and off.
     - About: model and firmware.
     A page shows only the settings the model has.
   - Forget This Device, after a confirmation that names the device.
@@ -44,7 +44,8 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
 - Only one program can hold the headphones' control channel. Another app or daemon that holds it
   (for example `sonyd`) makes the headphones show as busy until you stop it.
 - The app has no tray icon, no start at login and no alerts. It cannot yet change the other
-  Speak-to-Chat options, pause when taken off or voice notifications; use `dc set` for those.
+  Speak-to-Chat options, pause when taken off or voice notifications, and it cannot change a timed auto power off
+  (5 minutes to 3 hours); use `dc set` for those.
   Equalizer presets beyond the five the Sound page offers are shown by name but not selectable
   there.
 - Prebuilt binaries are not signed, and there is no automatic update.

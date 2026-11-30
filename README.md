@@ -60,8 +60,14 @@ with wgpu and needs a working Vulkan or OpenGL driver.
 
 The binaries are **unsigned**. The checksum only shows that the file matches the one in the
 release; it does not show who built it. To be sure what you run, [build it
-yourself](#building). The archive also holds the licences (`LICENSE`, `LICENSING.md`, `NOTICE`,
-`THIRD-PARTY-LICENSES.md` and `licenses/` with the notices of the Inter font and of every crate linked in).
+yourself](#building).
+
+Licences and source: the archive holds `LICENSE`, `LICENSING.md` and `NOTICE`;
+`THIRD-PARTY-LICENSES.md`, which lists every crate linked into the binaries and the Rust standard
+library with the licence it is used under; the licence texts under `licenses/` (the Inter font, and
+each crate's own files, or one shared `Apache-2.0.txt` for crates that ship no text and are used
+under Apache-2.0); and `SOURCE`, which says where the corresponding source is. The release page
+also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
 
 ## Building
 

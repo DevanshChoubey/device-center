@@ -1,30 +1,76 @@
 #!/usr/bin/env python3
-"""Collects the licence texts of every third-party crate linked into the release binaries.
+"""Collects the licence texts of everything third-party that is linked into the release binaries.
 
 Usage: scripts/third-party-licenses.py <target-triple> <out-dir>
 
-Reads `cargo metadata --format-version 1 --filter-platform <triple> --locked --offline` for the
-workspace with `--no-default-features` (the feature set of the release build), walks the resolved
-dependency graph from the two shipped packages (dc-app, dc-cli) along normal dependencies only, so
-dev dependencies and build scripts' dependencies are left out, and so are proc-macro crates (they
-run at build time and are not linked). Then, for each package that does not live in this
-workspace:
+The linked set is what `cargo tree -e normal,no-proc-macro --no-default-features -p dc-app
+-p dc-cli --target <triple>` prints: the real release build's normal dependencies, without dev
+dependencies, build-script dependencies or proc-macro crates (which run at build time and are not
+linked). `cargo metadata` is used only for each crate's directory and licence fields. Crates are
+fetched first (`cargo fetch --locked`), so a cold registry works.
 
-  * copies its top-level LICENSE*, LICENCE*, COPYING*, NOTICE* and UNLICENSE* files (and the file
-    named by `license-file`) into <out-dir>/licenses/third-party/<name>-<version>/;
-  * lists name, version, SPDX expression and files in <out-dir>/THIRD-PARTY-LICENSES.md.
+For every linked crate outside this workspace it:
+  * copies the top-level LICENSE*, LICENCE*, COPYING*, NOTICE*, UNLICENSE*, COPYRIGHT* and
+    AUTHORS* files, the files of a top-level LICENSES/ or LICENSE/ directory, and the file named by
+    `license-file` (only when it stays inside the crate), into
+    <out-dir>/licenses/third-party/<name>-<version>/;
+  * lists name, version, SPDX expression and what was shipped in <out-dir>/THIRD-PARTY-LICENSES.md.
 
-It fails when a package has neither a licence file nor an SPDX expression. A package with an SPDX
-expression and no file is listed, named on stderr and in the summary line; no text is invented.
+A crate that ships no licence file may be used under Apache-2.0 only if it is named in ELECTED
+below and its SPDX expression offers Apache-2.0. The one Apache-2.0 text shipped for them is
+<out-dir>/licenses/Apache-2.0.txt, copied verbatim from a crate's own file (never retyped).
+A crate with no file and no recorded election fails the run. The Rust standard library (std, core
+and alloc, not seen by cargo) gets its own row, with the toolchain's COPYRIGHT-library.html when
+the sysroot has it.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 
 ROOTS = ("dc-app", "dc-cli")
-PREFIXES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
+PREFIXES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT", "AUTHORS")
+LICENCE_DIRS = ("LICENSES", "LICENSE", "LICENCES", "LICENCE")
+# Crates that ship no licence text in their package and offer Apache-2.0 (alone or as one of
+# two options). Used under Apache-2.0; checked against each crate's SPDX expression.
+ELECTED = {
+    "accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_unix",
+    "accesskit_winit", "custom_debug", "ecolor", "eframe", "egui", "egui-wgpu", "egui-winit",
+    "egui_extras", "emath", "epaint", "profiling", "spirv",
+}
+APACHE_NAMES = ("Apache-2.0.txt", "LICENSE-APACHE", "LICENSE-APACHE.txt")
+APACHE_PREFERRED = "enum-map"
+
+
+def run(cmd: list[str]) -> str:
+    return subprocess.check_output(cmd, text=True)
+
+
+def inside(base: str, path: str) -> bool:
+    base, path = os.path.realpath(base), os.path.realpath(path)
+    return path == base or path.startswith(base + os.sep)
+
+
+def licence_files(src: str, lic_file: str | None) -> list[str]:
+    """Relative paths of the licence-bearing files of the package at `src`."""
+    found = set()
+    for entry in os.listdir(src):
+        full = os.path.join(src, entry)
+        if os.path.isfile(full) and entry.upper().startswith(PREFIXES):
+            found.add(entry)
+        elif os.path.isdir(full) and entry.upper() in LICENCE_DIRS:
+            for root, _, files in os.walk(full):
+                for f in files:
+                    found.add(os.path.relpath(os.path.join(root, f), src))
+    if lic_file:
+        full = os.path.join(src, lic_file)
+        if not inside(src, full):
+            raise SystemExit(f"license-file {lic_file!r} of {src} leaves the package directory")
+        if os.path.isfile(full):
+            found.add(os.path.normpath(lic_file))
+    return sorted(f for f in found if inside(src, os.path.join(src, f)))
 
 
 def main() -> int:
@@ -32,84 +78,113 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     triple, out = sys.argv[1], sys.argv[2]
-    meta = json.loads(
-        subprocess.check_output(
-            [
-                "cargo", "metadata", "--format-version", "1", "--locked", "--offline",
-                "--no-default-features", "--filter-platform", triple,
-            ],
-            text=True,
-        )
-    )
-    pkgs = {p["id"]: p for p in meta["packages"]}
-    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    workspace = set(meta["workspace_members"])
-    roots = [i for i in workspace if pkgs[i]["name"] in ROOTS]
-    if len(roots) != len(ROOTS):
-        print("dc-app and dc-cli not found in the workspace", file=sys.stderr)
+
+    run(["cargo", "fetch", "--locked", "--target", triple])
+    tree = run([
+        "cargo", "tree", "--locked", "-e", "normal,no-proc-macro", "--no-default-features",
+        "--target", triple, "--prefix", "none", "--format", "{p}",
+        *[a for r in ROOTS for a in ("-p", r)],
+    ])
+    linked = set()
+    for line in tree.splitlines():
+        m = re.match(r"^(\S+) v(\S+)(?: \((.*?)\))?", line.strip())
+        if not m:
+            continue
+        name, version, where = m.groups()
+        if where and where.startswith("/"):  # a path dependency: this workspace
+            continue
+        linked.add((name, version))
+    if not linked:
+        print("cargo tree listed no third-party crates", file=sys.stderr)
         return 1
 
-    def is_proc_macro(pkg) -> bool:
-        return any("proc-macro" in t["kind"] for t in pkg["targets"])
+    meta = json.loads(run([
+        "cargo", "metadata", "--format-version", "1", "--locked", "--no-default-features",
+        "--filter-platform", triple,
+    ]))
+    pkgs = {(p["name"], p["version"]): p for p in meta["packages"] if p["source"]}
+    missing = sorted(f"{n}-{v}" for n, v in linked if (n, v) not in pkgs)
+    if missing:
+        print("linked crates missing from cargo metadata: " + ", ".join(missing), file=sys.stderr)
+        return 1
 
-    seen, stack = set(roots), list(roots)
-    while stack:
-        for dep in nodes[stack.pop()]["deps"]:
-            # kind None is a normal dependency; "build" and "dev" are not linked.
-            if not any(k["kind"] is None for k in dep["dep_kinds"]):
-                continue
-            pid = dep["pkg"]
-            if pid in seen or is_proc_macro(pkgs[pid]):
-                continue
-            seen.add(pid)
-            stack.append(pid)
-
-    third = sorted(
-        (pkgs[i] for i in seen if i not in workspace), key=lambda p: (p["name"], p["version"])
-    )
     dest_root = os.path.join(out, "licenses", "third-party")
     shutil.rmtree(dest_root, ignore_errors=True)
-    rows, no_file, failures = [], [], []
-    for p in third:
+    rows, failures, elected = [], [], []
+    apache_sources = []
+    for name, version in sorted(linked):
+        p = pkgs[(name, version)]
         src = os.path.dirname(p["manifest_path"])
-        names = {
-            f for f in os.listdir(src)
-            if f.upper().startswith(PREFIXES) and os.path.isfile(os.path.join(src, f))
-        }
-        lf = p.get("license_file")
-        if lf and os.path.isfile(os.path.join(src, lf)):
-            names.add(lf)
+        label = f"{name}-{version}"
         spdx = p.get("license") or ""
-        label = f'{p["name"]}-{p["version"]}'
-        if not names and not spdx:
-            failures.append(label)
-        if not names:
-            no_file.append(label)
-        for f in sorted(names):
-            d = os.path.join(dest_root, label, os.path.dirname(f))
-            os.makedirs(d, exist_ok=True)
-            shutil.copyfile(os.path.join(src, f), os.path.join(dest_root, label, f))
-        rows.append((p["name"], p["version"], spdx or "(see licence file)", sorted(names)))
+        files = licence_files(src, p.get("license_file"))
+        if files:
+            for f in files:
+                dst = os.path.join(dest_root, label, f)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(src, f), dst)
+                if os.path.basename(f) in APACHE_NAMES:
+                    apache_sources.append((name != APACHE_PREFERRED, os.path.join(src, f)))
+            rows.append((name, version, spdx or "(see licence file)", ", ".join(
+                f"`licenses/third-party/{label}/{f}`" for f in files)))
+        elif name in ELECTED and re.search(r"\bApache-2\.0\b", spdx):
+            elected.append(label)
+            rows.append((name, version, spdx,
+                         f"none in the crate; used under Apache-2.0 (elected from `{spdx}`): "
+                         "`licenses/Apache-2.0.txt`"))
+        else:
+            failures.append(f"{label} (SPDX: {spdx or 'none'})")
     if failures:
-        print("no licence file and no SPDX expression: " + ", ".join(failures), file=sys.stderr)
+        print("no licence file and no recorded Apache-2.0 election: " + "; ".join(failures),
+              file=sys.stderr)
         return 1
 
-    os.makedirs(out, exist_ok=True)
+    # One verbatim Apache-2.0 text, taken from a crate's own file.
+    apache_text = None
+    for _, path in sorted(apache_sources):
+        with open(path, encoding="utf-8", errors="strict") as fh:
+            text = fh.read()
+        if "Apache License" in text and "Version 2.0, January 2004" in text:
+            apache_text = path
+            break
+    if elected and not apache_text:
+        print("no crate ships a verbatim Apache-2.0 text to copy", file=sys.stderr)
+        return 1
+    os.makedirs(os.path.join(out, "licenses"), exist_ok=True)
+    if apache_text:
+        shutil.copyfile(apache_text, os.path.join(out, "licenses", "Apache-2.0.txt"))
+
+    # The Rust standard library.
+    sysroot = run(["rustc", "--print", "sysroot"]).strip()
+    std_note = ("MIT OR Apache-2.0 (parts Apache-2.0 WITH LLVM-exception); used under "
+                "Apache-2.0: `licenses/Apache-2.0.txt`")
+    copyright_html = os.path.join(sysroot, "share", "doc", "rust", "COPYRIGHT-library.html")
+    std_copied = os.path.isfile(copyright_html)
+    if std_copied:
+        os.makedirs(os.path.join(out, "licenses", "rust-std"), exist_ok=True)
+        shutil.copyfile(copyright_html, os.path.join(out, "licenses", "rust-std",
+                                                     "COPYRIGHT-library.html"))
+        std_note += "; the toolchain's notice: `licenses/rust-std/COPYRIGHT-library.html`"
+
     with open(os.path.join(out, "THIRD-PARTY-LICENSES.md"), "w", encoding="utf-8") as md:
-        md.write(f"# Third-party licences\n\nCrates linked into the `{triple}` binaries "
-                 f"(`--no-default-features` release build), with the licence files copied from "
-                 f"each crate. {len(rows)} crates.\n\n")
-        md.write("| Crate | Version | Licence (SPDX) | Licence files |\n| :--- | :--- | :--- | :--- |\n")
-        for name, ver, spdx, names in rows:
-            files = ", ".join(f"`licenses/third-party/{name}-{ver}/{f}`" for f in names) or \
-                "none shipped by the crate"
-            md.write(f"| {name} | {ver} | {spdx.replace('|', '/')} | {files} |\n")
-        md.write("\nThe licences of this project and of the vendored C code it links "
-                 "are in `LICENSE`, `LICENSING.md` and `NOTICE`.\n")
-    print(f"third-party crates: {len(rows)}; with licence files: {len(rows) - len(no_file)}; "
-          f"SPDX only (no file): {len(no_file)}")
-    for n in no_file:
-        print(f"  SPDX only, no licence file: {n}", file=sys.stderr)
+        md.write(f"# Third-party licences\n\nEverything third-party linked into the `{triple}` "
+                 "binaries (`--no-default-features` release build): the crates that "
+                 "`cargo tree -e normal,no-proc-macro` lists, and the Rust standard library. "
+                 f"{len(rows)} crates.\n\n")
+        md.write("| Crate | Version | Licence (SPDX) | Licence text |\n"
+                 "| :--- | :--- | :--- | :--- |\n")
+        md.write(f"| Rust standard library (std, core, alloc) | toolchain | {std_note} | "
+                 "see the licence column |\n")
+        for name, ver, spdx, text in rows:
+            md.write(f"| {name} | {ver} | {spdx.replace('|', '/')} | {text} |\n")
+        md.write("\nThe licences of this project and of the vendored libdbus C code are in "
+                 "`LICENSE`, `LICENSING.md` and `NOTICE`; the Inter font's is in "
+                 "`licenses/Inter-OFL-1.1.txt`.\n")
+    print(f"third-party crates linked: {len(rows)}; with licence files: "
+          f"{len(rows) - len(elected)}; used under an elected Apache-2.0: {len(elected)}; "
+          f"rust std notice file: {'yes' if std_copied else 'no (row points at Apache-2.0)'}")
+    for e in elected:
+        print(f"  elected Apache-2.0, no file in crate: {e}", file=sys.stderr)
     return 0
 
 

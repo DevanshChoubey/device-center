@@ -1,8 +1,10 @@
 name: release
 # A pushed tag v* builds both Linux targets and creates a DRAFT GitHub release. Nothing here ever
 # publishes a release: the owner reviews the draft and publishes it by hand.
-# Pull requests that touch this file or the manifests, and manual runs, do the same build and
-# packaging and keep the tarballs as workflow artifacts only.
+# Pull requests that touch this file, the scripts or the manifests, and manual runs, do the same
+# build and packaging and keep the results as workflow artifacts only.
+# No build cache is used anywhere in this workflow: a pull request run is as cold as a tag run, so
+# it proves the tag path (a cache could only hide a missing download).
 on:
   push:
     tags: ["v*"]
@@ -18,9 +20,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
   CARGO_INCREMENTAL: 0
 
 jobs:
@@ -30,6 +35,8 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
       - id: v
         env:
@@ -58,15 +65,17 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
     runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      RUNNER_OS_NAME: ${{ matrix.os }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
-      # A release build never reads a cache a pull request could have written.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: github.ref_type != 'tag'
         with:
-          key: release-${{ matrix.target }}
-      # No replay or test seams: the shipped binaries talk to BlueZ only.
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      # No replay or test seams: the shipped binaries talk to BlueZ only. Warnings are gated by
+      # ci.yml's lint job, not here.
       - run: cargo build --release --locked --no-default-features -p dc-app -p dc-cli
       - name: Smoke test (needs no device)
         run: |
@@ -78,12 +87,10 @@ jobs:
         run: |
           for bin in device-center dc; do
             floor=$(objdump -T "target/release/$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
-            echo "$bin (${{ matrix.target }}) needs ${floor:-no versioned glibc symbols} on ${{ matrix.os }}" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "$bin ($TARGET) needs ${floor:-no versioned glibc symbols} on $RUNNER_OS_NAME" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-      - name: Package
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: scripts/package-release.sh "$VERSION" "${{ matrix.target }}" target/release dist
+      - name: Package (fetches crates itself, so it works on a cold registry)
+        run: scripts/package-release.sh "$VERSION" "$TARGET" target/release dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-center-${{ needs.version.outputs.version }}-${{ matrix.target }}
@@ -91,18 +98,40 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The source half of the GPL-3.0 section 6 offer: this project's source plus every crate source.
+  source:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - run: scripts/package-vendor.sh "$VERSION" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-center-${{ needs.version.outputs.version }}-vendor
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
   # Runs on pull requests and manual runs too, so the checksum step is proven before a tag.
   checksums:
-    needs: [version, build]
+    needs: [version, build, source]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
-          pattern: device-center-*-unknown-linux-gnu
+          pattern: device-center-*
           merge-multiple: true
-      - run: scripts/write-checksums.sh dist 2
+      # Two binary tarballs and the vendor tarball.
+      - run: scripts/write-checksums.sh dist 3
       - run: cat dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -111,15 +140,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Only a pushed tag gets here. contents: write is for creating the draft and nothing else.
+  # Only a pushed v* tag gets here (not a manual run on a tag). contents: write is for creating
+  # the draft and nothing else.
   release:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [version, checksums]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -135,8 +167,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
-          scripts/changelog-section.sh "$VERSION" > notes.md
+          {
+            scripts/changelog-section.sh "$VERSION"
+            echo
+            echo "### Source"
+            echo
+            echo "These binaries are GPL-3.0-or-later. Their corresponding source is tag \`$TAG\`"
+            echo "(https://github.com/$REPO/tree/$TAG), with every dependency at the version pinned"
+            echo "in its \`Cargo.lock\` (crates.io, including \`libdbus-sys\`, which holds the libdbus"
+            echo "C sources). \`device-center-$VERSION-vendor.tar.gz\`, attached here, holds the project"
+            echo "source and all crate sources, so it builds offline. Check files with \`SHA256SUMS\`."
+          } > notes.md
           gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
             --draft --verify-tag \
             --title "device-center $VERSION" \
