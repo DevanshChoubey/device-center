@@ -621,3 +621,84 @@ mod snapshots {
         pair("off", Some("off"));
     }
 }
+
+/// The texts a frame of the device page painted on a bare context, for `device`.
+fn painted_device_page(rig: &Rig, device: &dc_api::DeviceSnapshot) -> Vec<String> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_) => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    dc_app::theme::fonts::install(&ctx);
+    let pal = palette(Mode::Dark, Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(700.0, 1200.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        dc_app::screens::headphones::show(ui, rig.core(), device, &mut svgs, &pal);
+    });
+    output.textures_delta.clear();
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+// derived-doc: design/mock/index.html:543 (the capsule: "Reconnecting… · values from 14:29") and
+// :629 (the banner: "Reconnecting…", "Values below are from 14:29."), commit 2428585. A link that
+// is connecting over the values of an earlier link draws what the mock draws for Reconnecting,
+// not a plain "Connecting…" over values that look current.
+#[test]
+fn connecting_over_old_values_draws_the_reconnecting_marks() {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Lost { .. }));
+    device.link = LinkState::Connecting;
+    let texts = painted_device_page(&rig, &device);
+    for want in [
+        "Reconnecting… · values from 14:29",
+        "Reconnecting… Values below are from 14:29.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want:?} in {texts:?}");
+    }
+    assert!(
+        !texts.iter().any(|t| t == "Connecting…"),
+        "the plain capsule is gone: {texts:?}"
+    );
+}
+
+// G8: with no values from an earlier link the capsule stays "Connecting…" and nothing is dated.
+#[test]
+fn connecting_with_no_earlier_values_keeps_the_plain_capsule() {
+    let rig = Rig::state("headphones.dark.stale");
+    let old = rig.device();
+    let mut device =
+        dc_api::DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
+    device.link = LinkState::Connecting;
+    let texts = painted_device_page(&rig, &device);
+    assert!(texts.iter().any(|t| t == "Connecting…"), "{texts:?}");
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t.contains("values from") || t.starts_with("Values below")),
+        "{texts:?}"
+    );
+}

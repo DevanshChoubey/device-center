@@ -189,7 +189,7 @@ pub(super) fn is_live(link: &LinkView) -> bool {
         LinkView::Live { .. } | LinkView::Snapshot { .. } => true,
         LinkView::Earlier { .. }
         | LinkView::NoValues
-        | LinkView::Connecting
+        | LinkView::Connecting { .. }
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
@@ -208,7 +208,7 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. } => true,
-        LinkView::Connecting | LinkView::NotConnected { .. } => false,
+        LinkView::Connecting { .. } | LinkView::NotConnected { .. } => false,
     }
 }
 

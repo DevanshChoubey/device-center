@@ -173,7 +173,7 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
         LinkView::Reconnecting { .. } => NavSub::Warn("Reconnecting…".to_owned()),
         // design/mock/index.html:786 ("Last seen …"), G8 ("Connecting…").
-        LinkView::Connecting | LinkView::NotConnected { .. } => {
+        LinkView::Connecting { .. } | LinkView::NotConnected { .. } => {
             NavSub::Seen(fresh_line(link, now, true).text)
         }
     }

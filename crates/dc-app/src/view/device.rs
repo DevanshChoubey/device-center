@@ -32,7 +32,12 @@ pub enum LinkView {
     /// Connected and nothing read yet.
     NoValues,
     /// A connection attempt is in progress.
-    Connecting,
+    Connecting {
+        /// When the newest value kept from an earlier link is from, if any value is kept (dc-api
+        /// keeps the values of a lost link while the user connects again). G41: those values are
+        /// old, never current.
+        earlier: Option<Timestamp>,
+    },
     /// Connected, but another app holds the control channel, so nothing can be read (G8).
     Busy,
     /// The link dropped and nothing is reconnecting it.
@@ -55,12 +60,28 @@ pub enum LinkView {
 /// The link and values of `snapshot` as one [`LinkView`].
 pub fn link_view(snapshot: &DeviceSnapshot) -> LinkView {
     match snapshot.link {
-        LinkState::Connecting => LinkView::Connecting,
+        LinkState::Connecting => LinkView::Connecting {
+            earlier: earlier_values(snapshot),
+        },
         LinkState::Reconnecting { lost_at } => LinkView::Reconnecting { lost_at },
         LinkState::Lost { at } => LinkView::Lost { at },
         LinkState::NotConnected { last_seen } => LinkView::NotConnected { last_seen },
         LinkState::Connected { .. } => connected_view(snapshot),
     }
+}
+
+/// When the newest value the snapshot holds is from. While no link is up, every value held is
+/// from an earlier link (a stale value says when its link dropped), so this is the time the
+/// page's "values from" line names; `None` when no reading has a value.
+fn earlier_values(snapshot: &DeviceSnapshot) -> Option<Timestamp> {
+    value_freshness(snapshot)
+        .iter()
+        .map(|f| match f {
+            Freshness::Live { received_at } => *received_at,
+            Freshness::Snapshot { read_at } => *read_at,
+            Freshness::Stale { since } => *since,
+        })
+        .max()
 }
 
 /// What a connected link shows: its newest current value, else values from an earlier link,
@@ -202,7 +223,18 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
         // G8 has no freshness copy for these: the mock's plain "Connected". Each value says
         // for itself that it is not read; a busy channel is a banner (`busy_note`).
         LinkView::NoValues | LinkView::Busy => fresh(FreshKind::Plain, "Connected".to_owned()),
-        LinkView::Connecting => fresh(FreshKind::Plain, "Connecting…".to_owned()),
+        // G41: over values from an earlier link the capsule is the mock's Reconnecting one.
+        LinkView::Connecting { earlier: None } => fresh(FreshKind::Plain, "Connecting…".to_owned()),
+        LinkView::Connecting { earlier: Some(_) } if short => {
+            fresh(FreshKind::Plain, "Connecting…".to_owned())
+        }
+        // design/mock/index.html:543
+        LinkView::Connecting {
+            earlier: Some(from),
+        } => fresh(
+            FreshKind::Stale,
+            format!("Reconnecting… · values from {}", day_time(from, now)),
+        ),
         // design/mock/index.html:540
         LinkView::Lost { at } if short => {
             fresh(FreshKind::Stale, format!("Link lost {}", day_time(at, now)))
@@ -532,8 +564,9 @@ mod tests {
     #[test]
     fn fresh_lines_for_undrawn_states_follow_g8() {
         let t = at("2026-11-25T14:29:00Z");
-        assert_eq!(line(LinkView::Connecting, false), "Connecting…");
-        assert_eq!(line(LinkView::Connecting, true), "Connecting…");
+        let none = LinkView::Connecting { earlier: None };
+        assert_eq!(line(none, false), "Connecting…");
+        assert_eq!(line(none, true), "Connecting…");
         assert_eq!(
             line(LinkView::Earlier { at: t }, false),
             "Connected · values from 14:29"
@@ -605,7 +638,13 @@ mod tests {
         let t = at("2026-11-25T14:29:00Z");
         let mut s = studio_cans(72);
         s.link = LinkState::Connecting;
-        assert_eq!(link_view(&s), LinkView::Connecting);
+        // The XM4's values are from the link that was live at 14:32 (the fixture), kept.
+        assert_eq!(
+            link_view(&s),
+            LinkView::Connecting {
+                earlier: Some(at("2026-11-25T14:32:00Z"))
+            }
+        );
         s.link = LinkState::Lost { at: t };
         assert_eq!(link_view(&s), LinkView::Lost { at: t });
         s.link = LinkState::Reconnecting { lost_at: t };

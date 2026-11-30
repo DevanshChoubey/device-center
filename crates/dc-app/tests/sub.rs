@@ -626,3 +626,55 @@ fn an_old_equalizer_alone_marks_the_sound_page() {
     let texts = painted_page(&rig, &device, SubPage::Sound);
     assert!(texts.iter().any(|t| t.starts_with("Values from ")));
 }
+
+/// The rig's lost XM4 as it is when the user connects again: the link is `Connecting`, and dc-api
+/// keeps the values of the earlier link (supervisor.rs `connecting` changes only the link), which
+/// went stale at 14:29 when the link was lost.
+fn connecting_over_old_values() -> (Rig, dc_api::DeviceSnapshot) {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = rig.device().clone();
+    assert!(matches!(device.link, LinkState::Lost { .. }));
+    device.link = LinkState::Connecting;
+    (rig, device)
+}
+
+// derived-doc: design/mock/index.html:629 (the Reconnecting banner: "Reconnecting…" and "Values
+// below are from 14:29."), commit 2428585. While a connection attempt runs over values from the
+// earlier link, every sub page marks them old with that banner.
+#[test]
+fn connecting_over_old_values_marks_them_old_on_every_sub_page() {
+    let (rig, device) = connecting_over_old_values();
+    for page in [
+        SubPage::Sound,
+        SubPage::Controls,
+        SubPage::Battery,
+        SubPage::About,
+    ] {
+        let texts = painted_page(&rig, &device, page);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Reconnecting… Values below are from 14:29."),
+            "{page:?} dates its old values: {texts:?}"
+        );
+    }
+}
+
+// With no values from an earlier link there is nothing to mark: a first connection attempt
+// draws no "values from" line (G8).
+#[test]
+fn connecting_with_no_earlier_values_marks_nothing() {
+    let (rig, old) = connecting_over_old_values();
+    let mut device =
+        dc_api::DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
+    device.link = LinkState::Connecting;
+    for page in [SubPage::Sound, SubPage::About] {
+        let texts = painted_page(&rig, &device, page);
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t.contains("values from") || t.starts_with("Values ")),
+            "{page:?} has no old values to mark: {texts:?}"
+        );
+    }
+}

@@ -57,6 +57,15 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
             "Reconnecting…".to_owned(),
             format!("Values below are from {}.", day_time(lost_at, now)),
         )),
+        // design/mock/index.html:629, G41: a connection attempt over values kept from an earlier
+        // link is the mock's Reconnecting: the values below are old.
+        LinkView::Connecting {
+            earlier: Some(from),
+        } => Some(banner(
+            BannerTone::Warn,
+            "Reconnecting…".to_owned(),
+            format!("Values below are from {}.", day_time(from, now)),
+        )),
         // design/mock/index.html:630; a device never seen has no values from "then" (G37).
         LinkView::NotConnected {
             last_seen: Some(at),
@@ -81,7 +90,7 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now) -> Option<LinkBanner> {
         | LinkView::Snapshot { .. }
         | LinkView::Earlier { .. }
         | LinkView::NoValues
-        | LinkView::Connecting => None,
+        | LinkView::Connecting { earlier: None } => None,
     }
 }
 
@@ -300,6 +309,22 @@ mod tests {
         assert_eq!(b.rest, "Last seen 14:29. Values below are from then.");
         s.link = dc_core::LinkState::NotConnected { last_seen: None };
         assert_eq!(link_banner(&s, &now()).unwrap().rest, "");
+    }
+
+    // derived-doc: design/mock/index.html:629, commit 2428585 (the Reconnecting banner); G41: a
+    // connection attempt over values kept from an earlier link says the same, with their time.
+    #[test]
+    fn connecting_over_old_values_draws_the_reconnecting_banner() {
+        let mut s = lost(studio_cans(72));
+        s.link = dc_core::LinkState::Connecting;
+        let b = link_banner(&s, &now()).unwrap();
+        assert_eq!(b.tone, BannerTone::Warn);
+        assert_eq!(b.bold, "Reconnecting…");
+        assert_eq!(b.rest, "Values below are from 14:29.");
+        // Nothing kept, nothing to date.
+        let mut empty = DeviceSnapshot::not_connected(s.id, None, None, None);
+        empty.link = dc_core::LinkState::Connecting;
+        assert_eq!(link_banner(&empty, &now()), None);
     }
 
     #[test]

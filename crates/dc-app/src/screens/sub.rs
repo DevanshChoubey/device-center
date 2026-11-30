@@ -86,6 +86,8 @@ pub fn show(
         // so. A sub page has no capsule: it draws the same line, from the same view data, as a
         // note, so no old value (About's firmware included) reads as current. On a link that is
         // current, a single reading still from an earlier link is marked the same way (G40).
+        // A connection attempt over values kept from an earlier link is marked by `link_banner`
+        // above (G41), so its arm below draws nothing more.
         let link = link_view(device);
         match link {
             LinkView::Earlier { .. } => {
@@ -103,7 +105,7 @@ pub fn show(
             | LinkView::NotConnected { .. }
             | LinkView::Busy
             | LinkView::NoValues
-            | LinkView::Connecting => {}
+            | LinkView::Connecting { .. } => {}
         }
         let page_ctx = Page { core, device, pal };
         match page {
