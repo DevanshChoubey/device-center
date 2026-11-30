@@ -8,13 +8,13 @@
 use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
 use egui::{
-    Align, Color32, CornerRadius, CursorIcon, Layout, Margin, Pos2, Rect, Response, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2,
-    scroll_area, vec2,
+    Align, Color32, CursorIcon, Layout, Margin, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, scroll_area, vec2,
 };
 
 use super::{Intent, headphones, home, settings, sub};
 use crate::core::AppCore;
+use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::Route;
@@ -120,7 +120,8 @@ fn shadow_color(spec: RgbaShadow) -> Color32 {
 
 /// `box-shadow: var(--float)` under `rect`: the drop shadow, then `base` over it so the shadow
 /// shows only outside the panel (CSS clips an outer shadow to outside the border box).
-fn float_panel(ui: &Ui, rect: Rect, corner: CornerRadius, base: Color32, pal: &Palette) {
+fn float_panel(ui: &Ui, rect: Rect, base: Color32, glass_spec: &GlassSpec, pal: &Palette) {
+    let corner = radius(glass_spec.radius);
     let spec = if pal.is_dark() {
         FLOAT_SHADOW_DARK
     } else {
@@ -131,13 +132,7 @@ fn float_panel(ui: &Ui, rect: Rect, corner: CornerRadius, base: Color32, pal: &P
         painter.add(shape);
     }
     painter.rect_filled(rect, corner, base);
-    painter.rect_filled(rect, corner, pal.glass);
-    painter.rect_stroke(
-        rect,
-        corner,
-        Stroke::new(SIDEBAR_BORDER_WIDTH, pal.line),
-        StrokeKind::Inside,
-    );
+    glass(ui, rect, glass_spec);
     // `inset 0 1px 0 var(--glass-hi)`: the lit top edge, inside the corners (gap G27).
     let inset = f32::from(corner.nw.max(corner.ne)).min(rect.height() / 2.0);
     let y = rect.top() + SIDEBAR_BORDER_WIDTH + 0.5;
@@ -178,7 +173,13 @@ fn sidebar(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Route> {
-    float_panel(ui, rect, radius(SIDEBAR_BORDER_RADIUS), pal.window, pal);
+    float_panel(
+        ui,
+        rect,
+        pal.window,
+        &GlassSpec::flat(SIDEBAR_BORDER_RADIUS, pal),
+        pal,
+    );
     let inner = rect.shrink(SIDEBAR_BORDER_WIDTH);
     let mut panel = ui.new_child(
         UiBuilder::new()
@@ -693,9 +694,9 @@ fn main_bar(ui: &mut Ui, rect: Rect, bar: &Bar, svgs: &mut Svgs, pal: &Palette) 
 }
 
 /// The glass pill behind a capsule: the float shadow, a base so the page does not read through
-/// (the mock blurs it, gap G20), the glass, the border and the lit top edge.
+/// (the mock blurs it; no blur, gaps G36 and G20), the glass, the border and the lit top edge.
 fn capsule_frame(ui: &Ui, rect: Rect, pal: &Palette) {
-    float_panel(ui, rect, radius(BACK_HEIGHT), pal.window, pal);
+    float_panel(ui, rect, pal.window, &GlassSpec::main_bar(pal), pal);
 }
 
 /// `.main-title`: a pill with the title, `left` its left edge and `centre` its middle.
