@@ -1,15 +1,17 @@
 //! The app's state without egui: the manager handle, the event pump, the route and closing.
 //! Nothing here blocks, so the UI thread can call it every frame.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use dc_api::{DeviceEvent, DeviceManager, DeviceSnapshot, Ticket};
-use dc_core::{Clock, LinkState, Timestamp};
+use dc_api::{ApiError, DeviceEvent, DeviceManager, DeviceSnapshot, Setting, Ticket};
+use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 use crate::boot::Boot;
 use crate::route::Route;
+use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
@@ -57,6 +59,11 @@ pub struct AppCore {
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
+    /// The writes in flight and the last refused request of each device.
+    pub(crate) writes: Writes,
+    /// The link each device had at the last refresh: the time it connected, or `None` while it
+    /// is not connected. A change is a new link, and ends the refusals of the old one.
+    links: BTreeMap<DeviceId, Option<Timestamp>>,
     /// A new page was shown and its scroll area has not been reset yet.
     scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
@@ -64,8 +71,22 @@ pub struct AppCore {
     /// Height a test adds below the page, so a page that draws little can be scrolled.
     #[cfg(feature = "test-seams")]
     pub(crate) extra_content: f32,
+    /// A test makes the app ask for another frame after every frame, as an animation that never
+    /// ends would.
+    #[cfg(feature = "test-seams")]
+    pub(crate) frames: FrameRequests,
     clock: Clock,
     tz: TimeZone,
+}
+
+/// How often a test has the app ask for a frame.
+#[cfg(feature = "test-seams")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameRequests {
+    /// Only when something changed (the app as it is).
+    OnDemand,
+    /// After every frame, as an animation that never ends would.
+    Forever,
 }
 
 impl AppCore {
@@ -82,10 +103,14 @@ impl AppCore {
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
+            writes: Writes::new(),
+            links: BTreeMap::new(),
             scroll_reset: false,
             scrolled: false,
             #[cfg(feature = "test-seams")]
             extra_content: 0.0,
+            #[cfg(feature = "test-seams")]
+            frames: FrameRequests::OnDemand,
             clock,
             tz,
         }
@@ -96,6 +121,8 @@ impl AppCore {
     pub fn tick(&mut self) -> TickOutcome {
         let mut changed = self.poll_boot();
         changed |= self.drain_events();
+        // An answered ticket is a change to draw: a refusal, or the end of a pending write.
+        changed |= !self.writes.poll().is_empty();
         if changed {
             self.refresh();
         }
@@ -124,6 +151,32 @@ impl AppCore {
     /// every one is shown as not connected.
     pub fn devices(&self) -> &[DeviceSnapshot] {
         &self.devices
+    }
+
+    /// Asks the device to change `setting` (what a screen's `Intent::Write` asks for). One
+    /// request per call; refused here, with nothing sent, while the device has one outstanding
+    /// (see [`Writes::request`]). Returns whether it was sent. Nothing is shown as applied: the
+    /// device's snapshot says when it is pending, confirmed or not confirmed.
+    pub(crate) fn request_write(&mut self, id: DeviceId, setting: Setting) -> bool {
+        let Some(manager) = &self.manager else {
+            // The manager is not there (still starting, or closing): nothing can be changed.
+            self.writes.refuse(id, setting, ApiError::NotConnected);
+            return false;
+        };
+        self.writes.request(manager, id, setting)
+    }
+
+    /// Whether a change of the device has been asked for and not yet answered. A setting's own
+    /// pending state is in the device's snapshot (`WriteState`); this is only that a request is
+    /// outstanding, for a screen that must not send a second.
+    pub fn write_pending(&self, id: DeviceId) -> bool {
+        self.writes.pending(id)
+    }
+
+    /// The last request of the device the manager refused before it reached the device (G8),
+    /// with the setting it was for. A confirmed or unconfirmed write is not a refusal.
+    pub fn write_refusal(&self, id: DeviceId) -> Option<(&Setting, &ApiError)> {
+        self.writes.refusal_of(id)
     }
 
     /// The current time and the time zone to show it in.
@@ -249,6 +302,25 @@ impl AppCore {
             for device in &mut self.devices {
                 device.link = not_connected(device.link);
                 device.make_stale(since);
+            }
+        }
+        self.expire_refusals();
+    }
+
+    /// Forgets the refusal of each device whose link is not the one it had at the last refresh
+    /// (it dropped, came back, or the manager shut down). Without it a request refused as the
+    /// link closed would come back as the current state on the next link.
+    fn expire_refusals(&mut self) {
+        for device in &self.devices {
+            let link = match device.link {
+                LinkState::Connected { since } => Some(since),
+                LinkState::Connecting
+                | LinkState::Reconnecting { .. }
+                | LinkState::Lost { .. }
+                | LinkState::NotConnected { .. } => None,
+            };
+            if self.links.insert(device.id, link) != Some(link) {
+                self.writes.forget_refusal(device.id);
             }
         }
     }

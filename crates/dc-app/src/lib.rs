@@ -15,6 +15,7 @@ pub mod testing;
 pub mod theme;
 pub mod view;
 pub mod widgets;
+pub mod writes;
 
 use std::sync::Arc;
 
@@ -103,6 +104,10 @@ impl eframe::App for DcApp {
         self.handle_close(ctx);
         if let Some(after) = outcome.repaint_after {
             ctx.request_repaint_after(after);
+        }
+        #[cfg(feature = "test-seams")]
+        if self.core.frames == core::FrameRequests::Forever {
+            ctx.request_repaint();
         }
     }
 

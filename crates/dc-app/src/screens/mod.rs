@@ -22,11 +22,39 @@
 //! change the page it returns an [`Intent`]; the shell applies it after drawing, as it does its
 //! own clicks.
 //!
-//! Task 17 (the device page) runs before Task 18 (the sub pages). It adds
-//! `Intent::Write(DeviceId, Setting)` (dropping `Copy` from `Intent` if `Setting` is not `Copy`),
-//! the dialog variants, and the pending and refusal reads through `&AppCore` that go with them,
-//! and owns whatever `AppCore` write and dialog state they need. The sub pages write through that
-//! variant and read those results; no other screen task changes `core.rs`.
+//! # Writes
+//!
+//! A screen changes a device by returning [`Intent::Write`] with the new [`Setting`] built from
+//! the confirmed value in the snapshot it was given (only while `view::device::can_write` holds
+//! for that reading). The shell applies it after drawing, through `AppCore::request_write`:
+//!
+//! - One request per click. While the device has a request outstanding, a second is refused
+//!   there and nothing is sent; the controls are also drawn as pending from the snapshot, so a
+//!   second click is not expected. Nothing is retried except by the user's own click ("Try
+//!   again" builds a new write from the `NotConfirmed` request).
+//! - What a setting shows comes only from its `WriteState` in the snapshot: the confirmed value,
+//!   with a write pending or not confirmed beside it. A screen keeps no write state of its own
+//!   and never shows the requested value as applied.
+//! - A request the manager refuses before it reaches the device (not connected, busy, not on the
+//!   model) is read back with [`AppCore::write_refusal`](crate::core::AppCore::write_refusal),
+//!   which names the `Setting` it was for: show it only on the control of that setting
+//!   (`Setting::Listening` on the mode line). [`AppCore::write_pending`](crate::core::AppCore::write_pending) says a request is
+//!   outstanding. Both are read through `&AppCore`.
+//! - A refusal belongs to the link it was made on. The app drops a device's refusal when that
+//!   device's link changes (it connects, drops or reconnects, or the manager shuts down), and
+//!   the device's next request replaces it. A screen never has to expire one itself, and a
+//!   refusal never shows on a later link.
+//! - A slider sends once, on release (`RangeOutcome::Released`), never while dragging.
+//!
+//! Task 18 (the sub pages) writes through this variant the same way. `headphones::footnote` and
+//! `view::headphones::eq_preset_label` are shared with it.
+//!
+//! # A page entered
+//!
+//! The frame a page is first drawn after a page change, the shell tells the widget kit
+//! ([`widgets::set_page_entered`](crate::widgets::set_page_entered)): switches draw their
+//! confirmed value at once instead of sliding from the value they had when the page was left,
+//! which would show a stale value moving to the current one.
 
 // Layout maths in points and floats, as in the widget kit (rule A8).
 #![expect(
@@ -44,15 +72,21 @@ pub mod sub;
 
 pub use shell::shell;
 
+use dc_api::Setting;
+use dc_core::DeviceId;
+
 use crate::route::Route;
 
 /// What a screen asks the shell to do after it has drawn.
 ///
-/// More variants arrive with the writes and dialogs (Task 17).
+/// The dialog variants arrive with Task 20.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     /// Go to a page (a click on a device card, a row that opens a sub page).
     Go(Route),
     /// Go one page back: a sub page to its device, any other page Home.
     Back,
+    /// Change a setting of a device. The setting is built from the confirmed value in the
+    /// snapshot; the device's answer comes back through the snapshot (see the module docs).
+    Write(DeviceId, Setting),
 }
