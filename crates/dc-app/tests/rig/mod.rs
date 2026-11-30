@@ -1046,6 +1046,94 @@ impl Rig {
         self.harness.snapshot(id);
     }
 
+    /// As [`Rig::snapshot`], against `<dir>/<name>.png` instead of `tests/snapshots/` (the
+    /// comparison pairs of `design/compare`).
+    ///
+    /// # Panics
+    /// When the frame differs from the stored image.
+    #[cfg(feature = "snapshots")]
+    pub fn snapshot_in(&mut self, dir: &std::path::Path, name: &str) {
+        self.harness.remove_cursor();
+        // As in `snapshot`: a pending segment's spinner must not depend on how many frames ran.
+        dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
+        self.settle_spinning();
+        let options = egui_kittest::SnapshotOptions::new().output_path(dir);
+        self.harness.snapshot_options(name, &options);
+    }
+
+    /// The first and last pixel row, in `y`, that have a pixel in `x` whose three colour channels
+    /// are all above `above` (light ink on a dark ground), in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn ink_rows(
+        &mut self,
+        x: std::ops::Range<u32>,
+        y: std::ops::Range<u32>,
+        above: u8,
+    ) -> Option<(u32, u32)> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        let mut rows = y.filter(|&row| {
+            x.clone()
+                .any(|col| frame.get_pixel(col, row).0[..3].iter().all(|&c| c > above))
+        });
+        let first = rows.next()?;
+        Some((first, rows.next_back().unwrap_or(first)))
+    }
+
+    /// The first pixel column, in `x`, that has a pixel in `y` whose three colour channels are all
+    /// above `above`, in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn first_ink_column(
+        &mut self,
+        x: std::ops::Range<u32>,
+        y: std::ops::Range<u32>,
+        above: u8,
+    ) -> Option<u32> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        x.into_iter().find(|&col| {
+            y.clone()
+                .any(|row| frame.get_pixel(col, row).0[..3].iter().all(|&c| c > above))
+        })
+    }
+
+    /// The colour (red, green, blue) of each pixel asked for, in a fresh render of the frame.
+    ///
+    /// # Panics
+    /// When the frame cannot be rendered.
+    #[cfg(feature = "snapshots")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test support: a frame that cannot be rendered must stop the test"
+    )]
+    pub fn pixels(&mut self, at: &[(u32, u32)]) -> Vec<[u8; 3]> {
+        self.harness.remove_cursor();
+        self.settle_spinning();
+        let frame = self.harness.render().expect("the frame renders");
+        at.iter()
+            .map(|&(x, y)| {
+                let [r, g, b, _] = frame.get_pixel(x, y).0;
+                [r, g, b]
+            })
+            .collect()
+    }
+
     /// The results of the snapshots checked so far, to be merged with those of the other rigs
     /// of a test (`egui_kittest` wants every result of a test handled together).
     #[cfg(feature = "snapshots")]

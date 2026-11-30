@@ -625,6 +625,85 @@ fn an_old_equalizer_alone_marks_the_sound_page() {
     assert!(texts.iter().any(|t| t.starts_with("Values from ")));
 }
 
+#[cfg(feature = "snapshots")]
+mod ink {
+    use super::*;
+
+    // derived-doc: design/mock/index.html:310-314 (`.eq`: 230 high, padding 22 20 10; the band's
+    // range input has the browser's 2 px margin and is 149 high), :273-275 (`.slider-row`:
+    // padding 6 16 16, as tall as its text; the label and the value shrink with the 100 % wide
+    // range input, so the track starts at x 468.8 and the thumb of +2 is at 774..=797), commit
+    // 2428585. Observed in `design/compare/sound.dark.mock.png` (Google Chrome 142, Linux,
+    // 2026-11-30): the "400" label's ink rows 388..=395, the "Clear Bass" label's top row 419, the
+    // Clear Bass thumb's first column 774, the "Enhancements" title's top row 508.
+    #[test]
+    fn the_sound_page_is_laid_out_as_the_mocks_is() {
+        let mut rig = Rig::state("sound.dark");
+        let freq = rig
+            .ink_rows(420..470, 375..405, 120)
+            .expect("the 400 label");
+        let label = rig
+            .ink_rows(372..470, 400..460, 120)
+            .expect("the Clear Bass label");
+        let thumb = rig
+            .first_ink_column(480..1040, 400..460, 235)
+            .expect("the Clear Bass thumb");
+        let title = rig
+            .ink_rows(360..560, 500..545, 200)
+            .expect("the Enhancements title");
+        assert!(
+            freq.0.abs_diff(388) <= 1 && freq.1.abs_diff(395) <= 1,
+            "{freq:?}"
+        );
+        assert!(label.0.abs_diff(419) <= 1, "{label:?}");
+        assert!(thumb.abs_diff(774) <= 1, "{thumb}");
+        // Two text boxes above it (the page title and the footnote) are rounded to whole pixels by
+        // the browser and not by egui (gap G44): up to 1 px each. The row bug was 8 px.
+        assert!(title.0.abs_diff(508) <= 2, "{title:?}");
+    }
+
+    // derived-doc: design/mock/index.html:312 (`.eq-band input`: 150 high in a column that leaves
+    // 149 once the browser's 2 px margins are taken), :193 (6 px track), commit 2428585. Observed
+    // in `design/compare/sound.light.mock.png` (Google Chrome 142, Linux, 2026-11-30): at the first
+    // band's column (x 440) the track, which is the only thing there but the thumb, spans rows
+    // 226..=374, 149 high; the card is white there. The slider took a fixed 150 before.
+    #[test]
+    fn an_eq_band_track_fills_its_slot_and_no_more() {
+        let mut rig = Rig::state("sound.light");
+        let rows: Vec<(u32, u32)> = (215..382).map(|y| (440, y)).collect();
+        let pixels = rig.pixels(&rows);
+        let covered: Vec<u32> = rows
+            .iter()
+            .zip(&pixels)
+            .filter(|(_, p)| p.iter().any(|&c| c < 252))
+            .map(|(&(_, y), _)| y)
+            .collect();
+        let (first, last) = (covered[0], covered[covered.len() - 1]);
+        assert_eq!(last - first + 1, 149, "{first}..={last}");
+    }
+
+    // derived-doc: design/mock/index.html:196 (`input:disabled { opacity: .4 }` fades the whole
+    // input, so its opaque white thumb hides its own shadow), commit 2428585. Observed in
+    // `design/compare/sound.light.stale.mock.png` (Google Chrome 142, Linux, 2026-11-30): the
+    // disabled Clear Bass thumb is a flat disc of 40 % white over the card, which is white, so
+    // its centre is (255, 255, 255). The shadow showed through it before.
+    #[test]
+    fn a_disabled_thumb_is_a_flat_pale_disc() {
+        // Observed in `sound.dark.stale.mock.png` (same capture): the dark thumb is 40 % white
+        // over the group's (48, 48, 48), centre (130, 130, 130) within 2 levels.
+        for (id, want) in [("sound.light.stale", 255_i32), ("sound.dark.stale", 130)] {
+            let mut rig = Rig::state(id);
+            // The centre of the Clear Bass thumb (+2) with the banner above.
+            let [centre] = rig.pixels(&[(786, 507)])[..] else {
+                panic!("one pixel was asked for");
+            };
+            assert!(
+                centre.iter().all(|&c| (i32::from(c) - want).abs() <= 2),
+                "{id}: {centre:?}"
+            );
+        }
+    }
+}
 /// The rig's lost XM4 as it is when the user connects again: the link is `Connecting`, and dc-api
 /// keeps the values of the earlier link (supervisor.rs `connecting` changes only the link), which
 /// went stale at 14:29 when the link was lost.

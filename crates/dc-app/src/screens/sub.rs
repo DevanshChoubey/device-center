@@ -16,9 +16,9 @@ use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::size::{
-    EQ_BAND_GAP, EQ_BAND_SLIDER_HEIGHT, EQ_GAP, EQ_HEIGHT, EQ_PAD_TOP, EQ_PAD_X, RANGE_THUMB,
-    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP,
-    SLIDER_ROW_PAD_X, SLIDER_VALUE_WIDTH,
+    EQ_BAND_GAP, EQ_BAND_SLIDER_HEIGHT, EQ_FREQ_LINE_HEIGHT, EQ_GAP, EQ_HEIGHT, EQ_PAD_BOTTOM,
+    EQ_PAD_TOP, EQ_PAD_X, EQ_VALUE_LINE_HEIGHT, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP,
+    SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
 };
 use crate::theme::text::{EQ_FREQ, EQ_VALUE, FOOTNOTE, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::Palette;
@@ -37,7 +37,7 @@ use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg;
-use crate::widgets::slider::{RangeOutcome, range};
+use crate::widgets::slider::{RangeOutcome, range, range_of_length, slider_row_columns};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// `.footnote` margin: top, sides (design/mock/index.html:178).
@@ -262,7 +262,20 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
         let center = rect.left() + EQ_PAD_X + (column + EQ_GAP) * count_f32(i) + column / 2.0;
         let value = gain.and_then(gain_text).unwrap_or_default();
         let value_galley = galley(ui, &value, EQ_VALUE, pal.text, f32::INFINITY);
-        let slider_top = top + value_galley.size().y + EQ_BAND_GAP;
+        let label = galley(ui, frequency, EQ_FREQ, pal.text_2, f32::INFINITY);
+        // The range input has the browser's 2 px margin and takes what the column leaves, after
+        // the line boxes of the value and the frequency, which the browser makes whole pixels
+        // (gap G44) and egui does not.
+        let (value_height, label_height) = (EQ_VALUE_LINE_HEIGHT, EQ_FREQ_LINE_HEIGHT);
+        let slider_height = (rect.bottom()
+            - EQ_PAD_BOTTOM
+            - top
+            - value_height
+            - label_height
+            - 2.0 * EQ_BAND_GAP
+            - 2.0 * RANGE_MARGIN)
+            .min(EQ_BAND_SLIDER_HEIGHT);
+        let slider_top = top + value_height + EQ_BAND_GAP + RANGE_MARGIN;
         if !value.is_empty() {
             let at = pos2(center - value_galley.size().x / 2.0, top);
             named_text(
@@ -275,7 +288,7 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
         }
         let slider = Rect::from_min_size(
             pos2(center - RANGE_THUMB / 2.0, slider_top),
-            vec2(RANGE_THUMB, EQ_BAND_SLIDER_HEIGHT),
+            vec2(RANGE_THUMB, slider_height),
         );
         // A gain the slider cannot hold is not drawn as a number, and the slider is off (A1).
         let usable = free && gain.is_some_and(|g| BAND_RANGE.contains(&g));
@@ -286,22 +299,22 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
                 .max_rect(slider)
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        let outcome = range(
+        let outcome = range_of_length(
             &mut track,
             gain.unwrap_or(0),
             *BAND_RANGE.start(),
             *BAND_RANGE.end(),
             true,
             usable,
+            slider_height,
             pal,
         );
         if let RangeOutcome::Released(level) = outcome {
             released = Some((index, level));
         }
-        let label = galley(ui, frequency, EQ_FREQ, pal.text_2, f32::INFINITY);
         let at = pos2(
             center - label.size().x / 2.0,
-            slider_top + EQ_BAND_SLIDER_HEIGHT + EQ_BAND_GAP,
+            slider_top + slider_height + RANGE_MARGIN + EQ_BAND_GAP,
         );
         named_text(
             ui,
@@ -317,16 +330,12 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
 /// The Clear Bass row (`.slider-row`, :273-275 and :712): the label, the slider and the gain.
 fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
-    let label = galley(
-        ui,
-        "Clear Bass",
-        SLIDER_LABEL,
-        pal.text_2,
-        SLIDER_LABEL_WIDTH,
-    );
     let text = gain_text(gain).unwrap_or_default();
     let value = galley(ui, &text, ROW_VALUE, pal.text_2, f32::INFINITY);
-    let content = RANGE_THUMB.max(label.size().y).max(value.size().y);
+    let columns = slider_row_columns(width - 2.0 * SLIDER_ROW_PAD_X, value.size().x);
+    let label = galley(ui, "Clear Bass", SLIDER_LABEL, pal.text_2, columns.label);
+    // The thumb overflows the row: `.slider-row` is as tall as its text (design/mock/index.html:273).
+    let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
         Sense::hover(),
@@ -352,16 +361,12 @@ fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutc
         );
         ui.painter().galley(at, value, pal.text_2);
     }
-    // The value box is 28 wide and right aligned: the slider ends before it.
+    // The browser's flex layout shrinks the label, the track and the value box to fit; the track
+    // has the range input's own 2 px margin.
+    let track_left = left + columns.label + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
-        pos2(
-            left + SLIDER_LABEL_WIDTH + SLIDER_ROW_GAP,
-            middle - RANGE_THUMB / 2.0,
-        ),
-        pos2(
-            right - SLIDER_VALUE_WIDTH - SLIDER_ROW_GAP,
-            middle + RANGE_THUMB / 2.0,
-        ),
+        pos2(track_left, middle - RANGE_THUMB / 2.0),
+        pos2(track_left + columns.track, middle + RANGE_THUMB / 2.0),
     );
     let usable = free && BAND_RANGE.contains(&gain);
     let mut track = ui.new_child(

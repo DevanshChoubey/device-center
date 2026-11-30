@@ -6,9 +6,53 @@ use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2
 use super::{black_shadow, faded, radius};
 use crate::theme::effect::{RANGE_DISABLED_OPACITY, RANGE_THUMB_SHADOW};
 use crate::theme::size::{
-    EQ_BAND_SLIDER_HEIGHT, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
+    EQ_BAND_SLIDER_HEIGHT, RANGE_MARGIN, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
+    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_VALUE_WIDTH,
 };
 use crate::theme::tokens::Palette;
+
+/// The widths a `.slider-row` gives its label, track and value (design/mock/index.html:273-275).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SliderRowColumns {
+    /// The label's width.
+    pub label: f32,
+    /// The track's width, without the range input's own margin.
+    pub track: f32,
+    /// The value's width.
+    pub value: f32,
+}
+
+/// The columns of a slider row `inner` wide (its width inside the padding), as the browser's flex
+/// layout sets them. The label is 100 wide, the range input is 100 % wide (plus its margin) and
+/// the value is 28 wide, with a gap between, so the three do not fit: each shrinks in proportion
+/// to its width, except that the value never goes below `value_min`, its text.
+/// derived-doc: design/mock/index.html:273-275, commit 2428585. Observed in the Chrome capture,
+/// 2026-11-30, for a 666 wide row: label 79.8, track 531.8, value 22.4.
+#[must_use]
+pub fn slider_row_columns(inner: f32, value_min: f32) -> SliderRowColumns {
+    let fixed = 2.0 * SLIDER_ROW_GAP + 2.0 * RANGE_MARGIN;
+    let label = SLIDER_LABEL_WIDTH;
+    let value = SLIDER_VALUE_WIDTH;
+    // Shrink all three by their share of the overflow (`flex-shrink: 1`, scaled by the width).
+    let over = label + inner + value + fixed - inner;
+    let total = label + inner + value;
+    let shrunk = value - over * value / total;
+    if shrunk >= value_min {
+        return SliderRowColumns {
+            label: label - over * label / total,
+            track: inner - over * inner / total,
+            value: shrunk,
+        };
+    }
+    // The value stops at its text (`min-width: auto`); the others share what is left.
+    let over = label + inner + value_min + fixed - inner;
+    let total = label + inner;
+    SliderRowColumns {
+        label: label - over * label / total,
+        track: inner - over * inner / total,
+        value: value_min,
+    }
+}
 
 /// What a slider reports in one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +96,9 @@ fn along_of(value: i8, length: f32, min: i8, max: i8) -> f32 {
 /// The thumb follows the pointer only while it is dragged and goes back to `value` after: the
 /// caller sends the [`RangeOutcome::Released`] value and shows what the device confirms. The
 /// horizontal slider is as wide as the space left; the vertical one has its minimum at the
-/// bottom (`writing-mode: vertical-lr; direction: rtl`) and is the EQ band's height. A slider
-/// that is not `enabled` is dimmed and reports nothing.
+/// bottom (`writing-mode: vertical-lr; direction: rtl`) and is as tall as the space left, at most
+/// the EQ band's 150 (`height: 150px`, which the flex column may shrink). A slider that is not
+/// `enabled` is dimmed and reports nothing.
 pub fn range(
     ui: &mut Ui,
     value: i8,
@@ -63,8 +108,36 @@ pub fn range(
     enabled: bool,
     pal: &Palette,
 ) -> RangeOutcome {
+    range_of_length(
+        ui,
+        value,
+        min,
+        max,
+        vertical,
+        enabled,
+        EQ_BAND_SLIDER_HEIGHT,
+        pal,
+    )
+}
+
+/// [`range`] with the length of a vertical track given (the EQ bands' slot is a little shorter
+/// than the default). A horizontal range ignores `length` and fills the width left.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "range's arguments plus the length"
+)]
+pub fn range_of_length(
+    ui: &mut Ui,
+    value: i8,
+    min: i8,
+    max: i8,
+    vertical: bool,
+    enabled: bool,
+    length: f32,
+    pal: &Palette,
+) -> RangeOutcome {
     let size = if vertical {
-        vec2(RANGE_THUMB, EQ_BAND_SLIDER_HEIGHT)
+        vec2(RANGE_THUMB, length)
     } else {
         vec2(ui.available_width(), RANGE_THUMB)
     };
@@ -174,13 +247,27 @@ fn paint(
             pos2(rect.left() + along_of(shown, rect.width(), min, max), y),
         )
     };
-    painter.rect_filled(
-        track,
-        radius(RANGE_TRACK_RADIUS),
-        faded(pal.fill_2, opacity),
-    );
     let thumb = Rect::from_center_size(thumb_center, vec2(RANGE_THUMB, RANGE_THUMB));
     let round = radius(RANGE_THUMB / 2.0);
+    let track_fill = if enabled {
+        pal.fill_2
+    } else {
+        faded(pal.fill_2, opacity)
+    };
+    painter.rect_filled(track, radius(RANGE_TRACK_RADIUS), track_fill);
     painter.add(black_shadow(RANGE_THUMB_SHADOW, opacity).as_shape(thumb, round));
+    if !enabled {
+        // `input:disabled { opacity: .4 }` fades the whole input (design/mock/index.html:196):
+        // the opaque thumb still hides its own shadow and the track under it, so it reads as a
+        // crisp pale disc. A disc of the group's colour under the faded thumb does the same here:
+        // the slider sits on `.group`, `--surface` over the window (design/mock/index.html:161).
+        painter.rect_filled(thumb, round, group_base(pal));
+    }
     painter.rect_filled(thumb, round, faded(Color32::WHITE, opacity));
+}
+
+/// The colour of a group's surface: `--surface` over the window, opaque.
+fn group_base(pal: &Palette) -> Color32 {
+    let [r, g, b, _] = pal.window.blend(pal.surface).to_srgba_unmultiplied();
+    Color32::from_rgb(r, g, b)
 }
