@@ -36,9 +36,11 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
 
 - Linux only. The Bluetooth backend is BlueZ over D-Bus, so BlueZ must be running. Windows and
   macOS have no Bluetooth backend yet and are not part of this release.
-- Sony protocol v1 only. Sony models that use protocol v2 (for example WH-1000XM5 and WH-1000XM6)
-  are not supported yet. Samsung Galaxy Buds and every other brand are not supported yet, even
-  though some of them show up in `dc list` as "not recognised".
+- The app shows settings for Sony protocol v1 only. `dc` also runs Sony protocol v2 models (for
+  example WH-1000XM5) and the Samsung Galaxy Buds Pro, untested on hardware; the app lists a Galaxy
+  device with its battery and connection but says its settings are not in the app yet. Every
+  other brand is not supported yet, even though some of them show up in `dc list` as "not
+  recognised".
 - Nothing is marked Verified on hardware. The target model is the Sony WH-1000XM4; its hardware
   check is still open, so expect rough edges.
 - Only one program can hold the headphones' control channel. Another app or daemon that holds it
