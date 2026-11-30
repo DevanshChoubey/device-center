@@ -31,3 +31,4 @@ interface to change files the request here; the wave reviewer decides.
 | 2026-12-01 | Nothing Task 1 | dc-core | Add `Brand::Nothing` (Nothing and CMF). | requested (Nothing plan) |
 | 2026-12-01 | Nothing Task 2 | dc-protocol | Add module `nothing` (`models`; later `frame`, `message`, `scrub`) and `NOTHING_UUID`. | requested (Nothing plan) |
 | 2026-12-01 | Nothing Tasks 3-4 | dc-protocol | Add `nothing::frame` (`Frame`, `Decoder`, `encode`, `crc16`, `next_seq`, `FrameError`) and `nothing::message` (`kind`, `Request`, `Message`, `Part`, `BatteryLevel`, `decode`, `MessageError`). | requested (Nothing plan) |
+| 2026-12-01 | Nothing Task 5 | dc-protocol, dc-api | Add `nothing::scrub::NothingScrubber` (`new(ScrubRules)`, `push`, `finish`) and `nothing::frame::Frame::to_wire`; `TapScrubber::Nothing` in `dc-api/src/frames.rs`, picked when the link service is `NOTHING_UUID`. | requested (Nothing plan) |

@@ -173,6 +173,71 @@ fn parse(raw: &[u8], has_crc: bool) -> Result<Frame, FrameError> {
     })
 }
 
+impl Frame {
+    /// The frame as bytes again: the same control word and sequence number, with a CRC iff the
+    /// control word says so. Re-encoding a decoded frame gives back the bytes it came from.
+    ///
+    /// # Errors
+    /// [`FrameError::TooLong`] when the payload does not fit a frame.
+    pub fn to_wire(&self) -> Result<Vec<u8>, FrameError> {
+        let crc_len = if self.control & CONTROL_HAS_CRC != 0 {
+            CRC_LEN
+        } else {
+            0
+        };
+        let total = HEADER_LEN
+            .saturating_add(self.payload.len())
+            .saturating_add(crc_len);
+        if total > MAX_FRAME_BYTES {
+            return Err(FrameError::TooLong { len: total });
+        }
+        let len =
+            u16::try_from(self.payload.len()).map_err(|_| FrameError::TooLong { len: total })?;
+        let mut out = Vec::with_capacity(total);
+        out.push(MAGIC);
+        out.extend_from_slice(&self.control.to_le_bytes());
+        out.extend_from_slice(&self.kind.to_le_bytes());
+        out.extend_from_slice(&len.to_le_bytes());
+        out.push(self.seq);
+        out.extend_from_slice(&self.payload);
+        if crc_len != 0 {
+            let crc = crc16(&out);
+            out.extend_from_slice(&crc.to_le_bytes());
+        }
+        Ok(out)
+    }
+}
+
+/// What the start of a buffer holds.
+pub(super) enum Scan {
+    /// An unfinished frame: wait for more bytes.
+    Incomplete,
+    /// A whole frame, this many bytes long.
+    Frame {
+        /// The frame.
+        frame: Frame,
+        /// Its length on the wire.
+        used: usize,
+    },
+    /// Not a frame (bad CRC or announced length); the caller drops the start byte and resyncs.
+    Bad(FrameError),
+}
+
+/// Reads one frame from the start of `buf`, which must begin with the start byte.
+pub(super) fn scan(buf: &[u8]) -> Scan {
+    match header(buf) {
+        Err(error) => Scan::Bad(error),
+        Ok(Header::Incomplete) => Scan::Incomplete,
+        Ok(Header::Frame { total, has_crc }) => match buf.get(..total) {
+            None => Scan::Incomplete,
+            Some(raw) => match parse(raw, has_crc) {
+                Ok(frame) => Scan::Frame { frame, used: total },
+                Err(error) => Scan::Bad(error),
+            },
+        },
+    }
+}
+
 /// Streaming decoder: feed received bytes, get frames and frame errors back.
 ///
 /// Bytes before a start byte are skipped. After any error the decoder drops that frame's start
@@ -204,24 +269,14 @@ impl Decoder {
             if self.pending.is_empty() {
                 break;
             }
-            match header(&self.pending) {
-                Ok(Header::Incomplete) => break,
-                Ok(Header::Frame { total, has_crc }) => {
-                    if self.pending.len() < total {
-                        break;
-                    }
-                    let result = self
-                        .pending
-                        .get(..total)
-                        .map_or(Err(FrameError::TooLong { len: total }), |raw| {
-                            parse(raw, has_crc)
-                        });
-                    // A good frame is consumed whole; a bad one costs its start byte only.
-                    let used = if result.is_ok() { total } else { 1 };
+            match scan(&self.pending) {
+                Scan::Incomplete => break,
+                Scan::Frame { frame, used } => {
                     self.pending.drain(..used);
-                    out.push(result);
+                    out.push(Ok(frame));
                 }
-                Err(error) => {
+                // A bad frame costs its start byte only.
+                Scan::Bad(error) => {
                     self.pending.drain(..1);
                     out.push(Err(error));
                 }
