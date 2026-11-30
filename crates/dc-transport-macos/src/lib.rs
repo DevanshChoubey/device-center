@@ -1,6 +1,6 @@
 //! The IOBluetooth backend for device-center: pure helpers (address, error, UUID, raw-data seams,
 //! run-loop bridge, event fan-out and link sink) and the macOS-only `sys` FFI layer, whose
-//! [`MacBluetooth`] lists paired devices on the `dc-iobluetooth` thread.
+//! `MacBluetooth` lists paired devices on the `dc-iobluetooth` thread.
 
 pub mod addr;
 pub mod bridge;
