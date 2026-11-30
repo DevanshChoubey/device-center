@@ -2,7 +2,7 @@
 //! `dc-transport-macos`; [`MacTransport`] adapts it to [`Transport`].
 //!
 //! Listing and forgetting work; `open` and `events` come with the RFCOMM and notification tracks
-//! (M4a, M4b). `scan` and `pair` keep the [`Transport`] defaults (`NotOnThisPlatform`) on macOS.
+//! (M4a, M4b). `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on macOS.
 
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
