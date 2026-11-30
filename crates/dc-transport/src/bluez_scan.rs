@@ -423,10 +423,12 @@ pub(crate) enum StartResult {
 /// An exception to rule C3 (one trait per seam): this second trait has only the test fake as a
 /// second implementation. It is what makes the scan task testable at all.
 pub(crate) trait Backend: Send + Sync + 'static {
-    /// Looks up the default adapter and whether it is powered.
+    /// Looks up the default adapter and whether it is powered, opening the scan's D-Bus
+    /// connection first when there is none.
     fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>>;
-    /// `SetDiscoveryFilter` (BR/EDR) and `StartDiscovery`, on the adapter of the last lookup.
-    /// The returned future is run in its own task and is never dropped half-way.
+    /// `SetDiscoveryFilter` (BR/EDR) and `StartDiscovery`, on the adapter of the last lookup
+    /// (or, with none cached, one it looks up itself). The returned future is run in its own
+    /// task and is never dropped half-way.
     fn start(&self) -> BoxFuture<'static, StartResult>;
     /// Drops the scan's D-Bus connection and the adapter looked up on it. The caller first drops
     /// every stream opened on it. The next `lookup` opens a fresh connection.
@@ -469,11 +471,13 @@ async fn look_up(conn: &Mutex<Conn>) -> Result<Adapter, LookupFailure> {
 /// [`Backend`] over bluer, on a D-Bus connection of the scan's own (not the transport's).
 ///
 /// Dropping the last clone of a bluer `Session` (and of every `Adapter` and stream opened on it)
-/// closes the connection, but not at once. Measured on this machine (bluer 0.17.4, BlueZ with
-/// hci0, 2026-11-30; throwaway probe, not committed): with no call in flight the bus name goes
-/// after about 30 s (bluer's event task waits out three 10 s `RemoveMatch` calls), and after a
-/// discovery token was dropped with it, after about 120 s (bluer waits for the `StopDiscovery`
-/// reply). That `StopDiscovery` still goes out at once: `Discovering: no` came within 50 ms.
+/// closes the connection, but not at once. Measured on one machine (bluer 0.17.4, bluetoothd
+/// 5.85, 2026-11-30; throwaway probe): with no call in flight the bus name went after about 30 s,
+/// and when a discovery token was dropped with it, after about 120 s. The `StopDiscovery` that
+/// token sends still went out at once (`Discovering: no` after about 50 ms, in either drop
+/// order). The causes are read from bluer's source, not measured: its event task waits out three
+/// 10 s `RemoveMatch` calls once the I/O task is aborted, and its stop task waits up to its 120 s
+/// `TIMEOUT` for the `StopDiscovery` reply.
 struct BluerBackend {
     conn: Arc<Mutex<Conn>>,
 }
@@ -531,9 +535,10 @@ impl Backend for BluerBackend {
     /// can), so the orphan cannot be stopped by name. Its client is this connection, though:
     /// once the connection closes, BlueZ's disconnect watch removes it (`discovery_disconnect`,
     /// src/adapter.c at 79162c10). This drops the scan's `Session` and `Adapter`; the scan task
-    /// has already dropped its streams. The connection then closes about 30 s later (see
-    /// [`BluerBackend`]), and the orphan goes with it. Until then BlueZ may keep discovering
-    /// after a pause. The next lookup opens a fresh connection, a new BlueZ client.
+    /// has already dropped its streams. The connection then closes, measured at about 30 s
+    /// with no call in flight (see [`BluerBackend`]), and the orphan should go with it (inferred:
+    /// no real orphan was reproduced on a bluer connection). Until then BlueZ may keep
+    /// discovering after a pause. The next lookup opens a fresh connection, a new BlueZ client.
     fn clear_orphan(&self) {
         let old = std::mem::take(&mut *lock(&self.conn));
         drop(old);
@@ -1417,9 +1422,11 @@ mod tests {
         }
     }
 
-    /// The call sequence of the scripted backend: the seam of the scan task. Like the bluer
-    /// backend, it can start, read and watch only on an adapter that a lookup found, and
-    /// `clear_orphan` drops that adapter with its connection. Lookups are not logged.
+    /// The call sequence of the scripted backend: the seam of the scan task. It can start, read
+    /// and watch only on an adapter that a lookup found, and `clear_orphan` drops that adapter
+    /// with its connection. That is stricter than the bluer backend, whose `start` looks an
+    /// adapter up itself when none is cached: the scan task must not rely on it. Lookups are not
+    /// logged.
     struct Fake {
         calls: Mutex<Vec<&'static str>>,
         script: Mutex<std::collections::VecDeque<Step>>,
