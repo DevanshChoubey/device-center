@@ -282,3 +282,41 @@ pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
 270 in 3e 01 00 00 00 00 00 01 3c\n\
 280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
 280 out 3e 01 00 00 00 00 00 01 3c\n";
+
+// derived-upstream: sonySocketV2.js:_parseSupportFunctionInfo (:151-164) reads `07 xx n (id
+// priority)*n`; this T1 list `07 00 01 28 00 00` carries one byte more than 3 + 2n (checksum
+// 0c+06+07+01+28 = 42). Upstream accepts it; we refuse the exact length (rule A8), and init must
+// end at once with a typed error: no re-ask, no T2 GET. c7d169b, computed by hand.
+pub(super) const T1_TRAILING_BYTE: &str = "# provenance: derived-upstream\n\
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+10 in 3e 01 01 00 00 00 00 02 3c\n\
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
+20 out 3e 01 01 00 00 00 00 02 3c\n\
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c\n\
+30 in 3e 01 00 00 00 00 00 01 3c\n\
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c\n\
+40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
+40 out 3e 01 00 00 00 00 00 01 3c\n\
+50 in 3e 01 01 00 00 00 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 06 07 00 01 28 00 00 42 3c\n\
+60 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// derived-upstream: as T1_TRAILING_BYTE for the command-2 list `07 00 01 32 00 00` (checksum
+// 0e+01+06+07+01+32 = 4f), after the T1 list of `T2_SILENT`. c7d169b, computed by hand.
+pub(super) const T2_TRAILING_BYTE: &str = "# provenance: derived-upstream\n\
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+10 in 3e 01 01 00 00 00 00 02 3c\n\
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
+20 out 3e 01 01 00 00 00 00 02 3c\n\
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c\n\
+30 in 3e 01 00 00 00 00 00 01 3c\n\
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c\n\
+40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
+40 out 3e 01 00 00 00 00 00 01 3c\n\
+50 in 3e 01 01 00 00 00 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6b 00 02 3c\n\
+60 out 3e 01 01 00 00 00 00 02 3c\n\
+60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
+70 in 3e 01 00 00 00 00 00 01 3c\n\
+80 in 3e 0e 01 00 00 00 06 07 00 01 32 00 00 4f 3c\n\
+80 out 3e 01 00 00 00 00 00 01 3c\n";

@@ -121,6 +121,13 @@ pub enum MessageError {
         /// The missing feature.
         what: &'static str,
     },
+    /// The device's own support list rules the feature out (v2): `what` is the reason, as a
+    /// sentence fragment. Unlike [`MessageError::NotOnModel`] it names no model.
+    #[error("{what}")]
+    NotListed {
+        /// Why the request cannot be made, from the support list.
+        what: &'static str,
+    },
     /// A text field (firmware version, host name) is not valid UTF-8.
     #[error("text in the message is not valid UTF-8")]
     BadUtf8,
@@ -1201,6 +1208,9 @@ pub(super) fn battery_parts(
     payload: &[u8],
     charging: fn(u8) -> Option<bool>,
 ) -> Result<Vec<(Part, Option<Battery>)>, MessageError> {
+    // The patterns end in `..`: trailing bytes are accepted, as upstream does and v1 always did.
+    // On v2 the THD replies may carry threshold bytes after the levels (a local choice, recorded
+    // in docs/upstream-sync.md, not the exact length of plan call 4).
     // A bud or case level of 0 means the part did not report: not 0%. Upstream skips a bud at 0
     // and stores a case at 0 (`_parseBatteryStatus`); the case is our deviation (rule A1).
     let reported = |level: u8, status: u8| {

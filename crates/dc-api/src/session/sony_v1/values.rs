@@ -203,6 +203,7 @@ pub(super) fn text_read_error(error: &MessageError, what: &'static str) -> ReadE
         | MessageError::OutOfRange { .. }
         | MessageError::UnknownMode { .. }
         | MessageError::NotOnModel { .. }
+        | MessageError::NotListed { .. }
         | MessageError::NotPorted { .. } => read_error(error),
     }
 }
@@ -229,8 +230,26 @@ pub(super) fn read_error(error: &MessageError) -> ReadError {
             what: "message",
             raw: 0,
         },
-        MessageError::NotOnModel { what } | MessageError::NotPorted { what } => {
-            ReadError::InvalidValue { what, raw: 0 }
-        }
+        MessageError::NotOnModel { what }
+        | MessageError::NotListed { what }
+        | MessageError::NotPorted { what } => ReadError::InvalidValue { what, raw: 0 },
+    }
+}
+
+/// The typed error for a support list (`07`) that did not decode: the device replied, so it is
+/// never `NoReply` (rules A1 and A3). A wrong length names the length received.
+pub(super) fn support_read_error(error: &MessageError) -> ReadError {
+    match error {
+        MessageError::TooShort { len, .. } => ReadError::InvalidValue {
+            what: "support list length",
+            raw: u32::try_from(*len).unwrap_or(u32::MAX),
+        },
+        MessageError::Empty
+        | MessageError::OutOfRange { .. }
+        | MessageError::UnknownMode { .. }
+        | MessageError::BadUtf8
+        | MessageError::NotOnModel { .. }
+        | MessageError::NotListed { .. }
+        | MessageError::NotPorted { .. } => read_error(error),
     }
 }

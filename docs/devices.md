@@ -51,10 +51,14 @@ columns are empty):
     it are refused.
   - On a device with the `0x19` type, noise control is read but writes are refused.
 - 🟡 on Linux, protocol v1: WH-1000XM3 and WH-1000XM4 advertise v1 upstream. For the other 11
-  the upstream config names no protocol; they work only if the device offers the v1 service.
+  the upstream config names no protocol; they run v1 or v2, by the service the device advertises.
 - Hardware checklist for the first v2 owner (record firmware, OS and date; then `dc record` a
   session and commit it as an observed fixture):
   - Which T1/T2 functions are listed?
+  - Are the T1 and T2 support lists exactly `3 + 2n` bytes? We refuse a list with trailing bytes
+    (upstream accepts them), so init would stop with an "invalid support list length" error on
+    every reading; see [upstream-sync.md](upstream-sync.md).
+  - Do the battery replies (`23`/`25`) carry bytes after the levels?
   - Does `36 02` (or `36 00`) return the host list (call 3 of the plan; see
     [upstream-sync.md](upstream-sync.md))?
   - Does each write confirm by read-back?

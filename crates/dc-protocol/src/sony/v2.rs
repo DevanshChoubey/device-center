@@ -210,16 +210,17 @@ impl Context {
 }
 
 /// The error for a noise-control request on a device that listed no ambient-sound type.
-const NO_NC: MessageError = MessageError::NotOnModel {
-    what: "noise control",
+const NO_NC: MessageError = MessageError::NotListed {
+    what: "the device lists no noise-control function",
 };
 
 /// The command payload for a request on protocol v2. Validates first and never substitutes a
 /// value.
 ///
 /// # Errors
-/// Any error of [`Request::validate`]; [`MessageError::NotOnModel`] for a battery the device did
-/// not list, for noise control when the device listed no type, for noise cancelling on a type
+/// Any error of [`Request::validate`]; [`MessageError::NotListed`] for a battery the device did
+/// not list and for noise control when the device listed no type; [`MessageError::NotOnModel`] for
+/// noise cancelling on a type
 /// without it, for wind reduction off the wind type and for an auto-power-off setting the model's
 /// kind cannot express (`WhenTakenOff` on a timed model, `After` on a plain one);
 /// [`MessageError::NotPorted`] for noise control on the adaptive-ambient type.
@@ -239,11 +240,9 @@ pub fn payload(
             Ok(vec![OP_GET_SUPPORT, VALUE_FIXED])
         }
         Request::Battery(kind) => {
-            let code = context
-                .battery_code(*kind)
-                .ok_or(MessageError::NotOnModel {
-                    what: "battery type not listed by the device",
-                })?;
+            let code = context.battery_code(*kind).ok_or(MessageError::NotListed {
+                what: "the device lists no battery function for this part",
+            })?;
             Ok(vec![OP_GET_BATTERY, code])
         }
         Request::Equalizer => Ok(vec![OP_GET_EQ, context.eq_inquiry]),
@@ -783,6 +782,7 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
 #[cfg(test)]
 mod tests {
     use dc_core::{Battery, Part, Percent};
+    use proptest::prelude::*;
 
     use super::super::frame::MessageType;
     use super::super::v1::{
@@ -793,6 +793,32 @@ mod tests {
     use crate::model::SonyCaps;
 
     // `sonySocketV2.js` is at commit c7d169b throughout; line numbers are in that file.
+
+    // Rule E1: an invariant, not an expected value, so no provenance is needed. Whatever bytes a
+    // device sends, in any kind and under any support list, decoding returns a result and never
+    // panics. The first byte is biased towards the opcodes the decoder knows.
+    proptest! {
+        #[test]
+        fn decode_never_panics(
+            kind in any::<u8>(),
+            opcode in prop_oneof![
+                any::<u8>(),
+                proptest::sample::select(vec![
+                    0x01u8, 0x05, 0x07, 0x23, 0x25, 0x27, 0x29, 0x37, 0x39, 0x47, 0x49, 0x57,
+                    0x59, 0x67, 0x69, 0xE7, 0xE9, 0xF7, 0xF9, 0xFB, 0xFD,
+                ]),
+            ],
+            rest in proptest::collection::vec(any::<u8>(), 0..64),
+            support in proptest::collection::vec(any::<u8>(), 0..24),
+        ) {
+            let mut payload = vec![opcode];
+            payload.extend_from_slice(&rest);
+            let context = Context::from_support(&support);
+            let _ = decode(MessageType::from_byte(kind), &payload, &context);
+            let _ = decode(MessageType::Command1, &payload, &Context::default());
+            let _ = decode(MessageType::Command2, &payload, &context);
+        }
+    }
 
     fn battery(level: u8, charging: Option<bool>) -> Battery {
         Battery {
@@ -823,7 +849,8 @@ mod tests {
     // derived-upstream: `_getCurrentState` :1401-1430 `if/else if` chains. EQ order PRESET_EQ
     // (0x50 -> 00), EBB (0x51 -> 01), NON_CUSTOMIZABLE (0x52 -> 02), AND_ERRORCODE (0x57 -> 04),
     // CUSTOM_EQ (0x55 -> 31), else EBB (01), codes from `EqInquiryType` sonyConfig.js :152-158.
-    // ASM order :1421-1430: 0x6D, 0x6B, 0x68, 0x67, 0x66, else unset. [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // ASM order :1421-1430: 0x6D, 0x6B, 0x68, 0x67, 0x66, else unset. [sonySocketV2.js +
+    // sonyConfig.js, c7d169b]
     #[test]
     fn context_from_support_eq_and_asm_order() {
         assert_eq!(Context::from_support(&[0x55, 0x51]).eq_inquiry, 0x01);
@@ -849,7 +876,8 @@ mod tests {
     }
 
     // derived-upstream: `_parseProtocolInfo` :97-118 reads payload[1..5] as one big-endian u32
-    // and splits it into major (high 16) and minor (low 16); it ignores shorter payloads. [sonySocketV2.js, c7d169b]
+    // and splits it into major (high 16) and minor (low 16); it ignores shorter payloads.
+    // [sonySocketV2.js, c7d169b]
     #[test]
     fn protocol_info_is_big_endian_u16_pair() {
         let c = Context::default();
@@ -895,7 +923,8 @@ mod tests {
     }
 
     // derived-upstream: `_parseSupportFunctionInfoV2` :195 has the same layout as T1 but is the
-    // handler of the COMMAND_2 reply (`PTV2T2.CONNECT_RET_SUPPORT_FUNCTION`, call at :1237). [sonySocketV2.js, c7d169b]
+    // handler of the COMMAND_2 reply (`PTV2T2.CONNECT_RET_SUPPORT_FUNCTION`, call at :1237).
+    // [sonySocketV2.js, c7d169b]
     #[test]
     fn support_t2_only_on_command_2() {
         let c = Context::default();
@@ -913,7 +942,8 @@ mod tests {
     // derived-upstream: `_parseBatteryStatus` :286-330 and `BatteryType` sonyConfig.js :76-83:
     // 08/09/0A are single/dual/case THD, laid out as the indicator types (level then status;
     // dual has two pairs). `BatteryStatus` :85-90: 00 not charging, 01 charging, 03 charged.
-    // 0x25 is `POWER_NTFY_STATUS`, 0x23 `POWER_RET_STATUS` (sonyConfig.js :318-357). [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // 0x25 is `POWER_NTFY_STATUS`, 0x23 `POWER_RET_STATUS` (sonyConfig.js :318-357).
+    // [sonySocketV2.js + sonyConfig.js, c7d169b]
     #[test]
     fn battery_thd_codes_map_to_kinds() {
         let c = Context::default();
@@ -959,7 +989,8 @@ mod tests {
     }
 
     // derived-upstream: `BatteryStatus.UNKNOWN` = 02 (sonyConfig.js :85-90). Upstream folds it
-    // into "discharging" (:293-298); we report it as unknown (rule A1). [sonySocketV2.js + sonyConfig.js, c7d169b]
+    // into "discharging" (:293-298); we report it as unknown (rule A1). [sonySocketV2.js +
+    // sonyConfig.js, c7d169b]
     #[test]
     fn battery_status_02_is_unknown_charging() {
         let c = Context::default();
@@ -974,7 +1005,8 @@ mod tests {
     }
 
     // derived-upstream: `_parseBatteryStatus` :305 clamps with `Math.min(payload[2], 100)`; a
-    // level above 100 is impossible for a real device, so we reject rather than clamp (rule A8). [sonySocketV2.js, c7d169b]
+    // level above 100 is impossible for a real device, so we reject rather than clamp (rule A8).
+    // [sonySocketV2.js, c7d169b]
     #[test]
     fn battery_level_above_100_is_an_error() {
         let c = Context::default();
@@ -1010,8 +1042,8 @@ mod tests {
                 &SonyCaps::NONE,
                 &Context::default()
             ),
-            Err(MessageError::NotOnModel {
-                what: "battery type not listed by the device"
+            Err(MessageError::NotListed {
+                what: "the device lists no battery function for this part"
             })
         );
     }
@@ -1183,8 +1215,8 @@ mod tests {
         );
         assert_eq!(
             payload(&req, &caps, &Context::default()),
-            Err(MessageError::NotOnModel {
-                what: "noise control"
+            Err(MessageError::NotListed {
+                what: "the device lists no noise-control function"
             })
         );
     }
@@ -1192,7 +1224,8 @@ mod tests {
     // derived-upstream: `_parseAmbientSoundControl` :343-411 for the dual type (0x17): payload
     // `67 t 01 on amb voice level`; `on` 00 is off (:365), else `amb` 00 is ANC_ON (:380), voice is
     // payload[len-2] and the level payload[len-1] (:388-392). `NCASM_RET_PARAM` 67 / `NTFY` 69
-    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
+    // (sonyConfig.js :341-344). [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the
+    // algorithm]
     #[test]
     fn nc_decode_dual_type() {
         assert_eq!(
@@ -1452,8 +1485,8 @@ mod tests {
                 &caps,
                 &Context::default()
             ),
-            Err(MessageError::NotOnModel {
-                what: "noise control"
+            Err(MessageError::NotListed {
+                what: "the device lists no noise-control function"
             })
         );
     }
@@ -1659,7 +1692,8 @@ mod tests {
     // `handleMessageType1` :1162-1165 to `_parseAutomaticPowerOff` :896 (length 4, sub-type 05).
     // The two refusals mirror v1 (`auto_power_off_bytes`) for a model of the other kind (rule A1).
     // Turning off sends time `00` on a timed model too: that is our rule from the Task 3 brief
-    // (plan 2026-11-30-sony-v2), not upstream, which sends the stored time (`docs/upstream-sync.md`).
+    // (plan 2026-11-30-sony-v2), not upstream, which sends the stored time
+    // (`docs/upstream-sync.md`).
     // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn auto_power_off_set_payloads() {

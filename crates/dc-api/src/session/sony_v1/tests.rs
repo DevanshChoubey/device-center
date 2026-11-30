@@ -46,7 +46,8 @@ const ID: [u8; 16] = [0xab; 16];
 
 // derived-upstream: sonySocketV1.js:handleMessageType1 (COMMON_NTFY_BATTERY_LEVEL 0x13) +
 // sonySocketBase.js:_encodeAck, c7d169b, computed by hand from the algorithm.
-// NTFY battery single 55% (0x37) not charging, device seq 1 (13 replies came before), acknowledged with seq 0.
+// NTFY battery single 55% (0x37) not charging, device seq 1 (13 replies came before), acknowledged
+// with seq 0.
 const NTFY_55: &str = "2000 in 3e 0c 01 00 00 00 04 13 00 37 00 5b 3c\n\
 2000 out 3e 01 00 00 00 00 00 01 3c\n";
 // derived-upstream: as NTFY_55; then NTFY 60% (0x3c, escaped as 3d 2c) charging (0x01), device
@@ -57,7 +58,8 @@ const NTFY_60: &str = "2100 in 3e 0c 00 00 00 00 04 13 00 3d 2c 01 60 3c\n\
 // derived-upstream: sonySocketV1.js:setAmbientSoundControl (WH-1000XM4 has wind noise
 // reduction: 68 02 11 02 00 01 00 0c for Ambient, voice off, level 12) then our read-back GET
 // (_getAmbientSoundControl, asm type 02); c7d169b, computed by hand from the algorithm.
-// Our seq after init is 1 (13 commands were sent). The read-back step is our deviation (rule A5), not upstream.
+// Our seq after init is 1 (13 commands were sent). The read-back step is our deviation (rule A5),
+// not upstream.
 const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
 1010 in 3e 01 00 00 00 00 00 01 3c\n\
 1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\

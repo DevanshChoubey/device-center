@@ -41,6 +41,8 @@ const V1_NTFY_VOICE: u8 = 0x49;
 
 // Reply and notification opcodes of v2 (`sonyConfig.js` `PayloadTypeV2T1`, `PayloadTypeV2T2`).
 const V2_RET_DEVICE_INFO: u8 = 0x05;
+/// The support list reply, in both command types (`PayloadTypeV2T1` and `PayloadTypeV2T2`).
+const V2_RET_SUPPORT: u8 = 0x07;
 const V2_RET_BATTERY: u8 = 0x23;
 const V2_NTFY_BATTERY: u8 = 0x25;
 const V2_RET_POWER_PARAM: u8 = 0x27;
@@ -90,6 +92,9 @@ pub(super) enum Protocol {
 /// The reading a payload that did not decode belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Failed {
+    /// The support list (`Want::Support` or `Want::Support2`): the device answered, but the list
+    /// cannot be read, so init ends with a typed error instead of asking again.
+    Support(Want),
     /// One of the settings read after the state, or the paired hosts.
     Setting(Want),
     /// The firmware version.
@@ -260,6 +265,7 @@ fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
     match kind {
         MessageType::Command1 => match (opcode, param) {
             (V2_RET_DEVICE_INFO, _) => Some(Failed::Firmware),
+            (V2_RET_SUPPORT, _) => Some(Failed::Support(Want::Support)),
             (V2_RET_BATTERY | V2_NTFY_BATTERY, code) => {
                 Some(Failed::Battery(code.and_then(v2_battery_kind)))
             }
@@ -284,6 +290,7 @@ fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
             _ => None,
         },
         MessageType::Command2 => match (opcode, param) {
+            (V2_RET_SUPPORT, _) => Some(Failed::Support(Want::Support2)),
             (V2_RET_VOICE | V2_NTFY_VOICE, Some(V2_SUB_VOICE)) => {
                 Some(Failed::Setting(Want::VoiceNotifications))
             }

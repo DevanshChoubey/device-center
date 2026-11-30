@@ -9,7 +9,7 @@
 //! firmware (:1370-1371). A reading the list rules out is `Unsupported` with a reason naming the
 //! device's list (rule A1), never asked, and never overwritten by a missing reply.
 
-use dc_core::{Part, PartReading, Reading};
+use dc_core::{Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, asm_type_for};
 
@@ -19,11 +19,11 @@ use super::{FEATURE_EQUALIZER, Session};
 use crate::DeviceSnapshot;
 
 /// An empty v2 support list (`_getCurrentState` :1370-1371 reads nothing more).
-const NOTHING_LISTED: &str = "the device reported no supported functions";
+pub(super) const NOTHING_LISTED: &str = "the device reported no supported functions";
 /// A part of the model whose battery kind the v2 list names no function for (:1383-1395).
-const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this part";
+pub(super) const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this part";
 /// The v2 list names no ambient-sound type (:1421-1435).
-const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
+pub(super) const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
 /// Our deviation: upstream reads the ten-band equalizer (:1414-1415); it is not ported.
 pub(super) const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
 
@@ -31,6 +31,38 @@ fn unsupported_because<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {
         reason: reason.to_owned(),
     }
+}
+
+/// Whether `reading` is `Unsupported` for a reason the previous link's support list gave.
+fn is_list_reason<T>(reading: &Reading<T>) -> bool {
+    matches!(
+        reading,
+        Reading::Unsupported { reason }
+            if [NOTHING_LISTED, NO_BATTERY_FUNCTION, NO_NC_FUNCTION].contains(&reason.as_str())
+    )
+}
+
+fn forget<T>(reading: &mut Reading<T>) {
+    if is_list_reason(reading) {
+        *reading = Reading::Error(ReadError::NotConnected);
+    }
+}
+
+/// A new link has not seen its support list yet, so what the last link's list ruled out is not
+/// known (rule A2). It shows what a fresh link shows ([`DeviceSnapshot::not_connected`]): a
+/// battery part not read yet is absent, any other reading is `Error(NotConnected)`. The model's
+/// own gates (`TEN_BANDS`, features the model lacks) are not list reasons and stay.
+pub(super) fn forget_list_reasons(s: &mut DeviceSnapshot) {
+    s.battery.retain(|p| !is_list_reason(&p.reading));
+    forget(&mut s.listening);
+    forget(&mut s.equalizer);
+    forget(&mut s.speak_to_chat);
+    forget(&mut s.speak_to_chat_config);
+    forget(&mut s.dsee);
+    forget(&mut s.pause_when_taken_off);
+    forget(&mut s.auto_power_off);
+    forget(&mut s.voice_notifications);
+    forget(&mut s.paired_hosts);
 }
 
 /// Every reading but the firmware: the device listed nothing.
@@ -90,12 +122,13 @@ impl Session {
         self.protocol.context().is_none_or(|context| context.listed)
     }
 
-    /// Whether the support list was seen on this link, so a refresh reads instead of re-running
-    /// init.
+    /// Whether this link got what init needs, so a refresh reads instead of re-running init. On
+    /// v1 that is the support list; on v2 it is a completed init (both lists), so a refresh after
+    /// a failed init runs init again, as on v1, and `initialised` can still become true.
     pub(super) fn learned(&self) -> bool {
         match self.protocol {
             Protocol::V1 => self.asm_type.is_some(),
-            Protocol::V2 { .. } => self.protocol.context().is_some(),
+            Protocol::V2 { .. } => self.initialised,
         }
     }
 

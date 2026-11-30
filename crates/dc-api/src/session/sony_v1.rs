@@ -87,9 +87,10 @@ mod values;
 mod write;
 
 use self::protocol::{Failed, Protocol};
+use self::reads::forget_list_reasons;
 use self::values::{
-    Replies, Want, freshness, gate, observe, parts_of, read_error, text_read_error, time_out,
-    unsupported, update,
+    Replies, Want, freshness, gate, observe, parts_of, read_error, support_read_error,
+    text_read_error, time_out, unsupported, update,
 };
 use self::write::PendingWrite;
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -372,6 +373,9 @@ struct Session {
     write: Option<PendingWrite>,
     /// The init exchange completed on this link at least once.
     initialised: bool,
+    /// Set when a support list arrived that could not be read; init then ends with this error
+    /// on every reading it would have read (rule A1: the device did reply).
+    support_error: Option<ReadError>,
 }
 
 impl Session {
@@ -399,6 +403,7 @@ impl Session {
             replies: Replies::default(),
             write: None,
             initialised: false,
+            support_error: None,
         }
     }
 
@@ -430,6 +435,7 @@ impl Session {
             // device reports it on this link.
             make_all_stale(s, now);
             clear_busy(s);
+            forget_list_reasons(s);
             if !listening_on {
                 s.listening = unsupported(FEATURE_LISTENING, model);
             }
@@ -490,16 +496,22 @@ impl Session {
     }
 
     async fn init(&mut self) -> Result<(), Stop> {
+        self.support_error = None;
         let firmware = (Want::Firmware, self.replies.get(Want::Firmware));
         if !self.ask(&Request::ProtocolInfo, Want::Protocol).await? {
             debug!("protocol info not answered; init failed");
-            self.init_failed(firmware.1);
+            self.init_failed(firmware.1, &ReadError::NoReply);
             return Ok(());
         }
         self.send_request(&Request::Firmware).await?;
         if !self.ask(&Request::SupportFunctions, Want::Support).await? {
             debug!("support functions not answered; init failed");
-            self.init_failed(firmware.1);
+            self.init_failed(firmware.1, &ReadError::NoReply);
+            return Ok(());
+        }
+        if let Some(error) = self.support_error.take() {
+            debug!("support functions unreadable; init failed");
+            self.init_failed(firmware.1, &error);
             return Ok(());
         }
         if self.protocol.asks_support2()
@@ -508,7 +520,12 @@ impl Session {
                 .await?
         {
             debug!("command-2 support functions not answered; init failed");
-            self.init_failed(firmware.1);
+            self.init_failed(firmware.1, &ReadError::NoReply);
+            return Ok(());
+        }
+        if let Some(error) = self.support_error.take() {
+            debug!("command-2 support functions unreadable; init failed");
+            self.init_failed(firmware.1, &error);
             return Ok(());
         }
         self.read_device(vec![firmware]).await?;
@@ -591,7 +608,7 @@ impl Session {
         .await?;
         for (want, before) in wanted {
             if self.replies.get(want) == before {
-                self.no_reply(want);
+                self.unread(want, &ReadError::NoReply);
             }
         }
         Ok(())
@@ -956,16 +973,16 @@ impl Session {
         self.replies.bump(want);
     }
 
-    /// The setting `want` is unanswered: its reading becomes `Error(NoReply)`.
-    fn setting_no_reply(&mut self, want: Want) {
+    /// The setting `want` could not be read: its reading becomes `Error(error)`.
+    fn setting_unread(&mut self, want: Want, error: &ReadError) {
         self.state.send_modify(|s| match want {
-            Want::SpeakToChat => s.speak_to_chat = Reading::Error(ReadError::NoReply),
-            Want::SpeakToChatConfig => s.speak_to_chat_config = Reading::Error(ReadError::NoReply),
-            Want::Dsee => s.dsee = Reading::Error(ReadError::NoReply),
-            Want::PauseWhenTakenOff => s.pause_when_taken_off = Reading::Error(ReadError::NoReply),
-            Want::AutoPowerOff => s.auto_power_off = Reading::Error(ReadError::NoReply),
-            Want::VoiceNotifications => s.voice_notifications = Reading::Error(ReadError::NoReply),
-            Want::PairedHosts => s.paired_hosts = Reading::Error(ReadError::NoReply),
+            Want::SpeakToChat => s.speak_to_chat = Reading::Error(error.clone()),
+            Want::SpeakToChatConfig => s.speak_to_chat_config = Reading::Error(error.clone()),
+            Want::Dsee => s.dsee = Reading::Error(error.clone()),
+            Want::PauseWhenTakenOff => s.pause_when_taken_off = Reading::Error(error.clone()),
+            Want::AutoPowerOff => s.auto_power_off = Reading::Error(error.clone()),
+            Want::VoiceNotifications => s.voice_notifications = Reading::Error(error.clone()),
+            Want::PairedHosts => s.paired_hosts = Reading::Error(error.clone()),
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -1031,6 +1048,10 @@ impl Session {
         };
         let reading_error = read_error(error);
         match failed {
+            Failed::Support(want) => {
+                self.support_error = Some(support_read_error(error));
+                self.replies.bump(want);
+            }
             Failed::Setting(want) => self.setting_failed(want, error),
             Failed::Firmware => {
                 self.state
@@ -1085,57 +1106,59 @@ impl Session {
         });
     }
 
-    fn no_reply(&mut self, want: Want) {
+    fn unread(&mut self, want: Want, error: &ReadError) {
         match want {
             Want::Protocol | Want::Support | Want::Support2 => {}
             Want::Firmware => self
                 .state
-                .send_modify(|s| s.firmware = Reading::Error(ReadError::NoReply)),
+                .send_modify(|s| s.firmware = Reading::Error(error.clone())),
             Want::Battery(kind) => {
                 for part in parts_of(kind) {
                     if self.model.parts.contains(part) {
-                        self.set_part(*part, Reading::Error(ReadError::NoReply));
+                        self.set_part(*part, Reading::Error(error.clone()));
                     }
                 }
             }
             Want::Listening => self
                 .state
-                .send_modify(|s| s.listening = Reading::Error(ReadError::NoReply)),
+                .send_modify(|s| s.listening = Reading::Error(error.clone())),
             Want::Equalizer => self
                 .state
-                .send_modify(|s| s.equalizer = Reading::Error(ReadError::NoReply)),
+                .send_modify(|s| s.equalizer = Reading::Error(error.clone())),
             Want::SpeakToChat
             | Want::SpeakToChatConfig
             | Want::Dsee
             | Want::PauseWhenTakenOff
             | Want::AutoPowerOff
             | Want::VoiceNotifications
-            | Want::PairedHosts => self.setting_no_reply(want),
+            | Want::PairedHosts => self.setting_unread(want, error),
         }
     }
 
-    /// Init gave up: every reading the init would have read becomes `NoReply`, except the
-    /// firmware if its reply already arrived (`firmware_before` is the reply count at init start).
-    fn init_failed(&mut self, firmware_before: u32) {
+    /// Init gave up: every reading the init would have read becomes `Error(error)` (`NoReply`
+    /// when the device did not answer, a typed error when it answered with a list we cannot
+    /// read), except the firmware, which is `NoReply` if its reply did not arrive (`firmware_before`
+    /// is the reply count at init start).
+    fn init_failed(&mut self, firmware_before: u32, error: &ReadError) {
         if self.replies.get(Want::Firmware) == firmware_before {
-            self.no_reply(Want::Firmware);
+            self.unread(Want::Firmware, &ReadError::NoReply);
         }
         if !self.listed() {
             // An empty v2 list: the other readings are unsupported, not unanswered.
             return;
         }
         for kind in self.askable_kinds() {
-            self.no_reply(Want::Battery(kind));
+            self.unread(Want::Battery(kind), error);
         }
         if self.listening_on() {
-            self.no_reply(Want::Listening);
+            self.unread(Want::Listening, error);
         }
         if self.equalizer_on() {
-            self.no_reply(Want::Equalizer);
+            self.unread(Want::Equalizer, error);
         }
         for want in SETTING_READS {
             if has_setting(self.model, want) {
-                self.no_reply(want);
+                self.unread(want, error);
             }
         }
     }

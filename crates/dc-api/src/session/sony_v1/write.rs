@@ -445,7 +445,9 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
             feature: what,
             model,
         },
-        MessageError::NotPorted { what } => ApiError::NotSupported { reason: what },
+        MessageError::NotListed { what } | MessageError::NotPorted { what } => {
+            ApiError::NotSupported { reason: what }
+        }
         MessageError::OutOfRange { what, .. } => ApiError::InvalidValue { what },
         MessageError::Empty
         | MessageError::TooShort { .. }

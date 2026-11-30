@@ -457,6 +457,8 @@ fn is_address(window: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::super::frame::{Decoder, MessageType};
     use super::*;
 
@@ -495,6 +497,50 @@ mod tests {
         p.extend_from_slice(b"Laptop");
         p.push(0x01);
         p
+    }
+
+    proptest! {
+        // Rule E1: an invariant, not an expected value. Whatever frames arrive on a v2 link
+        // (host-list opcodes included), the scrubber returns the same number of frames, each of
+        // which still decodes: masking never changes a length, so it never breaks a frame.
+        #[test]
+        fn v2_scrubber_keeps_every_frame_decodable(
+            payloads in proptest::collection::vec(
+                (
+                    proptest::sample::select(vec![0x0cu8, 0x0e]),
+                    any::<u8>(),
+                    prop_oneof![
+                        proptest::collection::vec(any::<u8>(), 0..80),
+                        (
+                            proptest::sample::select(vec![0x37u8, 0x39]),
+                            proptest::sample::select(vec![0x00u8, 0x02]),
+                            proptest::collection::vec(any::<u8>(), 0..80),
+                        )
+                            .prop_map(|(op, sub, mut rest)| {
+                                rest.insert(0, sub);
+                                rest.insert(0, op);
+                                rest
+                            }),
+                    ],
+                ),
+                0..6,
+            ),
+        ) {
+            let mut stream = Vec::new();
+            for (kind, seq, payload) in &payloads {
+                stream.extend(encode(&Frame {
+                    kind: MessageType::from_byte(*kind),
+                    seq: *seq,
+                    payload: payload.clone(),
+                }));
+            }
+            let mut scrubber = Scrubber::v2(rules());
+            let mut out = scrubber.push(&stream).bytes;
+            out.extend(scrubber.finish().bytes);
+            let frames = Decoder::new().push(&out);
+            prop_assert_eq!(frames.len(), payloads.len());
+            prop_assert!(frames.iter().all(Result::is_ok));
+        }
     }
 
     #[test]

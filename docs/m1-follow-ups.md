@@ -133,6 +133,12 @@ Not in that plan, each still to do:
 - Voice-notification volume.
 - The codec and upscaling indicators (`12 02`, `12 03`).
 - Pairing mode.
+- M2 screen brief: offer no noise-control mode change on a device whose list names the `0x19`
+  type (the CLI already answers `NotSupported` before any byte).
+- Owner decision: whether the T2 support list must be exactly `3 + 2n` bytes while nothing reads
+  its contents (`docs/upstream-sync.md`).
+- Code shape: v1 keeps its noise-control type in `Session::asm_type`, v2 in `Protocol::V2`;
+  folding v1's into `Protocol::V1 { asm_type }` would finish the seam.
 - Connect, disconnect and unpair of hosts; source switch.
 - Speak-to-chat focus on voice; quick access; power off from phone.
 - App screens.
