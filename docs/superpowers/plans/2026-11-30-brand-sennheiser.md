@@ -619,3 +619,13 @@ None is sensitive (A4); no confirmation prompt.
   and earbuds in `dc` (seven models, untested on hardware)".
 
 - [ ] Docs only; no code.
+
+## Owner rulings (2026-11-30)
+
+These override anything above that disagrees.
+
+1. **App list before first connect:** not in this plan. A never-connected Sennheiser stays out of the app list (the CLI shows "Sennheiser, model not read yet"); listing it needs mock copy first and is a follow-up.
+2. **`Recognition::Brand`:** follow-up, not in this plan.
+3. **Models:** include Momentum Wireless 5 with a deviation row naming upstream's `modalais` typo; exclude Momentum True Wireless 3. Fix `docs/brands.md` to say 7 models.
+4. **Hardware:** no owner device; guessed payload lengths and the single EQ GET stay on the `docs/devices.md` checklist; Supported (Untested).
+5. **`Brand` enum:** no coordinated merge. Each brand adds its variant; merge conflicts are additive and resolved by keeping every variant. **CLI:** `dc set <device> sennheiser …`. Sennheiser wins over Fast Pair.
