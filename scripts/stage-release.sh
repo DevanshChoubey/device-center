@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fills <stage-dir> with everything a release package of device-center holds, whatever its
 # format (tar.gz, MSI, dmg, ...):
-#   device-center, dc                       the binaries (device-center.exe, dc.exe for Windows)
+#   device-center, dcx                      the binaries (device-center.exe, dcx.exe for Windows)
 #   LICENSE, LICENSING.md, NOTICE           our licence and the upstream notices
 #   README.md, CHANGELOG.md
 #   licenses/Inter-OFL-1.1.txt              licence of the embedded Inter font
@@ -16,7 +16,9 @@
 # missing).
 # Every file under assets/fonts and crates/dc-app/assets that the app embeds must be covered by a
 # licence entry below; a new asset without one fails the build instead of shipping unlicensed.
-# SOURCE names libdbus-sys only when <target> contains "linux" (only Linux links libdbus).
+# SOURCE names libdbus-sys only for Linux targets (only Linux links libdbus). $PYTHON overrides
+# python3 (the Windows job sets it: there `python3` can be the Microsoft Store stub); on Windows
+# (Git Bash) `cygpath` gives the native path python needs.
 #
 # Test-only: STAGE_SKIP_THIRD_PARTY=1 skips scripts/third-party-licenses.py (so the stage then
 # lacks THIRD-PARTY-LICENSES.md and the third-party licence files). Only
@@ -35,6 +37,12 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 bin_dir=$(cd "$bin_dir" && pwd)
 mkdir -p "$dir/licenses"
 dir=$(cd "$dir" && pwd)
+
+python_cmd=${PYTHON:-python3}
+# Windows (Git Bash): native programs get native paths.
+native() {
+  if command -v cygpath > /dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+}
 
 exe=""
 case "$target" in *windows*) exe=".exe" ;; esac
@@ -72,7 +80,7 @@ done <<< "$assets"
 mkdir -p "$dir/licenses"
 chmod 0755 "$dir" "$dir/licenses"
 
-for bin in device-center dc; do
+for bin in device-center dcx; do
   if [ ! -x "$bin_dir/$bin$exe" ]; then
     echo "missing executable $bin_dir/$bin$exe" >&2
     exit 1
@@ -88,11 +96,12 @@ done
 
 repo=$(sed -n 's/^repository = "\(.*\)"$/\1/p' "$root/Cargo.toml")
 tag="v${version}"
-libdbus=""
 case "$target" in
-  *linux*)
-    libdbus=", including libdbus-sys,"$'\n'"    whose crate holds the C sources of the libdbus that is linked in (see NOTICE)"
-    ;;
+  *-linux-*)
+    deps="    published on crates.io (https://crates.io/crates/<name>/<version>), including libdbus-sys,
+    whose crate holds the C sources of the libdbus that is linked in (see NOTICE);" ;;
+  *)
+    deps="    published on crates.io (https://crates.io/crates/<name>/<version>);" ;;
 esac
 cat > "$dir/SOURCE" <<SRC
 Corresponding source of device-center ${version}
@@ -105,17 +114,17 @@ source of the binaries in this archive is:
       ${repo}/tree/${tag}
       ${repo}/archive/refs/tags/${tag}.tar.gz
   * every dependency, at the exact version pinned in Cargo.lock of that tag. The versions are
-    published on crates.io (https://crates.io/crates/<name>/<version>)${libdbus};
+${deps}
   * the Rust standard library of the Rust 1.100 toolchain named in rust-toolchain.toml.
 
 The release page also carries device-center-${version}-vendor.tar.gz: this project's source at
 ${tag} together with all crate sources fetched by 'cargo vendor' (its dependencies
 resolve offline after unpacking), so the source is available from the same place as the binaries.
 Build command of the binaries:
-  cargo build --release --locked --no-default-features -p dc-app -p dc-cli
+  cargo build --release --locked --no-default-features --target ${target} -p dc-app -p dc-cli
 SRC
 if [ "${STAGE_SKIP_THIRD_PARTY:-0}" != 1 ]; then
-  (cd "$root" && python3 scripts/third-party-licenses.py "$target" "$dir") >&2
+  (cd "$root" && "$python_cmd" scripts/third-party-licenses.py "$target" "$(native "$dir")") >&2
 fi
 find "$dir" -type d -exec chmod 0755 {} +
-find "$dir" -type f ! -name "device-center$exe" ! -name "dc$exe" -exec chmod 0644 {} +
+find "$dir" -type f ! -name "device-center$exe" ! -name "dcx$exe" -exec chmod 0644 {} +

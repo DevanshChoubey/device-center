@@ -23,7 +23,7 @@ mod snapshot;
 pub mod testing;
 mod ticket;
 
-/// The `tracing` targets of device-center's own crates that `dc --log` may show. No third-party
+/// The `tracing` targets of device-center's own crates that `dcx --log` may show. No third-party
 /// crate belongs here: bluer and zbus log object paths that hold addresses (D7). The front ends
 /// import only `dc-api` (rule C1), so the list lives here.
 pub const LOG_TARGETS: &[&str] = &[

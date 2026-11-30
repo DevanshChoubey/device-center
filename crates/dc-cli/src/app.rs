@@ -1,4 +1,4 @@
-//! Starting the device manager for one `dc` run, waking on its changes, Ctrl-C, and the id-key
+//! Starting the device manager for one `dcx` run, waking on its changes, Ctrl-C, and the id-key
 //! directory.
 
 use std::io::Write as _;
@@ -17,7 +17,7 @@ use dc_core::{Clock, DeviceId};
 use crate::Failure;
 use crate::args::Cli;
 
-/// Frames waiting for `dc record` to write them; more are counted as dropped (bounded, rule D2).
+/// Frames waiting for `dcx record` to write them; more are counted as dropped (bounded, rule D2).
 const FRAME_QUEUE: usize = 4096;
 
 /// Wakes the main thread when the device API reports a change (its repaint callback), or on
@@ -45,14 +45,14 @@ impl Wake {
     }
 }
 
-/// A running device manager and what `dc` needs around it.
+/// A running device manager and what `dcx` needs around it.
 pub(crate) struct App {
     pub(crate) manager: DeviceManager,
     pub(crate) wake: Arc<Wake>,
     pub(crate) clock: Clock,
-    /// Every frame, for `dc record`.
+    /// Every frame, for `dcx record`.
     pub(crate) frames: Option<Receiver<FrameRecord>>,
-    /// Frames `dc record` could not queue.
+    /// Frames `dcx record` could not queue.
     pub(crate) dropped: Arc<AtomicUsize>,
     /// Whether the frames come from a device or a replayed fixture (`--replay`).
     pub(crate) recorded_from: RecordedFrom,
@@ -142,7 +142,7 @@ impl App {
         }
     }
 
-    /// Closes every link (rule D4) and stops the manager. Returns the frame queue (for `dc
+    /// Closes every link (rule D4) and stops the manager. Returns the frame queue (for `dcx
     /// record` to take the last frames) and how many frames it could not hold.
     pub(crate) fn stop(self) -> (Option<Receiver<FrameRecord>>, usize) {
         let _ = self.manager.shutdown().wait();
@@ -206,7 +206,7 @@ fn start_replay(
     _repaint: Repaint,
     _config: ManagerConfig,
 ) -> Result<DeviceManager, Failure> {
-    Err(Failure::new(1, "This build of dc cannot replay fixtures."))
+    Err(Failure::new(1, "This build of dcx cannot replay fixtures."))
 }
 
 #[cfg(feature = "replay")]

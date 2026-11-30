@@ -16,7 +16,7 @@ use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
 /// The interim notice of Task 3, no longer drawn.
-const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 /// The interim sentence for a model with no session, no longer drawn.
 const NOT_SUPPORTED: &str = "This model is recognised, but not supported yet";
 /// What a Sony model's pages draw; a positive control for the checks that these are absent.
@@ -123,7 +123,7 @@ fn unported_galaxy_shows_the_mock_banner() {
     rig.show(Screen::Device);
     assert!(rig.has("Pocket Buds"));
     assert!(rig.has(&format!("{UNPORTED_MODEL} support is not ported yet.")));
-    assert!(!rig.has("`dc` CLI"), "no CLI path");
+    assert!(!rig.has("`dcx` CLI"), "no CLI path");
     assert!(!rig.has(NOT_SUPPORTED));
     assert!(!rig.has(NOTICE));
     // The mock's About group (:1042) draws a Firmware row, so that text is the page's own here.

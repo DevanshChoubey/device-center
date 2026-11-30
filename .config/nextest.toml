@@ -1,7 +1,7 @@
 # cargo-nextest configuration.
 #
 # A hanging test must fail, not hang CI (Task 9 review, M3). A test is reported slow after 30 s
-# and killed after 4 periods (120 s). The slowest tests today are the `dc` command-line tests,
+# and killed after 4 periods (120 s). The slowest tests today are the `dcx` command-line tests,
 # which replay fixtures in real time (a write that is never confirmed waits 5 s for the device);
 # 120 s leaves ample room for them under coverage instrumentation on a loaded runner.
 

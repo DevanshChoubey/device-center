@@ -2,14 +2,14 @@
 
 Use the test build from the track's PR: the **Checks** tab › the workflow run › **Artifacts**.
 After 0.2.0 the release files work too. Pair the WH-1000XM4 in the OS settings first and
-connect it. In every command below, `<id>` is the short id `dc list` prints.
+connect it. In every command below, `<id>` is the short id `dcx list` prints.
 
 **When a step fails, capture all of these and attach them to the report:**
 1. The OS version: Windows `winver`; macOS  › About This Mac.
-2. `dc --log debug list 2> list-log.txt` and `dc --log debug status <id> 2> status-log.txt`.
-3. `dc record <id> --out xm4-<os>.txt` for about 20 s while you press the headphones' NC/ambient
+2. `dcx --log debug list 2> list-log.txt` and `dcx --log debug status <id> 2> status-log.txt`.
+3. `dcx record <id> --out xm4-<os>.txt` for about 20 s while you press the headphones' NC/ambient
    button. The fixture has the address and name replaced.
-4. For a frame-level problem only: `dc --trace-frames status <id> 2> frames.txt`. Frames can hold
+4. For a frame-level problem only: `dcx --trace-frames status <id> 2> frames.txt`. Frames can hold
    personal data (firmware, settings). Read it before sharing.
 5. A screenshot of the app in the failing state.
 
@@ -105,9 +105,9 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **M-0 Install.** Open `device-center-<v>-aarch64-apple-darwin.dmg` and drag `device-center`
   to Applications. The first launch: Finder › Applications › right-click `device-center` ›
   **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
-- **M-1 Does `dc` prompt or die** (do this first). In Terminal, run
+- **M-1 Does `dcx` prompt or die** (do this first). In Terminal, run
   `/Applications/device-center.app/Contents/MacOS/dcx list`.
-  - Expect a Bluetooth permission prompt, for Terminal or for `dc`. Allow it.
+  - Expect a Bluetooth permission prompt, for Terminal or for `dcx`. Allow it.
   - If the process instead ends with "Abort trap", or the log mentions a missing usage
     description, record it: the embedded plist did not take effect.
   - Capture `log show --last 2m --predicate 'process == "tccd"' > tcc.txt`. That file names
@@ -123,7 +123,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **M-9 App.** As W-8, without the console check.
 - **M-10 Permission denied.**
   - Turn off device-center (and Terminal) in System Settings › Privacy & Security › Bluetooth.
-    Run `…/dc list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
+    Run `…/dcx list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
     device-center is not allowed to use Bluetooth; allow it in the system's privacy settings`
     and exit 1.
   - With the XM4 still connected, open the app: the XM4 card shows that same reason followed by
@@ -136,12 +136,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     Bluetooth error: the Bluetooth adapter is switched off`.
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
   unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
-- **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dc list` shows its UUIDs and
+- **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dcx list` shows its UUIDs and
   PnP ID; repeat after a reboot of the Mac, and after the XM4 was paired on a different Mac or OS
   install. A paired device with a cold cache shows as "not identified yet", never "not
   recognised" or "not supported"; after M4b's one-shot SDP query it identifies and the card
   fills in. (Unverified before this gate: whether macOS keeps SDP records for every paired
   device across reboots.)
 
-Report per step: pass or fail, the OS version, the XM4 firmware from `dc status`, the date and
+Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and
 the captured files.

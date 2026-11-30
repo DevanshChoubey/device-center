@@ -335,7 +335,7 @@ fn confirm_xm5_names_the_cli() {
         &[
             "Pair WH-1000XM5 with this computer?",
             "Likely Sony WH-1000XM5 (from its name)",
-            "In the dc command-line tool for now, once it is confirmed as that model. Untested on hardware.",
+            "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.",
             "Pair",
         ],
     );
@@ -541,7 +541,7 @@ fn success_xm5_names_the_cli() {
         &rig,
         &[
             "Recognised as Sony WH-1000XM5",
-            "Matched by the model information it reported. Its settings are in the dc command-line tool for now.",
+            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now.",
         ],
     );
     // The app has no screens for it, so it does not claim to read it.
@@ -886,7 +886,6 @@ fn timeout_closes_the_passkey_dialog() {
     rig.add_run_ms(58_000);
     shows(&rig, &["Does this code match?"]);
     rig.add_run_ms(4_000);
-    rig.add_until_failed();
     hides(&rig, &["Does this code match?", "482 915"]);
     assert!(rig.says(
         "Pairing timed out. WH-1000XM5 did not finish pairing within 60 seconds. Nothing was paired."
@@ -933,7 +932,7 @@ fn pairing_on_a_platform_without_a_backend() {
 }
 
 // Round 2, M11 (coordinator ruling): an Err(ApiError) from `pair` returns to the list with app
-// copy, never dc-api's Display text, which hints at the CLI (`dc list`). The sentence is interim
+// copy, never dc-api's Display text, which hints at the CLI (`dcx list`). The sentence is interim
 // (gap G75; the mock draws no such state).
 #[test]
 fn a_refused_pair_shows_app_copy_not_the_cli_hint() {
@@ -948,7 +947,7 @@ fn a_refused_pair_shows_app_copy_not_the_cli_hint() {
         "the manager refused before the radio"
     );
     shows(&rig, &["This device can't be paired from here."]);
-    hides(&rig, &["dc list", "no paired device matches"]);
+    hides(&rig, &["dcx list", "no paired device matches"]);
     assert!(!matches!(rig.add_view(), AddView::Failed { .. }));
     hides(&rig, &["Pair Galaxy Buds Pro with this computer?"]);
 }
