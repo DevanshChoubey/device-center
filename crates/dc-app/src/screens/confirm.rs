@@ -3,9 +3,10 @@
 //!
 //! It names the device, its model, the part (the whole device) and the effect (rule A4). It
 //! returns an [`Intent`] and never calls the manager: Confirm is [`Intent::ConfirmDialog`], and
-//! Cancel (the button or Escape) is [`Intent::CancelDialog`], which sends nothing. The dialog is drawn only for the device the
-//! device the latest snapshot lists (`AppCore::forget_dialog`); it names the device and model from
-//! that snapshot only, and a device whose model is not known is "Unrecognised device".
+//! Cancel (the button or Escape) is [`Intent::CancelDialog`], which sends nothing. The dialog is
+//! drawn only for the device the latest snapshot lists (`AppCore::forget_dialog`); it names the
+//! device and model from that snapshot only, and a device whose model is not known is
+//! "Unrecognised device".
 
 use dc_api::FORGET_EFFECT;
 use egui::Context;
