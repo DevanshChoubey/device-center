@@ -36,6 +36,8 @@ menu bar behind the tray keeps its blur too). Layout, tone,
 glass sidebar tint and colours are otherwise unchanged. Works in both themes. Every screen must draw
 both materials.
 
+**Wind (WH-1000XM4).** Wind added to the XM4 listening control, owner, 2026-11-30. Four segments share the width evenly; the tray popover drops the segment icons when a device has four modes.
+
 **Auto power off (WH-1000XM4).** The XM4 has pause / power off when taken off, an on/off switch
 with no duration (upstream BudsLink v1 never reads one). Shown on Battery as a switch and on the
 Headphones page as "Auto power off: On". No mock device has a timed power off, so the mock has no
@@ -54,7 +56,7 @@ and a round Settings button.
 | --- | --- | --- |
 | Tray / menu-bar popover | Right of the window (headphone icon in the fake menu bar toggles it) | Each connected device: battery per part, freshness, one-click listening mode; not-connected devices with Connect |
 | Home | Sidebar > Home | Needs attention (low battery, link lost, unconfirmed change, unreported reading), connected and not-connected device cards |
-| Headphones page | Sidebar > Studio Cans | Header with battery and freshness, listening mode (Noise Cancelling / Ambient / Off, ambient level, focus on voice), More: Sound, Controls & Gestures, Battery, Connection, About; Forget |
+| Headphones page | Sidebar > Studio Cans | Header with battery and freshness, listening mode (Noise Cancelling / Wind Noise Reduction / Ambient / Off, ambient level, focus on voice), More: Sound, Controls & Gestures, Battery, Connection, About; Forget |
 | Earbuds page | Sidebar > Commute Buds | Left / right / case battery (case not reported), ear state, listening mode, Ear Detection, Find My Buds (confirmed, hearing warning) |
 | Watch page | Sidebar > Run Watch | Steps, heart rate, sleep with sync time; health data stays on this computer; Notifications opt-in per category; Health & Activity export/delete; Find My Watch |
 | Not-connected device | Sidebar > Gym Buds | Dimmed header, last-seen banner with Connect, last known values, controls off |

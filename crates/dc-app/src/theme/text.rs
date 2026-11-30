@@ -67,7 +67,7 @@ pub const BATT_NUM_UNIT: TextSpec = spec(17.0, 500, 0.0, None);
 /// `.batt-label`: design/mock/index.html:239.
 pub const BATT_LABEL: TextSpec = spec(12.0, 400, 0.0, None);
 /// `.mode span`: design/mock/index.html:265.
-pub const MODE_LABEL: TextSpec = spec(13.0, 600, 0.0, None);
+pub const MODE_LABEL: TextSpec = spec(13.0, 600, 0.0, Some(1.15));
 /// `.mode-status`: design/mock/index.html:271.
 pub const MODE_STATUS: TextSpec = spec(12.0, 400, 0.0, None);
 /// `.slider-row .lbl`: design/mock/index.html:274.
