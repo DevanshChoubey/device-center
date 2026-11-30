@@ -442,33 +442,9 @@ impl Rig {
                     tokio::task::yield_now().await;
                 }
             });
-            // The pairing runs on the runtime's worker threads, which only real time lets
-            // run: on a loaded machine yielding alone can leave a 60 s timeout unobserved.
-            std::thread::sleep(Duration::from_millis(1));
             self.harness.state_mut().core_mut().tick();
         }
         self.add_settle();
-    }
-
-    /// After a wait that crossed a timeout, gives the runtime's worker threads real time to
-    /// deliver the failure: on a loaded machine they can lag the paused clock by seconds. The clocks
-    /// are not advanced.
-    pub fn add_until_failed(&mut self) {
-        for _ in 0..200 {
-            if matches!(add_view(&self.core().add), AddView::Failed { .. }) {
-                return;
-            }
-            // Real time only: neither the app clock nor the runtime's clock moves here, so the
-            // caller's wait still decides whether the 60 s timeout fired in time.
-            std::thread::sleep(Duration::from_millis(25));
-            self.rt.block_on(async {
-                for _ in 0..32 {
-                    tokio::task::yield_now().await;
-                }
-            });
-            self.harness.state_mut().core_mut().tick();
-            self.add_settle();
-        }
     }
 
     /// Draws frames until idle, or, on a page that shows a spinner, until it is clear that the
@@ -564,7 +540,6 @@ impl Rig {
         match step {
             AddStep::Click(label) => self.add_click(label),
             AddStep::Wait(ms) => self.add_run_ms(ms),
-            AddStep::UntilFailed => self.add_until_failed(),
         }
     }
 
@@ -585,10 +560,9 @@ impl Rig {
 enum AddStep {
     Click(&'static str),
     Wait(i64),
-    UntilFailed,
 }
 
-use AddStep::{Click, UntilFailed, Wait};
+use AddStep::{Click, Wait};
 
 /// The states of the checklist, in its order.
 const STATES: [&str; 27] = [
@@ -697,7 +671,7 @@ fn plan_of(state: &str) -> Option<(RadioScript, Vec<AddStep>)> {
         ),
         "fail-timeout" => (
             script(false, vec![(GBP, pairs_after(100_000))]),
-            vec![pair_gbp, confirm, Wait(61_000), UntilFailed],
+            vec![pair_gbp, confirm, Wait(61_000)],
         ),
         "fail-rejected" => (
             script(false, vec![(GBP, fails(PairError::Rejected))]),
