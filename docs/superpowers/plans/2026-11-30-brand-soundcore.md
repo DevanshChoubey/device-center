@@ -1058,3 +1058,13 @@ import * as C from '<budslink>/src/lib/devices/soundcore/soundcoreConfig.js';
 The full tie frame (`drc_tie_rounds_exactly`), as we send it:
 `08 ee 00 00 00 03 87 67 00 fe fe 00 00 46 64 96 a0 50 5a 50 50 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 73 77 7a 7f 71 79 75 74 78 00 73 77 7a 7f 71 79 75 74 78 00 00 af`.
 Upstream sends the same frame with `71 78 75` in both DRC copies, and the checksum `ad`.
+
+## Owner rulings (2026-11-30)
+
+These override anything above that disagrees.
+
+1. **Volume limiter:** read-only in this port. A confirmed-setting path for safety features is a follow-up, not part of this plan.
+2. **Write confirmation:** accepted. Re-request state once (250 ms) and apply only if the reply shows the new value; no reply within the timeout reports the write as unconfirmed (nothing applied, no retry).
+3. **Brand label:** "Soundcore" (the product brand upstream uses), not "Anker".
+4. **Battery 0:** shown as "not reported" until a capture shows what a bud in its case reports (rule A1). Add it to the `docs/devices.md` first-capture checklist.
+5. **Hardware:** no owner device; Supported (Untested). **CLI:** `dc set <device> soundcore …`. Soundcore wins over Fast Pair.
