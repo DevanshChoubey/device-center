@@ -147,10 +147,8 @@ impl Visitor for Stale {
 /// A link came up: what a value of an earlier link says is stale, and an error of an earlier
 /// link ("not connected", "no reply", "not reported", ...) no longer holds: nothing has been read
 /// on this link yet (rule A2).
-#[cfg_attr(not(test), expect(dead_code, reason = "the session (task 7) uses it"))]
 pub(crate) struct LinkUp(pub(crate) Timestamp);
 
-#[cfg_attr(not(test), expect(dead_code, reason = "the session (task 7) uses it"))]
 impl LinkUp {
     fn reset<T>(reading: &mut Reading<T>) {
         if matches!(reading, Reading::Error(_)) {
@@ -337,7 +335,6 @@ pub(crate) fn nothing_unreadable(
 
 /// Sets the model, class, brand and parts of a snapshot once the session knows which model it
 /// talks to (the model id the device reported, else its name).
-#[cfg_attr(not(test), expect(dead_code, reason = "the session (task 7) uses it"))]
 pub(crate) fn set_identity(s: &mut DeviceSnapshot, model: &'static NothingModel) {
     s.model = Some(model.name);
     s.class = Some(class_of(model));
@@ -354,6 +351,20 @@ pub(crate) fn set_identity(s: &mut DeviceSnapshot, model: &'static NothingModel)
     if let Some(n) = s.nothing.as_mut() {
         n.set_model(model);
     }
+}
+
+/// A link came up (rule A2): what an earlier link read is stale now, and an error of an earlier
+/// link no longer holds. A device that has no Nothing readings yet gets them, "not read yet".
+pub(crate) fn link_up(s: &mut DeviceSnapshot, model: Option<&NothingModel>, now: Timestamp) {
+    let Some(n) = s.nothing.as_mut() else {
+        apply(s, model, &ReadError::NotReadYet);
+        return;
+    };
+    visit(n, &mut LinkUp(now));
+    for part in &mut s.battery {
+        LinkUp(now).plain(&mut part.reading);
+    }
+    LinkUp(now).plain(&mut s.firmware);
 }
 
 impl NothingReadings {
