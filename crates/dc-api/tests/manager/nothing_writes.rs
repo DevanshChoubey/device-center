@@ -23,6 +23,7 @@ use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
 
 const INIT: &str = include_str!("../fixtures/nothing_ear_init_derived.txt");
 const WRITES: &str = include_str!("../fixtures/nothing_ear_writes_derived.txt");
+const STALE_REPLIES: &str = include_str!("../fixtures/nothing_ear_stale_replies_derived.txt");
 
 const ANC_SET_HIGH: &str = "55 60 01 0f f0 03 00 0d 01 01 00 fa 87";
 const ANC_GET: &str = "55 60 01 1e c0 00 00 0e f1 19";
@@ -123,8 +124,39 @@ async fn anc_write_confirmed_by_reply() {
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
 }
 
+// derived-upstream: `0x404E` is the reply to the read-back GET (seq 14); the bass state `0x7051`
+// that echoes the SET's seq (13) is the SET's own reply and settles nothing (controller ruling,
+// 2026-12-01). Frames from the independent script.
+const BASS_RET_4: &str = "55 60 01 4e 40 02 00 0e 01 08 b2 09";
+
 #[tokio::test(start_paused = true)]
-async fn bass_write_confirmed_by_state() {
+async fn bass_write_confirmed_by_the_read_back_reply() {
+    let text = with(&[
+        &format!("1000 out {BASS_SET_4}"),
+        &format!("1000 out {BASS_GET}"),
+        &format!("1020 in {BASS_STATE_4}"),
+        &format!("1040 in {BASS_RET_4}"),
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, BASS_4).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        rig.now().nothing.unwrap().enhanced_bass,
+        ok(
+            EnhancedBass {
+                enabled: true,
+                level: 4
+            },
+            snapshot_at(1_040)
+        )
+    );
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// The device's state message that echoes the SET (same sequence number) may only repeat the
+// request: alone it confirms nothing, and the reading keeps the last confirmed value.
+#[tokio::test(start_paused = true)]
+async fn the_sets_own_state_reply_never_confirms() {
     let text = with(&[
         &format!("1000 out {BASS_SET_4}"),
         &format!("1000 out {BASS_GET}"),
@@ -132,11 +164,39 @@ async fn bass_write_confirmed_by_state() {
     ]);
     let (rig, s) = rig(&text).await;
     rig.h.at(1_000).await;
-    let bass = NothingSetting::EnhancedBass(EnhancedBass {
-        enabled: true,
-        level: 4,
-    });
-    assert_eq!(rig.set(&s.id, bass).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.set(&s.id, BASS_4).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        rig.now().nothing.unwrap().enhanced_bass,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: EnhancedBass {
+                    enabled: true,
+                    level: 4
+                },
+                last_confirmed: EnhancedBass {
+                    enabled: true,
+                    level: 3
+                }
+            },
+            freshness: snapshot_at(180)
+        }
+    );
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// A state message of another sequence number is the device's own report (a later push) and
+// confirms when it shows the requested value.
+#[tokio::test(start_paused = true)]
+async fn a_later_state_push_confirms() {
+    // seq 0x30: the device's own counter, not the SET's
+    let text = with(&[
+        &format!("1000 out {BASS_SET_4}"),
+        &format!("1000 out {BASS_GET}"),
+        "1020 in 55 60 01 51 70 02 00 30 01 08 38 f4",
+    ]);
+    let (rig, s) = rig(&text).await;
+    rig.h.at(1_000).await;
+    assert_eq!(rig.set(&s.id, BASS_4).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(
         rig.now().nothing.unwrap().enhanced_bass,
         ok(
@@ -147,8 +207,12 @@ async fn bass_write_confirmed_by_state() {
             live_at(1_020)
         )
     );
-    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
 }
+
+const BASS_4: NothingSetting = NothingSetting::EnhancedBass(EnhancedBass {
+    enabled: true,
+    level: 4,
+});
 
 // The recorded file holds both exchanges in a row (sequence numbers 13-16).
 #[tokio::test(start_paused = true)]
@@ -202,9 +266,9 @@ async fn old_value_in_reply_is_not_confirmed() {
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
 }
 
-// No reply: not confirmed after 5 s, exactly one SET out. A second write is refused while the
-// read is unanswered, and the reply that comes late shows the device's value without confirming
-// anything.
+// No reply: not confirmed after 5 s, exactly one SET out. The reply that comes late shows the
+// device's value without confirming anything, and an unanswered read never refuses a later write
+// (owed replies never block a write, amendment 2026-12-01): the next write goes out.
 #[tokio::test(start_paused = true)]
 async fn no_reply_is_not_confirmed_and_not_resent() {
     let text = with(&[
@@ -227,20 +291,39 @@ async fn no_reply_is_not_confirmed_and_not_resent() {
             freshness: live_at(500)
         }
     );
-    // the late reply to the earlier request is not a later write's confirmation: the next write
-    // is refused (nothing sent) until the read is answered
-    assert_eq!(
-        rig.set(&s.id, HIGH).await,
-        Err(ApiError::StateUnknown {
-            feature: "noise control"
-        })
-    );
     rig.h.at(6_600).await;
     assert_eq!(
         rig.now().nothing.unwrap().noise_control,
         ok(NothingNoise::AncHigh, snapshot_at(6_500))
     );
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: replies carry the sequence number of their request
+// (nothingBudsSocket.js:89-102,132). The review's repro: a multipoint write times out, a refresh
+// asks again, and the retry is asked while the refresh runs. The late reply to the first GET
+// (seq 14) must not stand in for the refresh's read (seq 23), and the reply to seq 23, which
+// arrives after the retry's SET, is a read that was asked before it and must not decide it. Only
+// the reply to the retry's own GET (seq 25) does.
+#[tokio::test(start_paused = true)]
+async fn late_replies_never_decide_a_later_write() {
+    let (rig, s) = rig(STALE_REPLIES).await;
+    rig.h.at(1_000).await;
+    let off = NothingSetting::Multipoint(false);
+    assert_eq!(rig.set(&s.id, off).await, Ok(WriteOutcome::NotConfirmed));
+    rig.h.at(6_000).await;
+    let refresh = rig.h.manager().refresh(&s.id);
+    rig.h.at(6_050).await;
+    // held until the refresh is over
+    let on = NothingSetting::Multipoint(true);
+    let ticket = rig.h.manager().set(&s.id, Setting::Nothing(on));
+    assert_eq!(answer(&ticket).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        rig.now().nothing.unwrap().multipoint,
+        ok(true, snapshot_at(8_320))
+    );
+    assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
+    let _ = refresh;
 }
 
 // One write at a time: a second one while the first waits is refused at once.

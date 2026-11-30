@@ -23,9 +23,17 @@
 //!   name, else every reading says the model is not recognised and the session only listens. A
 //!   model reply later than the 2 s wait is ignored.
 //! - A reply to our request is `Snapshot`; a push is `Live`; a link drop makes every value stale.
-//! - Sequence numbers are not matched: a reply is recognised by its type, and a type we asked
-//!   for and have not had answered is remembered (`unanswered`), so a late reply is never
-//!   mistaken for the reply to something asked later.
+//! - Replies are matched by the sequence number they echo, as upstream does
+//!   (`_completePendingRequest(msg.seq)`, `nothingBudsSocket.js:89-102`, `:132`): a read waits
+//!   for the reply to its own request (`owed` holds the sequence numbers of reads not answered),
+//!   and a write is decided only by the reply to its own read-back GET (or a later push of that
+//!   setting). A reply to an earlier request still updates its reading but never settles a write,
+//!   and an owed read never blocks or refuses a write.
+//! - Upstream sends one packet at a time and waits up to 100 ms for its reply (`:60-87`), SETs
+//!   included. We send the SET and its GET back to back and the init reads one at a time. If a
+//!   device drops a request that arrives while it is busy, the read-back GET is lost: that write
+//!   ends `NotConfirmed` after 5 s and the next one is unaffected (hardware check in
+//!   `docs/devices.md`).
 //! - A frame that does not decode is logged by type and changes only a reading that has no value.
 
 use std::collections::VecDeque;
@@ -34,7 +42,7 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::nothing::frame::{Decoder, Frame, encode, next_seq};
-use dc_protocol::nothing::message::{Message, Request, decode, kind};
+use dc_protocol::nothing::message::{Message, MessageError, Request, decode, kind};
 use dc_protocol::nothing::models::{NothingModel, model_by_id};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -50,6 +58,9 @@ use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::nothing::{apply as unreadable, link_up, set_identity};
 use crate::{ApiError, DeviceSnapshot};
+
+/// The most reads remembered as unanswered (the oldest is forgotten first).
+const MAX_OWED: usize = 32;
 
 /// How long to wait for the reply to one request.
 const REPLY_WAIT: Duration = Duration::from_secs(2);
@@ -111,9 +122,9 @@ struct Session {
     protocol_sent: bool,
     /// A frame from the device arrived on this link.
     initialised: bool,
-    /// Reply types of requests we sent that have not been answered yet (bounded by the number of
-    /// readings), whether or not their wait is over.
-    unanswered: Vec<u16>,
+    /// Sequence numbers of the reads we sent that have not been answered, whether or not their
+    /// wait is over (bounded by [`MAX_OWED`]). Per link: a new session starts empty.
+    owed: VecDeque<u8>,
     /// The model reply, while the init waits for it.
     reported: Option<Reported>,
     /// The write in flight, if any.
@@ -144,7 +155,7 @@ impl Session {
             commands,
             protocol_sent: false,
             initialised: false,
-            unanswered: Vec::new(),
+            owed: VecDeque::new(),
             reported: None,
             write: None,
             deferred: VecDeque::new(),
@@ -245,14 +256,18 @@ impl Session {
             let Some(request) = feature.request(model) else {
                 continue;
             };
-            let reply = request.reply_kind();
-            self.send(&request).await?;
+            let sent = self.send(&request).await?;
             let deadline = Self::deadline();
-            if !self
-                .pump_until(deadline, |s| !s.is_unanswered(reply))
-                .await?
-            {
-                debug!(reply, "no reply within 2 s");
+            // A request that could not be built is not waited for.
+            let answered = match sent {
+                Some(seq) => {
+                    self.pump_until(deadline, |s| !s.owed.contains(&seq))
+                        .await?
+                }
+                None => false,
+            };
+            if !answered {
+                debug!(reply = request.reply_kind(), "no reply within 2 s");
                 self.state.send_modify(|s| read::no_reply(s, feature));
             }
         }
@@ -263,10 +278,6 @@ impl Session {
     fn deadline() -> Instant {
         let now = Instant::now();
         now.checked_add(REPLY_WAIT).unwrap_or(now)
-    }
-
-    fn is_unanswered(&self, reply: u16) -> bool {
-        self.unanswered.contains(&reply)
     }
 
     /// Handles commands and incoming frames until the session ends.
@@ -357,24 +368,27 @@ impl Session {
         Ok(())
     }
 
-    /// Sends a request. A request that cannot be built is logged and not sent. A request that
-    /// asks for a reading is remembered until its reply arrives.
-    async fn send(&mut self, request: &Request) -> Result<(), Stop> {
+    /// Sends a request and returns its sequence number; `None` for a request that cannot be built
+    /// (it is logged and not sent). A request that asks for a reading is remembered until a reply
+    /// echoes its sequence number.
+    async fn send(&mut self, request: &Request) -> Result<Option<u8>, Stop> {
         let seq = self.seq;
         let bytes = match encode(request.kind(), seq, &request.payload()) {
             Ok(bytes) => bytes,
             Err(error) => {
                 debug!(%error, "request not sent");
-                return Ok(());
+                return Ok(None);
             }
         };
         self.seq = next_seq(seq);
-        if let Some(reply) = Self::reply_expected(*request)
-            && !self.unanswered.contains(&reply)
-        {
-            self.unanswered.push(reply);
+        if Self::reply_expected(*request).is_some() {
+            if self.owed.len() >= MAX_OWED {
+                self.owed.pop_front();
+            }
+            self.owed.push_back(seq);
         }
-        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
+        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
+        Ok(Some(seq))
     }
 
     /// The reply type a request is waiting for; `None` for a request whose reply is not read.
@@ -406,28 +420,47 @@ impl Session {
 
     fn handle_frame(&mut self, frame: &Frame) {
         self.initialised = true;
-        self.unanswered.retain(|reply| *reply != frame.kind);
+        let is_reply = frame.kind & 0xF000 == 0x4000;
+        if is_reply && let Some(at) = self.owed.iter().position(|seq| *seq == frame.seq) {
+            self.owed.remove(at);
+        }
+        if self.wrong_eq_type(frame.kind) {
+            debug!(
+                kind = frame.kind,
+                "equalizer reply of the other kind ignored"
+            );
+            return;
+        }
         let now = self.clock.now();
-        let freshness = if frame.kind & 0xF000 == 0x4000 {
+        let freshness = if is_reply {
             // A reply to one of our requests (late or not): read now.
             Freshness::Snapshot { read_at: now }
         } else {
             Freshness::Live { received_at: now }
         };
+        if self.cannot_settle(frame) {
+            // It may still be a reading that arrived before the SET (a late reply), or the
+            // device's echo of the SET: it must not decide the write in flight.
+            debug!(kind = frame.kind, "frame cannot settle the write");
+            return;
+        }
         match decode(frame) {
             Ok(Message::Model(id)) => self.model_reply(Reported::Id(id)),
             Ok(message) => self.apply(message, freshness),
-            Err(error) => {
-                // Only the type and the kind of fault: nothing from the payload goes to a log.
-                debug!(kind = frame.kind, %error, "message did not decode");
-                if frame.kind == kind::MODEL_RET {
-                    self.model_reply(Reported::Bad);
-                } else {
-                    let (kind_, payload) = (frame.kind, frame.payload.as_slice());
-                    self.state
-                        .send_modify(|s| read::bad_reply(s, kind_, payload, error));
-                }
-            }
+            Err(error) => self.undecodable(frame, error),
+        }
+    }
+
+    /// A frame that did not decode: the readings say why (a value is kept).
+    fn undecodable(&mut self, frame: &Frame, error: MessageError) {
+        // Only the type and the kind of fault: nothing from the payload goes to a log.
+        debug!(kind = frame.kind, %error, "message did not decode");
+        if frame.kind == kind::MODEL_RET {
+            self.model_reply(Reported::Bad);
+        } else {
+            let (kind_, payload) = (frame.kind, frame.payload.as_slice());
+            self.state
+                .send_modify(|s| read::bad_reply(s, kind_, payload, error));
         }
     }
 

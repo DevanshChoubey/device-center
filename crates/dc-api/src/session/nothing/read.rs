@@ -11,7 +11,10 @@
 //!   the raw byte, never mapped to a default (cross-brand ruling, 2026-12-01).
 //! - A reply that does not decode becomes `Error(InvalidValue)` when the reading has no value yet;
 //!   a reading that holds a value keeps it, with the time it was read.
-//! - A request that got no reply in time makes a reading that was never read `Error(NoReply)`.
+//! - A request that got no reply in time makes a reading that was never read on this link
+//!   `Error(NoReply)`: one not read at all, or a stale value of an earlier link (a value that
+//!   stays stale for the whole link would refuse writes and hold `dc status` at its settle
+//!   limit).
 //! - A bud or the case at 0 is `Error(NotReported)`; a part the reply leaves out is too. The one
 //!   battery of a headphone at 0 is 0%.
 
@@ -40,7 +43,7 @@ pub(super) enum Feature {
 
 impl Feature {
     /// In the order upstream asks for them after the model is known
-    /// (`_onModelInitialized`, `nothingBudsSocket.js:302-333`). The requests upstream makes for
+    /// (`_onModelInitialized`, `nothingBudsSocket.js:295-332`). The requests upstream makes for
     /// the serial number, the clock, the gestures and the paired devices are never sent.
     pub(super) const IN_ORDER: [Feature; 10] = [
         Feature::Battery,
@@ -129,7 +132,8 @@ impl Feature {
 /// When [`fill`] replaces a reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum When {
-    /// Only a reading nothing has answered on this link yet.
+    /// Only a reading nothing has answered on this link yet: not read, or a value of an earlier
+    /// link that this one has not re-read (stale).
     Unread,
     /// Any reading that has no value.
     NoValue,
@@ -142,7 +146,11 @@ fn fill<T>(reading: &mut Reading<T>, when: When, error: ReadError) {
         // The model lacks the feature: nothing about it can go wrong.
         Reading::Unsupported { .. } => false,
         Reading::Error(old) => when != When::Unread || *old == ReadError::NotReadYet,
-        Reading::Value { .. } => when == When::Always,
+        Reading::Value { freshness, .. } => match when {
+            When::Always => true,
+            When::Unread => matches!(freshness, Freshness::Stale { .. }),
+            When::NoValue => false,
+        },
     };
     if hit {
         *reading = Reading::Error(error);
@@ -458,6 +466,38 @@ mod tests {
                 .iter()
                 .all(|p| p.reading == Reading::Error(ReadError::NoReply))
         );
+        assert_eq!(s.firmware, Reading::Error(ReadError::NoReply));
+    }
+
+    // Fix round 1 I1: a value kept from an earlier link whose re-read got no reply must not stay
+    // "Stale" forever (it would refuse writes and hold `dc status` for the whole link).
+    #[test]
+    fn a_stale_value_whose_re_read_is_unanswered_becomes_no_reply() {
+        let (mut s, _) = ear();
+        let stale = Freshness::Stale {
+            since: Timestamp::from_millis(3),
+        };
+        let value = |v| Reading::Value {
+            value: WriteState::Confirmed(v),
+            freshness: stale,
+        };
+        on_nothing(&mut s, |n| {
+            n.noise_control = value(NothingNoise::Transparency);
+            n.personalized_anc = Reading::Value {
+                value: WriteState::Confirmed(true),
+                freshness: live(),
+            };
+        });
+        s.firmware = Reading::Value {
+            value: "2.0.9.98".to_owned(),
+            freshness: stale,
+        };
+        no_reply(&mut s, Feature::Noise);
+        settle(&mut s);
+        let n = s.nothing.as_ref().unwrap();
+        assert_eq!(n.noise_control, Reading::Error(ReadError::NoReply));
+        // a value this link did read is never replaced
+        assert!(matches!(n.personalized_anc, Reading::Value { .. }));
         assert_eq!(s.firmware, Reading::Error(ReadError::NoReply));
     }
 }

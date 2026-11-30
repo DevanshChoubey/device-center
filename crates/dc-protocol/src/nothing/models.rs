@@ -14,6 +14,8 @@ use crate::model::Uuid128;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod upstream_rows;
 
 /// The vendor RFCOMM service every Nothing and CMF device offers
 /// (`nothingBudsDevice.js:16`, `aeac4a03-dff5-498f-843a-34487cf133eb`).

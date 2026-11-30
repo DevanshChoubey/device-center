@@ -108,12 +108,11 @@ mod tests {
     #[test]
     fn other_brands_buds_pro_get_no_galaxy_hint() {
         assert_eq!(likely_model_by_name("Pixel Buds Pro"), None);
-        // Another maker's "Buds Pro" is not a Galaxy Buds Pro. The Nothing family has its own
-        // "Buds Pro", so "Nothing Buds Pro" now hints that one (never a Galaxy match); this test
-        // used to assert no hint at all, before the Nothing table existed.
-        assert!(!matches!(
+        // The Nothing family has its own "Buds Pro" (nothingBudsSocket.js:335-356, c7d169b), so
+        // "Nothing Buds Pro" hints exactly that model and never a Galaxy one.
+        assert!(matches!(
             likely_model_by_name("Nothing Buds Pro"),
-            Some(NameMatch::Galaxy(_))
+            Some(NameMatch::Nothing(m)) if m.name == "Buds Pro"
         ));
     }
 
@@ -154,7 +153,7 @@ mod tests {
     fn nothing_and_cmf_names_hint_nothing() {
         let name = |n: &str| match likely_model_by_name(n) {
             Some(NameMatch::Nothing(m)) => Some(m.name),
-            _ => None,
+            Some(NameMatch::Galaxy(_) | NameMatch::Sony(_)) | None => None,
         };
         assert_eq!(name("Nothing Ear (a)"), Some("Nothing Ear (a)"));
         assert_eq!(name("CMF Buds 2"), Some("CMF Buds 2"));

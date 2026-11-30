@@ -1,6 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), nothingBuds/nothingBudsSocket.js
-// (HEADER_MAGIC, HEADER_LEN, CRC_LEN :13-15; _encode :104-121; _extractMessage :137-173;
-// _parseMessage :166-174) and nothingBuds/nothingBudsConfig.js (crc16Ansi :137-178), commit
+// (HEADER_MAGIC, HEADER_LEN, CRC_LEN :14-16; _encode :104-121; _extractMessage :137-164;
+// _parseMessage :166-173) and nothingBuds/nothingBudsConfig.js (crc16Ansi :137-178), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -16,7 +16,7 @@ use thiserror::Error;
 const MAGIC: u8 = 0x55;
 /// The control word of the frames we send: `60 01` (`HEADER_MAGIC[1..]`), bit `0x20` set.
 const CONTROL_OUT: u16 = 0x0160;
-/// The control bit that says the frame ends with a CRC (`nothingBudsSocket.js:145`).
+/// The control bit that says the frame ends with a CRC (`nothingBudsSocket.js:148`).
 const CONTROL_HAS_CRC: u16 = 0x20;
 /// Header length in bytes (`HEADER_LEN`).
 const HEADER_LEN: usize = 8;
@@ -24,7 +24,7 @@ const HEADER_LEN: usize = 8;
 const CRC_LEN: usize = 2;
 
 /// The largest frame we accept or build, in bytes. Upstream clears its buffer beyond 1500
-/// (`nothingBudsSocket.js:157`); a header that announces more is an error here.
+/// (`nothingBudsSocket.js:160-161`); a header that announces more is an error here.
 pub const MAX_FRAME_BYTES: usize = 1500;
 
 /// The largest payload [`encode`] takes.

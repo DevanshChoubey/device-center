@@ -1,6 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), nothingBuds/nothingBudsConfig.js
-// (PayloadType :51-135), nothingBuds/nothingBudsSocket.js (_parseMessage :166-272, setters
-// :550-760) and deviceUtils.js (isValidByte, booleanFromByte), commit
+// (PayloadType :51-135), nothingBuds/nothingBudsSocket.js (_parseMessage :166-173, _parseData
+// :183-273, setters :550-760) and deviceUtils.js (isValidByte, booleanFromByte), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 

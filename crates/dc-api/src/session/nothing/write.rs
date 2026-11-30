@@ -8,18 +8,24 @@
 //! reports.
 //!
 //! A write sends the SET once and then the matching GET once. It is `Confirmed` by the first
-//! report of that setting (the reply to the GET, or a push or state message) that shows exactly
-//! the requested value. A report that shows another value ends it as `NotConfirmed` and the
-//! reported value is shown; 5 s without a report ends it the same way. The SET is never re-sent.
+//! report of that setting that shows exactly the requested value: the reply that echoes the
+//! GET's sequence number, or a later push of the setting. A report that shows another value ends
+//! it as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same
+//! way. The SET is never re-sent.
+//!
+//! The reply to the SET itself (`0x7051` bass state, `0x7040` latency state, which echo the SET's
+//! sequence number: `0xF051 & 0x7FFF`) never confirms: it may only repeat the request. Bass and
+//! latency are confirmed by the read-back reply (controller ruling, 2026-12-01).
 //!
 //! Ordering (cross-brand ruling, 2026-12-01): every frame that is already waiting is handled
 //! first, the request is built from the readings after that, and the write is marked pending
 //! and sent with nothing awaited between the two. A frame handled before the request is on the
 //! wire can therefore never confirm or fail it.
 //!
-//! A late reply to an earlier request cannot confirm a write: a write is refused while a read of
-//! the same setting is unanswered (its reply type is in `Session::unanswered`), so the only reply
-//! of that type the write can see is the reply to its own GET.
+//! A late reply to an earlier request cannot confirm a write: replies are matched by the sequence
+//! number they echo, so a reply of the setting's type with any other number is not the answer to
+//! this write's GET and is left out while the write waits. Owed (unanswered) reads never block or
+//! refuse a write: a device that dropped a reply costs one `NotConfirmed`, then works again.
 //!
 //! Refusals happen before a byte is sent, on the readings the device last reported on this link.
 //! They are: a feature the model lacks, a value outside the model's table or range, multipoint on
@@ -27,7 +33,8 @@
 //! unread or being read.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::nothing::message::Request;
+use dc_protocol::nothing::frame::Frame;
+use dc_protocol::nothing::message::{Request, kind};
 use dc_protocol::nothing::models::{EqPreset, NothingModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -53,6 +60,12 @@ pub(super) struct PendingWrite {
     /// What was asked for; a report must show it.
     setting: NothingSetting,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    /// The sequence number of the SET, once sent: a state message that echoes it is the SET's own
+    /// reply.
+    set_seq: Option<u8>,
+    /// The sequence number of the read-back GET, once sent: only the reply that echoes it decides
+    /// the write.
+    read_back: Option<u8>,
 }
 
 /// A refusal because the model lacks `feature`.
@@ -207,22 +220,16 @@ fn ready(n: &NothingReadings, setting: NothingSetting) -> Result<(), ApiError> {
 /// - [`ApiError::InvalidValue`] for a value the model's table does not list (a noise mode, an
 ///   equalizer preset, never `Advanced`) or a bass level outside `1..=min(5, the model's cap)`.
 /// - [`ApiError::NotSupported`] for multipoint on a model that restarts when it changes.
-/// - [`ApiError::StateUnknown`] when the reading is stale, unread, or its read is unanswered.
+/// - [`ApiError::StateUnknown`] when the reading is stale or unread.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
 pub(super) fn request_for(
     setting: NothingSetting,
     model: &'static NothingModel,
     n: &NothingReadings,
-    read_unanswered: bool,
 ) -> Result<(NothingSetting, Request, Request), ApiError> {
     let feature = feature_name(setting);
     let (setting, set) = set_request(setting, model, n)?;
     ready(n, setting)?;
-    // A read of this setting still unanswered could be answered after the SET and be taken for
-    // its confirmation.
-    if read_unanswered {
-        return Err(ApiError::StateUnknown { feature });
-    }
     let get = feature_of(setting)
         .request(model)
         .ok_or_else(|| lacks(feature, model))?;
@@ -369,9 +376,20 @@ impl Session {
                 return Ok(());
             }
         };
-        self.write = Some(PendingWrite { setting, reply });
-        self.send(&set).await?;
-        self.send(&get).await?;
+        self.write = Some(PendingWrite {
+            setting,
+            reply,
+            set_seq: None,
+            read_back: None,
+        });
+        // No frame is handled between these sends (the session awaits nothing else), so the
+        // numbers are in place before anything can arrive.
+        let set_seq = self.send(&set).await?;
+        let read_back = self.send(&get).await?;
+        if let Some(write) = self.write.as_mut() {
+            write.set_seq = set_seq;
+            write.read_back = read_back;
+        }
         let deadline = Instant::now()
             .checked_add(WRITE_WAIT)
             .unwrap_or_else(Instant::now);
@@ -418,10 +436,6 @@ impl Session {
             });
         };
         let now = self.clock.now();
-        let unanswered = feature_of(nothing)
-            .request(model)
-            .and_then(Self::reply_expected)
-            .is_some_and(|reply| self.is_unanswered(reply));
         let mut result = Err(ApiError::StateUnknown {
             feature: feature_name(nothing),
         });
@@ -429,7 +443,7 @@ impl Session {
             let Some(n) = s.nothing.as_mut() else {
                 return false;
             };
-            result = request_for(nothing, model, n, unanswered).and_then(|built| {
+            result = request_for(nothing, model, n).and_then(|built| {
                 if on_slot(n, built.0, Op::Start(now)) {
                     Ok(built)
                 } else {
@@ -452,6 +466,31 @@ impl Session {
                 model: model.name,
             },
         )
+    }
+
+    /// Whether `frame` is a reading of the setting a write waits on that must not decide it: a
+    /// reply whose sequence number is not the read-back GET's, or the SET's own state reply.
+    pub(super) fn cannot_settle(&self, frame: &Frame) -> bool {
+        let Some(write) = &self.write else {
+            return false;
+        };
+        if Feature::of_kind(frame.kind) != Some(feature_of(write.setting)) {
+            return false;
+        }
+        if frame.kind & 0xF000 == 0x4000 {
+            write.read_back != Some(frame.seq)
+        } else if matches!(frame.kind, kind::BASS_STATE | kind::LATENCY_STATE) {
+            write.set_seq == Some(frame.seq)
+        } else {
+            false
+        }
+    }
+
+    /// Whether an equalizer reply is of the kind the model does not use: upstream parses `0x401F`
+    /// only on models without `eqListeningModeType` and `0x4050` only on those with it
+    /// (`nothingBudsSocket.js:218-225`), and the two decode with different tables.
+    pub(super) fn wrong_eq_type(&self, kind_: u16) -> bool {
+        eq_reply_unused(self.model, kind_)
     }
 
     /// Whether the write in flight no longer waits: the device reported on its reading.
@@ -502,6 +541,15 @@ impl Session {
     }
 }
 
+/// Whether `kind_` is the equalizer reply the model does not use (see `Session::wrong_eq_type`).
+fn eq_reply_unused(model: Option<&NothingModel>, kind_: u16) -> bool {
+    let Some(model) = model else {
+        return false;
+    };
+    let listening = model.caps.eq_listening_mode_type;
+    (kind_ == kind::EQ_RET && listening) || (kind_ == kind::LISTENING_MODE_RET && !listening)
+}
+
 #[cfg(test)]
 mod tests {
     use dc_core::Timestamp;
@@ -544,7 +592,7 @@ mod tests {
     /// The bytes of the SET a setting builds, with sequence number 13.
     fn wire(model: &'static NothingModel, setting: NothingSetting) -> Result<String, ApiError> {
         let n = readings(model);
-        let (_, set, _) = request_for(setting, model, &n, false)?;
+        let (_, set, _) = request_for(setting, model, &n)?;
         let bytes = encode(set.kind(), 13, &set.payload()).unwrap();
         Ok(bytes
             .iter()
@@ -592,8 +640,7 @@ mod tests {
         );
         // and the GET that follows asks the same message the parser reads
         let n = readings(plus);
-        let (_, _, get) =
-            request_for(NothingSetting::EqPreset(EqPreset::Rock), plus, &n, false).unwrap();
+        let (_, _, get) = request_for(NothingSetting::EqPreset(EqPreset::Rock), plus, &n).unwrap();
         assert_eq!(get.kind(), 0xC050);
     }
 
@@ -679,7 +726,7 @@ mod tests {
         );
     }
 
-    // A reading that is stale, unread, pending, or being read cannot be written on.
+    // A reading that is stale, unread or pending cannot be written on.
     #[test]
     fn unusable_readings_refuse() {
         let ear = model_by_id(0xB171).unwrap();
@@ -694,9 +741,9 @@ mod tests {
                 since: Timestamp::from_millis(9),
             },
         };
-        assert_eq!(request_for(setting, ear, &n, false).unwrap_err(), state);
+        assert_eq!(request_for(setting, ear, &n).unwrap_err(), state);
         n.low_latency = Reading::Error(dc_core::ReadError::NoReply);
-        assert_eq!(request_for(setting, ear, &n, false).unwrap_err(), state);
+        assert_eq!(request_for(setting, ear, &n).unwrap_err(), state);
         n.low_latency = Reading::Value {
             value: WriteState::Pending {
                 requested: true,
@@ -706,12 +753,25 @@ mod tests {
             freshness: live(),
         };
         assert_eq!(
-            request_for(setting, ear, &n, false).unwrap_err(),
+            request_for(setting, ear, &n).unwrap_err(),
             ApiError::WritePending
         );
-        // a read of the same setting that nobody answered yet
+        // an unanswered read elsewhere never refuses a write: nothing here knows of one
         let n = readings(ear);
-        assert_eq!(request_for(setting, ear, &n, true).unwrap_err(), state);
-        assert!(request_for(setting, ear, &n, false).is_ok());
+        assert!(request_for(setting, ear, &n).is_ok());
+    }
+
+    // Fix round 1 M1. derived-upstream: nothingBudsSocket.js:218-225, c7d169b (0x401F only
+    // without eqListeningModeType, 0x4050 only with it); models from the table (CMFBuds2Plus.js).
+    #[test]
+    fn eq_replies_are_gated_by_the_models_type() {
+        let ear = model_by_id(0xB171).unwrap();
+        let plus = model_by_name("CMF Buds 2 Plus").unwrap();
+        assert!(!eq_reply_unused(Some(ear), kind::EQ_RET));
+        assert!(eq_reply_unused(Some(ear), kind::LISTENING_MODE_RET));
+        assert!(eq_reply_unused(Some(plus), kind::EQ_RET));
+        assert!(!eq_reply_unused(Some(plus), kind::LISTENING_MODE_RET));
+        assert!(!eq_reply_unused(None, kind::EQ_RET));
+        assert!(!eq_reply_unused(Some(ear), kind::BATTERY_RET));
     }
 }

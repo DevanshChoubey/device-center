@@ -172,7 +172,17 @@ Nothing plan and has not been done.
    device does what was asked. A refusal prints its reason and exits 1; a setting the device does
    not confirm prints `Not confirmed` and exits 3.
 5. Does the device need the clock set (`UTC_TIME_SET`) for anything we read? We never send it.
-6. Privacy check on the recording (address, name, serial) and commit the scrubbed recording as an
+6. State replies to our own SET (fix round 1, I2): after `dc set <id> nothing bass …` and
+   `… latency …`, does the `0x7051` / `0x7040` frame carry the state the device applied, or just
+   echo the request (it echoes the SET's sequence number)? We never confirm from it; if it does
+   carry the real state, a later plan may use it.
+7. Pacing (M4): upstream sends one packet at a time and waits up to 100 ms for each reply. We send
+   a write's SET and read-back GET back to back. Does any device drop the GET when it is busy
+   applying the SET (a write that ends `Not confirmed` while the device did change)?
+8. Headphone (a) bass cap (M7): `bassEnhanceLevel: 3` is read as the highest level, so a reported
+   level 4 or 5 shows as an invalid value. Set the bass level on a Headphone (a) and note whether a
+   level above 3 is ever reported or accepted.
+9. Privacy check on the recording (address, name, serial) and commit the scrubbed recording as an
    observed fixture with `provenance: observed`, model, firmware, OS and date.
 
 ## Pairing a device
