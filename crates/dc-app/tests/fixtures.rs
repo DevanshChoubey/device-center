@@ -2,8 +2,8 @@
 //! device API on a paused clock, without the app: the values of the mock, the battery variants,
 //! and the three answers to a write.
 //!
-//! Expected values are the mock's (derived-doc: design/mock/index.html:443-450, commit
-//! 5b868be of this repository, the approved mock), never what a run printed.
+//! Expected values are the mock's (derived-doc: design/mock/index.html:444-451, commit 2428585, commit
+//! 2428585 of this repository, the approved mock), never what a run printed.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -134,7 +134,7 @@ fn ambient_12_with_voice() -> Setting {
     })
 }
 
-// derived-doc: design/mock/index.html:443-450 (the xm4 device), approved mock; the frames are
+// derived-doc: design/mock/index.html:444-451, commit 2428585 (the xm4 device), approved mock; the frames are
 // derived-upstream (sonySocketV1.js parsers, c7d169b) as the fixture's header says.
 #[test]
 fn base_shows_the_mocks_values() {
@@ -204,7 +204,7 @@ fn snapshot_battery_is_polled_not_live() {
 
 #[test]
 fn battery_unknown_until_the_reply_at_600_s() {
-    // derived-doc: design/mock/index.html:428, "Not reported yet"; the reply is due at 600 s.
+    // derived-doc: design/mock/index.html:429, commit 2428585, "Not reported yet"; the reply is due at 600 s.
     let mut s = Session::start("xm4_mock_batt_unknown_derived.txt");
     s.run_to(2000);
     // Not 0%: nothing is shown as a value until the device reports one.
@@ -243,7 +243,7 @@ fn battery_unknown_until_the_reply_at_600_s() {
 
 #[test]
 fn battery_charging_and_low() {
-    // derived-doc: design/mock/index.html:428 ("Charging", "Low (12%)"), :527 (pct = 12).
+    // derived-doc: design/mock/index.html:429, commit 2428585 ("Charging", "Low (12%)"), :529 (pct = 12).
     let mut s = Session::start("xm4_mock_batt_charging_derived.txt");
     s.run_to(2000);
     match &s.device().battery[0].reading {
@@ -278,7 +278,7 @@ fn write_at_1000(fixture: &str, setting: Setting) -> (Session, WriteOutcome, u64
 
 #[test]
 fn write_confirms_450_ms_after_the_write() {
-    // derived-doc: design/mock/index.html:865-866 (confirms after 450 ms).
+    // derived-doc: design/mock/index.html:868-869, commit 2428585 (confirms after 450 ms).
     let (s, outcome, took) = write_at_1000(
         "xm4_mock_write_confirms_derived.txt",
         ambient_12_with_voice(),
@@ -298,7 +298,7 @@ fn write_confirms_450_ms_after_the_write() {
 
 #[test]
 fn write_slow_confirms_2200_ms_after_the_write() {
-    // derived-doc: design/mock/index.html:865-866 (slow: 2200 ms).
+    // derived-doc: design/mock/index.html:868-869, commit 2428585 (slow: 2200 ms).
     let mut s = Session::start("xm4_mock_write_slow_derived.txt");
     s.run_to(1000);
     let id = s.device().id;
@@ -321,7 +321,7 @@ fn write_slow_confirms_2200_ms_after_the_write() {
 
 #[test]
 fn write_never_is_not_confirmed_and_the_link_stays_up() {
-    // derived-doc: design/mock/index.html:865-866 (the device never confirms).
+    // derived-doc: design/mock/index.html:868-869, commit 2428585 (the device never confirms).
     let (s, outcome, _) =
         write_at_1000("xm4_mock_write_never_derived.txt", ambient_12_with_voice());
     assert_eq!(outcome, WriteOutcome::NotConfirmed);
@@ -392,7 +392,7 @@ fn voice_switch_is_pending_for_2200_ms_after_ambient_is_confirmed() {
     assert!(matches!(s.device().link, LinkState::Connected { .. }));
 }
 
-// derived-doc: design/mock/index.html:449 (DSEE on, two connected hosts); every fixture's header
+// derived-doc: design/mock/index.html:450, commit 2428585 (DSEE on, two connected hosts); every fixture's header
 // says "DSEE on" and "two connected hosts", so every variant must show them, not only the base.
 #[test]
 fn every_variant_shows_dsee_on_and_two_connected_hosts() {

@@ -389,7 +389,7 @@ fn range_end_stops_clamp_to_min_and_max() {
     assert_eq!(h.state().last(), Some(&RangeOutcome::Released(10)));
 }
 
-// derived-doc: design/mock/index.html:313, commit 2428585 (`writing-mode: vertical-lr; direction: rtl`: the
+// derived-doc: design/mock/index.html:312, commit 2428585 (`writing-mode: vertical-lr; direction: rtl`: the
 // minimum is at the bottom, the maximum at the top).
 #[test]
 fn vertical_range_has_its_minimum_at_the_bottom() {
@@ -1934,7 +1934,7 @@ fn modes_two_blocks_in_one_ui_answer_only_their_own_clicks() {
     );
 }
 
-/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347, commit 2428585,
+/// The compact control at the width the tray gives it. derived-doc: design/mock/index.html:347, commit 2428585, commit 2428585,
 /// :348, :356, commit 2428585: `.tray` 330 less padding 8 each side, `.tray-dev` padding 10 each
 /// side, so 294 for `.tray-dev`'s content; `.modes` margin-left 44 leaves a 250 px pill.
 fn tray_harness<'a>(block: ModeBlock, pal: Palette) -> Harness<'a, ()> {

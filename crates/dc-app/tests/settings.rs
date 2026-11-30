@@ -49,7 +49,7 @@ fn settings_dark_copy() {
 
 #[test]
 fn settings_rows_are_not_links() {
-    // derived-doc: design/mock/index.html:165 (only `.row.link` is clickable), :757-760 and
+    // derived-doc: design/mock/index.html:165, commit 2428585 (only `.row.link` is clickable), :757-760 and
     // G13 (no chevrons: their sub screens are not in the mock).
     let rig = Rig::state("settings.dark");
     for r in PRIVACY_ROWS {

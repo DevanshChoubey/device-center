@@ -45,7 +45,7 @@ fn clicking_device_opens_its_page() {
     assert_eq!(rig.selected("Home"), Some(true));
     rig.click_containing(&row_label(&rig));
     assert_eq!(rig.route(), Route::Device(rig.device().id));
-    // derived-doc: design/mock/index.html:795 (`nav-home` is active only on the home view).
+    // derived-doc: design/mock/index.html:795, commit 2428585 (`nav-home` is active only on the home view).
     assert_eq!(rig.selected("Home"), Some(false));
 }
 
@@ -108,14 +108,14 @@ fn title_capsule_after_150px() {
     rig.scroll(51.0);
     assert_eq!(rig.count(&title), 1, "151 px is past 150");
     let capsule = rig.rect_of(&title);
-    // derived-doc: design/mock/index.html:142, :147 (12 px from the top of `.main`, 20 px from
+    // derived-doc: design/mock/index.html:142, commit 2428585, :147 (12 px from the top of `.main`, 20 px from
     // its left; the lone capsule is 36 px high in the 40 px bar).
     assert_eq!(capsule.left(), 272.0 + 20.0);
     assert_eq!(capsule.top(), 14.0);
     assert_eq!(capsule.height(), 36.0);
     rig.scroll(-100.0);
     assert_eq!(rig.count(&title), 0, "back above 150 px");
-    // derived-doc: design/mock/index.html:880-881 (a page change resets the scroll and the bar).
+    // derived-doc: design/mock/index.html:880-881, commit 2428585 (a page change resets the scroll and the bar).
     rig.scroll(200.0);
     assert_eq!(rig.count(&title), 1);
     rig.show(Screen::Home);

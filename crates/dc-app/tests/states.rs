@@ -62,8 +62,8 @@ fn every_state_id_builds() {
         let device = rig.device();
         let battery = &device.battery.first().unwrap().reading;
         match plan.variant {
-            // derived-doc: design/mock/index.html:445-446 (link live, battery 72), :527 (low),
-            // :540-541 (stale and reconnecting at 14:29); the freshness rules are dc-core's.
+            // derived-doc: design/mock/index.html:446-447, commit 2428585 (link live, battery 72), :529 (low),
+            // :542-543 (stale and reconnecting at 14:29); the freshness rules are dc-core's.
             Variant::Default
             | Variant::Pending
             | Variant::Failed

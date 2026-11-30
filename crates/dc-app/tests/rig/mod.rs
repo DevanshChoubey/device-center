@@ -221,7 +221,7 @@ impl Plan {
             }
             Variant::Failed => {
                 // The session gives a write up after its 5 s reply wait (dc-api `REPLY_WAIT`),
-                // not the mock's 2.5 s (mock :866): the state is captured once it has.
+                // not the mock's 2.5 s (mock :868): the state is captured once it has.
                 plan.fixture = "xm4_mock_write_never_derived.txt";
                 plan.steps = click("Ambient Sound", "14:28:07");
             }

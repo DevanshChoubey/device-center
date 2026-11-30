@@ -88,7 +88,7 @@ pub const METRIC_VALUE: TextSpec = spec(30.0, 300, -0.03, None);
 pub const DIALOG_TITLE: TextSpec = spec(18.0, 700, -0.01, None);
 /// `.facts div`: design/mock/index.html:336.
 pub const FACTS_ROW: TextSpec = spec(12.5, 400, 0.0, None);
-/// `.tray-foot button`: design/mock/index.html:361.
+/// `.tray-foot button`: design/mock/index.html:362.
 pub const TRAY_FOOT_BUTTON: TextSpec = spec(12.0, 600, 0.0, None);
 
 /// `.nav-name` of a dimmed item: design/mock/index.html:123.

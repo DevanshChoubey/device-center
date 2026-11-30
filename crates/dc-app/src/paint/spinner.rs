@@ -49,7 +49,7 @@ mod tests {
     use egui::Pos2;
     use std::f32::consts::TAU;
 
-    // derived-doc: design/mock/index.html:268 (`animation: spin .8s linear infinite`), :270.
+    // derived-doc: design/mock/index.html:268, commit 2428585 (`animation: spin .8s linear infinite`), :270.
     #[test]
     fn one_turn_takes_0_8_seconds() {
         // A whole turn is back at the start.
@@ -60,7 +60,7 @@ mod tests {
         assert!(turn_angle(0.0).abs() < 1e-6);
     }
 
-    // derived-doc: design/mock/index.html:268: 14 px box, `border: 2px solid`, so the stroke's
+    // derived-doc: design/mock/index.html:268, commit 2428585: 14 px box, `border: 2px solid`, so the stroke's
     // centre line is at radius 7 - 1 = 6; `border-right-color: transparent` clears the right
     // quarter, the 90 degrees between -45 and +45 (the diagonal border joins).
     #[test]

@@ -598,7 +598,7 @@ mod tests {
         until(&mut core, &rt, battery_72);
         let xm4 = core.devices().first().unwrap();
         // derived-upstream: the fixture's `# name:` and `# model:` headers (the name is the mock's,
-        // design/mock/index.html:444; the model is cfg/WH-1000XM4.js, c7d169b); the model string
+        // design/mock/index.html:445; the model is cfg/WH-1000XM4.js, c7d169b); the model string
         // is the table name `SONY_MODELS` gives for modalias `v054Cp0D58`.
         assert_eq!(xm4.name.as_deref(), Some("Studio Cans"));
         assert_eq!(xm4.model, Some("WH-1000XM4"));
