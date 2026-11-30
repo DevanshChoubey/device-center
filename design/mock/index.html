@@ -888,7 +888,7 @@ function dialogHtml() {
   return `<div class="scrim"><div class="dialog">
       <div class="dialog-icon" style="color:var(--red)">${I.warn}</div><h2>Forget ${d.name}?</h2>
       <p>This unpairs it from this computer. To use it again you will have to pair it again.</p>
-      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Effect</span><b>Unpaired from this computer only</b></div></div>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Part</span><b>Whole device</b></div><div><span>Effect</span><b>Unpaired from this computer only</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1">Forget Device</button></div></div></div>`;
 }
 
@@ -1093,7 +1093,7 @@ function pageGSub(d) {
    Add device (proposed): scan, pick, confirm, pair, passkey, result. In-app pairing, Linux first.
    ================================================================================= */
 const ADD_STATES = [
-  ["scan", "Scanning, devices found"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
+  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
   ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
   ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
   ["success", "Paired"], ["success-nomatch", "Paired, model not confirmed"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
@@ -1105,6 +1105,7 @@ const TARGETS = {
   gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Likely Galaxy Buds Pro", "likely"], sub: "From its name only. Confirmed as a Galaxy Buds Pro, or not, once it is paired.", btn: "Pair", tip: "galaxy" },
   xm5: { name: "WH-1000XM5", model: "Sony WH-1000XM5", cls: "headphones", tone: "#6c7bff", tag: ["Likely WH-1000XM5", "likely"], sub: "From its name only. Confirmed as a Sony WH-1000XM5, or not, once it is paired.", btn: "Pair", tip: "xm5" },
   buds2: { name: "Galaxy Buds2", model: "Samsung Galaxy Buds2", cls: "earbuds", tone: "#93a0b8", tag: ["Likely Galaxy Buds2", "warn"], sub: "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" },
+  tv: { name: "Living room TV", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not an audio device", ""], sub: "Seen in this scan. Does not look like an audio device. Pairs without controls.", btn: "Pair as audio", tip: "other" },
   audio: { name: "Speaker 3C", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not recognised", ""], sub: "Its name matches no model Device Center knows. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" }
 };
 const addTargetId = () => S.addTarget || DEFAULT_TARGET[S.mock.add] || "gbp";
@@ -1172,9 +1173,10 @@ function pageAdd() {
     case "fail-rejected": return failPage(t, "Pairing was rejected.", `${t.name} refused the pairing, or did not accept the code it was given.`);
     case "fail-notmode-galaxy": case "fail-notmode-xm5": case "fail-notmode-other": return failPage(t, `Could not reach ${t.name}.`, "It may be switched off, out of range or not in pairing mode. Device Center cannot tell which.");
   }
-  const rows = ["gbp", "xm5", "buds2", "audio"].map(addRow).join("");
+  const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("");
+  const more = `<p class="footnote"><button class="btn small" data-add="${all ? "audioonly" : "showall"}">${all ? "Show audio devices only" : "Show all nearby"}</button> ${all ? "" : "· other devices seen in this scan are hidden"}</p>`;
   return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") +
-    `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + note;
+    `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + more + note;
 }
 function addDialog() {
   if (S.view !== "add") return "";
@@ -1184,7 +1186,7 @@ function addDialog() {
     const audio = st === "confirm-audio" || t.btn !== "Pair";
     return `<div class="scrim"><div class="dialog"><div class="dialog-icon bt">${I2.bt}</div><h2>Pair ${t.name} with this computer?</h2>
       <p>Make sure it is in pairing mode and close to this computer.</p>
-      ${facts([["Device", t.name], ["Model", audio && t.tag[0] === "Not recognised" ? "Not recognised" : "Likely " + t.model + " (from its name)"], ["Controls", audio ? "None until it is recognised, normal audio device" : "Only if it is confirmed as that model once paired. Untested on hardware."], ["Part", "Whole device"], ["Effect", "Pairs it with this computer. You can unpair it later."]])}
+      ${facts([["Device", t.name], ["Model", audio && t.tag[0] === "Not recognised" ? "Not recognised" : "Likely " + t.model + " (from its name)"], ["Controls", audio ? "None until it is recognised, normal audio device" : "Only if it is confirmed as that model once paired. Untested on hardware."], ["Part", "Whole device"], ["Effect", "Pairs it with this computer, marks it trusted and connects it. You can unpair it later."]])}
       <div class="dialog-actions"><button class="btn" data-add="back">Cancel</button><button class="btn primary" data-add="confirm">${audio ? "Pair as Audio" : "Pair"}</button></div></div></div>`;
   }
   if (st === "passkey-compare") return `<div class="scrim"><div class="dialog"><div class="dialog-icon bt">${I2.bt}</div><h2>Does this code match?</h2>
@@ -1213,6 +1215,8 @@ function addAction(a) {
   if (k === "match") return setAdd("success", { target: addTargetId() });
   if (k === "code") return setAdd("fail-rejected", {});
   if (k === "reject") return setAdd("fail-mismatch", {});
+  if (k === "showall") return setAdd("scan-all", { target: null });
+  if (k === "audioonly") return setAdd("scan", { target: null });
   if (k === "cancel") return setAdd("cancelled", {});
   if (k === "back" || k === "again") return setAdd("scan", { target: null });
   if (k === "open") { S.mock.gpaired = "yes"; document.getElementById("m-gpaired").value = "yes"; S.view = "device"; S.dev = "gbp"; S.sub = null; setAdd("scan", { target: null }); }

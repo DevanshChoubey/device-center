@@ -39,6 +39,7 @@ Everything else in the mock is untouched.
 | Home, Needs attention | The "did not confirm" row for the Galaxy device reads "<setting>: still <value>". The existing "Still on ..." row for the Studio Cans is unchanged | review I5 |
 | `freshness()`, nav row, Home card | Extra wording for four link cases (connecting, control channel in use, model not ported, not connected with nothing read) through optional fields; existing cases are unchanged | gap G8 states |
 | `batteries()` | A part with no value shows a reason ("not reported", "not read", "not ported yet") instead of the fixed "not reported" | the reason differs |
+| Forget dialog | Gains a "Part: Whole device" fact line (rule A4), as the pairing dialogs have. Nothing else in it changes. Applies to every device (G38c) | decided by the owner |
 | Segmented controls | The dimmed look for a disabled segment applies only to the Galaxy page (class `seg g`); every existing segmented control is as approved. New `.chip`, `.tag` and `.tag.likely` styles are used only by new screens | review I7 |
 | Mock panel | Scrolls when taller than the window; new sections for Galaxy and Add device; URL hash presets (`#theme=light&view=gbp&sub=g-sound&glink=stale`) for review | mock tooling, not part of the app |
 
@@ -118,9 +119,10 @@ Flow and states (panel: Add device > State; click-through works with "Paired wit
      model match succeeds (step 7). Rows and the success page say "Untested on hardware" until
      `docs/devices.md` says Verified (rule E2, the house word is "Untested").
    - A device already paired shows "Paired" and an Open button, not Pair.
+   - **Show all nearby:** the list shows audio-looking devices (class of device Audio/Video) by default. A "Show all nearby" button also lists other devices seen in this scan, labelled "Not an audio device"; "Show audio devices only" returns. Panel state: "Scanning, all nearby devices shown".
    - "Nothing found yet" is its own state, with a hint, not an empty box.
 4. **Choose one and confirm.** Pairing is sensitive, so a dialog names Device, Model, Controls,
-   Part ("Whole device") and Effect ("Pairs it with this computer. You can unpair it later."), in
+   Part ("Whole device") and Effect ("Pairs it with this computer, marks it trusted and connects it. You can unpair it later."), in
    one fixed, platform-neutral sentence that becomes a `PAIR_EFFECT` constant like `FORGET_EFFECT`.
    Model reads "Likely <model> (from its name)" and Controls "Only if it is confirmed as that model once paired. Untested on hardware." Cancel or Pair (Pair as Audio for a model with no controls).
 5. **Pairing in progress.** The hero with a progress list ("Found", "Pairing with this computer...",
@@ -270,14 +272,12 @@ agent answering each prompt; cancellation stops promptly and leaves no bond (rul
 4. **Bluetooth off.** The page tells the user to turn it on in system settings. Do you want a
    "Turn on" button (it changes a system setting, so it would be confirmed)?
 5. **Labels before pairing.** Decided (review C1): "Likely <model>" from the name for every match, Galaxy included; "Supported" only after pairing.
-6. **Which devices to list.** The mock lists every audio-looking device. Hide others, or add a
-   "Show all nearby devices" switch?
+6. **Which devices to list.** Decided: audio-looking devices by default, with a "Show all nearby" button for the rest.
 7. **Timeout.** 60 seconds, or other?
 8. **Pair as audio.** Should Device Center pair devices it cannot control at all, or only link to
    the system settings for them?
-9. **Trust and connect.** After pairing, mark trusted and connect for the audio profile, or leave it to the user?
-10. **Part fact.** The confirm dialogs name "Part: Whole device", as rule A4 says. The approved
-    Forget dialog has no Part line (G38c). Add it there too?
+9. **Trust and connect.** Decided: after pairing the app marks the device trusted and connects it; the confirm dialog says so.
+10. **Part fact.** Decided: the pairing dialogs and the Forget dialog both name "Part: Whole device".
 11. **Wording.** Decided: "Untested on hardware", as `docs/devices.md` says.
 12. **Leaving during pairing** cancels it in the mock. Keep, or let it finish in the background?
 13. **Touch and hold "Other".** Decided: per-side values (`OtherLeft` on the left, `OtherRight` on the right). Open: show it only when the device reports it?
