@@ -510,14 +510,19 @@ impl Visitor for Stale {
     }
 }
 
-/// This session holds the control channel, so a reading that says another app holds it is
-/// false: it goes back to "not read on this link yet".
+/// The link is up and this session has not been answered yet, so a reading that says the device
+/// is not connected, or that another app holds the control channel, is about an earlier state
+/// and is false now: it goes back to "not read on this link yet" (rule A1). Any other reading is
+/// left alone.
 pub(super) struct NotBusy;
 
 impl Visitor for NotBusy {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
-        if matches!(reading, Reading::Error(ReadError::ControlChannelBusy)) {
-            *reading = Reading::Error(ReadError::NotConnected);
+        if matches!(
+            reading,
+            Reading::Error(ReadError::ControlChannelBusy | ReadError::NotConnected)
+        ) {
+            *reading = Reading::Error(ReadError::NotReadYet);
         }
     }
 }

@@ -49,9 +49,10 @@ fn forget<T>(reading: &mut Reading<T>) {
 }
 
 /// A new link has not seen its support list yet, so what the last link's list ruled out is not
-/// known (rule A2). It shows what a fresh link shows ([`DeviceSnapshot::not_connected`]): a
-/// battery part not read yet is absent, any other reading is `Error(NotConnected)`. The model's
-/// own gates (`TEN_BANDS`, features the model lacks) are not list reasons and stay.
+/// known (rule A2). Each such reading goes back to `Error(NotConnected)` and a battery part it
+/// ruled out is dropped; the session's `reset_for_new_link` then makes every `NotConnected`
+/// reading `Error(NotReadYet)`, which is what a live link shows. The model's own gates
+/// (`TEN_BANDS`, features the model lacks) are not list reasons and stay.
 pub(super) fn forget_list_reasons(s: &mut DeviceSnapshot) {
     s.battery.retain(|p| !is_list_reason(&p.reading));
     forget(&mut s.listening);

@@ -165,14 +165,15 @@ impl Session {
     }
 
     /// Link up. Whatever the caller seeded is not current until the device reports it on this
-    /// link (rule A2), and a reading that said another app holds the channel is no longer true.
+    /// link (rule A2), and a reading that said the device is not connected or that another app
+    /// holds the channel is no longer true: it is "not read yet".
     fn start(&mut self) {
         let now = self.clock.now();
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             if s.galaxy.is_none() {
-                galaxy_unreadable(s, model, &ReadError::NotConnected);
+                galaxy_unreadable(s, model, &ReadError::NotReadYet);
             } else {
                 visit(s, &mut Stale(now));
                 visit(s, &mut NotBusy);
