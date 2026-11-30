@@ -13,7 +13,7 @@ use std::sync::Arc;
 use dc_api::soundcore::{Flag, SoundcoreSetting};
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport};
-use dc_core::{Brand, DeviceClass, LinkState, Part, Reading};
+use dc_core::{Brand, DeviceClass, Freshness, LinkState, Part, Reading};
 use dc_protocol::model::SPP_UUID;
 use dc_protocol::soundcore::models::vendor_uuid;
 use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
@@ -192,4 +192,55 @@ async fn galaxy_session_refuses_soundcore_setting() {
             model: "Galaxy Buds Pro",
         })
     );
+}
+
+const LIBERTY_INIT: &str = include_str!("../fixtures/liberty_4_nc_init_derived.txt");
+
+#[tokio::test(start_paused = true)]
+async fn soundcore_session_reads_then_goes_stale_and_recovers() {
+    let transport = testing::recorded(
+        LIBERTY_INIT,
+        ReplayOptions {
+            disconnect_at_ms: Some(2000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    let s = h
+        .first("the host list", |s| {
+            s.soundcore
+                .as_ref()
+                .is_some_and(|r| r.hosts.value().is_some())
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Connected { since: ms(0) });
+    // derived-upstream: the fictional state body (left 4, right 3, case 5 of 5, 20 percent a step)
+    let levels: Vec<_> = s
+        .battery
+        .iter()
+        .map(|p| (p.part, p.reading.value().map(|b| b.percent.get())))
+        .collect();
+    assert_eq!(
+        levels,
+        vec![
+            (Part::Left, Some(80)),
+            (Part::Right, Some(60)),
+            (Part::Case, Some(100))
+        ]
+    );
+    assert_eq!(
+        s.firmware.value().map(String::as_str),
+        Some("08.61 / 08.60")
+    );
+    let s = h
+        .first("reconnecting", |s| {
+            matches!(s.link, LinkState::Reconnecting { .. })
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(2000) });
+    let stale = Freshness::Stale { since: ms(2000) };
+    assert!(matches!(s.firmware, Reading::Value { freshness, .. } if freshness == stale));
+    let r = s.soundcore.as_ref().unwrap();
+    assert!(matches!(r.ambient, Reading::Value { freshness, .. } if freshness == stale));
 }
