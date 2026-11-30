@@ -35,7 +35,7 @@ use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg;
-use crate::widgets::slider::{RangeOutcome, range, slider_row_columns};
+use crate::widgets::slider::{RangeOutcome, range, range_of_length, slider_row_columns};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// `.footnote` margin: top, sides (design/mock/index.html:178).
@@ -283,13 +283,14 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
                 .max_rect(slider)
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        let outcome = range(
+        let outcome = range_of_length(
             &mut track,
             gain.unwrap_or(0),
             *BAND_RANGE.start(),
             *BAND_RANGE.end(),
             true,
             usable,
+            slider_height,
             pal,
         );
         if let RangeOutcome::Released(level) = outcome {

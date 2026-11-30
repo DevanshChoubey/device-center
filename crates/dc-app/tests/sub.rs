@@ -713,11 +713,18 @@ mod ink {
     // its centre is (255, 255, 255). The shadow showed through it before.
     #[test]
     fn a_disabled_thumb_is_a_flat_pale_disc() {
-        let mut rig = Rig::state("sound.light.stale");
-        // The centre of the Clear Bass thumb (+2) with the banner above.
-        let [centre] = rig.pixels(&[(786, 507)])[..] else {
-            panic!("one pixel was asked for");
-        };
-        assert!(centre.iter().all(|&c| c >= 253), "{centre:?}");
+        // Observed in `sound.dark.stale.mock.png` (same capture): the dark thumb is 40 % white
+        // over the group's (48, 48, 48), centre (130, 130, 130) within 2 levels.
+        for (id, want) in [("sound.light.stale", 255_i32), ("sound.dark.stale", 130)] {
+            let mut rig = Rig::state(id);
+            // The centre of the Clear Bass thumb (+2) with the banner above.
+            let [centre] = rig.pixels(&[(786, 507)])[..] else {
+                panic!("one pixel was asked for");
+            };
+            assert!(
+                centre.iter().all(|&c| (i32::from(c) - want).abs() <= 2),
+                "{id}: {centre:?}"
+            );
+        }
     }
 }

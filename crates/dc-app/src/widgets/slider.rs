@@ -108,11 +108,36 @@ pub fn range(
     enabled: bool,
     pal: &Palette,
 ) -> RangeOutcome {
+    range_of_length(
+        ui,
+        value,
+        min,
+        max,
+        vertical,
+        enabled,
+        EQ_BAND_SLIDER_HEIGHT,
+        pal,
+    )
+}
+
+/// [`range`] with the length of a vertical track given (the EQ bands' slot is a little shorter
+/// than the default). A horizontal range ignores `length` and fills the width left.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "range's arguments plus the length"
+)]
+pub fn range_of_length(
+    ui: &mut Ui,
+    value: i8,
+    min: i8,
+    max: i8,
+    vertical: bool,
+    enabled: bool,
+    length: f32,
+    pal: &Palette,
+) -> RangeOutcome {
     let size = if vertical {
-        vec2(
-            RANGE_THUMB,
-            ui.available_height().min(EQ_BAND_SLIDER_HEIGHT),
-        )
+        vec2(RANGE_THUMB, length)
     } else {
         vec2(ui.available_width(), RANGE_THUMB)
     };
@@ -234,9 +259,15 @@ fn paint(
     if !enabled {
         // `input:disabled { opacity: .4 }` fades the whole input (design/mock/index.html:196):
         // the opaque thumb still hides its own shadow and the track under it, so it reads as a
-        // crisp pale disc. A card-coloured disc under the faded thumb does the same here (the
-        // slider always sits on a card).
-        painter.rect_filled(thumb, round, pal.card);
+        // crisp pale disc. A disc of the group's colour under the faded thumb does the same here:
+        // the slider sits on `.group`, `--surface` over the window (design/mock/index.html:161).
+        painter.rect_filled(thumb, round, group_base(pal));
     }
     painter.rect_filled(thumb, round, faded(Color32::WHITE, opacity));
+}
+
+/// The colour of a group's surface: `--surface` over the window, opaque.
+fn group_base(pal: &Palette) -> Color32 {
+    let [r, g, b, _] = pal.window.blend(pal.surface).to_srgba_unmultiplied();
+    Color32::from_rgb(r, g, b)
 }

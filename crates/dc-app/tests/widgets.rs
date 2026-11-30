@@ -348,6 +348,22 @@ fn range_harness<'a>(vertical: bool, enabled: bool) -> Harness<'a, Vec<RangeOutc
     })
 }
 
+// derived-doc: design/mock/index.html:194 (`input[type=range][orient=vertical]`), commit 2428585:
+// a vertical range is 150 px long wherever it is put. It took the remaining height of its
+// container once, so one drawn in a horizontal row (one text line high) collapsed.
+#[test]
+fn a_vertical_range_in_a_horizontal_row_keeps_its_length() {
+    let pal = dark();
+    let mut h = harness(vec2(80.0, 300.0), 0.0_f32, move |ui, height: &mut f32| {
+        ui.horizontal(|ui| {
+            range(ui, -4, -10, 10, true, true, &pal);
+        });
+        *height = ui.min_rect().height();
+    });
+    h.run();
+    assert!(*h.state() >= size::EQ_BAND_SLIDER_HEIGHT, "{}", h.state());
+}
+
 // derived-doc: design/mock/index.html:194, commit 2428585 (thumb 24 px, travels inside the track: the pointer at
 // the thumb's centre limit 12 px from each end is the min and the max), and plan Task 12 / global
 // constraints: "sends once on release".
