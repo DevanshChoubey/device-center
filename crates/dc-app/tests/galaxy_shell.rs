@@ -43,7 +43,10 @@ fn shell_routes_galaxy_pages() {
     );
     // derived-doc: design/mock/index.html:1061, commit ad7aa27 (the Sound row's title).
     assert!(rig.has("Page title: Sound"), "the title capsule");
-    assert_eq!(rig.count(NOTICE), 1, "the same notice");
+    // Superseded by Galaxy Task 7: the Sound page draws its settings (mock :1082), not the
+    // interim notice.
+    assert_eq!(rig.count(NOTICE), 0, "the Sound page has no notice");
+    assert!(rig.has("Treble boost"), "the preset row of mock :1082");
 }
 
 #[test]
@@ -58,7 +61,13 @@ fn every_galaxy_sub_page_has_its_title_capsule_and_the_notice() {
         let mut rig = galaxy();
         rig.show(Screen::Sub(page));
         assert!(rig.has(&format!("Page title: {title}")), "{page:?}");
-        assert!(rig.has(NOTICE), "{page:?}");
+        if page == SubPage::GalaxySound {
+            // Superseded by Galaxy Task 7: mock :1082 draws the presets, not the notice.
+            assert!(!rig.has(NOTICE), "{page:?}");
+            assert!(rig.has("Treble boost"), "{page:?}");
+        } else {
+            assert!(rig.has(NOTICE), "{page:?}");
+        }
     }
 }
 
