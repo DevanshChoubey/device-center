@@ -8,15 +8,15 @@
 //!   context.
 //! - The manager task lists paired devices at start and again on every [`TransportEvent`]
 //!   (events only say "look again"; the listing is the truth). It owns one supervisor task per
-//!   connected Sony v1 device.
+//!   connected Sony v1, Sony v2 or Galaxy Buds device whose model has a ported session.
 //! - A supervisor opens the control channel, runs the session, and after a drop or a busy
 //!   channel reopens it on the backoff schedule, while the OS still reports the device connected.
 //! - Front-end calls only take a short `std` mutex, read `watch` values and `try_send` to a
 //!   session; they never wait on the device.
 //!
-//! Link states a Sony v1 device goes through: `NotConnected` → `Connecting` → `Connected`
-//! (session running) → on a drop `Lost { at }` (set by the session), immediately replaced by
-//! `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
+//! Link states a Sony v1, Sony v2 or Galaxy device goes through: `NotConnected` → `Connecting` →
+//! `Connected` (session running) → on a drop `Lost { at }` (set by the session), immediately
+//! replaced by `Reconnecting { lost_at: at }` if the OS still reports the device connected, or left as
 //! `Lost` if not. A busy control channel shows `Connected` (audio is connected) with every
 //! reading `Error(ControlChannelBusy)`.
 
@@ -24,7 +24,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dc_core::{Brand, Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
@@ -37,9 +38,10 @@ use tracing::{debug, info, info_span, warn};
 use crate::confirm::{Confirmation, FORGET_EFFECT};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, Tap};
+use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::session::SessionCommand;
-use crate::snapshot::listening_modes_of;
+use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
@@ -55,9 +57,9 @@ pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 /// so a reopen never runs in a busy loop (rule D9).
 const MIN_BACKOFF_MS: u64 = 100;
 
-/// Readings of a Sony device whose protocol v2 is not ported.
-pub(crate) const SONY_V2_REASON: &str = "Sony protocol v2 is not ported yet";
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
+/// Refusal for a Galaxy Buds model whose protocol layout is not ported.
+const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
 /// How the manager runs.
 #[derive(Clone, PartialEq, Eq)]
@@ -119,17 +121,30 @@ enum Kind {
     NotRecognised,
     /// A Sony UUID, but the OS has not reported the modalias yet (re-checked on every event).
     NeedsModalias,
-    /// A Sony protocol v2 model (not ported).
-    SonyV2(&'static ModelEntry),
+    /// A Sony protocol v2 model: a session can run.
+    SonyV2 {
+        model: &'static ModelEntry,
+        profile: Uuid128,
+    },
     /// A Sony protocol v1 model: a session can run.
     SonyV1 {
         model: &'static ModelEntry,
         profile: Uuid128,
     },
+    /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
+    /// for a layout that is ported.
+    Galaxy(&'static GalaxyModel, Uuid128),
 }
 
 impl Kind {
     fn of(device: &PairedDevice) -> Self {
+        // Galaxy first, with the same facts and the same call as the frame tap, so a device is
+        // never opened as Galaxy and recorded with another scrubber. The reverse is not
+        // guaranteed: a stale tap entry can leave a non-Galaxy device recorded with a not-masked
+        // warning (each unframed run counts as unmasked >= 1).
+        if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
+            return Self::Galaxy(model, profile);
+        }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
             modalias: device.modalias.as_deref(),
@@ -141,8 +156,11 @@ impl Kind {
             MatchResult::Matched(ModelMatch {
                 model,
                 family: Family::SonyV2,
-                ..
-            }) => Self::SonyV2(model),
+                profile_uuid,
+            }) => Self::SonyV2 {
+                model,
+                profile: profile_uuid,
+            },
             MatchResult::Matched(ModelMatch {
                 model,
                 family: Family::SonyV1,
@@ -181,32 +199,6 @@ impl Kind {
                 s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
                 s
             }
-            Self::SonyV2(model) => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.link = link;
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
-                s.battery = model
-                    .parts
-                    .iter()
-                    .map(|part| dc_core::PartReading {
-                        part: *part,
-                        reading: v2_unsupported(),
-                    })
-                    .collect();
-                s.listening = v2_unsupported();
-                s.equalizer = v2_unsupported();
-                s.firmware = v2_unsupported();
-                s.speak_to_chat = v2_unsupported();
-                s.speak_to_chat_config = v2_unsupported();
-                s.dsee = v2_unsupported();
-                s.pause_when_taken_off = v2_unsupported();
-                s.auto_power_off = v2_unsupported();
-                s.voice_notifications = v2_unsupported();
-                s.paired_hosts = v2_unsupported();
-                s
-            }
             // The supervisor takes the link from here once the device is connected.
             Self::SonyV1 { model, .. } => {
                 let mut s =
@@ -214,6 +206,36 @@ impl Kind {
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
                 s.listening_modes = listening_modes_of(&model.caps);
+                s
+            }
+            // The brand and parts only: dc-api reads and writes a v2 device (the CLI confirms it),
+            // but the approved mock has no v2 screens or mode list, so a front end draws its
+            // readings and no control.
+            Self::SonyV2 { model, .. } => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Sony);
+                s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Galaxy(model, _) => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    Some(model.name),
+                    Some(DeviceClass::Earbuds),
+                );
+                galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = if has_session(model) {
+                    SettingsSupport::CliOnly
+                } else {
+                    SettingsSupport::NotSupported
+                };
+                // Without a session nothing else follows the link; with one, the supervisor does.
+                if !has_session(model) {
+                    s.link = link;
+                }
                 s
             }
         }
@@ -234,12 +256,6 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
     }
 }
 
-fn v2_unsupported<T>() -> Reading<T> {
-    Reading::Unsupported {
-        reason: SONY_V2_REASON.to_owned(),
-    }
-}
-
 /// Resolves once the manager is shutting down (or its handle is gone).
 pub(crate) async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     let _ = cancel.wait_for(|c| *c).await;
@@ -257,7 +273,7 @@ pub(crate) async fn or_cancelled<T>(
     }
 }
 
-/// Who holds a Sony v1 device's control channel right now.
+/// Who holds a Sony v1, Sony v2 or Galaxy device's control channel right now.
 #[derive(Debug)]
 pub(crate) enum Control {
     /// No session: not connected, connecting, or waiting to reconnect.
@@ -474,6 +490,19 @@ impl DeviceManager {
         }
     }
 
+    /// The fixture `protocol` header value a recording of this device needs: `Some(PROTOCOL_V2)`
+    /// for a Sony device on the v2 profile, `None` for every other device (a Sony v1 device
+    /// included, since an absent header means v1) and for an unknown one.
+    pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
+        match self.shared.devices().get(id).map(|e| e.kind) {
+            Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(
+                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+            )
+            | None => None,
+        }
+    }
+
     /// Asks the device to report its state again. `Ok` means the session accepted the request;
     /// the new readings (or `NoReply`) then arrive as changes. Refusals as for
     /// [`DeviceManager::set`].
@@ -573,10 +602,10 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
             reason: NOT_RECOGNISED,
         }),
-        Kind::SonyV2(_) => Err(ApiError::NotSupported {
-            reason: SONY_V2_REASON,
+        Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
+            reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } => match &entry.control {
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::Idle => Err(ApiError::NotConnected),
@@ -650,8 +679,8 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
 }
 
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
-/// names and model matches, and starts a supervisor for every connected Sony v1 device without
-/// one.
+/// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
+/// Galaxy device with a ported session and no supervisor yet.
 async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,
@@ -759,19 +788,24 @@ fn upsert(
         renamed
     });
     match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias | Kind::SonyV2(_) => {
+        Kind::NotRecognised | Kind::NeedsModalias => {
             entry
                 .state
                 .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
             None
         }
-        Kind::SonyV1 { model, profile } => {
-            if device.connected && !entry.supervised {
+        Kind::Galaxy(model, profile) => {
+            if !has_session(model) {
+                entry
+                    .state
+                    .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
+                None
+            } else if device.connected && !entry.supervised {
                 entry.supervised = true;
                 Some((
                     id,
                     entry.addr,
-                    supervisor::SessionKind::SonyV1 { model, profile },
+                    supervisor::SessionKind::Galaxy { model, profile },
                     entry.state.clone(),
                     entry.os_connected.subscribe(),
                 ))
@@ -779,7 +813,35 @@ fn upsert(
                 None
             }
         }
+        Kind::SonyV1 { model, profile } => {
+            let kind = supervisor::SessionKind::SonyV1 { model, profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
+        Kind::SonyV2 { model, profile } => {
+            let kind = supervisor::SessionKind::SonyV2 { model, profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
     }
+}
+
+/// What a new supervisor needs, if the device is connected and has none yet.
+fn start_when_connected(
+    id: DeviceId,
+    entry: &mut Entry,
+    connected: bool,
+    kind: supervisor::SessionKind,
+) -> Option<Start> {
+    if !connected || entry.supervised {
+        return None;
+    }
+    entry.supervised = true;
+    Some((
+        id,
+        entry.addr,
+        kind,
+        entry.state.clone(),
+        entry.os_connected.subscribe(),
+    ))
 }
 
 /// The link of a device without a session follows what the OS reports. Returns whether it
@@ -823,6 +885,9 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
         }
     });
 }
+
+#[cfg(test)]
+mod galaxy_tests;
 
 #[cfg(test)]
 mod tests;

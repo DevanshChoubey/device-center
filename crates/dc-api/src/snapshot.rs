@@ -7,6 +7,10 @@ use dc_core::{
     Timestamp, WriteState,
 };
 
+pub use crate::galaxy_snapshot::{
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
+    NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
+};
 use dc_protocol::model::SonyCaps;
 pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
@@ -45,6 +49,22 @@ impl fmt::Debug for PairedHost {
             .field("playing", &self.playing)
             .finish()
     }
+}
+
+/// What a front end can do with a device's settings through dc-api today. The device manager
+/// sets it from the model's family; a front end draws a control only where the answer is
+/// [`SettingsSupport::Full`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSupport {
+    /// The settings can be read and written (Sony protocol v1), or the device has none to draw
+    /// (a model that is not recognised).
+    Full,
+    /// A model with a session whose settings the `dc` CLI reads, writes and confirms, but that
+    /// the app has no screens for yet (a Galaxy Buds Pro, and Sony protocol v2: the approved mock
+    /// has no v2 screens or mode list). A front end draws the readings and no control.
+    CliOnly,
+    /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
+    NotSupported,
 }
 
 /// Everything known about one device, as of the moment it was published.
@@ -96,6 +116,12 @@ pub struct DeviceSnapshot {
     pub voice_notifications: Reading<WriteState<bool>>,
     /// The hosts the device is paired with, in the order it lists them.
     pub paired_hosts: Reading<Vec<PairedHost>>,
+    /// The readings only Galaxy Buds have; `None` on every other device. On a Galaxy device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub galaxy: Option<GalaxyReadings>,
+    /// What a front end can do with the device's settings; see [`SettingsSupport`].
+    pub settings: SettingsSupport,
 }
 
 impl DeviceSnapshot {
@@ -153,6 +179,8 @@ impl DeviceSnapshot {
             auto_power_off: Reading::Error(ReadError::NotConnected),
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
+            galaxy: None,
+            settings: SettingsSupport::Full,
         }
     }
 }
@@ -195,6 +223,8 @@ pub enum Setting {
     AutoPowerOff(AutoPowerOff),
     /// Turn voice notifications on or off.
     VoiceNotifications(bool),
+    /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
+    Galaxy(GalaxySetting),
 }
 
 /// How a write ended.

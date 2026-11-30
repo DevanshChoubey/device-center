@@ -1,0 +1,423 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), galaxyBudsSocket.js (processData
+// :142-218, postConnectInitialization :220-222, _sendManagerInfo :692-696), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Galaxy Buds Pro session: init, reads, pushes, confirmed writes, stale on drop.
+//!
+//! Behaviour ported from upstream:
+//! - The one request at connect is the extended status, 0x61 with an empty payload
+//!   (`postConnectInitialization`). The first extended status that arrives, whenever it does,
+//!   releases the manager info 0x88 `[01 01 22]` once (`processData`, `_sendManagerInfo`).
+//! - Pushes: 0x60 (battery and wear), 0x68 (firmware), 0x77 (noise control), 0x84 (ambient
+//!   level), 0x90 (touch lock), 0x92 (touch options), and a 0x61 nobody asked for.
+//! - 0x81 and 0x9B are handled upstream only for models without combined noise control
+//!   (`_processAmbientMode`, `_processNCOnOff`); the Pro has it and no such model is ported, so
+//!   they are decoded and ignored.
+//!
+//! Our deviations (rule A5 and friends), not upstream:
+//! - Upstream also asks for the debug serial (0x29) after the first extended status. We never
+//!   do: it returns serial numbers (plan call 6).
+//! - 0x60 updates the batteries and the wear states; upstream parses it but only applies the
+//!   wear (plan call 5).
+//! - The extended status we asked for is a `Snapshot`; every push, and an extended status
+//!   outside the 5 s after our request, is `Live`.
+//! - With no extended status within 5 s every reading is `Error(NoReply)`, except what a push
+//!   already delivered; the session goes on listening, and a late first extended status is read
+//!   as any other.
+//! - A bud at 0, or a case at 0 or above 100, is `Error(NotReported)`; a bud above 100 is
+//!   `Error(InvalidValue)` (upstream shows these as disconnected or passes them on).
+//! - A field the firmware does not send is `Unsupported`; a byte outside its range is
+//!   `Error(InvalidValue)`, never clamped (plan calls 4 and 8).
+//! - A frame that does not decode is logged by id and changes nothing.
+//! - A write sends its SET once and then one 0x61, and counts only when the device reports the
+//!   value (plan call 1; see `write`). It is never re-sent, there is one at a time, and a setting
+//!   asked for while the init still waits for the first status is held until it arrives.
+//! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
+//!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
+//!   time it was read (rule A2).
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::time::Duration;
+
+use dc_core::{Clock, Freshness, LinkState, ReadError};
+use dc_protocol::galaxy::frame::{Decoder, Frame, Framing, encode};
+use dc_protocol::galaxy::messages::{ExtendedStatus, Message, Request, decode};
+use dc_protocol::galaxy::models::GalaxyModel;
+use dc_transport::Link;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep_until};
+use tracing::{Instrument as _, debug, info, info_span, trace};
+
+mod values;
+mod write;
+
+use self::values::{
+    NoReply, NotBusy, Stale, apply_ambient_level, apply_extended, apply_firmware,
+    apply_noise_control, apply_status_update, apply_touch, apply_touch_lock, visit,
+};
+use self::write::PendingWrite;
+use super::sony_v1::SessionEnd;
+use super::{COMMAND_CAPACITY, SessionCommand};
+use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::{ApiError, DeviceSnapshot};
+
+/// How long to wait for the extended status after asking (the wait Sony's session uses).
+const REPLY_WAIT: Duration = Duration::from_secs(5);
+
+/// Drives one Galaxy Buds Pro over `link` until the link closes or [`SessionCommand::Close`]
+/// arrives (or every command sender is dropped).
+///
+/// `state` must already hold the device's id, name, model and class; the session publishes every
+/// change to the readings and the link state through it. On return every value is stale and
+/// queued writes are refused with [`ApiError::NotConnected`].
+pub(crate) async fn run_galaxy(
+    link: Link,
+    model: &'static GalaxyModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+) -> SessionEnd {
+    let span = info_span!("session", device = %state.borrow().id.short());
+    Session::new(link, model, clock, state, commands)
+        .run()
+        .instrument(span)
+        .await
+}
+
+/// Why the session ends.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// The link closed.
+    LinkLost,
+    /// The owner asked to close, or dropped every command sender.
+    Closed,
+}
+
+struct Session {
+    rx: mpsc::Receiver<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    framing: Framing,
+    decoder: Decoder,
+    /// Frames decoded from received bytes and not handled yet, in arrival order.
+    inbox: VecDeque<Frame>,
+    model: &'static GalaxyModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    /// When the reply to our last 0x61 stops counting as a reply; `None` once it arrived.
+    status_due: Option<Instant>,
+    /// How many extended statuses arrived on this link.
+    status_count: u32,
+    /// The manager info went out on this link.
+    manager_info_sent: bool,
+    /// An extended status arrived on this link at least once.
+    initialised: bool,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
+    /// Settings asked for while the session waited on the device, in order (bounded by
+    /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
+    deferred: VecDeque<SessionCommand>,
+}
+
+impl Session {
+    fn new(
+        link: Link,
+        model: &'static GalaxyModel,
+        clock: Clock,
+        state: watch::Sender<DeviceSnapshot>,
+        commands: mpsc::Receiver<SessionCommand>,
+    ) -> Self {
+        let framing = Framing::of(&model.caps);
+        Self {
+            rx: link.rx,
+            tx: link.tx,
+            framing,
+            decoder: Decoder::new(framing),
+            inbox: VecDeque::new(),
+            model,
+            clock,
+            state,
+            commands,
+            status_due: None,
+            status_count: 0,
+            manager_info_sent: false,
+            initialised: false,
+            write: None,
+            deferred: VecDeque::new(),
+        }
+    }
+
+    async fn run(mut self) -> SessionEnd {
+        info!(model = self.model.name, "session started");
+        self.start();
+        let Err(stop) = self.serve().await;
+        self.finish(stop);
+        info!(?stop, "session ended");
+        SessionEnd {
+            initialised: self.initialised,
+        }
+    }
+
+    async fn serve(&mut self) -> Result<Infallible, Stop> {
+        self.init().await?;
+        self.idle().await
+    }
+
+    /// Link up. Whatever the caller seeded is not current until the device reports it on this
+    /// link (rule A2), and a reading that said the device is not connected or that another app
+    /// holds the channel is no longer true: it is "not read yet".
+    fn start(&mut self) {
+        let now = self.clock.now();
+        let model = self.model;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connected { since: now };
+            if s.galaxy.is_none() {
+                galaxy_unreadable(s, model, &ReadError::NotReadYet);
+            } else {
+                visit(s, &mut Stale(now));
+                visit(s, &mut NotBusy);
+            }
+        });
+    }
+
+    /// Asks for the extended status and waits up to 5 s for it. With no reply every reading
+    /// says so; the session listens on either way.
+    async fn init(&mut self) -> Result<(), Stop> {
+        let before = self.status_count;
+        let deadline = self.request_status().await?;
+        if !self
+            .pump_until(deadline, |s| s.status_count != before)
+            .await?
+        {
+            debug!("no extended status within 5 s");
+            self.state.send_modify(|s| visit(s, &mut NoReply));
+        }
+        Ok(())
+    }
+
+    /// Sends one 0x61; returns when a status stops counting as its reply.
+    async fn request_status(&mut self) -> Result<Instant, Stop> {
+        let sent_at = Instant::now();
+        let due = sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at);
+        self.status_due = Some(due);
+        self.send(&Request::ExtendedStatus).await?;
+        Ok(due)
+    }
+
+    /// Whether a 0x61 we sent may still be answered.
+    fn status_in_flight(&self) -> bool {
+        self.status_due.is_some_and(|due| Instant::now() < due)
+    }
+
+    /// Handles commands and incoming frames until the session ends.
+    async fn idle(&mut self) -> Result<Infallible, Stop> {
+        loop {
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(frame).await?;
+                continue;
+            }
+            if let Some(command) = self.deferred.pop_front() {
+                self.command(command).await?;
+                continue;
+            }
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => match command {
+                    Some(command) => self.command(command).await?,
+                    None => return Err(Stop::Closed),
+                },
+            }
+        }
+    }
+
+    async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
+        match command {
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
+            // No status yet on this link: ask as the init does.
+            SessionCommand::Refresh if !self.initialised => self.init().await,
+            SessionCommand::Refresh if self.status_in_flight() => Ok(()),
+            SessionCommand::Refresh => self.request_status().await.map(|_| ()),
+            SessionCommand::Close => Err(Stop::Closed),
+        }
+    }
+
+    /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
+    /// A command that arrives meanwhile is held or answered at once, see [`Self::hold`].
+    async fn pump_until(
+        &mut self,
+        deadline: Instant,
+        done: impl Fn(&Self) -> bool,
+    ) -> Result<bool, Stop> {
+        loop {
+            if done(self) {
+                return Ok(true);
+            }
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(frame).await?;
+                continue;
+            }
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => self.hold(command)?,
+                () = sleep_until(deadline) => return Ok(false),
+            }
+        }
+    }
+
+    /// A command that arrived while waiting on the device. A setting is refused at once while a
+    /// write waits (one at a time, never queued behind another write); otherwise it is held
+    /// until the session is idle. A refresh is moot: a read is under way.
+    fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        match command {
+            None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
+            Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
+                // The held-back queue is full (bounded, rule D2).
+                let _ = reply.send(Err(ApiError::TooManyRequests));
+                Ok(())
+            }
+            Some(command @ SessionCommand::Set(..)) => {
+                self.deferred.push_back(command);
+                Ok(())
+            }
+            Some(SessionCommand::Refresh) => Ok(()),
+        }
+    }
+
+    fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
+        let Some(bytes) = chunk else {
+            return Err(Stop::LinkLost);
+        };
+        for result in self.decoder.push(&bytes) {
+            match result {
+                Ok(frame) => self.inbox.push_back(frame),
+                Err(error) => debug!(%error, "frame dropped"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends a request after checking it against the model. A request that cannot be built is
+    /// logged and not sent.
+    async fn send(&mut self, request: &Request) -> Result<(), Stop> {
+        let frame = match request.frame(self.model) {
+            Ok(frame) => frame,
+            Err(error) => {
+                debug!(%error, "request not sent");
+                return Ok(());
+            }
+        };
+        match encode(self.framing, &frame) {
+            Ok(bytes) => self.tx.send(bytes).await.map_err(|_| Stop::LinkLost),
+            Err(error) => {
+                debug!(%error, "request not sent");
+                Ok(())
+            }
+        }
+    }
+
+    async fn handle_frame(&mut self, frame: Frame) -> Result<(), Stop> {
+        match decode(&frame, self.model) {
+            Ok(Message::ExtendedStatus(status)) => self.apply_status(&status).await?,
+            Ok(message) => self.apply(message),
+            // Only the id: nothing from the payload goes to a log, and nothing is applied.
+            Err(_) => debug!(id = frame.id, "message did not decode; nothing changed"),
+        }
+        Ok(())
+    }
+
+    /// An extended status: our reply (`Snapshot`) inside the 5 s after our request, else a push
+    /// (`Live`). The first one on a link releases the manager info.
+    async fn apply_status(&mut self, status: &ExtendedStatus) -> Result<(), Stop> {
+        let now = self.clock.now();
+        let freshness = if self.status_in_flight() {
+            Freshness::Snapshot { read_at: now }
+        } else {
+            Freshness::Live { received_at: now }
+        };
+        self.status_due = None;
+        self.status_count = self.status_count.wrapping_add(1);
+        self.initialised = true;
+        let model = self.model;
+        self.state
+            .send_modify(|s| apply_extended(s, model, status, freshness));
+        if !self.manager_info_sent {
+            self.manager_info_sent = true;
+            self.send(&Request::ManagerInfo).await?;
+        }
+        Ok(())
+    }
+
+    /// A push or reply other than the extended status.
+    fn apply(&mut self, message: Message) {
+        let freshness = Freshness::Live {
+            received_at: self.clock.now(),
+        };
+        let model = self.model;
+        match message {
+            // Handled by `apply_status`.
+            Message::ExtendedStatus(_) => {}
+            Message::Status(update) => self
+                .state
+                .send_modify(|s| apply_status_update(s, model, update, freshness)),
+            Message::NoiseControl(mode) => self
+                .state
+                .send_modify(|s| apply_noise_control(s, model, mode, freshness)),
+            Message::AmbientLevel(level) => self
+                .state
+                .send_modify(|s| apply_ambient_level(s, model, level, freshness)),
+            Message::TouchLock(locked) => self
+                .state
+                .send_modify(|s| apply_touch_lock(s, model, locked, freshness)),
+            Message::Touch(raw) => self
+                .state
+                .send_modify(|s| apply_touch(s, model, raw, freshness)),
+            Message::Firmware(version) => self
+                .state
+                .send_modify(|s| apply_firmware(s, version, freshness)),
+            Message::AmbientOn(_) | Message::NoiseReduction(_) => {
+                debug!("on/off push of a model without combined noise control ignored");
+            }
+            // Carries no value and settles nothing; only the id is logged.
+            Message::Ack { id } => trace!(id, "acknowledgement"),
+            Message::Unknown { id, len } => debug!(id, len, "message not handled"),
+        }
+    }
+
+    /// The session ends: every value turns stale, a write in flight is not confirmed, queued
+    /// writes are refused.
+    fn finish(&mut self, stop: Stop) {
+        let now = self.clock.now();
+        let link = match stop {
+            Stop::LinkLost => LinkState::Lost { at: now },
+            Stop::Closed => LinkState::NotConnected {
+                last_seen: Some(now),
+            },
+        };
+        self.state.send_modify(|s| {
+            s.link = link;
+            visit(s, &mut Stale(now));
+        });
+        self.abandon_write();
+        self.commands.close();
+        let mut left: Vec<SessionCommand> = self.deferred.drain(..).collect();
+        while let Ok(command) = self.commands.try_recv() {
+            left.push(command);
+        }
+        for command in left {
+            match command {
+                SessionCommand::Set(_, reply) => {
+                    let _ = reply.send(Err(ApiError::NotConnected));
+                }
+                SessionCommand::Refresh | SessionCommand::Close => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

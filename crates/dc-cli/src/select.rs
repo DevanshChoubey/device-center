@@ -1,7 +1,7 @@
 //! Picking the device a command names, and knowing when a device's readings have settled.
 
 use dc_api::DeviceSnapshot;
-use dc_core::{Freshness, LinkState, ReadError, Reading};
+use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
 /// The shortest id prefix `dc` accepts.
 pub(crate) const MIN_PREFIX: usize = 4;
@@ -87,8 +87,69 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.listening)
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
+                && galaxy_settled(s)
         }
     }
+}
+
+/// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
+/// wait for).
+fn galaxy_settled(s: &DeviceSnapshot) -> bool {
+    let Some(g) = &s.galaxy else {
+        return true;
+    };
+    !(g.wear.iter().any(|p| waiting(&p.reading))
+        || waiting(&g.noise_control)
+        || waiting(&g.ambient_level)
+        || waiting(&g.anc_level)
+        || waiting(&g.noise_cycle)
+        || waiting(&g.detect_conversations)
+        || waiting(&g.conversation_timeout)
+        || waiting(&g.eq)
+        || waiting(&g.stereo_balance)
+        || waiting(&g.touch_lock)
+        || waiting(&g.touch_and_hold)
+        || waiting(&g.sidetone)
+        || waiting(&g.one_earbud)
+        || waiting(&g.outside_double_tap)
+        || waiting(&g.ambient_custom))
+}
+
+/// Whether a write to any setting of the device waits for the device to confirm it.
+pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    let sony = pending(&s.listening)
+        || pending(&s.equalizer)
+        || pending(&s.speak_to_chat)
+        || pending(&s.speak_to_chat_config)
+        || pending(&s.dsee)
+        || pending(&s.pause_when_taken_off)
+        || pending(&s.auto_power_off)
+        || pending(&s.voice_notifications);
+    sony || s.galaxy.as_ref().is_some_and(|g| {
+        pending(&g.noise_control)
+            || pending(&g.ambient_level)
+            || pending(&g.anc_level)
+            || pending(&g.noise_cycle)
+            || pending(&g.detect_conversations)
+            || pending(&g.conversation_timeout)
+            || pending(&g.eq)
+            || pending(&g.stereo_balance)
+            || pending(&g.touch_lock)
+            || pending(&g.touch_and_hold)
+            || pending(&g.sidetone)
+            || pending(&g.one_earbud)
+            || pending(&g.outside_double_tap)
+            || pending(&g.ambient_custom)
+    })
 }
 
 /// Whether another app holds the device's control channel.

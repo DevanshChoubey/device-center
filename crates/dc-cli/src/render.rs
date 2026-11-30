@@ -103,7 +103,7 @@ pub(crate) fn equalizer(e: Equalizer) -> String {
 }
 
 /// A code this version does not know, as an error rather than a guess.
-fn unrecognised(raw: u8) -> String {
+pub(crate) fn unrecognised(raw: u8) -> String {
     format!("unrecognised value 0x{raw:02x}")
 }
 
@@ -196,7 +196,7 @@ fn part(p: Part) -> &'static str {
 }
 
 /// `value  freshness`, or `—  reason`.
-fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> String) -> String {
+pub(crate) fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> String) -> String {
     match r {
         Reading::Value {
             value,
@@ -227,7 +227,7 @@ fn read_error(e: &ReadError) -> String {
 const NOT_READ_YET: &str = "not read yet";
 
 /// The value shown for a setting: the last one the device confirmed, and what is in flight.
-fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
+pub(crate) fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
     match w {
         WriteState::Confirmed(v) => show(v),
         WriteState::Pending {
@@ -252,6 +252,9 @@ fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
 
 /// The lines of the settings read after the battery, noise control, equalizer and firmware.
 fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
+    if let Some(galaxy) = &s.galaxy {
+        return crate::render_galaxy::lines(galaxy);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -328,20 +331,25 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    let nc = |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
-    lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
-    lines.push((
-        "Ambient level".to_owned(),
-        nc(|v| format!("{} of 20", v.ambient_level)),
-    ));
-    lines.push((
-        "Focus on voice".to_owned(),
-        nc(|v| on_off(v.focus_on_voice).to_owned()),
-    ));
-    lines.push((
-        "Equalizer".to_owned(),
-        reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
-    ));
+    // A Galaxy device has none of the Sony noise control and equalizer lines: its own come
+    // with `settings_lines`.
+    if s.galaxy.is_none() {
+        let nc =
+            |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
+        lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
+        lines.push((
+            "Ambient level".to_owned(),
+            nc(|v| format!("{} of 20", v.ambient_level)),
+        ));
+        lines.push((
+            "Focus on voice".to_owned(),
+            nc(|v| on_off(v.focus_on_voice).to_owned()),
+        ));
+        lines.push((
+            "Equalizer".to_owned(),
+            reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+        ));
+    }
     lines.push(("Firmware".to_owned(), reading(&s.firmware, String::clone)));
     lines.extend(settings_lines(s));
     lines
@@ -383,12 +391,19 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     )
 }
 
+/// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
+/// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    format!(
-        "Another app is using the control channel of {}. Close it (for example: systemctl --user \
-         stop sonyd) and try again.",
-        device(s)
-    )
+    match &s.galaxy {
+        Some(_) => {
+            "Another app is using the earbuds' control channel; close it and try again".to_owned()
+        }
+        None => format!(
+            "Another app is using the control channel of {}. Close it (for example: systemctl \
+             --user stop sonyd) and try again.",
+            device(s)
+        ),
+    }
 }
 
 #[cfg(test)]
