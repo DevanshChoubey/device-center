@@ -13,7 +13,7 @@
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
 //!   `sennheiser` advertises only the Sennheiser UUID (no `model` line: the model is read from the
 //!   device).
-//!   Absent means v1; any other value is refused.
+//!   Absent means v1; any value other than `v2` or `sennheiser` is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
