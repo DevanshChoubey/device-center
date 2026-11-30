@@ -431,11 +431,9 @@ fn after_shutdown(rig: &Rig) -> DeviceSnapshot {
     device
 }
 
-#[test]
-fn galaxy_values_after_shutdown_are_old() {
-    // design/mock/index.html:1045 (" · last known" for a device that is off), :1066 (the
-    // footnote), :1012 (controls off). The model-level state of a shut-down manager.
-    let rig = state("");
+/// The page of the `variant` after a shutdown, checked for what is old on it; the level rows.
+fn shutdown_page(variant: &str) -> (Option<AncView>, Option<AmbView>) {
+    let rig = state(variant);
     let device = after_shutdown(&rig);
     let p = page_of(&rig, &device);
     assert_eq!(p.status, GalaxyStatus::Ready);
@@ -457,14 +455,67 @@ fn galaxy_values_after_shutdown_are_old() {
     let mode = p.mode.expect("the mode group");
     assert_eq!(mode.block.status, ModeStatus::LastKnown);
     assert!(mode.block.buttons.iter().all(|b| !b.enabled));
-    match mode.anc {
-        Some(AncView::Segments { enabled, .. }) => assert!(!enabled),
-        Some(AncView::Missing(_)) | None => {}
-    }
-    match mode.amb {
-        Some(AmbView::Slider { enabled, .. }) => assert!(!enabled),
-        Some(AmbView::Missing(_)) | None => {}
-    }
+    (mode.anc, mode.amb)
+}
+
+#[test]
+fn galaxy_values_after_shutdown_are_old() {
+    // design/mock/index.html:1045 (" · last known" for a device that is off), :1066 (the
+    // footnote), :1012 (controls off). The model-level state of a shut-down manager, in the
+    // noise cancelling mode (the level segments) and the ambient mode (the slider).
+    let (anc, amb) = shutdown_page("");
+    assert!(
+        matches!(anc, Some(AncView::Segments { enabled: false, .. })),
+        "the level segments are drawn and off: {anc:?}"
+    );
+    assert_eq!(amb, None, "no slider in the noise cancelling mode");
+    let (anc, amb) = shutdown_page("ambient");
+    assert!(
+        matches!(amb, Some(AmbView::Slider { enabled: false, .. })),
+        "the slider is drawn and off: {amb:?}"
+    );
+    assert_eq!(anc, None, "no level segments in the ambient mode");
+}
+
+#[test]
+fn touch_that_is_out_of_range_says_so() {
+    // design/mock/index.html:1052 for the per-side case; a whole reading the device sent out of
+    // range has no side to name, so the sub line says it (our ruling, G55).
+    let rig = state("");
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    g.touch_and_hold = Reading::Error(dc_core::ReadError::InvalidValue {
+        what: "touch and hold",
+        raw: 9,
+    });
+    let p = page_of(&rig, &device);
+    let row = p
+        .more
+        .iter()
+        .find(|r| r.title == "Controls & Gestures")
+        .expect("the Controls row");
+    assert!(
+        row.sub.starts_with("Touch and hold: out of range (9)"),
+        "{}",
+        row.sub
+    );
+}
+
+#[test]
+fn anc_level_of_two_or_more_is_a_missing_row() {
+    // design/mock/index.html:1049: a level the Pro does not have gets the reason, no segments.
+    let rig = state("");
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    g.anc_level = Reading::Value {
+        value: WriteState::Confirmed(2),
+        freshness: live(),
+    };
+    let mode = page_of(&rig, &device).mode.expect("the mode group");
+    assert_eq!(
+        mode.anc,
+        Some(AncView::Missing("Out of range (2)".to_owned()))
+    );
 }
 
 #[test]
@@ -539,7 +590,7 @@ mod snapshots {
     /// Every `galaxy-device.*` id of the checklist except the ones the interface request
     /// blocks (`device.unread`, `device.unported-off`); `amb-*` need a drag, which a step
     /// cannot make.
-    const VARIANTS: [&str; 26] = [
+    const VARIANTS: [&str; 27] = [
         "",
         "snapshot",
         "stale",
@@ -565,6 +616,7 @@ mod snapshots {
         "anc-failed",
         "nofw",
         "forget",
+        "idle",
         "first-read",
     ];
 

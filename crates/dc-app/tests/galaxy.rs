@@ -149,6 +149,7 @@ fn unported_galaxy_sub_pages_open_its_page() {
     let mut rig = galaxy_live();
     rig.show(Screen::Sub(SubPage::About));
     assert!(rig.has("Page title: About"));
+    assert!(rig.has("Model") && rig.has("Firmware"), "the About rows");
     assert!(!rig.has(NOTICE));
     assert!(!rig.has(NOT_SUPPORTED));
 }
