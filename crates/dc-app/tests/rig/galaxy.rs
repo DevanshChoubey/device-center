@@ -46,6 +46,9 @@ mod label {
     pub const TOUCH_LEFT_OTHER: &str = "Other (left action)";
     /// The Off chip of the left earbud's noise control cycle.
     pub const CYCLE_LEFT_OFF: &str = "Left earbud: Off";
+    /// The Noise Cancelling chip of the right earbud's noise control cycle: the only mode that
+    /// earbud has in the `cycle-refused` fixture.
+    pub const CYCLE_RIGHT_ANC: &str = "Right earbud: Noise Cancelling";
     /// The touchpad lock switch.
     pub const LOCK: &str = "Lock the touchpad";
     /// The forget row.
@@ -420,6 +423,17 @@ pub fn plan_of(id: &str) -> Option<Plan> {
                 Step::Show(Screen::Device),
                 Step::Scroll(500.0),
                 Step::Click(label::FORGET),
+            ]);
+            return Some(plan);
+        }
+        "cycle-refused" => {
+            // Unticking the right earbud's only mode: the page refuses it and sends nothing.
+            plan.fixture = data_fixture(variant)?;
+            plan.steps.extend([
+                Step::Show(Screen::Sub(SubPage::GalaxyControls)),
+                // The right earbud's chips are below the fold of the window.
+                Step::Scroll(300.0),
+                Step::Click(label::CYCLE_RIGHT_ANC),
             ]);
             return Some(plan);
         }
