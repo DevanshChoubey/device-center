@@ -813,8 +813,7 @@ fn widget_kit_ii_sizes_match_mock_css() {
     assert_eq!(size::EQ_HEIGHT, px(".eq", "height"));
     assert_eq!(
         nums(".eq", "padding"),
-        [size::EQ_PAD_TOP, size::EQ_PAD_X, 10.0],
-        "the bottom padding (10) is not a token: the block has a fixed height"
+        [size::EQ_PAD_TOP, size::EQ_PAD_X, size::EQ_PAD_BOTTOM],
     );
     assert_eq!(size::EQ_GAP, px(".eq", "gap"));
     assert_eq!(size::EQ_BAND_GAP, px(".eq-band", "gap"));

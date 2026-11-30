@@ -77,6 +77,17 @@ pub const EQ_BAND_SLIDER_HEIGHT: f32 = 150.0;
 pub const EQ_HEIGHT: f32 = 230.0;
 /// `.eq padding`, top (design/mock/index.html:310).
 pub const EQ_PAD_TOP: f32 = 22.0;
+/// The height of the `.eq-band b` line box (design/mock/index.html:314), a `normal` line height.
+/// Observed: 15 px in the DOM rects of Google Chrome 142 (Linux), 2026-11-30.
+pub const EQ_VALUE_LINE_HEIGHT: f32 = 15.0;
+/// The height of the `.eq-band span` line box (:313). Observed: 14 px, same capture.
+pub const EQ_FREQ_LINE_HEIGHT: f32 = 14.0;
+/// `.eq padding`, bottom (design/mock/index.html:310).
+pub const EQ_PAD_BOTTOM: f32 = 10.0;
+/// The browser's default margin of an `input[type=range]` (2 px on every side; the mock sets none,
+/// design/mock/index.html:193). Observed in the Google Chrome 142 (Linux) capture of the Sound page, 2026-11-30: the
+/// band's slider starts 2 px below the value and the row's track 2 px after the label's gap.
+pub const RANGE_MARGIN: f32 = 2.0;
 /// `.eq padding`, left and right (design/mock/index.html:310).
 pub const EQ_PAD_X: f32 = 20.0;
 /// `.eq gap`, between the bands (design/mock/index.html:310).

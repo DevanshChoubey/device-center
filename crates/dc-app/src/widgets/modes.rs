@@ -19,9 +19,9 @@ use egui::{
     WidgetInfo, WidgetType, pos2, text::LayoutJob, vec2,
 };
 
-use super::button::{BtnKind, btn};
+use super::button::btn_small_inked;
 use super::row::{RowSpec, row_with};
-use super::slider::{RangeOutcome, range};
+use super::slider::{RangeOutcome, range, slider_row_columns};
 use super::switch::{SwitchState, switch};
 use super::{faded, galley, paint_icon, radius, square};
 use crate::paint::shadow::css_shadow_shapes;
@@ -33,10 +33,10 @@ use crate::theme::size::{
     BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, MODE_GAP, MODE_HEIGHT, MODE_ICON, MODE_OUTLINE,
     MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET, MODE_SPIN, MODE_STATUS_GAP,
     MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM, MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN,
-    MODES_PAD, RANGE_THUMB, SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM,
-    SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, SLIDER_VALUE_WIDTH, TRAY_MODE_GAP, TRAY_MODE_HEIGHT,
-    TRAY_MODE_ICON, TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM,
-    TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
+    MODES_PAD, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM,
+    SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, TRAY_MODE_GAP, TRAY_MODE_HEIGHT, TRAY_MODE_ICON,
+    TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM, TRAY_MODES_MARGIN_LEFT,
+    TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
 };
 use crate::theme::text::{
     self, BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
@@ -412,7 +412,10 @@ fn paint_segment(
     let taken = fixed.iter().sum::<f32>() + form.gap * super::count(fixed.len());
     let room = (rect.width() - 2.0 * form.pad_x - taken).max(0.0);
     let text = label_galley(ui, label, form.label, faded(ink, opacity), room);
-    let slot = text.rect.width();
+    // A label that wrapped is a flex item that shrank to the room, so it fills it; one that fits
+    // is as wide as its text. Either way the whole row is centred in the button.
+    let wrapped = text.rows.len() > 1;
+    let slot = if wrapped { room } else { text.rect.width() };
     let total = taken + slot;
     let mut x = rect.center().x - total / 2.0;
     let y = rect.center().y;
@@ -474,15 +477,15 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
         room
     };
     let text = galley(ui, &block.status_text(name), MODE_STATUS, ink, text_room);
-    let content =
-        text.size()
-            .y
-            .max(MODE_STATUS_MIN_HEIGHT)
-            .max(if retry { BTN_SMALL_HEIGHT } else { 0.0 });
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(width, content + MODE_STATUS_PAD_BOTTOM),
-        Sense::hover(),
-    );
+    let content = text
+        .size()
+        .y
+        .max(if retry { BTN_SMALL_HEIGHT } else { 0.0 });
+    // `.mode-status { min-height: 18px; padding-bottom: 14px }` under `* { box-sizing:
+    // border-box }` (design/mock/index.html:63, :271): the minimum includes the padding.
+    let total = (content + MODE_STATUS_PAD_BOTTOM).max(MODE_STATUS_MIN_HEIGHT);
+    let content = total - MODE_STATUS_PAD_BOTTOM;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
     let center_y = rect.top() + content / 2.0;
     let left = rect.left() + MODE_STATUS_PAD_X;
     let text_width = text.size().x;
@@ -499,7 +502,7 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
         vec2(retry_width, BTN_SMALL_HEIGHT),
     );
     ui.scope_builder(UiBuilder::new().max_rect(button), |ui| {
-        btn(ui, "Try again", BtnKind::Plain, true, true, pal).clicked()
+        btn_small_inked(ui, "Try again", ink, pal).clicked()
     })
     .inner
 }
@@ -507,16 +510,12 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
 /// The ambient level row: the label, the slider, the value. Returns the slider's outcome.
 fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
-    let label = galley(
-        ui,
-        LEVEL_LABEL,
-        SLIDER_LABEL,
-        pal.text_2,
-        SLIDER_LABEL_WIDTH,
-    );
     let shown = level.map_or_else(String::new, |l| l.to_string());
     let value = galley(ui, &shown, ROW_VALUE, pal.text_2, f32::INFINITY);
-    let content = RANGE_THUMB.max(label.size().y).max(value.size().y);
+    let columns = slider_row_columns(width - 2.0 * SLIDER_ROW_PAD_X, value.size().x);
+    let label = galley(ui, LEVEL_LABEL, SLIDER_LABEL, pal.text_2, columns.label);
+    // The thumb overflows the row: `.slider-row` is as tall as its text (design/mock/index.html:273).
+    let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
         Sense::hover(),
@@ -532,32 +531,27 @@ fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> Ran
         value,
         pal.text_2,
     );
-    // The value box is 28 wide and right aligned: the slider ends before it.
+    // The browser's flex layout shrinks the label, the track and the value box to fit; the track
+    // has the range input's own 2 px margin.
+    let track_left = left + columns.label + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
-        pos2(
-            left + SLIDER_LABEL_WIDTH + SLIDER_ROW_GAP,
-            middle - RANGE_THUMB / 2.0,
-        ),
-        pos2(
-            right - SLIDER_VALUE_WIDTH - SLIDER_ROW_GAP,
-            middle + RANGE_THUMB / 2.0,
-        ),
+        pos2(track_left, middle - RANGE_THUMB / 2.0),
+        pos2(track_left + columns.track, middle + RANGE_THUMB / 2.0),
     );
-    ui.scope_builder(
+    // A child `Ui`, not `scope_builder`, which would move the parent's cursor back up into the
+    // row and put the voice row below it that much too high.
+    let mut track = ui.new_child(
         UiBuilder::new()
             .max_rect(slider)
             .layout(Layout::left_to_right(Align::Center)),
-        |ui| {
-            range(
-                ui,
-                level.unwrap_or(AMBIENT_MIN),
-                AMBIENT_MIN,
-                AMBIENT_MAX,
-                false,
-                usable,
-                pal,
-            )
-        },
+    );
+    range(
+        &mut track,
+        level.unwrap_or(AMBIENT_MIN),
+        AMBIENT_MIN,
+        AMBIENT_MAX,
+        false,
+        usable,
+        pal,
     )
-    .inner
 }

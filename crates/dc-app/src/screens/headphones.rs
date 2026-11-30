@@ -37,7 +37,7 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes};
 use crate::widgets::row::{RowSpec, row, row_act};
 use crate::widgets::slider::RangeOutcome;
-use crate::widgets::{faded, galley, radius};
+use crate::widgets::{faded, galley, half_leading_lift, radius};
 
 /// `.hero margin-top` (design/mock/index.html:208).
 const HERO_MARGIN_TOP: f32 = 4.0;
@@ -211,7 +211,9 @@ fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, p
     let name = galley(&*ui, &display_name(device), HERO_NAME, pal.text, text_width);
     let (name_rect, name_response) = ui.allocate_exact_size(name.size(), Sense::hover());
     name_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name.text()));
-    ui.painter().galley(name_rect.min, name, pal.text);
+    let lift = half_leading_lift(&*ui, &display_name(device), HERO_NAME, &name);
+    ui.painter()
+        .galley(name_rect.min - vec2(0.0, lift), name, pal.text);
     ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
     let model = galley(
         &*ui,
