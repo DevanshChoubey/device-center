@@ -64,9 +64,10 @@ yourself](#building).
 
 Licences and source: the archive holds `LICENSE`, `LICENSING.md` and `NOTICE`;
 `THIRD-PARTY-LICENSES.md`, which lists every crate linked into the binaries and the Rust standard
-library with the licence it is used under; the licence texts under `licenses/` (the Inter font, and
-each crate's own files, or one shared `Apache-2.0.txt` for crates that ship no text and are used
-under Apache-2.0); and `SOURCE`, which says where the corresponding source is. The release page
+library with the licence (SPDX expression) of each; the licence texts under `licenses/` (the Inter
+font, each crate's own files, the Rust standard library's notice file in `licenses/rust-std/`, and
+one shared `Apache-2.0.txt` for the crates that ship no text and are used under Apache-2.0, which
+their row says); and `SOURCE`, which says where the corresponding source is. The release page
 also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
 
 ## Building

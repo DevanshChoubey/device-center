@@ -13,15 +13,18 @@ For every linked crate outside this workspace it:
   * copies the top-level LICENSE*, LICENCE*, COPYING*, NOTICE*, UNLICENSE*, COPYRIGHT* and
     AUTHORS* files, the files of a top-level LICENSES/ or LICENSE/ directory, and the file named by
     `license-file` (only when it stays inside the crate), into
-    <out-dir>/licenses/third-party/<name>-<version>/;
+    <out-dir>/licenses/third-party/<name>-<version>/. Only LICENSE*, LICENCE*, COPYING*,
+    UNLICENSE*, a LICENSES/ file or the `license-file` count as licence text; AUTHORS, COPYRIGHT
+    and NOTICE are shipped but do not satisfy the check;
   * lists name, version, SPDX expression and what was shipped in <out-dir>/THIRD-PARTY-LICENSES.md.
 
-A crate that ships no licence file may be used under Apache-2.0 only if it is named in ELECTED
-below and its SPDX expression offers Apache-2.0. The one Apache-2.0 text shipped for them is
+A crate that ships no licence text may be used under Apache-2.0 only if it is named in ELECTED
+below and its SPDX expression is a plain `A OR B` list (or just `Apache-2.0`) with Apache-2.0 as
+one alternative; `AND`, `WITH`, parentheses and `/` are refused. The one Apache-2.0 text shipped for them is
 <out-dir>/licenses/Apache-2.0.txt, copied verbatim from a crate's own file (never retyped).
-A crate with no file and no recorded election fails the run. The Rust standard library (std, core
-and alloc, not seen by cargo) gets its own row, with the toolchain's COPYRIGHT-library.html when
-the sysroot has it.
+A crate with no licence text and no recorded election fails the run. The Rust standard library
+(std, core and alloc, not seen by cargo) gets its own row and the toolchain's
+COPYRIGHT-library.html under licenses/rust-std/; the run fails when the sysroot lacks that file.
 """
 import json
 import os
@@ -41,7 +44,10 @@ ELECTED = {
     "egui_extras", "emath", "epaint", "profiling", "spirv",
 }
 APACHE_NAMES = ("Apache-2.0.txt", "LICENSE-APACHE", "LICENSE-APACHE.txt")
+# Only these count as licence text (AUTHORS, COPYRIGHT and NOTICE are collected but do not).
+TEXT_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
 APACHE_PREFERRED = "enum-map"
+SPDX_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
 
 
 def run(cmd: list[str]) -> str:
@@ -71,6 +77,40 @@ def licence_files(src: str, lic_file: str | None) -> list[str]:
         if os.path.isfile(full):
             found.add(os.path.normpath(lic_file))
     return sorted(f for f in found if inside(src, os.path.join(src, f)))
+
+
+def has_licence_text(files: list[str], lic_file: str | None) -> bool:
+    """True when `files` holds a real licence text, not only AUTHORS, COPYRIGHT or NOTICE."""
+    declared = os.path.normpath(lic_file) if lic_file else None
+    for f in files:
+        parts = f.split(os.sep)
+        if f == declared or len(parts) > 1 or parts[0].upper().startswith(TEXT_PREFIXES):
+            return True  # a file in LICENSES/ (the only subdirectories collected) also counts
+    return False
+
+
+def offers_apache(spdx: str) -> bool:
+    """True for `Apache-2.0` or a plain `A OR B [OR ...]` list with Apache-2.0 as one item."""
+    items = spdx.strip().split(" OR ")
+    return all(SPDX_ID.match(i) for i in items) and "Apache-2.0" in items
+
+
+def std_notice(sysroot: str, out: str) -> str:
+    """Copies the toolchain's COPYRIGHT-library.html and returns the std row's licence text.
+
+    Exits when the sysroot has no such file: the standard library's bundled components have
+    their own licences and notices, and the row must point at them.
+    """
+    src = os.path.join(sysroot, "share", "doc", "rust", "COPYRIGHT-library.html")
+    if not os.path.isfile(src):
+        raise SystemExit(f"{src} is missing: the Rust standard library notice cannot be shipped")
+    dest = os.path.join(out, "licenses", "rust-std")
+    os.makedirs(dest, exist_ok=True)
+    shutil.copyfile(src, os.path.join(dest, "COPYRIGHT-library.html"))
+    return ("Apache-2.0 OR MIT for the Rust project's own code (parts Apache-2.0 WITH "
+            "LLVM-exception); bundled components keep their own licences, for example memchr "
+            "Unlicense OR MIT and the Unicode tables in core Unicode-3.0. Full list, texts and "
+            "notices: `licenses/rust-std/COPYRIGHT-library.html`")
 
 
 def main() -> int:
@@ -118,7 +158,7 @@ def main() -> int:
         label = f"{name}-{version}"
         spdx = p.get("license") or ""
         files = licence_files(src, p.get("license_file"))
-        if files:
+        if has_licence_text(files, p.get("license_file")):
             for f in files:
                 dst = os.path.join(dest_root, label, f)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -127,15 +167,15 @@ def main() -> int:
                     apache_sources.append((name != APACHE_PREFERRED, os.path.join(src, f)))
             rows.append((name, version, spdx or "(see licence file)", ", ".join(
                 f"`licenses/third-party/{label}/{f}`" for f in files)))
-        elif name in ELECTED and re.search(r"\bApache-2\.0\b", spdx):
+        elif name in ELECTED and offers_apache(spdx):
             elected.append(label)
             rows.append((name, version, spdx,
                          f"none in the crate; used under Apache-2.0 (elected from `{spdx}`): "
                          "`licenses/Apache-2.0.txt`"))
         else:
-            failures.append(f"{label} (SPDX: {spdx or 'none'})")
+            failures.append(f"{label} (SPDX: {spdx or 'none'}; files: {', '.join(files) or 'none'})")
     if failures:
-        print("no licence file and no recorded Apache-2.0 election: " + "; ".join(failures),
+        print("no licence text and no recorded Apache-2.0 election: " + "; ".join(failures),
               file=sys.stderr)
         return 1
 
@@ -155,16 +195,7 @@ def main() -> int:
         shutil.copyfile(apache_text, os.path.join(out, "licenses", "Apache-2.0.txt"))
 
     # The Rust standard library.
-    sysroot = run(["rustc", "--print", "sysroot"]).strip()
-    std_note = ("MIT OR Apache-2.0 (parts Apache-2.0 WITH LLVM-exception); used under "
-                "Apache-2.0: `licenses/Apache-2.0.txt`")
-    copyright_html = os.path.join(sysroot, "share", "doc", "rust", "COPYRIGHT-library.html")
-    std_copied = os.path.isfile(copyright_html)
-    if std_copied:
-        os.makedirs(os.path.join(out, "licenses", "rust-std"), exist_ok=True)
-        shutil.copyfile(copyright_html, os.path.join(out, "licenses", "rust-std",
-                                                     "COPYRIGHT-library.html"))
-        std_note += "; the toolchain's notice: `licenses/rust-std/COPYRIGHT-library.html`"
+    std_note = std_notice(run(["rustc", "--print", "sysroot"]).strip(), out)
 
     with open(os.path.join(out, "THIRD-PARTY-LICENSES.md"), "w", encoding="utf-8") as md:
         md.write(f"# Third-party licences\n\nEverything third-party linked into the `{triple}` "
@@ -174,7 +205,7 @@ def main() -> int:
         md.write("| Crate | Version | Licence (SPDX) | Licence text |\n"
                  "| :--- | :--- | :--- | :--- |\n")
         md.write(f"| Rust standard library (std, core, alloc) | toolchain | {std_note} | "
-                 "see the licence column |\n")
+                 "in the licence column |\n")
         for name, ver, spdx, text in rows:
             md.write(f"| {name} | {ver} | {spdx.replace('|', '/')} | {text} |\n")
         md.write("\nThe licences of this project and of the vendored libdbus C code are in "
@@ -182,7 +213,7 @@ def main() -> int:
                  "`licenses/Inter-OFL-1.1.txt`.\n")
     print(f"third-party crates linked: {len(rows)}; with licence files: "
           f"{len(rows) - len(elected)}; used under an elected Apache-2.0: {len(elected)}; "
-          f"rust std notice file: {'yes' if std_copied else 'no (row points at Apache-2.0)'}")
+          "rust std notice file: yes")
     for e in elected:
         print(f"  elected Apache-2.0, no file in crate: {e}", file=sys.stderr)
     return 0

@@ -44,8 +44,8 @@ First release. Linux only, Sony headphones and earbuds that speak Sony protocol 
 - Only one program can hold the headphones' control channel. Another app or daemon that holds it
   (for example `sonyd`) makes the headphones show as busy until you stop it.
 - The app has no tray icon, no start at login and no alerts. It cannot yet change the other
-  Speak-to-Chat options, pause when taken off or voice notifications, and it cannot change a timed auto power off
-  (5 minutes to 3 hours); use `dc set` for those.
+  Speak-to-Chat options, pause when taken off or voice notifications, and it cannot change a
+  timed auto power off (5 minutes to 3 hours); use `dc set` for those.
   Equalizer presets beyond the five the Sound page offers are shown by name but not selectable
   there.
 - Prebuilt binaries are not signed, and there is no automatic update.

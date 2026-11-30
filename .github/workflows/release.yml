@@ -20,6 +20,12 @@ on:
 permissions:
   contents: read
 
+# Every run: step is `bash --noprofile --norc -eo pipefail`, so a failing command in front of
+# `| tee` fails the step (the default `bash -e {0}` would report tee's status).
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -109,6 +115,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - name: Test the licence script's rules
+        run: python3 -I scripts/test_third_party_licenses.py
       - run: scripts/package-vendor.sh "$VERSION" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -178,7 +186,7 @@ jobs:
             echo "(https://github.com/$REPO/tree/$TAG), with every dependency at the version pinned"
             echo "in its \`Cargo.lock\` (crates.io, including \`libdbus-sys\`, which holds the libdbus"
             echo "C sources). \`device-center-$VERSION-vendor.tar.gz\`, attached here, holds the project"
-            echo "source and all crate sources, so it builds offline. Check files with \`SHA256SUMS\`."
+            echo "source and all crate sources, so it resolves offline. Check files with \`SHA256SUMS\`."
           } > notes.md
           gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
             --draft --verify-tag \

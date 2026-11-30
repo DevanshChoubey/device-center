@@ -9,9 +9,11 @@
 #   SOURCE                                  where the corresponding source is (GPL-3.0 section 6)
 #   licenses/Apache-2.0.txt                 verbatim Apache-2.0 text, for crates without their own
 #   THIRD-PARTY-LICENSES.md                 every crate linked into the binaries, with its SPDX id
-#   licenses/third-party/<crate>-<version>/ the crate's LICENSE*, COPYING*, NOTICE* files
-# (the last two come from scripts/third-party-licenses.py, which fails the packaging when a crate
-# has neither a licence file nor an SPDX expression).
+#   licenses/third-party/<crate>-<version>/ the crate's LICENSE*, LICENCE*, COPYING*, UNLICENSE*,
+#                                           LICENSES/ files, plus any NOTICE*, COPYRIGHT*, AUTHORS*
+#   licenses/rust-std/COPYRIGHT-library.html  the Rust standard library's licences and notices
+# (these come from scripts/third-party-licenses.py, which fails the packaging when a crate has no
+# real licence text and no recorded Apache-2.0 election, or when the std notice file is missing).
 # Every file under assets/fonts and crates/dc-app/assets that the app embeds must be covered by a
 # licence entry below; a new asset without one fails the build instead of shipping unlicensed.
 #
@@ -97,8 +99,8 @@ source of the binaries in this archive is:
   * the Rust standard library of the Rust 1.100 toolchain named in rust-toolchain.toml.
 
 The release page also carries device-center-${version}-vendor.tar.gz: this project's source at
-${tag} together with all crate sources fetched by 'cargo vendor' (cargo build --release --offline
-works from it after unpacking), so the source is available from the same place as the binaries.
+${tag} together with all crate sources fetched by 'cargo vendor' (its dependencies
+resolve offline after unpacking), so the source is available from the same place as the binaries.
 Build command of the binaries:
   cargo build --release --locked --no-default-features -p dc-app -p dc-cli
 SRC
