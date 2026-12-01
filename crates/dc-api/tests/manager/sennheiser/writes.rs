@@ -1040,10 +1040,7 @@ async fn a_quarantined_write_that_timed_out_leaves_a_short_ghost_of_its_own() {
 /// Writes every `step` ms from 35 s after a drop, each applied and read back as asked: the time
 /// of the first Confirmed answer, if any, with the replay's mismatches.
 async fn first_confirmed_with_writes_every(step: u32) -> (Option<u32>, Vec<String>) {
-    let times: Vec<u32> = (0..)
-        .map(|k| 35_000 + k * step)
-        .take_while(|t| *t <= 110_000)
-        .collect();
+    let times: Vec<u32> = (35_000..=110_000_u32).step_by(step as usize).collect();
     let events: Vec<Do> = times
         .iter()
         .enumerate()
