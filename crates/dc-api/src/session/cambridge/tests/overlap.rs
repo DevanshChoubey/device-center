@@ -577,6 +577,82 @@ async fn a_change_folded_into_a_writes_own_get_is_read_again_when_it_runs_out() 
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// derived-upstream: as `a_change_folded_into_a_writes_own_get_is_read_again_when_it_runs_out`
+// (0x1680 05, GET 0x1604, SET 0x1605; config QcNtf, QcRsp), c7d169b; from the re-review of fix
+// round 5 (I-2b). The SET leaves at once and the GET one 100 ms later: the notification that
+// arrives between them is folded into the queued GET. It is a change after the write started, so
+// when that GET runs out the re-read goes out, and the next touch write is not built on the
+// right earbud's old entry (`40 83`).
+#[tokio::test(start_paused = true)]
+async fn a_change_between_a_writes_set_and_its_get_is_read_again_when_it_runs_out() {
+    let text = init_then(
+        "3100 out ff 04 00 06 00 1d 16 05 05 00 40 83 80 10\n\
+         3130 in ff 04 00 01 00 1d 16 80 05\n\
+         3200 out ff 04 00 02 00 1d 16 04 05 00\n\
+         8200 out ff 04 00 02 00 1d 16 04 05 00\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(3_100).await;
+    let first = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(8_300).await;
+    let second = h.set(LEFT_VOLUME_DOWN).await;
+    assert!(matches!(second.await.unwrap(), Err(ApiError::WritePending)));
+    h.at(13_300).await;
+    let third = h.set(LEFT_VOLUME_DOWN).await;
+    assert!(matches!(
+        third.await.unwrap(),
+        Err(ApiError::StateUnknown { .. })
+    ));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the frames of `g4_a_late_reply_after_the_hand_over_does_not_confirm_a_write_in_flight_route`,
+// c7d169b; exec brief Ruling 3b-d. The write at 64500 is inside the ghost (until 65000): the ghost's
+// late reply (64650) is quarantined and the write ends NotConfirmed, owing no debt. Its own reply
+// has not come, and the write leaves a short ghost of its own until its window end (69600) plus one
+// reply timeout (74600). A retry of the same mode must not be confirmed by that write's own reply,
+// whether it comes on time (1.25 s after the GET, at 65850) or late (73600, 4 s past the window).
+// Residuals, documented: an own reply later than the window end plus 5 s; retries less than that
+// apart extend the quarantine (errs safe).
+#[tokio::test(start_paused = true)]
+async fn a_quarantined_writes_own_reply_does_not_confirm_the_retry() {
+    for (retry_at, own_reply_at) in [(65_500_u64, 65_850_u64), (73_400, 73_600)] {
+        let text = init_then(&format!(
+            "3000 in ff 04 00 01 00 1d 16 80 05\n\
+             3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+             30000 in ff 04 00 01 00 1d 16 80 05\n\
+             30000 out ff 04 00 02 00 1d 16 04 05 00\n\
+             30050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+             64500 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+             64600 out ff 04 00 02 00 1d 16 04 05 00\n\
+             64650 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+             {retry_at} out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+             {} out ff 04 00 02 00 1d 16 04 05 00\n\
+             {own_reply_at} in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n",
+            retry_at + 100
+        ));
+        let mut h = start(&text, None).await;
+        h.init_done().await;
+        h.until("the first late reply", |s| {
+            right_double(s) == Some(TouchAction::Next)
+        })
+        .await;
+        h.at(64_500).await;
+        let inside = h.set(LEFT_VOLUME_UP).await;
+        assert_eq!(inside.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+        h.at(retry_at).await;
+        let retry = h.set(LEFT_VOLUME_UP).await;
+        assert_eq!(
+            retry.await.unwrap(),
+            Ok(WriteOutcome::NotConfirmed),
+            "own reply at {own_reply_at}"
+        );
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
 // derived-upstream: as `a_change_folded_into_a_get_in_flight_still_fails_it_when_it_runs_out`, from
 // the re-review of fix round 4 (m-3). The late reply and the next 0x1680 05 arrive in one read and
 // are handled at the same instant. The notification is after the answer in the order the device

@@ -211,6 +211,15 @@ impl TxQueue {
         }
     }
 
+    /// A write's GET got a quarantined reply instead of its own: the write's own reply may still
+    /// come, and for one reply timeout past the end of its window it must not confirm the next
+    /// write (exec brief, Ruling 3b-d). Retries less than that apart extend the quarantine, which
+    /// errs safe.
+    pub(super) fn quarantined(&mut self, flight: &InFlight) {
+        let until = flight.due().checked_add(READ_WAIT).unwrap_or(flight.due());
+        self.ghosts.push(until);
+    }
+
     /// Whether an entry forgotten before its time is still a ghost at `now`: while one is, no
     /// frame decides a write (exec brief, Amendment 3b), because a stray late reply of the
     /// forgotten entry cannot be told from the reply to the write's own GET.

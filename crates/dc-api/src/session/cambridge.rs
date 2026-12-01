@@ -116,6 +116,9 @@ struct PendingWrite {
     rest: VecDeque<Step>,
     /// The step whose SET and GET are queued or sent.
     step: Step,
+    /// When the SET of the step in flight was queued: a change handled after it is not in the
+    /// entries the write was built from, even when it arrives before the GET leaves.
+    started: Instant,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -445,6 +448,7 @@ impl Session {
                     target,
                     rest,
                     step,
+                    started: Instant::now(),
                     reply,
                 });
                 // The queue was empty and the gap is over: this is the SET.
@@ -644,11 +648,16 @@ impl Session {
         }
         let model = self.model;
         match flight {
-            Some(InFlight {
-                purpose: Purpose::WriteGet,
-                ..
-            }) => {
+            Some(
+                flight @ InFlight {
+                    purpose: Purpose::WriteGet,
+                    ..
+                },
+            ) => {
                 if self.queue.ghost_live(Instant::now()) {
+                    // The write owes no debt for this reply, but its own reply may still come:
+                    // it must not confirm the next write (exec brief, Ruling 3b-d).
+                    self.queue.quarantined(&flight);
                     self.report_without_settling(message);
                 } else {
                     self.settle(message);
@@ -773,6 +782,7 @@ impl Session {
         match write.rest.pop_front() {
             Some(step) => {
                 write.step = step.clone();
+                write.started = Instant::now();
                 self.queue_step(&step);
             }
             None => self.conclude(false, false),
@@ -804,13 +814,15 @@ impl Session {
     fn expire(&mut self, flight: &InFlight) {
         match flight.purpose {
             Purpose::WriteGet => {
+                let started = self.write.as_ref().map_or(flight.sent_at, |w| w.started);
                 self.conclude(false, false);
-                // A change the device announced after this GET left was folded into it: the
-                // entries held are out of date and nothing read them again.
+                // A change the device announced after the write started (its SET was queued)
+                // was folded into this GET, or came while it was out: the entries held are out
+                // of date and nothing read them again.
                 if self
                     .changed
                     .iter()
-                    .any(|(r, at)| *r == flight.request && *at >= flight.sent_at)
+                    .any(|(r, at)| *r == flight.request && *at >= started)
                 {
                     self.queue.push_read(flight.request.clone());
                 }
