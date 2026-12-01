@@ -1235,3 +1235,42 @@ async fn a_late_own_reply_does_not_confirm_a_retry_after_a_quarantined_write() {
     h.at(80_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+/// Ruling 3b-e: one dropped read-back, then a write every `step` ms from 35 s up to 100 s. The
+/// time of the first `Confirmed`, and whether every write before it was `NotConfirmed`.
+async fn first_confirmed_with_a_write_every(step: u64) -> Option<u64> {
+    let times: Vec<u64> = (0..)
+        .map(|i: u64| 35_000_u64.saturating_add(i.saturating_mul(step)))
+        .take_while(|t| *t <= 100_000)
+        .collect();
+    let outcomes = writes_after_a_drop(&times).await;
+    let first = outcomes
+        .iter()
+        .position(|outcome| *outcome == Ok(WriteOutcome::Confirmed))?;
+    assert!(
+        outcomes
+            .iter()
+            .take(first)
+            .all(|outcome| *outcome == Ok(WriteOutcome::NotConfirmed))
+    );
+    times.get(first).copied()
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_8_seconds_after_a_drop_heal_at_83_seconds() {
+    // brief ruling 3b-e: short ghosts never chain, so a write held only by another write's
+    // short ghost leaves none. Every quarantined write leaving one would never heal.
+    assert_eq!(
+        first_confirmed_with_a_write_every(8_000).await,
+        Some(83_000)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_6_seconds_after_a_drop_heal_at_77_seconds() {
+    // brief ruling 3b-e, as above: within the bound of about 80 s after the drop.
+    assert_eq!(
+        first_confirmed_with_a_write_every(6_000).await,
+        Some(77_000)
+    );
+}

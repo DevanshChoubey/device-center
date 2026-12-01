@@ -23,7 +23,9 @@
 //! reply cannot be told from the reply to the write's own read-back (brief amendment 3b). A
 //! write a ghost quarantined leaves a short ghost until its window end plus one reply wait, and
 //! a write sent inside it is quarantined too (ruling 3b-d; residual accepted: its own reply
-//! later than that, behind a late ghost reply, needs two late replies in a row). If its window
+//! later than that, behind a late ghost reply, needs two late replies in a row, and a run of
+//! back-to-back writes whose replies are each slower than one write slot after a single late
+//! ghost reply is the accepted "one slot late" run). If its window
 //! closes first it ends
 //! `NotConfirmed`.
 //! A reply owed for more than 30 s after its wait is forgotten, and the entry behind a paid one

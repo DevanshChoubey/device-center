@@ -32,7 +32,7 @@
 //!   marked pending and sent, with no await between the three. Each state pays off one owed
 //!   state request, oldest first (the one behind it takes the earlier forget time of the two,
 //!   so a dropped reply is forgotten about 35 s after the drop, but writes heal only when the
-//!   ghosts lapse: up to about 70 s after a drop). A write is decided only by the
+//!   ghosts lapse: up to about 80 s after a drop). A write is decided only by the
 //!   state that pays off its own read-back request, or by a sound-modes push that settles it;
 //!   a state that pays off nothing updates the readings and decides nothing, and while a ghost
 //!   (an entry the hand-over forgot early, until its natural forget time) is live no state
