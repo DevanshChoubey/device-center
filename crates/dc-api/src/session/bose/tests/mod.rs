@@ -274,3 +274,36 @@ fn reply_times_follow_the_fixture_rule() {
         .unwrap();
     assert_eq!(last.at_ms, 314);
 }
+
+/// A session that has not been started: the QCUE seed (nothing read yet) and a link over the QCUE
+/// fixture. For tests that call its methods directly.
+pub(super) async fn bare_session(hold_max: Duration) -> super::Session {
+    let id = BoseModelId::QcUltraEarbuds;
+    let model = model(id);
+    let device = PairedDevice {
+        addr: ADDR,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![BOSE_UUID, SPP_UUID],
+        connected: true,
+    };
+    let transport = RecordedTransport::new(device, parse(QCUE).unwrap());
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let link = transport
+        .open(ADDR, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    let mut seed = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        Some("Pocket Buds".to_owned()),
+        Some(model.name),
+        Some(model.class),
+    );
+    bose_unreadable(&mut seed, model, &ReadError::NotConnected);
+    let (state_tx, _state) = watch::channel(seed);
+    let (_commands, rx) = mpsc::channel(COMMAND_CAPACITY);
+    super::Session::new(link, model, clock, state_tx, rx, hold_max)
+}

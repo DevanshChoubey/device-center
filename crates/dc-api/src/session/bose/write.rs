@@ -115,6 +115,9 @@ pub(super) struct PendingWrite {
     /// whatever its own 30 s would give; if no debt was paid it is forgotten 30 s after the
     /// write's own window closed (audit M1, amendment 3).
     paid_forget: Option<Instant>,
+    /// A frame of the write's function was received while a ghost lived and was not allowed to
+    /// decide the write: the write's own reply has come, so it owes none (ruling 3b-c).
+    quarantined: bool,
     /// When the report stops counting; set once `current` is out.
     due: Option<Instant>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -585,6 +588,7 @@ impl Session {
         self.write = Some(PendingWrite {
             debts,
             paid_forget: None,
+            quarantined: false,
             target: plan.target,
             current,
             rest,
@@ -603,8 +607,9 @@ impl Session {
     }
 
     /// How `message` relates to the write in flight.
-    fn report_of(&self, message: &Message) -> Report {
-        let Some(write) = self.write.as_ref().filter(|w| !w.awaiting) else {
+    fn report_of(&mut self, message: &Message) -> Report {
+        let ghost = self.queue.ghost_live(Instant::now());
+        let Some(write) = self.write.as_mut().filter(|w| !w.awaiting) else {
             return Report::Other;
         };
         if function_of(message) != request_function(&write.current) {
@@ -612,7 +617,9 @@ impl Session {
         }
         // A ghost is live: this frame may be the reply of a debt forgotten early, so it never
         // decides the write (it is applied as a reading; the write ends unconfirmed).
-        if self.queue.ghost_live(Instant::now()) {
+        // It still counted as a reply (it paid off what it could before getting here).
+        if ghost {
+            write.quarantined = true;
             return Report::Other;
         }
         // Only an equalizer write has intermediate reports; every other request ends at the
@@ -747,15 +754,18 @@ impl Session {
                 let function = request_function(&write.current);
                 let own = now.checked_add(OWED_FORGET).unwrap_or(now);
                 let forget_at = write.paid_forget.map_or(own, |paid| paid.min(own));
-                self.queue.ghost_if_earlier(forget_at, own);
                 for owed in write.debts.drain(..) {
                     self.queue.owe(owed);
                 }
-                self.queue.owe(Owed {
-                    function,
-                    forget_at,
-                    natural: own,
-                });
+                // A reply that was received and quarantined is not owed any more (ruling 3b-c).
+                if !write.quarantined {
+                    self.queue.ghost_if_earlier(forget_at, own);
+                    self.queue.owe(Owed {
+                        function,
+                        forget_at,
+                        natural: own,
+                    });
+                }
             }
             self.conclude(false);
         }

@@ -954,7 +954,7 @@ async fn ghost_write_path_error_refusal_is_not_confirmed() {
 }
 
 // Heal: one reply dropped at 1 s, the app refreshes every 20 s (each answered), and writes once
-// every ghost has lapsed (the last one at about 70 s): Confirmed.
+// every ghost has lapsed (the last one at about 50.4 s; the write at 71 s is well after): Confirmed.
 #[tokio::test(start_paused = true)]
 async fn ghost_heal_after_polling_and_the_ghosts_lapse() {
     let text = format!(
@@ -1031,4 +1031,107 @@ async fn two_drops_the_write_hand_over_forgets_the_second_debt_with_the_first() 
         Some(snapshot_at(36_000 + 21 * 7 + 20)),
         "{spatial:?}"
     );
+}
+
+// Ruling 3b-c (ghost_retries_heal_...): one spatial reply is dropped at 1 s, an answered refresh at
+// 20 s pays it and leaves a ghost until 50.4 s. Writes are then sent every `gap` ms from 35 s, each
+// answered by the device 20 ms after the SET. A write whose reply the ghost quarantined ends
+// NotConfirmed and owes no new debt for that reply, so the next write is not quarantined by it:
+// the first write sent after the original ghost lapsed is Confirmed. derived-upstream: setSpatial
+// (`05 0f`), c7d169b; the timing and the rule are ours.
+async fn retry_run(gap: u64, n: u64) -> Vec<Result<WriteOutcome, ApiError>> {
+    let mut tail = String::new();
+    for i in 0..n {
+        let at = 35_000_u64.saturating_add(gap.saturating_mul(i));
+        let value = if i % 2 == 0 { "01" } else { "00" };
+        let reply_at = at.saturating_add(20);
+        tail = format!("{tail}{at} out 05 0f 02 01 {value}\n{reply_at} in 05 0f 03 01 {value}\n");
+    }
+    let text = format!(
+        "{QCUE}{}{}{tail}",
+        refresh_lines(1000, true),
+        refresh_lines(20_000, false)
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(20_000).await;
+    h.refresh().await;
+    let mut results = Vec::new();
+    for i in 0..n {
+        h.at(35_000_u64.saturating_add(gap.saturating_mul(i))).await;
+        let mode = if i % 2 == 0 {
+            SpatialMode::Still
+        } else {
+            SpatialMode::Off
+        };
+        let rx = h.set(bose(BoseSetting::Spatial(mode))).await;
+        results.push(outcome(rx).await);
+    }
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    results
+}
+
+// Writes at 35 s and 50 s are inside the ghost (until 50.4 s); the one at 65 s is Confirmed, and so
+// are the later ones.
+#[tokio::test(start_paused = true)]
+async fn ghost_retries_every_15_s_heal_after_the_ghost_lapses() {
+    let results = retry_run(15_000, 6).await;
+    let (nc, ok) = (Ok(WriteOutcome::NotConfirmed), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        results,
+        vec![nc.clone(), nc, ok.clone(), ok.clone(), ok.clone(), ok]
+    );
+}
+
+// The 30 s-gap variant: 35 s is inside the ghost, 65 s is the first write after it lapsed.
+#[tokio::test(start_paused = true)]
+async fn ghost_retries_every_30_s_heal_after_the_ghost_lapses() {
+    let results = retry_run(30_000, 4).await;
+    let (nc, ok) = (Ok(WriteOutcome::NotConfirmed), Ok(WriteOutcome::Confirmed));
+    assert_eq!(results, vec![nc, ok.clone(), ok.clone(), ok]);
+}
+
+// M-3 (the ghost at the next-entry min of `Queue::pay`): drops at 1 s and 10 s (owed until 31_397
+// and 40_397). The first reply arrives late at 15 s with nothing in flight: it pays the first debt
+// and the second is forgotten at 31_397, covered only by a ghost until 40_397 (no flight cap
+// applies). Write Still at 33 s; the second debt's late reply (Still) arrives at 33_010 and the
+// device then refuses (Off) at 33_020: the late reply must not confirm the write.
+#[tokio::test(start_paused = true)]
+async fn ghost_at_the_queue_next_entry_min_blocks_a_false_confirmation() {
+    let text = format!(
+        "{QCUE}{}{}15000 in 05 0f 03 01 01\n33000 out 05 0f 02 01 01\n33010 in 05 0f 03 01 01\n33020 in 05 0f 03 01 00\n",
+        refresh_lines(1000, true),
+        refresh_lines(10_000, true),
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(10_000).await;
+    h.refresh().await;
+    h.at(33_000).await;
+    let rx = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(40_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// N-5: a write whose hold ran out while the loop turn's frames were handled is refused by
+// `start_queued` itself, before anything is built or sent. The session is driven directly (no
+// select) so the order is fixed: with the `hold_expired` call removed the write would instead be
+// refused as StateUnknown (nothing read yet) or sent.
+#[tokio::test(start_paused = true)]
+async fn start_queued_refuses_a_write_whose_hold_ran_out() {
+    let mut session = bare_session(Duration::from_secs(5)).await;
+    let (reply, rx) = oneshot::channel();
+    let deadline = Instant::now()
+        .checked_sub(Duration::from_millis(1))
+        .unwrap();
+    session.queued = Some(crate::session::bose::write::QueuedWrite {
+        deadline,
+        setting: BoseSetting::Spatial(SpatialMode::Still),
+        reply,
+    });
+    session.start_queued().await.unwrap();
+    assert_eq!(rx.await.unwrap(), Err(ApiError::TooManyRequests));
 }
