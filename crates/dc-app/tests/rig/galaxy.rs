@@ -41,7 +41,6 @@ mod label {
     /// The Sidetone switch.
     pub const SIDETONE: &str = "Sidetone";
     /// The Bass boost equalizer button.
-    pub const EQ_BASS: &str = "Bass boost";
     /// The "Other (left action)" option of the left earbud's touch and hold.
     pub const TOUCH_LEFT_OTHER: &str = "Other (left action)";
     /// The Off chip of the left earbud's noise control cycle.
@@ -153,8 +152,6 @@ const IDS: [(&str, &[&str]); 7] = [
             "unrec",
             "invalid",
             "stale",
-            "eq-pending",
-            "eq-failed",
             "bal-pending",
             "bal-failed",
         ],
@@ -259,11 +256,6 @@ fn write_of(field: &str) -> Option<Write> {
             Screen::Sub(SubPage::GalaxyAmbient),
             Some(label::SIDETONE),
         ),
-        "eq" => (
-            "eq",
-            Screen::Sub(SubPage::GalaxySound),
-            Some(label::EQ_BASS),
-        ),
         "bal" => ("bal", Screen::Sub(SubPage::GalaxySound), None),
         "touch" => (
             "touch",
@@ -291,7 +283,6 @@ fn write_of(field: &str) -> Option<Write> {
             "tmo" => "galaxy_mock_write_tmo_never_derived.txt",
             "custom" => "galaxy_mock_write_custom_never_derived.txt",
             "sidetone" => "galaxy_mock_write_sidetone_never_derived.txt",
-            "eq" => "galaxy_mock_write_eq_never_derived.txt",
             "bal" => "galaxy_mock_write_bal_never_derived.txt",
             "touch" => "galaxy_mock_write_touch_never_derived.txt",
             "cycle" => "galaxy_mock_write_cycle_never_derived.txt",

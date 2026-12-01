@@ -402,13 +402,7 @@ fn encodes_settings() {
     let cases: Vec<(Request, &str)> = vec![
         (Request::SetAmbientLevel(3), "fd 04 00 84 03 3f e7 dd"),
         (Request::SetAncLevel(0), "fd 04 00 83 00 cb 4e dd"),
-        (Request::SetEq(GalaxyEq::Dynamic), "fd 04 00 56 03 7a 94 dd"),
-        (Request::SetEq(GalaxyEq::Clear), "fd 04 00 56 04 9d e4 dd"),
-        (
-            Request::SetEq(GalaxyEq::TrebleBoost),
-            "fd 04 00 56 05 bc f4 dd",
-        ),
-        (Request::SetEq(GalaxyEq::Off), "fd 04 00 56 00 19 a4 dd"),
+        // No SetEq case: equalizer writes are turned off (see `equalizer_requests_are_refused`).
         (Request::SetTouchLock(true), "fd 04 00 90 01 ca 08 dd"),
         (
             Request::SetDetectConversations(false),
@@ -562,10 +556,11 @@ fn unknown_values_are_not_sent() {
             raw: 9
         }
     );
-    assert!(matches!(
+    // An equalizer request is refused before its value is looked at.
+    assert_eq!(
         err(Request::SetEq(GalaxyEq::Unknown(9))),
-        MessageError::Unknown { raw: 9, .. }
-    ));
+        MessageError::Disabled { what: "equalizer" }
+    );
     assert!(matches!(
         err(Request::SetConversationTimeout(
             ConversationTimeout::Unknown(3)
@@ -643,7 +638,6 @@ fn no_ring_request_exists() {
         Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAmbientLevel(0),
         Request::SetAncLevel(0),
-        Request::SetEq(GalaxyEq::Off),
         Request::SetTouchLock(false),
         Request::SetTouch(TouchAndHold { left: 0, right: 0 }),
         Request::SetNoiseCycle(NoiseCycle {
@@ -729,6 +723,10 @@ fn message_errors_display_no_payload() {
             "not ported yet: touch lock",
         ),
         (
+            MessageError::Disabled { what: "equalizer" },
+            "equalizer changes are turned off in this version while a safety fix is checked",
+        ),
+        (
             MessageError::LayoutNotPorted {
                 layout: Layout::Pro,
             },
@@ -742,5 +740,274 @@ fn message_errors_display_no_payload() {
     ];
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);
+    }
+}
+
+// ---- wire guard (galaxy-rf-hotfix) ------------------------------------------------------------
+//
+// Incident: v0.1.3 sent `EQUALIZER = 0x56` for an EQ preset. 0x56 (86) is Samsung's RF test-mode
+// command (`RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); the real equalizer id is 0x86 (134).
+// BudsLink has the same wrong id. These tests encode every `Request` value and pin the ids that
+// may reach the wire.
+
+/// Message ids we deliberately send, each with its BudsLink name (`GalaxyBudsMsgIds`,
+/// `galaxyBudsConfig.js:82-112`, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5).
+// derived-upstream: galaxyBudsConfig.js GalaxyBudsMsgIds + the `_sendPacket` calls in
+// galaxyBudsSocket.js, c7d169b. Cross-checked by hand against GalaxyBudsClient's `MsgIds`
+// (derived-doc, see the denylist below).
+const SENT_ID_ALLOWLIST: [(u8, &str); 15] = [
+    (0x61, "EXTENDED_STATUS_UPDATED"),
+    (0x88, "MANAGER_INFO"),
+    (0x78, "NOISE_CONTROLS"),
+    (0x84, "AMBIENT_VOLUME"),
+    (0x83, "NOISE_REDUCTION_LEVEL"),
+    (0x90, "LOCK_TOUCHPAD"),
+    (0x92, "SET_TOUCHPAD_OPTION"),
+    (0x79, "SET_TOUCH_AND_HOLD_NOISE_CONTROLS"),
+    (0x7A, "SET_DETECT_CONVERSATIONS"),
+    (0x7B, "SET_DETECT_CONVERSATIONS_DURATION"),
+    (0x8F, "SET_HEARING_ENHANCEMENTS (stereo balance)"),
+    (0x8B, "SET_SIDETONE"),
+    (0x6F, "SET_ANC_WITH_ONE_EARBUD"),
+    (0x95, "OUTSIDE_DOUBLE_TAP"),
+    (0x82, "CUSTOMIZE_AMBIENT_SOUND"),
+];
+
+/// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
+/// find-my-earbuds and similar. Values and names are copied exactly.
+// derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
+// (`MsgIds`, decimal values written here in hex) and `GalaxyBudsClient/Message/HiddenCmds.cs`
+// (`HiddenCmds.Commands`), commit da9da2783f865b97c560e78c5153bc0228c72674, read 2026-12-01.
+const SENT_ID_DENYLIST: &[(u8, &str)] = &[
+    (15, "HOT_COMMAND_MANAGE"),
+    (16, "SET_MODE_CHANGE"),
+    (18, "HIDDEN_CMD_MODE"),
+    (19, "HIDDEN_CMD_DATA"),
+    (21, "HIDDEN_FACTORYINFO_MODE1"),
+    (22, "HIDDEN_FACTORYINFO_MODE2"),
+    (23, "HIDDEN_FACTORYINFO_MODE3"),
+    (32, "SET_DEBUG_MODE"),
+    (33, "DEBUG_MODE_LOG"),
+    (34, "DEBUG_SKU"),
+    (36, "DEBUG_GET_VERSION"),
+    (38, "DEBUG_GET_ALL_DATA"),
+    (39, "UNKNOWN_39"), // upstream comment: Buds+ disconnects device
+    (40, "DEBUG_BUILD_INFO"),
+    (41, "DEBUG_SERIAL_NUMBER"),
+    (42, "ACC_SENSOR_LOGGING"),
+    (48, "LOG_COREDUMP_COMMIT_SUICIDE"),
+    (49, "LOG_COREDUMP_DATA_SIZE"),
+    (50, "LOG_COREDUMP_DATA"),
+    (51, "LOG_COREDUMP_COMPLETE"),
+    (52, "LOG_TRACE_START"),
+    (53, "LOG_TRACE_DATA"),
+    (54, "LOG_TRACE_COMPLETE"),
+    (55, "LOG_TRACE_ROLE_SWITCH"),
+    (56, "LOG_COREDUMP_DATA_DONE"),
+    (57, "LOG_TRACE_DATA_DONE"),
+    (58, "LOG_SESSION_OPEN"),
+    (59, "LOG_SESSION_CLOSE"),
+    (60, "LOG_GET_CONFIG"),
+    (61, "LOG_SET_CONFIG"),
+    (67, "WRITE_PROPERTY"),
+    (74, "AGING_TEST_REPORT"),
+    (75, "ACT_TEST_CMD"),
+    (80, "RESET"),
+    (82, "REBOOT"),
+    (83, "POWEROFF"),
+    (86, "RFTESTMODE"),
+    (100, "SET_HOT_COMMAND"),
+    (114, "PAIRING_MODE"),
+    (141, "TAP_TEST_MODE"),
+    (160, "FIND_MY_EARBUDS_START"),
+    (161, "FIND_MY_EARBUDS_STOP"),
+    (166, "FIND_MY_EARBUDS_ON_WEARING_START"),
+    (170, "COUPLING_HELPER_WRITE"),
+    (171, "SELF_TEST"),
+    (172, "SET_FMM_CONFIG"),
+    (176, "FOTA_V1_SESSION"),
+    (177, "FOTA_V1_CONTROL"),
+    (178, "FOTA_V1_DOWNLOAD_DATA"),
+    (179, "FOTA_V1_UPDATED"),
+    (180, "FOTA_DEVICE_INFO_SW_VERSION"),
+    (181, "FOTA_BACKGROUND_NEED"),
+    (182, "FOTA_BACKGROUND_READY"),
+    (183, "FOTA_CHANGE_HALL_IC_STATUS"),
+    (185, "FOTA_RESULT"),
+    (186, "FOTA_EMERGENCY"),
+    (187, "FOTA_OPEN"),
+    (188, "FOTA_CONTROL"),
+    (189, "FOTA_DOWNLOAD_DATA"),
+    (190, "FOTA_UPDATE"),
+    (207, "RESET_BATTERY_SOC_CYCLE"),
+    (241, "DEBUG_ERROR_CODE"),
+    (242, "DEBUG_EVENT"),
+    // `HiddenCmds.Commands` ids that fit in one byte. They travel inside HIDDEN_CMD_DATA, not as
+    // SPP message ids, but a frame must not carry them as an id either.
+    (0x4A, "TWU_AT_CMD_ID_SLEEP_MODE_SET"),
+    (0x55, "TWU_AT_CMD_ID_FACTORY_RESET"),
+    (0x56, "TWU_AT_CMD_ID_RF_TEST"),
+    (0x5B, "TWU_AT_CMD_ID_POWER_OFF"),
+    (0x5C, "TWU_AT_CMD_ID_SHIP_MODE_SET"),
+    (0x74, "TWU_AT_CMD_ID_PGM_LOG"),
+    (0x75, "TWU_AT_CMD_ID_POWER_OFF_TIMER_THREE_MIN"),
+    (0xCB, "TWU_AT_CMD_ID_POWER_OFF_TIMER"),
+    (0xFF, "TWU_AT_CMD_ID_BT_RF_TEST"),
+];
+
+/// Compile-time check for [`every_request`]: a new `Request` variant fails to compile here until
+/// it is listed (and so enumerated above).
+fn is_listed(r: &Request) -> bool {
+    match r {
+        Request::ExtendedStatus
+        | Request::ManagerInfo
+        | Request::SetNoiseControl(_)
+        | Request::SetAmbientLevel(_)
+        | Request::SetAncLevel(_)
+        | Request::SetEq(_)
+        | Request::SetTouchLock(_)
+        | Request::SetTouch(_)
+        | Request::SetNoiseCycle(_)
+        | Request::SetDetectConversations(_)
+        | Request::SetConversationTimeout(_)
+        | Request::SetStereoBalance(_)
+        | Request::SetSidetone(_)
+        | Request::SetOneEarbud(_)
+        | Request::SetOutsideDoubleTap(_)
+        | Request::SetAmbientCustom(_) => true,
+    }
+}
+
+/// Every value of every `Request` variant. The match makes a new variant fail to compile until
+/// it is enumerated here.
+fn every_request() -> Vec<Request> {
+    let noise = [
+        NoiseControl::Off,
+        NoiseControl::NoiseReduction,
+        NoiseControl::Ambient,
+        NoiseControl::Adaptive,
+    ];
+    let eqs = [
+        GalaxyEq::Off,
+        GalaxyEq::BassBoost,
+        GalaxyEq::Soft,
+        GalaxyEq::Dynamic,
+        GalaxyEq::Clear,
+        GalaxyEq::TrebleBoost,
+    ];
+    let timeouts = [
+        ConversationTimeout::Seconds5,
+        ConversationTimeout::Seconds10,
+        ConversationTimeout::Seconds15,
+    ];
+    let sets: Vec<CycleSet> = (0..8u8)
+        .map(|n| CycleSet {
+            off: n & 1 != 0,
+            ambient: n & 2 != 0,
+            anc: n & 4 != 0,
+        })
+        .collect();
+    let mut all = vec![Request::ExtendedStatus, Request::ManagerInfo];
+    all.extend(noise.iter().map(|m| Request::SetNoiseControl(*m)));
+    all.push(Request::SetNoiseControl(NoiseControl::Unknown(9)));
+    all.extend(eqs.iter().map(|e| Request::SetEq(*e)));
+    all.push(Request::SetEq(GalaxyEq::Unknown(9)));
+    all.extend(timeouts.iter().map(|t| Request::SetConversationTimeout(*t)));
+    all.push(Request::SetConversationTimeout(
+        ConversationTimeout::Unknown(9),
+    ));
+    for raw in 0..=u8::MAX {
+        all.push(Request::SetAmbientLevel(raw));
+        all.push(Request::SetAncLevel(raw));
+        all.push(Request::SetStereoBalance(raw));
+        for other in [0, 1, 4, 255] {
+            all.push(Request::SetTouch(TouchAndHold {
+                left: raw,
+                right: other,
+            }));
+            all.push(Request::SetTouch(TouchAndHold {
+                left: other,
+                right: raw,
+            }));
+            for enabled in [false, true] {
+                all.push(Request::SetAmbientCustom(AmbientCustom {
+                    enabled,
+                    left: raw,
+                    right: other,
+                    tone: raw,
+                }));
+            }
+        }
+    }
+    for on in [false, true] {
+        all.push(Request::SetTouchLock(on));
+        all.push(Request::SetDetectConversations(on));
+        all.push(Request::SetSidetone(on));
+        all.push(Request::SetOneEarbud(on));
+        all.push(Request::SetOutsideDoubleTap(on));
+    }
+    for left in &sets {
+        for right in &sets {
+            all.push(Request::SetNoiseCycle(NoiseCycle {
+                left: *left,
+                right: *right,
+            }));
+        }
+    }
+    for r in &all {
+        assert!(is_listed(r));
+    }
+    all
+}
+
+#[test]
+fn guard_lists_do_not_overlap() {
+    for (id, name) in SENT_ID_ALLOWLIST {
+        assert!(
+            !SENT_ID_DENYLIST.iter().any(|(d, _)| *d == id),
+            "{name} ({id:#04x}) is in both lists"
+        );
+    }
+}
+
+#[test]
+fn every_encoded_request_uses_an_allowed_id() {
+    let mut seen = std::collections::BTreeSet::new();
+    for m in &GALAXY_MODELS {
+        for r in every_request() {
+            if let Ok(frame) = r.frame(m) {
+                assert!(
+                    SENT_ID_ALLOWLIST.iter().any(|(id, _)| *id == frame.id),
+                    "{r:?} on {} encodes id {:#04x}, which is not in the allowlist",
+                    m.name,
+                    frame.id
+                );
+                if let Some((_, name)) = SENT_ID_DENYLIST.iter().find(|(id, _)| *id == frame.id) {
+                    panic!(
+                        "{r:?} on {} encodes id {:#04x} = {name}, a command that must never be sent",
+                        m.name, frame.id
+                    );
+                }
+                seen.insert(frame.id);
+            }
+        }
+    }
+    // The guard is not vacuous: the ids that are meant to be sent are produced.
+    assert!(seen.len() >= 10, "only {} ids encoded", seen.len());
+}
+
+// The hotfix: no equalizer request reaches the wire, on any model, with any value.
+#[test]
+fn equalizer_requests_are_refused() {
+    for m in &GALAXY_MODELS {
+        for r in every_request() {
+            if matches!(r, Request::SetEq(_)) {
+                assert!(
+                    r.frame(m).is_err(),
+                    "{r:?} must not encode on {} (EQ writes are turned off)",
+                    m.name
+                );
+            }
+        }
     }
 }

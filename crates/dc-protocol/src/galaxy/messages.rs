@@ -46,7 +46,11 @@ mod id {
     pub(super) const TOUCH: u8 = 0x92;
     pub(super) const OUTSIDE_DOUBLE_TAP: u8 = 0x95;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
-    pub(super) const EQUALIZER: u8 = 0x56;
+    // There is no EQUALIZER id on purpose. BudsLink's `EQUALIZER: 0x56` is Samsung's RF test-mode
+    // command (GalaxyBudsClient `RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); sending it renamed
+    // real earbuds and dropped the link. The equalizer id is 0x86 (134) per GalaxyBudsClient
+    // `MsgIds.EQUALIZER`, commit da9da2783f865b97c560e78c5153bc0228c72674. Equalizer writes are
+    // re-enabled only after a hardware check.
     pub(super) const FIRMWARE: u8 = 0x68;
 }
 
@@ -93,6 +97,12 @@ pub enum MessageError {
     /// The model has the feature but its wire form is not ported yet.
     #[error("not ported yet: {what}")]
     NotPorted {
+        /// The feature.
+        what: &'static str,
+    },
+    /// The feature is turned off in this version while a safety fix is checked.
+    #[error("{what} changes are turned off in this version while a safety fix is checked")]
+    Disabled {
         /// The feature.
         what: &'static str,
     },
@@ -464,7 +474,7 @@ pub enum Request {
     SetAmbientLevel(u8),
     /// Set the noise-cancelling level (0x83).
     SetAncLevel(u8),
-    /// Set the equalizer (0x56).
+    /// Set the equalizer. Never encoded: see [`MessageError::Disabled`].
     SetEq(GalaxyEq),
     /// Lock or unlock the touchpad (0x90).
     SetTouchLock(bool),
@@ -549,7 +559,8 @@ impl Request {
     /// [`MessageError::NotOnModel`] when the model lacks the feature;
     /// [`MessageError::OutOfRange`] for a level outside the model's range or a noise cycle that
     /// leaves a side with no mode; [`MessageError::Unknown`] for an `Unknown(raw)` value;
-    /// [`MessageError::NotPorted`] for a wire form that is not ported yet.
+    /// [`MessageError::NotPorted`] for a wire form that is not ported yet;
+    /// [`MessageError::Disabled`] for the equalizer, which is never encoded.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
         let (id, payload) = match self {
@@ -573,7 +584,8 @@ impl Request {
                 )?;
                 (id::ANC_LEVEL, vec![level])
             }
-            Request::SetEq(eq) => (id::EQUALIZER, vec![eq.wire()?]),
+            // Turned off: BudsLink's id for this (0x56) is the RF test command. See `id`.
+            Request::SetEq(_) => return Err(MessageError::Disabled { what: "equalizer" }),
             Request::SetTouchLock(lock) => {
                 if uses_advanced_touch(caps) {
                     return Err(MessageError::NotPorted {

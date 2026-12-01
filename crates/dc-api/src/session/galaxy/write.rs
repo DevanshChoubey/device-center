@@ -32,7 +32,7 @@ use super::values::touch_hold;
 use super::{Session, Stop};
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::session::reading::{time_out, update};
-use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
+use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
@@ -208,6 +208,10 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
             ApiError::InvalidValue { what }
         }
         MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
+        // Only the equalizer is turned off.
+        MessageError::Disabled { .. } => ApiError::NotSupported {
+            reason: GALAXY_EQ_OFF,
+        },
         MessageError::LayoutNotPorted { .. } => ApiError::NotSupported {
             reason: "this model's status layout is not ported yet",
         },

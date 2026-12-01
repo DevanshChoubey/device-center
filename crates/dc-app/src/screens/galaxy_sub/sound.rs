@@ -30,7 +30,7 @@ use crate::theme::size::{
 use crate::theme::text::{self, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::sound::{
-    BALANCE_MAX, Balance, EQ_NOTE, Equalizer, balance, equalizer, retry_balance, retry_eq,
+    BALANCE_MAX, Balance, EQ_NOTE, Equalizer, balance, equalizer, retry_balance,
 };
 use crate::view::galaxy::{Field, can_change, field_of, write_line};
 use crate::view::time::{Now, clock_time};
@@ -127,16 +127,17 @@ pub fn show(
     let tone = super::page_tone(core, device);
     // "Try again" follows every other control: off while the link is not live or any write
     // waits (plan :727).
-    let eq_can = can_change(device, &g.eq, &core.writes);
+    // Equalizer changes are turned off (`dc_api::GALAXY_EQ_OFF`): no preset click, no "Try again".
+    let eq_can = false;
     let bal_can = can_change(device, &g.stereo_balance, &core.writes);
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let eq = equalizer(device, g, &core.writes);
+    let eq = equalizer(g);
     let bal = balance(device, g, &core.writes);
 
     let mut picked: Option<GalaxySetting> = None;
     let eq_line = write_line(device, g, refusal(Field::Eq), &[Field::Eq]);
-    let retry = grp_gated(
+    grp_gated(
         ui,
         "Equalizer",
         pal,
@@ -151,9 +152,6 @@ pub fn show(
         (&eq_line, eq_can),
         Some(EQ_NOTE),
     );
-    if retry && picked.is_none() {
-        picked = retry_eq(g).filter(|_| eq_can);
-    }
 
     let mut released = None;
     let bal_line = write_line(device, g, refusal(Field::Bal), &[Field::Bal]);

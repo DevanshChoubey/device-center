@@ -1307,6 +1307,31 @@ fn a_sony_setting_on_a_galaxy_device_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
+// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command, so `dcx` refuses
+// the change and says why. The stream holds no SET frame: a refusal sends nothing.
+#[test]
+fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "eq-preset",
+        "bass-boost",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains(
+            "cannot change Pocket Buds (Galaxy Buds Pro): equalizer changes are turned off in this version while a safety fix is checked."
+        ),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
 #[test]
 fn set_on_an_unported_model_is_refused_with_its_reason() {
     let env = Env::new();
