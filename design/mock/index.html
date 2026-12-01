@@ -25,8 +25,8 @@
   --surface-3: rgba(20, 24, 40, 0.08);
   --card: #ffffff;
   --text: #12141b;
-  --text-2: rgba(18, 20, 27, 0.6);
-  --text-3: rgba(18, 20, 27, 0.36);
+  --text-2: rgba(18, 20, 27, 0.66);
+  --text-3: rgba(18, 20, 27, 0.54);
   --sep: rgba(18, 20, 27, 0.07);
   --fill: rgba(18, 20, 27, 0.06);
   --fill-2: rgba(18, 20, 27, 0.12);
@@ -34,6 +34,16 @@
   --green: #22b455;
   --orange: #f08a00;
   --red: #e5372d;
+  /* Contrast-safe text and ink tokens (UX review P0-5; ratios in NOTES.md). The fills above stay for dots, bars,
+     icons and tints; text and filled-button labels use these. */
+  --orange-text: #8f4b00;
+  --red-text: #c62d24;
+  --green-text: #0f6b34;
+  --on-accent: #ffffff;   /* label on a primary button (--accent fill) */
+  --on-tone: #14163a;     /* label on the selected mode, any device tone, both themes */
+  --on-orange: #1f1100;   /* label on an orange fill (Home badge) */
+  --on-status: #ffffff;   /* label or glyph on a --red-text or --green-text fill */
+  --focus: var(--accent); /* keyboard focus ring: 2 pt, 2 pt offset */
   --shadow: 0 40px 100px rgba(10, 12, 40, 0.45), 0 8px 24px rgba(10, 12, 40, 0.2);
   --float: 0 12px 40px rgba(10, 12, 40, 0.14), inset 0 1px 0 var(--glass-hi);
   --tone: var(--accent);
@@ -48,8 +58,8 @@
   --surface-3: rgba(255, 255, 255, 0.1);
   --card: #232633;
   --text: #f3f4f8;
-  --text-2: rgba(236, 238, 246, 0.62);
-  --text-3: rgba(236, 238, 246, 0.36);
+  --text-2: rgba(236, 238, 246, 0.8);
+  --text-3: rgba(236, 238, 246, 0.54);
   --sep: rgba(255, 255, 255, 0.07);
   --fill: rgba(255, 255, 255, 0.07);
   --fill-2: rgba(255, 255, 255, 0.14);
@@ -57,6 +67,11 @@
   --green: #3ddc6f;
   --orange: #ffaa33;
   --red: #ff5a50;
+  --orange-text: #ffaa33;
+  --red-text: #ff5a50;
+  --green-text: #3ddc6f;
+  --on-accent: #14163a;
+  --on-status: #14163a;
   --shadow: 0 40px 100px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
   --float: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--glass-hi);
 }
@@ -68,7 +83,11 @@ body {
   min-height: 100vh; padding: 32px; gap: 28px;
 }
 button { font: inherit; color: inherit; }
-button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* P0-4: one ring for every focusable control: 2 pt --focus, 2 pt offset, keyboard focus only (:focus-visible).
+   !important so the pending dashed outlines and the slider's outline:none cannot hide it. */
+:focus-visible { outline: 2px solid var(--focus) !important; outline-offset: 2px !important; }
+.group:has(:focus-visible) { overflow: visible; }   /* the group clips its rows; let the ring show */
+.row:focus-visible { border-radius: 16px; }
 .hidden { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 0s !important; } }
 
@@ -76,7 +95,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .window {
   width: 1140px; height: 780px; background: var(--window); border-radius: 26px;
   backdrop-filter: blur(60px) saturate(1.6); -webkit-backdrop-filter: blur(60px) saturate(1.6);
-  box-shadow: var(--shadow); display: grid; grid-template-columns: 272px 1fr; overflow: hidden;
+  box-shadow: var(--shadow); display: grid; grid-template-columns: 272px 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden;
   position: relative; flex-shrink: 0;
 }
 .sidebar {
@@ -85,17 +104,30 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
   backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8);
 }
 .titlebar { height: 46px; display: flex; align-items: center; padding: 0 16px; gap: 8px; flex-shrink: 0; }
-.dots { display: flex; gap: 8px; }
-.dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
-.dots i:nth-child(1) { background: #ff5f57; } .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+/* Window chrome follows the OS (P0-1, proposed). One element per variant, last in the DOM so the window buttons
+   come last in the tab order and are never the first Tab stop. The title bar itself is not focusable. */
+.winctl { position: absolute; z-index: 30; display: none; }
+body[data-chrome="mac"] .winctl.mac { display: flex; left: 26px; top: 27px; gap: 8px; }
+body[data-chrome="right"] .winctl.right { display: flex; right: 14px; top: 10px; gap: 2px; padding: 2px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--line); box-shadow: var(--float);
+  backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8); }
+.winctl.mac button { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
+.winctl.mac button:nth-child(1) { background: #ff5f57; } .winctl.mac button:nth-child(2) { background: #febc2e; } .winctl.mac button:nth-child(3) { background: #28c840; }
+.winctl.right button { width: 40px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text); cursor: pointer; display: grid; place-items: center; }
+.winctl.right button:hover { background: var(--fill-2); }
+.winctl.right button.close:hover { background: var(--red-text); color: var(--on-status); }
+.winctl.right svg { width: 12px; height: 12px; }
+body[data-chrome="right"] .content { padding-top: 54px; }
+body[data-chrome="right"] .main-bar:not(:empty) + .content { padding-top: 64px; }
+body[data-chrome="right"] .main-bar { right: 170px; }
 .search {
   margin: 2px 12px 8px; height: 32px; border-radius: 999px; background: var(--fill); display: flex;
-  align-items: center; gap: 7px; padding: 0 12px; color: var(--text-3);
+  align-items: center; gap: 7px; padding: 0 12px; color: var(--text-2);
 }
 .search svg { width: 14px; height: 14px; }
 .nav { overflow-y: auto; padding: 0 8px 12px; flex: 1; }
 .nav-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-2); padding: 18px 10px 6px; }
-.nav-label small { font-weight: 500; color: var(--text-3); font-size: 11.5px; }
+.nav-label small { font-weight: 500; color: var(--text-2); font-size: 11.5px; }
 .nav-item {
   display: flex; align-items: center; gap: 11px; min-height: 52px; padding: 6px 10px 6px 7px; border-radius: 16px;
   cursor: pointer; border: 0; background: none; width: 100%; text-align: left; transition: background .15s;
@@ -112,20 +144,20 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
   background: color-mix(in srgb, var(--tone) 26%, transparent); color: color-mix(in srgb, var(--tone) 65%, var(--text));
 }
 .nav-chip svg { width: 17px; height: 17px; }
-.nav-avatar .bolt { position: absolute; right: -1px; bottom: -1px; width: 15px; height: 15px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; }
+.nav-avatar .bolt { position: absolute; right: -1px; bottom: -1px; width: 15px; height: 15px; border-radius: 50%; background: var(--green-text); color: var(--on-status); display: grid; place-items: center; }
 .nav-avatar .bolt svg { width: 10px; height: 10px; }
 .nav-text { flex: 1; min-width: 0; line-height: 1.25; }
 .nav-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 600; font-size: 13.5px; }
 .nav-sub { font-size: 11.5px; color: var(--text-2); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-sub b { font-weight: 600; color: var(--text); }
-.nav-sub.warn { color: var(--orange); }
+.nav-sub.warn { color: var(--orange-text); }
 .nav-item.dim { --tone: #8b90a0; }
 .nav-item.dim .nav-name { color: var(--text-2); font-weight: 500; }
 .nav-item.dim .nav-sub b { color: var(--text-2); font-weight: 500; }
 .nav-home { min-height: 40px; padding-left: 12px; }
 .nav-home .nav-chip { width: 28px; height: 28px; background: var(--fill); color: var(--text); }
 .nav-home.active { --tone: var(--accent); }
-.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: var(--on-orange); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 .sidebar-foot { padding: 10px; display: flex; gap: 8px; }
 .add-btn {
   flex: 1; height: 38px; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; font-weight: 600;
@@ -159,7 +191,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 
 /* ---------- Building blocks ---------- */
 .group-title { font-family: var(--display); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; margin: 30px 6px 10px; }
-.group { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+.group { container: grp / inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
 .row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 16px; position: relative; }
 .row + .row::before { content: ""; position: absolute; top: 0; right: 16px; left: 60px; border-top: 1px solid var(--sep); }
 .row.plain + .row.plain::before, .row.noicon + .row::before, .row + .row.noicon::before { left: 16px; }
@@ -175,7 +207,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .row-sub { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
 .row-value { color: var(--text-2); }
 .chev { width: 12px; height: 12px; color: var(--text-3); flex-shrink: 0; }
-.danger { color: var(--red); }
+.danger { color: var(--red-text); }
 .footnote { font-size: 12px; color: var(--text-2); margin: 9px 16px 0; line-height: 1.45; }
 
 .switch { width: 44px; height: 26px; border-radius: 13px; background: var(--fill-2); position: relative; border: 0; cursor: pointer; flex-shrink: 0; transition: background .2s; }
@@ -187,8 +219,8 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 
 .btn { height: 32px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; transition: background .15s; }
 .btn:hover { background: var(--fill-2); }
-.btn.primary { background: var(--accent); color: #fff; }
-.btn.red { background: var(--red); color: #fff; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.red { background: var(--red-text); color: var(--on-status); }
 .btn.small { height: 26px; padding: 0 12px; font-size: 12px; }
 
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 3px; background: var(--fill-2); outline: none; }
@@ -200,7 +232,7 @@ input[type=range]:disabled { opacity: .4; }
 .fresh { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); }
 .fresh i { width: 7px; height: 7px; border-radius: 50%; display: block; background: var(--text-3); flex-shrink: 0; }
 .fresh.live i { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); }
-.fresh.stale { color: var(--orange); }
+.fresh.stale { color: var(--orange-text); }
 .fresh.stale i { background: var(--orange); }
 .fresh.off i { background: transparent; border: 1.5px solid var(--text-3); }
 
@@ -225,7 +257,7 @@ input[type=range]:disabled { opacity: .4; }
   justify-self: start; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--glass);
   border: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--text);
 }
-.hero .fresh.stale { color: var(--orange); }
+.hero .fresh.stale { color: var(--orange-text); }
 .batteries { display: flex; gap: 14px; margin-top: 10px; }
 .batt { flex: 1; max-width: 150px; min-width: 0; }
 .batt-num { font-family: var(--display); font-size: 40px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; display: flex; align-items: baseline; gap: 4px; }
@@ -246,31 +278,33 @@ input[type=range]:disabled { opacity: .4; }
 }
 .banner svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
 .banner.warn { background: color-mix(in srgb, var(--orange) 12%, var(--surface)); border-color: color-mix(in srgb, var(--orange) 30%, transparent); }
-.banner.warn svg { color: var(--orange); }
+.banner.warn svg { color: var(--orange-text); }
 .banner.info svg { color: var(--text-2); }
-.banner.err svg { color: var(--red); }
+.banner.err svg { color: var(--red-text); }
 .banner .grow { flex: 1; }
 .banner b { font-weight: 600; }
 
 /* ---------- Listening mode: glass segmented control ---------- */
 .modes {
-  display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 4px; padding: 5px; margin: 14px;
+  display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 4px; padding: 4px; margin: 14px;
   border-radius: 999px; background: var(--fill); border: 1px solid var(--line);
 }
 .mode {
   border: 0; background: none; border-radius: 999px; height: 46px; cursor: pointer; position: relative;
   display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); transition: background .2s, color .2s;
+  overflow: hidden; padding: 0 10px; min-width: 0;   /* each segment centres its own content in its own equal cell and clips at the cell (P0-7) */
 }
 .mode:hover { color: var(--text); }
-.mode svg { width: 20px; height: 20px; }
-.mode span { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.15; text-align: center; }
-.mode.on { background: var(--tone); color: #fff; box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
+.mode svg { width: 18px; height: 18px; flex-shrink: 0; }
+.mode span { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container grp (max-width: 640px) { .modes:not(.six) .mode svg { display: none; } }   /* under 640 pt of content: no icons, one-line labels */
+.mode.on { background: var(--tone); color: var(--on-tone); box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
 .mode.pending { outline: 2px dashed var(--tone); outline-offset: -3px; color: var(--text); }
 .mode .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tone); border-right-color: transparent; animation: spin .8s linear infinite; }
 .mode:disabled { cursor: default; opacity: .45; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .mode-status { padding: 0 20px 14px; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; min-height: 18px; }
-.mode-status.err { color: var(--red); }
+.mode-status.err { color: var(--red-text); }
 .slider-row { display: flex; align-items: center; gap: 14px; padding: 6px 16px 16px; }
 .slider-row .lbl { font-size: 12.5px; color: var(--text-2); width: 100px; }
 .slider-row .val { width: 28px; text-align: right; color: var(--text-2); }
@@ -329,7 +363,7 @@ input[type=range]:disabled { opacity: .4; }
 /* ---------- Dialog ---------- */
 .scrim { position: absolute; inset: 0; background: rgba(5,6,15,.35); display: grid; place-items: center; z-index: 20; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .dialog { width: 380px; background: var(--window); border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--shadow); padding: 26px 24px 20px; text-align: center; backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8); }
-.dialog-icon { width: 58px; height: 58px; margin: 0 auto 12px; color: var(--orange); }
+.dialog-icon { width: 58px; height: 58px; margin: 0 auto 12px; color: var(--orange-text); }
 .dialog-icon svg { width: 100%; height: 100%; }
 .dialog h2 { font-family: var(--display); font-size: 18px; letter-spacing: -0.01em; margin: 0 0 6px; }
 .dialog p { margin: 0 0 10px; color: var(--text-2); line-height: 1.5; }
@@ -366,13 +400,13 @@ input[type=range]:disabled { opacity: .4; }
 
 /* ---------- Galaxy Buds and pairing additions (proposed, not yet approved) ---------- */
 .tag { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--fill); color: var(--text-2); white-space: nowrap; }
-.tag.ok { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green); }
-.tag.warn { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange); }
+.tag.ok { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green-text); }
+.tag.warn { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange-text); }
 .row-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .seg button.pending { outline: 2px dashed var(--tone, var(--accent)); outline-offset: -2px; }
 .seg.g button:disabled { opacity: .4; cursor: default; }
 .seg.g button.pending:disabled, .chip.pending:disabled, .modes .mode.pending:disabled { opacity: 1; }
-.tag.likely { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.tag.likely { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .chip { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line, rgba(128,128,128,.35)); background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--tone, var(--accent)) 22%, transparent); color: var(--text); border-color: var(--tone, var(--accent)); }
@@ -384,7 +418,7 @@ input[type=range]:disabled { opacity: .4; }
 .modes.six .mode span { font-size: 12.5px; }
 .slider-row .val.wide { width: 52px; }
 .status-line { padding: 10px 20px 0; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
-.status-line.err { color: var(--red); }
+.status-line.err { color: var(--red-text); }
 .spin-s { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; flex-shrink: 0; }
 .empty { text-align: center; padding: 54px 28px 50px; }
 .empty .ico { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--fill); color: var(--text-2); }
@@ -393,13 +427,49 @@ input[type=range]:disabled { opacity: .4; }
 .empty p { margin: 0 auto; max-width: 420px; color: var(--text-2); line-height: 1.5; }
 .step-ico { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--fill); color: var(--text-3); }
 .step-ico svg { width: 12px; height: 12px; }
-.step-ico.done { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green); }
-.step-ico.bad { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
+.step-ico.done { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green-text); }
+.step-ico.bad { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red-text); }
 .flow-actions { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
 .flow-actions .btn { height: 38px; padding: 0 22px; }
 .passkey { font-family: var(--display); font-size: 42px; font-weight: 300; letter-spacing: .1em; margin: 6px 0 12px; }
-.code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-3); text-align: left; }
-.dialog-icon.ok { color: var(--green); } .dialog-icon.bt { color: var(--accent); }
+.code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-2); text-align: left; }
+.dialog-icon.ok { color: var(--green-text); } .dialog-icon.bt { color: var(--accent); }
+
+/* ---------- Window size states (P0-1, proposed): resizable, minimum 720 x 560, default 1140 x 780 ---------- */
+body[data-win="860"] .window { width: 860px; height: 700px; }
+body[data-win="760"] .window { width: 760px; height: 640px; }
+body[data-win="720"] .window { width: 720px; height: 560px; }
+/* Below 900 pt the sidebar collapses to a 72 pt rail: Home, one battery ring per device (name and status in the
+   tooltip and the accessible name), a thin rule between Connected and Not connected, Add (+) and Settings. */
+body[data-rail] .window { grid-template-columns: 82px 1fr; }
+body[data-rail] .search, body[data-rail] .nav-text, body[data-rail] .nav-label small, body[data-rail] .nav-label.g1, body[data-rail] .nav-empty, body[data-rail] .add-btn .lbl { display: none; }
+body[data-rail] .nav { padding: 0 8px 12px; }
+body[data-rail] .nav-item { justify-content: center; padding: 6px 0; position: relative; }
+body[data-rail] .nav-home { padding-left: 0; }
+body[data-rail] .nav-badge { position: absolute; top: 2px; right: 6px; min-width: 18px; height: 18px; padding: 0 4px; font-size: 10.5px; }
+body[data-rail] .nav-label { font-size: 0; height: 0; padding: 0; margin: 8px 14px; border-top: 1px solid var(--sep); }
+body[data-rail] .sidebar-foot { flex-direction: column; align-items: center; }
+body[data-rail] .add-btn { flex: none; width: 44px; height: 44px; padding: 0; }
+body[data-rail] .content { padding-left: 20px; padding-right: 20px; }
+body[data-rail] .home-head h1 { font-size: 30px; }
+body[data-rail] .hero { grid-template-columns: 130px 1fr; padding: 24px; gap: 8px 22px; }
+body[data-rail] .hero-art { width: 130px; height: 130px; }
+body[data-rail] .hero-name { font-size: 30px; }
+body[data-rail] .cards { grid-template-columns: 1fr; }
+body[data-rail] .batteries, body[data-rail] .batt { max-width: none; }
+
+/* ---------- Home with no devices: first run (P0-6, proposed) ---------- */
+.first-run { text-align: center; margin: 12vh auto 0; max-width: 440px; padding-top: 6px; }
+.first-run .fr-art { display: flex; justify-content: center; gap: 18px; color: var(--text-3); --card: transparent; }
+.first-run .fr-art svg { width: 120px; height: 120px; }
+.first-run h2 { font-family: var(--display); font-size: 22px; font-weight: 650; letter-spacing: -0.01em; margin: 18px 0 8px; }
+.first-run p { margin: 0 auto; color: var(--text-2); font-size: 13.5px; line-height: 1.5; max-width: 420px; }
+.first-run .btn.primary { height: 38px; padding: 0 26px; margin-top: 22px; font-size: 13.5px; }
+.first-run small { display: block; margin-top: 14px; font-size: 12px; color: var(--text-2); }
+.nav-empty { margin: 8px 12px; font-size: 12px; color: var(--text-2); }
+.card.off .btn, .tray-off .btn { white-space: nowrap; }
+.card-main .btn.small { margin-top: 10px; }
+.tray-off { flex-wrap: wrap; }
 
 body[data-shot] { padding: 0; display: block; min-height: 0; }
 body[data-shot] .mockpanel { display: none; }
@@ -464,11 +534,11 @@ body[data-motion="reduced"].has-sk { animation: none; }
 <!-- ======================= Main window ======================= -->
 <div class="window" id="window">
   <aside class="sidebar">
-    <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div></div>
+    <div class="titlebar"></div>
     <div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search</div>
     <nav class="nav" id="nav"></nav>
     <div class="sidebar-foot">
-      <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg>Add device</button>
+      <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg><span class="lbl">Add device</span></button>
       <button class="gear-btn" data-go="settings" id="gearBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></button>
     </div>
   </aside>
@@ -477,6 +547,15 @@ body[data-motion="reduced"].has-sk { animation: none; }
     <div class="content" id="content"><div class="content-inner" id="page"></div></div>
   </section>
   <div id="dialog"></div>
+  <!-- Window buttons: last in the DOM, so last in the tab order (P0-4). Linux and Windows draw them on the right, macOS keeps traffic lights on the left (P0-1). -->
+  <div class="winctl right" role="group" aria-label="Window controls">
+    <button aria-label="Minimize" title="Minimize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 6h8"/></svg></button>
+    <button aria-label="Maximize" title="Maximize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="8" height="8" rx="1"/></svg></button>
+    <button class="close" aria-label="Close" title="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+  <div class="winctl mac" role="group" aria-label="Window controls">
+    <button aria-label="Close" title="Close"></button><button aria-label="Minimize" title="Minimize"></button><button aria-label="Zoom" title="Zoom"></button>
+  </div>
 </div>
 
 <!-- ======================= Tray / menu-bar popover ======================= -->
@@ -497,6 +576,14 @@ body[data-motion="reduced"].has-sk { animation: none; }
   <select id="m-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
+  <h4>UX review P0 (proposed)</h4>
+  <label>Window size (sidebar collapses below 900)</label>
+  <select id="m-win"><option value="1140">1140 × 780 (default)</option><option value="860">860 × 700 (rail)</option><option value="760">760 × 640 (rail)</option><option value="720">720 × 560 (minimum, rail)</option></select>
+  <label>Window chrome (follows the OS)</label>
+  <select id="m-chrome"><option value="right">Linux and Windows: buttons on the right</option><option value="mac">macOS: traffic lights on the left</option></select>
+  <label>Devices</label>
+  <select id="m-devices"><option value="all">The mock's devices</option><option value="none">None (first run)</option></select>
+  <h4>Mock devices</h4>
   <label>Headphones link (WH-1000XM4)</label>
   <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option></select>
   <label>Battery reading</label>
@@ -585,7 +672,7 @@ const S = {
   pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
   dialog: null,
   mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
-    glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan", motion: "system" },
+    win: "1140", chrome: "right", devices: "all", glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan", motion: "system" },
   appearance: "system",  // Settings › Appearance: "system" follows the desktop (the mock panel's System theme)
   addTarget: null, addTimer: null
 };
@@ -698,7 +785,7 @@ function mini(d) {
 }
 
 /* ---------- Rows ---------- */
-const row = (o) => `<div class="row ${o.link ? "link" : ""} ${o.icon ? "" : "noicon"}" ${o.go ? `data-go="${o.go}"` : ""} ${o.act ? `data-act="${o.act}"` : ""}>
+const row = (o) => `<div class="row ${o.link ? "link" : ""} ${o.icon ? "" : "noicon"}" ${o.link || o.act ? 'role="button" tabindex="0"' : ""} ${o.go ? `data-go="${o.go}"` : ""} ${o.act ? `data-act="${o.act}"` : ""}>
   ${o.icon ? `<span class="row-icon" style="--c:${o.color || "var(--accent)"}">${o.icon}</span>` : ""}
   <span class="row-main"><span class="row-title ${o.danger ? "danger" : ""}">${o.title}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ""}</span>
   ${o.value != null ? `<span class="row-value">${o.value}</span>` : ""}${o.right || ""}${o.link ? I.chev : ""}</div>`;
@@ -710,27 +797,47 @@ const sw = (on, key, disabled) => {
 /* =================================================================================
    Pages
    ================================================================================= */
+/* P0-2 (proposed, controller ruling 2026-12-01): group by whether the link is up now. Connected = Live, Snapshot,
+   Syncing, Earlier, NoValues, Busy, NotResponding, audio only. Not connected = Not connected, Connecting,
+   Reconnecting, Link lost. "Connecting" is link "unsupported" + gs "connecting" in this mock. */
+const linkUp = d => !(d.link === "off" || d.link === "stale" || d.link === "reconnecting" || d.gs === "connecting");
+const downRank = d => d.link === "stale" ? 0 : d.link === "reconnecting" || d.gs === "connecting" ? 1 : 2;   // Lost, then Reconnecting and Connecting, then Not connected
+function groups() { const all = order().map(view); return { up: all.filter(linkUp), down: all.filter(d => !linkUp(d)).sort((a, b) => downRank(a) - downRank(b)) }; }
+/* Head line: only non-zero parts. Problems are listed apart from plain "not connected"; a device is counted once. */
+function headLine(g) {
+  const c = k => g.down.filter(k).length, silent = g.up.filter(d => d.link === "silent").length;
+  const n = [[g.up.length, "connected" + (silent ? ` (${silent} not responding)` : "")], [c(d => d.link === "stale"), "link lost"], [c(d => d.link === "reconnecting"), "reconnecting"],
+    [c(d => d.gs === "connecting"), "connecting"], [c(d => d.link === "off"), "not connected"]];
+  return n.filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(" · ");
+}
+/* P0-3: no Connect button until dc-api has a connect call (gap G6). Lost and Not connected get a hand-off to the OS settings. */
+const btBtn = (cls) => `<button class="btn small ${cls || ""}" data-bt="1" title="Opens your system's Bluetooth settings">Open Bluetooth settings</button>`;
 function pageHome() {
-  const live = order().map(view).filter(d => d.link !== "off");
-  const off = order().map(view).filter(d => d.link === "off");
-  const card = d => `<button class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
+  const g = groups(), live = g.up, off = g.down;
+  const card = d => `<div class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" role="button" tabindex="0" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
         <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}</span></button>`;
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${d.link === "off" || d.link === "stale" ? btBtn() : ""}</span></div>`;
+  if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
+    <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
+      <h2>Add your headphones or earbuds</h2>
+      <p>Device Center shows battery and changes settings on supported models, fully offline.</p>
+      <button class="btn primary" data-go="add">Add device</button>
+      <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   const xm = view("xm4");
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
   if (xm.link === "silent") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans stopped responding at 14:29", sub: "Not responding. Waiting for the device.", link: true, go: "dev:xm4" }));
-  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
+  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
   galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
-    <div class="home-head"><h1>Your devices</h1><p>${live.length} connected · ${off.length} not connected</p></div>
+    <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
     <div class="group-title">Needs attention</div><div class="group">${alerts.join("")}</div>
-    <div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>
-    <div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>`;
+    ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
+    ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
 
 function modesBlock(d, compact) {
@@ -738,12 +845,14 @@ function modesBlock(d, compact) {
   const can = isLiveish(d) && !d.modeOff, lock = d.id === "gbp" && S.pending && S.pending.state === "pending";
   const buttons = d.modes.map(m => {
     const on = d.mode === m, pend = p && p.state === "pending" && p.value === m;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can && !lock ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
+    // P0-7: with four modes the strip uses the short labels (the full name stays in the tooltip, the accessible name and the status line).
+    const short = d.modes.length > 3 && !compact ? { wind: "Wind", ambient: "Ambient" }[m] : null;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" title="${MODE_LABEL[m]}" aria-label="${MODE_LABEL[m]}" ${can && !lock ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : short || MODE_LABEL[m]}</span></button>`;
   }).join("");
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
   if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
-  else if (!can) status = `<div class="mode-status">Last known mode. Connect the device to change it.</div>`;
+  else if (!can) status = `<div class="mode-status">${{ stale: "Mode from 14:29 · controls are off while disconnected", reconnecting: "Mode from 14:29 · controls come back when it reconnects", silent: "Mode from 14:29 · controls are off while it is not responding" }[d.link] || "Last known mode · controls are off while not connected"}</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
   else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
   else if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
@@ -760,10 +869,10 @@ function hero(d) {
 }
 function linkBanner(d) {
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the headphones answer.</span></div>`;
-  if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
-  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
+  if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Values below are from then. Turn ${d.name} on or bring them closer, then connect them in your Bluetooth settings.</span>${btBtn()}</div>`;
+  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29. Controls come back when ${d.name} answers.</span></div>`;
   if (d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Not responding…</b> Values below are from 14:29.</span></div>`;
-  if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then.</span><button class="btn small primary">Connect</button></div>`;
+  if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then. Connect ${d.name} in your Bluetooth settings; this page fills in when it answers.</span>${btBtn()}</div>`;
   return "";
 }
 
@@ -923,18 +1032,20 @@ function navHtml() {
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
     const sub = reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
-    return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" style="--tone:${live ? d.tone : "#7d8293"}">
+    const plain = String(sub).replace(/<[^>]*>/g, "");
+    return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">
       <span class="nav-avatar">${navRing(d)}<span class="nav-chip">${ART[d.cls].replace('stroke-width="3"', 'stroke-width="8"').replace(/fill="var\(--card\)"/g, 'fill="none"')}</span>${charging ? `<span class="bolt">${I.bolt}</span>` : ""}</span>
       <span class="nav-text"><span class="nav-name">${d.name}</span><span class="nav-sub ${lost ? "warn" : ""}">${sub}</span></span></button>`;
   };
-  const all = order().map(view);
-  const on = all.filter(d => d.link !== "off"), off = all.filter(d => d.link === "off");
+  const { up: on, down: off } = groups();
   const attention = homeAlertCount();
-  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
-    <div class="nav-label">Connected<small>${on.length}</small></div>${on.map(item).join("")}
-    <div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}`;
+  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
+    ${!on.length && !off.length ? '<p class="nav-empty">No devices yet</p>' : ""}
+    ${on.length ? `<div class="nav-label g1">Connected<small>${on.length}</small></div>${on.map(item).join("")}` : ""}
+    ${off.length ? `<div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}` : ""}`;
 }
 function homeAlertCount() {
+  if (!order().length) return 0;
   const xm = view("xm4");
   let n = 1 + galaxyAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
@@ -943,11 +1054,13 @@ function homeAlertCount() {
   return n;
 }
 function trayHtml() {
-  const all = order().map(view);
+  const { up, down } = groups();
   const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${freshness(d, true)}</div>
-    ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}</div>`;
-  return all.filter(d => d.link !== "off").map(dev).join("") +
-    all.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · not connected<button class="btn small" style="margin-left:auto">Connect</button></div>`).join("") +
+    ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}${d.link === "stale" ? `<div style="margin:6px 0 6px 44px">${btBtn()}</div>` : ""}</div>`;
+  return (!up.length && !down.length ? `<div class="tray-off"><span class="card-art">${ART.headphones}</span>No devices yet<button class="btn small primary" style="margin-left:auto" data-go="add">Add device</button></div>` : "") +
+    up.map(dev).join("") +
+    down.filter(d => d.link !== "off").map(dev).join("") +
+    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · not connected<span style="margin-left:auto">${btBtn()}</span></div>`).join("") +
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button></div>`;
 }
 function dialogHtml() {
@@ -964,15 +1077,22 @@ function dialogHtml() {
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1">Ring</button></div></div></div>`;
   return `<div class="scrim"><div class="dialog">
-      <div class="dialog-icon" style="color:var(--red)">${I.warn}</div><h2>Forget ${d.name}?</h2>
+      <div class="dialog-icon" style="color:var(--red-text)">${I.warn}</div><h2>Forget ${d.name}?</h2>
       <p>This unpairs it from this computer. To use it again you will have to pair it again.</p>
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Part</span><b>Whole device</b></div><div><span>Effect</span><b>Unpaired from this computer only</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1">Forget Device</button></div></div></div>`;
 }
 
 function render() {
+  const ae = document.activeElement, key = ae && ae.dataset && ae.closest("#nav,#page,#tray") ? Object.entries(ae.dataset).find(([k]) => /^(dev|go|mode|toggle|act|bt)$/.test(k)) : null;
+  renderInner();
+  if (key) { const el = document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`); if (el) el.focus(); }
+}
+function renderInner() {
   document.body.dataset.theme = S.appearance === "system" ? S.mock.theme : S.appearance;
   document.body.dataset.blur = S.mock.blur; document.body.dataset.motion = S.mock.motion;
+  document.body.dataset.win = S.mock.win; document.body.dataset.chrome = S.mock.chrome;
+  if (+S.mock.win < 900) document.body.dataset.rail = "1"; else delete document.body.dataset.rail;
   document.getElementById("nav").innerHTML = navHtml();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
@@ -1006,7 +1126,7 @@ function render() {
    Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
    ================================================================================= */
 const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
-const order = () => ORDER.filter(id => id !== "gbp" || gbpListed());
+const order = () => S.mock.devices === "none" ? [] : ORDER.filter(id => id !== "gbp" || gbpListed());
 /* Equalizer changes are off (galaxy-rf-hotfix, owner-approved 2026-12-01): the presets show the reading, read-only, with this reason under them. */
 const EQ_OFF = "Equalizer changes are turned off in this version while a safety fix is checked.";
 const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
@@ -1077,7 +1197,7 @@ function galaxyAlerts() {
 }
 function gBanner(d) {
   if (d.gs === "busy") return `<div class="banner err">${I.warn}<span class="grow"><b>Another app is using the control channel.</b> The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.</span></div>`;
-  if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown.</span><button class="btn small primary">Connect</button></div>`;
+  if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer.</span>${btBtn()}</div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the earbuds answer.</span></div>`;
   if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not ported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
   return linkBanner(d);
@@ -1339,8 +1459,9 @@ function write(dev, field, value) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear]");
+  const t = e.target.closest("[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear]");
   if (!t) return;
+  if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);
   if (t.dataset.appear) { S.appearance = t.dataset.appear; return render(); }
   if (t.dataset.gset) {
@@ -1380,6 +1501,11 @@ document.addEventListener("click", e => {
   else if (t.dataset.close) { S.dialog = null; }
   render();
 });
+/* Keyboard: Enter and Space activate the rows and cards that are not native buttons. */
+document.addEventListener("keydown", e => {
+  const t = e.target;
+  if ((e.key === "Enter" || e.key === " ") && t.matches && t.matches('[role="button"]:not(button)')) { e.preventDefault(); t.click(); }
+});
 document.addEventListener("change", e => {
   const t = e.target.closest("[data-gr]"); if (!t) return;
   const [root, sub] = t.dataset.gr.split("."), v = Number(t.value);
@@ -1390,15 +1516,17 @@ document.getElementById("content").addEventListener("scroll", e => {
   if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
 });
 document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {
+for (const k of ["theme", "blur", "win", "chrome", "devices", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {
   document.getElementById("m-" + k).addEventListener("change", e => {
     S.mock[k] = e.target.value; S.pending = null;
     if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
+    if (k === "devices") { S.view = "home"; S.sub = null; }
     if (k === "link" && e.target.value === "connecting") { S.view = "device"; S.dev = "xm4"; S.sub = null; }
     if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }
     render();
   });
 }
+let focusAid = null;
 /* Review aid: #theme=light&appearance=dark&view=gbp&sub=g-sound&glink=stale&add=pairing&tray=no&panel=min&h=1500 sets a state from the address. */
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   if (k === "view") { if (v === "home" || v === "add" || v === "settings") S.view = v; else { S.view = "device"; S.dev = v; } }
@@ -1409,6 +1537,7 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   else if (k === "h") document.getElementById("window").style.height = v + "px";
   else if (k === "shot") document.body.dataset.shot = "1";
   else if (k === "skt") { document.body.dataset.skt = v; document.body.style.setProperty("--sk-t", v); } // review aid: freeze the sweep at v (0 to 1)
+  else if (k === "focus") focusAid = v;   // review aid: #focus=<css selector> puts keyboard focus on that element after the first draw
   else if (k === "gmode") D.gbp.mode = v;
   else if (k === "pend") { const [f, val, state] = v.split("|"), value = JSON.parse(val); S.pending = { dev: "gbp", field: f, value, prev: D.gbp[f], prevLabel: gval(f, D.gbp[f]), state };
     if (state === "refused") S.pending.msg = "Each earbud needs at least one mode. Device Center did not send this change."; }
@@ -1424,6 +1553,7 @@ document.getElementById("nav").addEventListener("scroll", skLater);
 document.getElementById("collapse").addEventListener("click", () => document.getElementById("mockpanel").classList.toggle("min"));
 document.getElementById("trayBtn").addEventListener("click", () => document.getElementById("tray").classList.toggle("hidden"));
 render();
+if (focusAid) { const el = document.querySelector(focusAid); if (el) el.focus({ focusVisible: true }); }
 </script>
 </body>
 </html>
