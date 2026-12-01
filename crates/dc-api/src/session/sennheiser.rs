@@ -121,6 +121,9 @@ struct Session {
     /// Reads sent and not answered yet, oldest first. Replies carry no request id, so each reply
     /// pays off the oldest read it can answer; a read stays owed after its 5 s wait.
     owed: Vec<Owed>,
+    /// Until when each owed read forgotten before its natural time may still have a reply on its
+    /// way (amendment 3b).
+    ghosts: Vec<Instant>,
     /// The frame being handled paid off a read that was not the write's own read-back: it is
     /// the answer to an earlier question, never the effect of the write.
     paid_old: bool,
@@ -153,6 +156,7 @@ impl Session {
             charge: Charge::default(),
             write: None,
             owed: Vec::new(),
+            ghosts: Vec::new(),
             paid_old: false,
             unrecognised: false,
             model_retried: false,
@@ -321,7 +325,8 @@ impl Session {
         let now = self.clock.now();
         match decode(frame) {
             Ok((kind, message)) => {
-                self.paid_old = self.release(frame.command);
+                self.paid_old = self.release(frame.command)
+                    || (kind == Kind::Reply && self.quarantined(frame.command));
                 let freshness = match kind {
                     Kind::Reply => Freshness::Snapshot { read_at: now },
                     Kind::Notification => Freshness::Live { received_at: now },
@@ -329,7 +334,7 @@ impl Session {
                 self.message(&message, freshness);
             }
             Err(error) => {
-                self.paid_old = self.release(frame.command);
+                self.paid_old = self.release(frame.command) || self.quarantined(frame.command);
                 debug!(command = frame.command, "message did not decode");
                 if let (Some(model), Some(request)) = (self.model, Request::read_for(frame.command))
                 {
@@ -371,10 +376,14 @@ impl Session {
         }
         // A read's reply or error reply that pays off no owed read answers a forgotten read: it
         // is old too (amendment 3a), and never decides or refuses a write.
-        let read_answer = Request::READS
-            .iter()
-            .any(|r| r.reply_command() == command || (r.command() | 0x0180) == command);
+        let read_answer = answers_a_read(command);
         paid.map_or(read_answer, |o| !o.for_write)
+    }
+
+    /// The frame answers a read while a ghost is live: it is paid off like any other, but it can
+    /// never decide a write (amendment 3b and ruling 3b-c).
+    fn quarantined(&mut self, command: u16) -> bool {
+        answers_a_read(command) && self.ghost_live()
     }
 
     fn message(&mut self, message: &Message, freshness: Freshness) {
@@ -501,6 +510,13 @@ impl Session {
             }
         }
     }
+}
+
+/// Whether `command` is a read's reply or its error reply.
+fn answers_a_read(command: u16) -> bool {
+    Request::READS
+        .iter()
+        .any(|r| r.reply_command() == command || (r.command() | 0x0180) == command)
 }
 
 /// The reads of `model`, in the init order: firmware, battery, in-ear state, then what the model

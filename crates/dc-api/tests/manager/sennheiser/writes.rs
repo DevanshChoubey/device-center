@@ -588,6 +588,10 @@ async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed()
         line(40_010, "in", 0x1b04, &[]),
         line(40_020, "out", GET_ANC, &[]),
         line(40_030, "in", 0x1b05, &[1]),
+        line(60_000, "out", SET_ANC, &[0]),
+        line(60_010, "in", 0x1b04, &[]),
+        line(60_020, "out", GET_ANC, &[]),
+        line(60_030, "in", 0x1b05, &[0]),
     ]);
     let transport = replay(&script(MOMENTUM4, &extra));
     let mut h = start(Arc::new(transport.clone()));
@@ -619,8 +623,18 @@ async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed()
     let second = h
         .manager()
         .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(true)));
-    assert_eq!(answer(&second).await, Ok(dc_api::WriteOutcome::Confirmed));
+    // amendment 3b: the read-back of the write at 20 s was forgotten at 36.1 s, before its
+    // natural 55.0 s, so this write is quarantined (it was Confirmed under amendment 3)
+    assert_eq!(
+        answer(&second).await,
+        Ok(dc_api::WriteOutcome::NotConfirmed)
+    );
     h.at(60_000).await;
+    let third = h
+        .manager()
+        .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(false)));
+    assert_eq!(answer(&third).await, Ok(dc_api::WriteOutcome::Confirmed));
+    h.at(80_000).await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
@@ -735,11 +749,19 @@ const NOT_CONFIRMED: Result<dc_api::WriteOutcome, ApiError> =
 // at 6.1 s, so it is forgotten at 36.1 s.
 
 #[tokio::test(start_paused = true)]
-async fn after_a_drop_the_write_at_40_s_is_confirmed_though_one_at_10_s_read_the_setting() {
-    let (outcomes, mismatches) =
-        after_a_drop(&[Do::Write(10_000, false), Do::Write(40_000, true)]).await;
+async fn after_a_drop_the_write_at_40_s_is_quarantined_by_the_ghost_and_one_at_80_s_is_confirmed() {
+    // Amendment 3 alone confirmed the write at 40 s. Under amendment 3b the read-back of the
+    // write at 10 s inherited the dropped read's clock and was forgotten at 36.1 s, before its
+    // natural 45.0 s: a ghost until then, so the write at 40 s is NotConfirmed; the one at 80 s
+    // is Confirmed.
+    let (outcomes, mismatches) = after_a_drop(&[
+        Do::Write(10_000, false),
+        Do::Write(40_000, true),
+        Do::Write(80_000, false),
+    ])
+    .await;
     assert_eq!(mismatches, Vec::<String>::new());
-    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
+    assert_eq!(outcomes, [NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -748,16 +770,21 @@ async fn after_a_drop_refreshing_every_20_s_does_not_keep_the_debt_alive() {
         Do::Refresh(21_000),
         Do::Refresh(41_000),
         Do::Write(42_000, false),
+        Do::Write(60_000, true),
     ])
     .await;
     assert_eq!(mismatches, Vec::<String>::new());
-    assert_eq!(outcomes, [CONFIRMED]);
+    // amendment 3b: the read of 21 s inherited the dropped read's clock and was forgotten at
+    // 36.1 s, before its natural 56.0 s, so the write at 42 s is quarantined; the one at 60 s
+    // is Confirmed
+    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn after_a_drop_writes_every_25_s_heal_once_the_debt_is_forgotten() {
+async fn after_a_drop_writes_every_25_s_heal_once_the_ghost_lapses() {
     // writes at 10 s and 35 s are inside the debt (forgotten at 36.1 s) and end NotConfirmed;
-    // the one at 60 s starts clean, and so does the one at 85 s
+    // amendment 3b: the read-back of the write at 35 s was forgotten at 36.1 s, before its
+    // natural 70.0 s, so the write at 60 s is quarantined too; the one at 85 s is Confirmed
     let (outcomes, mismatches) = after_a_drop(&[
         Do::Write(10_000, false),
         Do::Write(35_000, true),
@@ -768,7 +795,7 @@ async fn after_a_drop_writes_every_25_s_heal_once_the_debt_is_forgotten() {
     assert_eq!(mismatches, Vec::<String>::new());
     assert_eq!(
         outcomes,
-        [NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED, CONFIRMED]
+        [NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]
     );
 }
 
@@ -829,12 +856,20 @@ async fn an_error_reply_that_pays_off_an_old_read_does_not_refuse_the_write() {
 /// forgotten by 37 s while its own reply is still coming. `rest` follows, then a write "off" at
 /// 37 s.
 async fn forgotten_read_then_write(rest: Vec<String>) -> Result<dc_api::WriteOutcome, ApiError> {
+    forgotten_read_then_write_at(37_000, rest).await
+}
+
+/// As [`forgotten_read_then_write`], the write asked for at `at` ms (the SET goes out then).
+async fn forgotten_read_then_write_at(
+    at: u32,
+    rest: Vec<String>,
+) -> Result<dc_api::WriteOutcome, ApiError> {
     let mut extra = refresh_lines(1_000, None);
     extra.extend(refresh_lines(20_000, None));
     extra.push(line(21_000, "in", 0x1b05, &[1]));
-    extra.push(line(37_000, "out", SET_ANC, &[0]));
+    extra.push(line(at, "out", SET_ANC, &[0]));
     extra.extend(rest);
-    let (outcome, mismatches) = anc_off_after(extra, &[1_000, 20_000], 37_000).await;
+    let (outcome, mismatches) = anc_off_after(extra, &[1_000, 20_000], u64::from(at)).await;
     assert_eq!(mismatches, Vec::<String>::new());
     outcome
 }
@@ -855,7 +890,7 @@ async fn a_late_reply_to_a_forgotten_read_does_not_confirm_a_refused_write() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_late_reply_to_a_forgotten_read_with_the_old_value_does_not_end_an_applied_write() {
+async fn a_late_reply_to_a_forgotten_read_with_the_old_value_inside_a_ghost_is_not_confirmed() {
     // G5, the mirror of G4. The late reply says "on", the state before the SET; the device then
     // applies the SET and the read-back says "off": Confirmed.
     // derived-upstream: as G4
@@ -865,6 +900,26 @@ async fn a_late_reply_to_a_forgotten_read_with_the_old_value_does_not_end_an_app
         line(37_020, "out", GET_ANC, &[]),
         line(37_030, "in", 0x1b05, &[0]),
     ])
+    .await;
+    // amendment 3b: the read of 20 s was forgotten at 36.1 s, before its natural 55.0 s: a ghost
+    // is live, so the write is quarantined (it was Confirmed under amendment 3a)
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_with_the_old_value_after_the_ghost_lapses_is_confirmed() {
+    // G5 once the ghost has lapsed (the write at 56 s; the ghost ended at 55.0 s): the late reply
+    // says "on", the device applies the write and the read-back says "off": Confirmed.
+    // derived-upstream: as G4
+    let outcome = forgotten_read_then_write_at(
+        56_000,
+        vec![
+            line(56_005, "in", 0x1b05, &[1]),
+            line(56_010, "in", 0x1b04, &[]),
+            line(56_020, "out", GET_ANC, &[]),
+            line(56_030, "in", 0x1b05, &[0]),
+        ],
+    )
     .await;
     assert_eq!(outcome, CONFIRMED);
 }
@@ -887,4 +942,45 @@ async fn an_old_error_reply_after_the_read_back_went_out_does_not_refuse_the_wri
     let (outcome, mismatches) = anc_off_after(extra, &[1_000], 8_000).await;
     assert_eq!(mismatches, Vec::<String>::new());
     assert_eq!(outcome, CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_late_reply_after_the_read_back_went_out_does_not_confirm_a_refused_write() {
+    // G6 (ruling 3b-all). As G4, but the late reply to the forgotten read comes in order after
+    // the write's own read-back GET went out (the SET was not answered within PACE, so the GET
+    // follows at 37.25 s) and pays off the read-back's entry. It equals the target, and the
+    // device then refuses the SET: NotConfirmed, because a forgotten read left a ghost.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies; error reply =
+    // request | 0x0180), c7d169b; the rule is ours (cross-brand amendment 3b, exec-brief
+    // 2026-12-01)
+    let outcome = forgotten_read_then_write(vec![
+        line(37_250, "out", GET_ANC, &[]),
+        line(37_300, "in", 0x1b05, &[0]),
+        line(37_310, "in", 0x1b84, &[]),
+    ])
+    .await;
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_every_15_s_from_35_s_heal_when_the_ghost_lapses() {
+    // The anc read of 1 s is dropped. The write at 35 s pays it off with its read-back reply, and
+    // the read-back's own entry inherits its clock (36.1 s) and is forgotten early, so it leaves
+    // a ghost until its natural forget time (35 s after it was sent, about 70 s). While the
+    // ghost is live no reply confirms a write; the write at 80 s is Confirmed (ruling 3b-c: the
+    // quarantined replies are paid off, no new debt, no new ghost).
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the rule
+    // is ours (cross-brand amendment 3b and ruling 3b-c, exec-brief 2026-12-01)
+    let (outcomes, mismatches) = after_a_drop(&[
+        Do::Write(35_000, false),
+        Do::Write(50_000, true),
+        Do::Write(65_000, false),
+        Do::Write(80_000, true),
+    ])
+    .await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(
+        outcomes,
+        [NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]
+    );
 }
