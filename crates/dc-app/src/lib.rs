@@ -81,10 +81,19 @@ impl DcApp {
         if self.fitted {
             return;
         }
-        let (monitor, inner) = ctx.input(|i| {
+        let (monitor, inner, zoomed) = ctx.input(|i| {
             let v = i.viewport();
-            (v.monitor_size, v.inner_rect.map(|r| r.size()))
+            (
+                v.monitor_size,
+                v.inner_rect.map(|r| r.size()),
+                v.maximized == Some(true) || v.fullscreen == Some(true),
+            )
         });
+        // A maximised or full-screen window has the size the user asked for; never shrink it.
+        if zoomed {
+            self.fitted = true;
+            return;
+        }
         let Some(monitor) = monitor else {
             return;
         };

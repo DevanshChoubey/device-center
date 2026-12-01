@@ -23,7 +23,7 @@ use crate::theme::size::{
 };
 use crate::theme::tokens::{DOT_CLOSE, DOT_MAXIMIZE, DOT_MINIMIZE, Palette};
 use crate::widgets::{count, focus, radius, square};
-use crate::window::{Chrome, resize_cursor, resize_zones};
+use crate::window::{self, Chrome, resize_cursor, resize_zones, toggle_maximized};
 
 /// One of the window's three buttons.
 #[derive(Clone, Copy)]
@@ -59,18 +59,38 @@ impl Action {
 
     /// What it does: close starts the close flow (`DcApp` answers the close request and waits for
     /// the links to close), minimise, and toggle maximise.
-    fn run(self, ctx: &egui::Context) {
+    fn run(self, ctx: &egui::Context, chrome: Chrome) {
         let command = match self {
             Self::Close => ViewportCommand::Close,
             Self::Minimize => ViewportCommand::Minimized(true),
-            Self::Maximize => ViewportCommand::Maximized(!is_maximized(ctx)),
+            Self::Maximize => {
+                let (reported, tracked) = maximized_state(ctx);
+                let (want, now) = toggle_maximized(chrome, reported, tracked);
+                ctx.data_mut(|d| d.insert_temp(tracked_id(), now));
+                ViewportCommand::Maximized(want)
+            }
         };
         ctx.send_viewport_cmd(command);
     }
 }
 
-fn is_maximized(ctx: &egui::Context) -> bool {
-    ctx.input(|i| i.viewport().maximized).unwrap_or(false)
+/// The window system's maximised flag and the app's own (see [`window::is_maximized`]).
+fn maximized_state(ctx: &egui::Context) -> (Option<bool>, bool) {
+    let reported = ctx.input(|i| i.viewport().maximized);
+    let tracked = ctx
+        .data(|d| d.get_temp::<bool>(tracked_id()))
+        .unwrap_or(false);
+    (reported, tracked)
+}
+
+/// Where the app's own maximised flag lives (the egui context outlives every frame).
+fn tracked_id() -> egui::Id {
+    egui::Id::new("dc-maximized-tracked")
+}
+
+fn is_maximized(ctx: &egui::Context, chrome: Chrome) -> bool {
+    let (reported, tracked) = maximized_state(ctx);
+    window::is_maximized(chrome, reported, tracked)
 }
 
 /// How far the page's top padding is from the mock's base when no bar is shown: the right-hand
@@ -94,7 +114,7 @@ pub(super) fn bar_inset_right(chrome: Chrome, base: f32) -> f32 {
 
 /// The strip along the window's top that drags it (a double click maximises, as a title bar
 /// does). Drawn first, so every control over it wins; it senses a drag only, so it is no tab stop.
-pub(super) fn drag_region(ui: &mut Ui, window: Rect) {
+pub(super) fn drag_region(ui: &mut Ui, window: Rect, chrome: Chrome) {
     let strip = Rect::from_min_size(window.min, vec2(window.width(), TITLEBAR_HEIGHT));
     let drag = ui.interact(
         strip,
@@ -105,20 +125,20 @@ pub(super) fn drag_region(ui: &mut Ui, window: Rect) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
     if drag.double_clicked() {
-        Action::Maximize.run(ui.ctx());
+        Action::Maximize.run(ui.ctx(), chrome);
     }
 }
 
 /// Draws the window's buttons over everything else in this OS's style. Call last in the frame.
 pub(super) fn window_buttons(ui: &mut Ui, window: Rect, chrome: Chrome, pal: &Palette) {
     match chrome {
-        Chrome::Right => right_buttons(ui, window, pal),
-        Chrome::Mac => traffic_lights(ui, window),
+        Chrome::Right => right_buttons(ui, window, chrome, pal),
+        Chrome::Mac => traffic_lights(ui, window, chrome),
     }
 }
 
 /// Minimize, maximize and close in a glass pill at the top right (`.winctl.right`).
-fn right_buttons(ui: &mut Ui, window: Rect, pal: &Palette) {
+fn right_buttons(ui: &mut Ui, window: Rect, chrome: Chrome, pal: &Palette) {
     let inner_w = 3.0 * WINBTN_WIDTH + 2.0 * WINCTL_GAP;
     let pill = Rect::from_min_size(
         pos2(
@@ -148,10 +168,10 @@ fn right_buttons(ui: &mut Ui, window: Rect, pal: &Palette) {
         focus::register(&response, WINBTN_HEIGHT / 2.0);
         let close = matches!(action, Action::Close);
         let ink = if response.hovered() && close {
-            // `.close:hover`: `--red-text` with `--on-status` (the palette has neither token yet).
+            // `.close:hover`: `--red-text` with `--on-status`.
             ui.painter()
-                .rect_filled(rect, radius(WINBTN_HEIGHT / 2.0), pal.red);
-            Color32::WHITE
+                .rect_filled(rect, radius(WINBTN_HEIGHT / 2.0), pal.red_text);
+            pal.on_status
         } else {
             if response.hovered() {
                 ui.painter()
@@ -161,7 +181,7 @@ fn right_buttons(ui: &mut Ui, window: Rect, pal: &Palette) {
         };
         glyph(ui, action, rect, ink);
         if response.clicked() {
-            action.run(ui.ctx());
+            action.run(ui.ctx(), chrome);
         }
     }
 }
@@ -194,7 +214,7 @@ fn glyph(ui: &Ui, action: Action, rect: Rect, ink: Color32) {
 /// The three round buttons at the top left, where the sidebar's title bar always had its dots
 /// (`.winctl.mac`; the mock puts them 1 pt higher and further left than the title bar's dots
 /// were, which this keeps: see the PR's concerns).
-fn traffic_lights(ui: &mut Ui, window: Rect) {
+fn traffic_lights(ui: &mut Ui, window: Rect, chrome: Chrome) {
     let top_left = window.min
         + vec2(
             SIDEBAR_MARGIN_LEFT + SIDEBAR_BORDER_WIDTH + TITLEBAR_PAD_X,
@@ -213,7 +233,7 @@ fn traffic_lights(ui: &mut Ui, window: Rect) {
         ui.painter()
             .circle_filled(rect.center(), DOT_SIZE / 2.0, action.color());
         if response.clicked() {
-            action.run(ui.ctx());
+            action.run(ui.ctx(), chrome);
         }
     }
 }
@@ -221,8 +241,8 @@ fn traffic_lights(ui: &mut Ui, window: Rect) {
 /// The window's edges and corners, which start a resize by the window system. An undecorated
 /// window has none of its own (review P0-1). Created last, so they win where they overlap a
 /// control; they sense a drag only, so they are no tab stops; a maximised window has none.
-pub(super) fn resize_zones_of(ui: &mut Ui, window: Rect) {
-    if is_maximized(ui.ctx()) || ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
+pub(super) fn resize_zones_of(ui: &mut Ui, window: Rect, chrome: Chrome) {
+    if is_maximized(ui.ctx(), chrome) || ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
         return;
     }
     for (i, (dir, zone)) in resize_zones(window).into_iter().enumerate() {

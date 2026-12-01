@@ -87,7 +87,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     let nav = nav::nav(core.devices(), &Now { at, tz });
     let route = *core.route();
     // Under every control, so a control wins where they overlap.
-    chrome::drag_region(ui, window);
+    chrome::drag_region(ui, window, chrome);
     let frame = Frame { chrome, rail };
     // What was clicked is applied once both halves are drawn, so one frame shows one page.
     let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal, rail);
@@ -145,7 +145,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     // Last, so the window's buttons are the last tab stops and sit over everything, and the
     // resize zones win at the edges.
     chrome::window_buttons(ui, window, chrome, pal);
-    chrome::resize_zones_of(ui, window);
+    chrome::resize_zones_of(ui, window, chrome);
     focus::paint(ui.ctx(), pal);
 }
 

@@ -219,7 +219,7 @@ Screenshots of every new state, both themes, at 1140 and 760 wide:
 `.superpowers/sdd/m3/ux-p0-mock-shots/` (local, not committed).
 
 **P0-1 Window.** The window is resizable. Minimum 720 x 560; default 1140 x 780, clamped to 90% of
-the monitor's work area. Below 900 pt wide the sidebar collapses to a 72 pt rail: Home with its
+the monitor's work area. Below 900 pt wide the sidebar collapses to an 82 pt rail: Home with its
 Needs-attention badge, one battery ring with the device icon per device (name and status in the
 tooltip and the accessible name; a thin rule separates Connected from Not connected), Add (+) and
 Settings at the bottom. The mock draws it as a state (Window size 860 / 760 / 720; the rail is on for

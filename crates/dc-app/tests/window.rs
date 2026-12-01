@@ -358,7 +358,8 @@ fn a_press_inside_the_zones_starts_no_resize_and_a_maximised_window_has_none() {
             .any(|c| matches!(c, ViewportCommand::BeginResize(_))),
         "{sent:?}"
     );
-    let mut rig = Rig::state("home.dark");
+    // Where the window system reports the state (everywhere but macOS) its word is the truth.
+    let mut rig = right("home.dark");
     rig.set_maximized(true);
     let sent = rig.press_pointer_and_collect(pos2(1137.0, 400.0));
     assert!(
@@ -553,4 +554,64 @@ mod snapshots {
             results.extend(rig.take_snapshot_results());
         }
     }
+}
+
+// ---- Maximise where the window system does not say (macOS) ----
+
+#[test]
+fn mac_maximize_toggles_though_the_window_system_never_reports_it() {
+    // review Important 1: egui-winit sets `viewport().maximized` once, at start, on macOS; here it
+    // stays `Some(false)` through both clicks, as it does there.
+    let mut rig = Rig::state("home.dark");
+    rig.set_maximized(false);
+    let maximized = |sent: &[ViewportCommand]| {
+        sent.iter().find_map(|c| match c {
+            ViewportCommand::Maximized(on) => Some(*on),
+            _ => None,
+        })
+    };
+    let first = rig.click_and_collect("Maximize");
+    assert_eq!(maximized(&first), Some(true), "{first:?}");
+    let second = rig.click_and_collect("Maximize");
+    assert_eq!(maximized(&second), Some(false), "{second:?}");
+    let third = rig.click_and_collect("Maximize");
+    assert_eq!(maximized(&third), Some(true), "{third:?}");
+}
+
+#[test]
+fn mac_has_no_resize_zones_after_it_maximised_the_window() {
+    let mut rig = Rig::state("home.dark");
+    rig.set_maximized(false);
+    let _ = rig.click_and_collect("Maximize");
+    // Now zoomed by us: no resize zones, though the window system still says `Some(false)`.
+    let sent = rig.press_pointer_and_collect(pos2(1137.0, 400.0));
+    assert!(
+        !sent
+            .iter()
+            .any(|c| matches!(c, ViewportCommand::BeginResize(_))),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn the_window_is_not_shrunk_to_the_monitor_while_it_is_maximised() {
+    // review Minor 1: the monitor size can arrive late; a maximised window is left alone.
+    let mut rig = Rig::state("home.dark");
+    rig.set_maximized(true);
+    let sent = rig.report_monitor_before_fit(vec2(1000.0, 700.0));
+    assert!(
+        !sent
+            .iter()
+            .any(|c| matches!(c, ViewportCommand::InnerSize(_))),
+        "{sent:?}"
+    );
+    // The same window, not maximised, is shrunk (the check is the maximise state, not the rig).
+    let mut rig = Rig::state("home.dark");
+    rig.set_maximized(false);
+    let sent = rig.report_monitor_before_fit(vec2(1000.0, 700.0));
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, ViewportCommand::InnerSize(_))),
+        "{sent:?}"
+    );
 }

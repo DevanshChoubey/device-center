@@ -1,9 +1,8 @@
 //! The keyboard focus ring (design/mock/index.html:90-94, review P0-4): one ring for every
 //! focusable control, drawn from one place.
 //!
-//! The ring is 2 pt wide, 2 pt away from the control, in the `--focus` colour (the accent: the
-//! palette has no `--focus` token yet, so this uses [`Palette::accent`]; the colour-token change adds
-//! it) and follows the control's corner radius. It shows for keyboard focus only (CSS
+//! The ring is 2 pt wide, 2 pt away from the control, in the `--focus` colour ([`Palette::focus`])
+//! and follows the control's corner radius. It shows for keyboard focus only (CSS
 //! `:focus-visible`): it appears when Tab or an arrow key moves focus, and goes when the pointer
 //! presses. Widgets do not draw it; they only tell it their radius with [`register`], and the
 //! shell calls [`track_input`] before the frame is drawn and [`paint`] after, so even a control
@@ -111,7 +110,7 @@ pub fn paint(ctx: &Context, pal: &Palette) {
     painter.rect_stroke(
         ring_rect(rect),
         super::radius(ring_radius(rect, radius)),
-        Stroke::new(FOCUS_RING_WIDTH, pal.accent),
+        Stroke::new(FOCUS_RING_WIDTH, pal.focus),
         StrokeKind::Middle,
     );
 }

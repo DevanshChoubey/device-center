@@ -154,4 +154,22 @@ impl Rig {
             .maximized = Some(on);
         self.settle_spinning();
     }
+
+    /// Tells the window the monitor is `monitor` points big, with the app not yet fitted to it, and
+    /// returns the viewport commands the next frames sent.
+    pub fn report_monitor_before_fit(&mut self, monitor: egui::Vec2) -> Vec<egui::ViewportCommand> {
+        self.harness.state_mut().set_fitted(false);
+        let viewport = self
+            .harness
+            .input_mut()
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default();
+        viewport.monitor_size = Some(monitor);
+        viewport.inner_rect = Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1140.0, 780.0),
+        ));
+        self.collect_commands()
+    }
 }

@@ -36,6 +36,12 @@ impl DcApp {
         self.chrome = chrome;
     }
 
+    /// Marks the window as fitted to its monitor or not, so a test can bring the monitor's size
+    /// in late.
+    pub fn set_fitted(&mut self, fitted: bool) {
+        self.fitted = fitted;
+    }
+
     /// The core, to read the devices and the route.
     pub fn core(&self) -> &AppCore {
         &self.core

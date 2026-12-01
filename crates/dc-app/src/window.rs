@@ -49,6 +49,30 @@ impl Chrome {
     }
 }
 
+/// Whether the window is maximised. The window system says so everywhere but on macOS, where
+/// egui-winit reads it once at start and never again (egui#3494), so there the app's own `tracked`
+/// flag, flipped each time it sends a maximise command, is the truth.
+pub const fn is_maximized(chrome: Chrome, reported: Option<bool>, tracked: bool) -> bool {
+    match chrome {
+        Chrome::Mac => tracked,
+        Chrome::Right => match reported {
+            Some(on) => on,
+            None => false,
+        },
+    }
+}
+
+/// What the Maximize button and a double click on the title bar do now: the state to ask for
+/// (the opposite of the current one) and the value the app's own flag takes.
+pub const fn toggle_maximized(
+    chrome: Chrome,
+    reported: Option<bool>,
+    tracked: bool,
+) -> (bool, bool) {
+    let want = !is_maximized(chrome, reported, tracked);
+    (want, want)
+}
+
 /// The size the window is first drawn at, in points, for a monitor of `monitor` points when
 /// the platform says so: 1140 x 780, or 90% of the monitor where that is smaller, and never
 /// below [`MIN_SIZE`].
