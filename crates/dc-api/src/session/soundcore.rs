@@ -31,7 +31,8 @@
 //! - A write waits out the TX gap and takes in every frame that is waiting before it is built,
 //!   marked pending and sent, with no await between the three. Each state pays off one owed
 //!   state request, oldest first (the one behind it takes the earlier forget time of the two,
-//!   so a dropped reply is forgotten about 35 s after the drop). A write is decided only by the
+//!   so a dropped reply is forgotten about 35 s after the drop, but writes heal only when the
+//!   ghosts lapse: up to about 70 s after a drop). A write is decided only by the
 //!   state that pays off its own read-back request, or by a sound-modes push that settles it;
 //!   a state that pays off nothing updates the readings and decides nothing, and while a ghost
 //!   (an entry the hand-over forgot early, until its natural forget time) is live no state
@@ -511,6 +512,9 @@ impl Session {
         match encode(Direction::HostToDevice, &frame) {
             Ok(bytes) => {
                 if matches!(request, Request::GetState) {
+                    // The queue holds only what can still be owed: a device that stops answering
+                    // while the link stays up cannot make it grow without bound.
+                    self.owed();
                     // An instant too far ahead to add to is never forgotten: the entry stays.
                     let forgotten_at = due.checked_add(OWED_FORGOTTEN);
                     let id = self.next_owed_id;

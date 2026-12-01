@@ -1119,3 +1119,21 @@ async fn the_prune_before_a_pay_off_keeps_a_forgotten_entry_from_hiding_a_live_o
     h.at(95_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_15_seconds_after_a_drop_heal_by_80_seconds() {
+    // brief ruling 3b-c: one read-back dropped at 1250, then writes every 15 s from 35 s, each
+    // answered at once. The write's own entry inherits the drop's forget time and is a ghost
+    // until its natural forget time, so the writes at 35, 50 and 65 s are `NotConfirmed` (the
+    // last ghost lapses at 70250) and the write at 80 s is `Confirmed`: a heal bound of up to
+    // about 70 s after the drop.
+    assert_eq!(
+        writes_after_a_drop(&[35_000, 50_000, 65_000, 80_000]).await,
+        [
+            Ok(WriteOutcome::NotConfirmed),
+            Ok(WriteOutcome::NotConfirmed),
+            Ok(WriteOutcome::NotConfirmed),
+            Ok(WriteOutcome::Confirmed)
+        ]
+    );
+}

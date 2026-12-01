@@ -441,7 +441,8 @@ impl Session {
             .await?;
         // A ghost live at the decision quarantines it (brief amendment 3b): the reply may be one
         // that was forgotten early, not the answer to this write's read-back.
-        let reported = reported && !self.ghost_live();
+        // A sound-modes push is never a reply to a request: it may decide inside a ghost.
+        let reported = reported && (self.push_settled != pushes || !self.ghost_live());
         self.conclude(reported);
         Ok(())
     }
