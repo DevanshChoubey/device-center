@@ -5,6 +5,8 @@ Upstreams are listed here before anything is ported from them (rule G6).
 | Upstream | Licence | Covers | Owner agreed |
 | :--- | :--- | :--- | :--- |
 | BudsLink, https://github.com/maniacx/BudsLink | GPL-3.0-or-later | Headphones and earbuds | Yes, at repo creation |
+| Gadgetbridge, https://codeberg.org/Freeyourgadget/Gadgetbridge (`PayloadTypeV1.java`, `PayloadTypeV2.java`, `SonyProtocolImplV1.java`, `SonyProtocolImplV2.java`), commit `a0948ee1cbc2a870f91d313f8e37df5f524465f7`, read 2026-12-01 | AGPL-3.0 | Second source for Sony ids (`derived-doc`): command names, opcodes and sub-ids only. No code is copied; the licence is stricter than ours, so nothing but those facts enters this repo | Per rulings R1 and R2 of the wire-safety brief, 2026-12-01; pending the owner's review of the PR (`docs/sony-id-audit.md`) |
+| GalaxyBudsClient, https://github.com/timschneeb/GalaxyBudsClient (`SppMessageEnums.cs`), commit `da9da2783f865b97c560e78c5153bc0228c72674`, read 2026-12-01 | GPL-3.0 | Second source for Galaxy ids (`derived-doc`): message names and values only | Per ruling R2 of the wire-safety brief, 2026-12-01; pending the owner's review of the PR (`docs/galaxy-id-audit.md`) |
 
 ## BudsLink
 

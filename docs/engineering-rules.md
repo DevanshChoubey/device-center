@@ -207,3 +207,25 @@ and any later upstream.
    example Gadgetbridge) means the affected crates become AGPL-3.0-or-later, which is the
    owner's decision, made before porting. Each upstream gets its own NOTICE entry and rows in
    `docs/upstream-sync.md`.
+
+## H. Wire safety
+
+Written after v0.1.3 sent Samsung's RF test command as "equalizer"
+(`docs/incidents/2026-12-01-galaxy-rf-test-mode.md`). A wrong byte on a real device can brick it, so
+what we may send is data, checked in production.
+
+1. Every protocol has a production allowlist of the commands it sends and a denylist of commands it
+   must never send, both enforced at the encode path. A command on neither list is refused (fail
+   closed), with a typed error, never a panic. Galaxy: `galaxy/guard.rs`. Sony: `sony/guard.rs`.
+   Each new brand adds its own before its first write.
+2. Every id we send needs two independent sources, or an observed capture from a real device
+   (rule G). BudsLink alone is one source. The second source (GalaxyBudsClient, Gadgetbridge or a
+   capture) is stored beside the id as data (`wire::Source`), and a test per brand fails if an
+   entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and `docs/sony-id-audit.md`
+   list every id and its sources.
+3. A new write stays disabled (a typed `Disabled` with a reason shown in the app and CLI) until it
+   is verified on hardware or dual-sourced. Where a second source disagrees or names something
+   else, we do not guess a corrected value: the command stays disabled until a capture settles it.
+4. The guard tests are never loosened, skipped or deleted to get green. Adding a command to an
+   allowlist is a reviewed safety decision in its own change, with the second source named.
+

@@ -85,3 +85,10 @@ The audit is enforced in code, not only in this table: `dc-protocol` `galaxy/gua
 `SENT_IDS` (the ids above marked "send") and `NEVER_SENT_IDS` (derived-doc, GalaxyBudsClient
 `SppMessageEnums.cs` and `HiddenCmds.cs`, commit da9da27, 2026-12-01). `Request::frame` refuses an
 id that is not in `SENT_IDS` and `frame::encode` refuses an id in `NEVER_SENT_IDS`.
+
+## Second sources are data (added with the Sony guard)
+
+The GalaxyBudsClient name and value of every id we send is stored beside the id in
+`crates/dc-protocol/src/galaxy/guard.rs` (`SENT_IDS`, as `wire::Source`), and a test fails if an
+entry has no second source or the second source disagrees. The Sony equivalent is
+`docs/sony-id-audit.md`. Rule: `docs/engineering-rules.md`, section H.
