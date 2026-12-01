@@ -389,6 +389,7 @@ fn segments(
             strip_label(button, block.buttons.len() > 3)
         };
         let response = ui.interact(rect, base.with(("dc-mode", index)), Sense::click());
+        super::focus::register(&response, rect.height() / 2.0);
         response.widget_info(|| {
             WidgetInfo::selected(
                 WidgetType::RadioButton,

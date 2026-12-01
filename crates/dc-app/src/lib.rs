@@ -18,6 +18,7 @@ pub mod testing;
 pub mod theme;
 pub mod view;
 pub mod widgets;
+pub mod window;
 pub mod writes;
 
 use std::sync::Arc;
@@ -32,9 +33,7 @@ use crate::core::{AppCore, CloseStep};
 use crate::paint::svg::Svgs;
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
-
-/// The window's width and height, and its minimum: the mock's window.
-const WINDOW: [f32; 2] = [1140.0, 780.0];
+use crate::window::Chrome;
 
 /// The app: an [`AppCore`] drawn with egui.
 pub struct DcApp {
@@ -43,6 +42,11 @@ pub struct DcApp {
     closing: bool,
     /// The icons and drawings, rasterised once per size and colour.
     svgs: Svgs,
+    /// How the window's own buttons are drawn: the OS's (`Chrome::native`); the rig picks one.
+    chrome: Chrome,
+    /// The window has been fitted to its monitor, or there is nothing to fit (see
+    /// [`DcApp::fit_to_monitor`]).
+    fitted: bool,
 }
 
 impl DcApp {
@@ -64,6 +68,42 @@ impl DcApp {
             core: AppCore::new(boot, clock, tz).with_prefs(prefs, dir),
             closing: false,
             svgs: Svgs::default(),
+            chrome: Chrome::native(),
+            fitted: false,
+        }
+    }
+
+    /// Once the platform says how big the monitor is, brings a window that opened bigger than 90%
+    /// of it down to that size (and centres it); a window the user already made smaller is left
+    /// alone, and one that is resized later is never touched again. The size is the monitor's,
+    /// not its work area: egui does not report the work area.
+    fn fit_to_monitor(&mut self, ctx: &egui::Context) {
+        if self.fitted {
+            return;
+        }
+        let (monitor, inner, zoomed) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.monitor_size,
+                v.inner_rect.map(|r| r.size()),
+                v.maximized == Some(true) || v.fullscreen == Some(true),
+            )
+        });
+        // A maximised or full-screen window has the size the user asked for; never shrink it.
+        if zoomed {
+            self.fitted = true;
+            return;
+        }
+        let Some(monitor) = monitor else {
+            return;
+        };
+        self.fitted = true;
+        let current = inner.unwrap_or(window::DEFAULT_SIZE);
+        if let Some(size) = window::shrink_to_monitor(monitor, current) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+            if let Some(center) = egui::ViewportCommand::center_on_screen(ctx) {
+                ctx.send_viewport_cmd(center);
+            }
         }
     }
 
@@ -108,6 +148,7 @@ fn source(_args: &Args) -> Source {
 impl eframe::App for DcApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let outcome = self.core.tick();
+        self.fit_to_monitor(ctx);
         self.handle_close(ctx);
         if let Some(after) = outcome.repaint_after {
             ctx.request_repaint_after(after);
@@ -131,7 +172,7 @@ impl eframe::App for DcApp {
         // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
         let pal = palette(mode, Material::native());
-        screens::shell(ui, &mut self.core, &mut self.svgs, &pal);
+        screens::shell(ui, &mut self.core, &mut self.svgs, &pal, self.chrome);
         // A frame that painted a sweeping skeleton asks for the next one; one that painted none
         // asks for nothing (design/mock/NOTES.md, "Cost note for the Rust build").
         paint::skeleton::end_frame(ui.ctx());
@@ -151,8 +192,8 @@ pub fn run(args: Args) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Device Center")
-            .with_inner_size(WINDOW)
-            .with_min_inner_size(WINDOW)
+            .with_inner_size(window::DEFAULT_SIZE)
+            .with_min_inner_size(window::MIN_SIZE)
             .with_decorations(false)
             .with_transparent(true),
         ..eframe::NativeOptions::default()
