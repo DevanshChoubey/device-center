@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && cambridge_settled(s)
         }
     }
 }
@@ -115,6 +116,25 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.ambient_custom))
 }
 
+/// Whether every Cambridge Audio reading has this link's answer (a device without them has none to
+/// wait for).
+fn cambridge_settled(s: &DeviceSnapshot) -> bool {
+    let Some(c) = &s.cambridge else {
+        return true;
+    };
+    !(waiting(&c.noise_control)
+        || waiting(&c.eq)
+        || waiting(&c.dynamic_eq)
+        || waiting(&c.gaming_mode)
+        || waiting(&c.wear_detection)
+        || waiting(&c.mono)
+        || waiting(&c.sleep_mode)
+        || waiting(&c.voice_prompt)
+        || waiting(&c.auto_power_off)
+        || waiting(&c.ldac)
+        || c.touch.iter().any(|t| waiting(&t.action)))
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
@@ -134,22 +154,35 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications);
-    sony || s.galaxy.as_ref().is_some_and(|g| {
-        pending(&g.noise_control)
-            || pending(&g.ambient_level)
-            || pending(&g.anc_level)
-            || pending(&g.noise_cycle)
-            || pending(&g.detect_conversations)
-            || pending(&g.conversation_timeout)
-            || pending(&g.eq)
-            || pending(&g.stereo_balance)
-            || pending(&g.touch_lock)
-            || pending(&g.touch_and_hold)
-            || pending(&g.sidetone)
-            || pending(&g.one_earbud)
-            || pending(&g.outside_double_tap)
-            || pending(&g.ambient_custom)
-    })
+    let cambridge = s.cambridge.as_ref().is_some_and(|c| {
+        pending(&c.noise_control)
+            || pending(&c.eq)
+            || pending(&c.dynamic_eq)
+            || pending(&c.gaming_mode)
+            || pending(&c.wear_detection)
+            || pending(&c.mono)
+            || pending(&c.sleep_mode)
+            || pending(&c.voice_prompt)
+            || pending(&c.auto_power_off)
+            || c.touch.iter().any(|t| pending(&t.action))
+    });
+    sony || cambridge
+        || s.galaxy.as_ref().is_some_and(|g| {
+            pending(&g.noise_control)
+                || pending(&g.ambient_level)
+                || pending(&g.anc_level)
+                || pending(&g.noise_cycle)
+                || pending(&g.detect_conversations)
+                || pending(&g.conversation_timeout)
+                || pending(&g.eq)
+                || pending(&g.stereo_balance)
+                || pending(&g.touch_lock)
+                || pending(&g.touch_and_hold)
+                || pending(&g.sidetone)
+                || pending(&g.one_earbud)
+                || pending(&g.outside_double_tap)
+                || pending(&g.ambient_custom)
+        })
 }
 
 /// Whether another app holds the device's control channel.

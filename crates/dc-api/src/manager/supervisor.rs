@@ -23,15 +23,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::cambridge::models::CambridgeModel;
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_protocol::model::{ModelEntry, SPP_UUID, Uuid128};
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
+use crate::cambridge_snapshot::cambridge_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::session::cambridge::run_cambridge;
 use crate::session::galaxy::run_galaxy;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -61,6 +64,11 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Cambridge Audio model, reached over the serial port profile.
+    Cambridge {
+        /// The model's table entry.
+        model: &'static CambridgeModel,
+    },
 }
 
 impl SessionKind {
@@ -70,6 +78,7 @@ impl SessionKind {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            Self::Cambridge { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
         }
     }
 
@@ -85,6 +94,7 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Cambridge { model } => run_cambridge(link, model, clock, state, commands).await,
         }
     }
 
@@ -96,6 +106,7 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Cambridge { model } => cambridge_unreadable(s, model, error),
         }
     }
 }

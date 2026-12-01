@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::args_cambridge::CambridgeChange;
 use crate::args_galaxy::GalaxyChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -140,6 +141,12 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Cambridge Audio settings: `dc set <device> cambridge <setting> ...`.
+    Cambridge {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: CambridgeChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.

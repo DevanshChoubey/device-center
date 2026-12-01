@@ -649,6 +649,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::CambridgeAudio => "Cambridge Audio",
     }
 }
 
@@ -682,6 +683,12 @@ mod tests {
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, now, percent, read_at, studio_cans,
     };
+
+    // Plan call 11: the label is the factual maker name (rule F5); the mock has no entry.
+    #[test]
+    fn cambridge_brand_label() {
+        assert_eq!(brand_label(Brand::CambridgeAudio), "Cambridge Audio");
+    }
 
     // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
     #[test]

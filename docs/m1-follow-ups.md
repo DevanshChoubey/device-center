@@ -196,3 +196,14 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Cambridge Audio (plan `2026-11-30-brand-cambridge`)
+
+- Owner check: Task 11, the Melomania A100 hardware checklist in `docs/devices.md`. It also decides
+  whether the write confirmation of plan call 1 works (does the GET reply hold the new value).
+- LDAC write behind a confirmed-write path (the reading is read only until then).
+- A GAIA scrubber for `dc record`, as the Sony and Galaxy ones, so a recording of an A100 can be
+  committed.
+- The checksum algorithm, once documented or observed: frames with the checksum flag are not applied
+  until then (plan call 3).
+- App screens for the Melomania A100, after a mock. The app lists the device and says to use `dc`.

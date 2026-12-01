@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 
 use crate::{ApiError, Setting, WriteOutcome};
 
+pub(crate) mod cambridge;
 pub(crate) mod galaxy;
 pub(crate) mod reading;
 pub(crate) mod sony_v1;

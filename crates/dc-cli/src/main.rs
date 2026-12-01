@@ -10,10 +10,12 @@
 
 mod app;
 mod args;
+mod args_cambridge;
 mod args_galaxy;
 mod follow;
 mod pair;
 mod render;
+mod render_cambridge;
 mod render_galaxy;
 mod select;
 
@@ -301,6 +303,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Cambridge { change } => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -366,6 +369,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Galaxy(galaxy) => match &s.galaxy {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
+        },
+        Setting::Cambridge(cambridge) => match &s.cambridge {
+            Some(readings) => render_cambridge::confirmed_value(s.model, readings, cambridge),
+            None => Err("the device has no Cambridge Audio readings".to_owned()),
         },
     };
     match shown {

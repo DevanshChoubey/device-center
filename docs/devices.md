@@ -43,6 +43,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | — | — | | | not tested on hardware; `dc` only, app lists it |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -127,6 +128,31 @@ adding devices is not available on this system yet.
   - Any other device: listed as "Not recognised" and paired as a normal audio device.
 - Pairing itself has only been run against a scripted radio, not on real hardware for these
   models.
+
+## Hardware checklist: Cambridge Audio Melomania A100 (Linux)
+
+Manual checks on a Melomania A100 paired to this machine (the phone may stay paired). Record each
+result (model, firmware, OS, BlueZ version, date) in the table above. This is Task 11 of the
+Cambridge Audio plan; it is not done, because the owner has no A100. Until it is, the model stays
+Untested.
+
+1. Confirmation path first (plan call 1). Run
+   `dc --trace-frames record <id> --out <scratch>/a100.txt`, then `dc set <id> cambridge mono on`.
+   Note:
+   - the SET reply id and payload;
+   - whether the GET reply holds the new value;
+   - whether any frame has flag bit 0x01 (plan call 3, the checksum we do not verify).
+2. Transport. Does the SPP `Profile1` connect while the phone app is connected? What does a busy
+   channel show?
+3. Reads. `dc status` shows every line as `read ...`. Take a bud out: does a 0x0103 push arrive
+   (`live`)? Change noise control by touch: does a SET-reply push arrive?
+4. Writes. Set each setting with `dc set <id> cambridge ...` and see `Confirmed`. Check the buds
+   behave to match (ANC audible, the tap action changed, the prompt language changed).
+5. Built-in preset. Choose a preset in the maker's app, reconnect, and check that `dc status`
+   reports a built-in preset and that no write was sent.
+6. Privacy. Grep the recording for the address (text, both byte orders) and the name. Commit the
+   scrubbed recording as `crates/dc-api/tests/fixtures/a100_observed.txt` (provenance `observed`:
+   model, firmware, OS, date), add one replay test, and mark the model Verified (Linux) above.
 
 ## Hardware checklist: Samsung Galaxy Buds Pro (Linux)
 

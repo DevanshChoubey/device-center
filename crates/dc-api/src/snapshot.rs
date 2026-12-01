@@ -2,12 +2,14 @@
 
 use std::fmt;
 
+use crate::cambridge_snapshot::CambridgeReadings;
 use crate::session::galaxy::{Stale, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
     Timestamp, WriteState,
 };
 
+use crate::cambridge_snapshot::CambridgeSetting;
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
@@ -121,6 +123,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only Cambridge Audio devices have; `None` on every other device. On a
+    /// Cambridge device the battery, parts and firmware are in the generic fields above and every
+    /// Sony-only field is `Unsupported`.
+    pub cambridge: Option<CambridgeReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -157,6 +163,9 @@ impl DeviceSnapshot {
         if let Some(g) = self.galaxy.as_mut() {
             visit_galaxy(g, &mut Stale(since));
         }
+        if let Some(c) = self.cambridge.as_mut() {
+            c.make_stale(since);
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -190,6 +199,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            cambridge: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -235,6 +245,8 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// A Cambridge Audio setting; only a Cambridge Audio session accepts it.
+    Cambridge(CambridgeSetting),
 }
 
 /// How a write ended.

@@ -3,6 +3,13 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Cambridge Audio Melomania A100 in `dc` (battery, noise control, EQ, toggles, voice prompts, auto
+  power off, touch controls; LDAC read only). Not tested on hardware.
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

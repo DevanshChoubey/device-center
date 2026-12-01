@@ -8,6 +8,7 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+mod cambridge_snapshot;
 mod confirm;
 mod device_id;
 mod error;
@@ -23,6 +24,14 @@ mod snapshot;
 pub mod testing;
 mod ticket;
 
+/// Cambridge Audio public types, kept apart so brand names never collide at the crate root.
+pub mod cambridge {
+    pub use crate::cambridge_snapshot::CambridgeSetting;
+    pub use crate::cambridge_snapshot::{
+        CambridgeEq, CambridgeReadings, EqGains, EqPreset, EqSlot, Gesture, NoiseControl,
+        PowerOffMinutes, Side, Toggle, TouchAction, TouchReading, VoicePrompt, eq_preset_of,
+    };
+}
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
