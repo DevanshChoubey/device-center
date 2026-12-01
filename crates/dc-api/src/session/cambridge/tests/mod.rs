@@ -116,6 +116,15 @@ fn seed() -> DeviceSnapshot {
 }
 
 pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
+    start_with(text, disconnect_ms, seed()).await
+}
+
+/// Like [`start`], with the snapshot the session starts from (the last link's, for a reconnect).
+pub(super) async fn start_with(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    seed: DeviceSnapshot,
+) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Melomania A100 Desk".to_owned()),
@@ -133,7 +142,7 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
         .open(ADDR, LinkProfile::Rfcomm { service: SPP_UUID })
         .await
         .unwrap();
-    let (state_tx, state) = watch::channel(seed());
+    let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let task = tokio::spawn(run_cambridge(link, a100(), clock, state_tx, rx));
     Harness {

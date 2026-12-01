@@ -50,6 +50,9 @@ pub(super) struct InFlight {
     pub(super) request: Request,
     pub(super) purpose: Purpose,
     pub(super) sent_at: Instant,
+    /// Set when a reply that paid off an older, forgotten-soon GET left this one still owed: the
+    /// moment that older GET ran out. If this GET runs out too, it is forgotten with that one.
+    owed_since: Option<Instant>,
 }
 
 impl InFlight {
@@ -170,8 +173,31 @@ impl TxQueue {
         else {
             return false;
         };
-        self.lapsed.remove(index);
+        let paid = self.lapsed.remove(index).map(|(_, at)| at);
+        if let Some(paid) = paid {
+            self.pass_on(key, paid, &accept);
+        }
         true
+    }
+
+    /// Pay-off is oldest first, so the reply that paid off a GET leaves the next one of its key
+    /// owed in its place. That one is forgotten when the paid one would have been (exec brief,
+    /// Amendment 3): one dropped reply is forgotten 30 s after it ran out, however often the app
+    /// polls or writes since.
+    fn pass_on(&mut self, key: (u16, u16), paid: Instant, accept: &impl Fn(&Request) -> bool) {
+        if let Some((_, at)) = self
+            .lapsed
+            .iter_mut()
+            .find(|(r, _)| reply_key(r) == Some(key) && accept(r))
+        {
+            *at = (*at).min(paid);
+        } else if let Some(f) = self
+            .inflight
+            .iter_mut()
+            .find(|f| reply_key(&f.request) == Some(key) && accept(&f.request))
+        {
+            f.owed_since = Some(f.owed_since.map_or(paid, |o| o.min(paid)));
+        }
     }
 
     /// The next frame, if its turn has come; the next one is then due [`TX_INTERVAL`] later.
@@ -191,6 +217,7 @@ impl TxQueue {
                 request: queued.request.clone(),
                 purpose: queued.purpose,
                 sent_at: now,
+                owed_since: None,
             });
         }
     }
@@ -224,7 +251,8 @@ impl TxQueue {
         let mut keep = VecDeque::new();
         for f in self.inflight.drain(..) {
             if f.due() <= now {
-                self.lapsed.push_back((f.request.clone(), now));
+                let since = f.owed_since.map_or(now, |o| o.min(now));
+                self.lapsed.push_back((f.request.clone(), since));
                 out.push(f);
             } else {
                 keep.push_back(f);
@@ -355,5 +383,35 @@ mod tests {
         q.sent(&item, at(t0, 7_000));
         assert_eq!(q.expired(at(t0, 12_000)).len(), 1);
         assert!(!q.late(key, at(t0, 42_000), |_| true));
+    }
+
+    // synthetic, from exec brief Amendment 3: without request ids the session cannot tell a late
+    // reply from a lost one, and pays off oldest first. The GET sent after a paid one is then
+    // owed: it takes the forget time of the one paid, so one dropped reply is forgotten 30 s after
+    // it ran out, however often GETs are sent since.
+    #[tokio::test(start_paused = true)]
+    async fn the_get_left_owed_is_forgotten_with_the_one_paid_off() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        let key = reply_key(&Request::GetBattery).unwrap();
+        // the first GET is lost and runs out at 5000
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(t0).unwrap();
+        q.sent(&item, t0);
+        assert_eq!(q.expired(at(t0, 5_000)).len(), 1);
+        // a second, sent at 20000: its reply pays off the first
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(at(t0, 20_000)).unwrap();
+        q.sent(&item, at(t0, 20_000));
+        assert!(q.late(key, at(t0, 20_050), |_| true));
+        // the second runs out at 25000: it is forgotten at 35000 (30 s after the first), not 55000
+        assert_eq!(q.expired(at(t0, 25_000)).len(), 1);
+        assert!(!q.late(key, at(t0, 35_000), |_| true));
+        // a record that is not owed on account of an older one keeps its own 30 s
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(at(t0, 40_000)).unwrap();
+        q.sent(&item, at(t0, 40_000));
+        assert_eq!(q.expired(at(t0, 45_000)).len(), 1);
+        assert!(q.late(key, at(t0, 74_000), |_| true));
     }
 }

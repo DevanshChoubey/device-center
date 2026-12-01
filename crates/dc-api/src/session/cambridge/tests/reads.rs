@@ -501,3 +501,41 @@ async fn a_reply_that_does_not_fit_is_a_typed_error() {
         confirmed(VoicePrompt::English, snapshot_at(2020))
     );
 }
+
+// derived-upstream: the init exchange of `a100_init_derived.txt` (postConnectInitialization :37-63),
+// c7d169b, with the noise control reply (the line at 1920 ms) removed; a read that is never
+// answered fails after 5 s (plan call 7). The recurring defect of the brief: a value left Stale by
+// the last link, whose re-read on the new link gets no reply, must end as `NoReply`, not stay Stale.
+#[tokio::test(start_paused = true)]
+async fn a_stale_value_whose_reread_is_dropped_ends_in_no_reply() {
+    let mut first = start(INIT, Some(4000)).await;
+    first.init_done().await;
+    let (stale, _, _) = first.ended().await;
+    assert!(matches!(
+        c(&stale).noise_control,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    ));
+    let mut dropped = String::new();
+    for line in INIT.lines().filter(|l| !l.starts_with("1920 in ")) {
+        let _ = writeln!(dropped, "{line}");
+    }
+    let second = start_with(&dropped, None, stale).await;
+    second.at(6_950).await;
+    let s = second.snapshot();
+    assert_eq!(
+        c(&s).noise_control,
+        Reading::Error(ReadError::NoReply),
+        "{:?}",
+        c(&s).noise_control
+    );
+    assert!(matches!(
+        c(&s).dynamic_eq,
+        Reading::Value {
+            freshness: Freshness::Snapshot { .. },
+            ..
+        }
+    ));
+}

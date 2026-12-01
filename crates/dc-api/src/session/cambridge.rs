@@ -139,6 +139,9 @@ struct Session {
     deferred: Option<Deferred>,
     /// When each GET was last answered on this link (by any reply to it, late or not).
     answered: Vec<(Request, Instant)>,
+    /// When the device last said the reading a GET reads had changed (a change notification),
+    /// whether or not a GET was sent for it: one folded into a GET already out is not read again.
+    changed: Vec<(Request, Instant)>,
 }
 
 /// A write asked for and not started, with when it was asked.
@@ -182,6 +185,7 @@ impl Session {
             write: None,
             deferred: None,
             answered: Vec::new(),
+            changed: Vec::new(),
         }
     }
 
@@ -490,7 +494,8 @@ impl Session {
         let plan = self.plan(setting)?;
         // A touch write rewrites the whole entry list from what was read. A read of that gesture
         // is still out: its reply may say the device is not where the readings think it is.
-        // Every other write is built from the value asked for alone, so an owed reply never
+        // Every other write is built from the value asked for (an equalizer write also takes its
+        // steps from the slot reading), not from a reply still owed, so an owed reply never
         // refuses it (exec brief, Amendment 2); its own GET is decided by the replies after it.
         if matches!(plan.target, Target::Touch(..))
             && plan.steps.iter().any(|step| self.queue.has(&step.get))
@@ -596,10 +601,12 @@ impl Session {
     fn handle_message(&mut self, key: (u16, u16), message: Message) {
         match message {
             Message::EqBandsChanged => {
+                note_at(&mut self.changed, Request::GetEqBands);
                 self.queue.push_read(Request::GetEqBands);
                 return;
             }
             Message::GestureChanged(gesture) => {
+                note_at(&mut self.changed, Request::GetGesture(gesture));
                 self.queue.push_read(Request::GetGesture(gesture));
                 return;
             }
@@ -646,14 +653,23 @@ impl Session {
                 let freshness = Freshness::Snapshot { read_at: now };
                 self.state.send_modify(|s| {
                     battery_answered(s, model, &message);
-                    apply(s, model, &mut self.local, message, freshness, Settle::No);
+                    apply(
+                        s,
+                        model,
+                        &mut self.local,
+                        message,
+                        freshness,
+                        Settle::Report,
+                    );
                 });
             }
             None => {
-                // A push, a SET reply, or a reply nobody waits for: current as received.
+                // A push, a SET reply, or a reply nobody waits for: current as received. A late
+                // reply to a GET that ran out is a report too, kept by a pending reading.
                 let freshness = Freshness::Live { received_at: now };
+                let settle = if late { Settle::Report } else { Settle::No };
                 self.state.send_modify(|s| {
-                    apply(s, model, &mut self.local, message, freshness, Settle::No);
+                    apply(s, model, &mut self.local, message, freshness, settle);
                 });
             }
         }
@@ -661,13 +677,8 @@ impl Session {
 
     /// Remembers that the GET `message` answers was answered now.
     fn note_answered(&mut self, message: &Message) {
-        let Some(request) = request_of(message) else {
-            return;
-        };
-        let now = Instant::now();
-        match self.answered.iter_mut().find(|(r, _)| *r == request) {
-            Some(entry) => entry.1 = now,
-            None => self.answered.push((request, now)),
+        if let Some(request) = request_of(message) {
+            note_at(&mut self.answered, request);
         }
     }
 
@@ -769,10 +780,18 @@ impl Session {
             Purpose::Read | Purpose::WriteSet => {
                 // A reply to this GET came after it was sent (a late reply to an older one, which
                 // is all we can tell): the reading was answered since, and is not "no reply".
+                // A change the device announced after that answer makes it out of date again: the
+                // re-read that change calls for was folded into this GET, so it is not sent.
+                let bar = self
+                    .changed
+                    .iter()
+                    .filter(|(r, _)| *r == flight.request)
+                    .map(|(_, at)| *at)
+                    .fold(flight.sent_at, Instant::max);
                 if self
                     .answered
                     .iter()
-                    .any(|(r, at)| *r == flight.request && *at >= flight.sent_at)
+                    .any(|(r, at)| *r == flight.request && *at >= bar)
                 {
                     debug!("get expired, but its reading was answered since it was sent");
                     return;
@@ -819,6 +838,15 @@ impl Session {
 }
 
 /// The GET a decoded reply answers; none for a notification, a status push or a SET reply.
+/// Records `now` as the time of `request` in `list`.
+fn note_at(list: &mut Vec<(Request, Instant)>, request: Request) {
+    let now = Instant::now();
+    match list.iter_mut().find(|(r, _)| *r == request) {
+        Some(entry) => entry.1 = now,
+        None => list.push((request, now)),
+    }
+}
+
 fn request_of(message: &Message) -> Option<Request> {
     match message {
         Message::AppVersion(_) => Some(Request::GetAppVersion),

@@ -1,5 +1,6 @@
-//! A write never starts while a read of the same setting is unanswered, and the frames already
-//! waiting are handled before a write is built (the cross-brand rulings of fix round 1).
+//! A touch write never starts while a read of its gesture is unanswered, a write not built from
+//! readings may start while a read is out, and the frames already waiting are handled before a
+//! write is built (the cross-brand rulings of fix rounds 1 to 3).
 //!
 //! The risk: the user changes one earbud's gesture in the maker's app, the device pushes 0x1680, and
 //! a touch write for the other earbud rewrites the whole entry list from the entries read before.
@@ -133,6 +134,54 @@ async fn a_write_not_built_from_readings_is_sent_while_a_read_is_out() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// derived-upstream: as `a_write_not_built_from_readings_is_sent_while_a_read_is_out` (refresh GETs,
+// noise control SET 0x000e, GET 0x000d, reply 0x010d; config :60-96), c7d169b; from the re-review of
+// fix round 3 (m-1). The refresh's noise control GET is out when the write is asked for, and its
+// reply is lost. The device answers the write's GET with Anc (01): that reply is paid to the read
+// (oldest first), so it does not confirm the write, but it is what the device reported (exec brief,
+// Amendment 2 (a)): the reading keeps it as the last confirmed value, not the older Transparency.
+#[tokio::test(start_paused = true)]
+async fn a_reply_paid_to_a_read_updates_the_reading_while_a_write_is_pending() {
+    let (mut tail, at) = refresh_outs();
+    let _ = write!(
+        tail,
+        "{at} out ff 04 00 01 0b 9e 00 0e 01\n\
+         {} out ff 04 00 00 0b 9e 00 0d\n\
+         {} in ff 04 00 01 0b 9e 01 0d 01\n",
+        at + 100,
+        at + 150,
+    );
+    let text = init_then(&tail);
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(3_100).await;
+    h.refresh().await;
+    h.at(5_000).await;
+    let outcome = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let snapshot = h.snapshot();
+    let Reading::Value {
+        value:
+            WriteState::NotConfirmed {
+                requested,
+                last_confirmed,
+            },
+        freshness,
+    } = &c(&snapshot).noise_control
+    else {
+        panic!("{:?}", c(&snapshot).noise_control);
+    };
+    assert_eq!(*requested, NoiseControl::Anc);
+    assert_eq!(*last_confirmed, NoiseControl::Anc);
+    assert!(
+        matches!(freshness, Freshness::Snapshot { read_at } if read_at.as_millis() > 4_000),
+        "{freshness:?}"
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // derived-upstream: as `touch_write_is_refused_while_the_gesture_is_being_reread`; the 0x1680
 // notification at 3000 and again at 9000, c7d169b. The first re-read gets no reply and runs out
 // at 8000 (NoReply). The second is answered at 9050, which pays off the first (late, applied Live).
@@ -173,6 +222,102 @@ async fn a_reading_answered_after_a_get_was_sent_is_not_failed_by_its_expiry() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// derived-upstream: as the test above (0x1680 notification, GET 0x1604, reply 0x1704; config QcNtf
+// and QcRsp, c7d169b), with a third notification at 11000, from the re-review of fix round 3
+// (N-1). The second GET is still out at 11000, so the notification is folded into it and no GET
+// leaves. The device has said at 11000 that the entries changed again, and nothing has been read
+// since: when the second GET runs out at 14000 the reading is "no reply", and the touch write at
+// 14100 is refused (`StateUnknown`) instead of rewriting the right earbud from the old entries.
+#[tokio::test(start_paused = true)]
+async fn a_change_folded_into_a_get_in_flight_still_fails_it_when_it_runs_out() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         9000 in ff 04 00 01 00 1d 16 80 05\n\
+         9000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         9050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         11000 in ff 04 00 01 00 1d 16 80 05\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.until("the second re-read to run out", |s| {
+        c(s).touch
+            .iter()
+            .any(|t| t.gesture == Gesture::Double && t.action.value().is_none())
+    })
+    .await;
+    h.at(14_100).await;
+    assert_eq!(right_double(&h.snapshot()), None);
+    let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert!(matches!(
+        outcome.await.unwrap(),
+        Err(ApiError::StateUnknown { .. })
+    ));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the display half of the same case for the equalizer: the 0x0A82 notification
+// (QcNtf :44-47), the bands GET 0x0a05 [00 06] and reply, c7d169b; the init fixture's bands reply
+// (`eq_reply`). An equalizer write carries no bands back, so only the reading is at stake: after
+// the notification at 11000 the reading must not stay a value when the re-read runs out.
+#[tokio::test(start_paused = true)]
+async fn a_change_folded_into_a_bands_read_in_flight_still_fails_it_when_it_runs_out() {
+    let text = init_then(&format!(
+        "3000 in ff 04 00 00 00 1d 0a 82\n\
+         3000 out ff 04 00 02 00 1d 0a 05 00 06\n\
+         9000 in ff 04 00 00 00 1d 0a 82\n\
+         9000 out ff 04 00 02 00 1d 0a 05 00 06\n\
+         9050 in {}\n\
+         11000 in ff 04 00 00 00 1d 0a 82\n",
+        eq_reply([0; 7])
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the first read to run out", |s| c(s).eq.value().is_none())
+        .await;
+    h.until("the late reply", |s| c(s).eq.value().is_some())
+        .await;
+    h.until("the second read to run out", |s| c(s).eq.value().is_none())
+        .await;
+    assert!(h.snapshot().cambridge.is_some());
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as `a_reading_answered_after_a_get_was_sent_is_not_failed_by_its_expiry`
+// (0x1680 notification, GET 0x1604, reply 0x1704, the SET 0x1605; config QcNtf, QcRsp, :190-195),
+// c7d169b; exec brief Amendment 3. The first re-read (3000) is lost and runs out at 8000. The
+// next one (23000) is answered at once, which pays off the first, so the one after is owed: it is
+// not forgotten 30 s after its own expiry (28000) but together with the first, 30 s after 8000.
+// A write at 40000 is answered at once and is Confirmed; with the clock rolled forward it would
+// pay off the owed record and end NotConfirmed.
+#[tokio::test(start_paused = true)]
+async fn one_dropped_reply_is_forgotten_30_s_after_its_expiry_however_often_the_app_reads() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         23000 in ff 04 00 01 00 1d 16 80 05\n\
+         23000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         23050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         40000 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+         40100 out ff 04 00 02 00 1d 16 04 05 00\n\
+         40120 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.at(40_000).await;
+    let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // derived-upstream: the 0x0A82 notification and the bands GET/reply (cambridgeBudsSocket.js, config
 // QcNtf :44-47, QcRsp :36-42; the init fixture's bands reply), c7d169b. A device that keeps pushing
 // the notification keeps the send queue from emptying: the write asked for meanwhile is held, and
@@ -194,17 +339,23 @@ async fn a_held_write_ends_in_a_typed_result_at_its_deadline() {
         ))
         .await
         .unwrap();
-    let outcome = loop {
-        h.to_session.send(notification.clone()).await.unwrap();
-        tokio::select! {
-            frame = h.from_session.recv() => {
-                assert_eq!(frame.unwrap(), get_bands, "only the re-read is ever sent");
-                h.to_session.send(bands.clone()).await.unwrap();
+    // bounded, so that a write that is never answered fails the assertion below, not the runner
+    let outcome = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            h.to_session.send(notification.clone()).await.unwrap();
+            tokio::select! {
+                frame = h.from_session.recv() => {
+                    assert_eq!(frame.unwrap(), get_bands, "only the re-read is ever sent");
+                    h.to_session.send(bands.clone()).await.unwrap();
+                }
+                outcome = &mut result => break outcome.unwrap(),
+                () = tokio::time::sleep(Duration::from_millis(40)) => {}
             }
-            outcome = &mut result => break outcome.unwrap(),
-            () = tokio::time::sleep(Duration::from_millis(40)) => {}
         }
-        assert!(started.elapsed() < Duration::from_secs(8), "no result");
+    })
+    .await;
+    let Ok(outcome) = outcome else {
+        panic!("the held write had no result within 8 s");
     };
     assert!(matches!(outcome, Err(ApiError::TooManyRequests)));
     assert!(started.elapsed() >= Duration::from_secs(5));

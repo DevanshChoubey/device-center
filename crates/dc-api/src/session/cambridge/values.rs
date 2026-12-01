@@ -5,9 +5,11 @@
 //! writes on (the raw gesture entries and the two halves of the equalizer reading).
 //!
 //! Rules (plan calls 1, 2, 4 and 9):
-//! - A reading of a setting that has a write pending is never changed by a report, unless the
+//! - A reading of a setting that has a write pending stays pending under a report, unless the
 //!   report is the reply to the write's own confirming GET ([`Settle::Yes`]): then it is
-//!   `Confirmed` when it is the target, else `NotConfirmed` showing what the device reported.
+//!   `Confirmed` when it is the target, else `NotConfirmed` showing what the device reported. A
+//!   reply that answered a read ([`Settle::Report`]) becomes its last confirmed value; a push or
+//!   a SET reply changes nothing.
 //! - A battery level of 0xFF is `Error(NotReported)`, above 100 `Error(InvalidValue)`, and a part
 //!   missing from a reply keeps its previous reading. `charging` is never known.
 //! - A value that did not decode (`BadLength`, a toggle byte of 2) is `Error(InvalidValue)` and
@@ -28,8 +30,12 @@ const NOT_AVAILABLE: u8 = 0xFF;
 /// What a report is for the reading it lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Settle {
-    /// A read, a push or a SET reply: it never touches a reading with a write pending.
+    /// A push or a SET reply: it never touches a reading with a write pending.
     No,
+    /// A reply that answered a read (an older GET of the same key than the write's own): what the
+    /// device reported, so a reading with a write pending keeps it as its last confirmed value,
+    /// and stays pending.
+    Report,
     /// The reply to a write's confirming GET. `Some(verdict)` is the session's own comparison (for
     /// a value the reading does not hold, such as raw gesture entries); `None` compares the
     /// reported value with the one requested.
@@ -97,6 +103,23 @@ fn put<T: PartialEq>(
             Reading::Value {
                 value:
                     WriteState::Pending {
+                        requested, since, ..
+                    },
+                ..
+            },
+            Settle::Report,
+        ) => Reading::Value {
+            value: WriteState::Pending {
+                requested,
+                last_confirmed: value,
+                since,
+            },
+            freshness,
+        },
+        (
+            Reading::Value {
+                value:
+                    WriteState::Pending {
                         requested,
                         last_confirmed,
                         since,
@@ -133,7 +156,7 @@ fn put<T: PartialEq>(
                 freshness,
             }
         }
-        (_, Settle::No | Settle::Yes(_)) => Reading::Value {
+        (_, Settle::No | Settle::Report | Settle::Yes(_)) => Reading::Value {
             value: WriteState::Confirmed(value),
             freshness,
         },
