@@ -53,7 +53,7 @@ use tracing::{Instrument as _, debug, info, info_span};
 
 mod write;
 
-use self::write::{HeldWrite, PendingWrite};
+use self::write::{HeldWrite, PendingWrite, Seen};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::gfps_snapshot::{GfpsReadings, gfps_unreadable};
@@ -480,7 +480,7 @@ impl Session {
         // Neither can settle a write (no write starts while a GET is open).
         self.prune_owed();
         if let Some(write) = self.write.as_mut() {
-            write.replied = true;
+            write.seen = write.seen.max(Seen::Reply);
         }
         let late = if self.get_open() {
             true
@@ -506,7 +506,7 @@ impl Session {
         let (ghost, long_ghost) = self.ghost_state();
         if long_ghost && let Some(write) = self.write.as_mut() {
             // Ruling 3b-e: only a forgotten read's ghost earns the write a short ghost
-            write.long_quarantined = true;
+            write.seen = Seen::ReadGhost;
         }
         let late = late || self.write.as_ref().is_some_and(|w| w.undecidable) || ghost;
         let requested = self.write.as_ref().map(PendingWrite::requested);

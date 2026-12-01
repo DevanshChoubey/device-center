@@ -854,8 +854,8 @@ async fn writes_at_a_cadence(cadence_ms: u64, count: usize) -> Vec<(u64, WriteOu
             at_ms / 1000,
             settled(w).expect("settled").expect("no error"),
         ));
-        advance(Duration::from_millis(cadence_ms - 5_001)).await;
-        at_ms += cadence_ms;
+        advance(Duration::from_millis(cadence_ms.saturating_sub(5_001))).await;
+        at_ms = at_ms.saturating_add(cadence_ms);
     }
     out
 }

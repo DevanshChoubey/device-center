@@ -42,13 +42,22 @@ pub(super) struct PendingWrite {
     due: Instant,
     /// An owed reply arrived while this write waited.
     pub(super) paid: bool,
-    /// A reply arrived in this write's window (it may have been quarantined, Ruling 3b-c).
-    pub(super) replied: bool,
-    /// A forgotten read's ghost (not just a write's short ghost) quarantined a reply (3b-e).
-    pub(super) long_quarantined: bool,
+    /// What replies arrived in this write's window.
+    pub(super) seen: Seen,
     /// Sent while an owed reply could not be recorded: no reply may confirm it.
     pub(super) undecidable: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// The replies that arrived in a write's window (Rulings 3b-c and 3b-e).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Seen {
+    /// None.
+    Nothing,
+    /// A reply that was received and quarantined or not decisive.
+    Reply,
+    /// A reply that a forgotten read's ghost quarantined (not only a write's short ghost).
+    ReadGhost,
 }
 
 /// A write waiting for the answer to a GET before it is built and sent.
@@ -147,8 +156,7 @@ impl Session {
             requested: target,
             due,
             paid: false,
-            replied: false,
-            long_quarantined: false,
+            seen: Seen::Nothing,
             undecidable: self.owed_untracked(),
             reply,
         });
@@ -266,13 +274,13 @@ impl Session {
         // arrived in this window it paid off an older debt and the SET's own reply is the one
         // missing, so nothing more is owed (the link heals after one NotConfirmed).
         match self.write.as_ref() {
-            Some(w) if !w.paid && !w.replied => self.add_owed(),
+            Some(w) if !w.paid && w.seen == Seen::Nothing => self.add_owed(),
             // A reply was received and quarantined: it owes no new debt (Ruling 3b-c), but the
             // write's own slightly late reply gets a short ghost: window end + one reply
             // timeout (Ruling 3b-d).
             // Only when a forgotten read's ghost quarantined it (Ruling 3b-e: short ghosts never
             // chain: a write held by another write's short ghost leaves none).
-            Some(w) if !w.paid && w.long_quarantined => {
+            Some(w) if !w.paid && w.seen == Seen::ReadGhost => {
                 let until = w.due.checked_add(REPLY_TIMEOUT).unwrap_or(w.due);
                 self.ghosts.push(Ghost { until, short: true });
             }
