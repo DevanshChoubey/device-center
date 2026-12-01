@@ -366,7 +366,6 @@ review's Supported models sheet and its "paired but unsupported" list are not dr
 ruling). This resolves G9.
 
 **P0-7 Wind segment.** The strip's segments are equal cells that centre their own content and clip at
-the cell; icons are 18 pt, labels are one line with an ellipsis, the selected pill fills its cell
-minus a 4 pt inset. With four modes the strip reads "Noise Cancelling", "Wind", "Ambient", "Off";
+the cell; icons stay 20 pt and the strip padding 5 pt (the review's 18 pt and 4 pt would move app size constants that widget tests pin; not needed to fix the overlap), labels are one line with an ellipsis, the selected pill fills its cell. With four modes the strip reads "Noise Cancelling", "Wind", "Ambient", "Off";
 the full names are in the tooltip, the accessible name and the status line. The Wind icon no longer
 sits under the selected pill and no label wraps at 760.

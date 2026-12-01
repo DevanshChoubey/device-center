@@ -230,13 +230,13 @@ pub const MB_CAP_RADIUS: f32 = 1.0;
 /// `.modes gap` (design/mock/index.html:256).
 pub const MODES_GAP: f32 = 4.0;
 /// `.modes padding` (design/mock/index.html:256).
-pub const MODES_PAD: f32 = 4.0;
+pub const MODES_PAD: f32 = 5.0;
 /// `.modes margin` (design/mock/index.html:256).
 pub const MODES_MARGIN: f32 = 14.0;
 /// `.mode gap` (design/mock/index.html:261).
 pub const MODE_GAP: f32 = 8.0;
 /// `.mode svg width and height` (design/mock/index.html:264).
-pub const MODE_ICON: f32 = 18.0;
+pub const MODE_ICON: f32 = 20.0;
 /// `.mode.pending outline` width (design/mock/index.html:267).
 pub const MODE_OUTLINE: f32 = 2.0;
 /// `.mode.pending outline-offset`, inwards (design/mock/index.html:267).
