@@ -7,3 +7,4 @@ pub mod galaxy;
 pub mod hint;
 pub mod model;
 pub mod sony;
+pub mod wire;
