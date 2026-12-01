@@ -186,6 +186,15 @@ impl Replies {
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
+    /// Whether a GET of `want` numbered `mark` or later is still owed: the write's own read-back.
+    /// A reply that pays no such entry is old (Amendment 3a).
+    pub(super) fn owes_from(&self, want: Want, mark: u64) -> bool {
+        let now = Instant::now();
+        self.owed
+            .iter()
+            .any(|owed| owed.want == want && owed.seq >= mark && owed.forget > now)
+    }
+
     /// The GET numbered `mark` was a write's read-back that closed undecided after an older reply
     /// was paid: it stays owed for 5 s more, so a late reply to it pays that entry and does not
     /// settle the next write, and a dropped one costs at most one more `NotConfirmed`.

@@ -1033,7 +1033,9 @@ impl Session {
             gate.paid = true;
             return true;
         }
-        if gate.armed {
+        // Only a reply that pays off the write's own read-back decides; one that pays nothing
+        // is old (Amendment 3a).
+        if gate.armed && self.replies.owes_from(want, gate.mark) {
             gate.decided = true;
             return false;
         }

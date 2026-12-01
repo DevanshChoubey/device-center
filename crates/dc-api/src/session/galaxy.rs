@@ -400,6 +400,8 @@ impl Session {
         // A status pays off the oldest owed 0x61. It is a debt of the write in flight when that
         // request was sent before the write's own 0x61: then it is not the write's answer.
         let debt = self.debt() > 0;
+        // A status that pays off no owed 0x61 is old (Amendment 3a): its request was forgotten.
+        let old = !debt && self.write.is_some() && self.status_owed.is_empty();
         if !self.status_owed.is_empty() {
             let paid = self.status_owed.remove(0);
             // The debt clock does not roll forward: the entry now at the front is forgotten no
@@ -416,7 +418,10 @@ impl Session {
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
         let model = self.model;
-        let keep = self.pending_request().filter(|_| debt);
+        let keep = self.pending_request().filter(|_| debt || old);
+        if old {
+            debug!("extended status pays no owed 0x61: applied except the write's own reading");
+        }
         if debt {
             debug!("extended status pays an older 0x61: applied except the write's own reading");
             if let Some(write) = self.write.as_mut() {

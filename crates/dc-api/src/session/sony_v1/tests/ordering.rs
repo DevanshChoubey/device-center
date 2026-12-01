@@ -313,6 +313,76 @@ async fn a_late_reply_to_a_refresh_get_does_not_settle_a_write() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// Amendment 3a, G4 (the device refuses the SET). Two refreshes (1000, 12000) leave one owed GET of the noise control each.
+// The first one's reply is late, not dropped (30000, level 12): it pays the first entry and the
+// second takes its forget time (36000). The write at 36500 (ambient 10) finds the second forgotten.
+// That read's own late reply (level 10, equal to the target) reaches us before the SET's ACK, when the read-back GET
+// has not gone out: it pays nothing, so it may not decide the write. The device then refuses the SET and reports level 12 to the read-back: NotConfirmed, never Confirmed on the old late reply.
+// derived-doc: the controller's brief, exec-brief.md Amendment 3a (2026-12-01); frames computed
+// from sonySocketBase.js:_encodeSonyMessage at commit c7d169b, as the rest of this file.
+#[tokio::test(start_paused = true)]
+async fn g4_a_forgotten_reads_late_reply_equal_to_the_target_does_not_confirm_a_refused_write() {
+    let refresh_outs: Vec<&str> = REFRESH
+        .lines()
+        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
+        .collect();
+    assert_eq!(refresh_outs.len(), 10);
+    let refresh_outs = refresh_outs.join("\n") + "\n";
+    let text = format!(
+        "{INIT}{refresh_outs}{refresh_outs}\
+         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
+         36500 out {SET_AMBIENT_10_BODY}\n36505 in {RET_AMBIENT_10_SEQ_0}\n36505 out {ACK_OUT_1}\n\
+         36510 in {ACK_IN_0}\n36510 out {GET_AMBIENT}\n36520 in {ACK_IN_1}\n\
+         36600 in {RET_AMBIENT_12_SEQ_1}\n36600 out {ACK_OUT_0}\n"
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(12_000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(36_500).await;
+    let write = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Amendment 3a, G5 (the device applies the SET). Two refreshes (1000, 12000) leave one owed GET of the noise control each.
+// The first one's reply is late, not dropped (30000, level 12): it pays the first entry and the
+// second takes its forget time (36000). The write at 36500 (ambient 10) finds the second forgotten.
+// That read's own late reply (level 12, not the target) reaches us before the SET's ACK, when the read-back GET
+// has not gone out: it pays nothing, so it may not decide the write. The device applies the SET and reports level 10 to the read-back: Confirmed.
+// derived-doc: the controller's brief, exec-brief.md Amendment 3a (2026-12-01); frames computed
+// from sonySocketBase.js:_encodeSonyMessage at commit c7d169b, as the rest of this file.
+#[tokio::test(start_paused = true)]
+async fn g5_a_forgotten_reads_late_reply_that_differs_does_not_refuse_an_applied_write() {
+    let refresh_outs: Vec<&str> = REFRESH
+        .lines()
+        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
+        .collect();
+    assert_eq!(refresh_outs.len(), 10);
+    let refresh_outs = refresh_outs.join("\n") + "\n";
+    let text = format!(
+        "{INIT}{refresh_outs}{refresh_outs}\
+         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
+         36500 out {SET_AMBIENT_10_BODY}\n36505 in {RET_AMBIENT_12_SEQ_0}\n36505 out {ACK_OUT_1}\n\
+         36510 in {ACK_IN_0}\n36510 out {GET_AMBIENT}\n36520 in {ACK_IN_1}\n\
+         36600 in {RET_AMBIENT_10_SEQ_1}\n36600 out {ACK_OUT_0}\n"
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(12_000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(36_500).await;
+    let write = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // M1 of the review (the Sony form of probe P2): a slow device. W1's GET (1010) is answered late;
 // W2 (6100, ambient 10) is paid by that late reply (6200) and its own reply is late too, so W2
 // ends NotConfirmed (11110) and its read-back stays owed for 5 s more. W3 (11150, ambient 12) is
@@ -422,4 +492,22 @@ async fn polling_does_not_keep_a_dropped_get_owed_in_the_shared_bookkeeping() {
         replies.owed_before(Want::PauseWhenTakenOff, replies.mark()),
         0
     );
+}
+
+// Amendment 3a for the Sony v2 protocol, which shares the owed-GET bookkeeping: a write's own
+// read-back entry is the one numbered `mark` or later. Once it is forgotten or paid, a reply
+// pays nothing of the write's and `owes_from` says so.
+#[tokio::test(start_paused = true)]
+async fn a_reply_that_pays_no_entry_of_the_write_is_old_in_the_shared_bookkeeping() {
+    use super::super::values::{Replies, Want};
+    let mut replies = Replies::default();
+    replies.expect(Want::PauseWhenTakenOff); // an older read
+    let mark = replies.mark();
+    assert!(!replies.owes_from(Want::PauseWhenTakenOff, mark));
+    replies.expect(Want::PauseWhenTakenOff); // the write's read-back
+    assert!(replies.owes_from(Want::PauseWhenTakenOff, mark));
+    replies.bump(Want::PauseWhenTakenOff); // pays the older read, not the write's
+    assert!(replies.owes_from(Want::PauseWhenTakenOff, mark));
+    replies.bump(Want::PauseWhenTakenOff); // pays the write's
+    assert!(!replies.owes_from(Want::PauseWhenTakenOff, mark));
 }
