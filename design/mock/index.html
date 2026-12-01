@@ -700,7 +700,7 @@ function hero(d) {
 function linkBanner(d) {
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
   if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
-  if (d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Not responding…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
+  if (d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Not responding…</b> Values below are from 14:29.</span></div>`;
   if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then.</span><button class="btn small primary">Connect</button></div>`;
   return "";
 }
