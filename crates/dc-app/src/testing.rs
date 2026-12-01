@@ -5,6 +5,7 @@
 use crate::DcApp;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::window::Chrome;
 
 impl DcApp {
     /// The app around a core the caller built, for tests that drive the manager's runtime and
@@ -15,7 +16,24 @@ impl DcApp {
             core,
             closing: false,
             svgs: Svgs::default(),
+            // The macOS traffic lights, whatever the OS the tests run on: they are where the
+            // sidebar's title bar always had its dots, so the committed pictures stay as they
+            // are. The tests of the other chrome set it with `with_chrome`.
+            chrome: Chrome::Mac,
+            fitted: true,
         }
+    }
+
+    /// The app with this chrome (the window buttons of another OS).
+    #[must_use]
+    pub fn with_chrome(mut self, chrome: Chrome) -> Self {
+        self.chrome = chrome;
+        self
+    }
+
+    /// Changes the chrome of a running app, as the rig does for the tests of the other OS's.
+    pub fn set_chrome(&mut self, chrome: Chrome) {
+        self.chrome = chrome;
     }
 
     /// The core, to read the devices and the route.

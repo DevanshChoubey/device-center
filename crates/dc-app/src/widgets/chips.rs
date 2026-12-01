@@ -67,6 +67,7 @@ fn paint_chip(
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
+    super::focus::register(&response, CHIP_HEIGHT / 2.0);
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::Checkbox, spec.enabled, spec.on, spec.label)
     });

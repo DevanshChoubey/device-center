@@ -143,6 +143,7 @@ fn row_core(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    super::focus::register(&response, super::focus::ROW_RADIUS);
     let kind = if spec.chevron || act.is_some() {
         WidgetType::Button
     } else {

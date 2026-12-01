@@ -22,6 +22,7 @@
 // and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
 pub mod add;
 mod galaxy;
+pub mod window;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};

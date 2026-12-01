@@ -3,6 +3,20 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Changed
+
+- The window can be resized. It opens at 1140 x 780 (or 90% of the monitor if that is smaller),
+  shrinks to 720 x 560, and below 900 pt wide the sidebar becomes a narrow rail: Home, one
+  battery ring per device (name and status on hover), Add and Settings. It has resize edges and
+  corners of its own, and a double click on the top strip maximises it.
+- The window buttons follow the OS: minimize, maximize and close on the right on Linux and
+  Windows, traffic lights on the left on macOS.
+- Keyboard focus is visible: every control shows a 2 pt ring in the accent colour when focus
+  moves with Tab or the arrow keys (a mouse click shows none). Tab starts on Home; the window
+  buttons are the last stops, so a stray Tab and Enter no longer closes the app.
+
 ## 0.1.4
 
 ### Fixed (security)

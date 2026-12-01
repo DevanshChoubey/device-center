@@ -247,6 +247,7 @@ fn draw_card(
 ) -> (Response, f32) {
     let id = ui.id().with(("dc-card", card.id));
     let response = ui.interact(rect, id, Sense::click());
+    crate::widgets::focus::register(&response, CARD_BORDER_RADIUS);
     let name = if card.mode_line.is_empty() {
         format!("{} card", card.name)
     } else {

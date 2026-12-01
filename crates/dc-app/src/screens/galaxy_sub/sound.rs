@@ -245,6 +245,7 @@ fn presets(ui: &mut Ui, eq: &Equalizer, tone: Color32, pal: &Palette) -> Option<
         let left = inner.left() + (each + MODES_GAP) * count(index);
         let rect = Rect::from_min_size(pos2(left, inner.top()), vec2(each, PRESET_HEIGHT));
         let response = ui.interact(rect, base.with(("dc-preset", index)), Sense::click());
+        crate::widgets::focus::register(&response, rect.height() / 2.0);
         response.widget_info(|| {
             WidgetInfo::selected(WidgetType::RadioButton, eq.usable, preset.on, &preset.label)
         });
