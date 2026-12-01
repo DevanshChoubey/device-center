@@ -69,6 +69,38 @@ slider rows' flex-shrunk label and track (Ambient level and Clear Bass), the Cle
 the EQ bands' slider margins, the EQ band track length (it now fills its slot, 149 px as in Chrome 142) and the disabled slider thumb (the mock fades the whole input, `opacity: .4` at :196, so the thumb is a crisp pale disc that hides its own shadow and the track; checked in `sound.*.stale`; in `headphones.*.voice-pending` the mock keeps the ambient slider live while the app dims it, gap G67). G47 (a confirmed write shows polled, not live) is a true gap. G45 (the app keeps the stricter Waiting wording) is for the owner
 to accept or to change the mock.
 
+## Skeleton loading (PR #115, mock approved 2026-12-01, recorded at commit c447411)
+
+Built point to point from `design/mock/index.html` (helpers :660-690) and `design/mock/NOTES.md`
+"Skeleton loading": a rounded block in `--fill-2` with one diagonal `--glass-hi` highlight, one
+shared clock (1.7 s a cycle), repainting only while one is drawn.
+
+| Placement | Mock | App |
+| --- | --- | --- |
+| Hero batteries, Sony and Galaxy | :679, :772 | Match (`batteries_with`) |
+| Listening mode strip and status line | :662-666 | Match (`modes_loading`) |
+| More rows, Sony | :775-779 | Match except the Connection row (G4) |
+| Galaxy Connecting page (Earbuds, strip, More, About firmware) | :1117-1123 | Match |
+| Sidebar ring and charge, "· Connecting…" | :905-915 | Match |
+| Home card mode line and mini batteries | :717, :688 | Match |
+| Add device: placeholder row while scanning, model line while checking | :1232, :1269, :1253 | Match; scan-first G93 |
+| Tray popover | :945 | Gap (G94) |
+
+Shown only while the link is Connecting, or Connected with the value at `NotReadYet` and the link
+younger than `dc_api::REPLY_WAIT` (5 s, the session's reply deadline). Never for a stale value,
+`Unsupported`, an error, a busy control channel, a pending write, a device never read (static
+"Not connected · not read yet") or "Not responding…". The model check on Add device keeps its own
+existing 15 s watch (`MODEL_NOT_REPORTED_AFTER`). Reduced motion: G92.
+
+Also in this PR, owner-approved 2026-12-01 (mock first, `NOTES.md`): a Home card of a device that
+is not connected draws no battery bars. Tests per brand: Sony headphones, Galaxy earbuds, an
+unsupported Galaxy model. A `Lost` card (the mock's stale) keeps its bars.
+
+Snapshot images changed: `galaxy_device_connecting_*`, `galaxy_device_first_read_*`,
+`galaxy_home_connecting_*`, `add_scan_*`, `add_scan_unpaired_*`, `add_scan_all_*`,
+`add_cancelled_*`, `add_confirm_{audio,buds2,galaxy,xm5}_*`, `add_success_checking_*`
+(dark and light). New: `connecting_first_headphones_*`.
+
 ## Matrix
 
 Fixtures are the Task 9 names under `crates/dc-app/tests/fixtures/`. Link options are
