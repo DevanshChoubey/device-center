@@ -984,3 +984,55 @@ async fn after_a_drop_writes_every_15_s_from_35_s_heal_when_the_ghost_lapses() {
         [NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_quarantined_write_that_timed_out_leaves_a_short_ghost_of_its_own() {
+    // Ruling 3b-d. The read of 20 s is forgotten at 36.1 s: a ghost until 55.0 s. The write
+    // "off" at 54 s is inside it. The ghost's late reply (off) arrives at 54.03 s and is
+    // quarantined (it pays off the write's read-back entry, so the write owes no debt); the
+    // write times out at 59 s. Its own reply then arrives slightly late, 4 s past that, at 63 s,
+    // during a retry of the same write at 62 s that the device refuses (a reply more than 5 s
+    // past the window is the accepted residual of ruling 3b-d: it needs two late replies in a
+    // row). It must not decide the
+    // retry: NotConfirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies; error reply =
+    // request | 0x0180), c7d169b; the rule is ours (cross-brand ruling 3b-d, exec-brief
+    // 2026-12-01)
+    let mut extra = refresh_lines(1_000, None);
+    extra.extend(refresh_lines(20_000, None));
+    extra.extend([
+        line(21_000, "in", 0x1b05, &[1]),
+        line(54_000, "out", SET_ANC, &[0]),
+        line(54_010, "in", 0x1b04, &[]),
+        line(54_020, "out", GET_ANC, &[]),
+        line(54_030, "in", 0x1b05, &[0]),
+        line(62_000, "out", SET_ANC, &[0]),
+        line(62_250, "out", GET_ANC, &[]),
+        line(63_000, "in", 0x1b05, &[0]),
+        line(63_010, "in", 0x1b84, &[]),
+    ]);
+    let transport = replay(&script(MOMENTUM4, &extra));
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h
+        .first("the codec", |s| {
+            s.sennheiser
+                .as_ref()
+                .is_some_and(|r| r.codec.value().is_some())
+        })
+        .await;
+    for at in [1_000, 20_000] {
+        h.at(at).await;
+        let _ = h.manager().refresh(&s.id);
+    }
+    let mut outcomes = Vec::new();
+    for at in [54_000, 62_000] {
+        h.at(at).await;
+        let ticket = h
+            .manager()
+            .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(false)));
+        outcomes.push(answer(&ticket).await);
+    }
+    h.at(80_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert_eq!(outcomes, [NOT_CONFIRMED, NOT_CONFIRMED]);
+}

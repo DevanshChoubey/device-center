@@ -20,7 +20,9 @@
 //!    entry, the next entry that asks the same request takes the earlier forget time of the two,
 //!    so one dropped reply is forgotten 35 s after its request however often the setting is read.
 //!    An entry forgotten before its own 35 s leaves a ghost until then; while a ghost is live no
-//!    reply to a read confirms a write (amendment 3b). Replies are still paid off as usual.
+//!    reply to a read confirms a write (amendment 3b). Replies are still paid off as usual. A write
+//!    that ends NotConfirmed because a reply was quarantined leaves a ghost of its own until its
+//!    window end plus 5 s (ruling 3b-d).
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
 //! 4. The first report of the setting (a reply to the GET, or a notification) ends the write:
@@ -607,6 +609,13 @@ impl Session {
         let Some(active) = self.write.take() else {
             return;
         };
+        // A write whose reply was quarantined owes no debt (ruling 3b-c) but leaves a short
+        // ghost of its own: its own reply may still come, slightly late (ruling 3b-d).
+        if !confirmed && std::mem::take(&mut self.quarantine_hit) {
+            let until = Instant::now().checked_add(REPLY_WAIT);
+            self.ghosts.extend(until);
+        }
+        self.quarantine_hit = false;
         // A read-back still owed is an old question from now on.
         for owed in &mut self.owed {
             owed.for_write = false;
