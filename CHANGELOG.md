@@ -3,7 +3,7 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
-## Unreleased
+## 0.1.3
 
 ### Added
 
@@ -29,6 +29,14 @@ been checked on real hardware yet (see `docs/devices.md`).
 ### Changed
 
 - Home: a device that is not connected shows its status line only, no empty battery bars.
+
+### Fixed
+
+- Layout: battery pills that do not fit a Home card or the device page start a second row instead
+  of running past the card's edge; the freshness capsule wraps inside its box and always keeps the
+  time; long device names in the title and back capsules end in "…" with the full name on hover;
+  dialogs scroll in a short window and keep their buttons in view; the settings button no longer
+  draws a wedge at 125% and 150% scale.
 
 ## 0.1.2
 
