@@ -107,6 +107,12 @@ impl MacBluetooth {
     /// unknown): a closed stream, which the manager handles, never a silent one (rule A1). A
     /// switched-off or missing adapter is not refused: the stream stays open and reports the
     /// adapter (`RawEvent::Adapter`) when it changes.
+    ///
+    /// One exception to "closed, never silent", by design: while the adapter is ready but
+    /// IOBluetooth keeps refusing the connect registration, the stream stays open and the poll
+    /// retries every 2 s. It still reports the adapter, but device connects are missed. Closing
+    /// would stop the login recovery, so instead one `warn!` is logged per failure streak, after
+    /// about 60 s (review r3). A user-visible state needs a `dc-api` surface (out of scope).
     #[must_use]
     pub fn events(&self) -> mpsc::Receiver<RawEvent> {
         let (tx, rx) = mpsc::channel(EVENT_CAPACITY);
