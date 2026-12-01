@@ -483,6 +483,38 @@ impl Rig {
         Rig::build(id, false, false)
     }
 
+    /// Gives the app a Bluetooth settings panel started as `program` (no arguments), so the
+    /// "Open Bluetooth settings" buttons are drawn: the rig is built before a test knows which
+    /// program it wants. A program that does not exist makes a click end in the typed error.
+    pub fn with_panel(&mut self, program: &'static str) {
+        let target = dc_app::bluetooth_settings::Target { program, args: &[] };
+        self.harness
+            .state_mut()
+            .core_mut()
+            .use_bluetooth(dc_app::bluetooth_settings::Detection::found(Some(target)));
+        self.settle();
+    }
+
+    /// Lets the worker that started the panel report back: the real thread needs a moment, the
+    /// rig's clock does not move it.
+    ///
+    /// # Panics
+    /// When `shown` is not on the page after two seconds.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a page that never answers must stop the test"
+    )]
+    pub fn wait_until_shown(&mut self, shown: &str) {
+        for _ in 0..200 {
+            self.advance_ms(100);
+            if self.has(shown) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{shown:?} never appeared");
+    }
+
     /// As [`Rig::state`], with the transport's forgets counted ([`Rig::forget_calls`]) and
     /// refusable ([`Rig::refuse_forgets`]).
     pub fn state_probed(id: &str) -> Rig {
@@ -1314,14 +1346,15 @@ impl Rig {
     /// # Panics
     /// When the frames never stop: a page that asks for another frame after every frame is a bug
     /// (rule D9). A page with a spinner does that on purpose: see [`Rig::settle_spinning`].
-    #[expect(
-        clippy::panic,
-        reason = "test support: a page that never rests must stop the test"
-    )]
     fn settle(&mut self) {
         self.harness.state_mut().core_mut().tick();
         if let Err(error) = self.harness.try_run() {
-            panic!("the page never settled (rule D9): {error}");
+            // The Bluetooth hand-off polls a real worker thread every 100 ms until it answers:
+            // frames that go on are the wait, not a page that never rests.
+            assert!(
+                self.harness.state().core().bluetooth_settings_waiting(),
+                "the page never settled (rule D9): {error}"
+            );
         }
     }
 
@@ -1335,7 +1368,8 @@ impl Rig {
         self.harness.state_mut().core_mut().tick();
         if let Err(error) = self.harness.try_run() {
             assert!(
-                self.a_spinner_is_shown(),
+                self.a_spinner_is_shown()
+                    || self.harness.state().core().bluetooth_settings_waiting(),
                 "the page never settled and shows no spinner (rule D9): {error}"
             );
         }

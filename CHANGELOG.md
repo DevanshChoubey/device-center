@@ -7,6 +7,20 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Changed
 
+- Home and the sidebar group devices by whether the link is up now. Connected holds devices with
+  a live link (also one that is not responding or has nothing read yet); Not connected holds
+  Link lost first, then Reconnecting and Connecting, then Not connected. The head line lists
+  only the non-zero parts ("1 connected · 1 link lost"), a group heading with no devices is
+  not drawn, and Link lost and Reconnecting cards keep their dated values.
+- A device whose link was lost, and one that is not connected, now have an "Open Bluetooth
+  settings" button on its card, banner and page. It opens the system's Bluetooth panel
+  (GNOME, KDE, Windows, macOS) without waiting for it, and says so if the panel cannot be
+  opened. There is still no Connect button.
+- First run: with no devices Home shows a heading, one line, an "Add device" button and the
+  brands the app works with.
+- A battery pill with no value is no longer drawn as an empty outline: an unknown earbud shows a
+  muted "R —", an unknown case is left out of cards and the tray row, and every pill has a
+  tooltip and an accessible name ("Case 82%", "Right battery not reported").
 - The window can be resized. It opens at 1140 x 780 (or 90% of the monitor if that is smaller),
   shrinks to 720 x 560, and below 900 pt wide the sidebar becomes a narrow rail: Home, one
   battery ring per device (name and status on hover), Add and Settings. It has resize edges and

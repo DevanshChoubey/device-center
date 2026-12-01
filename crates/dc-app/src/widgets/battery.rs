@@ -44,6 +44,22 @@ fn level_color(level: Level, pal: &Palette) -> Color32 {
     }
 }
 
+/// The name of a small battery, for its tooltip and its accessible name (design/mock/index.html
+/// `mini()`, commit 49b3c2b): "Case 82%", "Right battery not reported", "Battery 72%". A part is
+/// named by its label only when the card has several; the visible text keeps the short letter.
+fn mini_name(part: &BatteryView, several: bool) -> String {
+    let who = if several {
+        part.label.as_str()
+    } else {
+        "Battery"
+    };
+    match part.percent {
+        Some(percent) => format!("{who} {percent}%"),
+        None if several => format!("{who} battery not reported"),
+        None => "Battery not reported".to_owned(),
+    }
+}
+
 /// The accessible text of a part: its label, the charge or a dash, and the note.
 fn spoken(part: &BatteryView) -> String {
     let value = part
@@ -82,6 +98,13 @@ fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette
     let label = match (&part.note, loading) {
         (Some(note), false) => format!("{} · {note}", part.label),
         (Some(_) | None, true) | (None, false) => part.label.clone(),
+    };
+    // An unknown part is spelled out on one line, "Case · not reported" (NOTES.md, unknown parts):
+    // the label is not wrapped to the column, the row reflows to make room for it instead.
+    let width = if part.percent.is_none() && !loading {
+        f32::INFINITY
+    } else {
+        width
     };
     let numeral = galley(ui, &number, BATT_NUM, ink, f32::INFINITY);
     Column {
@@ -132,7 +155,7 @@ pub fn batteries_with(
     let needed = parts
         .iter()
         .zip(&columns)
-        .map(|(part, column)| numeral_width(part, column))
+        .map(|(part, column)| numeral_width(part, column).max(spelled_width(part, column)))
         .fold(0.0, f32::max);
     while per_row > 1 && width < needed {
         per_row = per_row.saturating_sub(1);
@@ -211,6 +234,16 @@ fn paint_loading_column(ui: &Ui, rect: Rect, number_height: f32, column: Column,
 fn column_width(available: f32, per_row: usize) -> f32 {
     let n = count(per_row);
     ((available - BATT_GAP * (n - 1.0)) / n).clamp(0.0, BATT_MAX_WIDTH)
+}
+
+/// The width the one-line label of an unknown part needs; nothing for a part with a value, whose
+/// label may wrap as the mock's does.
+fn spelled_width(part: &BatteryView, column: &Column) -> f32 {
+    if part.percent.is_none() {
+        column.label.size().x
+    } else {
+        0.0
+    }
 }
 
 /// The width a part's numeral needs: the digits, the unit and the bolt, each 4 px from the one
@@ -292,8 +325,24 @@ fn paint_column(
 /// A part whose own level is old is drawn the same, whatever `stale` says, so an old value is
 /// never drawn as current.
 pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Palette) {
+    mini_batteries_of(ui, parts, parts.len() > 1, stale, pal);
+}
+
+/// As [`mini_batteries`], where `several` says whether the device has several battery parts. A
+/// card that leaves an unknown case out still has several: its pills keep their letters, so "R"
+/// never turns into a bare percentage.
+///
+/// An unknown part draws no bar, only its muted letter and a dash on the same line as the other
+/// pills ("R —", or "Battery —" for a single part). Every pill has a tooltip and an accessible
+/// name (`mini_name`).
+pub fn mini_batteries_of(
+    ui: &mut Ui,
+    parts: &[BatteryView],
+    several: bool,
+    stale: bool,
+    pal: &Palette,
+) {
     ui.add_space(MB_MARGIN_TOP);
-    let several = parts.len() > 1;
     // The pieces of each part, measured: the letter, the value, and the whole as one text for a
     // part with no charge.
     let items: Vec<(Option<Arc<Galley>>, Arc<Galley>)> = parts
@@ -305,8 +354,14 @@ pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Pal
         .map(|(_, value)| value.size().y)
         .fold(MB_BAR_HEIGHT, f32::max);
     let mut widths = Vec::new();
-    for (letter, value) in &items {
-        let mut w = MB_BAR_WIDTH + MB_ITEM_GAP + value.size().x;
+    for ((letter, value), part) in items.iter().zip(parts) {
+        let known = part.percent.is_some();
+        // An unknown part has no bar: its text starts at the pill's left edge.
+        let mut w = if known {
+            MB_BAR_WIDTH + MB_ITEM_GAP + value.size().x
+        } else {
+            value.size().x
+        };
         if let Some(letter) = letter {
             w += letter.size().x + MB_ITEM_GAP;
         }
@@ -348,14 +403,20 @@ pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Pal
             ui.id().with(("dc-mini-battery", index)),
             Sense::hover(),
         );
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
+        let name = mini_name(part, several);
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name.clone()));
+        response.on_hover_text(name);
         let old = stale || part.level == Level::Old;
         let bar = Rect::from_min_size(
             pos2(rect.left(), rect.center().y - MB_BAR_HEIGHT / 2.0),
             vec2(MB_BAR_WIDTH, MB_BAR_HEIGHT),
         );
-        paint_mini_bar(ui, bar, part, old, pal);
-        let mut text_x = bar.right() + MB_ITEM_GAP;
+        let mut text_x = if part.percent.is_some() {
+            paint_mini_bar(ui, bar, part, old, pal);
+            bar.right() + MB_ITEM_GAP
+        } else {
+            rect.left()
+        };
         if let Some(letter) = letter {
             let origin = pos2(text_x, rect.center().y - letter.size().y / 2.0);
             text_x += letter.size().x + MB_ITEM_GAP;
@@ -484,7 +545,7 @@ fn mini_text(
         let text = if several {
             format!("{letter} —")
         } else {
-            "—".to_owned()
+            "Battery —".to_owned()
         };
         return (
             None,

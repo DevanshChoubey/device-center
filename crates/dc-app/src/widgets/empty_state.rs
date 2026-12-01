@@ -81,7 +81,7 @@ pub fn empty_state(
 }
 
 /// One centred paragraph, `margin_bottom` under it.
-fn centred(
+pub(crate) fn centred(
     ui: &mut Ui,
     text: &str,
     spec: TextSpec,

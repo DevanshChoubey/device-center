@@ -1,9 +1,10 @@
 //! Listening mode: labels, buttons, the status line and the ambient extra.
 
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, NcAsmSetting};
-use dc_core::{Reading, WriteState};
+use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
-use super::device::can_write;
+use super::device::{LinkView, can_write, link_view};
+use super::time::{Now, day_time};
 use crate::route::SubPage;
 
 /// The title of a sub page, as the mock writes it (`SUB_TITLE`, design/mock/index.html:740).
@@ -29,12 +30,32 @@ pub fn mode_label(mode: ListeningMode) -> &'static str {
     }
 }
 
+/// Why the controls are off under a dated mode ([`ModeStatus::Earlier`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EarlierWhy {
+    /// The link was lost and nothing reconnects it.
+    Disconnected,
+    /// A reconnect or a connection attempt is running.
+    Reconnecting,
+    /// The link is up but the device stopped answering.
+    NotResponding,
+}
+
 /// What the line under the mode buttons says. Chosen in this order: not live, waiting, failed,
 /// refused, confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModeStatus {
-    /// The device is not live: the mode shown is the last known one and nothing can be changed.
+    /// The device is not live: the mode shown is the last known one and nothing can be changed
+    /// (design/mock/index.html:867, the line when no link state names a time).
     LastKnown,
+    /// The device is not live and the page knows when the mode shown is from: the line dates it
+    /// and says why the controls are off (design/mock/index.html:867).
+    Earlier {
+        /// When the mode shown is from ("14:29", or with the day when it is not today).
+        from: String,
+        /// Why nothing can be changed.
+        why: EarlierWhy,
+    },
     /// A change was sent and the device has not confirmed it.
     Waiting {
         /// The mode asked for.
@@ -132,8 +153,19 @@ impl ModeBlock {
     /// The status line's text for the device called `name`.
     pub fn status_text(&self, name: &str) -> String {
         match &self.status {
-            // design/mock/index.html:613
-            ModeStatus::LastKnown => "Last known mode. Connect the device to change it.".to_owned(),
+            // design/mock/index.html:867 (commit 49b3c2b): the line a link without a time gets.
+            ModeStatus::LastKnown => {
+                "Last known mode \u{b7} controls are off while not connected".to_owned()
+            }
+            // design/mock/index.html:867 (commit 49b3c2b), one line per link state.
+            ModeStatus::Earlier { from, why } => {
+                let tail = match why {
+                    EarlierWhy::Disconnected => "controls are off while disconnected",
+                    EarlierWhy::Reconnecting => "controls come back when it reconnects",
+                    EarlierWhy::NotResponding => "controls are off while it is not responding",
+                };
+                format!("Mode from {from} \u{b7} {tail}")
+            }
             // design/mock/index.html:614
             ModeStatus::Waiting { mode } => {
                 format!("Waiting for {name} to confirm {}…", mode_label(*mode))
@@ -157,6 +189,7 @@ impl ModeBlock {
         match self.status {
             ModeStatus::Failed { .. } | ModeStatus::Refused(_) => true,
             ModeStatus::LastKnown
+            | ModeStatus::Earlier { .. }
             | ModeStatus::Waiting { .. }
             | ModeStatus::Confirmed { .. }
             | ModeStatus::Note(_) => false,
@@ -187,14 +220,53 @@ impl ModeView {
 }
 
 /// The mode control for `snapshot`. `refusal` is the last write refused for this device.
-pub fn mode_block(snapshot: &DeviceSnapshot, refusal: Option<&ApiError>) -> ModeView {
+///
+/// A mode that cannot be changed is dated from the reading it comes from, never later than the
+/// moment the link was last up, so it is never shown as current (`now` names the day).
+pub fn mode_block(snapshot: &DeviceSnapshot, now: &Now, refusal: Option<&ApiError>) -> ModeView {
     match &snapshot.listening {
-        Reading::Value { value, .. } => {
+        Reading::Value { value, freshness } => {
             let can = can_write(snapshot, &snapshot.listening);
-            ModeView::Block(build(value, snapshot.listening_modes, can, refusal))
+            let not_live = earlier_status(snapshot, freshness, now);
+            ModeView::Block(build(
+                value,
+                snapshot.listening_modes,
+                can,
+                not_live,
+                refusal,
+            ))
         }
         Reading::Unsupported { .. } => ModeView::Unsupported,
         Reading::Error(error) => ModeView::Unavailable(error.to_string()),
+    }
+}
+
+/// The line for a mode that cannot be changed, by the state of the link
+/// (design/mock/index.html:867).
+fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
+    let own = match mode {
+        Freshness::Live { received_at } => *received_at,
+        Freshness::Snapshot { read_at } => *read_at,
+        Freshness::Stale { since } => *since,
+    };
+    let dated = |link_time: Timestamp, why| ModeStatus::Earlier {
+        from: day_time(own.min(link_time), now),
+        why,
+    };
+    match link_view(snapshot) {
+        LinkView::Lost { at } => dated(at, EarlierWhy::Disconnected),
+        LinkView::Reconnecting { values_from }
+        | LinkView::Connecting {
+            earlier: Some(values_from),
+        } => dated(values_from, EarlierWhy::Reconnecting),
+        LinkView::NotResponding { values_from } => dated(values_from, EarlierWhy::NotResponding),
+        LinkView::Live { .. }
+        | LinkView::Snapshot { .. }
+        | LinkView::Earlier { .. }
+        | LinkView::NoValues
+        | LinkView::Busy
+        | LinkView::Connecting { earlier: None }
+        | LinkView::NotConnected { .. } => ModeStatus::LastKnown,
     }
 }
 
@@ -202,6 +274,7 @@ fn build(
     write: &WriteState<NcAsmSetting>,
     modes: &[ListeningMode],
     can: bool,
+    not_live: ModeStatus,
     refusal: Option<&ApiError>,
 ) -> ModeBlock {
     // The mode shown is always the last one the device confirmed (rule A5).
@@ -222,7 +295,7 @@ fn build(
         .collect();
     ModeBlock {
         buttons,
-        status: status(write, can, refusal),
+        status: status(write, can, not_live, refusal),
         retry_enabled: can,
         ambient: ambient(shown, requested, can),
     }
@@ -230,9 +303,14 @@ fn build(
 
 /// design/mock/index.html:612-616, in the mock's order: not live, waiting, failed; the refusal
 /// (G8) comes after failed and before confirmed.
-fn status(write: &WriteState<NcAsmSetting>, can: bool, refusal: Option<&ApiError>) -> ModeStatus {
+fn status(
+    write: &WriteState<NcAsmSetting>,
+    can: bool,
+    not_live: ModeStatus,
+    refusal: Option<&ApiError>,
+) -> ModeStatus {
     if !can {
-        return ModeStatus::LastKnown;
+        return not_live;
     }
     match write {
         WriteState::Pending { requested, .. } => ModeStatus::Waiting {
@@ -286,7 +364,7 @@ mod tests {
     use dc_core::{LinkState, ReadError, Reading, WriteState};
 
     use super::*;
-    use crate::view::fixtures::{at, live_at, nc, setting, studio_cans};
+    use crate::view::fixtures::{at, live_at, nc, now, setting, studio_cans};
 
     fn with(write: WriteState<NcAsmSetting>) -> DeviceSnapshot {
         let mut s = studio_cans(72);
@@ -313,7 +391,7 @@ mod tests {
     }
 
     fn block(s: &DeviceSnapshot) -> ModeBlock {
-        mode_block(s, None).into_block().unwrap()
+        mode_block(s, &now(), None).into_block().unwrap()
     }
 
     fn lost(mut s: DeviceSnapshot) -> DeviceSnapshot {
@@ -422,15 +500,23 @@ mod tests {
     }
 
     // derived-doc: design/mock/index.html:613-615, commit 2428585: `!can` is tested first, so a
-    // device that is not live shows the last known mode whatever a write was doing.
+    // device that is not live shows the last known mode whatever a write was doing. The words
+    // are the mock's :867 (commit 49b3c2b, UX review P0-2): a lost link says "Mode from 14:29 ·
+    // controls are off while disconnected", and the time is the mode's, never a current one.
     #[test]
     fn not_live_is_last_known() {
         let expect = |s: &DeviceSnapshot| {
             let b = block(s);
-            assert_eq!(b.status, ModeStatus::LastKnown);
+            assert_eq!(
+                b.status,
+                ModeStatus::Earlier {
+                    from: "14:29".to_owned(),
+                    why: EarlierWhy::Disconnected
+                }
+            );
             assert_eq!(
                 b.status_text("Studio Cans"),
-                "Last known mode. Connect the device to change it."
+                "Mode from 14:29 \u{b7} controls are off while disconnected"
             );
             assert!(!b.status_is_error());
             assert!(b.buttons.iter().all(|x| !x.enabled));
@@ -447,7 +533,8 @@ mod tests {
             ListeningMode::Ambient,
             ListeningMode::NoiseCancelling,
         ))));
-        // And a value from an earlier link on a connected one.
+        // A value from an earlier link on a connected one has no link time to date it by: the
+        // mock's line for that case (:867, the last branch).
         let mut s = studio_cans(72);
         s.listening = Reading::Value {
             value: WriteState::Confirmed(nc()),
@@ -455,13 +542,79 @@ mod tests {
                 since: at("2026-11-25T14:29:00Z"),
             },
         };
-        expect(&s);
+        let b = block(&s);
+        assert_eq!(b.status, ModeStatus::LastKnown);
+        assert_eq!(
+            b.status_text("Studio Cans"),
+            "Last known mode \u{b7} controls are off while not connected"
+        );
+        assert!(b.buttons.iter().all(|x| !x.enabled));
+        let on: Vec<_> = b.buttons.iter().filter(|x| x.on).map(|x| x.mode).collect();
+        assert_eq!(on, [ListeningMode::NoiseCancelling], "the last known mode");
         // A refusal does not outrank it either.
         let l = lost(studio_cans(72));
-        let b = mode_block(&l, Some(&ApiError::NotConnected))
+        let b = mode_block(&l, &now(), Some(&ApiError::NotConnected))
             .into_block()
             .unwrap();
-        assert_eq!(b.status, ModeStatus::LastKnown);
+        assert!(matches!(b.status, ModeStatus::Earlier { .. }));
+    }
+
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b: one line per link state, each
+    // dated from the mode's own reading (never later than the link's time).
+    #[test]
+    fn the_mode_line_names_the_link_state_and_dates_the_mode() {
+        let text = |s: &DeviceSnapshot| block(s).status_text("Studio Cans");
+        let mut s = studio_cans(72);
+        s.link = LinkState::Reconnecting {
+            lost_at: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            text(&s),
+            "Mode from 14:29 \u{b7} controls come back when it reconnects"
+        );
+        // A connection attempt over the values kept from the link that dropped.
+        s.link = LinkState::Connecting;
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(nc()),
+            freshness: dc_core::Freshness::Stale {
+                since: at("2026-11-25T14:20:00Z"),
+            },
+        };
+        assert_eq!(
+            text(&s),
+            "Mode from 14:20 \u{b7} controls come back when it reconnects"
+        );
+        // A device that stopped answering on a live link.
+        let mut s = studio_cans(72);
+        s.link = LinkState::Reconnecting {
+            lost_at: at("2026-11-25T14:29:00Z"),
+        };
+        s.silence = dc_api::Silence::Silent {
+            last_frame: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            text(&s),
+            "Mode from 14:29 \u{b7} controls are off while it is not responding"
+        );
+        // Not connected: the last branch of the mock's line.
+        let mut s = studio_cans(72);
+        s.link = LinkState::NotConnected {
+            last_seen: Some(at("2026-11-25T14:29:00Z")),
+        };
+        assert_eq!(
+            text(&s),
+            "Last known mode \u{b7} controls are off while not connected"
+        );
+        // The mode's own reading is older than the drop: the older time is the one said.
+        let mut s = lost(studio_cans(72));
+        s.listening = Reading::Value {
+            value: WriteState::Confirmed(nc()),
+            freshness: live_at("2026-11-25T14:10:00Z"),
+        };
+        assert_eq!(
+            text(&s),
+            "Mode from 14:10 \u{b7} controls are off while disconnected"
+        );
     }
 
     // docs/m2-mock-gaps.md G8: a refused write is an error line with the ApiError text, after
@@ -470,7 +623,7 @@ mod tests {
     fn refusal_follows_failed_and_precedes_confirmed() {
         let refusal = ApiError::ControlChannelBusy;
         let text = refusal.to_string();
-        let b = mode_block(&studio_cans(72), Some(&refusal))
+        let b = mode_block(&studio_cans(72), &now(), Some(&refusal))
             .into_block()
             .unwrap();
         assert_eq!(b.status, ModeStatus::Refused(text.clone()));
@@ -481,7 +634,7 @@ mod tests {
             ListeningMode::NoiseCancelling,
         ));
         assert!(matches!(
-            mode_block(&failed, Some(&refusal))
+            mode_block(&failed, &now(), Some(&refusal))
                 .into_block()
                 .unwrap()
                 .status,
@@ -492,7 +645,7 @@ mod tests {
             ListeningMode::NoiseCancelling,
         ));
         assert!(matches!(
-            mode_block(&waiting, Some(&refusal))
+            mode_block(&waiting, &now(), Some(&refusal))
                 .into_block()
                 .unwrap()
                 .status,
@@ -638,17 +791,17 @@ mod tests {
         s.listening = Reading::Unsupported {
             reason: "no noise control".to_owned(),
         };
-        assert_eq!(mode_block(&s, None), ModeView::Unsupported);
+        assert_eq!(mode_block(&s, &now(), None), ModeView::Unsupported);
         s.listening = Reading::Error(ReadError::NotReadYet);
         assert_eq!(
-            mode_block(&s, None),
+            mode_block(&s, &now(), None),
             ModeView::Unavailable("not read from the device yet".to_owned())
         );
         s.listening = Reading::Error(ReadError::NoReply);
         assert_eq!(
-            mode_block(&s, None),
+            mode_block(&s, &now(), None),
             ModeView::Unavailable("the device did not reply".to_owned())
         );
-        assert!(mode_block(&s, None).into_block().is_none());
+        assert!(mode_block(&s, &now(), None).into_block().is_none());
     }
 }
