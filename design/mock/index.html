@@ -111,6 +111,9 @@ body[data-chrome="mac"] .winctl.mac { display: flex; left: 26px; top: 27px; gap:
 body[data-chrome="right"] .winctl.right { display: flex; right: 14px; top: 10px; gap: 2px; padding: 2px; border-radius: 999px;
   background: var(--glass); border: 1px solid var(--line); box-shadow: var(--float);
   backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8); }
+/* macOS traffic-light sizes (also read by crates/dc-app/tests/tokens.rs as .dots) */
+.dots { display: flex; gap: 8px; }
+.dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
 .winctl.mac button { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
 .winctl.mac button:nth-child(1) { background: #ff5f57; } .winctl.mac button:nth-child(2) { background: #febc2e; } .winctl.mac button:nth-child(3) { background: #28c840; }
 .winctl.right button { width: 40px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text); cursor: pointer; display: grid; place-items: center; }
