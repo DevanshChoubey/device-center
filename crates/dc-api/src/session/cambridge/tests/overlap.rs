@@ -577,6 +577,58 @@ async fn a_change_folded_into_a_writes_own_get_is_read_again_when_it_runs_out() 
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// derived-upstream: the noise control SET 0x000e / GET 0x000d / reply 0x010d (config :60-96),
+// c7d169b; exec brief Rulings 3b-c and 3b-e. The first write's GET (3200) is dropped (runs out at
+// 8200). Writes every 8 s, and every 6 s, from 35 s are each answered at once with the target. The
+// first pays the drop off and leaves the ghost (until 70200). A write held by that ghost leaves a
+// short ghost; a write held only by another write's short ghost leaves none, so short ghosts do not
+// chain: the first Confirmed comes at 83 s (every 8 s) and 77 s (every 6 s), within 85 s of the
+// drop.
+#[tokio::test(start_paused = true)]
+async fn writes_every_8_s_and_every_6_s_heal_within_85_s_of_the_drop() {
+    for (period, first_confirmed) in [(8_000_u64, 83_000_u64), (6_000, 77_000)] {
+        let times: Vec<u64> = (0..20)
+            .map(|i| 35_000 + period * i)
+            .take_while(|t| *t <= 85_000)
+            .collect();
+        let mut tail = String::from(
+            "3100 out ff 04 00 01 0b 9e 00 0e 01\n\
+             3200 out ff 04 00 00 0b 9e 00 0d\n",
+        );
+        for t in &times {
+            let _ = write!(
+                tail,
+                "{t} out ff 04 00 01 0b 9e 00 0e 01\n\
+                 {} out ff 04 00 00 0b 9e 00 0d\n\
+                 {} in ff 04 00 01 0b 9e 01 0d 01\n",
+                t + 100,
+                t + 150
+            );
+        }
+        let text = init_then(&tail);
+        let mut h = start(&text, None).await;
+        h.init_done().await;
+        h.at(3_100).await;
+        let dropped = h
+            .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+            .await;
+        assert_eq!(dropped.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+        let mut healed = None;
+        for t in times {
+            h.at(t).await;
+            let rx = h
+                .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+                .await;
+            if rx.await.unwrap().unwrap() == WriteOutcome::Confirmed {
+                healed = Some(t);
+                break;
+            }
+        }
+        assert_eq!(healed, Some(first_confirmed), "every {period} ms");
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
 // derived-upstream: as `a_change_folded_into_a_writes_own_get_is_read_again_when_it_runs_out`
 // (0x1680 05, GET 0x1604, SET 0x1605; config QcNtf, QcRsp), c7d169b; from the re-review of fix
 // round 5 (I-2b). The SET leaves at once and the GET one 100 ms later: the notification that

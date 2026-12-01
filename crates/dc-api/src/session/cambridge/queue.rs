@@ -111,6 +111,9 @@ pub(super) struct TxQueue {
     /// Until when each entry that was forgotten before its own time stays a ghost (exec brief,
     /// Amendment 3b): its own expiry plus [`LAPSED_KEEP`].
     ghosts: Vec<Instant>,
+    /// Until when a write that was quarantined leaves its own reply unable to confirm the next
+    /// write (exec brief, Rulings 3b-d and 3b-e). These never lead to more of their kind.
+    short_ghosts: Vec<Instant>,
     /// The earliest the next frame may go out.
     next_at: Instant,
 }
@@ -122,6 +125,7 @@ impl TxQueue {
             inflight: VecDeque::new(),
             lapsed: VecDeque::new(),
             ghosts: Vec::new(),
+            short_ghosts: Vec::new(),
             next_at: now,
         }
     }
@@ -211,21 +215,29 @@ impl TxQueue {
         }
     }
 
-    /// A write's GET got a quarantined reply instead of its own: the write's own reply may still
-    /// come, and for one reply timeout past the end of its window it must not confirm the next
-    /// write (exec brief, Ruling 3b-d). Retries less than that apart extend the quarantine, which
-    /// errs safe.
-    pub(super) fn quarantined(&mut self, flight: &InFlight) {
-        let until = flight.due().checked_add(READ_WAIT).unwrap_or(flight.due());
-        self.ghosts.push(until);
+    /// A write's GET got a quarantined reply instead of its own, and a forgotten read's ghost is
+    /// what quarantined it: the write's own reply may still come, and for one reply timeout past
+    /// the end of its window it must not confirm the next write (exec brief, Ruling 3b-d). A
+    /// write held only by another write's short ghost leaves none (Ruling 3b-e).
+    pub(super) fn quarantined(&mut self, flight: &InFlight, now: Instant) {
+        if self.ghost_live(now) {
+            let until = flight.due().checked_add(READ_WAIT).unwrap_or(flight.due());
+            self.short_ghosts.push(until);
+        }
     }
 
-    /// Whether an entry forgotten before its time is still a ghost at `now`: while one is, no
-    /// frame decides a write (exec brief, Amendment 3b), because a stray late reply of the
-    /// forgotten entry cannot be told from the reply to the write's own GET.
+    /// Whether an entry forgotten before its time is still a ghost at `now`.
     pub(super) fn ghost_live(&mut self, now: Instant) -> bool {
         self.ghosts.retain(|until| *until > now);
         !self.ghosts.is_empty()
+    }
+
+    /// Whether no frame may decide a write at `now`, because a forgotten entry's ghost or a short
+    /// ghost of a quarantined write is live: a stray late reply cannot be told from the reply to
+    /// the write's own GET (exec brief, Amendments 3b and Ruling 3b-d).
+    pub(super) fn quarantine_live(&mut self, now: Instant) -> bool {
+        self.short_ghosts.retain(|until| *until > now);
+        self.ghost_live(now) || !self.short_ghosts.is_empty()
     }
 
     /// The next frame, if its turn has come; the next one is then due [`TX_INTERVAL`] later.
@@ -301,6 +313,7 @@ impl TxQueue {
         self.inflight.clear();
         self.lapsed.clear();
         self.ghosts.clear();
+        self.short_ghosts.clear();
     }
 }
 

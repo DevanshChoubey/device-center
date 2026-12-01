@@ -654,10 +654,11 @@ impl Session {
                     ..
                 },
             ) => {
-                if self.queue.ghost_live(Instant::now()) {
+                let at = Instant::now();
+                if self.queue.quarantine_live(at) {
                     // The write owes no debt for this reply, but its own reply may still come:
                     // it must not confirm the next write (exec brief, Ruling 3b-d).
-                    self.queue.quarantined(&flight);
+                    self.queue.quarantined(&flight, at);
                     self.report_without_settling(message);
                 } else {
                     self.settle(message);
