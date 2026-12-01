@@ -110,8 +110,10 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **W-9c Radio change with nothing followed, and no adapter at start** (`pending`: the whole
   row; `Radio.StateChanged` and `BluetoothAdapter.GetDefaultAsync` with no adapter). Needs no
   headphones: unpair or leave the XM4 switched off. (1) With Bluetooth off in Settings, start
-  the app: it shows the "Bluetooth is off" state. Turn Bluetooth on: within a few seconds the
-  state clears, with no device connecting and no restart. Turn it off and on again: same each
+  the app and open Add device: it shows "Bluetooth is off" (the main window draws no
+  listing error). Turn Bluetooth on: within a few seconds the Add-device screen starts scanning
+  and a paired device's card appears without any connect event; `dcx --log debug list` shows the
+  relist line. No restart. Turn it off and on again: same each
   time. (2) Disable the Bluetooth adapter in Device Manager, then start the app (the way a
   login start can run before the adapter exists). It must start and stay open, not exit with
   "no Bluetooth adapter". Enable the adapter: within about a minute (the lookup is retried 2 s,
@@ -171,14 +173,18 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   poll, that `registerForConnectNotifications` works with no controller, and that a nil
   `defaultController` or power state `0xFF` is what macOS reports before `bluetoothd` is ready).
   (1) Switch the XM4 off. With the app open, turn Bluetooth off in Control Center, then on:
-  within about 3 s the "Bluetooth is off" state clears without any device connecting and without
-  a restart. Repeat off and on twice. (2) Add the app to System Settings › General › Login
+  within about 3 s Add device stops saying "Bluetooth is off" and a paired device's card
+  appears without any device connecting, without a restart (the main window draws no listing
+  error; `dcx --log debug` shows the relist). Repeat off and on twice. (2) Add the app to System Settings › General › Login
   Items, restart the Mac and log in: the app must start and, once Bluetooth is ready (give it a
   minute), show the paired devices without a restart. If it shows an error that never clears,
   that is a failure to record, with `dcx --log debug list` output taken at the same moment.
   (3) With the XM4 connected before the app starts and Bluetooth then toggled: after turning
   Bluetooth on the XM4 reconnects and the card recovers (the poll re-registers the disconnect
-  notification).
+  notification). (4) If a device that connects after Bluetooth is turned on never shows as
+  connected, the connect registration kept failing: it is retried on every 2 s poll, and
+  `dcx --log debug` prints "connect notification not registered yet" until it works. Record how
+  long that took.
 
 ### Linux (BlueZ)
 
@@ -186,8 +192,9 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
 
 - **L-1 Adapter power with nothing connected** (`pending`: that BlueZ reports `Powered` changes
   on the adapter object to our stream). Start the app or `dcx watch` with Bluetooth on and no
-  paired device connected. `bluetoothctl power off`: the app shows "Bluetooth is off"; `power
-  on`: the state clears within a few seconds, with no device connecting. Repeat twice.
+  paired device connected. `bluetoothctl power off`: Add device shows "Bluetooth is off" and a
+  connected card turns not-connected; `power on`: within a few seconds Add device scans again and
+  paired cards appear, with no device connecting (`dcx --log debug` shows the relist). Repeat twice.
 - **L-2 No adapter at start** (`pending`: that `Session::default_adapter` fails while there is
   no adapter and that the 2 s poll then finds one). Stop the Bluetooth service
   (`sudo systemctl stop bluetooth`) or unplug a USB adapter, start the app: it must start and

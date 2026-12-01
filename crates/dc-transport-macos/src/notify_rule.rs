@@ -132,9 +132,29 @@ pub fn subscription_allowed(error: &MacError) -> bool {
     }
 }
 
+/// Whether the power poll must try to register for connect notifications now (review m13).
+///
+/// While nothing is registered and the adapter is usable (on, or off but present), a failed
+/// earlier attempt is tried again on every poll. macOS gives no notification when it becomes
+/// possible, so without this the stream would stay open and silent for devices.
+#[must_use]
+pub fn registration_due(ready: &Result<(), MacError>, registered: bool) -> bool {
+    !registered && matches!(ready, Ok(()) | Err(MacError::AdapterOff))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_registration_is_retried_while_the_adapter_is_usable() {
+        // Review m13: the retry does not wait for a readiness change.
+        assert!(registration_due(&Ok(()), false));
+        assert!(registration_due(&Err(MacError::AdapterOff), false));
+        assert!(!registration_due(&Ok(()), true));
+        assert!(!registration_due(&Err(MacError::AdapterMissing), false));
+        assert!(!registration_due(&Err(MacError::PermissionDenied), false));
+    }
 
     #[test]
     fn a_switched_off_radio_still_subscribes() {

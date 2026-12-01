@@ -22,7 +22,7 @@ use crate::identity_rule::{
     identity_outcome, identity_timed_out, is_current_target,
 };
 use crate::notify_rule::{
-    POWER_POLL, PowerWatch, notify_event, power_poll_due, subscription_allowed,
+    POWER_POLL, PowerWatch, notify_event, power_poll_due, registration_due, subscription_allowed,
 };
 use crate::raw::RawEvent;
 use objc2::rc::{Retained, autoreleasepool};
@@ -191,11 +191,22 @@ fn poll_power() {
         s.power.observe(&ready)
     })
     .flatten();
-    if let Some(event) = event {
-        let usable = matches!(ready, Ok(()) | Err(MacError::AdapterOff));
-        if usable && ensure_registered() {
+    let usable = matches!(ready, Ok(()) | Err(MacError::AdapterOff));
+    let registered = with_state(|s| s.connect.is_some()).unwrap_or(false);
+    if event.is_some() && usable {
+        if ensure_registered() {
             attach_existing();
         }
+    } else if registration_due(&ready, registered) {
+        // An earlier attempt failed while the adapter was usable: try again on every poll, since
+        // macOS gives no notification when it becomes possible (review m13).
+        if ensure_registered() {
+            attach_existing();
+        } else {
+            tracing::debug!("connect notification not registered yet; retrying at the next poll");
+        }
+    }
+    if let Some(event) = event {
         emit(vec![event]);
     }
     wake_after(POWER_POLL);
