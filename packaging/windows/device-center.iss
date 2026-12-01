@@ -43,7 +43,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\device-center.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\dc.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\dcx.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "device-center.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#SourceDir}\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion

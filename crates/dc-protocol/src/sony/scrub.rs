@@ -4,7 +4,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking Bluetooth addresses and device names inside a recorded Sony byte stream, for
-//! `dc record` fixtures (rule D7).
+//! `dcx record` fixtures (rule D7).
 //!
 //! A [`Scrubber`] takes one direction of one link, chunk by chunk. Complete frames are decoded;
 //! inside their payload it masks, in place and at the same length:

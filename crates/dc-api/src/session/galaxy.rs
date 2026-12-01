@@ -32,6 +32,33 @@
 //! - A write sends its SET once and then one 0x61, and counts only when the device reports the
 //!   value (plan call 1; see `write`). It is never re-sent, there is one at a time, and a setting
 //!   asked for while the init still waits for the first status is held until it arrives.
+//! - Write ordering (rule A5): a write handles every frame already received (the channel and the
+//!   decoded frames), and only then builds the SET from the readings, marks it pending and sends
+//!   it. Owed replies never hold or refuse a write. A 0x61 has no identity on the wire, so the
+//!   write is decided only by a report that comes after every 0x61 owed before its own is paid
+//!   off (each extended status pays one, oldest first). Until then the debt-paying statuses and
+//!   the update pushes (0x77, 0x84, 0x90, 0x92) are applied to every reading except the one the
+//!   write waits on (they are not discarded, and none of them settles the write). A write the
+//!   device does not answer in time ends `NotConfirmed`, and its own 0x61, if an older one was
+//!   paid, stays owed for 5 s more. An owed 0x61 is forgotten 30 s after its window closed; when
+//!   one is paid, the entry behind it takes the earlier forget time (the debt clock does not roll
+//!   forward under polling). An entry forgotten before its natural time (expiry + 30 s) leaves a
+//!   ghost until then (Amendment 3b): while one is live no status confirms a write, which ends
+//!   `NotConfirmed` (the reading still updates), as its late reply cannot be told from the
+//!   write's own. Quarantined statuses still pay off their entries (Ruling 3b-c), and a push
+//!   (0x77, 0x84, 0x90, 0x92 are never replies to a request of ours) may still decide a write
+//!   inside a ghost under the push rule. Forgiving a write's own 0x61 early leaves a ghost too.
+//!   Residual: a device that drops one reply costs spurious `NotConfirmed` for writes for up to
+//!   about 80 s after the drop (the heal bound the code gives); owed counts start at 0 on every
+//!   link. A write that ends unanswered after a status was quarantined for it leaves a short
+//!   ghost until its window end + 5 s (Ruling 3b-d), so its own slightly late reply cannot
+//!   confirm the next write. Short ghosts never chain: a write held only by another write's short
+//!   ghost ends `NotConfirmed` and leaves none (Ruling 3b-e).
+//!   Residual (Ruling 3b-d): a write's own reply arriving later than its short ghost, behind a late
+//!   ghost reply (two late replies in a row), is not told apart; and a run where every reply is one
+//!   write slot late is indistinguishable from the honest run: after a single late ghost reply,
+//!   back-to-back writes whose replies each come one slot late are each decided by the previous
+//!   write's reply.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -45,6 +72,7 @@ use dc_protocol::galaxy::frame::{Decoder, Frame, Framing, encode};
 use dc_protocol::galaxy::messages::{ExtendedStatus, Message, Request, decode};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_transport::Link;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
@@ -58,12 +86,14 @@ use self::values::{
     NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
     apply_status_update, apply_touch, apply_touch_lock, visit,
 };
-use self::write::PendingWrite;
+use self::write::{PendingWrite, keep_slot};
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::{ApiError, DeviceSnapshot};
 
+/// How long after its window closed an owed 0x61 is forgotten (RFCOMM is ordered and reliable).
+const OWED_FORGET: Duration = Duration::from_secs(30);
 /// How long to wait for the extended status after asking (the wait Sony's session uses).
 const REPLY_WAIT: Duration = Duration::from_secs(5);
 
@@ -109,6 +139,21 @@ struct Session {
     commands: mpsc::Receiver<SessionCommand>,
     /// When the reply to our last 0x61 stops counting as a reply; `None` once it arrived.
     status_due: Option<Instant>,
+    /// How many 0x61 we sent that no extended status has paid off yet, however long ago. A 0x61
+    /// has no identity on the wire, so a reply that comes after its 5 s cannot be told from the
+    /// answer to a later one: each extended status pays off one, oldest first, and a write
+    /// carries the count it found as its gate. An expired request stays owed until a status
+    /// pays it (a 0x61 the device pushed unasked pays one too: the wire cannot tell).
+    status_owed: Vec<OwedStatus>,
+    /// The sequence number the next 0x61 gets in `status_owed`.
+    status_seq: u64,
+    /// Ghosts (Amendment 3b): until when each owed 0x61 forgotten before its natural time could
+    /// still be answered. While one is live no status confirms a write, as its late reply and
+    /// the write's own cannot be told apart.
+    ghosts: Vec<Instant>,
+    /// Short ghosts left by writes that ended unanswered after a quarantine (Ruling 3b-d). They
+    /// hold a write undecided like a ghost but never make it leave one (Ruling 3b-e).
+    short_ghosts: Vec<Instant>,
     /// How many extended statuses arrived on this link.
     status_count: u32,
     /// The manager info went out on this link.
@@ -142,6 +187,10 @@ impl Session {
             state,
             commands,
             status_due: None,
+            status_owed: Vec::new(),
+            status_seq: 0,
+            ghosts: Vec::new(),
+            short_ghosts: Vec::new(),
             status_count: 0,
             manager_info_sent: false,
             initialised: false,
@@ -203,8 +252,44 @@ impl Session {
         let sent_at = Instant::now();
         let due = sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at);
         self.status_due = Some(due);
+        self.forget_expired_statuses();
+        let forget = due.checked_add(OWED_FORGET).unwrap_or(due);
+        self.status_owed.push(OwedStatus {
+            seq: self.status_seq,
+            forget,
+            natural: forget,
+        });
+        self.status_seq = self.status_seq.wrapping_add(1);
         self.send(&Request::ExtendedStatus).await?;
         Ok(due)
+    }
+
+    /// Owed 0x61 older than their forget time are dropped (a reply that late is not realistic).
+    pub(super) fn forget_expired_statuses(&mut self) {
+        let now = Instant::now();
+        for owed in &self.status_owed {
+            if owed.forget <= now && owed.natural > now {
+                self.ghosts.push(owed.natural);
+            }
+        }
+        self.status_owed.retain(|owed| owed.forget > now);
+        self.ghosts.retain(|until| *until > now);
+        self.short_ghosts.retain(|until| *until > now);
+    }
+
+    /// Whether a ghost is live: a reply may be a forgotten read's, so no status confirms a write.
+    fn quarantined(&self) -> bool {
+        let now = Instant::now();
+        self.ghosts
+            .iter()
+            .chain(&self.short_ghosts)
+            .any(|until| *until > now)
+    }
+
+    /// Whether a forgotten read's ghost (not a write's short one) is live (Ruling 3b-e).
+    fn read_ghost_live(&self) -> bool {
+        let now = Instant::now();
+        self.ghosts.iter().any(|until| *until > now)
     }
 
     /// Whether a 0x61 we sent may still be answered.
@@ -242,6 +327,23 @@ impl Session {
             SessionCommand::Refresh => self.request_status().await.map(|_| ()),
             SessionCommand::Close => Err(Stop::Closed),
         }
+    }
+
+    /// Handles everything already received: every chunk waiting in the channel, then every
+    /// decoded frame, in arrival order. Nothing is waited for. A write calls this right before it
+    /// is built, so that no frame the device sent before our SET can be read after it.
+    async fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => self.receive(None)?,
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(frame).await?;
+        }
+        Ok(())
     }
 
     /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
@@ -341,12 +443,44 @@ impl Session {
         } else {
             Freshness::Live { received_at: now }
         };
-        self.status_due = None;
+        self.forget_expired_statuses();
+        // A status pays off the oldest owed 0x61. It is a debt of the write in flight when that
+        // request was sent before the write's own 0x61: then it is not the write's answer.
+        let debt = self.debt() > 0;
+        // A status that pays off no owed 0x61 is old (Amendment 3a): its request was forgotten.
+        // So is one that comes while a ghost is live: it may be a forgotten read's (Amendment 3b).
+        let old =
+            !debt && self.write.is_some() && (self.status_owed.is_empty() || self.quarantined());
+        self.note_quarantine(old);
+        if !self.status_owed.is_empty() {
+            let paid = self.status_owed.remove(0);
+            // The debt clock does not roll forward: the entry now at the front is forgotten no
+            // later than the paid one would have been (Amendment 3).
+            if let Some(next) = self.status_owed.first_mut() {
+                next.forget = next.forget.min(paid.forget);
+            }
+        }
+        // Whatever else is owed, a status that arrives answers the last request, unless it pays
+        // a request older than the write in flight's own: that one is still to come.
+        if !debt {
+            self.status_due = None;
+        }
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
         let model = self.model;
-        self.state
-            .send_modify(|s| apply_extended(s, model, status, freshness));
+        let keep = self.pending_request().filter(|_| debt || old);
+        if old {
+            debug!("extended status pays no owed 0x61: applied except the write's own reading");
+        }
+        if debt {
+            debug!("extended status pays an older 0x61: applied except the write's own reading");
+            if let Some(write) = self.write.as_mut() {
+                write.paid = true;
+            }
+        }
+        self.modify(keep.as_ref(), |s| {
+            apply_extended(s, model, status, freshness);
+        });
         if !self.manager_info_sent {
             self.manager_info_sent = true;
             self.send(&Request::ManagerInfo).await?;
@@ -354,8 +488,64 @@ impl Session {
         Ok(())
     }
 
+    /// A status held back by a live ghost marks the write in flight (Ruling 3b-d).
+    fn note_quarantine(&mut self, old: bool) {
+        if old
+            && self.read_ghost_live()
+            && let Some(write) = self.write.as_mut()
+        {
+            write.quarantined = true;
+        }
+    }
+
+    /// How many owed 0x61 were sent before the write in flight's own: the statuses that pay them
+    /// off come before the answer to the write and are not it. 0 with no write in flight.
+    fn debt(&self) -> usize {
+        let Some(write) = &self.write else {
+            return 0;
+        };
+        let now = Instant::now();
+        self.status_owed
+            .iter()
+            .filter(|owed| owed.seq < write.start_seq && owed.forget > now)
+            .count()
+    }
+
+    /// Whether the write in flight still waits for a status that pays off an older 0x61: until
+    /// then no push decides it.
+    fn holds_pushes(&self) -> bool {
+        self.debt() > 0
+    }
+
+    /// The request of the write in flight.
+    fn pending_request(&self) -> Option<Request> {
+        self.write.as_ref().map(PendingWrite::request)
+    }
+
+    /// Changes the snapshot with `change`; with `keep` the reading that request writes is left
+    /// as it was, so a report that predates the write does not settle it.
+    fn modify(&self, keep: Option<&Request>, change: impl FnOnce(&mut DeviceSnapshot)) {
+        self.state.send_modify(|s| {
+            let before = keep.and(s.galaxy.clone());
+            change(s);
+            if let (Some(request), Some(before), Some(now)) =
+                (keep, before.as_ref(), s.galaxy.as_mut())
+            {
+                keep_slot(now, before, request);
+            }
+        });
+    }
+
     /// A push or reply other than the extended status.
     fn apply(&mut self, message: Message) {
+        let keep = self
+            .pending_request()
+            .filter(|_| self.holds_pushes() && is_held_push(&message));
+        self.apply_message(message, keep.as_ref());
+    }
+
+    /// Applies a message to the readings; with `keep` the reading of that write is left alone.
+    fn apply_message(&mut self, message: Message, keep: Option<&Request>) {
         let freshness = Freshness::Live {
             received_at: self.clock.now(),
         };
@@ -366,18 +556,16 @@ impl Session {
             Message::Status(update) => self
                 .state
                 .send_modify(|s| apply_status_update(s, model, update, freshness)),
-            Message::NoiseControl(mode) => self
-                .state
-                .send_modify(|s| apply_noise_control(s, model, mode, freshness)),
-            Message::AmbientLevel(level) => self
-                .state
-                .send_modify(|s| apply_ambient_level(s, model, level, freshness)),
-            Message::TouchLock(locked) => self
-                .state
-                .send_modify(|s| apply_touch_lock(s, model, locked, freshness)),
-            Message::Touch(raw) => self
-                .state
-                .send_modify(|s| apply_touch(s, model, raw, freshness)),
+            Message::NoiseControl(mode) => self.modify(keep, |s| {
+                apply_noise_control(s, model, mode, freshness);
+            }),
+            Message::AmbientLevel(level) => self.modify(keep, |s| {
+                apply_ambient_level(s, model, level, freshness);
+            }),
+            Message::TouchLock(locked) => self.modify(keep, |s| {
+                apply_touch_lock(s, model, locked, freshness);
+            }),
+            Message::Touch(raw) => self.modify(keep, |s| apply_touch(s, model, raw, freshness)),
             Message::Firmware(version) => self
                 .state
                 .send_modify(|s| apply_firmware(s, version, freshness)),
@@ -423,3 +611,24 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+
+/// The pushes a write in flight holds while it waits for the answer to its own 0x61.
+fn is_held_push(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::NoiseControl(_)
+            | Message::AmbientLevel(_)
+            | Message::TouchLock(_)
+            | Message::Touch(_)
+    )
+}
+
+/// An owed 0x61: its number in the order sent, and when it is forgotten.
+#[derive(Debug)]
+struct OwedStatus {
+    seq: u64,
+    forget: Instant,
+    /// When it would be forgotten with no hand-over: its expiry plus [`OWED_FORGET`]. An entry
+    /// forgotten before that leaves a ghost (Amendment 3b).
+    natural: Instant,
+}

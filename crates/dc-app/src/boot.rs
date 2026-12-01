@@ -33,7 +33,7 @@ pub enum Source {
 type DataDir = Box<dyn FnOnce() -> Result<PathBuf, String> + Send>;
 
 /// The directory the device-id key lives in: `XDG_DATA_HOME` (or `~/.local/share`) on Linux,
-/// as `dc` does.
+/// as `dcx` does.
 fn data_dir_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
     let var = |name: &str| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let base = if cfg!(windows) {
@@ -186,39 +186,38 @@ mod tests {
         .map_err(|e| e.to_string())
     }
 
-    /// Polls until the boot answers, returning the answer and the slowest `poll` call.
-    fn await_boot(boot: &mut Boot) -> (Result<DeviceManager, String>, Duration, bool) {
+    /// Polls until the boot answers (a hang guard of 10 s, not a measurement).
+    fn await_boot(boot: &mut Boot) -> Result<DeviceManager, String> {
         let started = Instant::now();
-        let mut slowest = Duration::ZERO;
-        let mut polled_pending = false;
         while started.elapsed() < Duration::from_secs(10) {
-            let t = Instant::now();
-            let answer = boot.poll();
-            slowest = slowest.max(t.elapsed());
-            match answer {
-                Some(answer) => return (answer, slowest, polled_pending),
-                None => polled_pending = true,
+            if let Some(answer) = boot.poll() {
+                return answer;
             }
             std::thread::sleep(Duration::from_millis(1));
         }
-        (
-            Err("boot did not answer".to_owned()),
-            slowest,
-            polled_pending,
-        )
+        Err("boot did not answer".to_owned())
     }
 
+    /// `poll` does no boot work and never waits for the boot thread: while the boot is held
+    /// (by a gate only this test opens), every `poll` answers "not yet" at once. Measured by
+    /// construction, not by a clock: a `poll` that waited for the boot would get the gate's
+    /// give-up error instead of `None`, so a loaded machine cannot change the outcome.
     #[test]
     fn boot_never_blocks_a_frame() {
-        let source = Source::Built(Box::new(|| {
-            std::thread::sleep(Duration::from_millis(300));
+        let (open, gate) = std::sync::mpsc::channel::<()>();
+        let source = Source::Built(Box::new(move || {
+            // Held until the test has polled; the bound only turns a hang into a failure.
+            gate.recv_timeout(Duration::from_secs(30))
+                .map_err(|_| "the gate was never opened: a poll waited for the boot".to_owned())?;
             manager()
         }));
         let mut boot = Boot::start(source, clock(), noop());
-        let (answer, slowest, was_pending) = await_boot(&mut boot);
-        assert!(was_pending, "the 300 ms boot answered at once");
-        assert!(slowest < Duration::from_millis(5), "poll took {slowest:?}");
-        assert!(answer.is_ok());
+        for _ in 0..1000 {
+            assert!(boot.poll().is_none(), "the held boot answered");
+        }
+        assert!(open.send(()).is_ok());
+        let answer = await_boot(&mut boot);
+        assert!(answer.is_ok(), "{:?}", answer.err());
         assert!(boot.poll().is_none(), "the answer is returned once");
     }
 
@@ -226,7 +225,7 @@ mod tests {
     fn boot_error_is_reported() {
         let source = Source::Built(Box::new(|| Err("BlueZ is not running".to_owned())));
         let mut boot = Boot::start(source, clock(), noop());
-        let (answer, _, _) = await_boot(&mut boot);
+        let answer = await_boot(&mut boot);
         assert_eq!(answer.err(), Some("BlueZ is not running".to_owned()));
     }
 
@@ -260,7 +259,7 @@ mod tests {
             noop(),
             data_dir,
         );
-        let (answer, _, _) = await_boot(&mut boot);
+        let answer = await_boot(&mut boot);
         assert!(answer.is_ok(), "{:?}", answer.err());
         assert!(!asked.load(Ordering::SeqCst));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -271,7 +270,7 @@ mod tests {
     fn replay_of_a_missing_file_is_an_error() {
         let source = Source::Replay(vec![PathBuf::from("/nonexistent/fixture.txt")]);
         let mut boot = Boot::start(source, clock(), noop());
-        let (answer, _, _) = await_boot(&mut boot);
+        let answer = await_boot(&mut boot);
         assert!(answer.is_err());
     }
 

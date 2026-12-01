@@ -1,10 +1,10 @@
-//! `dc`, the device-center command-line tool: list paired devices, show a device's state with
+//! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
 //! the freshness of every value, change a setting and wait for the device to confirm it, watch
-//! changes, record a device's frames as a fixture, scan for nearby devices and pair one (`dc scan`,
-//! `dc pair`, which confirms on a terminal and never pairs without one).
+//! changes, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
+//! `dcx pair`, which confirms on a terminal and never pairs without one).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
-//! command or the device it names is wrong (no match, or more than one; `dc pair` also uses it
+//! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
 //! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device did not
 //! confirm a change.
 
@@ -40,7 +40,7 @@ const NOT_CONFIRMED: u8 = 3;
 /// Exit code: the command or the device it names is wrong.
 const USAGE: u8 = 2;
 
-/// Why `dc` stops early: what to print and the exit code.
+/// Why `dcx` stops early: what to print and the exit code.
 #[derive(Debug)]
 struct Failure {
     code: u8,
@@ -132,7 +132,7 @@ fn find(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
             USAGE,
             format!(
                 "No paired device matches \"{query}\". Give its exact name or at least {} \
-                 characters of its id; `dc list` shows both.",
+                 characters of its id; `dcx list` shows both.",
                 select::MIN_PREFIX
             ),
         )),
@@ -158,7 +158,7 @@ fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
     let s = devices
         .into_iter()
         .find(|s| s.id == id)
-        .ok_or_else(|| Failure::new(1, "The device is no longer paired; check `dc list`."))?;
+        .ok_or_else(|| Failure::new(1, "The device is no longer paired; check `dcx list`."))?;
     if !settled {
         let _ = writeln!(
             io::stderr().lock(),
@@ -257,7 +257,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
                     format!(
                         "The current noise control of {} is not known ({}), so the level and \
                          voice setting cannot be kept. Give both --level and --voice, or try again \
-                         once `dc status` shows it.",
+                         once `dcx status` shows it.",
                         render::device(s),
                         reason(&s.listening)
                     ),
@@ -289,7 +289,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
                     format!(
                         "The current speak-to-chat configuration of {} is not known ({}), so the \
                          part you did not give cannot be kept. Give both --sensitivity and \
-                         --duration, or try again once `dc status` shows it.",
+                         --duration, or try again once `dcx status` shows it.",
                         render::device(s),
                         reason(&s.speak_to_chat_config)
                     ),
@@ -378,7 +378,7 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
 fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
     let device = render::device(s);
     match e {
-        ApiError::DeviceUnknown => format!("{device} is no longer paired; check `dc list`."),
+        ApiError::DeviceUnknown => format!("{device} is no longer paired; check `dcx list`."),
         ApiError::NotConnected => format!("{device} is not connected. Connect it and try again."),
         ApiError::FeatureNotOnModel { feature, model } => {
             format!("{} is not available on {model}.", capitalised(feature))
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!((got.ambient_level, got.focus_on_voice), (7, true));
     }
 
-    // A WritePending refusal cannot be reached from one `dc set` (the process holds one write),
+    // A WritePending refusal cannot be reached from one `dcx set` (the process holds one write),
     // so its text is pinned here: it says why and what to do, and exits through the same path as
     // every refusal.
     #[test]

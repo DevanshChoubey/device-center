@@ -3,7 +3,7 @@
 #   <out-dir>/device-center-<version>-<target>.tar.gz   (Linux and macOS)
 #   <out-dir>/device-center-<version>-<target>.zip      (Windows)
 # The archive holds one top-level directory, device-center-<version>-<target>/, with:
-#   device-center, dc                       the binaries (device-center.exe, dc.exe on Windows)
+#   device-center, dcx                       the binaries (device-center.exe, dcx.exe on Windows)
 #   LICENSE, LICENSING.md, NOTICE           our licence and the upstream notices
 #   README.md, CHANGELOG.md
 #   licenses/Inter-OFL-1.1.txt              licence of the embedded Inter font
@@ -97,7 +97,7 @@ dir="$stage/$name"
 mkdir -p "$dir/licenses"
 chmod 0755 "$dir" "$dir/licenses"
 
-for bin in device-center dc; do
+for bin in device-center dcx; do
   if [ ! -x "$bin_dir/$bin$exe" ]; then
     echo "missing executable $bin_dir/$bin$exe" >&2
     exit 1
@@ -142,10 +142,10 @@ Build command of the binaries:
 SRC
 (cd "$root" && "$python_cmd" scripts/third-party-licenses.py "$target" "$(native "$dir")")
 find "$dir" -type d -exec chmod 0755 {} +
-find "$dir" -type f ! -name "device-center$exe" ! -name "dc$exe" -exec chmod 0644 {} +
+find "$dir" -type f ! -name "device-center$exe" ! -name "dcx$exe" -exec chmod 0644 {} +
 
 # Check what was staged: everything promised is there. The archive is checked again below.
-for want in "device-center$exe" "dc$exe" LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
+for want in "device-center$exe" "dcx$exe" LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
   licenses/Inter-OFL-1.1.txt THIRD-PARTY-LICENSES.md SOURCE licenses/Apache-2.0.txt \
   licenses/rust-std/COPYRIGHT-library.html; do
   if [ ! -f "$dir/$want" ]; then
@@ -167,7 +167,7 @@ if [ -n "$exe" ]; then
   rm -f "$zip"
   (cd "$stage" && 7z a -tzip -bd "$(native "$zip")" "$name" > /dev/null)
   listing=$(7z l -ba "$(native "$zip")")
-  for want in "device-center$exe" "dc$exe" THIRD-PARTY-LICENSES.md SOURCE LICENSE; do
+  for want in "device-center$exe" "dcx$exe" THIRD-PARTY-LICENSES.md SOURCE LICENSE; do
     # 7z lists Windows separators.
     if ! printf '%s\n' "$listing" | tr -d '\r' | tr '\\' / | grep -E " ${name}/${want}\$" > /dev/null; then
       echo "zip is missing $want" >&2
@@ -189,7 +189,7 @@ tarball="$out_dir/$name.tar.gz"
 
 # Check what was written (no `grep -q` here: it can SIGPIPE the printf under pipefail): everything promised is there, and the binaries are executable.
 listing=$("$tar_cmd" -tvzf "$tarball")
-for want in device-center dc LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
+for want in device-center dcx LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
   licenses/Inter-OFL-1.1.txt THIRD-PARTY-LICENSES.md SOURCE licenses/Apache-2.0.txt; do
   if ! printf '%s\n' "$listing" | grep -E " ${name}/${want}\$" > /dev/null; then
     echo "archive is missing $want" >&2
@@ -201,7 +201,7 @@ if ! printf '%s\n' "$listing" | grep -E " ${name}/licenses/third-party/[^/]+/[^/
   exit 1
 fi
 echo "third-party licence files in the archive: $(printf '%s\n' "$listing" | grep -cE " ${name}/licenses/third-party/[^/]+/[^/]+\$")" >&2
-for bin in device-center dc; do
+for bin in device-center dcx; do
   if ! printf '%s\n' "$listing" | grep -E " ${name}/${bin}\$" | grep '^-rwxr-xr-x' > /dev/null; then
     echo "$bin is not executable in the archive" >&2
     exit 1

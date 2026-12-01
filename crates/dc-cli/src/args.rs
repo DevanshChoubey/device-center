@@ -8,11 +8,11 @@ use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
 };
 
-/// dc: your Bluetooth headphones from the command line (device-center).
+/// dcx: your Bluetooth headphones from the command line (device-center).
 ///
 /// Every value is shown with how fresh it is; a change counts only once the device confirms it.
 #[derive(Debug, Parser)]
-#[command(name = "dc", version)]
+#[command(name = "dcx", version)]
 pub(crate) struct Cli {
     /// Replay a recorded fixture instead of using Bluetooth (repeat for several devices).
     #[cfg(feature = "replay")]
@@ -33,19 +33,19 @@ pub(crate) enum Command {
     /// Battery, noise control, equalizer, firmware and the other settings of one device, with their
     /// freshness.
     Status {
-        /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
     /// Change a setting; waits for the device to confirm it.
     Set {
-        /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
         #[command(subcommand)]
         change: Change,
     },
     /// Print a line on every change until Ctrl-C.
     Watch {
-        /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
     /// List the Bluetooth devices nearby that can be paired, for `--seconds` or until Ctrl-C.
@@ -59,12 +59,12 @@ pub(crate) enum Command {
     },
     /// Pair a nearby device with this computer, after you confirm what pairing does.
     Pair {
-        /// Id prefix (at least 4 hex characters, see `dc scan`) or exact name.
+        /// Id prefix (at least 4 hex characters, see `dcx scan`) or exact name.
         device: String,
     },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {
-        /// Id prefix (at least 4 hex characters, see `dc list`) or exact name.
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
         /// The fixture file to write (it is replaced).
         #[arg(long, value_name = "FILE")]
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn eq_preset_names_use_underscores() {
-        let cli = Cli::try_parse_from(["dc", "set", "x", "eq", "bass_boost"]).unwrap();
+        let cli = Cli::try_parse_from(["dcx", "set", "x", "eq", "bass_boost"]).unwrap();
         let Command::Set {
             change: Change::Eq { preset },
             ..
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn eq_bands_take_six_values_from_minus_10_to_10() {
         let cli = Cli::try_parse_from([
-            "dc", "set", "x", "eq-bands", "-10", "0", "1", "2", "3", "10",
+            "dcx", "set", "x", "eq-bands", "-10", "0", "1", "2", "3", "10",
         ])
         .unwrap();
         let Command::Set {
@@ -351,10 +351,10 @@ mod tests {
         };
         assert_eq!(bands, vec![-10, 0, 1, 2, 3, 10]);
         assert!(
-            Cli::try_parse_from(["dc", "set", "x", "eq-bands", "0", "0", "0", "0", "0"]).is_err()
+            Cli::try_parse_from(["dcx", "set", "x", "eq-bands", "0", "0", "0", "0", "0"]).is_err()
         );
         assert!(
-            Cli::try_parse_from(["dc", "set", "x", "eq-bands", "0", "0", "0", "0", "0", "11"])
+            Cli::try_parse_from(["dcx", "set", "x", "eq-bands", "0", "0", "0", "0", "0", "11"])
                 .is_err()
         );
     }
@@ -362,15 +362,15 @@ mod tests {
     #[test]
     fn level_is_0_to_20() {
         assert!(
-            Cli::try_parse_from(["dc", "set", "x", "mode", "ambient", "--level", "20"]).is_ok()
+            Cli::try_parse_from(["dcx", "set", "x", "mode", "ambient", "--level", "20"]).is_ok()
         );
         assert!(
-            Cli::try_parse_from(["dc", "set", "x", "mode", "ambient", "--level", "21"]).is_err()
+            Cli::try_parse_from(["dcx", "set", "x", "mode", "ambient", "--level", "21"]).is_err()
         );
     }
 
     fn change(args: &[&str]) -> Change {
-        let mut all = vec!["dc", "set", "x"];
+        let mut all = vec!["dcx", "set", "x"];
         all.extend_from_slice(args);
         let Command::Set { change, .. } = Cli::try_parse_from(all).unwrap().command else {
             panic!("not a set command");
@@ -393,12 +393,12 @@ mod tests {
             };
             assert_eq!(when.setting(), want, "{word}");
         }
-        assert!(Cli::try_parse_from(["dc", "set", "x", "auto-power-off", "2h"]).is_err());
+        assert!(Cli::try_parse_from(["dcx", "set", "x", "auto-power-off", "2h"]).is_err());
     }
 
     #[test]
     fn speak_to_chat_config_needs_at_least_one_part() {
-        assert!(Cli::try_parse_from(["dc", "set", "x", "speak-to-chat-config"]).is_err());
+        assert!(Cli::try_parse_from(["dcx", "set", "x", "speak-to-chat-config"]).is_err());
         let Change::SpeakToChatConfig {
             sensitivity,
             duration,

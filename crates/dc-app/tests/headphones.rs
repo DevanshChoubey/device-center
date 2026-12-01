@@ -193,16 +193,45 @@ fn try_again_sends_exactly_one_write() {
     rig.click("Ambient Sound");
     rig.at("14:28:07");
     assert!(rig.has("Try again"));
+    // The first read-back never got a reply. The session forgets that owed reply 30 s after its
+    // 5 s window, so a retry before then could not tell the device's late answer from its own.
+    rig.at("14:28:40");
+    assert!(rig.has("Try again"));
     rig.click("Try again");
     assert!(rig.core().write_pending(rig.device().id));
     // The fixture holds one retry: a second write, or a different one, is not in it and closes
     // the link, so a connected link and a confirmed mode are one write that matched.
-    rig.at("14:28:09");
+    rig.at("14:28:42");
     assert_eq!(rig.selected("Ambient Sound"), Some(true));
-    rig.at("14:28:30");
+    rig.at("14:29:05");
     assert!(connected(&rig));
     assert_eq!(rig.selected("Ambient Sound"), Some(true));
     assert!(!rig.has("Try again"));
+}
+
+// derived-doc: the session's owed-reply rule (docs in dc-api sony_v1.rs, Amendment 2): the first
+// read-back's reply never came, so for 35 s the next reply of that setting pays that debt and
+// cannot confirm a write. The fixture's one reply to the retry at t = 7 s is that reply: the
+// retry ends not confirmed, the mode stays as it was, and 'Try again' is offered again.
+#[test]
+fn try_again_within_35_s_of_a_dropped_reply_is_not_confirmed_again() {
+    let mut rig = at_the_click("xm4_mock_write_retry_soon_derived.txt");
+    rig.click("Ambient Sound");
+    rig.at("14:28:07");
+    assert!(rig.has("Try again"));
+    rig.click("Try again");
+    assert!(rig.core().write_pending(rig.device().id));
+    rig.at("14:28:20");
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Failed {
+            requested: ListeningMode::Ambient,
+            still: ListeningMode::NoiseCancelling,
+        }
+    );
+    assert_eq!(rig.selected("Noise Cancelling"), Some(true));
+    assert!(rig.has("Try again"));
+    assert!(connected(&rig));
 }
 
 #[test]

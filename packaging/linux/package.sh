@@ -8,7 +8,7 @@
 #   <stage-dir>  the staged device-center-<version>-<target>/ directory
 #   <out-dir>    where device-center_<version>_<arch>.deb is written
 #
-# Installs /usr/bin/device-center and /usr/bin/dc, the .desktop file, the icon (hicolor PNGs and
+# Installs /usr/bin/device-center and /usr/bin/dcx, the .desktop file, the icon (hicolor PNGs and
 # SVG), and the licences, SOURCE and third-party licence texts under /usr/share/doc/device-center.
 # Needs dpkg-deb and objdump (both on Ubuntu runners). Nothing is downloaded.
 set -euo pipefail
@@ -26,12 +26,12 @@ case "$target" in
   aarch64-unknown-linux-gnu) arch=arm64 ;;
   *) echo "package: no Debian architecture for $target" >&2; exit 2 ;;
 esac
-for bin in device-center dc; do
+for bin in device-center dcx; do
   [[ -x "$stage/$bin" ]] || { echo "package: missing $stage/$bin" >&2; exit 2; }
 done
 
 # The libc6 floor is read from the binaries (the newest GLIBC_ symbol version), not guessed.
-glibc=$(for bin in device-center dc; do objdump -T "$stage/$bin"; done \
+glibc=$(for bin in device-center dcx; do objdump -T "$stage/$bin"; done \
   | { grep -o 'GLIBC_[0-9.]*' || true; } | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
 if [[ -z "$glibc" ]]; then
   echo "package: no GLIBC_ symbols in the binaries; the libc6 floor cannot be set" >&2
@@ -46,7 +46,7 @@ doc="$deb_root/usr/share/doc/device-center"
 icons="$deb_root/usr/share/icons/hicolor"
 mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/bin" "$deb_root/usr/share/applications" \
   "$icons/scalable/apps" "$doc"
-cp "$stage/device-center" "$stage/dc" "$deb_root/usr/bin/"
+cp "$stage/device-center" "$stage/dcx" "$deb_root/usr/bin/"
 cp "$here/device-center.desktop" "$deb_root/usr/share/applications/device-center.desktop"
 for size in 16 24 32 48 64 128 256 512; do
   mkdir -p "$icons/${size}x${size}/apps"
@@ -60,7 +60,7 @@ for f in LICENSE LICENSING.md NOTICE README.md CHANGELOG.md SOURCE THIRD-PARTY-L
 done
 find "$deb_root" -type d -exec chmod 0755 {} +
 find "$deb_root" -type f -exec chmod 0644 {} +
-chmod 0755 "$deb_root/usr/bin/device-center" "$deb_root/usr/bin/dc"
+chmod 0755 "$deb_root/usr/bin/device-center" "$deb_root/usr/bin/dcx"
 size_kb="$(du -sk "$deb_root" | cut -f1)"
 sed -e "s/@VERSION@/$version/" -e "s/@ARCH@/$arch/" -e "s/@SIZE_KB@/$size_kb/" \
   -e "s/@GLIBC@/$glibc/" "$here/control.in" > "$deb_root/DEBIAN/control"
@@ -71,7 +71,7 @@ SOURCE_DATE_EPOCH="$epoch" dpkg-deb --root-owner-group -Zxz --build "$deb_root" 
 # Check what was written.
 dpkg-deb --info "$deb" > /dev/null
 contents=$(dpkg-deb --contents "$deb")
-for want in ./usr/bin/device-center ./usr/bin/dc ./usr/share/applications/device-center.desktop \
+for want in ./usr/bin/device-center ./usr/bin/dcx ./usr/share/applications/device-center.desktop \
   ./usr/share/icons/hicolor/256x256/apps/device-center.png \
   ./usr/share/icons/hicolor/scalable/apps/device-center.svg \
   ./usr/share/doc/device-center/copyright ./usr/share/doc/device-center/SOURCE \
@@ -81,7 +81,7 @@ for want in ./usr/bin/device-center ./usr/bin/dc ./usr/share/applications/device
     exit 1
   fi
 done
-for bin in device-center dc; do
+for bin in device-center dcx; do
   if ! printf '%s\n' "$contents" | grep -E " \./usr/bin/${bin}\$" | grep '^-rwxr-xr-x' > /dev/null; then
     echo "package: /usr/bin/$bin is not executable in the .deb" >&2
     exit 1

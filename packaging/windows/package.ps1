@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 # iscc resolves relative paths against the .iss file's folder, so hand it absolute ones.
 $OutDir = (Resolve-Path $OutDir).Path
 $StageDir = (Resolve-Path $StageDir).Path
-foreach ($f in 'device-center.exe', 'dc.exe', 'LICENSE', 'SOURCE', 'THIRD-PARTY-LICENSES.md') {
+foreach ($f in 'device-center.exe', 'dcx.exe', 'LICENSE', 'SOURCE', 'THIRD-PARTY-LICENSES.md') {
   if (-not (Test-Path (Join-Path $StageDir $f))) { throw "missing $f in $StageDir" }
 }
 # The text shown before installing names the version; written with Windows line ends.

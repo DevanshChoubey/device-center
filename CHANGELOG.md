@@ -3,6 +3,19 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## 0.1.2
+
+The command-line tool is now `dcx`, not `dc`.
+
+### Changed
+
+- The CLI binary is renamed from `dc` to `dcx`. `dc` clashed with the system calculator on Linux
+  (Debian and Ubuntu package `dc`, `/usr/bin/dc`) and on macOS (`/usr/bin/dc`), and it blocked the
+  0.1.1 `.deb` from installing. The `.deb`, `.dmg`, `.exe` installer and archives now ship `dcx`
+  (`dcx.exe` on Windows). Commands and options are unchanged: `dcx list`, `dcx status`, `dcx set`,
+  `dcx watch`, `dcx record`, `dcx scan`, `dcx pair`. The crate is still `dc-cli`.
+- The app's "use the CLI" notices and the pairing copy name `dcx`.
+
 ## 0.1.1
 
 Installers: .deb for Debian/Ubuntu, .dmg for macOS, .exe for Windows; Windows and macOS builds

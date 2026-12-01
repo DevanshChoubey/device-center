@@ -75,7 +75,7 @@ pub struct ManagerConfig {
     /// below 100 ms is raised to 100 ms, so a reopen never runs in a busy loop.
     pub reconnect_backoff_ms: Vec<u64>,
     /// Where every raw chunk of every control-channel link goes, if anywhere (for
-    /// `dc --trace-frames` and `dc record`; see [`frames`](crate::frames)). `None` by default:
+    /// `dcx --trace-frames` and `dcx record`; see [`frames`](crate::frames)). `None` by default:
     /// raw frames are never logged unless asked for (rule D8).
     pub frames: Option<FrameSink>,
 }

@@ -19,26 +19,26 @@ cat <<NOTES
 through BlueZ (\`bluetoothd\`).
 
 - Debian and Ubuntu: \`sudo apt install ./device-center_${version}_amd64.deb\` (or \`_arm64.deb\`).
-  It installs \`device-center\` (the app, also in the applications menu) and \`dc\` (the command
+  It installs \`device-center\` (the app, also in the applications menu) and \`dcx\` (the command
   line) in \`/usr/bin\`.
 - Other distributions: \`device-center-${version}-x86_64-unknown-linux-gnu.tar.gz\` (or
-  \`aarch64-unknown-linux-gnu\`); unpack it and run \`./device-center\` or \`./dc\`.
+  \`aarch64-unknown-linux-gnu\`); unpack it and run \`./device-center\` or \`./dcx\`.
 - Before you start, stop any other app that holds the headphones' control channel, for example
   \`systemctl --user stop sonyd\`.
 
 **macOS** (\`aarch64\` is Apple silicon, \`x86_64\` is Intel): open
-\`device-center-${version}-<target>.dmg\` and drag Device Center to Applications. The \`dc\`
+\`device-center-${version}-<target>.dmg\` and drag Device Center to Applications. The \`dcx\`
 command-line tool is next to it in the disk image; copy it somewhere on your \`PATH\`. The
 \`.tar.gz\` holds the same two programs.
 
 **Windows** (x86_64): \`device-center-${version}-x86_64-pc-windows-msvc-setup.exe\` installs for
 the current user (no administrator rights needed) and adds Device Center to the Start menu;
-\`dc.exe\` is in the installation folder. The \`.zip\` holds the same programs.
+\`dcx.exe\` is in the installation folder. The \`.zip\` holds the same programs.
 
 > [!IMPORTANT]
 > **On Windows and macOS this version cannot reach Bluetooth devices yet.** The app opens, but
 > its home page shows the error "device-center could not start: device-center reaches Bluetooth
-> devices only on Linux so far", and \`dc\` prints the same error and exits. No device can be
+> devices only on Linux so far", and \`dcx\` prints the same error and exits. No device can be
 > listed, read or changed there. Windows and macOS support is in progress.
 
 ### Unsigned binaries

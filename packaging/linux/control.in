@@ -15,4 +15,4 @@ Description: Desktop app and command line for Bluetooth headphones
  setting counts as changed only when the device confirms it. Local only: no
  account, no network, no telemetry.
  .
- The device-center program is the desktop app; dc is the command line.
+ The device-center program is the desktop app; dcx is the command line.
