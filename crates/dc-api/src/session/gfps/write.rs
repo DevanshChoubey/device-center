@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::{OWED_FORGET, REPLY_TIMEOUT, Session, Stop};
+use super::{Ghost, OWED_FORGET, REPLY_TIMEOUT, Session, Stop};
 use crate::gfps_snapshot::GfpsReadings;
 use crate::session::reading::time_out;
 use crate::{ApiError, GfpsSetting, Setting, WriteOutcome};
@@ -44,6 +44,8 @@ pub(super) struct PendingWrite {
     pub(super) paid: bool,
     /// A reply arrived in this write's window (it may have been quarantined, Ruling 3b-c).
     pub(super) replied: bool,
+    /// A forgotten read's ghost (not just a write's short ghost) quarantined a reply (3b-e).
+    pub(super) long_quarantined: bool,
     /// Sent while an owed reply could not be recorded: no reply may confirm it.
     pub(super) undecidable: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -146,6 +148,7 @@ impl Session {
             due,
             paid: false,
             replied: false,
+            long_quarantined: false,
             undecidable: self.owed_untracked(),
             reply,
         });
@@ -267,15 +270,21 @@ impl Session {
             // A reply was received and quarantined: it owes no new debt (Ruling 3b-c), but the
             // write's own slightly late reply gets a short ghost: window end + one reply
             // timeout (Ruling 3b-d).
-            Some(w) if !w.paid => {
+            // Only when a forgotten read's ghost quarantined it (Ruling 3b-e: short ghosts never
+            // chain: a write held by another write's short ghost leaves none).
+            Some(w) if !w.paid && w.long_quarantined => {
                 let until = w.due.checked_add(REPLY_TIMEOUT).unwrap_or(w.due);
-                self.ghosts.push(until);
+                self.ghosts.push(Ghost { until, short: true });
             }
+            Some(w) if !w.paid => {}
             Some(w) => {
                 // No debt is recorded, yet the SET's own reply may still come until its
                 // natural forget time: a ghost (Amendment 3b).
                 let until = w.due.checked_add(OWED_FORGET).unwrap_or(w.due);
-                self.ghosts.push(until);
+                self.ghosts.push(Ghost {
+                    until,
+                    short: false,
+                });
             }
             None => {}
         }

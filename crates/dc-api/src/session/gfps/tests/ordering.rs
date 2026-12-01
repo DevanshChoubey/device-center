@@ -762,7 +762,7 @@ async fn not_reported_battery_is_not_read_yet_on_the_next_link() {
 // writes do not keep spawning ghosts. One GET is dropped (owed until ~35 s) and W1 at ~5 s pays
 // it, leaving a ghost until ~40 s. Writes every 15 s from 35 s: the one at 35 s is inside the
 // ghost (NotConfirmed), the one at 50 s is after it and is Confirmed (the first write after the
-// ghost lapses heals, at most ~70 s after a drop).
+// ghost lapses heals, at most ~80 s after a drop).
 #[tokio::test(start_paused = true)]
 async fn writes_every_fifteen_seconds_heal_once_the_ghost_lapses() {
     let mut r = i1_ghost().await; // ~10.1 s, W1 NotConfirmed, ghost until ~40 s
@@ -830,4 +830,57 @@ async fn g4_old_value_refusal_is_not_confirmed_on_both_paths() {
         .await;
         assert_eq!(out, Some(Ok(WriteOutcome::NotConfirmed)), "{name}");
     }
+}
+
+/// Ruling 3b-e: one reply is dropped and W1 leaves a ghost until ~40 s; writes then go out every
+/// `cadence_ms` from 35 s, each one answered at once with its own target (the device applied it).
+/// Returns the send times (seconds after the drop) and outcomes of the first `count` writes.
+async fn writes_at_a_cadence(cadence_ms: u64, count: usize) -> Vec<(u64, WriteOutcome)> {
+    let mut r = i1_ghost().await; // ~10.1 s
+    advance(Duration::from_millis(24_900)).await; // 35 s
+    let mut out = Vec::new();
+    let mut at_ms: u64 = 35_000;
+    for i in 0..count {
+        let (target, bit) = if i % 2 == 0 {
+            (AncState::Transparency, TRANSPARENCY)
+        } else {
+            (AncState::Off, OFF)
+        };
+        let w = r.set(target).await;
+        assert_eq!(r.sent(), Some(set_frame(0xe8, bit)), "write {i}");
+        r.receive(notify(0xe8, bit)).await;
+        r.wait(5_001).await; // the window closes if the reply was quarantined
+        out.push((
+            at_ms / 1000,
+            settled(w).expect("settled").expect("no error"),
+        ));
+        advance(Duration::from_millis(cadence_ms - 5_001)).await;
+        at_ms += cadence_ms;
+    }
+    out
+}
+
+// Ruling 3b-e: short ghosts never chain. Writes every 8 s (and every 6 s) from 35 s, each applied
+// by the device: NotConfirmed while a ghost is live, and a Confirmed within ~85 s of the drop.
+// Without 3b-e each quarantined write left a short ghost that covered the next write, for ever.
+#[tokio::test(start_paused = true)]
+async fn writes_every_eight_seconds_heal_within_eighty_five_seconds() {
+    let out = writes_at_a_cadence(8_000, 7).await;
+    assert_eq!(out[0].1, WriteOutcome::NotConfirmed, "{out:?}");
+    let first = out
+        .iter()
+        .find(|(_, o)| *o == WriteOutcome::Confirmed)
+        .unwrap_or_else(|| panic!("never confirmed: {out:?}"));
+    assert!(first.0 <= 85, "first Confirmed at {} s: {out:?}", first.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_six_seconds_heal_within_eighty_five_seconds() {
+    let out = writes_at_a_cadence(6_000, 9).await;
+    assert_eq!(out[0].1, WriteOutcome::NotConfirmed, "{out:?}");
+    let first = out
+        .iter()
+        .find(|(_, o)| *o == WriteOutcome::Confirmed)
+        .unwrap_or_else(|| panic!("never confirmed: {out:?}"));
+    assert!(first.0 <= 85, "first Confirmed at {} s: {out:?}", first.0);
 }

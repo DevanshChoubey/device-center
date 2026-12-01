@@ -139,7 +139,7 @@ struct Session {
     /// Ghosts (Amendment 3b): for each owed entry forgotten earlier than its natural forget time
     /// (the hand-over's inherited deadline, a timed-out write that added no debt), the time its
     /// reply may still arrive until. While one is live no frame confirms a write.
-    ghosts: Vec<Instant>,
+    ghosts: Vec<Ghost>,
 }
 
 impl Session {
@@ -309,16 +309,23 @@ impl Session {
             && *front > paid
         {
             // forgotten earlier than its own natural time: its reply may still come
-            self.ghosts.push(*front);
+            self.ghosts.push(Ghost {
+                until: *front,
+                short: false,
+            });
             *front = paid;
         }
     }
 
-    /// A reply may still arrive for an entry that was forgotten early (Amendment 3b).
-    fn ghost_live(&mut self) -> bool {
+    /// Whether a reply may still arrive for an entry that was forgotten early (Amendment 3b),
+    /// and whether a ghost of a forgotten read (not only a write's short ghost) is live.
+    fn ghost_state(&mut self) -> (bool, bool) {
         let now = Instant::now();
-        self.ghosts.retain(|until| *until > now);
-        !self.ghosts.is_empty()
+        self.ghosts.retain(|g| g.until > now);
+        (
+            !self.ghosts.is_empty(),
+            self.ghosts.iter().any(|g| !g.short),
+        )
     }
 
     /// Whether a GET we sent has not been answered and its wait has not run out.
@@ -496,7 +503,12 @@ impl Session {
         self.last_anc = Some(status);
         // A write sent while a debt could not be recorded is never decided by a reply, nor is
         // one while a ghost is live (Amendment 3b).
-        let late = late || self.write.as_ref().is_some_and(|w| w.undecidable) || self.ghost_live();
+        let (ghost, long_ghost) = self.ghost_state();
+        if long_ghost && let Some(write) = self.write.as_mut() {
+            // Ruling 3b-e: only a forgotten read's ghost earns the write a short ghost
+            write.long_quarantined = true;
+        }
+        let late = late || self.write.as_ref().is_some_and(|w| w.undecidable) || ghost;
         let requested = self.write.as_ref().map(PendingWrite::requested);
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
@@ -729,6 +741,14 @@ fn no_reply(s: &mut DeviceSnapshot) {
         fix(&mut g.noise_control);
         fix(&mut g.noise_modes);
     }
+}
+
+/// A reply that may still arrive for a request that was forgotten early.
+struct Ghost {
+    /// Until when it may arrive.
+    until: Instant,
+    /// A write's own short ghost (Ruling 3b-d), which never earns another write one (3b-e).
+    short: bool,
 }
 
 #[cfg(test)]
