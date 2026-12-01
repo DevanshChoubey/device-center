@@ -588,6 +588,10 @@ async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed()
         line(40_010, "in", 0x1b04, &[]),
         line(40_020, "out", GET_ANC, &[]),
         line(40_030, "in", 0x1b05, &[1]),
+        line(60_000, "out", SET_ANC, &[0]),
+        line(60_010, "in", 0x1b04, &[]),
+        line(60_020, "out", GET_ANC, &[]),
+        line(60_030, "in", 0x1b05, &[0]),
     ]);
     let transport = replay(&script(MOMENTUM4, &extra));
     let mut h = start(Arc::new(transport.clone()));
@@ -619,8 +623,18 @@ async fn a_dropped_read_costs_the_writes_inside_30_s_and_the_next_is_confirmed()
     let second = h
         .manager()
         .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(true)));
-    assert_eq!(answer(&second).await, Ok(dc_api::WriteOutcome::Confirmed));
+    // amendment 3b: the read-back of the write at 20 s was forgotten at 36.1 s, before its
+    // natural 55.0 s, so this write is quarantined (it was Confirmed under amendment 3)
+    assert_eq!(
+        answer(&second).await,
+        Ok(dc_api::WriteOutcome::NotConfirmed)
+    );
     h.at(60_000).await;
+    let third = h
+        .manager()
+        .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(false)));
+    assert_eq!(answer(&third).await, Ok(dc_api::WriteOutcome::Confirmed));
+    h.at(80_000).await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
@@ -735,11 +749,19 @@ const NOT_CONFIRMED: Result<dc_api::WriteOutcome, ApiError> =
 // at 6.1 s, so it is forgotten at 36.1 s.
 
 #[tokio::test(start_paused = true)]
-async fn after_a_drop_the_write_at_40_s_is_confirmed_though_one_at_10_s_read_the_setting() {
-    let (outcomes, mismatches) =
-        after_a_drop(&[Do::Write(10_000, false), Do::Write(40_000, true)]).await;
+async fn after_a_drop_the_write_at_40_s_is_quarantined_by_the_ghost_and_one_at_80_s_is_confirmed() {
+    // Amendment 3 alone confirmed the write at 40 s. Under amendment 3b the read-back of the
+    // write at 10 s inherited the dropped read's clock and was forgotten at 36.1 s, before its
+    // natural 45.0 s: a ghost until then, so the write at 40 s is NotConfirmed; the one at 80 s
+    // is Confirmed.
+    let (outcomes, mismatches) = after_a_drop(&[
+        Do::Write(10_000, false),
+        Do::Write(40_000, true),
+        Do::Write(80_000, false),
+    ])
+    .await;
     assert_eq!(mismatches, Vec::<String>::new());
-    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
+    assert_eq!(outcomes, [NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -748,16 +770,21 @@ async fn after_a_drop_refreshing_every_20_s_does_not_keep_the_debt_alive() {
         Do::Refresh(21_000),
         Do::Refresh(41_000),
         Do::Write(42_000, false),
+        Do::Write(60_000, true),
     ])
     .await;
     assert_eq!(mismatches, Vec::<String>::new());
-    assert_eq!(outcomes, [CONFIRMED]);
+    // amendment 3b: the read of 21 s inherited the dropped read's clock and was forgotten at
+    // 36.1 s, before its natural 56.0 s, so the write at 42 s is quarantined; the one at 60 s
+    // is Confirmed
+    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn after_a_drop_writes_every_25_s_heal_once_the_debt_is_forgotten() {
+async fn after_a_drop_writes_every_25_s_heal_once_the_ghost_lapses() {
     // writes at 10 s and 35 s are inside the debt (forgotten at 36.1 s) and end NotConfirmed;
-    // the one at 60 s starts clean, and so does the one at 85 s
+    // amendment 3b: the read-back of the write at 35 s was forgotten at 36.1 s, before its
+    // natural 70.0 s, so the write at 60 s is quarantined too; the one at 85 s is Confirmed
     let (outcomes, mismatches) = after_a_drop(&[
         Do::Write(10_000, false),
         Do::Write(35_000, true),
@@ -768,7 +795,7 @@ async fn after_a_drop_writes_every_25_s_heal_once_the_debt_is_forgotten() {
     assert_eq!(mismatches, Vec::<String>::new());
     assert_eq!(
         outcomes,
-        [NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED, CONFIRMED]
+        [NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]
     );
 }
 
@@ -829,12 +856,20 @@ async fn an_error_reply_that_pays_off_an_old_read_does_not_refuse_the_write() {
 /// forgotten by 37 s while its own reply is still coming. `rest` follows, then a write "off" at
 /// 37 s.
 async fn forgotten_read_then_write(rest: Vec<String>) -> Result<dc_api::WriteOutcome, ApiError> {
+    forgotten_read_then_write_at(37_000, rest).await
+}
+
+/// As [`forgotten_read_then_write`], the write asked for at `at` ms (the SET goes out then).
+async fn forgotten_read_then_write_at(
+    at: u32,
+    rest: Vec<String>,
+) -> Result<dc_api::WriteOutcome, ApiError> {
     let mut extra = refresh_lines(1_000, None);
     extra.extend(refresh_lines(20_000, None));
     extra.push(line(21_000, "in", 0x1b05, &[1]));
-    extra.push(line(37_000, "out", SET_ANC, &[0]));
+    extra.push(line(at, "out", SET_ANC, &[0]));
     extra.extend(rest);
-    let (outcome, mismatches) = anc_off_after(extra, &[1_000, 20_000], 37_000).await;
+    let (outcome, mismatches) = anc_off_after(extra, &[1_000, 20_000], u64::from(at)).await;
     assert_eq!(mismatches, Vec::<String>::new());
     outcome
 }
@@ -855,7 +890,7 @@ async fn a_late_reply_to_a_forgotten_read_does_not_confirm_a_refused_write() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_late_reply_to_a_forgotten_read_with_the_old_value_does_not_end_an_applied_write() {
+async fn a_late_reply_to_a_forgotten_read_with_the_old_value_inside_a_ghost_is_not_confirmed() {
     // G5, the mirror of G4. The late reply says "on", the state before the SET; the device then
     // applies the SET and the read-back says "off": Confirmed.
     // derived-upstream: as G4
@@ -865,6 +900,26 @@ async fn a_late_reply_to_a_forgotten_read_with_the_old_value_does_not_end_an_app
         line(37_020, "out", GET_ANC, &[]),
         line(37_030, "in", 0x1b05, &[0]),
     ])
+    .await;
+    // amendment 3b: the read of 20 s was forgotten at 36.1 s, before its natural 55.0 s: a ghost
+    // is live, so the write is quarantined (it was Confirmed under amendment 3a)
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_with_the_old_value_after_the_ghost_lapses_is_confirmed() {
+    // G5 once the ghost has lapsed (the write at 56 s; the ghost ended at 55.0 s): the late reply
+    // says "on", the device applies the write and the read-back says "off": Confirmed.
+    // derived-upstream: as G4
+    let outcome = forgotten_read_then_write_at(
+        56_000,
+        vec![
+            line(56_005, "in", 0x1b05, &[1]),
+            line(56_010, "in", 0x1b04, &[]),
+            line(56_020, "out", GET_ANC, &[]),
+            line(56_030, "in", 0x1b05, &[0]),
+        ],
+    )
     .await;
     assert_eq!(outcome, CONFIRMED);
 }
@@ -887,4 +942,201 @@ async fn an_old_error_reply_after_the_read_back_went_out_does_not_refuse_the_wri
     let (outcome, mismatches) = anc_off_after(extra, &[1_000], 8_000).await;
     assert_eq!(mismatches, Vec::<String>::new());
     assert_eq!(outcome, CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_late_reply_after_the_read_back_went_out_does_not_confirm_a_refused_write() {
+    // G6 (ruling 3b-all). As G4, but the late reply to the forgotten read comes in order after
+    // the write's own read-back GET went out (the SET was not answered within PACE, so the GET
+    // follows at 37.25 s) and pays off the read-back's entry. It equals the target, and the
+    // device then refuses the SET: NotConfirmed, because a forgotten read left a ghost.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies; error reply =
+    // request | 0x0180), c7d169b; the rule is ours (cross-brand amendment 3b, exec-brief
+    // 2026-12-01)
+    let outcome = forgotten_read_then_write(vec![
+        line(37_250, "out", GET_ANC, &[]),
+        line(37_300, "in", 0x1b05, &[0]),
+        line(37_310, "in", 0x1b84, &[]),
+    ])
+    .await;
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_every_15_s_from_35_s_heal_when_the_ghost_lapses() {
+    // The anc read of 1 s is dropped. The write at 35 s pays it off with its read-back reply, and
+    // the read-back's own entry inherits its clock (36.1 s) and is forgotten early, so it leaves
+    // a ghost until its natural forget time (35 s after it was sent, about 70 s). While the
+    // ghost is live no reply confirms a write; the write at 80 s is Confirmed (ruling 3b-c: the
+    // quarantined replies are paid off, no new debt, no new ghost).
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the rule
+    // is ours (cross-brand amendment 3b and ruling 3b-c, exec-brief 2026-12-01)
+    let (outcomes, mismatches) = after_a_drop(&[
+        Do::Write(35_000, false),
+        Do::Write(50_000, true),
+        Do::Write(65_000, false),
+        Do::Write(80_000, true),
+    ])
+    .await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(
+        outcomes,
+        [NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, CONFIRMED]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quarantined_write_that_timed_out_leaves_a_short_ghost_of_its_own() {
+    // Ruling 3b-d. The read of 20 s is forgotten at 36.1 s: a ghost until 55.0 s. The write
+    // "off" at 54 s is inside it. The ghost's late reply (off) arrives at 54.03 s and is
+    // quarantined (it pays off the write's read-back entry, so the write owes no debt); the
+    // write times out at 59 s. Its own reply then arrives slightly late, 4 s past that, at 63 s,
+    // during a retry of the same write at 62 s that the device refuses (a reply more than 5 s
+    // past the window is the accepted residual of ruling 3b-d: it needs two late replies in a
+    // row). It must not decide the
+    // retry: NotConfirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies; error reply =
+    // request | 0x0180), c7d169b; the rule is ours (cross-brand ruling 3b-d, exec-brief
+    // 2026-12-01)
+    let mut extra = refresh_lines(1_000, None);
+    extra.extend(refresh_lines(20_000, None));
+    extra.extend([
+        line(21_000, "in", 0x1b05, &[1]),
+        line(54_000, "out", SET_ANC, &[0]),
+        line(54_010, "in", 0x1b04, &[]),
+        line(54_020, "out", GET_ANC, &[]),
+        line(54_030, "in", 0x1b05, &[0]),
+        line(62_000, "out", SET_ANC, &[0]),
+        line(62_250, "out", GET_ANC, &[]),
+        line(63_000, "in", 0x1b05, &[0]),
+        line(63_010, "in", 0x1b84, &[]),
+    ]);
+    let transport = replay(&script(MOMENTUM4, &extra));
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h
+        .first("the codec", |s| {
+            s.sennheiser
+                .as_ref()
+                .is_some_and(|r| r.codec.value().is_some())
+        })
+        .await;
+    for at in [1_000, 20_000] {
+        h.at(at).await;
+        let _ = h.manager().refresh(&s.id);
+    }
+    let mut outcomes = Vec::new();
+    for at in [54_000, 62_000] {
+        h.at(at).await;
+        let ticket = h
+            .manager()
+            .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(false)));
+        outcomes.push(answer(&ticket).await);
+    }
+    h.at(80_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert_eq!(outcomes, [NOT_CONFIRMED, NOT_CONFIRMED]);
+}
+
+/// Writes every `step` ms from 35 s after a drop, each applied and read back as asked: the time
+/// of the first Confirmed answer, if any, with the replay's mismatches.
+async fn first_confirmed_with_writes_every(step: u32) -> (Option<u32>, Vec<String>) {
+    let times: Vec<u32> = (35_000..=110_000_u32).step_by(step as usize).collect();
+    let events: Vec<Do> = times
+        .iter()
+        .enumerate()
+        .map(|(k, &t)| Do::Write(t, k % 2 == 1))
+        .collect();
+    let (outcomes, mismatches) = after_a_drop(&events).await;
+    let first = outcomes
+        .iter()
+        .position(|o| *o == CONFIRMED)
+        .and_then(|k| times.get(k).copied());
+    (first, mismatches)
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_retried_every_8_s_still_heal() {
+    // Ruling 3b-e: the short ghost of a quarantined write does not chain. The anc read of 1 s is
+    // dropped; writes every 8 s from 35 s are each applied and read back. A write held only by
+    // another write's short ghost leaves none, so one is Confirmed within about 85 s of the drop.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the rule is
+    // ours (cross-brand rulings 3b-c to 3b-e, exec-brief 2026-12-01)
+    let (first, mismatches) = first_confirmed_with_writes_every(8_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert!(first.is_some_and(|t| t <= 85_000), "{first:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_retried_every_6_s_still_heal() {
+    // As above with writes every 6 s.
+    // derived-upstream: as above
+    let (first, mismatches) = first_confirmed_with_writes_every(6_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert!(first.is_some_and(|t| t <= 85_000), "{first:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_equal_to_the_target_before_an_old_read_back_is_not_confirmed_inside_a_ghost()
+{
+    // G4's second refusal form (the read-back reports the old value), in order: the forgotten
+    // read's late reply "off" (equal to the target) arrives after the read-back GET went out and
+    // pays off its entry; the read-back's own reply, "on", the old value, follows. Inside the
+    // ghost the late reply cannot decide: NotConfirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the rule
+    // is ours (cross-brand amendment 3b)
+    let outcome = forgotten_read_then_write(vec![
+        line(37_010, "in", 0x1b04, &[]),
+        line(37_020, "out", GET_ANC, &[]),
+        line(37_030, "in", 0x1b05, &[0]),
+        line(37_040, "in", 0x1b05, &[1]),
+    ])
+    .await;
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_entry_dropped_by_the_cap_leaves_a_ghost() {
+    // The 64-entry cap forgets the oldest owed read before its natural time: a ghost until then
+    // (amendment 3b, the cap path). Four refreshes answer only the anc read, so the others stay
+    // owed and the fourth overflows the cap at about 19 s. The write at 25 s is inside the
+    // ghost (until about 36 s): NotConfirmed though its reply says "off"; the write at 45 s,
+    // after the ghost lapsed, is Confirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the cap
+    // and the rule are ours (cross-brand amendment 3b)
+    let on = frame(0x1b05, &[1]);
+    let mut extra = Vec::new();
+    for at in [1_000, 7_000, 13_000, 19_000] {
+        extra.extend(
+            refresh_lines(at, Some(&on))
+                .into_iter()
+                .filter(|l| !l.contains(" in ") || l.ends_with(&on)),
+        );
+    }
+    extra.extend(write_lines(25_000, false));
+    extra.extend(write_lines(45_000, true));
+    extra.sort_by_key(|l| l.split(' ').next().unwrap().parse::<u32>().unwrap());
+    let transport = replay(&script(MOMENTUM4, &extra));
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h
+        .first("the codec", |s| {
+            s.sennheiser
+                .as_ref()
+                .is_some_and(|r| r.codec.value().is_some())
+        })
+        .await;
+    for at in [1_000, 7_000, 13_000, 19_000] {
+        h.at(at).await;
+        let _ = h.manager().refresh(&s.id);
+    }
+    let mut outcomes = Vec::new();
+    for (at, on) in [(25_000, false), (45_000, true)] {
+        h.at(at).await;
+        let ticket = h
+            .manager()
+            .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(on)));
+        outcomes.push(answer(&ticket).await);
+    }
+    h.at(60_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
 }

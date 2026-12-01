@@ -19,6 +19,11 @@
 //!    reply owed for more than 35 s is forgotten (taken as dropped). When a reply pays off an
 //!    entry, the next entry that asks the same request takes the earlier forget time of the two,
 //!    so one dropped reply is forgotten 35 s after its request however often the setting is read.
+//!    An entry forgotten before its own 35 s leaves a ghost until then; while a ghost is live no
+//!    reply to a read confirms a write (amendment 3b). Replies are still paid off as usual. A write
+//!    that ends `NotConfirmed` because a reply was quarantined leaves a ghost of its own until its
+//!    window end plus 5 s (ruling 3b-d), but only when a forgotten read's
+//!    ghost quarantined it, so these short ghosts never chain (ruling 3b-e).
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
 //! 4. The first report of the setting (a reply to the GET, or a notification) ends the write:
@@ -53,6 +58,9 @@ pub(super) struct Owed {
     /// When this entry is forgotten: 35 s after it was sent, or earlier when an entry paid off
     /// before it was due sooner (amendment 3: the debt's clock never rolls forward).
     pub(super) forget_at: Instant,
+    /// When this entry would be forgotten with nothing shortening its clock: 35 s after it was
+    /// sent. An entry forgotten before this leaves a ghost until it.
+    pub(super) natural: Instant,
     /// This is the read-back of the write in progress: its reply is the write's report.
     pub(super) for_write: bool,
 }
@@ -87,6 +95,15 @@ pub(super) struct ActiveWrite {
     deadline: Option<Instant>,
     /// The read-back is in the queue and not sent yet.
     read_back_queued: bool,
+    /// A reply was quarantined while this write waited (ruling 3b-d).
+    quarantined: bool,
+}
+
+impl ActiveWrite {
+    /// A reply was quarantined while this write waited.
+    pub(super) fn mark_quarantined(&mut self) {
+        self.quarantined = true;
+    }
 }
 
 /// The reading a write changes, with what a report must show to confirm it.
@@ -373,6 +390,7 @@ impl Session {
                     stage: Stage::Queued,
                     deadline: None,
                     read_back_queued: false,
+                    quarantined: false,
                 });
                 self.queue.push_front(Request::Set(write));
             }
@@ -448,7 +466,26 @@ impl Session {
     /// Forgets the replies owed for more than 35 s: they are taken as dropped.
     pub(super) fn forget_old_replies(&mut self) {
         let now = Instant::now();
-        self.owed.retain(|o| now < o.forget_at);
+        let ghosts = &mut self.ghosts;
+        self.owed.retain(|o| {
+            let keep = now < o.forget_at;
+            if !keep && now < o.natural {
+                ghosts.push(o.natural);
+            }
+            keep
+        });
+        ghosts.retain(|until| now < *until);
+        self.short_ghosts.retain(|until| now < *until);
+    }
+
+    /// Whether an owed read was forgotten before its natural time and that time has not come
+    /// yet (a ghost): its late reply may still be on its way and pay off a later request's
+    /// entry, so no reply to a read can confirm a write (amendment 3b).
+    ///
+    /// Returns whether a forgotten read's ghost is live, and whether a short ghost of a write is.
+    pub(super) fn ghost_live(&mut self) -> (bool, bool) {
+        self.forget_old_replies();
+        (!self.ghosts.is_empty(), !self.short_ghosts.is_empty())
     }
 
     /// `request` was just sent: the SET starts the 5 s a report may take.
@@ -460,11 +497,16 @@ impl Session {
                 .as_ref()
                 .is_some_and(|a| a.stage == Stage::ReadBack && request == a.write.read_back());
             if self.owed.len() >= MAX_OWED {
-                self.owed.remove(0);
+                let dropped = self.owed.remove(0);
+                if at < dropped.natural {
+                    self.ghosts.push(dropped.natural);
+                }
             }
+            let natural = at.checked_add(FORGET_AFTER).unwrap_or(at);
             self.owed.push(Owed {
                 request,
-                forget_at: at.checked_add(FORGET_AFTER).unwrap_or(at),
+                forget_at: natural,
+                natural,
                 for_write,
             });
         }
@@ -581,6 +623,12 @@ impl Session {
         let Some(active) = self.write.take() else {
             return;
         };
+        // A write whose reply was quarantined owes no debt (ruling 3b-c) but leaves a short
+        // ghost of its own: its own reply may still come, slightly late (ruling 3b-d).
+        if !confirmed && active.quarantined {
+            let until = Instant::now().checked_add(REPLY_WAIT);
+            self.short_ghosts.extend(until);
+        }
         // A read-back still owed is an old question from now on.
         for owed in &mut self.owed {
             owed.for_write = false;
