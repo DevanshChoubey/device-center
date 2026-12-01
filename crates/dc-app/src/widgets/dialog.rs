@@ -217,7 +217,7 @@ fn contents(
             let mut job = LayoutJob::default();
             for (run, bold) in spec.body {
                 let which = if *bold { DIALOG_BODY_BOLD } else { DIALOG_BODY };
-                job.append(run, 0.0, text::format(which, pal.text_2));
+                job.append(run, 0.0, text::format(which, pal.text_2a));
             }
             job.halign = egui::Align::Center;
             job.wrap.max_width = width;
@@ -235,7 +235,7 @@ fn contents(
                 // `halign: Center` already puts the galley's rect around its anchor x.
                 pos2(area.center().x, area.top()),
                 body,
-                pal.text_2,
+                pal.text_2a,
             );
             if !spec.facts.is_empty() {
                 facts(ui, spec, width, pal);
@@ -258,7 +258,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         .facts
         .iter()
         .map(|(name, value)| {
-            let name = galley(ui, name, FACTS_ROW, pal.text_2, inner - FACTS_GAP);
+            let name = galley(ui, name, FACTS_ROW, pal.text_2a, inner - FACTS_GAP);
             let avail = inner - FACTS_GAP - name.size().x;
             let one_line = galley(ui, value, FACTS_VALUE, pal.text, f32::INFINITY);
             let (value, value_width) = if one_line.size().x <= avail {
@@ -314,7 +314,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         let left = rect.left() + BORDER + FACTS_PAD_X;
         let right = rect.right() - BORDER - FACTS_PAD_X;
         ui.painter()
-            .galley(pos2(left, middle - name.size().y / 2.0), name, pal.text_2);
+            .galley(pos2(left, middle - name.size().y / 2.0), name, pal.text_2a);
         ui.painter().galley(
             pos2(right - value_width, middle - value.size().y / 2.0),
             value,

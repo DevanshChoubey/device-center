@@ -19,9 +19,9 @@ use crate::view::device::{FreshKind, FreshLine};
 /// `--text`; drawn by `paint::glass`, which has no backdrop blur: gaps G15, G20 and G36).
 pub fn fresh(ui: &mut Ui, line: &FreshLine, capsule: bool, pal: &Palette) -> Response {
     let ink = match (line.kind, capsule) {
-        (FreshKind::Stale, _) => pal.orange,
+        (FreshKind::Stale, _) => pal.orange_text,
         (FreshKind::Live | FreshKind::Plain | FreshKind::Off, true) => pal.text,
-        (FreshKind::Live | FreshKind::Plain | FreshKind::Off, false) => pal.text_2,
+        (FreshKind::Live | FreshKind::Plain | FreshKind::Off, false) => pal.text_2a,
     };
     // `.fresh` is `inline-flex` (design/mock/index.html:198): the text wraps inside the width the
     // parent has, so a long line takes a second row and the time at its end stays in view. It

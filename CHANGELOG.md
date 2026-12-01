@@ -13,9 +13,22 @@ been checked on real hardware yet (see `docs/devices.md`).
   corners of its own, and a double click on the top strip maximises it.
 - The window buttons follow the OS: minimize, maximize and close on the right on Linux and
   Windows, traffic lights on the left on macOS.
-- Keyboard focus is visible: every control shows a 2 pt ring in the accent colour when focus
+- Keyboard focus is visible: every control shows a 2 pt ring in the focus colour when focus
   moves with Tab or the arrow keys (a mouse click shows none). Tab starts on Home; the window
   buttons are the last stops, so a stray Tab and Enter no longer closes the app.
+
+### Fixed
+
+- Stale, lost and warning text, the selected listening mode, primary and red buttons, the Home
+  badge and secondary grey text now meet WCAG contrast (4.5:1 for text, 3:1 for large text and
+  UI parts) in the light and dark themes. The orange, red and green fills stay for dots, bars,
+  icons and tints; text uses new `orange-text`, `red-text` and `green-text` colours, and labels on
+  a coloured fill use `on-tone`, `on-accent`, `on-status` and `on-orange`. A test computes the
+  ratio of each pair from the theme.
+- WH-1000XM4 listening mode: the "Wind Noise Reduction" segment no longer overlaps the selected
+  pill. The four segments are equal cells that clip their own content, labels are one line (Noise
+  Cancelling, Wind, Ambient, Off; the full name stays in the tooltip, the accessible name and
+  the status line), and the icons are dropped when the window is narrow.
 
 ## 0.1.4
 

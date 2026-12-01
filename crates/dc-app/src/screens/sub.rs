@@ -263,7 +263,7 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
         let center = rect.left() + EQ_PAD_X + (column + EQ_GAP) * count_f32(i) + column / 2.0;
         let value = gain.and_then(gain_text).unwrap_or_default();
         let value_galley = galley(ui, &value, EQ_VALUE, pal.text, f32::INFINITY);
-        let label = galley(ui, frequency, EQ_FREQ, pal.text_2, f32::INFINITY);
+        let label = galley(ui, frequency, EQ_FREQ, pal.text_2a, f32::INFINITY);
         // The range input has the browser's 2 px margin and takes what the column leaves, after
         // the line boxes of the value and the frequency, which the browser makes whole pixels
         // (gap G44) and egui does not.
@@ -323,7 +323,7 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
             Rect::from_min_size(at, label.size()),
             frequency,
         );
-        ui.painter().galley(at, label, pal.text_2);
+        ui.painter().galley(at, label, pal.text_2a);
     }
     released
 }
@@ -332,9 +332,9 @@ fn bands(ui: &mut Ui, eq: Equalizer, free: bool, pal: &Palette) -> Option<(usize
 fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
     let text = gain_text(gain).unwrap_or_default();
-    let value = galley(ui, &text, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let value = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let columns = slider_row_columns(width - 2.0 * SLIDER_ROW_PAD_X, value.size().x);
-    let label = galley(ui, "Clear Bass", SLIDER_LABEL, pal.text_2, columns.label);
+    let label = galley(ui, "Clear Bass", SLIDER_LABEL, pal.text_2a, columns.label);
     // The thumb overflows the row: `.slider-row` is as tall as its text (design/mock/index.html:273).
     let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
@@ -351,7 +351,7 @@ fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutc
         Rect::from_min_size(label_at, label.size()),
         "Clear Bass",
     );
-    ui.painter().galley(label_at, label, pal.text_2);
+    ui.painter().galley(label_at, label, pal.text_2a);
     if !text.is_empty() {
         let at = pos2(right - value.size().x, middle - value.size().y / 2.0);
         named_text(
@@ -360,7 +360,7 @@ fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutc
             Rect::from_min_size(at, value.size()),
             &text,
         );
-        ui.painter().galley(at, value, pal.text_2);
+        ui.painter().galley(at, value, pal.text_2a);
     }
     // The browser's flex layout shrinks the label, the track and the value box to fit; the track
     // has the range input's own 2 px margin.
@@ -586,7 +586,7 @@ fn unreadable(
 
 /// A footnote under a group (`.footnote`, margin 9px 16px 0, :178) with the page's own text.
 fn note(ui: &mut Ui, text: &str, pal: &Palette) {
-    text_block(ui, text, pal.text_2);
+    text_block(ui, text, pal.text_2a);
 }
 
 /// The line a refused request shows, under the group of the setting it was for, in the error ink
@@ -596,7 +596,7 @@ fn refusal(ui: &mut Ui, page: &Page<'_>, mine: impl Fn(&Setting) -> bool) {
     if let Some((setting, error)) = page.core.write_refusal(page.device.id)
         && mine(setting)
     {
-        text_block(ui, &error.to_string(), page.pal.red);
+        text_block(ui, &error.to_string(), page.pal.red_text);
     }
 }
 

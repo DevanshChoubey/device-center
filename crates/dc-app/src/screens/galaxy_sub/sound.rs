@@ -297,11 +297,11 @@ fn paint_preset(
     };
     let corner = radius(rect.height());
     let ink = if on {
-        Color32::WHITE
+        pal.on_tone
     } else if pending || hovered {
         pal.text
     } else {
-        pal.text_2
+        pal.text_2a
     };
     if on {
         ui.painter().extend(css_shadow_shapes(
@@ -337,25 +337,23 @@ fn paint_preset(
             MODE_OUTLINE_DASH_GAP,
         ));
     }
-    // The label is centred and wraps inside the button's padding (`.mode span`, mock :265).
+    // The label is one centred line cut with an ellipsis inside the button's padding and clipped
+    // at the cell (`.mode span`: `nowrap`, `text-overflow: ellipsis`; `.mode`: `overflow: hidden`;
+    // mock :306, P0-7).
     let room = (rect.width() - 2.0 * PRESET_PAD_X).max(0.0);
-    let lay = |wrap: f32| {
-        let mut job = LayoutJob::single_section(
-            label.to_owned(),
-            text::format(PRESET_LABEL, faded(ink, opacity)),
-        );
-        job.wrap.max_width = wrap;
-        job.halign = Align::Center;
-        ui.ctx().fonts_mut(|f| f.layout_job(job))
-    };
-    let one_line = lay(f32::INFINITY);
-    let laid = if one_line.rect.width() <= room {
-        one_line
-    } else {
-        lay(room)
-    };
+    let mut job = LayoutJob::single_section(
+        label.to_owned(),
+        text::format(PRESET_LABEL, faded(ink, opacity)),
+    );
+    job.wrap.max_width = room;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.halign = Align::Center;
+    let laid = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let at = pos2(rect.center().x, rect.center().y - laid.size().y / 2.0);
-    ui.painter().galley(at, laid, ink);
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(at, laid, ink);
 }
 
 /// The points of a rounded rectangle's outline, clockwise from the top of its left edge (as the
@@ -389,7 +387,7 @@ fn mode_status(ui: &mut Ui, text: &str, pal: &Palette) {
         ui,
         text,
         MODE_STATUS,
-        pal.text_2,
+        pal.text_2a,
         width - 2.0 * MODE_STATUS_PAD_X,
     );
     let total = (laid.size().y + MODE_STATUS_PAD_BOTTOM).max(MODE_STATUS_MIN_HEIGHT);
@@ -398,7 +396,7 @@ fn mode_status(ui: &mut Ui, text: &str, pal: &Palette) {
     ui.painter().galley(
         pos2(rect.left() + MODE_STATUS_PAD_X, rect.top()),
         laid,
-        pal.text_2,
+        pal.text_2a,
     );
 }
 
@@ -429,9 +427,9 @@ fn balance_row(
     pal: &Palette,
 ) -> Option<GalaxySetting> {
     let width = ui.available_width();
-    let shown = galley(ui, text, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let shown = galley(ui, text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let (label_w, track_w) = columns(width - 2.0 * SLIDER_ROW_PAD_X, shown.size().x);
-    let label = galley(ui, "Left to right", SLIDER_LABEL, pal.text_2, label_w);
+    let label = galley(ui, "Left to right", SLIDER_LABEL, pal.text_2a, label_w);
     let content = label.size().y.max(shown.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
@@ -447,7 +445,7 @@ fn balance_row(
         Sense::hover(),
     )
     .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, "Left to right"));
-    ui.painter().galley(label_at, label, pal.text_2);
+    ui.painter().galley(label_at, label, pal.text_2a);
     let value_at = pos2(right - shown.size().x, middle - shown.size().y / 2.0);
     ui.interact(
         Rect::from_min_size(value_at, shown.size()),
@@ -455,7 +453,7 @@ fn balance_row(
         Sense::hover(),
     )
     .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
-    ui.painter().galley(value_at, shown, pal.text_2);
+    ui.painter().galley(value_at, shown, pal.text_2a);
     let track_left = left + label_w + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
         pos2(track_left, middle - RANGE_THUMB / 2.0),

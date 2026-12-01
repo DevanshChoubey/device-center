@@ -60,7 +60,11 @@ impl Retry {
 /// Draws the line and returns whether "Try again" was clicked. A disabled "Try again" is never
 /// clicked.
 pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
-    let ink = if line.error { pal.red } else { pal.text_2 };
+    let ink = if line.error {
+        pal.red_text
+    } else {
+        pal.text_2a
+    };
     let retry_width = if line.retry.shown() {
         galley(ui, "Try again", BTN_SMALL, pal.text, f32::INFINITY)
             .size()

@@ -199,7 +199,7 @@ fn button_fills() {
     for (kind, fill) in [
         (BtnKind::Plain, pal.fill),
         (BtnKind::Primary, pal.accent),
-        (BtnKind::Red, pal.red),
+        (BtnKind::Red, pal.red_text),
     ] {
         let h = harness(vec2(300.0, 80.0), (), move |ui, ()| {
             btn(ui, "Stop", kind, false, true, &pal);
@@ -579,8 +579,8 @@ fn row_danger_title_is_red_and_value_is_text_2() {
         row(ui, svgs, &s, &pal);
     });
     let all = shapes(&h);
-    assert_eq!(text_color_of(&all, "Forget"), Some(pal.red));
-    assert_eq!(text_color_of(&all, "On"), Some(pal.text_2));
+    assert_eq!(text_color_of(&all, "Forget"), Some(pal.red_text));
+    assert_eq!(text_color_of(&all, "On"), Some(pal.text_2a));
 }
 
 /// The x extent of the group separators (1 px --sep lines) of a group of rows, relative to the
@@ -820,12 +820,12 @@ fn fresh_text_colours() {
         let h = fresh_harness(kind, "Text", capsule, pal);
         text_color_of(&shapes(&h), "Text")
     };
-    assert_eq!(colour(FreshKind::Live, false), Some(pal.text_2));
-    assert_eq!(colour(FreshKind::Off, false), Some(pal.text_2));
-    assert_eq!(colour(FreshKind::Stale, false), Some(pal.orange));
+    assert_eq!(colour(FreshKind::Live, false), Some(pal.text_2a));
+    assert_eq!(colour(FreshKind::Off, false), Some(pal.text_2a));
+    assert_eq!(colour(FreshKind::Stale, false), Some(pal.orange_text));
     assert_eq!(colour(FreshKind::Live, true), Some(pal.text));
     assert_eq!(colour(FreshKind::Plain, true), Some(pal.text));
-    assert_eq!(colour(FreshKind::Stale, true), Some(pal.orange));
+    assert_eq!(colour(FreshKind::Stale, true), Some(pal.orange_text));
 }
 
 // derived-doc: design/mock/index.html:224-225, commit 2428585 (`.hero .fresh`: height 28, --glass, 1px --line,
@@ -1830,7 +1830,7 @@ fn modes_status_line_says_what_the_view_says() {
     for pal in [dark(), light()] {
         let h = modes_harness(block.clone(), false, pal);
         let (color, _, _) = text_named(&h, &text).expect("the status text is drawn");
-        assert_eq!(color, pal.red);
+        assert_eq!(color, pal.red_text);
     }
     let block = mode_block(
         ListeningMode::Ambient,
@@ -1841,7 +1841,7 @@ fn modes_status_line_says_what_the_view_says() {
     );
     let h = modes_harness(block, false, dark());
     let (color, ..) = text_named(&h, "Ambient Sound · confirmed by the device").unwrap();
-    assert_eq!(color, dark().text_2);
+    assert_eq!(color, dark().text_2a);
 }
 
 // derived-doc: design/mock/index.html:272, commit 2428585 (`.mode-status.err { color: var(--red) }`); the
@@ -1857,7 +1857,7 @@ fn modes_try_again_takes_the_error_colour() {
     for pal in [dark(), light()] {
         let h = modes_harness(block.clone(), false, pal);
         let (color, _, _) = text_named(&h, "Try again").expect("Try again is drawn");
-        assert_eq!(color, pal.red);
+        assert_eq!(color, pal.red_text);
     }
 }
 
@@ -1896,9 +1896,9 @@ fn modes_geometry_and_colours() {
         (on[0].rect.left() - (pill.rect.left() + 1.0 + 5.0 + on[0].rect.width() + 4.0)).abs() < 0.5
     );
     let (ink, ..) = text_named(&h, "Ambient Sound").unwrap();
-    assert_eq!(ink, Color32::WHITE);
+    assert_eq!(ink, pal.on_tone);
     let (ink, ..) = text_named(&h, "Off").unwrap();
-    assert_eq!(ink, pal.text_2);
+    assert_eq!(ink, pal.text_2a);
 }
 
 // derived-doc: design/mock/index.html:256, commit 2428585 (`grid-template-columns: repeat(n, 1fr)`, gap 4): the
@@ -1936,14 +1936,11 @@ fn modes_lays_out_four_equal_segments_with_the_wind_icon() {
     assert_eq!(icons_in(segment(1)), 1, "Wind has its icon (I.wind)");
     assert_eq!(icons_in(segment(2)), 1, "Ambient has its icon");
     assert_eq!(icons_in(segment(3)), 1, "Off has its icon");
-    for (i, label) in [
-        "Noise Cancelling",
-        "Wind Noise Reduction",
-        "Ambient Sound",
-        "Off",
-    ]
-    .into_iter()
-    .enumerate()
+    // P0-7 (design/mock/index.html:859, commit 49b3c2b): four modes use the short labels; the full
+    // name is the accessible name (checked in tests/layout.rs).
+    for (i, label) in ["Noise Cancelling", "Wind", "Ambient", "Off"]
+        .into_iter()
+        .enumerate()
     {
         let (.., pos) = text_named(&h, label).expect("the label is drawn");
         assert!(segment(i).contains(pos), "{label} sits in its own segment");
@@ -1974,13 +1971,16 @@ fn modes_tray_with_four_modes_is_text_only_and_says_wind() {
     assert_eq!(icons, 3);
 }
 
-// derived-doc: design/mock/index.html:265, commit 2428585 (`.mode span { min-width: 0; line-height: 1.15;
-// text-align: center }`: a label that does not fit its segment wraps instead of overflowing.
+// derived-doc: design/mock/index.html:306, commit 49b3c2b (P0-7: `.mode span { min-width: 0;
+// white-space: nowrap; overflow: hidden; text-overflow: ellipsis }`): a label that does not fit its
+// segment stays on one line and is cut with an ellipsis; it never wraps and never leaves its cell.
+// This replaces the old test that pinned two wrapped rows (commit 2428585, :265).
 #[test]
-fn modes_label_wraps_inside_a_narrow_segment() {
+fn modes_label_is_one_line_and_cut_inside_a_narrow_segment() {
     let pal = dark();
     let mut svgs = Svgs::default();
-    let h = steady(vec2(560.0, 120.0), (), move |ui, (): &mut ()| {
+    // 330 pt of window: the strip is about 270 pt, so an 80 pt cell cannot hold the long names.
+    let h = steady(vec2(330.0, 120.0), (), move |ui, (): &mut ()| {
         group(ui, &pal, |ui| {
             modes(
                 ui,
@@ -1993,12 +1993,31 @@ fn modes_label_wraps_inside_a_narrow_segment() {
             );
         });
     });
-    let wrapped = shapes(&h).into_iter().any(|s| {
-        matches!(&s, Shape::Text(t) if t.galley.text() == "Wind Noise Reduction"
-            && t.galley.rows.len() == 2
-            && (t.galley.rows[0].height() - 13.0 * 1.15).abs() < 0.5)
-    });
-    assert!(wrapped, "two lines of 1.15 x 13 px");
+    let rows: Vec<(String, usize)> = shapes(&h)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Text(t)
+                if t.galley
+                    .job
+                    .sections
+                    .first()
+                    .is_some_and(|s| s.format.font_id.size == 13.0) =>
+            {
+                Some((t.galley.text().to_owned(), t.galley.rows.len()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!rows.is_empty(), "the labels are drawn");
+    for (text, n) in rows {
+        assert_eq!(n, 1, "{text:?} is on one line");
+    }
+    assert!(
+        shapes(&h)
+            .iter()
+            .any(|s| matches!(s, Shape::Text(t) if t.galley.elided)),
+        "the label that does not fit ends in an ellipsis"
+    );
 }
 
 // Two blocks in one `Ui` must not share segment ids: a click in the second yields one pick.
@@ -2376,7 +2395,7 @@ fn ambient_extra_reports_the_level_and_the_voice_switch() {
     let pal = dark();
     let mut h = modes_harness(block, false, pal);
     let (ink, ..) = text_named(&h, "Ambient level").expect("the label");
-    assert_eq!(ink, pal.text_2);
+    assert_eq!(ink, pal.text_2a);
     assert!(text_named(&h, "2").is_some(), "the confirmed level");
     assert!(text_named(&h, "Lets voices through, keeps other noise down").is_some());
     h.get_by_role(Role::CheckBox).click();
@@ -2479,7 +2498,7 @@ fn batteries_numerals_bar_and_label() {
         assert_eq!((ink, weight), (pal.text, 300.0));
         let left = pos.x;
         let (ink, weight, _) = text_named(&h, "%").expect("the unit");
-        assert_eq!((ink, weight), (pal.text_2, 500.0));
+        assert_eq!((ink, weight), (pal.text_2a, 500.0));
         assert!((baseline(&h, "72") - baseline(&h, "%")).abs() < 0.5);
         // Two parts: 150 wide each, 14 apart.
         let (_, _, right) = text_named(&h, "61").unwrap();
@@ -2494,7 +2513,7 @@ fn batteries_numerals_bar_and_label() {
         assert_eq!(fills[0].rect.height(), 5.0);
         assert_eq!(fills[0].rect.left(), tracks[0].rect.left());
         let (ink, ..) = text_named(&h, "Left").expect("the label");
-        assert_eq!(ink, pal.text_2);
+        assert_eq!(ink, pal.text_2a);
         // The numeral, then the bar 10 px under its 40 px line, then the label 7 px under the bar.
         // The numeral is drawn 4 px above its line box (`line-height: 1` is 8 px shorter than
         // the font's own line: half-leading, design/mock/index.html:230), so its origin is 4 px
@@ -2550,7 +2569,7 @@ fn old_numerals_are_text_2() {
     let pal = dark();
     let h = batteries_harness(vec![part("Left", Some(50), false, Level::Old)], 700.0, pal);
     let (ink, ..) = text_named(&h, "50").unwrap();
-    assert_eq!(ink, pal.text_2);
+    assert_eq!(ink, pal.text_2a);
 }
 
 // derived-doc: design/mock/index.html:556-558, commit 2428585 (unknown: "—", `.unknown` is --text-3, an empty bar,
@@ -2561,7 +2580,7 @@ fn battery_unknown_draws_dash() {
     for pal in [dark(), light()] {
         let h = batteries_harness(vec![part("Case", None, false, Level::Ok)], 700.0, pal);
         let (ink, weight, _) = text_named(&h, "—").expect("a dash");
-        assert_eq!((ink, weight), (pal.text_3, 300.0));
+        assert_eq!((ink, weight), (pal.text_3a, 300.0));
         assert!(
             texts(&h)
                 .iter()
@@ -2580,7 +2599,7 @@ fn battery_unknown_draws_dash() {
     let pal = dark();
     let h = batteries_harness(vec![part("Case", None, false, Level::Old)], 700.0, pal);
     let (ink, ..) = text_named(&h, "—").unwrap();
-    assert_eq!(ink, pal.text_2);
+    assert_eq!(ink, pal.text_2a);
 }
 
 // derived-doc: design/mock/index.html:232, commit 2428585 (the bolt, 16 px, --green, beside the numeral), :558
@@ -2649,7 +2668,7 @@ fn mini_batteries_bar_cap_and_text() {
         let (ink, weight, _) = text_named(&h, "64%").unwrap();
         assert_eq!((ink, weight), (pal.text, 600.0));
         let (ink, weight, _) = text_named(&h, "L").unwrap();
-        assert_eq!((ink, weight), (pal.text_2, 400.0));
+        assert_eq!((ink, weight), (pal.text_2a, 400.0));
         // The second part starts after the first, its text, and 12 px.
         let (_, _, second) = text_named(&h, "R").unwrap();
         let (_, _, first) = text_named(&h, "L").unwrap();
@@ -2684,7 +2703,7 @@ fn mini_battery_unknown_and_stale() {
     );
     let h = mini_harness(vec![part("Left", Some(64), false, Level::Ok)], true, pal);
     let (ink, weight, _) = text_named(&h, "64%").unwrap();
-    assert_eq!((ink, weight), (pal.text_2, 500.0));
+    assert_eq!((ink, weight), (pal.text_2a, 500.0));
     let fills: Vec<_> = rect_shapes(&h)
         .into_iter()
         .filter(|r| r.fill == pal.text_3 && r.rect.height() == 6.0)
@@ -2693,7 +2712,7 @@ fn mini_battery_unknown_and_stale() {
     // A part that is old on a live link is old too.
     let h = mini_harness(vec![part("Left", Some(64), false, Level::Old)], false, pal);
     let (ink, ..) = text_named(&h, "64%").unwrap();
-    assert_eq!(ink, pal.text_2);
+    assert_eq!(ink, pal.text_2a);
 }
 
 // ---- Ring ----
@@ -2848,7 +2867,7 @@ fn nav_item_layout_and_text() {
         let (ink, weight, _) = text_named(&h, "72%").unwrap();
         assert_eq!((ink, weight), (pal.text, 600.0));
         let (ink, weight, _) = text_named(&h, " · Noise Cancelling").unwrap();
-        assert_eq!((ink, weight), (pal.text_2, 400.0));
+        assert_eq!((ink, weight), (pal.text_2a, 400.0));
         let node = h.get_by_label("Studio Cans, 72% · Noise Cancelling");
         let rect = node.rect();
         assert_eq!(rect.height(), 52.0);
@@ -2886,7 +2905,7 @@ fn nav_item_warning_line_is_orange() {
         pal,
     );
     let (ink, weight, _) = text_named(&h, "Link lost at 14:29").unwrap();
-    assert_eq!((ink, weight), (pal.orange, 400.0));
+    assert_eq!((ink, weight), (pal.orange_text, 400.0));
 }
 
 // derived-doc: design/mock/index.html:123-124, commit 2428585 (`.nav-item.dim`: the name and the `b` are --text-2,
@@ -2905,9 +2924,9 @@ fn dim_nav_item_is_grey_and_lighter() {
         pal,
     );
     let (ink, weight, _) = text_named(&h, "Studio Cans").unwrap();
-    assert_eq!((ink, weight), (pal.text_2, 500.0));
+    assert_eq!((ink, weight), (pal.text_2a, 500.0));
     let (ink, weight, _) = text_named(&h, "72%").unwrap();
-    assert_eq!((ink, weight), (pal.text_2, 500.0));
+    assert_eq!((ink, weight), (pal.text_2a, 500.0));
 }
 
 // derived-doc: design/mock/index.html:782, commit 2428585 (the unknown percent is "—" in the `b`).
@@ -2943,7 +2962,7 @@ fn charging_nav_item_has_the_bolt_badge() {
             _ => None,
         })
         .expect("the bolt badge");
-    assert_eq!(bolt.fill, pal.green);
+    assert_eq!(bolt.fill, pal.green_text);
     assert_eq!(
         bolt.center,
         egui::pos2(
@@ -3021,7 +3040,7 @@ fn badge_is_an_orange_pill_with_the_count() {
             "one digit is narrower than the minimum"
         );
         let (ink, weight, _) = text_named(&h, "3").unwrap();
-        assert_eq!((ink, weight), (Color32::WHITE, 700.0));
+        assert_eq!((ink, weight), (pal.on_orange, 700.0));
         let h = badge_harness(1234, pal);
         let pill = rect_shapes(&h).into_iter().next().unwrap();
         let wide = shapes(&h)
@@ -3203,7 +3222,7 @@ fn dialog_card_scrim_facts_and_buttons() {
         assert_eq!(facts.rect.width(), 380.0 - 2.0 - 48.0);
         assert_eq!(facts.rect.left() - card.rect.left(), 1.0 + 24.0);
         let (ink, weight, _) = text_named(&h, "Device").unwrap();
-        assert_eq!((ink, weight), (pal.text_2, 400.0));
+        assert_eq!((ink, weight), (pal.text_2a, 400.0));
         let (ink, weight, _) = text_named(&h, "Studio Cans").unwrap();
         assert_eq!((ink, weight), (pal.text, 700.0));
         let buttons: Vec<_> = rects
@@ -3213,7 +3232,7 @@ fn dialog_card_scrim_facts_and_buttons() {
         assert_eq!(buttons.len(), 2);
         assert_eq!(buttons[0].rect.width(), (380.0 - 2.0 - 48.0 - 8.0) / 2.0);
         assert_eq!(buttons[0].fill, pal.fill);
-        assert_eq!(buttons[1].fill, pal.red);
+        assert_eq!(buttons[1].fill, pal.red_text);
         assert_eq!(buttons[1].rect.left() - buttons[0].rect.right(), 8.0);
     }
 }
@@ -3299,8 +3318,8 @@ fn dialog_body_is_one_paragraph_of_runs() {
             .map(|(_, v)| *v)
     };
     assert_eq!((weight(0), weight(1)), (Some(400.0), Some(700.0)));
-    assert_eq!(galley.job.sections[0].format.color, pal.text_2);
-    assert_eq!(galley.job.sections[1].format.color, pal.text_2);
+    assert_eq!(galley.job.sections[0].format.color, pal.text_2a);
+    assert_eq!(galley.job.sections[1].format.color, pal.text_2a);
     assert_eq!(galley.job.sections[0].format.line_height, Some(13.0 * 1.5));
     assert_eq!(galley.job.halign, egui::Align::Center);
 }

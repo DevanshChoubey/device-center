@@ -50,7 +50,7 @@ fn paint_chip(
     } else {
         DISABLED_OPACITY
     };
-    let ink = if spec.on { pal.text } else { pal.text_2 };
+    let ink = if spec.on { pal.text } else { pal.text_2a };
     let text = galley(ui, spec.label, CHIP, faded(ink, opacity), f32::INFINITY);
     let check = spec
         .on

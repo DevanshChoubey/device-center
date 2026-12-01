@@ -69,9 +69,9 @@ struct Column {
 /// unit, and the label with its note.
 fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette) -> Column {
     let ink = if part.level == Level::Old {
-        pal.text_2
+        pal.text_2a
     } else if part.percent.is_none() {
-        pal.text_3
+        pal.text_3a
     } else {
         pal.text
     };
@@ -89,8 +89,8 @@ fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette
         number: numeral,
         unit: part
             .percent
-            .map(|_| galley(ui, "%", BATT_NUM_UNIT, pal.text_2, f32::INFINITY)),
-        label: galley(ui, &label, BATT_LABEL, pal.text_2, width),
+            .map(|_| galley(ui, "%", BATT_NUM_UNIT, pal.text_2a, f32::INFINITY)),
+        label: galley(ui, &label, BATT_LABEL, pal.text_2a, width),
     }
 }
 
@@ -203,7 +203,7 @@ fn paint_loading_column(ui: &Ui, rect: Rect, number_height: f32, column: Column,
     ui.painter().galley(
         pos2(rect.left(), bar.bottom() + BATT_BAR_MARGIN_BOTTOM),
         column.label,
-        pal.text_2,
+        pal.text_2a,
     );
 }
 
@@ -245,7 +245,7 @@ fn paint_column(
         x += BATT_NUM_GAP;
         let origin = pos2(x, rect.top() + base - lift - baseline(&unit));
         x += unit.size().x;
-        ui.painter().galley(origin, unit, pal.text_2);
+        ui.painter().galley(origin, unit, pal.text_2a);
     }
     if part.charging {
         x += BATT_NUM_GAP;
@@ -281,7 +281,7 @@ fn paint_column(
     ui.painter().galley(
         pos2(rect.left(), bar.bottom() + BATT_BAR_MARGIN_BOTTOM),
         column.label,
-        pal.text_2,
+        pal.text_2a,
     );
 }
 
@@ -359,10 +359,10 @@ pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Pal
         if let Some(letter) = letter {
             let origin = pos2(text_x, rect.center().y - letter.size().y / 2.0);
             text_x += letter.size().x + MB_ITEM_GAP;
-            ui.painter().galley(origin, letter, pal.text_2);
+            ui.painter().galley(origin, letter, pal.text_2a);
         }
         let origin = pos2(text_x, rect.center().y - value.size().y / 2.0);
-        ui.painter().galley(origin, value, pal.text_2);
+        ui.painter().galley(origin, value, pal.text_2a);
     }
 }
 
@@ -379,7 +379,7 @@ pub fn mini_batteries_loading(ui: &mut Ui, parts: &[BatteryView], pal: &Palette)
         .iter()
         .map(|part| {
             let letter: String = part.label.chars().take(1).collect();
-            several.then(|| galley(ui, &letter, MINIBATT, pal.text_2, f32::INFINITY))
+            several.then(|| galley(ui, &letter, MINIBATT, pal.text_2a, f32::INFINITY))
         })
         .collect();
     let row_height = letters
@@ -417,7 +417,7 @@ pub fn mini_batteries_loading(ui: &mut Ui, parts: &[BatteryView], pal: &Palette)
         if let Some(letter) = letter {
             let origin = pos2(text_x, rect.center().y - letter.size().y / 2.0);
             text_x += letter.size().x + MB_ITEM_GAP;
-            ui.painter().galley(origin, letter, pal.text_2);
+            ui.painter().galley(origin, letter, pal.text_2a);
         }
         let value = Rect::from_min_size(
             pos2(text_x, rect.center().y - MB_VALUE_BLOCK.1 / 2.0),
@@ -486,16 +486,19 @@ fn mini_text(
         } else {
             "—".to_owned()
         };
-        return (None, galley(ui, &text, MINIBATT, pal.text_2, f32::INFINITY));
+        return (
+            None,
+            galley(ui, &text, MINIBATT, pal.text_2a, f32::INFINITY),
+        );
     };
     let (spec, ink) = if stale || part.level == Level::Old {
-        (MINIBATT_BOLD_STALE, pal.text_2)
+        (MINIBATT_BOLD_STALE, pal.text_2a)
     } else {
         (MINIBATT_BOLD, pal.text)
     };
     // `${label[0]} ` then `<strong>`: two flex items (the space is dropped).
     (
-        several.then(|| galley(ui, &letter, MINIBATT, pal.text_2, f32::INFINITY)),
+        several.then(|| galley(ui, &letter, MINIBATT, pal.text_2a, f32::INFINITY)),
         galley(ui, &format!("{percent}%"), spec, ink, f32::INFINITY),
     )
 }
