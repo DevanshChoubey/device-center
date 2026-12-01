@@ -269,7 +269,7 @@ async fn dropped_reply_costs_one_write_then_heals() {
     );
     r.wait(5_001).await;
     assert_eq!(inside.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    // after the ghost and the debt that write left have lapsed
+    // after the ghost and the short ghost that quarantined write left have lapsed
     advance(Duration::from_secs(31)).await;
     for (target, bit) in [(AncState::Off, OFF), (AncState::Transparency, TRANSPARENCY)] {
         let w = r.set(target).await;
@@ -305,7 +305,7 @@ async fn ignored_set_costs_one_write_then_heals() {
     assert!(w3.try_recv().is_err());
     r.wait(5_001).await;
     assert_eq!(w3.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    // after the ghost and the debt w3 left have lapsed
+    // after the ghost and the short ghost w3 left have lapsed
     advance(Duration::from_secs(31)).await;
     let w4 = r.set(AncState::Off).await;
     assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
@@ -472,7 +472,7 @@ async fn paying_off_a_debt_hands_its_deadline_to_the_next() {
     assert!(w2.try_recv().is_err());
     r.wait(5_001).await;
     assert_eq!(settled(w2), Some(Ok(WriteOutcome::NotConfirmed)));
-    // after the ghost and the debt w2 left (until ~71 s) have lapsed
+    // after the ghost and the short ghost w2 left (until ~46 s) have lapsed
     advance(Duration::from_secs(31)).await;
     let w3 = r.set(AncState::Off).await;
     assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
@@ -583,10 +583,13 @@ async fn g4_i1_late_reply_to_the_earlier_write_is_not_confirmation() {
 // the SET, but a ghost is live, so the write is NotConfirmed (stricter than Amendment 3a).
 #[tokio::test(start_paused = true)]
 async fn g5_inside_a_ghost_is_not_confirmed() {
-    for (name, mut r) in [
-        ("hand-over", handover_ghost().await),
-        ("I1", i1_ghost().await),
-    ] {
+    for name in ["hand-over", "I1"] {
+        // built one at a time: both helpers move the paused clock on
+        let mut r = if name == "hand-over" {
+            handover_ghost().await
+        } else {
+            i1_ghost().await
+        };
         let out = write_with_frames(
             &mut r,
             AncState::Transparency,
@@ -601,10 +604,13 @@ async fn g5_inside_a_ghost_is_not_confirmed() {
 // Amendment 3b, G5 after the ghost lapsed (both paths): the reply is the SET's own again.
 #[tokio::test(start_paused = true)]
 async fn g5_after_the_ghost_lapses_is_confirmed() {
-    for (name, mut r) in [
-        ("hand-over", handover_ghost().await),
-        ("I1", i1_ghost().await),
-    ] {
+    for name in ["hand-over", "I1"] {
+        // built one at a time: both helpers move the paused clock on
+        let mut r = if name == "hand-over" {
+            handover_ghost().await
+        } else {
+            i1_ghost().await
+        };
         advance(Duration::from_secs(31)).await; // past every natural forget time (41 s, 40 s)
         let w = r.set(AncState::Transparency).await;
         assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)), "{name}");
@@ -755,7 +761,8 @@ async fn not_reported_battery_is_not_read_yet_on_the_next_link() {
 // NotConfirmed because its reply was received and quarantined owes no new debt, so retried
 // writes do not keep spawning ghosts. One GET is dropped (owed until ~35 s) and W1 at ~5 s pays
 // it, leaving a ghost until ~40 s. Writes every 15 s from 35 s: the one at 35 s is inside the
-// ghost (NotConfirmed), the one at 50 s is after it and is Confirmed (heals within ~55 s).
+// ghost (NotConfirmed), the one at 50 s is after it and is Confirmed (the first write after the
+// ghost lapses heals, at most ~70 s after a drop).
 #[tokio::test(start_paused = true)]
 async fn writes_every_fifteen_seconds_heal_once_the_ghost_lapses() {
     let mut r = i1_ghost().await; // ~10.1 s, W1 NotConfirmed, ghost until ~40 s
@@ -775,4 +782,52 @@ async fn writes_every_fifteen_seconds_heal_once_the_ghost_lapses() {
     assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
     r.receive(notify(0xe8, OFF)).await;
     assert_eq!(settled(w), Some(Ok(WriteOutcome::Confirmed)));
+}
+
+// Ruling 3b-d: a write whose reply was quarantined owes no debt (3b-c) but leaves a short ghost of
+// its own until its window end + 5 s, so its own slightly late reply cannot decide the next write.
+// W (Off) goes out at ~36 s inside W1's ghost (until ~40 s); W1's late reply at ~37 s is
+// quarantined; W times out at ~41 s. The same-mode retry W2 goes out at ~42 s and the device
+// refuses it; W's own reply (Off) arrives at ~45.5 s, 9.5 s after W was sent, inside W2's window.
+// Residual (documented): W's own reply later than 10 s after it was sent, behind a late ghost reply.
+#[tokio::test(start_paused = true)]
+async fn quarantined_write_own_late_reply_does_not_decide_the_retry() {
+    let mut r = i1_ghost().await; // ~10.1 s, W1's ghost until ~40 s
+    advance(Duration::from_millis(25_900)).await; // ~36 s
+    let w = r.set(AncState::Off).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
+    advance(Duration::from_secs(1)).await; // ~37 s
+    r.receive(notify(0xe8, TRANSPARENCY)).await; // W1's late reply: quarantined
+    r.wait(4_001).await; // ~41 s: W times out, no debt
+    assert_eq!(settled(w), Some(Ok(WriteOutcome::NotConfirmed)));
+    assert_eq!(r.session.owed.len(), 0);
+    advance(Duration::from_millis(900)).await; // ~42 s
+    let w2 = r.set(AncState::Off).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
+    advance(Duration::from_millis(3_500)).await; // ~45.5 s
+    r.receive(notify(0xe8, OFF)).await; // W's own late reply; the device refused W2
+    r.wait(2_000).await; // W2's window closes
+    assert_eq!(settled(w2), Some(Ok(WriteOutcome::NotConfirmed)));
+}
+
+// Amendment 3b, G4 in its old-value refusal form (both paths): the ghost's late reply equals the
+// target, then the device answers the refused SET with the old state. Never Confirmed.
+#[tokio::test(start_paused = true)]
+async fn g4_old_value_refusal_is_not_confirmed_on_both_paths() {
+    for name in ["hand-over", "I1"] {
+        // built one at a time: both helpers move the paused clock on
+        let mut r = if name == "hand-over" {
+            handover_ghost().await
+        } else {
+            i1_ghost().await
+        };
+        let out = write_with_frames(
+            &mut r,
+            AncState::Transparency,
+            TRANSPARENCY,
+            &[notify(0xe8, TRANSPARENCY), notify(0xe8, NC)],
+        )
+        .await;
+        assert_eq!(out, Some(Ok(WriteOutcome::NotConfirmed)), "{name}");
+    }
 }

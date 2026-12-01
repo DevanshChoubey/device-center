@@ -264,8 +264,13 @@ impl Session {
         // missing, so nothing more is owed (the link heals after one NotConfirmed).
         match self.write.as_ref() {
             Some(w) if !w.paid && !w.replied => self.add_owed(),
-            // A reply was received and quarantined: it owes no new debt (Ruling 3b-c).
-            Some(w) if !w.paid => {}
+            // A reply was received and quarantined: it owes no new debt (Ruling 3b-c), but the
+            // write's own slightly late reply gets a short ghost: window end + one reply
+            // timeout (Ruling 3b-d).
+            Some(w) if !w.paid => {
+                let until = w.due.checked_add(REPLY_TIMEOUT).unwrap_or(w.due);
+                self.ghosts.push(until);
+            }
             Some(w) => {
                 // No debt is recorded, yet the SET's own reply may still come until its
                 // natural forget time: a ghost (Amendment 3b).
