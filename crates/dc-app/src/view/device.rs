@@ -750,6 +750,56 @@ mod tests {
         assert_eq!(line(off, true), "Last seen yesterday, 19:05");
     }
 
+    // derived-doc: design/mock/index.html:543 and :629 (the Reconnecting state, commit 2428585) as
+    // the reconnect check's brief asks: a device connected but silent for 60 s that did not answer
+    // its one status request draws that state, dated from its last frame, and no reading is live.
+    #[test]
+    fn a_silent_device_is_drawn_reconnecting_from_its_last_frame() {
+        let mut s = studio_cans(80);
+        let last = at("2026-11-25T14:29:00Z");
+        assert!(matches!(
+            link_view_for(&crate::core::drawn(&s), Scope::Device),
+            LinkView::Live { .. }
+        ));
+        s.silence = dc_api::Silence::Silent { last_frame: last };
+        let drawn = crate::core::drawn(&s);
+        let view = link_view_for(&drawn, Scope::Device);
+        assert_eq!(
+            fresh_line(&view, &now(), false).text,
+            "Reconnecting… · values from 14:29"
+        );
+        assert!(
+            drawn.battery.iter().all(|b| matches!(
+                b.reading,
+                Reading::Value {
+                    freshness: Freshness::Stale { since },
+                    ..
+                } if since == last
+            )),
+            "{:?}",
+            drawn.battery
+        );
+    }
+
+    // The reconnect check only ever shows a link that is up as Reconnecting: a link that is
+    // Lost, connecting or not connected says what it says, whatever the silence field holds (the
+    // session clears it when a link drops; this is the front end's own guard).
+    #[test]
+    fn only_a_connected_link_is_drawn_reconnecting() {
+        let last = at("2026-11-25T14:29:00Z");
+        for link in [
+            LinkState::Lost { at: last },
+            LinkState::Connecting,
+            LinkState::NotConnected { last_seen: None },
+            LinkState::Reconnecting { lost_at: last },
+        ] {
+            let mut s = studio_cans(80);
+            s.link = link;
+            s.silence = dc_api::Silence::Silent { last_frame: last };
+            assert_eq!(crate::core::drawn(&s).link, link, "{link:?}");
+        }
+    }
+
     // derived-doc: design/mock/index.html:543 (`Reconnecting… · values from 14:29`, `.fresh.stale`),
     // commit 2428585; G41: a connection attempt over kept values draws it, the card's short form
     // included (the mock's capsule has no short form), styled as stale; with none kept, G8's

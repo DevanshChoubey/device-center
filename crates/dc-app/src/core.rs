@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::{
     ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
-    Ticket,
+    Silence, Ticket,
 };
 use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
@@ -78,6 +78,9 @@ pub struct AppCore {
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
+    /// Each device's link as the manager reports it, before [`drawn`] shows a silent device as
+    /// Reconnecting. A silent spell is not a new link, so the refusals are keyed on this.
+    real_links: BTreeMap<DeviceId, LinkState>,
     /// A new page was shown and its scroll area has not been reset yet.
     scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
@@ -121,6 +124,7 @@ impl AppCore {
             forgets: Forgets::new(),
             forget_dialog: None,
             links: BTreeMap::new(),
+            real_links: BTreeMap::new(),
             scroll_reset: false,
             scrolled: false,
             #[cfg(feature = "test-seams")]
@@ -408,7 +412,9 @@ impl AppCore {
     /// Reads the device list again, as a front end must treat a shut-down manager's devices.
     fn refresh(&mut self) {
         if let Some(manager) = &self.manager {
-            self.devices = manager.devices();
+            let reported = manager.devices();
+            self.real_links = reported.iter().map(|d| (d.id, d.link)).collect();
+            self.devices = reported.iter().map(drawn).collect();
         }
         self.add
             .set_listed(self.devices.iter().map(|d| d.id).collect());
@@ -419,6 +425,7 @@ impl AppCore {
             let since = *self.not_live_since.get_or_insert_with(|| self.clock.now());
             for device in &mut self.devices {
                 device.link = not_connected(device.link);
+                self.real_links.insert(device.id, device.link);
                 device.make_stale(since);
             }
         }
@@ -431,7 +438,12 @@ impl AppCore {
     /// link closed would come back as the current state on the next link.
     fn expire_refusals(&mut self) {
         for device in &self.devices {
-            let link = match device.link {
+            let real = self
+                .real_links
+                .get(&device.id)
+                .copied()
+                .unwrap_or(device.link);
+            let link = match real {
                 LinkState::Connected { since } => Some(since),
                 LinkState::Connecting
                 | LinkState::Reconnecting { .. }
@@ -464,6 +476,24 @@ impl AppCore {
         let minute = until_next_minute(self.clock.now());
         add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
     }
+}
+
+/// A device as the screens draw it. One that stopped answering (`Silence::Silent`: nothing for
+/// 60 s and no reply to the one status request that followed) is the mock's Reconnecting state:
+/// the link reads `Reconnecting` from its last frame, and every reading is stale as of then, so
+/// nothing shows as live or polled (rules A1, A2). Any other device is drawn as it is.
+pub(crate) fn drawn(snapshot: &DeviceSnapshot) -> DeviceSnapshot {
+    let mut shown = snapshot.shown();
+    // Only a live link is shown as Reconnecting: a link already Lost, Connecting or not
+    // connected says what it says (the session also clears the verdict when a link drops).
+    if let (Silence::Silent { last_frame }, LinkState::Connected { .. }) =
+        (shown.silence, shown.link)
+    {
+        shown.link = LinkState::Reconnecting {
+            lost_at: last_frame,
+        };
+    }
+    shown
 }
 
 /// The link of a device whose manager has shut down. The time it was last connected is kept.

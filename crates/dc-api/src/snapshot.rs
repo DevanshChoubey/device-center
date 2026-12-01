@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::session::galaxy::{Stale, visit_galaxy};
+use crate::session::galaxy::{Stale, StaleKeepingWrites, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
     Timestamp, WriteState,
@@ -68,6 +68,22 @@ pub enum SettingsSupport {
     NotSupported,
 }
 
+/// Whether a connected device has answered recently. The session sets it; see
+/// `session::watchdog` for the timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// The device sent a frame within the last 60 s, or has not been silent long enough to ask,
+    /// or answered the one status request that followed the silence.
+    Answering,
+    /// The device sent nothing for 60 s, was asked its normal status once, and did not answer
+    /// within 5 s. The link is still open, but nothing it showed is known to be current: front
+    /// ends draw "Reconnecting…" over the readings (rules A1, A2). Any frame clears it.
+    Silent {
+        /// When the last frame arrived. The readings are no newer than this.
+        last_frame: Timestamp,
+    },
+}
+
 /// Everything known about one device, as of the moment it was published.
 ///
 /// Every reading carries its freshness or a typed reason it has none (rules A1, A2). A setting
@@ -91,6 +107,9 @@ pub struct DeviceSnapshot {
     pub listening_modes: &'static [ListeningMode],
     /// Where the connection stands.
     pub link: LinkState,
+    /// Whether the open link is answering. Always [`Silence::Answering`] unless `link` is
+    /// connected. Front ends draw a silent link through [`DeviceSnapshot::shown`].
+    pub silence: Silence,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
@@ -131,32 +150,55 @@ impl DeviceSnapshot {
     /// changed. Front ends call it when they must show a device whose manager has gone, and the
     /// sessions call it when a link drops, so both mark the same readings.
     pub fn make_stale(&mut self, since: Timestamp) {
+        self.stale_all(since, true);
+    }
+
+    /// [`DeviceSnapshot::make_stale`]; with `end_writes` false a pending write stays pending
+    /// (the link is up and its window is still open), only its freshness turns stale.
+    fn stale_all(&mut self, since: Timestamp, end_writes: bool) {
         use crate::session::reading::time_out;
         fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
             *reading = old.make_stale(since);
         }
         // A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
-        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
+        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end: bool) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = time_out(old).make_stale(since);
+            *reading = if end { time_out(old) } else { old }.make_stale(since);
         }
         for part in &mut self.battery {
             stale(&mut part.reading, since);
         }
         stale(&mut self.firmware, since);
         stale(&mut self.paired_hosts, since);
-        stale_write(&mut self.listening, since);
-        stale_write(&mut self.equalizer, since);
-        stale_write(&mut self.speak_to_chat, since);
-        stale_write(&mut self.speak_to_chat_config, since);
-        stale_write(&mut self.dsee, since);
-        stale_write(&mut self.pause_when_taken_off, since);
-        stale_write(&mut self.auto_power_off, since);
-        stale_write(&mut self.voice_notifications, since);
+        stale_write(&mut self.listening, since, end_writes);
+        stale_write(&mut self.equalizer, since, end_writes);
+        stale_write(&mut self.speak_to_chat, since, end_writes);
+        stale_write(&mut self.speak_to_chat_config, since, end_writes);
+        stale_write(&mut self.dsee, since, end_writes);
+        stale_write(&mut self.pause_when_taken_off, since, end_writes);
+        stale_write(&mut self.auto_power_off, since, end_writes);
+        stale_write(&mut self.voice_notifications, since, end_writes);
         if let Some(g) = self.galaxy.as_mut() {
-            visit_galaxy(g, &mut Stale(since));
+            if end_writes {
+                visit_galaxy(g, &mut Stale(since));
+            } else {
+                visit_galaxy(g, &mut StaleKeepingWrites(since));
+            }
         }
+    }
+
+    /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
+    /// reading is stale as of the last frame (so none shows as live or polled), and the link is
+    /// left as it is. A write still pending stays pending: the link is up and its own window
+    /// decides it. An answering device is returned unchanged.
+    #[must_use]
+    pub fn shown(&self) -> Self {
+        let mut shown = self.clone();
+        if let Silence::Silent { last_frame } = shown.silence {
+            shown.stale_all(last_frame, false);
+        }
+        shown
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -177,6 +219,7 @@ impl DeviceSnapshot {
             brand: None,
             listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
+            silence: Silence::Answering,
             parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),
@@ -415,6 +458,49 @@ mod tests {
             s.speak_to_chat,
             Reading::Value {
                 value: WriteState::NotConfirmed { .. },
+                freshness: Freshness::Stale { .. },
+            }
+        ));
+    }
+
+    // Rule A5 and the reconnect check: a silent device's link is still up, so a write waiting on
+    // its 5 s window is still pending while shown (stale, not "not confirmed" early). Only a
+    // dropped link ends it (`make_stale`).
+    #[test]
+    fn shown_keeps_a_pending_write_pending_while_silent() {
+        use crate::GalaxyEq;
+        let pending = |requested| WriteState::Pending {
+            requested,
+            last_confirmed: false,
+            since: t(4),
+        };
+        let mut s = galaxy_with(|g| {
+            g.eq = Reading::Value {
+                value: WriteState::Pending {
+                    requested: GalaxyEq::Clear,
+                    last_confirmed: GalaxyEq::Dynamic,
+                    since: t(4),
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            };
+        });
+        s.dsee = Reading::Value {
+            value: pending(true),
+            freshness: Freshness::Live { received_at: t(5) },
+        };
+        s.silence = Silence::Silent { last_frame: t(9) };
+        let shown = s.shown();
+        assert_eq!(
+            shown.dsee,
+            Reading::Value {
+                value: pending(true),
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert!(matches!(
+            shown.galaxy.unwrap().eq,
+            Reading::Value {
+                value: WriteState::Pending { .. },
                 freshness: Freshness::Stale { .. },
             }
         ));
