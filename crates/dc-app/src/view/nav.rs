@@ -190,6 +190,8 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         LinkView::Earlier { .. } => NavSub::Warn(fresh_line(link, now, true).text),
         // design/mock/index.html:786
         LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
+        // design/mock/index.html:854 (`Not responding…`): the link is up and nothing reconnects.
+        LinkView::NotResponding { .. } => NavSub::Warn("Not responding…".to_owned()),
         // design/mock/index.html:786 (`Reconnecting…`); G41: a connection attempt over values
         // kept from an earlier link says the same, as the page does.
         LinkView::Reconnecting { .. } | LinkView::Connecting { earlier: Some(_) } => {
@@ -321,6 +323,17 @@ mod tests {
             lost_at: at("2026-11-25T14:29:00Z"),
         };
         assert_eq!(first(&[back]).sub, NavSub::Warn("Reconnecting…".to_owned()));
+
+        // derived-doc: design/mock/index.html:854 (`silent`: "Not responding…", this commit; owner
+        // approval 2026-12-01 in design/mock/NOTES.md).
+        let mut silent = studio_cans(72);
+        silent.silence = dc_api::Silence::Silent {
+            last_frame: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            first(&[crate::core::drawn(&silent)]).sub,
+            NavSub::Warn("Not responding…".to_owned())
+        );
 
         let off = first(&[gym_buds()]);
         assert_eq!(

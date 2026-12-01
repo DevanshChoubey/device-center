@@ -294,6 +294,7 @@ fn a_galaxy_page_dates_its_banner_by_the_readings_it_draws() {
             | LinkView::NoValues
             | LinkView::Busy
             | LinkView::Lost { .. }
+            | LinkView::NotResponding { .. }
             | LinkView::NotConnected { .. }) => panic!("{link:?}: {other:?}"),
         };
         assert_eq!(device_from, Some(at(&rig, "14:20")), "{link:?}");

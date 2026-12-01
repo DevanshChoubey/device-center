@@ -8,7 +8,7 @@ been checked on real hardware yet (see `docs/devices.md`).
 ### Added
 
 - Reconnect check: after 60 s with no frame from a connected device, the session asks its status
-  once. With no frame within 5 s more, the device shows "Reconnecting…" (app) or "reconnecting (no
+  once. With no frame within 5 s more, the device shows "Not responding…" (app) or "not responding (no
   reply since HH:MM:SS)" (`dcx list`, `status`, `watch`) and its readings are stale as of its last
   frame, instead of "synced N min ago" as if current. Any frame clears it. Sony (v1 and v2) and
   Galaxy Buds Pro. The Home alert says "stopped responding" and "Waiting for the device", not that

@@ -78,7 +78,7 @@ pub struct AppCore {
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
-    /// Each device's link as the manager reports it, before [`drawn`] shows a silent device as
+    /// Each device's link as the manager reports it, before [`drawn`] holds a silent device at
     /// Reconnecting. A silent spell is not a new link, so the refusals are keyed on this.
     real_links: BTreeMap<DeviceId, LinkState>,
     /// A new page was shown and its scroll area has not been reset yet.
@@ -479,19 +479,31 @@ impl AppCore {
 }
 
 /// A device as the screens draw it. One that stopped answering (`Silence::Silent`: nothing for
-/// 60 s and no reply to the one status request that followed) is the mock's Reconnecting state:
-/// the link reads `Reconnecting` from its last frame, and every reading is stale as of then, so
-/// nothing shows as live or polled (rules A1, A2). Any other device is drawn as it is.
+/// 60 s and no reply to the one status request that followed) has its link held at `Reconnecting`
+/// from its last frame, so every control stays off as on a dropped link, and every reading is
+/// stale as of then, so nothing shows as live or polled (rules A1, A2). The screens tell that
+/// pair from a real reconnect by the silence it still carries and say "Not responding…"
+/// ([`LinkView::NotResponding`](crate::view::LinkView)). Any other device is drawn as it is.
 pub(crate) fn drawn(snapshot: &DeviceSnapshot) -> DeviceSnapshot {
     let mut shown = snapshot.shown();
-    // Only a live link is shown as Reconnecting: a link already Lost, Connecting or not
-    // connected says what it says (the session also clears the verdict when a link drops).
-    if let (Silence::Silent { last_frame }, LinkState::Connected { .. }) =
-        (shown.silence, shown.link)
-    {
-        shown.link = LinkState::Reconnecting {
-            lost_at: last_frame,
-        };
+    match (shown.silence, shown.link) {
+        // Only a live link is shown as not responding.
+        (Silence::Silent { last_frame }, LinkState::Connected { .. }) => {
+            shown.link = LinkState::Reconnecting {
+                lost_at: last_frame,
+            };
+        }
+        // A link already Lost, Connecting, Reconnecting or not connected says what it says: the
+        // verdict is dropped, so `Reconnecting` with a silence is always the silent case above
+        // (the session also clears the verdict when a link drops).
+        (
+            Silence::Silent { .. },
+            LinkState::Connecting
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+        ) => shown.silence = Silence::Answering,
+        (Silence::Answering, _) => {}
     }
     shown
 }

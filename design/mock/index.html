@@ -608,7 +608,8 @@ function freshness(d, short) {
     case "snapshot": return `<span class="fresh"><i></i>${short ? "Read " + (d.id === "xm4" ? "2 min ago" : d.seen) : "Connected · last read " + (d.id === "xm4" ? "2 min ago" : d.seen)}</span>`;
     case "syncing": return `<span class="fresh live"><i></i>Syncing…</span>`;
     case "stale": return `<span class="fresh stale"><i></i>${short ? "Link lost 14:29" : "Link lost at 14:29 · showing values from then"}</span>`;
-    case "reconnecting": case "silent": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
+    case "reconnecting": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
+    case "silent": return `<span class="fresh stale"><i></i>Not responding… · values from 14:29</span>`;
     case "off": return d.unread ? `<span class="fresh off"><i></i>${short ? "Not connected" : "Not connected · nothing read yet"}</span>` : `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
     case "unsupported": return `<span class="fresh"><i></i>${(short ? d.freshShort : d.freshText) || "Connected · audio only"}</span>`;
   }
@@ -698,7 +699,8 @@ function hero(d) {
 }
 function linkBanner(d) {
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
-  if (d.link === "reconnecting" || d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
+  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
+  if (d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Not responding…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
   if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then.</span><button class="btn small primary">Connect</button></div>`;
   return "";
 }
@@ -849,7 +851,7 @@ function navHtml() {
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" style="--tone:${live ? d.tone : "#7d8293"}">
       <span class="nav-avatar">${navRing(d)}<span class="nav-chip">${ART[d.cls].replace('stroke-width="3"', 'stroke-width="8"').replace(/fill="var\(--card\)"/g, 'fill="none"')}</span>${charging ? `<span class="bolt">${I.bolt}</span>` : ""}</span>
