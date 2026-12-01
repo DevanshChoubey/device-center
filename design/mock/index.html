@@ -344,6 +344,7 @@ input[type=range]:disabled { opacity: .4; }
 .mb-bar b { display: block; height: 100%; border-radius: 2px; background: var(--green); }
 .mb-bar b.low { background: var(--red); }
 .mb-bar b.mid { background: var(--orange); }
+.mb.unk { color: var(--text-2a); white-space: nowrap; }
 .mb strong { color: var(--text); font-weight: 600; }
 .mb-bar b.old { background: var(--text-3); }
 .minibatt.stale .mb strong { color: var(--text-2a); font-weight: 500; }
@@ -784,10 +785,14 @@ function batteries(d) {
 function mini(d) {
   const stale = !isLiveish(d) && d.link !== "unsupported";
   if (reading(d)) return `<div class="minibatt">${d.parts.map(p => `<span class="mb" aria-busy="true">${sk(24, 11, 4)}${d.parts.length > 1 ? p.label[0] + " " : ""}${sk(26, 10, 5)}${vh("Battery: not read yet")}</span>`).join("")}</div>`;
-  return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.map(p => {
-    if (p.pct == null) return `<span class="mb"><span class="mb-bar"></span>${d.parts.length > 1 ? p.label[0] + " " : ""}—</span>`;
+  // Unknown case: omitted (Needs attention says why). Unknown bud or single part: a muted "R —" on the same baseline, no empty outline.
+  const multi = d.parts.length > 1, name = p => p.label;
+  return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.filter(p => !(multi && p.pct == null && p.key === "case")).map(p => {
+    const lab = multi ? p.label[0] + " " : "";
+    if (p.pct == null) return `<span class="mb unk" role="img" title="${multi ? name(p) + " battery" : "Battery"} not reported" aria-label="${multi ? name(p) + " battery" : "Battery"} not reported">${multi ? lab : "Battery "}—</span>`;
     const cls = stale ? "old" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
-    return `<span class="mb"><span class="mb-bar"><b class="${cls}" style="width:${p.pct}%"></b></span>${d.parts.length > 1 ? p.label[0] + " " : ""}<strong>${p.pct}%</strong></span>`;
+    const nm = `${multi ? name(p) : "Battery"} ${p.pct}%`;
+    return `<span class="mb" role="img" title="${nm}" aria-label="${nm}"><span class="mb-bar"><b class="${cls}" style="width:${p.pct}%"></b></span>${lab}<strong>${p.pct}%</strong></span>`;
   }).join("")}</div>`;
 }
 

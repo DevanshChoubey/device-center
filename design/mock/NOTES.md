@@ -369,3 +369,17 @@ ruling). This resolves G9.
 the cell; icons stay 20 pt and the strip padding 5 pt (the review's 18 pt and 4 pt would move app size constants that widget tests pin; not needed to fix the overlap), labels are one line with an ellipsis, the selected pill fills its cell. With four modes the strip reads "Noise Cancelling", "Wind", "Ambient", "Off";
 the full names are in the tooltip, the accessible name and the status line. The Wind icon no longer
 sits under the selected pill and no label wraps at 760.
+
+## Unknown parts on cards and the tray (owner feedback on PR #121, controller rulings 2026-12-01; proposed)
+
+- **Unknown case:** the mini battery row (Home card, tray) leaves the case out; "Needs attention"
+  already says "Commute Buds case: battery not reported". Nothing is shown as a value.
+- **Unknown bud (L or R), or a single unknown part:** a muted "R —" (or "Battery —") on the same
+  baseline and height as the other pills, no empty battery outline, the dash never wrapped below the
+  letter.
+- **Names:** each pill has a tooltip and an accessible name, "Case 82%", "Right battery not reported".
+  The letters L, R and C stay only as the visible short form on cards and the tray.
+- **Device page hero:** every unknown part is spelled out on one line with its reason, "Case · not
+  reported" (labels Left, Right, Case); never a lone letter.
+- Audit: the sidebar row and the narrow rail show one ring (lowest known part) with no letters; the
+  Add page has no battery pills. Both are unchanged. Mock: `mini()` in `index.html`.
