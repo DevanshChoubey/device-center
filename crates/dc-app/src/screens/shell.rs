@@ -47,7 +47,9 @@ use crate::view::time::Now;
 use crate::widgets;
 use crate::widgets::badge::badge;
 use crate::widgets::nav_item::{nav_item, paint_background};
-use crate::widgets::{baseline, count, galley, paint_icon, radius, square, to_u8};
+use crate::widgets::{
+    baseline, count, galley, galley_ellipsized, paint_icon, radius, square, to_u8,
+};
 
 /// The search field's text (design/mock/index.html:394).
 const SEARCH_TEXT: &str = "Search";
@@ -231,6 +233,12 @@ mod tests {
             page_id(Route::Sub(a, SubPage::Sound)),
             page_id(Route::Sub(a, SubPage::Controls))
         );
+    }
+
+    #[test]
+    fn the_gear_button_is_a_circle_of_its_own_size() {
+        // derived-doc: design/mock/index.html:136, commit 2428585 (`.gear-btn`: 38 px, `border-radius: 50%`).
+        assert!((gear_radius() * 2.0 - GEAR_BTN_SIZE).abs() < f32::EPSILON);
     }
 }
 
@@ -573,14 +581,28 @@ fn gear_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pal
     } else {
         (pal.fill, pal.line, pal.text_2)
     };
-    let corner = radius(GEAR_BTN_SIZE);
-    ui.painter().rect_filled(rect, corner, fill);
-    ui.painter().rect_stroke(
-        rect,
-        corner,
-        Stroke::new(FOOT_BTN_BORDER, border),
-        StrokeKind::Inside,
-    );
+    let border_width = FOOT_BTN_BORDER;
+    if ui.pixels_per_point().fract() == 0.0 {
+        let corner = radius(gear_radius());
+        ui.painter().rect_filled(rect, corner, fill);
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(border_width, border),
+            StrokeKind::Inside,
+        );
+    } else {
+        // At a fractional scale (125%, 150%) the rectangle's stroke leaves a wedge where its
+        // four arcs, each half the side, meet; a circle has no corners to meet. The border is
+        // inside the box (`border-box`), so its centre line is half its width in.
+        let (center, outer) = (rect.center(), gear_radius());
+        ui.painter().circle_filled(center, outer, fill);
+        ui.painter().circle_stroke(
+            center,
+            outer - border_width / 2.0,
+            Stroke::new(border_width, border),
+        );
+    }
     paint_icon(
         ui,
         svgs,
@@ -589,6 +611,11 @@ fn gear_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pal
         Rect::from_center_size(rect.center(), square(GEAR_ICON)),
     );
     response.clicked()
+}
+
+/// The gear button's radius: it is a circle (`border-radius: 50%`), so half of its side.
+fn gear_radius() -> f32 {
+    GEAR_BTN_SIZE / 2.0
 }
 
 // ---- The main area ----
@@ -794,14 +821,16 @@ fn sub_screen(
     }
 }
 
-/// `.main-bar`: the capsules, left to right, centred on the bar's 40 px.
+/// `.main-bar`: the capsules, left to right, centred on the bar's 40 px. A name or title wider
+/// than the bar is cut with an ellipsis (the full text is on hover): the title keeps at most half
+/// of the bar, the back pill the rest.
 fn main_bar(ui: &mut Ui, rect: Rect, bar: &Bar, svgs: &mut Svgs, pal: &Palette) -> Option<Route> {
     let mut x = rect.left();
     let centre = rect.center().y;
     match bar {
         Bar::Empty => None,
         Bar::Title(name) => {
-            title_capsule(ui, pos2(x, centre), name, pal);
+            title_capsule(ui, pos2(x, centre), name, rect.width(), pal);
             None
         }
         Bar::Back {
@@ -809,12 +838,35 @@ fn main_bar(ui: &mut Ui, rect: Rect, bar: &Bar, svgs: &mut Svgs, pal: &Palette) 
             name,
             title,
         } => {
-            let width = back_capsule(ui, pos2(x, centre), name, svgs, pal);
+            let room = (rect.width() - MAIN_BAR_GAP).max(0.0);
+            let title_max = title_width(ui, title).min(room / 2.0);
+            let back_max = back_width(ui, name).min((room - title_max).max(0.0));
+            let width = back_capsule(ui, pos2(x, centre), name, back_max, svgs, pal);
             x += width.0 + MAIN_BAR_GAP;
-            title_capsule(ui, pos2(x, centre), title, pal);
+            title_capsule(ui, pos2(x, centre), title, title_max, pal);
             width.1.then_some(Route::Device(*device))
         }
     }
+}
+
+/// What a title capsule takes besides its text.
+const TITLE_CHROME: f32 = 2.0 * (CAPSULE_PAD_X + CAPSULE_BORDER_WIDTH);
+/// What a back capsule takes besides its text.
+const BACK_CHROME: f32 =
+    BACK_PAD_LEFT + BACK_ICON + BACK_GAP + CAPSULE_PAD_X + 2.0 * CAPSULE_BORDER_WIDTH;
+
+/// The width a title capsule wants for `text`, all on one line.
+fn title_width(ui: &Ui, text: &str) -> f32 {
+    let label = galley(ui, text, MAIN_TITLE, Color32::WHITE, f32::INFINITY);
+    label.size().x + TITLE_CHROME
+}
+
+/// The width a back capsule wants for `name`, all on one line.
+fn back_width(ui: &Ui, name: &str) -> f32 {
+    galley(ui, name, BACK, Color32::WHITE, f32::INFINITY)
+        .size()
+        .x
+        + BACK_CHROME
 }
 
 /// The glass pill behind a capsule: the float shadow, a base so the page does not read through
@@ -824,14 +876,17 @@ fn capsule_frame(ui: &Ui, rect: Rect, pal: &Palette) {
 }
 
 /// `.main-title`: a pill with the title, `left` its left edge and `centre` its middle.
-fn title_capsule(ui: &mut Ui, at: Pos2, text: &str, pal: &Palette) -> f32 {
-    let label = galley(ui, text, MAIN_TITLE, pal.text, f32::INFINITY);
-    let width = label.size().x + 2.0 * (CAPSULE_PAD_X + CAPSULE_BORDER_WIDTH);
+fn title_capsule(ui: &mut Ui, at: Pos2, text: &str, max_width: f32, pal: &Palette) -> f32 {
+    let label = galley_ellipsized(ui, text, MAIN_TITLE, pal.text, max_width - TITLE_CHROME);
+    let width = label.size().x + TITLE_CHROME;
     let rect = Rect::from_min_size(
         pos2(at.x, at.y - BACK_HEIGHT / 2.0),
         vec2(width, BACK_HEIGHT),
     );
-    let response = ui.interact(rect, ui.id().with(("dc-title", text)), Sense::hover());
+    let mut response = ui.interact(rect, ui.id().with(("dc-title", text)), Sense::hover());
+    if label.elided {
+        response = response.on_hover_text(text);
+    }
     // Named apart from the page's own headings, so a page that draws the same words is not
     // mistaken for the bar (and assistive tools hear where the words are).
     response.widget_info(|| {
@@ -848,21 +903,26 @@ fn title_capsule(ui: &mut Ui, at: Pos2, text: &str, pal: &Palette) -> f32 {
 
 /// `.back`: the pill with the back chevron and the device's name; its width and whether it was
 /// clicked.
-fn back_capsule(ui: &mut Ui, at: Pos2, name: &str, svgs: &mut Svgs, pal: &Palette) -> (f32, bool) {
-    let label = galley(ui, name, BACK, pal.text, f32::INFINITY);
-    let width = label.size().x
-        + BACK_PAD_LEFT
-        + BACK_ICON
-        + BACK_GAP
-        + CAPSULE_PAD_X
-        + 2.0 * CAPSULE_BORDER_WIDTH;
+fn back_capsule(
+    ui: &mut Ui,
+    at: Pos2,
+    name: &str,
+    max_width: f32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> (f32, bool) {
+    let label = galley_ellipsized(ui, name, BACK, pal.text, max_width - BACK_CHROME);
+    let width = label.size().x + BACK_CHROME;
     let rect = Rect::from_min_size(
         pos2(at.x, at.y - BACK_HEIGHT / 2.0),
         vec2(width, BACK_HEIGHT),
     );
-    let response = ui
+    let mut response = ui
         .interact(rect, ui.id().with(("dc-back", name)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
+    if label.elided {
+        response = response.on_hover_text(name);
+    }
     response
         .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Back to {name}")));
     capsule_frame(ui, rect, pal);

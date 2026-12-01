@@ -157,6 +157,9 @@ pub const FRESH_DOT_OFF_BORDER: f32 = 1.5;
 pub const FRESH_CAPSULE_HEIGHT: f32 = 28.0;
 /// `.hero .fresh padding`, left and right (design/mock/index.html:224).
 pub const FRESH_CAPSULE_PAD_X: f32 = 12.0;
+/// The capsule's space above and below its text once the text takes more than one row. The mock's
+/// capsule is one row of 28 px (`.hero .fresh`, design/mock/index.html:223); this is the app's own.
+pub const FRESH_CAPSULE_WRAP_PAD_Y: f32 = 6.0;
 /// `.banner gap` (design/mock/index.html:243).
 pub const BANNER_GAP: f32 = 12.0;
 /// `.banner padding`, top and bottom (design/mock/index.html:243).
@@ -195,6 +198,10 @@ pub const BATT_BAR_MARGIN_BOTTOM: f32 = 7.0;
 pub const BATT_BAR_RADIUS: f32 = 3.0;
 /// `.minibatt gap` (design/mock/index.html:298).
 pub const MB_GAP: f32 = 12.0;
+/// The space between two rows of small batteries when they do not fit one. The mock's
+/// `.minibatt` (design/mock/index.html:298) never wraps (its data fits one row); the gap is the
+/// app's own, half the 12 px between two batteries of a row.
+pub const MB_ROW_GAP: f32 = 6.0;
 /// `.minibatt margin-top` (design/mock/index.html:298).
 pub const MB_MARGIN_TOP: f32 = 9.0;
 /// `.mb gap` (design/mock/index.html:299).
