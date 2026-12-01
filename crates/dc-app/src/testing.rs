@@ -30,6 +30,14 @@ impl DcApp {
 }
 
 impl AppCore {
+    /// Writes the preferences into `dir`, keeping the ones in use.
+    pub fn write_prefs_into(&mut self, dir: std::path::PathBuf) {
+        let prefs = crate::prefs::Prefs {
+            appearance: self.appearance(),
+        };
+        self.settings = crate::prefs::Settings::new(prefs, Some(dir));
+    }
+
     /// Makes the app ask for another frame after every frame, as an animation that never ends
     /// would (the rig must refuse to call such a page settled).
     pub fn set_repaint_forever(&mut self, on: bool) {

@@ -115,6 +115,12 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetAppearance(appearance)) => {
+            core.set_appearance(appearance);
+            crate::prefs::apply(ui.ctx(), appearance);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::Add(add_intent)) => {
             // The flow's state changes on a worker's schedule, so draw again.
             ui.ctx().request_repaint();

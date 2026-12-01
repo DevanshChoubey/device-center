@@ -3,6 +3,15 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Settings > General > Appearance: System (follows the desktop, the default), Light or Dark. It
+  applies at once and is kept in a small `settings` file in the app's data directory, read before
+  the window first draws. A missing, unreadable or unrecognised value means System. When the
+  desktop does not report a light or dark style, System draws the dark theme.
+
 ## 0.1.2
 
 The command-line tool is now `dcx`, not `dc`.

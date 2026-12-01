@@ -65,7 +65,7 @@ and a round Settings button.
 | Device without controls | Sidebar > Field Mic | Says plainly there are no controls for this model and where its battery comes from |
 | Sub pages | Any row in More | Sound (EQ preset, 5 bands, Clear Bass, DSEE), Controls, Battery, Connection, About, Ear detection, Notifications, Health |
 | Add device | Sidebar footer | Nearby devices while scanning, supported or audio-only |
-| Settings | Sidebar footer or tray | Tray, login, low-battery alerts, privacy (no network, update check off, log hides addresses) |
+| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (no network, update check off, log hides addresses) |
 | Confirmations | Find My Buds, Find My Watch, Forget | Device, model, part and effect named before acting (rule A4) |
 
 ## Behaviour the mock demonstrates
