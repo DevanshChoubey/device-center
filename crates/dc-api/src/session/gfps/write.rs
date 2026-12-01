@@ -42,6 +42,8 @@ pub(super) struct PendingWrite {
     due: Instant,
     /// An owed reply arrived while this write waited.
     pub(super) paid: bool,
+    /// A reply arrived in this write's window (it may have been quarantined, Ruling 3b-c).
+    pub(super) replied: bool,
     /// Sent while an owed reply could not be recorded: no reply may confirm it.
     pub(super) undecidable: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -143,6 +145,7 @@ impl Session {
             requested: target,
             due,
             paid: false,
+            replied: false,
             undecidable: self.owed_untracked(),
             reply,
         });
@@ -260,7 +263,9 @@ impl Session {
         // arrived in this window it paid off an older debt and the SET's own reply is the one
         // missing, so nothing more is owed (the link heals after one NotConfirmed).
         match self.write.as_ref() {
-            Some(w) if !w.paid => self.add_owed(),
+            Some(w) if !w.paid && !w.replied => self.add_owed(),
+            // A reply was received and quarantined: it owes no new debt (Ruling 3b-c).
+            Some(w) if !w.paid => {}
             Some(w) => {
                 // No debt is recorded, yet the SET's own reply may still come until its
                 // natural forget time: a ghost (Amendment 3b).

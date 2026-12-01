@@ -472,6 +472,9 @@ impl Session {
         // Whose reply this is: the open GET's, else the oldest request whose wait ran out.
         // Neither can settle a write (no write starts while a GET is open).
         self.prune_owed();
+        if let Some(write) = self.write.as_mut() {
+            write.replied = true;
+        }
         let late = if self.get_open() {
             true
         } else if !self.owed.is_empty() {

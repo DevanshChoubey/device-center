@@ -750,3 +750,29 @@ async fn not_reported_battery_is_not_read_yet_on_the_next_link() {
         Reading::Error(ReadError::NotReadYet)
     );
 }
+
+// Ruling 3b-c: the quarantine blocks deciding only, never accounting. A write that ends
+// NotConfirmed because its reply was received and quarantined owes no new debt, so retried
+// writes do not keep spawning ghosts. One GET is dropped (owed until ~35 s) and W1 at ~5 s pays
+// it, leaving a ghost until ~40 s. Writes every 15 s from 35 s: the one at 35 s is inside the
+// ghost (NotConfirmed), the one at 50 s is after it and is Confirmed (heals within ~55 s).
+#[tokio::test(start_paused = true)]
+async fn writes_every_fifteen_seconds_heal_once_the_ghost_lapses() {
+    let mut r = i1_ghost().await; // ~10.1 s, W1 NotConfirmed, ghost until ~40 s
+    advance(Duration::from_millis(24_900)).await; // 35 s
+    let mut inside = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert!(
+        inside.try_recv().is_err(),
+        "a frame inside the ghost decided the write"
+    );
+    r.wait(5_001).await; // ~40 s
+    assert_eq!(settled(inside), Some(Ok(WriteOutcome::NotConfirmed)));
+    assert_eq!(r.session.owed.len(), 0, "a quarantined reply left a debt");
+    advance(Duration::from_secs(10)).await; // ~50 s: the ghost has lapsed
+    let w = r.set(AncState::Off).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
+    r.receive(notify(0xe8, OFF)).await;
+    assert_eq!(settled(w), Some(Ok(WriteOutcome::Confirmed)));
+}
