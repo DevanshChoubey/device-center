@@ -54,7 +54,17 @@ pub(super) struct Replies {
     /// reply owed when it was sent (rule A5). Owed GETs never block a write.
     /// Each entry carries the instant it is forgotten (its 5 s window plus [`OWED_FORGET`]): a
     /// reply later than that is not a realistic event, so a dropped reply heals.
-    owed: Vec<(Want, Instant)>,
+    owed: Vec<Owed>,
+    /// The number the next owed GET gets.
+    next_seq: u64,
+}
+
+/// One owed GET: its setting, its number in the order sent and when it is forgotten.
+#[derive(Debug)]
+struct Owed {
+    want: Want,
+    seq: u64,
+    forget: Instant,
 }
 
 /// How long after its window closed an owed reply is forgotten (RFCOMM is ordered and reliable).
@@ -111,15 +121,20 @@ impl Replies {
     pub(super) fn bump(&mut self, want: Want) {
         self.bump_push(want);
         self.forget_expired();
-        if let Some(at) = self.owed.iter().position(|(owed, _)| *owed == want) {
-            self.owed.remove(at);
+        if let Some(at) = self.owed.iter().position(|owed| owed.want == want) {
+            let paid = self.owed.remove(at);
+            // The debt clock does not roll forward: the entry now at the front is forgotten no
+            // later than the paid one would have been (Amendment 3).
+            if let Some(next) = self.owed.iter_mut().skip(at).find(|owed| owed.want == want) {
+                next.forget = next.forget.min(paid.forget);
+            }
         }
     }
 
     /// Owed GETs older than their forget time are dropped.
     fn forget_expired(&mut self) {
         let now = Instant::now();
-        self.owed.retain(|(_, forget)| *forget > now);
+        self.owed.retain(|owed| owed.forget > now);
     }
 
     /// A push arrived: counted, and no GET is answered by it.
@@ -146,21 +161,42 @@ impl Replies {
             .checked_add(GET_WINDOW)
             .and_then(|t| t.checked_add(OWED_FORGET))
             .unwrap_or(now);
-        self.owed.push((want, forget));
+        self.owed.push(Owed {
+            want,
+            seq: self.next_seq,
+            forget,
+        });
+        self.next_seq = self.next_seq.wrapping_add(1);
     }
 
-    /// How many replies of `want` are owed.
-    pub(super) fn owed(&mut self, want: Want) -> u32 {
-        self.forget_expired();
-        let count = self.owed.iter().filter(|(owed, _)| *owed == want).count();
+    /// The number the next owed GET gets: a write that notes it before its read-back GET counts
+    /// as its gate the owed GETs numbered below it.
+    pub(super) fn mark(&self) -> u64 {
+        self.next_seq
+    }
+
+    /// How many GETs of `want` numbered below `mark` are still owed (not forgotten).
+    pub(super) fn owed_before(&self, want: Want, mark: u64) -> u32 {
+        let now = Instant::now();
+        let count = self
+            .owed
+            .iter()
+            .filter(|owed| owed.want == want && owed.seq < mark && owed.forget > now)
+            .count();
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
-    /// The newest owed GET of `want` is given up: a write's own read-back whose window closed
-    /// while an older reply was paid, which means the device dropped one request of the two.
-    pub(super) fn forgive_newest(&mut self, want: Want) {
-        if let Some(at) = self.owed.iter().rposition(|(owed, _)| *owed == want) {
-            self.owed.remove(at);
+    /// The GET numbered `mark` was a write's read-back that closed undecided after an older reply
+    /// was paid: it stays owed for 5 s more, so a late reply to it pays that entry and does not
+    /// settle the next write, and a dropped one costs at most one more `NotConfirmed`.
+    pub(super) fn forgive(&mut self, want: Want, mark: u64) {
+        let soon = Instant::now()
+            .checked_add(GET_WINDOW)
+            .unwrap_or_else(Instant::now);
+        for owed in &mut self.owed {
+            if owed.want == want && owed.seq >= mark && owed.forget > soon {
+                owed.forget = soon;
+            }
         }
     }
 }

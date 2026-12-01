@@ -94,7 +94,15 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
-        self.drain().await?;
+        if let Err(stop) = self.drain().await {
+            // The write is not in flight yet, so `finish` cannot answer it: say why it will never
+            // run (a lost link is not a shutdown).
+            let _ = reply.send(Err(match stop {
+                Stop::LinkLost => ApiError::NotConnected,
+                Stop::Closed => ApiError::Shutdown,
+            }));
+            return Err(stop);
+        }
         // Built from the readings as they are now; nothing is awaited from here to the send.
         let (target, payload, kind, want) = match self.prepare(setting) {
             Ok(prepared) => prepared,
@@ -110,7 +118,7 @@ impl Session {
         self.write = Some(PendingWrite { target, reply });
         self.gate = Some(WriteGate {
             want,
-            remaining: self.replies.owed(want),
+            mark: self.replies.mark(),
             armed: false,
             paid: false,
             decided: false,
@@ -385,7 +393,7 @@ impl Session {
             // A reply was paid off but none answered the read-back: the device dropped one of
             // the requests. The read-back is given up so that it does not stay owed for the
             // link: one write ended `NotConfirmed`, the next works normally.
-            self.replies.forgive_newest(gate.want);
+            self.replies.forgive(gate.want, gate.mark);
         }
         let outcome = if reported {
             let snapshot = self.state.borrow();

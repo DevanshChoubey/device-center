@@ -17,15 +17,15 @@
 //! asked for; it does not claim the SET changed anything.
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on
-//! this link. A 0x61 still owed never refuses or holds a write: the write carries the count owed
-//! when it went out (`remaining`) and only a report after those are paid decides it; one that
-//! ends undecided after a status was paid forgives its own request (a dropped reply costs one
-//! `NotConfirmed`).
+//! this link. A 0x61 still owed never refuses or holds a write: only a status after every 0x61
+//! sent before the write's own decides it, and a write that ends undecided after one was paid
+//! keeps its own 0x61 owed for 5 s more (a dropped reply costs one `NotConfirmed`).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold};
 use dc_protocol::galaxy::models::{GalaxyModel, TouchAction};
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 use tracing::debug;
 
 use super::values::touch_hold;
@@ -64,12 +64,48 @@ const AMBIENT_CUSTOM: &str = "custom ambient sound";
 pub(super) struct PendingWrite {
     /// The request that went out; its value is what a report must show.
     request: Request,
-    /// 0x61 owed when the SET went out and not paid off yet: the extended statuses that pay
-    /// them off come before the answer to this write's own 0x61 and are not it.
-    pub(super) remaining: u32,
+    /// The number of this write's own 0x61 among the owed ones: owed 0x61 with a lower number
+    /// were sent before it, and the extended statuses that pay them off come before its answer
+    /// and are not it.
+    pub(super) start_seq: u64,
     /// An extended status was paid off during the write.
     pub(super) paid: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+impl PendingWrite {
+    /// The request that went out.
+    pub(super) fn request(&self) -> Request {
+        self.request.clone()
+    }
+}
+
+/// Puts back in `now` the reading that `request` writes, as it is in `before`: a report that
+/// predates the write changes every other reading but not the one the write waits on.
+pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, request: &Request) {
+    match request {
+        Request::SetNoiseControl(_) => now.noise_control = before.noise_control.clone(),
+        Request::SetAmbientLevel(_) => now.ambient_level = before.ambient_level.clone(),
+        Request::SetAncLevel(_) => now.anc_level = before.anc_level.clone(),
+        Request::SetNoiseCycle(_) => now.noise_cycle = before.noise_cycle.clone(),
+        Request::SetDetectConversations(_) => {
+            now.detect_conversations = before.detect_conversations.clone();
+        }
+        Request::SetConversationTimeout(_) => {
+            now.conversation_timeout = before.conversation_timeout.clone();
+        }
+        Request::SetEq(_) => now.eq = before.eq.clone(),
+        Request::SetStereoBalance(_) => now.stereo_balance = before.stereo_balance.clone(),
+        Request::SetTouchLock(_) => now.touch_lock = before.touch_lock.clone(),
+        Request::SetTouch(_) => now.touch_and_hold = before.touch_and_hold.clone(),
+        Request::SetSidetone(_) => now.sidetone = before.sidetone.clone(),
+        Request::SetOneEarbud(_) => now.one_earbud = before.one_earbud.clone(),
+        Request::SetOutsideDoubleTap(_) => {
+            now.outside_double_tap = before.outside_double_tap.clone();
+        }
+        Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
+        Request::ExtendedStatus | Request::ManagerInfo => {}
+    }
 }
 
 /// Checks `setting` against the model and the readings and builds its request. Nothing is sent
@@ -369,7 +405,7 @@ impl Session {
         self.forget_expired_statuses();
         self.write = Some(PendingWrite {
             request: request.clone(),
-            remaining: u32::try_from(self.status_owed.len()).unwrap_or(u32::MAX),
+            start_seq: self.status_seq,
             paid: false,
             reply,
         });
@@ -449,9 +485,17 @@ impl Session {
         };
         if !reported && write.paid {
             // A status was paid off but none answered this write: the device dropped one of the
-            // requests. This write's own 0x61 is given up so that it does not stay owed for the
-            // link: one write ended `NotConfirmed`, the next works normally.
-            self.status_owed.pop();
+            // requests. This write's own 0x61 stays owed but is forgotten after 5 s, so that a
+            // late (not dropped) reply to it pays that entry and does not settle the next
+            // write, while a dropped one costs at most one more `NotConfirmed`.
+            let forget = Instant::now()
+                .checked_add(super::REPLY_WAIT)
+                .unwrap_or_else(Instant::now);
+            for owed in &mut self.status_owed {
+                if owed.seq == write.start_seq && owed.forget > forget {
+                    owed.forget = forget;
+                }
+            }
         }
         let model = self.model;
         let mut confirmed = false;

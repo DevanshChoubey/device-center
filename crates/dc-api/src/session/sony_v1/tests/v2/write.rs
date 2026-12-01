@@ -368,10 +368,10 @@ async fn v2_write_before_the_support_list_is_state_unknown() {
 }
 
 // S1 of the write-ordering audit, v2. W1 turns pause-when-taken-off off; no report comes in its
-// ACK window, so its read-back GET goes out (1010). A notification (1030, `F9 01 01`) confirms it
-// while the GET's reply (1500) is still on the way. W2 (back on) is asked for right after: that
-// reply must not be taken for W2's report, so W2 waits for it, then sends its SET and its own
-// read-back, and the reply to that one (1530) decides. Frames computed by hand from the framing
+// ACK window, so its read-back GET goes out (1010). A notification (1030, `F9 01 01`) is held: it
+// never decides a write, only the reply to the GET does (1500), which confirms W1. W2 (back on) is
+// asked for right after and goes out at once: the reply to W1's GET was paid off by W1 and is not
+// taken for W2's, so the reply to W2's own GET (1530) decides. Frames computed by hand from the framing
 // algorithm (`_encodeSonyMessage`) with a scratch script, checked against `PAUSE_OFF`'s.
 #[tokio::test(start_paused = true)]
 async fn v2_the_reply_to_the_previous_read_back_does_not_settle_the_next_write() {

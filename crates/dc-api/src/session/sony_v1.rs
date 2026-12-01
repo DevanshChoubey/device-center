@@ -41,15 +41,17 @@
 //! - Write ordering (rule A5): before a write is built, every chunk already received is handled;
 //!   the SET is then built from the readings and sent with nothing handled in between. Owed
 //!   replies never hold or refuse a write. The protocol has no request identity, so the write
-//!   remembers how many replies of its setting were owed when it went out; each reply pays off
-//!   one owed GET, oldest first, never several, and an expired GET stays owed. Only the reply to
-//!   the write's own read-back GET, which is the first after every owed one is paid, decides it;
-//!   earlier replies and notifications are held, not applied. A write not decided in its window
-//!   ends `NotConfirmed`. Residual: a GET the device dropped costs one spurious `NotConfirmed`
-//!   (the next write's reply pays the dropped one off and the write's own request is forgiven),
-//!   then writes work normally (an owed GET is forgotten 30 s after its window closed); a slow device whose own reply arrives after that forgiveness
-//!   can settle the write after it; owed counts start at 0 on every link. A notification the
-//!   device sent after the read-back GET but before it handled our SET is not told apart.
+//!   counts the GETs of its setting owed before its own; each reply pays off one, oldest first,
+//!   never several, and an expired GET stays owed. Only the reply to the write's own read-back
+//!   GET, the first after every older one is paid, decides it; earlier replies and notifications
+//!   are held, not applied to that reading. A write not decided in its window ends
+//!   `NotConfirmed`, and its read-back stays owed for 5 s more when an older reply was paid. An
+//!   owed GET is forgotten 30 s after its window closed; when one is paid, the entry behind it
+//!   takes the earlier forget time (the debt clock does not roll forward under polling). A
+//!   garbled notification never counts as a reply. Residual: a GET the device dropped costs a
+//!   spurious `NotConfirmed` for writes within that time; a notification the device sent after
+//!   the read-back GET but before it handled our SET is not told apart; owed counts start at 0
+//!   on every link.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
@@ -370,8 +372,9 @@ enum Stop {
 #[derive(Debug)]
 struct WriteGate {
     want: Want,
-    /// Replies owed when the SET went out and not paid off yet.
-    remaining: u32,
+    /// The number of the first GET owed from now on: owed GETs below it were sent before the
+    /// write, and the replies that pay them off are not its answer.
+    mark: u64,
     /// The read-back GET is on the wire (or about to be), so a reply can be its answer.
     armed: bool,
     /// A reply was paid off during the write.
@@ -976,7 +979,7 @@ impl Session {
                 }
                 Err(error) => {
                     debug!(%error, "auto power off did not decode");
-                    self.fail_setting(Want::AutoPowerOff, read_error(&error), |s| {
+                    self.fail_setting(Want::AutoPowerOff, pushed, read_error(&error), |s| {
                         &mut s.auto_power_off
                     });
                 }
@@ -1026,8 +1029,7 @@ impl Session {
         if pushed {
             return true;
         }
-        if gate.remaining > 0 {
-            gate.remaining = gate.remaining.saturating_sub(1);
+        if self.replies.owed_before(want, gate.mark) > 0 {
             gate.paid = true;
             return true;
         }
@@ -1079,15 +1081,16 @@ impl Session {
     fn fail_setting<T>(
         &mut self,
         want: Want,
+        pushed: bool,
         error: ReadError,
         pick: fn(&mut DeviceSnapshot) -> &mut Reading<T>,
     ) {
-        if self.hold_report(want, false) {
+        if self.hold_report(want, pushed) {
             debug!("undecodable reply held: a write waits for its read-back");
         } else if has_setting(self.model, want) {
             self.state.send_modify(|s| *pick(s) = Reading::Error(error));
         }
-        self.replies.bump(want);
+        self.replies.report(want, pushed);
     }
 
     /// The setting `want` could not be read: its reading becomes `Error(error)`.
@@ -1111,28 +1114,28 @@ impl Session {
     }
 
     /// A setting message that did not decode: the reading it belongs to becomes an error.
-    fn setting_failed(&mut self, want: Want, error: &MessageError) {
+    fn setting_failed(&mut self, want: Want, error: &MessageError, pushed: bool) {
         let reading_error = read_error(error);
         match want {
             Want::SpeakToChat => {
-                self.fail_setting(want, reading_error, |s| &mut s.speak_to_chat);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.speak_to_chat);
             }
             Want::SpeakToChatConfig => {
-                self.fail_setting(want, reading_error, |s| &mut s.speak_to_chat_config);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.speak_to_chat_config);
             }
-            Want::Dsee => self.fail_setting(want, reading_error, |s| &mut s.dsee),
+            Want::Dsee => self.fail_setting(want, pushed, reading_error, |s| &mut s.dsee),
             Want::PauseWhenTakenOff => {
-                self.fail_setting(want, reading_error, |s| &mut s.pause_when_taken_off);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.pause_when_taken_off);
             }
             Want::AutoPowerOff => {
-                self.fail_setting(want, reading_error, |s| &mut s.auto_power_off);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.auto_power_off);
             }
             Want::VoiceNotifications => {
-                self.fail_setting(want, reading_error, |s| &mut s.voice_notifications);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.voice_notifications);
             }
             Want::PairedHosts => {
                 let reading_error = text_read_error(error, "host name text");
-                self.fail_setting(want, reading_error, |s| &mut s.paired_hosts);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.paired_hosts);
             }
             Want::Protocol
             | Want::Support
@@ -1160,6 +1163,8 @@ impl Session {
     /// session goes on).
     fn apply_error(&mut self, kind: MessageType, payload: &[u8], error: &MessageError) {
         debug!(%error, "message did not decode");
+        // A garbled notification is never a reply: it pays no owed GET and decides no write.
+        let pushed = self.protocol.is_notification(kind, payload);
         let Some(failed) = self.protocol.failed_reading(kind, payload) else {
             // Opcodes that belong to no reading. An undecodable protocol info is not an answer
             // either: the ask goes on (re-asked after 5 s, up to three times).
@@ -1171,7 +1176,7 @@ impl Session {
                 self.support_error = Some(support_read_error(error));
                 self.replies.bump(want);
             }
-            Failed::Setting(want) => self.setting_failed(want, error),
+            Failed::Setting(want) => self.setting_failed(want, error, pushed),
             Failed::Firmware => {
                 self.state
                     .send_modify(|s| s.firmware = Reading::Error(reading_error));
@@ -1188,34 +1193,34 @@ impl Session {
                             self.set_part(*part, Reading::Error(reading_error.clone()));
                         }
                     }
-                    self.replies.bump(Want::Battery(kind));
+                    self.replies.report(Want::Battery(kind), pushed);
                 }
             }
-            Failed::Listening => self.listening_undecodable(reading_error),
-            Failed::Equalizer => self.equalizer_undecodable(reading_error),
+            Failed::Listening => self.listening_undecodable(reading_error, pushed),
+            Failed::Equalizer => self.equalizer_undecodable(reading_error, pushed),
         }
     }
 
     /// An undecodable listening-mode reply: held while a write waits for its read-back.
-    fn listening_undecodable(&mut self, error: ReadError) {
-        if self.hold_report(Want::Listening, false) {
+    fn listening_undecodable(&mut self, error: ReadError, pushed: bool) {
+        if self.hold_report(Want::Listening, pushed) {
             debug!("undecodable reply held: a write waits for its read-back");
         } else if self.listening_on() {
             self.state
                 .send_modify(|s| s.listening = Reading::Error(error));
         }
-        self.replies.bump(Want::Listening);
+        self.replies.report(Want::Listening, pushed);
     }
 
     /// An undecodable equalizer reply: held while a write waits for its read-back.
-    fn equalizer_undecodable(&mut self, error: ReadError) {
-        if self.hold_report(Want::Equalizer, false) {
+    fn equalizer_undecodable(&mut self, error: ReadError, pushed: bool) {
+        if self.hold_report(Want::Equalizer, pushed) {
             debug!("undecodable reply held: a write waits for its read-back");
         } else if self.equalizer_on() {
             self.state
                 .send_modify(|s| s.equalizer = Reading::Error(error));
         }
-        self.replies.bump(Want::Equalizer);
+        self.replies.report(Want::Equalizer, pushed);
     }
 
     /// Sets the reading of one battery part, keeping the model's part order.
