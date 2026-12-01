@@ -923,11 +923,14 @@ async fn writes_after_a_drop(times: &[u64]) -> Vec<Result<WriteOutcome, ApiError
 async fn writes_at_10_and_40_seconds_after_a_drop_are_quarantined_until_the_ghost_lapses() {
     // brief amendment 3 pin (re-review 3 N-1), in the stricter form of amendment 3b: the entry
     // of the 10 s write inherits 36250 and is a ghost until 45250, so the 40 s write is
-    // `NotConfirmed` (was `Confirmed` under amendment 3 alone) and the write at 50 s is
+    // `NotConfirmed` (was `Confirmed` under amendment 3 alone). The quarantined 40 s write
+    // leaves a short ghost until 50250 (its window end plus one reply wait, ruling 3b-d), so
+    // the write at 50 s is `NotConfirmed` too (was `Confirmed`) and the write at 60 s is
     // `Confirmed`.
     assert_eq!(
-        writes_after_a_drop(&[10_000, 40_000, 50_000]).await,
+        writes_after_a_drop(&[10_000, 40_000, 50_000, 60_000]).await,
         [
+            Ok(WriteOutcome::NotConfirmed),
             Ok(WriteOutcome::NotConfirmed),
             Ok(WriteOutcome::NotConfirmed),
             Ok(WriteOutcome::Confirmed)
@@ -1200,4 +1203,35 @@ async fn a_push_of_another_value_does_not_confirm_a_write_inside_a_ghost() {
             confirmed(AmbientMode::NoiseCancelling, live_at(37_100))
         )
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_own_reply_does_not_confirm_a_retry_after_a_quarantined_write() {
+    // brief ruling 3b-d. The refresh at 20 s is a ghost until 55000. The write at 50 s (GET
+    // 50250, window ends 55250) gets the ghost's late reply at 50300; it pays off the write's
+    // entry and is quarantined. The write's own reply, 6 s past its window (61250), arrives
+    // during a same-mode retry at 58 s (GET 58250) that the device refused: it shows the target,
+    // which the old write had applied, and must not confirm the retry.
+    let off = state_with(body_write(144, 0));
+    let text = dropped_read_back(&format!(
+        "20000 out {OUT_STATE}\n21000 in {STATE}\n21250 out {OUT_LDAC}\n21300 in {LDAC_OFF}\n\
+         21500 out {OUT_HOSTS}\n21550 in {HOSTS}\n\
+         50000 out {SET_TOUCH_TONE_OFF}\n50250 out {OUT_STATE}\n50300 in {STATE}\n\
+         58000 out {SET_TOUCH_TONE_OFF}\n58250 out {OUT_STATE}\n61250 in {off}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(50_000).await;
+    let write = h.set(touch_tone_off()).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(58_000).await;
+    let retry = h.set(touch_tone_off()).await;
+    assert_eq!(retry.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(80_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

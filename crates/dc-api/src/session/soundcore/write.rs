@@ -20,8 +20,10 @@
 //! amendment 3a). A state that pays off nothing updates the readings and decides nothing; owed
 //! replies never hold or refuse the write. While a ghost is live (an entry the hand-over forgot
 //! early, until the time it would have been forgotten) no state confirms the write either: its
-//! reply cannot be told from the reply to the write's own read-back (brief amendment 3b). If
-//! its window closes first it ends `NotConfirmed`.
+//! reply cannot be told from the reply to the write's own read-back (brief amendment 3b). A write whose reply was quarantined leaves a short ghost until its window end plus one reply
+//! wait, and a write sent inside it is quarantined too (ruling 3b-d; residual accepted: its own
+//! reply later than that, behind a late ghost reply). If its window closes first it ends
+//! `NotConfirmed`.
 //! A reply owed for more than 30 s after its wait is forgotten, and the entry behind a paid one
 //! takes the earlier forget time of the two (brief amendment 3).
 //!
@@ -419,6 +421,9 @@ impl Session {
         // or by a sound-modes push that settles it (brief amendment 3a): a state that pays off
         // nothing, or something older, updates the readings but decides nothing.
         let pushes = self.push_settled;
+        // A write sent inside the short ghost of a quarantined write (brief ruling 3b-d) is
+        // quarantined whatever happens to it meanwhile.
+        let echo_at_send = self.echo_live();
         let own = self.next_owed_id;
         // `begin` and the send are one step: no await, so no frame is handled in between.
         let (request, want) = match self.begin(setting) {
@@ -442,7 +447,16 @@ impl Session {
         // A ghost live at the decision quarantines it (brief amendment 3b): the reply may be one
         // that was forgotten early, not the answer to this write's read-back.
         // A sound-modes push is never a reply to a request: it may decide inside a ghost.
-        let reported = reported && (self.push_settled != pushes || !self.ghost_live());
+        let quarantined =
+            (echo_at_send || self.ghost_live() || self.echo_live()) && self.push_settled == pushes;
+        if reported && quarantined {
+            // It owes no debt (its reply was received), but its own reply may still come a
+            // little late: a short ghost of its own, until its window end plus one reply wait
+            // (brief ruling 3b-d), so that reply cannot decide the next write.
+            let until = due.checked_add(self.reply_wait()).unwrap_or(due);
+            self.echo_until = Some(self.echo_until.map_or(until, |g| g.max(until)));
+        }
+        let reported = reported && !quarantined;
         self.conclude(reported);
         Ok(())
     }

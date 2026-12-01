@@ -162,6 +162,9 @@ struct Session {
     /// shortened may still have its reply on the way, and that reply cannot be told from the
     /// reply to a write's own read-back. While a ghost is live no state confirms a write.
     ghost_until: Option<Instant>,
+    /// Until when the reply of a quarantined write may still come (brief ruling 3b-d): that
+    /// write owes no debt, but its own slightly late reply must not decide the next write.
+    echo_until: Option<Instant>,
     /// How many sound-modes pushes settled a write that was pending (brief amendment 3a).
     push_settled: u32,
     /// How many states arrived on this link.
@@ -207,6 +210,7 @@ impl Session {
             state_due: None,
             owed_states: VecDeque::new(),
             ghost_until: None,
+            echo_until: None,
             next_owed_id: 0,
             paid_upto: 0,
             push_settled: 0,
@@ -461,6 +465,11 @@ impl Session {
     /// Whether a ghost is live: no state confirms a write now (brief amendment 3b).
     fn ghost_live(&self) -> bool {
         self.ghost_until.is_some_and(|until| until > Instant::now())
+    }
+
+    /// Whether the short ghost of a quarantined write is live (brief ruling 3b-d).
+    fn echo_live(&self) -> bool {
+        self.echo_until.is_some_and(|until| until > Instant::now())
     }
 
     /// How many state replies are still owed: requests whose forget time has passed are
