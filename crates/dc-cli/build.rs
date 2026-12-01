@@ -1,13 +1,17 @@
 //! Embeds an `Info.plist` with the Bluetooth usage string into the macOS `dcx` binary, so a bare
 //! command-line `dcx` prompts under TCC instead of being aborted when it touches Bluetooth.
-//! Other targets: nothing.
+//! Other targets: nothing. On macOS a missing `OUT_DIR` or a failed plist write fails the build:
+//! a `dcx` without the section would be aborted by TCC at its first Bluetooth access, and the
+//! bundle id is permanent once users have granted it.
 
+use std::io::Write as _;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
-fn main() {
+fn main() -> ExitCode {
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
-        return;
+        return ExitCode::SUCCESS;
     }
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let plist = format!(
@@ -20,13 +24,22 @@ fn main() {
 <key>NSBluetoothAlwaysUsageDescription</key><string>device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices or use the network.</string>\n\
 </dict>\n</plist>\n"
     );
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("Info.plist");
-    if std::fs::write(&out, plist).is_err() {
-        println!("cargo:warning=could not write the dcx Info.plist");
-        return;
+    let Ok(out_dir) = std::env::var("OUT_DIR") else {
+        return fail("OUT_DIR is not set, so the dcx Info.plist cannot be written");
+    };
+    let out = PathBuf::from(out_dir).join("Info.plist");
+    if let Err(error) = std::fs::write(&out, plist) {
+        return fail(&format!("could not write the dcx Info.plist: {error}"));
     }
     println!(
         "cargo::rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
         out.display()
     );
+    ExitCode::SUCCESS
+}
+
+/// Fails the build with `message`: a dcx without the embedded plist is aborted by TCC.
+fn fail(message: &str) -> ExitCode {
+    let _ = writeln!(std::io::stderr(), "dc-cli build.rs: {message}");
+    ExitCode::FAILURE
 }

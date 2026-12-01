@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# Keeps `unsafe` confined to dc-transport-macos's src/sys/ (rule B1):
+# Keeps `unsafe` confined to the src/sys/ of the platform FFI crates, dc-transport-macos and
+# dc-transport-windows (rule B1):
 #  1. every other crate uses the workspace lint table;
-#  2. dc-transport-macos's [lints.*] tables equal the root [workspace.lints.*] ones, except the
+#  2. each platform crate's [lints.*] tables equal the root [workspace.lints.*] ones, except the
 #     four lines that tighten unsafe handling;
-#  3. no unsafe fn/impl/trait/extern/block outside crates/dc-transport-macos/src/sys/;
+#  3. no unsafe fn/impl/trait/extern/block outside a platform crate's src/sys/;
 #  4. `allow(unsafe_code ..)` / `expect(unsafe_code ..)` only in a platform crate's src/sys/mod.rs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-macos=crates/dc-transport-macos
 fail=0
+platform_crates="crates/dc-transport-macos crates/dc-transport-windows"
+is_platform() {
+  for c in $platform_crates; do [ "$1" = "$c" ] && return 0; done
+  return 1
+}
 
 for toml in crates/*/Cargo.toml; do
-  [ "$(dirname "$toml")" = "$macos" ] && continue
+  is_platform "$(dirname "$toml")" && continue
   if ! awk '/^\[lints\]/{f=1;next} /^\[/{f=0} f && /^workspace[[:space:]]*=[[:space:]]*true/{ok=1} END{exit !ok}' "$toml"; then
     echo "$toml must contain [lints] workspace = true"
     fail=1
   fi
 done
 
-if [ -d "$macos" ]; then
+for macos in $platform_crates; do
+  [ -d "$macos" ] || continue
   python3 -I - "$macos/Cargo.toml" Cargo.toml <<'PY' || fail=1
 import re, sys
 
@@ -68,7 +74,7 @@ PY
     echo "$hits"
     fail=1
   fi
-fi
+done
 
 # Any crate, any file: the lint may be relaxed only in src/sys/mod.rs of a platform crate.
 allows=$(grep -rnE '(allow|expect)\(\s*unsafe_code' crates --include='*.rs' \

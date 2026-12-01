@@ -22,7 +22,8 @@ use crate::identity_rule::{
     identity_outcome, identity_timed_out, is_current_target,
 };
 use crate::notify_rule::{
-    POWER_POLL, PowerWatch, RegistrationStreak, notify_event, power_poll_due, registration_due, subscription_allowed,
+    POWER_POLL, PowerWatch, RegistrationStreak, notify_event, power_poll_due, registration_due,
+    subscription_allowed,
 };
 use crate::raw::RawEvent;
 use objc2::rc::{Retained, autoreleasepool};

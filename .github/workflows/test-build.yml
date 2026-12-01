@@ -119,6 +119,7 @@ jobs:
           trap 'hdiutil detach "$mnt" > /dev/null || true' EXIT
           codesign --verify --strict --verbose=2 "$mnt/Device Center.app"
           codesign --verify --strict --verbose=2 "$mnt/dcx"
+          codesign -dvv "$mnt/dcx" 2>&1 | grep -x 'Identifier=me.devanshchoubey.device-center.dcx'
           plutil -lint "$mnt/Device Center.app/Contents/Info.plist"
           otool -s __TEXT __info_plist "$mnt/dcx" | head
           [ "$(otool -s __TEXT __info_plist "$mnt/dcx" | wc -l)" -gt 2 ]

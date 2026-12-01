@@ -25,4 +25,4 @@ pub use watch_rule::*;
 #[cfg(windows)]
 mod sys;
 #[cfg(windows)]
-pub use sys::WinBluetooth;
+pub use sys::{WinBluetooth, attach_parent_console};

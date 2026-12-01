@@ -83,6 +83,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   - Switch the headphones off: the page marks values as earlier or stale and shows the link
     lost. Switch them on: it recovers.
   - No console window opens.
+  - From PowerShell or cmd, `.\device-center.exe --version` and `--help` print to that console
+    (`pending`: the parent-console attach); redirected to a file, they write the file.
 - **W-9 Bluetooth off** (`pending`: that `Radio.StateChanged` reaches the watcher, and that
   `DeviceWatcher.Stopped` fires if the watcher aborts). Turn
   Bluetooth off in Settings, then `.\dcx.exe list`. Expect exactly

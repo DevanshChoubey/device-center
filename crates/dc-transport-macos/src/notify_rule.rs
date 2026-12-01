@@ -191,7 +191,10 @@ mod tests {
         }
         assert!(streak.observe(&Ok(()), false));
         for _ in 0..100 {
-            assert!(!streak.observe(&Ok(()), false), "not again in the same streak");
+            assert!(
+                !streak.observe(&Ok(()), false),
+                "not again in the same streak"
+            );
         }
     }
 
