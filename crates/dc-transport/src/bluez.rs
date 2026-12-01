@@ -18,8 +18,10 @@
 //!   occurs, or either half of the `Link` is dropped; the profile stays registered until then.
 //! - `events` returns a fresh bounded subscriber (capacity 16) fed by a task that follows the
 //!   default adapter's devices and reports connection and identity changes of paired devices.
-//!   A full queue drops events rather than blocking. The task ends when the receiver is dropped,
-//!   and the receiver yields `None` if BlueZ stops reporting (no adapter, adapter removed).
+//!   A full queue drops events rather than blocking. The task ends when the receiver is dropped.
+//!   It also reports the adapter itself (`TransportEvent::Adapter`: appeared, powered on or off,
+//!   removed) and, while there is no adapter, polls for one (`bluez_adapter`), so the stream
+//!   stays open for an app started before the controller is ready.
 //! - Error messages never contain a device address (see [`crate::redact::sanitize`]).
 //!
 //! Deviations from upstream: the profile is registered per `open` with `AutoConnect` off (so
@@ -43,8 +45,9 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
+use crate::bluez_adapter::{keep_watching, power_event};
 use crate::modalias::modalias_from_pnp;
-use crate::radio::{PairError, PairSession, ScanSession};
+use crate::radio::{ADAPTER_POLL, PairError, PairSession, ScanSession};
 use crate::redact::sanitize;
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
@@ -453,18 +456,32 @@ async fn follow(adapter: &Adapter, address: Address, followed: &mut Followed) ->
     is_paired
 }
 
-fn emit(tx: &mpsc::Sender<TransportEvent>, event: TransportEvent) {
+pub(crate) fn emit(tx: &mpsc::Sender<TransportEvent>, event: TransportEvent) {
     // A full queue drops the event rather than blocking the backend.
     let _ = tx.try_send(event);
 }
 
-/// Feeds `tx` until BlueZ stops reporting. The caller stops it when `tx` closes.
+/// Feeds `tx` until the caller drops the future: the adapter's own changes (clause 1 to 3 of the
+/// [`TransportEvent::Adapter`] contract, also while no adapter exists yet) and, for the adapter
+/// present, its devices.
 async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
-    let Ok(adapter) = session.default_adapter().await else {
-        return;
-    };
+    keep_watching(
+        tx,
+        || {
+            let session = session.clone();
+            async move { session.default_adapter().await.ok() }
+        },
+        ADAPTER_POLL,
+        |adapter| follow_adapter(adapter, tx),
+    )
+    .await;
+}
+
+/// Follows one adapter's power and devices until BlueZ stops reporting it. `false` when it could
+/// not subscribe at all.
+async fn follow_adapter(adapter: Adapter, tx: &mpsc::Sender<TransportEvent>) -> bool {
     let Ok(adapter_events) = adapter.events().await else {
-        return;
+        return false;
     };
     let mut adapter_events = Box::pin(adapter_events);
     let mut followed = Followed::default();
@@ -473,21 +490,28 @@ async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
     }
     loop {
         tokio::select! {
-            event = adapter_events.next() => match event {
-                None => return,
-                Some(AdapterEvent::DeviceAdded(address)) => {
-                    let known = followed.paired.contains_key(&address);
-                    if follow(&adapter, address, &mut followed).await && !known {
-                        emit(tx, TransportEvent::Changed(BtAddr(address.0)));
-                    }
+            event = adapter_events.next() => {
+                let Some(event) = event else {
+                    return true;
+                };
+                if let Some(power) = power_event(&event) {
+                    emit(tx, power);
                 }
-                Some(AdapterEvent::DeviceRemoved(address)) => {
-                    if followed.untrack(address) {
-                        emit(tx, TransportEvent::Changed(BtAddr(address.0)));
+                match event {
+                    AdapterEvent::DeviceAdded(address) => {
+                        let known = followed.paired.contains_key(&address);
+                        if follow(&adapter, address, &mut followed).await && !known {
+                            emit(tx, TransportEvent::Changed(BtAddr(address.0)));
+                        }
                     }
+                    AdapterEvent::DeviceRemoved(address) => {
+                        if followed.untrack(address) {
+                            emit(tx, TransportEvent::Changed(BtAddr(address.0)));
+                        }
+                    }
+                    AdapterEvent::PropertyChanged(_) => {}
                 }
-                Some(AdapterEvent::PropertyChanged(_)) => {}
-            },
+            }
             Some((address, event)) = followed.streams.next(), if !followed.streams.is_empty() => {
                 if let Some(event) = device_event(&mut followed.paired, address, &event) {
                     emit(tx, event);

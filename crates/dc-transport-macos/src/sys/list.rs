@@ -103,8 +103,10 @@ impl MacBluetooth {
     /// The bounded channel (capacity [`EVENT_CAPACITY`]) is made here, on the calling side, and
     /// handed to the thread in a job, so nothing waits for a reply. If the job cannot be queued
     /// (a full queue or a stopped thread) the sender is dropped with it and the returned receiver
-    /// is already closed. So it is when the thread refuses the subscription (Bluetooth off or
-    /// denied): a closed stream, which the manager handles, never a silent one (rule A1).
+    /// is already closed. So it is when the thread refuses the subscription (permission denied or
+    /// unknown): a closed stream, which the manager handles, never a silent one (rule A1). A
+    /// switched-off or missing adapter is not refused: the stream stays open and reports the
+    /// adapter (`RawEvent::Adapter`) when it changes.
     #[must_use]
     pub fn events(&self) -> mpsc::Receiver<RawEvent> {
         let (tx, rx) = mpsc::channel(EVENT_CAPACITY);

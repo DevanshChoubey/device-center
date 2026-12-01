@@ -21,6 +21,9 @@
 //!   the resync on the next radio change);
 //! - that the watcher's `Updated` reaches a device that did not open at start, so the retry
 //!   (`Followed::should_retry_open`, bounded backoff) can open it (step W-9b).
+//! - that `Radio.StateChanged` and a missing adapter behave as the radio retry assumes (step
+//!   W-9c): the radio change is reported as `RawEvent::Adapter` even with nothing followed, and
+//!   an adapter that is not there at start is looked up again on a bounded backoff.
 //!
 //! Control signals cannot be lost: `Stopped`, a lost `EnumerationCompleted`, a radio change and
 //! a command-queue overflow are flags with a `Notify`, not queue items. An overflow makes the task
@@ -234,20 +237,25 @@ impl Session {
         Ok(())
     }
 
-    /// Follows the default adapter's radio, so a switch-off or switch-on makes the manager list
-    /// again. Best effort: without a radio the device events still work.
-    async fn follow_radio(&mut self, signals: &Arc<Signals>) {
+    /// Follows the default adapter's radio, so a switch-off or switch-on is reported (contract
+    /// clause 1 of `TransportEvent::Adapter`). Returns whether it is followed; `false` means no
+    /// adapter or radio yet, which the caller retries on a backoff (clause 3). Device events work
+    /// without it.
+    async fn follow_radio(&mut self, signals: &Arc<Signals>) -> bool {
+        if self.radio.is_some() {
+            return true;
+        }
         let radio = match default_adapter().await {
             Ok(adapter) => match awaited!(adapter.GetRadioAsync()) {
                 Ok(radio) => radio,
                 Err(e) => {
                     tracing::debug!(code = ?win_error(&e), "no radio to follow");
-                    return;
+                    return false;
                 }
             },
             Err(e) => {
                 tracing::debug!(error = %e, "no adapter to follow");
-                return;
+                return false;
             }
         };
         let sig = Arc::clone(signals);
@@ -256,8 +264,14 @@ impl Session {
             Ok(())
         });
         match radio.StateChanged(&handler) {
-            Ok(token) => self.radio = Some((radio, token)),
-            Err(e) => tracing::debug!(code = ?win_error(&e), "radio state not followed"),
+            Ok(token) => {
+                self.radio = Some((radio, token));
+                true
+            }
+            Err(e) => {
+                tracing::debug!(code = ?win_error(&e), "radio state not followed");
+                false
+            }
         }
     }
 
@@ -339,17 +353,23 @@ async fn run(tx: mpsc::Sender<RawEvent>) {
             return;
         }
     };
+    let mut followed = Followed::new();
     // Rule D4: every await that can take long is raced with the receiver closing.
     tokio::select! {
         () = tx.closed() => return,
-        () = session.follow_radio(&signals) => {}
+        found = session.follow_radio(&signals) => {
+            if !found {
+                followed.radio_missing(now());
+            }
+        }
     }
     if let Err(e) = session.watcher.Start() {
         tracing::warn!(error = ?win_error(&e), "connection watcher did not start; no events");
         return;
     }
     tracing::debug!("connection watcher started");
-    let mut followed = Followed::new();
+    // Contract clause 2: armed. A radio change before this point is not lost.
+    emit(&tx, RawEvent::Adapter);
     loop {
         tokio::select! {
             () = tx.closed() => break,
@@ -368,7 +388,7 @@ async fn step(
     session: &mut Session,
     followed: &mut Followed,
     tx: &mpsc::Sender<RawEvent>,
-    signals: &Signals,
+    signals: &Arc<Signals>,
     cmd_rx: &mut mpsc::Receiver<Command>,
 ) -> bool {
     if signals.stopped.load(Ordering::SeqCst) {
@@ -380,32 +400,69 @@ async fn step(
             tracing::warn!("connection watcher aborted; the event stream ends");
             return false;
         }
-        // The radio went on or off: repair the set (a device not opened at start is retried),
-        // then one relist.
-        resync(session, followed, tx).await;
-        if let Some(addr) = followed.addrs().first() {
-            emit(tx, RawEvent::Changed(*addr));
+        // Contract clause 1: the radio change itself is reported first, so a listing error clears
+        // at once and also when nothing is paired or followed. Then the set is repaired (a device
+        // not opened at start is retried) and, when that changed it, listed once more.
+        emit(tx, RawEvent::Adapter);
+        if resync(session, followed, tx).await {
+            emit(tx, RawEvent::Adapter);
         }
     }
-    if signals.overflow.swap(false, Ordering::SeqCst) {
-        resync(session, followed, tx).await;
-        if let Some(addr) = followed.addrs().first() {
-            emit(tx, RawEvent::Changed(*addr));
-        }
+    if signals.overflow.swap(false, Ordering::SeqCst) && resync(session, followed, tx).await {
+        emit(tx, RawEvent::Adapter);
     }
     if signals.enumeration_lost.swap(false, Ordering::SeqCst)
         && let Some(event) = followed.enumeration_completed()
     {
         emit(tx, event);
     }
+    let due_in = followed.next_deadline().map(|at| at.saturating_sub(now()));
     tokio::select! {
         () = signals.wake.notified() => {}
+        () = sleep_until_due(due_in) => retry_due(session, followed, tx, signals).await,
         next = cmd_rx.recv() => match next {
             Some(next) => apply(next, session, followed, tx).await,
             None => return false,
         },
     }
     true
+}
+
+/// Waits until `after` has passed (one timer for every retry); never when nothing is due.
+async fn sleep_until_due(after: Option<Duration>) {
+    match after {
+        Some(after) => {
+            let now = tokio::time::Instant::now();
+            tokio::time::sleep_until(now.checked_add(after).unwrap_or(now)).await;
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Runs the retries that came due: each unopened device an `Updated` asked for, the resync whose
+/// listing failed, and the radio lookup.
+async fn retry_due(
+    session: &mut Session,
+    followed: &mut Followed,
+    tx: &mpsc::Sender<RawEvent>,
+    signals: &Arc<Signals>,
+) {
+    let due = followed.take_due(now());
+    for id in due.open {
+        added(&HSTRING::from(id), session, followed, tx).await;
+    }
+    if due.resync && resync(session, followed, tx).await {
+        emit(tx, RawEvent::Adapter);
+    }
+    if due.radio {
+        if session.follow_radio(signals).await {
+            followed.radio_found();
+            // The adapter appeared: the radio handler's own path reports it and repairs the set.
+            signals.raise(&signals.radio);
+        } else {
+            followed.radio_missing(now());
+        }
+    }
 }
 
 /// Applies one command.
@@ -424,6 +481,9 @@ async fn apply(
             } else if followed.should_retry_open(&key, now()) {
                 // It did not open before: try again, so its connection changes are seen.
                 added(&id, session, followed, tx).await;
+            } else {
+                // Inside the backoff window: not dropped, retried once when the window ends.
+                followed.defer_retry(&key);
             }
         }
         Command::Removed(id) => {
@@ -442,12 +502,20 @@ async fn apply(
 }
 
 /// Repairs the followed set from a fresh listing of the paired IDs (a notification was lost, or
-/// the radio changed). Best effort: a failed listing is logged and the next signal retries.
-async fn resync(session: &mut Session, followed: &mut Followed, tx: &mpsc::Sender<RawEvent>) {
-    let Some(now) = paired_ids().await else {
-        return;
+/// the radio changed). Returns whether it changed the set, so one more relist is due. A failed
+/// or timed-out listing schedules its own retry on a backoff, so the repair is not lost.
+async fn resync(
+    session: &mut Session,
+    followed: &mut Followed,
+    tx: &mpsc::Sender<RawEvent>,
+) -> bool {
+    let Some(now_paired) = paired_ids().await else {
+        followed.resync_failed(now());
+        return false;
     };
-    let (to_follow, dropped) = followed.resync(&now);
+    followed.resync_done();
+    let (to_follow, dropped) = followed.resync(&now_paired);
+    let changed = !to_follow.is_empty() || !dropped.is_empty();
     for (id, addr) in dropped {
         session.unfollow_device(&id);
         emit(tx, RawEvent::Changed(addr));
@@ -455,6 +523,7 @@ async fn resync(session: &mut Session, followed: &mut Followed, tx: &mpsc::Sende
     for id in to_follow {
         added(&HSTRING::from(id), session, followed, tx).await;
     }
+    changed
 }
 
 /// The IDs of the paired devices now, or `None` (logged) if Windows does not list them.
@@ -520,14 +589,22 @@ async fn added(
             return;
         }
     };
+    let key = id.to_string();
     let Some(addr) = device.BluetoothAddress().ok().and_then(addr_from_u64) else {
+        tracing::debug!("paired device has no readable address; not followed");
+        followed.open_failed(&key, now());
         return;
     };
-    let key = id.to_string();
-    if let Err(e) = session.follow_device(&key, device, addr, tx) {
-        tracing::debug!(error = ?e, "connection changes of a paired device are not followed");
-    }
-    if let Some(event) = followed.added(&key, addr) {
+    let event = match session.follow_device(&key, device, addr, tx) {
+        Ok(()) => followed.added(&key, addr),
+        Err(e) => {
+            // No handler: the device is not followed, so a later `Updated` or resync retries it,
+            // but it is still reported, as a new device must be listed.
+            tracing::debug!(error = ?e, "connection changes of a paired device are not followed");
+            followed.added_without_handler(&key, addr, now())
+        }
+    };
+    if let Some(event) = event {
         emit(tx, event);
     }
 }

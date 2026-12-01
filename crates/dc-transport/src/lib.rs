@@ -9,6 +9,8 @@
 #[cfg(target_os = "linux")]
 mod bluez;
 #[cfg(target_os = "linux")]
+mod bluez_adapter;
+#[cfg(target_os = "linux")]
 mod bluez_pair;
 #[cfg(target_os = "linux")]
 mod bluez_scan;

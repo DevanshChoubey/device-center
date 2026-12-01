@@ -24,7 +24,7 @@ use crate::{BoxFuture, Link, LinkProfile, Transport};
 #[cfg(target_os = "windows")]
 pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, TransportError>> {
     Box::pin(async {
-        let transport: Arc<dyn Transport> = Arc::new(WinRtTransport::new().await?);
+        let transport: Arc<dyn Transport> = Arc::new(WinRtTransport::new()?);
         Ok(transport)
     })
 }
@@ -46,16 +46,16 @@ pub struct WinRtTransport {
 
 #[cfg(target_os = "windows")]
 impl WinRtTransport {
-    /// Looks up the default adapter. The radio is not checked here: "off" surfaces from
-    /// `paired_devices` and `forget`, so the manager keeps running and recovers.
+    /// Captures the runtime. No adapter is looked up and the radio is not checked here: "missing"
+    /// and "off" surface from `paired_devices` and `forget`, and the event stream waits for an
+    /// adapter that is not there yet, so an app started at login keeps running and recovers.
     ///
     /// # Errors
-    /// [`TransportError::AdapterMissing`], an error when no tokio runtime is running, or the
-    /// lookup's own failure.
-    pub async fn new() -> Result<Self, TransportError> {
+    /// An error when no tokio runtime is running.
+    pub fn new() -> Result<Self, TransportError> {
         let handle = Handle::try_current().map_err(|_| map_error(WinError::NoRuntime))?;
         Ok(Self {
-            bt: WinBluetooth::new().await.map_err(map_error)?,
+            bt: WinBluetooth::new().map_err(map_error)?,
             handle,
         })
     }
@@ -213,6 +213,7 @@ pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
         RawEvent::Connected(a) => TransportEvent::Connected(BtAddr(a)),
         RawEvent::Disconnected(a) => TransportEvent::Disconnected(BtAddr(a)),
         RawEvent::Changed(a) => TransportEvent::Changed(BtAddr(a)),
+        RawEvent::Adapter => TransportEvent::Adapter,
     }
 }
 
@@ -362,5 +363,18 @@ mod tests {
             to_event(RawEvent::Changed(a)),
             TransportEvent::Changed(BtAddr(a))
         );
+    }
+
+    #[tokio::test]
+    async fn an_addressless_adapter_event_is_forwarded_and_keeps_the_stream_open() {
+        // Contract clause 1 and 3 (`TransportEvent::Adapter`): the radio event names no device and
+        // does not end the stream.
+        let (raw_tx, raw_rx) = mpsc::channel(4);
+        let mut rx = forward(raw_rx, &tokio::runtime::Handle::current());
+        raw_tx.send(RawEvent::Adapter).await.unwrap();
+        assert_eq!(rx.recv().await, Some(TransportEvent::Adapter));
+        raw_tx.send(RawEvent::Adapter).await.unwrap();
+        assert_eq!(rx.recv().await, Some(TransportEvent::Adapter));
+        assert_eq!(to_event(RawEvent::Adapter), TransportEvent::Adapter);
     }
 }

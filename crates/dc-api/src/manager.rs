@@ -369,6 +369,10 @@ impl DeviceManager {
     /// Answered `Ok` once the paired devices have been listed for the first time, or with the
     /// error the first listing failed with (the manager keeps running and lists again on the
     /// next OS event). Lets a command-line tool wait before reading [`DeviceManager::devices`].
+    ///
+    /// Once answered, a ticket made later reports the latest listing, not the first: an error
+    /// such as "Bluetooth is off" clears after the adapter is switched on and a listing succeeds,
+    /// and comes back if the next one fails (rule A1). A ticket already answered is unchanged.
     pub fn listed(&self) -> Ticket<()> {
         let current = self.shared.listed.borrow().clone();
         if let Some(result) = current {
@@ -627,7 +631,13 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 event = events.recv(), if events_open => match event {
                     // A new connection allows one more open of a refused device.
                     Some(TransportEvent::Connected(addr)) => clear_refusals(&shared, addr),
-                    Some(TransportEvent::Disconnected(_) | TransportEvent::Changed(_)) => {}
+                    // The adapter came, went or switched: the listing below is what clears a
+                    // stale `AdapterOff` or `AdapterMissing` (rule A1), so nothing else to do.
+                    Some(
+                        TransportEvent::Disconnected(_)
+                        | TransportEvent::Changed(_)
+                        | TransportEvent::Adapter,
+                    ) => {}
                     None => {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
                         events_open = false;
@@ -647,6 +657,8 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 return;
             };
             listing_failed = listed.is_err();
+            // The latest listing, so an error clears when a later one succeeds (rule A1).
+            shared.listed.send_replace(Some(listed));
         }
     }
     .await;

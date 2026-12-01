@@ -52,18 +52,18 @@ impl std::fmt::Debug for WinBluetooth {
 }
 
 impl WinBluetooth {
-    /// Looks up the default adapter.
+    /// Captures the runtime. It looks up no adapter: a missing or switched-off one surfaces from
+    /// `paired_devices` and `forget` (which check it every time), and the watcher follows its
+    /// radio and retries until it appears, so an app started at login before the adapter is ready
+    /// keeps running and recovers (contract clause 3 of `TransportEvent::Adapter`).
     ///
-    /// Fails only on [`WinError::AdapterMissing`], [`WinError::NoRuntime`] or an HRESULT from
-    /// that lookup. Needs a running tokio runtime, whose handle it keeps. It does not
-    /// check the radio or classic support: those surface from `paired_devices` and `forget`,
-    /// so the manager keeps running and recovers when the user turns Bluetooth on.
+    /// Fails only with [`WinError::NoRuntime`]. Needs a running tokio runtime, whose handle it
+    /// keeps.
     ///
     /// # Errors
-    /// No default adapter, no runtime, or the lookup's HRESULT.
-    pub async fn new() -> Result<Self, WinError> {
+    /// No tokio runtime is running.
+    pub fn new() -> Result<Self, WinError> {
         let handle = Handle::try_current().map_err(|_| WinError::NoRuntime)?;
-        adapter::default_adapter().await?;
         Ok(Self { handle })
     }
 
