@@ -493,6 +493,57 @@ async fn after_one_dropped_reply_a_write_is_not_confirmed_then_a_later_write_is(
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// derived-upstream: the noise control SET 0x000e / GET 0x000d / reply 0x010d (config :60-96),
+// c7d169b; exec brief Ruling 3b-c. The first write's GET (3200) is dropped and runs out at 8200.
+// Writes every 15 s from 35 s are each answered at once. The first pays off the lapsed GET (a late
+// reply) and its own GET becomes a ghost until 70200. The quarantine blocks deciding only: the
+// writes at 50 s and 65 s are NotConfirmed, and a write whose reply was quarantined owes no new
+// debt, so they spawn no further ghosts. The write at 80 s, after the ghost has lapsed, is
+// Confirmed.
+#[tokio::test(start_paused = true)]
+async fn writes_every_15_s_after_a_dropped_reply_heal_once_the_ghost_lapses() {
+    let mut tail = String::from(
+        "3100 out ff 04 00 01 0b 9e 00 0e 01\n\
+         3200 out ff 04 00 00 0b 9e 00 0d\n",
+    );
+    for t in [35_000, 50_000, 65_000, 80_000] {
+        let _ = write!(
+            tail,
+            "{t} out ff 04 00 01 0b 9e 00 0e 01\n\
+             {} out ff 04 00 00 0b 9e 00 0d\n\
+             {} in ff 04 00 01 0b 9e 01 0d 01\n",
+            t + 100,
+            t + 150
+        );
+    }
+    let text = init_then(&tail);
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(3_100).await;
+    let dropped = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(dropped.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let mut outcomes = Vec::new();
+    for t in [35_000, 50_000, 65_000, 80_000] {
+        h.at(t).await;
+        let rx = h
+            .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+            .await;
+        outcomes.push(rx.await.unwrap().unwrap());
+    }
+    assert_eq!(
+        outcomes,
+        vec![
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::Confirmed
+        ]
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // derived-upstream: as `touch_write_is_refused_while_the_gesture_is_being_reread`, c7d169b; from the
 // re-review of fix round 4 (I-2). LEFT_VOLUME_UP goes out (the right earbud's entry `40 83` is
 // sent back unchanged), 30 ms after its GET a 0x1680 05 arrives (the double tap changed), and the
