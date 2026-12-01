@@ -970,6 +970,7 @@ fn guard_lists_do_not_overlap() {
     }
 }
 
+// Every id we encode is one we deliberately send, and every deliberate id is produced.
 #[test]
 fn every_encoded_request_uses_an_allowed_id() {
     let mut seen = std::collections::BTreeSet::new();
@@ -982,18 +983,30 @@ fn every_encoded_request_uses_an_allowed_id() {
                     m.name,
                     frame.id
                 );
+                seen.insert(frame.id);
+            }
+        }
+    }
+    let listed: std::collections::BTreeSet<u8> =
+        SENT_ID_ALLOWLIST.iter().map(|(id, _)| *id).collect();
+    assert_eq!(seen, listed, "the allowlist and the ids encoded differ");
+}
+
+// Independent of the allowlist: no encoded id is a command that must never be sent.
+#[test]
+fn no_encoded_request_uses_a_denied_id() {
+    for m in &GALAXY_MODELS {
+        for r in every_request() {
+            if let Ok(frame) = r.frame(m) {
                 if let Some((_, name)) = SENT_ID_DENYLIST.iter().find(|(id, _)| *id == frame.id) {
                     panic!(
                         "{r:?} on {} encodes id {:#04x} = {name}, a command that must never be sent",
                         m.name, frame.id
                     );
                 }
-                seen.insert(frame.id);
             }
         }
     }
-    // The guard is not vacuous: the ids that are meant to be sent are produced.
-    assert!(seen.len() >= 10, "only {} ids encoded", seen.len());
 }
 
 // The hotfix: no equalizer request reaches the wire, on any model, with any value.
