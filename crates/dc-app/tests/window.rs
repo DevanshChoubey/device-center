@@ -565,9 +565,12 @@ fn mac_maximize_toggles_though_the_window_system_never_reports_it() {
     let mut rig = Rig::state("home.dark");
     rig.set_maximized(false);
     let maximized = |sent: &[ViewportCommand]| {
-        sent.iter().find_map(|c| match c {
-            ViewportCommand::Maximized(on) => Some(*on),
-            _ => None,
+        sent.iter().find_map(|c| {
+            if let ViewportCommand::Maximized(on) = c {
+                Some(*on)
+            } else {
+                None
+            }
         })
     };
     let first = rig.click_and_collect("Maximize");
