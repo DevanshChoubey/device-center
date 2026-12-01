@@ -13,6 +13,7 @@ use egui::{
     WidgetType, pos2, vec2,
 };
 
+use super::focus;
 use super::ring::ring;
 use super::{paint_art, paint_icon, radius, square};
 use crate::paint::gradient::Linear;
@@ -23,6 +24,7 @@ use crate::theme::effect::{
     NAV_ACTIVE_ANGLE_DEG, NAV_ACTIVE_FROM_PERCENT, NAV_ACTIVE_RING_PERCENT, NAV_ACTIVE_TO_PERCENT,
     NAV_CHIP_BG_PERCENT, NAV_CHIP_INK_PERCENT,
 };
+use crate::theme::frame::RAIL_ITEM_PAD_Y;
 use crate::theme::size::{
     NAV_ACTIVE_RING, NAV_AVATAR_SIZE, NAV_BOLT, NAV_BOLT_GLYPH, NAV_BOLT_OFFSET, NAV_CHIP_GLYPH,
     NAV_CHIP_SIZE, NAV_ITEM_BORDER_RADIUS, NAV_ITEM_GAP, NAV_ITEM_MIN_HEIGHT, NAV_ITEM_PAD_LEFT,
@@ -98,16 +100,12 @@ pub(crate) fn paint_background(
 fn paint_avatar(
     ui: &Ui,
     svgs: &mut Svgs,
-    rect: Rect,
+    center: egui::Pos2,
     item: &NavItem,
     reading: bool,
     pal: &Palette,
 ) {
     let painter = ui.painter();
-    let center = pos2(
-        rect.left() + NAV_ITEM_PAD_LEFT + NAV_AVATAR_SIZE / 2.0,
-        rect.center().y,
-    );
     if reading {
         paint_ring(painter, center, pal);
     } else {
@@ -193,7 +191,11 @@ pub fn nav_item(
         WidgetInfo::labeled(WidgetType::Button, true, said)
     });
     paint_background(ui, rect, item.tone, active, response.hovered(), pal);
-    paint_avatar(ui, svgs, rect, item, reading, pal);
+    let center = pos2(
+        rect.left() + NAV_ITEM_PAD_LEFT + NAV_AVATAR_SIZE / 2.0,
+        rect.center().y,
+    );
+    paint_avatar(ui, svgs, center, item, reading, pal);
     // The two lines, centred together in the row.
     let left = rect.left() + text_left;
     let top = rect.center().y - text_height / 2.0;
@@ -214,5 +216,36 @@ pub fn nav_item(
     } else {
         painter.galley(pos2(left, sub_top), tail, tail_ink);
     }
+    focus::register(&response, NAV_ITEM_BORDER_RADIUS);
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// The row in the rail: the avatar alone, centred in a 52 px button (`body[data-rail]
+/// .nav-item { justify-content: center; padding: 6px 0 }`, design/mock/index.html:455). The
+/// name and status are in the hover text and in the accessible name, which is the wide row's.
+pub fn rail_item(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    item: &NavItem,
+    active: bool,
+    pal: &Palette,
+) -> Response {
+    let width = ui.available_width();
+    let (bold, plain) = item.sub.parts();
+    let reading = matches!(item.sub, NavSub::Reading { .. });
+    let said_lead = if reading {
+        BATTERY_NOT_READ_YET.to_owned()
+    } else {
+        bold.unwrap_or_default()
+    };
+    let said = format!("{}, {}{}", item.name, said_lead, plain);
+    let height = NAV_ITEM_MIN_HEIGHT.max(2.0 * RAIL_ITEM_PAD_Y + NAV_AVATAR_SIZE);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, said.clone()));
+    paint_background(ui, rect, item.tone, active, response.hovered(), pal);
+    paint_avatar(ui, svgs, rect.center(), item, reading, pal);
+    focus::register(&response, NAV_ITEM_BORDER_RADIUS);
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(said)
 }

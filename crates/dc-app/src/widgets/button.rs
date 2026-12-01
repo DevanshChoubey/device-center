@@ -99,6 +99,7 @@ fn draw(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
+    super::focus::register(&response, rect.height() / 2.0);
     let fill = match kind {
         BtnKind::Plain if enabled && response.hovered() => pal.fill_2,
         BtnKind::Plain => pal.fill,

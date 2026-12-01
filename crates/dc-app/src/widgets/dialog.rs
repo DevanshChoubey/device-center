@@ -117,7 +117,7 @@ pub fn dialog_with(
         .fixed_pos(screen.min)
         .interactable(true)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::CLICK | Sense::DRAG);
             ui.painter().rect_filled(rect, 0.0, scrim);
         });
     let mut outcome = DialogOutcome::Open;
