@@ -3,6 +3,13 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Changed
+
+- Home is a little wider (760 pt, other screens stay 700 pt), so a card's three batteries fit on
+  one row, even at 100%; in a narrower window they still start a second row inside the card.
+
 ## 0.1.3
 
 ### Added
