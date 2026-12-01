@@ -300,7 +300,7 @@ fn paint_preset(
     } else if pending || hovered {
         pal.text
     } else {
-        pal.text_2
+        pal.text_2a
     };
     if on {
         ui.painter().extend(css_shadow_shapes(
@@ -388,7 +388,7 @@ fn mode_status(ui: &mut Ui, text: &str, pal: &Palette) {
         ui,
         text,
         MODE_STATUS,
-        pal.text_2,
+        pal.text_2a,
         width - 2.0 * MODE_STATUS_PAD_X,
     );
     let total = (laid.size().y + MODE_STATUS_PAD_BOTTOM).max(MODE_STATUS_MIN_HEIGHT);
@@ -397,7 +397,7 @@ fn mode_status(ui: &mut Ui, text: &str, pal: &Palette) {
     ui.painter().galley(
         pos2(rect.left() + MODE_STATUS_PAD_X, rect.top()),
         laid,
-        pal.text_2,
+        pal.text_2a,
     );
 }
 
@@ -428,9 +428,9 @@ fn balance_row(
     pal: &Palette,
 ) -> Option<GalaxySetting> {
     let width = ui.available_width();
-    let shown = galley(ui, text, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let shown = galley(ui, text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let (label_w, track_w) = columns(width - 2.0 * SLIDER_ROW_PAD_X, shown.size().x);
-    let label = galley(ui, "Left to right", SLIDER_LABEL, pal.text_2, label_w);
+    let label = galley(ui, "Left to right", SLIDER_LABEL, pal.text_2a, label_w);
     let content = label.size().y.max(shown.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
@@ -446,7 +446,7 @@ fn balance_row(
         Sense::hover(),
     )
     .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, "Left to right"));
-    ui.painter().galley(label_at, label, pal.text_2);
+    ui.painter().galley(label_at, label, pal.text_2a);
     let value_at = pos2(right - shown.size().x, middle - shown.size().y / 2.0);
     ui.interact(
         Rect::from_min_size(value_at, shown.size()),
@@ -454,7 +454,7 @@ fn balance_row(
         Sense::hover(),
     )
     .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
-    ui.painter().galley(value_at, shown, pal.text_2);
+    ui.painter().galley(value_at, shown, pal.text_2a);
     let track_left = left + label_w + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
         pos2(track_left, middle - RANGE_THUMB / 2.0),

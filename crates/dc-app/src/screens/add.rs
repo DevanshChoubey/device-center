@@ -116,7 +116,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         ui.add_space(HEAD_PAD_TOP);
         head_line(ui, TITLE, HOME_TITLE, pal.text, true);
         ui.add_space(HEAD_SUB_MARGIN_TOP);
-        head_line(ui, LEAD, HOME_SUB, pal.text_2, false);
+        head_line(ui, LEAD, HOME_SUB, pal.text_2a, false);
     }
     let drawn = match &view {
         // The dialog is over the list.
@@ -486,12 +486,12 @@ fn more_line(ui: &mut Ui, all: bool, pal: &Palette) -> Option<AddIntent> {
                 ui,
                 "\u{b7} other devices seen in this scan are hidden",
                 FOOTNOTE,
-                pal.text_2,
+                pal.text_2a,
                 ui.available_width(),
             );
             let (rect, response) = ui.allocate_exact_size(laid.size(), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, laid.text()));
-            ui.painter().galley(rect.min, laid, pal.text_2);
+            ui.painter().galley(rect.min, laid, pal.text_2a);
         }
     });
     intent
@@ -607,7 +607,7 @@ fn centred_footnote(ui: &mut Ui, text: &str, pal: &Palette) {
     let wrap = ui.available_width() - 2.0 * FOOTNOTE_SIDE;
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
-        crate::theme::text::format(FOOTNOTE, pal.text_2),
+        crate::theme::text::format(FOOTNOTE, pal.text_2a),
     );
     job.halign = egui::Align::Center;
     job.wrap.max_width = wrap;
@@ -616,7 +616,7 @@ fn centred_footnote(ui: &mut Ui, text: &str, pal: &Palette) {
         ui.allocate_exact_size(vec2(ui.available_width(), laid.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
     ui.painter()
-        .galley(pos2(area.center().x, area.top()), laid, pal.text_2);
+        .galley(pos2(area.center().x, area.top()), laid, pal.text_2a);
 }
 
 /// The hero's colour for `tone` (`None`: off).
@@ -727,7 +727,7 @@ fn hero_text(ui: &mut Ui, h: &HeroView, pal: &Palette) {
     ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
     if h.model_pending {
         // design/mock/index.html:1253: the model is a block (`sk(160, 14, 7)`) until it is read.
-        let line = galley(&*ui, "M", HERO_MODEL, pal.text_2, text_width);
+        let line = galley(&*ui, "M", HERO_MODEL, pal.text_2a, text_width);
         let (rect, response) = ui.allocate_exact_size(
             vec2(MODEL_BLOCK.0, line.size().y.max(MODEL_BLOCK.1)),
             Sense::hover(),
@@ -738,10 +738,10 @@ fn hero_text(ui: &mut Ui, h: &HeroView, pal: &Palette) {
         let block = Rect::from_center_size(rect.center(), vec2(MODEL_BLOCK.0, MODEL_BLOCK.1));
         paint_block(ui.painter(), block, MODEL_BLOCK.2, pal);
     } else {
-        let model = galley(&*ui, &h.model, HERO_MODEL, pal.text_2, text_width);
+        let model = galley(&*ui, &h.model, HERO_MODEL, pal.text_2a, text_width);
         let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
         model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-        ui.painter().galley(model_rect.min, model, pal.text_2);
+        ui.painter().galley(model_rect.min, model, pal.text_2a);
     }
     ui.add_space(HERO_ROW_GAP);
     let kind = match h.capsule_kind {

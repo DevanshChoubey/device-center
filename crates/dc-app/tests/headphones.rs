@@ -696,18 +696,31 @@ mod ink {
         );
     }
 
-    // derived-doc: design/mock/index.html:265 (`.mode span`: `min-width: 0`, centred), commit
-    // 2428585. Observed in `design/compare/headphones.dark.mock.png` (Chrome 142, 2026-11-30): the
-    // Wind segment's label wraps, so its span fills what the icon leaves and the icon stays at the
-    // segment's left (first ink column 551, 6 px in: the browser's button padding, gap G23). The
-    // app has no such padding, so its icon is at most as far in as the mock's.
+    // derived-doc: design/mock/index.html:301-306, commit 49b3c2b (P0-7, approved in PR #121:
+    // `.mode { padding: 0 10px; overflow: hidden }`, the label is `Wind`, one line). This replaces
+    // the test that pinned the icon at the segment's left because the old long label wrapped
+    // (observed in design/compare/headphones.dark.mock.png, Chrome 142, 2026-11-30, mock commit
+    // 2428585): the content is now centred in its own cell, 10 pt in from each edge at least.
     #[test]
-    fn a_wrapped_mode_label_leaves_the_icon_at_the_segments_left() {
+    fn the_wind_icon_sits_inside_its_own_segment() {
         let mut rig = Rig::state("headphones.dark");
+        let cell = rig.rect_of("Wind Noise Reduction");
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a cell's edges in points are small and positive"
+        )]
+        let (left, right, top, bottom) = (
+            cell.left().floor() as u32,
+            cell.right().ceil() as u32,
+            cell.top().floor() as u32,
+            cell.bottom().ceil() as u32,
+        );
         let first = rig
-            .first_ink_column(543..640, 372..402, 110)
+            .first_ink_column(left..right, top..bottom, 110)
             .expect("the Wind icon is drawn");
-        assert!(first <= 551, "{first}");
+        assert!(first >= left + 10, "icon at {first}, cell starts at {left}");
+        assert!(first < right - 10, "icon at {first}, cell ends at {right}");
     }
 
     // derived-doc: design/mock/index.html:273 (`.slider-row`: padding 6 16 16, centred), :162

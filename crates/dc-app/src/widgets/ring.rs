@@ -22,7 +22,7 @@ fn arc_color(color: RingColor, pal: &Palette) -> Color32 {
         RingColor::Green => pal.green,
         RingColor::Orange => pal.orange,
         RingColor::Red => pal.red,
-        RingColor::Grey => pal.text_3,
+        RingColor::Grey => pal.text_3a,
     }
 }
 

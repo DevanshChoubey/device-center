@@ -133,12 +133,12 @@ fn paint_avatar(
             avatar.right() - NAV_BOLT_OFFSET - NAV_BOLT / 2.0,
             avatar.bottom() - NAV_BOLT_OFFSET - NAV_BOLT / 2.0,
         );
-        painter.circle_filled(bolt, NAV_BOLT / 2.0, pal.green);
+        painter.circle_filled(bolt, NAV_BOLT / 2.0, pal.green_text);
         paint_icon(
             ui,
             svgs,
             Icon::Bolt,
-            Color32::WHITE,
+            pal.on_status,
             Rect::from_center_size(bolt, square(NAV_BOLT_GLYPH)),
         );
     }
@@ -156,13 +156,13 @@ pub fn nav_item(
     let width = ui.available_width();
     let text_width = width - text_left - NAV_ITEM_PAD_RIGHT;
     let name_spec = if item.dim { NAV_NAME_DIM } else { NAV_NAME };
-    let name_ink = if item.dim { pal.text_2 } else { pal.text };
+    let name_ink = if item.dim { pal.text_2a } else { pal.text };
     let name = line(ui, &item.name, name_spec, name_ink, text_width);
     // The status line: the lead (the charge) in bold, then the rest; a warning is all orange.
     let (bold, plain) = item.sub.parts();
     let tail_ink = match &item.sub {
-        NavSub::Warn(_) => pal.orange,
-        NavSub::Status { .. } | NavSub::Seen(_) | NavSub::Reading { .. } => pal.text_2,
+        NavSub::Warn(_) => pal.orange_text,
+        NavSub::Status { .. } | NavSub::Seen(_) | NavSub::Reading { .. } => pal.text_2a,
     };
     // The charge is being read: a block in the lead's place (`sk(24, 9, 4)`, :915).
     let reading = matches!(item.sub, NavSub::Reading { .. });
@@ -173,7 +173,7 @@ pub fn nav_item(
     };
     let lead = bold.map(|text| {
         let (spec, ink) = if item.dim {
-            (NAV_SUB_BOLD_DIM, pal.text_2)
+            (NAV_SUB_BOLD_DIM, pal.text_2a)
         } else {
             (NAV_SUB_BOLD, pal.text)
         };

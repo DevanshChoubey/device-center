@@ -177,3 +177,96 @@ fn three_full_batteries_of_a_home_card_share_one_row_where_home_is_wide() {
         }
     }
 }
+
+/// The XM4 listening control with four modes, on its device page, at `width` x 780.
+fn xm4_modes(width: f32) -> Rig {
+    let mut rig = Rig::new(
+        "xm4_mock_base_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(rig::Screen::Device);
+    rig.resize(width, 780.0, 1.0);
+    rig
+}
+
+#[test]
+fn the_xm4_wind_segment_fits_its_own_cell_and_never_reaches_the_selected_pill() {
+    // derived-doc: design/mock/index.html:296-307 and NOTES.md "P0-7", commit 49b3c2b (the
+    // approved mock, PR #121): `.modes` is a grid of equal `minmax(0, 1fr)` cells with a 4 pt gap
+    // and 5 pt padding; `.mode` centres its own content and clips at its cell (`overflow:
+    // hidden`), the label is one line with an ellipsis, the icon stays 20 pt, and under 640 pt of
+    // group content the icons are dropped. The strip reads Noise Cancelling, Wind, Ambient, Off;
+    // the accessible name stays the full one. 720 is the minimum window width, 1140 the default.
+    for width in [720.0, 760.0, 900.0, 1140.0, 1400.0] {
+        let rig = xm4_modes(width);
+        let cells = [
+            "Noise Cancelling",
+            "Wind Noise Reduction",
+            "Ambient Sound",
+            "Off",
+        ]
+        .map(|name| rig.rect_of(name));
+        let shown = ["Noise Cancelling", "Wind", "Ambient", "Off"];
+        // Equal cells, in order, not overlapping: no segment reaches the selected pill.
+        let (first, last) = (cells[0], cells[3]);
+        for pair in cells.windows(2) {
+            assert!(
+                pair[0].right() <= pair[1].left(),
+                "{width}: segments {:?} and {:?} overlap",
+                pair[0],
+                pair[1]
+            );
+            assert!(
+                (pair[0].width() - pair[1].width()).abs() < 0.5,
+                "{width}: unequal cells {:?} and {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        let selected = cells[0];
+        let texts = rig.painted_text_boxes();
+        let icons = rig.painted_icon_boxes();
+        for (index, (cell, label)) in cells.iter().zip(shown).enumerate() {
+            let boxes: Vec<_> = texts.iter().filter(|(t, ..)| t == label).collect();
+            let (_, rect, rows) = boxes
+                .iter()
+                .find(|(_, r, _)| cell.contains_rect(*r))
+                .unwrap_or_else(|| panic!("{width}: {label} is not inside its cell {cell:?}"));
+            assert_eq!(*rows, 1, "{width}: {label} is on one line");
+            assert!(
+                cell.contains_rect(*rect),
+                "{width}: {label} {rect:?} vs {cell:?}"
+            );
+            if index > 0 {
+                assert!(
+                    !selected.intersects(*rect),
+                    "{width}: {label} {rect:?} reaches the selected pill {selected:?}"
+                );
+            }
+            // Every icon that is not inside a cell would sit under a neighbour.
+            for icon in &icons {
+                if cell.intersects(*icon) {
+                    assert!(
+                        cell.contains_rect(*icon),
+                        "{width}: an icon straddles {cell:?}"
+                    );
+                }
+            }
+        }
+        assert!(first.right() <= last.left(), "{width}: strip order");
+        // Icons: shown with more than 640 pt of group content, dropped at 640 or less. The
+        // group's content is the strip plus its 14 pt margins, 5 pt padding and 1 pt borders.
+        let in_cells = icons
+            .iter()
+            .filter(|i| cells.iter().any(|c| c.contains_rect(**i)))
+            .count();
+        let content = last.right() - first.left() + 2.0 * (5.0 + 1.0 + 14.0);
+        assert_eq!(
+            in_cells,
+            if content > 640.0 { 4 } else { 0 },
+            "{width}: icons for {content} pt of group content"
+        );
+    }
+}

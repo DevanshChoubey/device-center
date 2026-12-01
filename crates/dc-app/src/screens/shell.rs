@@ -367,13 +367,13 @@ fn search(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
         ),
         square(SEARCH_ICON),
     );
-    paint_icon(ui, svgs, Icon::Search, pal.text_3, icon);
-    let label = galley(ui, SEARCH_TEXT, BODY, pal.text_3, f32::INFINITY);
+    paint_icon(ui, svgs, Icon::Search, pal.text_2a, icon);
+    let label = galley(ui, SEARCH_TEXT, BODY, pal.text_2a, f32::INFINITY);
     let at = pos2(
         icon.right() + SEARCH_GAP,
         rect.center().y - label.size().y / 2.0,
     );
-    ui.painter().galley(at, label, pal.text_3);
+    ui.painter().galley(at, label, pal.text_2a);
     ui.add_space(SEARCH_MARGIN_BOTTOM);
 }
 
@@ -425,8 +425,8 @@ fn margin(px: f32) -> i8 {
 /// `.nav-label`: the group's title and its count, on one baseline (design/mock/index.html:97-98).
 fn group_label(ui: &mut Ui, title: &str, n: usize, pal: &Palette) {
     let width = ui.available_width() - 2.0 * NAV_LABEL_PAD_X;
-    let name = galley(ui, title, NAV_LABEL, pal.text_2, width);
-    let number = galley(ui, &n.to_string(), NAV_LABEL_COUNT, pal.text_3, width);
+    let name = galley(ui, title, NAV_LABEL, pal.text_2a, width);
+    let number = galley(ui, &n.to_string(), NAV_LABEL_COUNT, pal.text_2a, width);
     let (name_base, number_base) = (baseline(&name), baseline(&number));
     let above = name_base.max(number_base);
     let below = (name.size().y - name_base).max(number.size().y - number_base);
@@ -441,9 +441,9 @@ fn group_label(ui: &mut Ui, title: &str, n: usize, pal: &Palette) {
     painter.galley(
         pos2(rect.left() + NAV_LABEL_PAD_X, top + above - name_base),
         name,
-        pal.text_2,
+        pal.text_2a,
     );
-    painter.galley(number_at, number, pal.text_3);
+    painter.galley(number_at, number, pal.text_2a);
 }
 
 /// `.nav-item.nav-home`: the chip with the home icon, the name, and the Needs attention badge
@@ -578,9 +578,9 @@ fn gear_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pal
             pal.text,
         )
     } else if response.hovered() {
-        (pal.fill_2, pal.line, pal.text_2)
+        (pal.fill_2, pal.line, pal.text_2a)
     } else {
-        (pal.fill, pal.line, pal.text_2)
+        (pal.fill, pal.line, pal.text_2a)
     };
     let border_width = FOOT_BTN_BORDER;
     if ui.pixels_per_point().fract() == 0.0 {

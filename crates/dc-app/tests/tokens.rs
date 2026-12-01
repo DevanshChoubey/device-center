@@ -118,7 +118,13 @@ fn css_color(s: &str) -> Color32 {
 }
 
 fn expected(vars: &BTreeMap<String, String>, name: &str) -> Color32 {
-    css_color(vars.get(name).unwrap_or_else(|| panic!("--{name} missing")))
+    let raw = vars.get(name).unwrap_or_else(|| panic!("--{name} missing"));
+    // `--focus: var(--accent)`: one level of alias, resolved in the same theme.
+    if let Some(alias) = raw.strip_prefix("var(--").and_then(|r| r.strip_suffix(')')) {
+        return expected(vars, alias);
+    }
+    // The mock comments a declaration after its value (`#ffffff;   /* ... */`).
+    css_color(raw.split("/*").next().unwrap_or(raw).trim())
 }
 
 fn assert_palette(p: &Palette, v: &BTreeMap<String, String>, window: Color32) {
@@ -141,6 +147,17 @@ fn assert_palette(p: &Palette, v: &BTreeMap<String, String>, window: Color32) {
     assert_eq!(p.green, e("green"), "green");
     assert_eq!(p.orange, e("orange"), "orange");
     assert_eq!(p.red, e("red"), "red");
+    // P0-5 contrast tokens (NOTES.md, "P0-5 Contrast").
+    assert_eq!(p.orange_text, e("orange-text"), "orange-text");
+    assert_eq!(p.red_text, e("red-text"), "red-text");
+    assert_eq!(p.green_text, e("green-text"), "green-text");
+    assert_eq!(p.on_tone, e("on-tone"), "on-tone");
+    assert_eq!(p.on_accent, e("on-accent"), "on-accent");
+    assert_eq!(p.on_status, e("on-status"), "on-status");
+    assert_eq!(p.on_orange, e("on-orange"), "on-orange");
+    assert_eq!(p.focus, e("focus"), "focus");
+    assert_eq!(p.text_2a, e("text-2a"), "text-2a");
+    assert_eq!(p.text_3a, e("text-3a"), "text-3a");
 }
 
 #[test]
