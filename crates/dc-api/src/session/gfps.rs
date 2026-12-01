@@ -305,12 +305,12 @@ impl Session {
             return;
         }
         let paid = self.owed.remove(0);
-        if let Some(front) = self.owed.first_mut() {
-            if *front > paid {
-                // forgotten earlier than its own natural time: its reply may still come
-                self.ghosts.push(*front);
-                *front = paid;
-            }
+        if let Some(front) = self.owed.first_mut()
+            && *front > paid
+        {
+            // forgotten earlier than its own natural time: its reply may still come
+            self.ghosts.push(*front);
+            *front = paid;
         }
     }
 
