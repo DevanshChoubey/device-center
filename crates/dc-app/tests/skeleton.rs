@@ -196,3 +196,41 @@ fn what_is_not_in_flight_is_never_a_skeleton() {
         );
     }
 }
+
+fn galaxy_page(rig: &Rig, device: &DeviceSnapshot) -> Painted {
+    rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::galaxy::show(ui, rig.core(), device, svgs, pal);
+    })
+}
+
+// derived-doc: design/mock/index.html:1117-1123 (c447411). The Galaxy Connecting page is a
+// skeleton page while the first read is in flight, and the old static Connecting page (banner,
+// About, Forget) once the link is older than the reply deadline.
+#[test]
+fn the_galaxy_connecting_page_is_a_skeleton_page_only_until_the_deadline() {
+    let rig = Rig::state("galaxy-device.dark.connecting");
+    let mut device = rig.device().clone();
+    let now = rig.core().now().0.as_millis();
+    device.link = LinkState::Connected {
+        since: Timestamp::from_millis(now.saturating_sub(4_000)),
+    };
+    let young = galaxy_page(&rig, &device);
+    assert!(
+        young.skeletons >= 9,
+        "{}: {:?}",
+        young.skeletons,
+        young.texts
+    );
+    assert!(young.repaint_requested);
+    for want in ["Left earbud", "Right earbud", "Noise Control", "Firmware"] {
+        assert!(young.has(want), "{want}");
+    }
+
+    device.link = LinkState::Connected {
+        since: Timestamp::from_millis(now.saturating_sub(6_000)),
+    };
+    let old = galaxy_page(&rig, &device);
+    assert_eq!(old.skeletons, 0, "{:?}", old.texts);
+    assert!(!old.repaint_requested);
+    assert!(!old.has("Left earbud"));
+}
