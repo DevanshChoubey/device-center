@@ -40,7 +40,7 @@ fn level_color(level: Level, pal: &Palette) -> Color32 {
         Level::Ok => pal.green,
         Level::Mid => pal.orange,
         Level::Low => pal.red,
-        Level::Old => pal.text_3a,
+        Level::Old => pal.text_3,
     }
 }
 
@@ -435,7 +435,7 @@ fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palet
         bar,
         radius(MB_BAR_RADIUS),
         Color32::TRANSPARENT,
-        Stroke::new(MB_BAR_BORDER, pal.text_3a),
+        Stroke::new(MB_BAR_BORDER, pal.text_3),
         StrokeKind::Inside,
     ));
     if let Some(percent) = part.percent {
@@ -448,7 +448,7 @@ fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palet
             ),
         );
         let color = if old {
-            pal.text_3a
+            pal.text_3
         } else {
             level_color(part.level, pal)
         };
@@ -467,7 +467,7 @@ fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palet
         ne: radius(MB_CAP_RADIUS).ne,
         se: radius(MB_CAP_RADIUS).se,
     };
-    painter.rect_filled(cap, corners, pal.text_3a);
+    painter.rect_filled(cap, corners, pal.text_3);
 }
 
 /// The text of one small battery: the part's first letter when there are several, and the value.

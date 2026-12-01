@@ -296,7 +296,7 @@ fn paint_preset(
     };
     let corner = radius(rect.height());
     let ink = if on {
-        Color32::WHITE
+        pal.on_tone
     } else if pending || hovered {
         pal.text
     } else {
@@ -336,25 +336,23 @@ fn paint_preset(
             MODE_OUTLINE_DASH_GAP,
         ));
     }
-    // The label is centred and wraps inside the button's padding (`.mode span`, mock :265).
+    // The label is one centred line cut with an ellipsis inside the button's padding and clipped
+    // at the cell (`.mode span`: `nowrap`, `text-overflow: ellipsis`; `.mode`: `overflow: hidden`;
+    // mock :306, P0-7).
     let room = (rect.width() - 2.0 * PRESET_PAD_X).max(0.0);
-    let lay = |wrap: f32| {
-        let mut job = LayoutJob::single_section(
-            label.to_owned(),
-            text::format(PRESET_LABEL, faded(ink, opacity)),
-        );
-        job.wrap.max_width = wrap;
-        job.halign = Align::Center;
-        ui.ctx().fonts_mut(|f| f.layout_job(job))
-    };
-    let one_line = lay(f32::INFINITY);
-    let laid = if one_line.rect.width() <= room {
-        one_line
-    } else {
-        lay(room)
-    };
+    let mut job = LayoutJob::single_section(
+        label.to_owned(),
+        text::format(PRESET_LABEL, faded(ink, opacity)),
+    );
+    job.wrap.max_width = room;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.halign = Align::Center;
+    let laid = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let at = pos2(rect.center().x, rect.center().y - laid.size().y / 2.0);
-    ui.painter().galley(at, laid, ink);
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(at, laid, ink);
 }
 
 /// The points of a rounded rectangle's outline, clockwise from the top of its left edge (as the

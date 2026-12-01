@@ -793,7 +793,7 @@ fn fresh_dots() {
         assert!(
             plain
                 .iter()
-                .any(|c| c.radius == 3.5 && c.fill == pal.text_3a)
+                .any(|c| c.radius == 3.5 && c.fill == pal.text_3)
         );
         let stale = circles(&fresh_harness(FreshKind::Stale, "Link lost", false, pal));
         assert!(
@@ -802,7 +802,7 @@ fn fresh_dots() {
                 .any(|c| c.radius == 3.5 && c.fill == pal.orange)
         );
         let off = circles(&fresh_harness(FreshKind::Off, "Not connected", false, pal));
-        let ring = off.iter().find(|c| c.stroke.color == pal.text_3a).unwrap();
+        let ring = off.iter().find(|c| c.stroke.color == pal.text_3).unwrap();
         assert_eq!(ring.fill, Color32::TRANSPARENT);
         assert_eq!(ring.stroke.width, 1.5);
         // Border-box: the 7 px dot includes its border, so the stroke's centre line is inset by
@@ -2550,7 +2550,7 @@ fn battery_bar_colours() {
         (Level::Ok, pal.green),
         (Level::Mid, pal.orange),
         (Level::Low, pal.red),
-        (Level::Old, pal.text_3a),
+        (Level::Old, pal.text_3),
     ] {
         let h = batteries_harness(vec![part("Left", Some(50), false, level)], 700.0, pal);
         let fills: Vec<_> = rect_shapes(&h)
@@ -2645,7 +2645,7 @@ fn mini_batteries_bar_cap_and_text() {
             .collect();
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0].stroke.width, 1.5);
-        assert_eq!(bars[0].stroke.color, pal.text_3a);
+        assert_eq!(bars[0].stroke.color, pal.text_3);
         assert_eq!(bars[0].corner_radius, egui::CornerRadius::same(4));
         // The 9 px margin, then the bar centred on the text row (`align-items: center`).
         let (_, _, value) = text_named(&h, "64%").expect("the value");
@@ -2661,7 +2661,7 @@ fn mini_batteries_bar_cap_and_text() {
             .filter(|r| r.rect.size() == vec2(2.0, 3.0))
             .collect();
         assert_eq!(caps.len(), 2);
-        assert_eq!(caps[0].fill, pal.text_3a);
+        assert_eq!(caps[0].fill, pal.text_3);
         // Its right edge is 4 px past the padding box, 2.5 past the bar.
         assert_eq!(caps[0].rect.right(), bars[0].rect.right() + 2.5);
         assert_eq!(caps[0].rect.top(), bars[0].rect.top() + 1.5 + 2.5);
@@ -2706,7 +2706,7 @@ fn mini_battery_unknown_and_stale() {
     assert_eq!((ink, weight), (pal.text_2a, 500.0));
     let fills: Vec<_> = rect_shapes(&h)
         .into_iter()
-        .filter(|r| r.fill == pal.text_3a && r.rect.height() == 6.0)
+        .filter(|r| r.fill == pal.text_3 && r.rect.height() == 6.0)
         .collect();
     assert_eq!(fills.len(), 1, "an old fill is --text-3");
     // A part that is old on a live link is old too.
@@ -2780,7 +2780,7 @@ fn ring_colours_follow_the_view() {
         (RingColor::Green, pal.green),
         (RingColor::Orange, pal.orange),
         (RingColor::Red, pal.red),
-        (RingColor::Grey, pal.text_3a),
+        (RingColor::Grey, pal.text_3),
     ] {
         let h = ring_harness(ring_view(Some(40), color, false), pal);
         let found = shapes(&h).into_iter().any(|s| match s {

@@ -76,13 +76,13 @@ fn dot(ui: &Ui, kind: FreshKind, center: Pos2, pal: &Palette) {
             );
             circle(r, pal.green, Stroke::NONE);
         }
-        FreshKind::Plain => circle(r, pal.text_3a, Stroke::NONE),
+        FreshKind::Plain => circle(r, pal.text_3, Stroke::NONE),
         FreshKind::Stale => circle(r, pal.orange, Stroke::NONE),
         // The border is inside the 7 px box: the stroke's centre line is half a border in.
         FreshKind::Off => circle(
             r - FRESH_DOT_OFF_BORDER / 2.0,
             Color32::TRANSPARENT,
-            Stroke::new(FRESH_DOT_OFF_BORDER, pal.text_3a),
+            Stroke::new(FRESH_DOT_OFF_BORDER, pal.text_3),
         ),
     }
 }

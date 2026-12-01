@@ -703,24 +703,31 @@ mod ink {
     // 2428585): the content is now centred in its own cell, 10 pt in from each edge at least.
     #[test]
     fn the_wind_icon_sits_inside_its_own_segment() {
-        let mut rig = Rig::state("headphones.dark");
+        let rig = Rig::state("headphones.dark");
         let cell = rig.rect_of("Wind Noise Reduction");
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a cell's edges in points are small and positive"
-        )]
-        let (left, right, top, bottom) = (
-            cell.left().floor() as u32,
-            cell.right().ceil() as u32,
-            cell.top().floor() as u32,
-            cell.bottom().ceil() as u32,
+        let (_, label, _) = rig
+            .painted_text_boxes()
+            .into_iter()
+            .find(|(t, r, _)| t == "Wind" && cell.contains_rect(*r))
+            .expect("the short label is drawn in the cell");
+        let icon = rig
+            .painted_icon_boxes()
+            .into_iter()
+            .find(|i| cell.contains_rect(*i))
+            .expect("the Wind icon is drawn in the cell");
+        // `.mode { justify-content: center; padding: 0 10px }`: icon, 8 pt gap and label are
+        // centred as one block, 10 pt in from each edge at least.
+        assert!(icon.right() < label.left(), "{icon:?} {label:?}");
+        assert!(icon.left() >= cell.left() + 10.0, "{icon:?} in {cell:?}");
+        assert!(
+            label.right() <= cell.right() - 10.0,
+            "{label:?} in {cell:?}"
         );
-        let first = rig
-            .first_ink_column(left..right, top..bottom, 110)
-            .expect("the Wind icon is drawn");
-        assert!(first >= left + 10, "icon at {first}, cell starts at {left}");
-        assert!(first < right - 10, "icon at {first}, cell ends at {right}");
+        let block = icon.union(label);
+        assert!(
+            (block.center().x - cell.center().x).abs() <= 1.0,
+            "block {block:?} is not centred in {cell:?}"
+        );
     }
 
     // derived-doc: design/mock/index.html:273 (`.slider-row`: padding 6 16 16, centred), :162
