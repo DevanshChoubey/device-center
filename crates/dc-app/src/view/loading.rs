@@ -30,6 +30,14 @@ pub fn battery_loading(snapshot: &DeviceSnapshot, now: &Now) -> Vec<bool> {
         .collect()
 }
 
+/// Whether the device's batteries are all still being read, so a row that summarises it (the
+/// sidebar's, the Home card) draws blocks for its charge: the mock's `reading(d)`
+/// (design/mock/index.html:905, :915, :717, commit c447411).
+pub fn first_read(snapshot: &DeviceSnapshot, now: &Now) -> bool {
+    let flags = battery_loading(snapshot, now);
+    !flags.is_empty() && flags.iter().all(|f| *f)
+}
+
 /// Whether the listening mode strip and its status line are a skeleton.
 pub fn listening_loading(snapshot: &DeviceSnapshot, now: &Now) -> bool {
     reading_in_flight(snapshot, &snapshot.listening, now)

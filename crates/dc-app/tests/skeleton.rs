@@ -234,3 +234,66 @@ fn the_galaxy_connecting_page_is_a_skeleton_page_only_until_the_deadline() {
     assert!(!old.repaint_requested);
     assert!(!old.has("Left earbud"));
 }
+
+fn now_of(rig: &Rig) -> dc_app::view::time::Now {
+    let (at, tz) = rig.core().now();
+    dc_app::view::time::Now { at, tz }
+}
+
+// derived-doc: design/mock/index.html:717 (the card's mode line and mini batteries are blocks
+// while `reading(d)`) and :915 (the sidebar's ring and charge), c447411. Only while the first
+// read is in flight: a stale device, a never-read one (owner, 2026-12-01) and a link past the
+// reply deadline keep their static card and row.
+#[test]
+fn the_home_card_and_the_sidebar_row_are_blocks_only_while_the_first_read_is_in_flight() {
+    let rig = Rig::state("galaxy-home.dark.connecting");
+    let now = now_of(&rig);
+    let devices = rig.core().devices().to_vec();
+    let home = dc_app::view::home::home(&devices, &now);
+    assert!(
+        home.connected.iter().all(|c| c.loading),
+        "{:?}",
+        home.connected
+    );
+    let nav = dc_app::view::nav::nav(&devices, &now);
+    assert!(
+        nav.connected
+            .iter()
+            .all(|n| matches!(n.sub, dc_app::view::nav::NavSub::Reading { .. }))
+    );
+
+    // The same device with its link past the deadline: static.
+    let mut late = devices.clone();
+    for d in &mut late {
+        d.link = LinkState::Connected {
+            since: Timestamp::from_millis(now.at.as_millis().saturating_sub(6_000)),
+        };
+    }
+    let home = dc_app::view::home::home(&late, &now);
+    assert!(home.connected.iter().all(|c| !c.loading));
+    let nav = dc_app::view::nav::nav(&late, &now);
+    assert!(
+        nav.connected
+            .iter()
+            .all(|n| !matches!(n.sub, dc_app::view::nav::NavSub::Reading { .. }))
+    );
+
+    // Never read, not connected: no blocks, and no bars on the card.
+    let mut never = devices;
+    for d in &mut never {
+        d.link = LinkState::NotConnected { last_seen: None };
+    }
+    let home = dc_app::view::home::home(&never, &now);
+    assert!(
+        home.not_connected
+            .iter()
+            .all(|c| !c.loading && c.batteries.is_empty())
+    );
+}
+
+// The sidebar row of a device being read draws the ring placeholder, and says so.
+#[test]
+fn the_sidebar_row_of_a_device_being_read_says_its_battery_is_not_read_yet() {
+    let rig = Rig::state("galaxy-home.dark.connecting");
+    assert!(rig.has("Galaxy Buds Pro, Battery: not read yet · Connecting…"));
+}

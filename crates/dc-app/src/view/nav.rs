@@ -13,6 +13,7 @@ use super::device::{
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
 use super::home::{alerts, is_listed_connected, is_live_for, mode_line, recognised, tone};
+use super::loading::first_read;
 use super::time::{Now, at_phrase};
 
 /// The colour of a battery ring.
@@ -53,6 +54,12 @@ pub enum NavSub {
     Warn(String),
     /// A line for a device that is not connected: "Last seen …".
     Seen(String),
+    /// The charge is being read: a block where the charge goes, then `what` after " · "
+    /// (design/mock/index.html:915, commit c447411: a 24x9 block, then " · Connecting…").
+    Reading {
+        /// What follows the block: "Connecting…" while the link comes up.
+        what: String,
+    },
 }
 
 /// The line of a Galaxy device that was never read on this run (design/mock/index.html:845).
@@ -83,6 +90,8 @@ impl NavSub {
                 }
             }
             NavSub::Warn(text) | NavSub::Seen(text) => (None, text.clone()),
+            // The block is drawn where the lead goes (and spoken as "Battery: not read yet").
+            NavSub::Reading { what } => (None, format!(" · {what}")),
         }
     }
 }
@@ -162,7 +171,31 @@ fn ring(parts: &[BatteryView], live: bool) -> RingView {
     }
 }
 
+/// The line of a row: the mock's skeleton line while every battery part is still being read
+/// (`reading(d)`, design/mock/index.html:915), else [`line`].
 fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
+    match (first_read(snapshot, now), line(snapshot, link, parts, now)) {
+        (
+            true,
+            NavSub::Status {
+                percent: None,
+                what,
+            },
+        ) => NavSub::Reading { what },
+        (true, NavSub::Seen(what)) if matches!(link, LinkView::Connecting { earlier: None }) => {
+            NavSub::Reading { what }
+        }
+        (
+            _,
+            plain @ (NavSub::Status { .. }
+            | NavSub::Warn(_)
+            | NavSub::Seen(_)
+            | NavSub::Reading { .. }),
+        ) => plain,
+    }
+}
+
+fn line(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
     // design/mock/index.html:846: a Galaxy state that replaces the settings is "<charge> · <note>"
     // (:849), also while the link is coming up.
     if galaxy_home::undimmed(snapshot) {

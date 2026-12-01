@@ -11,6 +11,7 @@ use super::device::{
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
+use super::loading::first_read;
 use super::time::{Now, at_phrase};
 use crate::route::Route;
 use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
@@ -122,6 +123,9 @@ pub struct Card {
     pub off: bool,
     /// The card's tone: its own when live, grey when not.
     pub tone: Color32,
+    /// Every battery part is still being read: the mode line and the mini batteries are blocks
+    /// (design/mock/index.html:717, commit c447411). Never set for a card that is not connected.
+    pub loading: bool,
 }
 
 /// A titled block of the Home page.
@@ -309,6 +313,7 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         fresh,
         off: !live,
         tone: tone(tone_family(snapshot), position, live),
+        loading: !matches!(link, LinkView::NotConnected { .. }) && first_read(snapshot, now),
     }
 }
 

@@ -16,6 +16,7 @@ use egui::{
 use super::Intent;
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
+use crate::paint::skeleton::paint_block;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::Route;
 use crate::theme::color::{Mix, mix};
@@ -24,9 +25,10 @@ use crate::theme::text::{CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE};
 use crate::theme::tokens::Palette;
 use crate::view::device::art_for;
 use crate::view::home::{Alert, AlertKind, Card, Group, HomeView, home};
+use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::mini_batteries;
+use crate::widgets::battery::{mini_batteries, mini_batteries_loading};
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
@@ -283,14 +285,25 @@ fn card_text(ui: &mut Ui, card: &Card, pal: &Palette) {
     let name = galley(ui, &card.name, CARD_NAME, pal.text, width);
     let (area, _) = ui.allocate_exact_size(name.size(), Sense::hover());
     ui.painter().galley(area.min, name, pal.text);
-    if !card.mode_line.is_empty() {
+    if card.loading {
+        // design/mock/index.html:717: the mode line is a block (`sk(120, 11, 5)`).
+        ui.add_space(CARD_MODE_MARGIN_TOP);
+        let (area, response) = ui.allocate_exact_size(vec2(120.0, 17.0), Sense::hover());
+        response.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Label, true, MODE_NOT_READ_YET.to_owned())
+        });
+        let block = Rect::from_center_size(area.center(), vec2(120.0, 11.0));
+        paint_block(ui.painter(), block, 5.0, pal);
+    } else if !card.mode_line.is_empty() {
         // G19: a card with no mode to show draws no line.
         ui.add_space(CARD_MODE_MARGIN_TOP);
         let mode = galley(ui, &card.mode_line, CARD_MODE, pal.text_2, width);
         let (area, _) = ui.allocate_exact_size(mode.size(), Sense::hover());
         ui.painter().galley(area.min, mode, pal.text_2);
     }
-    if !card.batteries.is_empty() {
+    if card.loading {
+        mini_batteries_loading(ui, &card.batteries, pal);
+    } else if !card.batteries.is_empty() {
         mini_batteries(ui, &card.batteries, card.off, pal);
     }
     ui.add_space(CARD_FRESH_MARGIN_TOP);

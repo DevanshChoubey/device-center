@@ -26,6 +26,7 @@ use crate::theme::text::{
 };
 use crate::theme::tokens::Palette;
 use crate::view::device::{BatteryView, Level};
+use crate::view::skeleton::BATTERY_NOT_READ_YET;
 
 /// The numeral skeleton's width as a share of the column (`sk("72%", 34, 10)`, mock :679).
 const LOADING_NUMBER_SHARE: f32 = 0.72;
@@ -291,6 +292,67 @@ pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Pal
         }
         let origin = pos2(text_x, rect.center().y - value.size().y / 2.0);
         ui.painter().galley(origin, value, pal.text_2);
+    }
+}
+
+/// The width and height of the charge block of a loading mini battery (`sk(26, 10, 5)`).
+const MB_VALUE_BLOCK: (f32, f32, f32) = (26.0, 10.0, 5.0);
+
+/// As [`mini_batteries`], while every part is still being read: per part a 24 x 11 block for the
+/// bar, the letter when there are several, and a 26 x 10 block for the charge (mock `mini` with
+/// `sk(24, 11, 4)` and `sk(26, 10, 5)`, design/mock/index.html:688, commit c447411).
+pub fn mini_batteries_loading(ui: &mut Ui, parts: &[BatteryView], pal: &Palette) {
+    ui.add_space(MB_MARGIN_TOP);
+    let several = parts.len() > 1;
+    let letters: Vec<Option<Arc<Galley>>> = parts
+        .iter()
+        .map(|part| {
+            let letter: String = part.label.chars().take(1).collect();
+            several.then(|| galley(ui, &letter, MINIBATT, pal.text_2, f32::INFINITY))
+        })
+        .collect();
+    let row_height = letters
+        .iter()
+        .flatten()
+        .map(|g| g.size().y)
+        .fold(MB_BAR_HEIGHT, f32::max);
+    let widths: Vec<f32> = letters
+        .iter()
+        .map(|letter| {
+            let letter_width = letter.as_ref().map_or(0.0, |g| g.size().x + MB_ITEM_GAP);
+            MB_BAR_WIDTH + MB_ITEM_GAP + letter_width + MB_VALUE_BLOCK.0
+        })
+        .collect();
+    let total = widths.iter().sum::<f32>() + MB_GAP * (count(parts.len()) - 1.0).max(0.0);
+    let (area, _) = ui.allocate_exact_size(vec2(total, row_height), Sense::hover());
+    let mut x = area.left();
+    for (index, (letter, width)) in letters.into_iter().zip(widths).enumerate() {
+        let rect = Rect::from_min_size(pos2(x, area.top()), vec2(width, row_height));
+        x += width + MB_GAP;
+        let response = ui.interact(
+            rect,
+            ui.id().with(("dc-mini-battery", index)),
+            Sense::hover(),
+        );
+        response.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Label, true, BATTERY_NOT_READ_YET.to_owned())
+        });
+        let bar = Rect::from_min_size(
+            pos2(rect.left(), rect.center().y - MB_BAR_HEIGHT / 2.0),
+            vec2(MB_BAR_WIDTH, MB_BAR_HEIGHT),
+        );
+        skeleton::paint_block(ui.painter(), bar, 4.0, pal);
+        let mut text_x = bar.right() + MB_ITEM_GAP;
+        if let Some(letter) = letter {
+            let origin = pos2(text_x, rect.center().y - letter.size().y / 2.0);
+            text_x += letter.size().x + MB_ITEM_GAP;
+            ui.painter().galley(origin, letter, pal.text_2);
+        }
+        let value = Rect::from_min_size(
+            pos2(text_x, rect.center().y - MB_VALUE_BLOCK.1 / 2.0),
+            vec2(MB_VALUE_BLOCK.0, MB_VALUE_BLOCK.1),
+        );
+        skeleton::paint_block(ui.painter(), value, MB_VALUE_BLOCK.2, pal);
     }
 }
 
