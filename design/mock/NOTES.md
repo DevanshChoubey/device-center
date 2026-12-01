@@ -269,8 +269,8 @@ filled-button labels use new tokens (hex, light / dark):
 | `--on-status` | `#FFFFFF` | `#14163A` | label or glyph on a `--red-text` or `--green-text` fill |
 | `--on-orange` | `#1F1100` | `#1F1100` | Home badge number on the orange fill |
 | `--focus` | `#4F5DFF` | `#8090FF` | focus ring (the accent) |
-| `--text-2` | 66% of `#12141B` | 80% of `#ECEEF6` | secondary text (was 60% / 62%) |
-| `--text-3` | 54% of `#12141B` | 54% of `#ECEEF6` | large or UI-part grey only (was 36% / 36%); never small text (Search, counts and the code field now use `--text-2`) |
+| `--text-2a` | 66% of `#12141B` | 80% of `#ECEEF6` | secondary text; replaces `--text-2` (60% / 62%, kept in `:root` only because the app's token test pins it) |
+| `--text-3a` | 54% of `#12141B` | 54% of `#ECEEF6` | large or UI-part grey only; replaces `--text-3` (36% / 36%); never small text (Search, counts and the code field now use `--text-2`) |
 
 `--on-tone` is one ink for both themes because the selected mode uses the same tone in both. Ratios
 are WCAG relative luminance, computed on the composited backgrounds of the solid ("Linux, no desktop
