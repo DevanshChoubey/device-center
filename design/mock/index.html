@@ -154,6 +154,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .main-title { font-size: 13px; font-weight: 600; }
 .content { overflow-y: auto; flex: 1; padding: 22px 28px 48px; }
 .content-inner { max-width: 700px; margin: 0 auto; }
+.content-inner.home { max-width: 760px; }
 .main-bar:not(:empty) + .content { padding-top: 64px; }
 
 /* ---------- Building blocks ---------- */
@@ -976,6 +977,7 @@ function render() {
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
   document.getElementById("page").style.removeProperty("--tone");
+  document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
   else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }

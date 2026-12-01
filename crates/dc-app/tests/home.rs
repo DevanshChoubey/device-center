@@ -22,9 +22,10 @@ use rig::{Rig, ThemeMode};
 /// The Studio Cans card as assistive tools name it: the name, "card", and the mode line.
 const CARD: &str = "Studio Cans card, Noise Cancelling";
 
-/// The page column: the screen is given at most 700 points (`.content-inner`,
-/// design/mock/index.html:156).
-const COLUMN: f32 = 700.0;
+/// The page column: Home is given at most 760 points (`.content-inner.home`,
+/// design/mock/index.html:157, derived-doc; decided by the controller on the owner's delegation,
+/// 2026-12-01, design/mock/NOTES.md). Other pages keep 700 (:156).
+const COLUMN: f32 = 760.0;
 /// `.cards gap` (design/mock/index.html:281).
 const CARDS_GAP: f32 = 12.0;
 
@@ -50,8 +51,8 @@ fn home_dark_lists_the_connected_xm4_and_nothing_to_attend_to() {
 
 #[test]
 fn the_page_column_holds_the_head_and_the_card() {
-    // derived-doc: design/mock/index.html:156, :281-283, commit 2428585 (`.content-inner max-width: 700px`; two
-    // equal columns with a 12 px gap: one card is (700 - 12) / 2 wide, at the column's left).
+    // derived-doc: design/mock/index.html:156, :281-283, commit 2428585 (`.content-inner.home max-width: 760px`, :157; two
+    // equal columns with a 12 px gap: one card is (760 - 12) / 2 wide, at the column's left).
     let rig = Rig::state("home.dark");
     let (given, end) = rig.screen_probe().expect("the shell recorded the screen");
     assert_eq!(given.width(), COLUMN);
