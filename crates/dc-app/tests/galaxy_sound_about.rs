@@ -402,3 +402,31 @@ mod snapshots {
         }
     }
 }
+
+// derived-doc: design/mock/index.html:306 and :425-426, commit 49b3c2b (P0-7): `.mode span` is
+// `white-space: nowrap` with an ellipsis, `.modes.six .mode` is 38 high with `padding: 0 2px` and
+// 12.5 px labels, and a `.mode` clips at its own cell. At the 720 pt minimum window the six preset
+// labels stay on one line, inside their own cell, and the cells do not overlap.
+#[test]
+fn the_six_presets_keep_one_line_labels_inside_their_cells_at_720() {
+    let mut rig = sound("");
+    for width in [720.0, 900.0, 1140.0] {
+        rig.resize(width, 780.0, 1.0);
+        let cells: Vec<egui::Rect> = PRESETS.iter().map(|p| rig.rect_of(p)).collect();
+        for pair in cells.windows(2) {
+            assert!(pair[0].right() <= pair[1].left(), "{width}: {pair:?}");
+        }
+        let texts = rig.painted_text_boxes();
+        for (label, cell) in PRESETS.iter().zip(&cells) {
+            let (_, rect, rows) = texts
+                .iter()
+                .find(|(t, r, _)| t == label && cell.intersects(*r))
+                .unwrap_or_else(|| panic!("{width}: {label} is not drawn in its cell {cell:?}"));
+            assert_eq!(*rows, 1, "{width}: {label} wraps");
+            assert!(
+                cell.contains_rect(*rect),
+                "{width}: {label} {rect:?} leaves {cell:?}"
+            );
+        }
+    }
+}

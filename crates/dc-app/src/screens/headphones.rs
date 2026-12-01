@@ -230,12 +230,12 @@ fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, p
         &*ui,
         &model_label(device),
         HERO_MODEL,
-        pal.text_2,
+        pal.text_2a,
         text_width,
     );
     let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
     model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-    ui.painter().galley(model_rect.min, model, pal.text_2);
+    ui.painter().galley(model_rect.min, model, pal.text_2a);
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &fresh_line(&link_view(device), now, false), true, pal);
     ui.add_space(HERO_ROW_GAP);
@@ -485,12 +485,12 @@ pub(crate) fn footnote_of(ui: &mut Ui, text: &str, pal: &Palette) {
     let (top, side) = FOOTNOTE_MARGIN;
     ui.add_space(top);
     let wrap = ui.available_width() - 2.0 * side;
-    let galley = galley(ui, text, FOOTNOTE, pal.text_2, wrap);
+    let galley = galley(ui, text, FOOTNOTE, pal.text_2a, wrap);
     let (outer, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, galley.text()));
     ui.painter()
-        .galley(outer.min + vec2(side, 0.0), galley, pal.text_2);
+        .galley(outer.min + vec2(side, 0.0), galley, pal.text_2a);
 }
 
 #[cfg(test)]

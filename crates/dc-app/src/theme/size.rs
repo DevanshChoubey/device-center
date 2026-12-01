@@ -235,6 +235,11 @@ pub const MODES_PAD: f32 = 5.0;
 pub const MODES_MARGIN: f32 = 14.0;
 /// `.mode gap` (design/mock/index.html:261).
 pub const MODE_GAP: f32 = 8.0;
+/// `.mode padding`, left and right (design/mock/index.html:301, P0-7).
+pub const MODE_PAD_X: f32 = 10.0;
+/// The group's content width at or under which the full strip drops its icons
+/// (`@container grp (max-width: 640px)`, design/mock/index.html:307, P0-7).
+pub const MODE_ICONS_MIN_GROUP: f32 = 640.0;
 /// `.mode svg width and height` (design/mock/index.html:264).
 pub const MODE_ICON: f32 = 20.0;
 /// `.mode.pending outline` width (design/mock/index.html:267).

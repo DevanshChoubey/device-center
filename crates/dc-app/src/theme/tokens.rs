@@ -86,6 +86,26 @@ pub struct Palette {
     pub orange: Color32,
     /// `--red`.
     pub red: Color32,
+    /// `--orange-text`: stale, lost and warning text and icons.
+    pub orange_text: Color32,
+    /// `--red-text`: failure lines, Forget, the red button fill.
+    pub red_text: Color32,
+    /// `--green-text`: the ok tag, a done step, the charging bolt fill.
+    pub green_text: Color32,
+    /// `--on-tone`: the label on the selected mode, on any device tone.
+    pub on_tone: Color32,
+    /// `--on-accent`: the label on a primary button.
+    pub on_accent: Color32,
+    /// `--on-status`: a label or glyph on a `--red-text` or `--green-text` fill.
+    pub on_status: Color32,
+    /// `--on-orange`: the Home badge number on the orange fill.
+    pub on_orange: Color32,
+    /// `--focus`: the keyboard focus ring (the accent).
+    pub focus: Color32,
+    /// `--text-2a`: secondary text. Replaces `--text-2`, which stays only because a test pins it.
+    pub text_2a: Color32,
+    /// `--text-3a`: large or UI-part grey only, never small text. Replaces `--text-3`.
+    pub text_3a: Color32,
 }
 
 impl Palette {
@@ -122,6 +142,16 @@ const LIGHT: Palette = Palette {
     green: c(34, 180, 85, 255),
     orange: c(240, 138, 0, 255),
     red: c(229, 55, 45, 255),
+    orange_text: c(0x8f, 0x4b, 0x00, 255),
+    red_text: c(0xc6, 0x2d, 0x24, 255),
+    green_text: c(0x0f, 0x6b, 0x34, 255),
+    on_tone: c(0x14, 0x16, 0x3a, 255),
+    on_accent: c(255, 255, 255, 255),
+    on_status: c(255, 255, 255, 255),
+    on_orange: c(0x1f, 0x11, 0x00, 255),
+    focus: c(79, 93, 255, 255),
+    text_2a: c(18, 20, 27, 168),
+    text_3a: c(18, 20, 27, 138),
 };
 
 // derived-doc: design/mock/index.html:41-61, commit 2428585 (`[data-theme="dark"]`).
@@ -145,6 +175,16 @@ const DARK: Palette = Palette {
     green: c(61, 220, 111, 255),
     orange: c(255, 170, 51, 255),
     red: c(255, 90, 80, 255),
+    orange_text: c(0xff, 0xaa, 0x33, 255),
+    red_text: c(0xff, 0x5a, 0x50, 255),
+    green_text: c(0x3d, 0xdc, 0x6f, 255),
+    on_tone: c(0x14, 0x16, 0x3a, 255),
+    on_accent: c(0x14, 0x16, 0x3a, 255),
+    on_status: c(0x14, 0x16, 0x3a, 255),
+    on_orange: c(0x1f, 0x11, 0x00, 255),
+    focus: c(128, 144, 255, 255),
+    text_2a: c(236, 238, 246, 204),
+    text_3a: c(236, 238, 246, 138),
 };
 
 /// The solid window background, light: design/mock/index.html:367 (`#fafafb`).

@@ -392,7 +392,7 @@ fn a_refusal_shows_only_under_the_group_of_its_setting() {
         .filter(|(t, ..)| *t == text)
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].1, pal.red);
+    assert_eq!(lines[0].1, pal.red_text);
     assert!(
         lines[0].2.y > rig.rect_of("Enhancements").bottom(),
         "under the Enhancements group"

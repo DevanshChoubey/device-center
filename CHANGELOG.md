@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Fixed
+
+- Stale, lost and warning text, the selected listening mode, primary and red buttons, the Home
+  badge and secondary grey text now meet WCAG contrast (4.5:1 for text, 3:1 for large text and
+  UI parts) in the light and dark themes. The orange, red and green fills stay for dots, bars,
+  icons and tints; text uses new `orange-text`, `red-text` and `green-text` colours, and labels on
+  a coloured fill use `on-tone`, `on-accent`, `on-status` and `on-orange`. A test computes the
+  ratio of each pair from the theme.
+- WH-1000XM4 listening mode: the "Wind Noise Reduction" segment no longer overlaps the selected
+  pill. The four segments are equal cells that clip their own content, labels are one line (Noise
+  Cancelling, Wind, Ambient, Off; the full name stays in the tooltip, the accessible name and
+  the status line), and the icons are dropped when the window is narrow.
+
 ## 0.1.4
 
 ### Fixed (security)

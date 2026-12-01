@@ -141,8 +141,20 @@ pub(crate) fn black_shadow(spec: BlackShadow, opacity: f32) -> Shadow {
 
 /// Paints `icon` in `color` filling `rect` (the icon's box).
 pub(crate) fn paint_icon(ui: &Ui, svgs: &mut Svgs, icon: Icon, color: Color32, rect: Rect) {
+    paint_icon_in(ui, ui.painter(), svgs, icon, color, rect);
+}
+
+/// As [`paint_icon`] with a given painter, for an icon that is clipped (a segment's cell).
+pub(crate) fn paint_icon_in(
+    ui: &Ui,
+    painter: &egui::Painter,
+    svgs: &mut Svgs,
+    icon: Icon,
+    color: Color32,
+    rect: Rect,
+) {
     let tex = svgs.icon(ui.ctx(), icon, color, rect.width());
-    ui.painter().image(
+    painter.image(
         tex.id(),
         rect,
         Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
