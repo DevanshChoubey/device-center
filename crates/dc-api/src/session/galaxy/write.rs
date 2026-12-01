@@ -494,6 +494,7 @@ impl Session {
             for owed in &mut self.status_owed {
                 if owed.seq == write.start_seq && owed.forget > forget {
                     owed.forget = forget;
+                    owed.natural = forget;
                 }
             }
         }

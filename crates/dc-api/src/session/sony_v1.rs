@@ -51,7 +51,9 @@
 //!   garbled notification never counts as a reply. Residual: a GET the device dropped costs a
 //!   spurious `NotConfirmed` for writes within that time; a notification the device sent after
 //!   the read-back GET but before it handled our SET is not told apart; owed counts start at 0
-//!   on every link.
+//!   on every link. A reply that pays none of the write's own read-back never decides it
+//!   (Amendment 3a). A late reply arriving after the read-back GET went out would pay the write's
+//!   own entry; that needs out-of-order replies, which RFCOMM ordering rules out (accepted).
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.

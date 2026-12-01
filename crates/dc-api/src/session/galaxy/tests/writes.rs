@@ -1323,19 +1323,24 @@ async fn an_answered_refresh_is_not_in_flight_while_an_old_one_is_owed() {
     nothing_else_sent(&h, 20_000).await;
 }
 
-// Amendment 3 (the debt clock does not roll forward): a refresh at 1000 is dropped (forgotten at
-// 36000). A refresh at 21000 is answered at 21100: the reply pays the dropped one, and the 21000
-// request's own entry takes the earlier forget time (36000, not 56000). A write at 40000 answered
-// at once is therefore decided by its own reply: Confirmed. Without the rule the 21000 entry would
-// still be owed and the write would end NotConfirmed, as would every write under steady polling.
+// Amendment 3 (the debt clock does not roll forward) with Amendment 3b (ghost quarantine): a
+// refresh at 1000 is dropped (forgotten at 36000). A refresh at 21000 is answered at 21100: the
+// reply pays the dropped one, and the 21000 request's own entry takes the earlier forget time
+// (36000, not 56000). Without that the entry would stay owed and every write under steady polling
+// would end NotConfirmed. The early forgetting leaves a ghost until 56000 (its natural time), so
+// a write inside it (40000), answered at once, ends NotConfirmed: its reply could be the 21000
+// read's. A write after the ghost lapses (56500) is decided by its own reply: Confirmed. The
+// 56500 write is the moved one; before 3b the write at 40000 expected Confirmed.
 #[tokio::test(start_paused = true)]
 async fn polling_does_not_keep_a_dropped_reply_owed() {
     let mut three = status_payload();
     three[23] = 3;
     let tail = format!(
         "1000 out {OUT_STATUS}\n21000 out {OUT_STATUS}\n21100 in {}\n\
-         40000 out {SET_AMBIENT_LEVEL_3}\n40000 out {OUT_STATUS}\n40100 in {}\n",
+         40000 out {SET_AMBIENT_LEVEL_3}\n40000 out {OUT_STATUS}\n40100 in {}\n\
+         56500 out {SET_AMBIENT_LEVEL_3}\n56500 out {OUT_STATUS}\n56600 in {}\n",
         frame_hex(0x61, &status_payload()),
+        frame_hex(0x61, &three),
         frame_hex(0x61, &three)
     );
     let h = session(&tail).await;
@@ -1343,7 +1348,79 @@ async fn polling_does_not_keep_a_dropped_reply_owed() {
     h.at(21_000).await;
     h.refresh().await;
     h.at(40_000).await;
+    let inside = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(inside.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(56_500).await;
+    let after = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(after.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    nothing_else_sent(&h, 80_000).await;
+}
+
+// Amendment 3b, G4 and G5. Refreshes at 1000 and 12000 owe one 0x61 each. The first one's reply
+// is late, not dropped (30000, level 2): it pays the first entry, and the second takes its forget
+// time (36000, its natural time is 47000). The write at 36500 (level 3) finds the second
+// forgotten: a ghost lives until 47000, and the write owes its own.
+// derived-doc: the controller's brief, exec-brief.md Amendment 3b (2026-12-01); frames as the
+// rest of this file.
+async fn forgotten_read_then_write(write_at: u64, late: Option<u8>, own_level: u8) -> WriteOutcome {
+    let mut own = status_payload();
+    own[23] = own_level;
+    let mut tail = format!(
+        "1000 out {OUT_STATUS}\n12000 out {OUT_STATUS}\n30000 in {}\n\
+         {write_at} out {SET_AMBIENT_LEVEL_3}\n{write_at} out {OUT_STATUS}\n",
+        frame_hex(0x61, &status_payload()),
+    );
+    if let Some(level) = late {
+        let mut late = status_payload();
+        late[23] = level;
+        tail = format!(
+            "{tail}{} in {}\n",
+            write_at.saturating_add(100),
+            frame_hex(0x61, &late)
+        );
+    }
+    tail = format!(
+        "{tail}{} in {}\n",
+        write_at.saturating_add(200),
+        frame_hex(0x61, &own)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(12_000).await;
+    h.refresh().await;
+    h.at(write_at).await;
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
-    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    nothing_else_sent(&h, 60_000).await;
+    let outcome = answer.await.unwrap().unwrap();
+    nothing_else_sent(&h, write_at.saturating_add(25_000)).await;
+    outcome
+}
+
+// G4: the forgotten read's late reply says level 3 (the target); the device then refuses the SET
+// and reports level 2 to the write's own 0x61. Expected: NotConfirmed.
+#[tokio::test(start_paused = true)]
+async fn g4_a_forgotten_reads_late_reply_equal_to_the_target_does_not_confirm_a_refused_write() {
+    assert_eq!(
+        forgotten_read_then_write(36_500, Some(3), 2).await,
+        WriteOutcome::NotConfirmed
+    );
+}
+
+// G5 inside the live ghost: the late reply says level 2 and the device applies the SET (own 0x61:
+// level 3). The ghost is live, so no reply confirms: NotConfirmed (the cost of 3b, safe side).
+#[tokio::test(start_paused = true)]
+async fn g5_inside_a_live_ghost_is_not_confirmed() {
+    assert_eq!(
+        forgotten_read_then_write(36_500, Some(2), 3).await,
+        WriteOutcome::NotConfirmed
+    );
+}
+
+// G5 after the ghost lapsed (47000): the same write at 47500, answered by the device at once,
+// is Confirmed.
+#[tokio::test(start_paused = true)]
+async fn g5_after_the_ghosts_lapse_is_confirmed() {
+    assert_eq!(
+        forgotten_read_then_write(47_500, None, 3).await,
+        WriteOutcome::Confirmed
+    );
 }

@@ -42,7 +42,10 @@
 //!   device does not answer in time ends `NotConfirmed`, and its own 0x61, if an older one was
 //!   paid, stays owed for 5 s more. An owed 0x61 is forgotten 30 s after its window closed; when
 //!   one is paid, the entry behind it takes the earlier forget time (the debt clock does not roll
-//!   forward under polling). Residual: a device that drops one reply costs a spurious
+//!   forward under polling). An entry forgotten before its natural time (expiry + 30 s) leaves a
+//!   ghost until then (Amendment 3b): while one is live no status confirms a write, which ends
+//!   `NotConfirmed` (the reading still updates), as its late reply cannot be told from the
+//!   write's own. Residual: a device that drops one reply costs a spurious
 //!   `NotConfirmed` for writes within that time; owed counts start at 0 on every link.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
@@ -132,6 +135,10 @@ struct Session {
     status_owed: Vec<OwedStatus>,
     /// The sequence number the next 0x61 gets in `status_owed`.
     status_seq: u64,
+    /// Ghosts (Amendment 3b): until when each owed 0x61 forgotten before its natural time could
+    /// still be answered. While one is live no status confirms a write, as its late reply and
+    /// the write's own cannot be told apart.
+    ghosts: Vec<Instant>,
     /// How many extended statuses arrived on this link.
     status_count: u32,
     /// The manager info went out on this link.
@@ -167,6 +174,7 @@ impl Session {
             status_due: None,
             status_owed: Vec::new(),
             status_seq: 0,
+            ghosts: Vec::new(),
             status_count: 0,
             manager_info_sent: false,
             initialised: false,
@@ -233,6 +241,7 @@ impl Session {
         self.status_owed.push(OwedStatus {
             seq: self.status_seq,
             forget,
+            natural: forget,
         });
         self.status_seq = self.status_seq.wrapping_add(1);
         self.send(&Request::ExtendedStatus).await?;
@@ -242,7 +251,19 @@ impl Session {
     /// Owed 0x61 older than their forget time are dropped (a reply that late is not realistic).
     pub(super) fn forget_expired_statuses(&mut self) {
         let now = Instant::now();
+        for owed in &self.status_owed {
+            if owed.forget <= now && owed.natural > now {
+                self.ghosts.push(owed.natural);
+            }
+        }
         self.status_owed.retain(|owed| owed.forget > now);
+        self.ghosts.retain(|until| *until > now);
+    }
+
+    /// Whether a ghost is live: a reply may be a forgotten read's, so no status confirms a write.
+    fn quarantined(&self) -> bool {
+        let now = Instant::now();
+        self.ghosts.iter().any(|until| *until > now)
     }
 
     /// Whether a 0x61 we sent may still be answered.
@@ -401,7 +422,9 @@ impl Session {
         // request was sent before the write's own 0x61: then it is not the write's answer.
         let debt = self.debt() > 0;
         // A status that pays off no owed 0x61 is old (Amendment 3a): its request was forgotten.
-        let old = !debt && self.write.is_some() && self.status_owed.is_empty();
+        // So is one that comes while a ghost is live: it may be a forgotten read's (Amendment 3b).
+        let old =
+            !debt && self.write.is_some() && (self.status_owed.is_empty() || self.quarantined());
         if !self.status_owed.is_empty() {
             let paid = self.status_owed.remove(0);
             // The debt clock does not roll forward: the entry now at the front is forgotten no
@@ -568,4 +591,7 @@ fn is_held_push(message: &Message) -> bool {
 struct OwedStatus {
     seq: u64,
     forget: Instant,
+    /// When it would be forgotten with no hand-over: its expiry plus [`OWED_FORGET`]. An entry
+    /// forgotten before that leaves a ghost (Amendment 3b).
+    natural: Instant,
 }
