@@ -1239,7 +1239,7 @@ async fn a_late_own_reply_does_not_confirm_a_retry_after_a_quarantined_write() {
 /// Ruling 3b-e: one dropped read-back, then a write every `step` ms from 35 s up to 100 s. The
 /// time of the first `Confirmed`, and whether every write before it was `NotConfirmed`.
 async fn first_confirmed_with_a_write_every(step: u64) -> Option<u64> {
-    let times: Vec<u64> = (0..)
+    let times: Vec<u64> = (0..64)
         .map(|i: u64| 35_000_u64.saturating_add(i.saturating_mul(step)))
         .take_while(|t| *t <= 100_000)
         .collect();
