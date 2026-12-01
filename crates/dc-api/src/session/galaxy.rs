@@ -49,10 +49,12 @@
 //!   (0x77, 0x84, 0x90, 0x92 are never replies to a request of ours) may still decide a write
 //!   inside a ghost under the push rule. Forgiving a write's own 0x61 early leaves a ghost too.
 //!   Residual: a device that drops one reply costs spurious `NotConfirmed` for writes for up to
-//!   about 70 s after the drop (the heal bound the code gives); owed counts start at 0 on every
+//!   about 80 s after the drop (the heal bound the code gives); owed counts start at 0 on every
 //!   link. A write that ends unanswered after a status was quarantined for it leaves a short
 //!   ghost until its window end + 5 s (Ruling 3b-d), so its own slightly late reply cannot
-//!   confirm the next write. Residual: its own reply later than that, behind a late ghost reply
+//!   confirm the next write. Short ghosts never chain: a write held only by another write's short
+//!   ghost ends `NotConfirmed` and leaves none (Ruling 3b-e). Residual: its own reply later than
+//!   that, behind a late ghost reply
 //!   (two late replies in a row), is not told apart.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
@@ -146,6 +148,9 @@ struct Session {
     /// still be answered. While one is live no status confirms a write, as its late reply and
     /// the write's own cannot be told apart.
     ghosts: Vec<Instant>,
+    /// Short ghosts left by writes that ended unanswered after a quarantine (Ruling 3b-d). They
+    /// hold a write undecided like a ghost but never make it leave one (Ruling 3b-e).
+    short_ghosts: Vec<Instant>,
     /// How many extended statuses arrived on this link.
     status_count: u32,
     /// The manager info went out on this link.
@@ -182,6 +187,7 @@ impl Session {
             status_owed: Vec::new(),
             status_seq: 0,
             ghosts: Vec::new(),
+            short_ghosts: Vec::new(),
             status_count: 0,
             manager_info_sent: false,
             initialised: false,
@@ -265,10 +271,20 @@ impl Session {
         }
         self.status_owed.retain(|owed| owed.forget > now);
         self.ghosts.retain(|until| *until > now);
+        self.short_ghosts.retain(|until| *until > now);
     }
 
     /// Whether a ghost is live: a reply may be a forgotten read's, so no status confirms a write.
     fn quarantined(&self) -> bool {
+        let now = Instant::now();
+        self.ghosts
+            .iter()
+            .chain(&self.short_ghosts)
+            .any(|until| *until > now)
+    }
+
+    /// Whether a forgotten read's ghost (not a write's short one) is live (Ruling 3b-e).
+    fn read_ghost_live(&self) -> bool {
         let now = Instant::now();
         self.ghosts.iter().any(|until| *until > now)
     }
@@ -472,7 +488,7 @@ impl Session {
     /// A status held back by a live ghost marks the write in flight (Ruling 3b-d).
     fn note_quarantine(&mut self, old: bool) {
         if old
-            && self.quarantined()
+            && self.read_ghost_live()
             && let Some(write) = self.write.as_mut()
         {
             write.quarantined = true;

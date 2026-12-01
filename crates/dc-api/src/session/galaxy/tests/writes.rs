@@ -1595,3 +1595,70 @@ async fn a_quarantined_writes_own_late_reply_does_not_confirm_the_next_write() {
     assert_eq!(retry.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     nothing_else_sent(&h, 70_000).await;
 }
+
+// Ruling 3b-e: short ghosts never chain. One reply is dropped (a refresh at 1000), then writes every
+// `step` ms from 35 s are each applied by the device and read back as the target at once. W(35 s)
+// is paid the dropped refresh's debt and its forgiven entry leaves a ghost until 70000, which
+// quarantines every write inside it; each of those leaves a short ghost (3b-d). A write held only
+// by another write's short ghost ends NotConfirmed and leaves none, so the first write after
+// both is Confirmed: `first_confirmed` ms after the start, within about 85 s of the drop.
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-e (2026-12-01).
+async fn writes_every(step: u64) -> Vec<(u64, WriteOutcome)> {
+    let mut three = status_payload();
+    three[23] = 3;
+    let reply = frame_hex(0x61, &three);
+    let times: Vec<u64> = (0..9)
+        .map(|i: u64| i.saturating_mul(step).saturating_add(35_000))
+        .collect();
+    let mut tail = format!("1000 out {OUT_STATUS}\n");
+    for t in &times {
+        tail = format!(
+            "{tail}{t} out {SET_AMBIENT_LEVEL_3}\n{t} out {OUT_STATUS}\n{} in {reply}\n",
+            t.saturating_add(100)
+        );
+    }
+    let h = session(&tail).await;
+    h.refresh().await;
+    let mut outcomes = Vec::new();
+    for t in times {
+        h.at(t).await;
+        let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+        outcomes.push((t, answer.await.unwrap().unwrap()));
+    }
+    outcomes
+}
+
+fn first_confirmed(outcomes: &[(u64, WriteOutcome)]) -> Option<u64> {
+    let first = outcomes
+        .iter()
+        .find(|(_, outcome)| *outcome == WriteOutcome::Confirmed)?;
+    Some(first.0)
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_8_s_after_a_dropped_reply_heal_within_85_s() {
+    let outcomes = writes_every(8_000).await;
+    let first = first_confirmed(&outcomes);
+    assert_eq!(first, Some(83_000), "{outcomes:?}");
+    assert!(
+        outcomes
+            .iter()
+            .filter(|(t, _)| *t >= 83_000)
+            .all(|(_, o)| *o == WriteOutcome::Confirmed),
+        "{outcomes:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_6_s_after_a_dropped_reply_heal_within_85_s() {
+    let outcomes = writes_every(6_000).await;
+    let first = first_confirmed(&outcomes);
+    assert_eq!(first, Some(77_000), "{outcomes:?}");
+    assert!(
+        outcomes
+            .iter()
+            .filter(|(t, _)| *t >= 77_000)
+            .all(|(_, o)| *o == WriteOutcome::Confirmed),
+        "{outcomes:?}"
+    );
+}

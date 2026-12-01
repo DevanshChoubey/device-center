@@ -493,7 +493,7 @@ impl Session {
             let until = Instant::now()
                 .checked_add(super::REPLY_WAIT)
                 .unwrap_or_else(Instant::now);
-            self.ghosts.push(until);
+            self.short_ghosts.push(until);
         }
         if !reported && write.paid {
             // A status was paid off but none answered this write: the device dropped one of the

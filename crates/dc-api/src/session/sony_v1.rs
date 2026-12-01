@@ -56,13 +56,14 @@
 //!   3b): while one is live no reply confirms a write of it (the write ends `NotConfirmed`), as a
 //!   forgotten read's late reply, which may arrive in order after the read-back GET, cannot be
 //!   told from the write's own. Quarantined replies still pay off their entries (Ruling 3b-c).
-//!   Residual: one dropped reply costs spurious `NotConfirmed` for writes for up to about 70 s
+//!   Residual: one dropped reply costs spurious `NotConfirmed` for writes for up to about 80 s
 //!   after the drop (the heal bound the code gives; two drops are accepted at the same bound); a
 //!   notification the device sent after the read-back GET but before it handled our SET is not
 //!   told apart; owed counts start at 0 on every link. A write that ends unanswered after a reply
 //!   was quarantined for it leaves a short ghost until its window end + 5 s (Ruling 3b-d), so
-//!   its own slightly late reply cannot confirm the next write. Residual: its own reply later
-//!   than that, behind a late ghost reply (two late replies in a row), is not told apart.
+//!   its own slightly late reply cannot confirm the next write. Short ghosts never chain: a write
+//!   held only by another write's short ghost ends `NotConfirmed` and leaves none (Ruling 3b-e).
+//!   Residual: its own reply later than that, behind a late ghost reply (two late replies in a row), is not told apart.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
@@ -1064,8 +1065,9 @@ impl Session {
         // of the setting is live: it may be a forgotten read's late reply (Amendment 3b). A held
         // reply still pays off its entry (Ruling 3b-c).
         if gate.stage == Stage::Armed {
-            if self.replies.quarantined(want) {
-                gate.quarantined = true;
+            let (held, read_ghost) = self.replies.quarantined(want);
+            if held {
+                gate.quarantined |= read_ghost;
             } else {
                 gate.stage = Stage::Decided;
                 return false;

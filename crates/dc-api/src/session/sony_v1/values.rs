@@ -60,6 +60,9 @@ pub(super) struct Replies {
     /// Ghosts: the setting and until when an owed GET forgotten before its natural time could
     /// still be answered.
     ghosts: Vec<(Want, Instant)>,
+    /// Short ghosts of writes that ended unanswered after a quarantine (Ruling 3b-d): they hold a
+    /// write undecided but never make it leave one (Ruling 3b-e).
+    short_ghosts: Vec<(Want, Instant)>,
 }
 
 /// One owed GET: its setting, its number in the order sent and when it is forgotten.
@@ -147,13 +150,20 @@ impl Replies {
         }
         self.owed.retain(|owed| owed.forget > now);
         self.ghosts.retain(|(_, until)| *until > now);
+        self.short_ghosts.retain(|(_, until)| *until > now);
     }
 
     /// Whether a ghost of `want` is live: an entry of that setting was forgotten early and its
     /// late reply may still come, so no reply confirms a write of it (Amendment 3b).
-    pub(super) fn quarantined(&mut self, want: Want) -> bool {
+    ///
+    /// Returns `(held, read_ghost)`: `held` for any ghost, `read_ghost` when a forgotten read's
+    /// ghost (not a write's short one) is live, which is what lets the write leave a short ghost
+    /// of its own (Ruling 3b-e).
+    pub(super) fn quarantined(&mut self, want: Want) -> (bool, bool) {
         self.forget_expired();
-        self.ghosts.iter().any(|(ghost, _)| *ghost == want)
+        let read = self.ghosts.iter().any(|(ghost, _)| *ghost == want);
+        let short = self.short_ghosts.iter().any(|(ghost, _)| *ghost == want);
+        (read || short, read)
     }
 
     /// A push arrived: counted, and no GET is answered by it.
@@ -211,7 +221,7 @@ impl Replies {
     pub(super) fn ghost(&mut self, want: Want) {
         let now = Instant::now();
         let until = now.checked_add(GET_WINDOW).unwrap_or(now);
-        self.ghosts.push((want, until));
+        self.short_ghosts.push((want, until));
     }
 
     /// The GET numbered `mark` was a write's read-back that closed undecided after an older reply

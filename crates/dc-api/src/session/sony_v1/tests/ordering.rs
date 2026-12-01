@@ -769,3 +769,84 @@ async fn a_quarantined_writes_own_late_reply_does_not_confirm_the_next_write() {
     h.at(70_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Ruling 3b-e on Sony: short ghosts never chain. One reply is dropped (W1 at 1000), then writes
+// every `step` ms from 35 s are each applied and read back as the target at once. The long ghost
+// (until about 70010) quarantines the writes inside it, each leaving a short ghost (3b-d); a write
+// held only by another write's short ghost ends NotConfirmed and leaves none, so the first write
+// after both is Confirmed, within about 85 s of the drop.
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-e (2026-12-01).
+async fn writes_every(step: u64) -> Vec<(u64, WriteOutcome)> {
+    let times: Vec<u64> = (0..9)
+        .map(|i: u64| i.saturating_mul(step).saturating_add(35_000))
+        .collect();
+    let mut text = format!("{INIT}{SET_AMBIENT_12}");
+    for (i, t) in times.iter().enumerate() {
+        let (ret, ack) = if i % 2 == 0 {
+            (RET_AMBIENT_10_SEQ_1, ACK_OUT_0)
+        } else {
+            (RET_AMBIENT_10_SEQ_0, ACK_OUT_1)
+        };
+        text = format!(
+            "{text}{t} out {SET_AMBIENT_10_BODY}\n{} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n\
+             {} in {ACK_IN_1}\n{} in {ret}\n{} out {ack}\n",
+            t.saturating_add(10),
+            t.saturating_add(10),
+            t.saturating_add(20),
+            t.saturating_add(100),
+            t.saturating_add(100)
+        );
+    }
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let first = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let mut outcomes = Vec::new();
+    for t in times {
+        h.at(t).await;
+        let write = h.set(Setting::Listening(ambient(10))).await;
+        outcomes.push((t, write.await.unwrap().unwrap()));
+    }
+    outcomes
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_8_s_after_a_dropped_reply_heal_within_85_s() {
+    let outcomes = writes_every(8_000).await;
+    assert_eq!(
+        outcomes
+            .iter()
+            .find(|(_, o)| *o == WriteOutcome::Confirmed)
+            .map(|(t, _)| *t),
+        Some(83_000),
+        "{outcomes:?}"
+    );
+    assert!(
+        outcomes
+            .iter()
+            .filter(|(t, _)| *t >= 83_000)
+            .all(|(_, o)| *o == WriteOutcome::Confirmed),
+        "{outcomes:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_every_6_s_after_a_dropped_reply_heal_within_85_s() {
+    let outcomes = writes_every(6_000).await;
+    assert_eq!(
+        outcomes
+            .iter()
+            .find(|(_, o)| *o == WriteOutcome::Confirmed)
+            .map(|(t, _)| *t),
+        Some(77_000),
+        "{outcomes:?}"
+    );
+    assert!(
+        outcomes
+            .iter()
+            .filter(|(t, _)| *t >= 77_000)
+            .all(|(_, o)| *o == WriteOutcome::Confirmed),
+        "{outcomes:?}"
+    );
+}
