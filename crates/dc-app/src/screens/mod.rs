@@ -112,6 +112,9 @@ pub enum Intent {
     ConfirmDialog,
     /// Cancel the open dialog: nothing is sent.
     CancelDialog,
+    /// A choice on Settings > Appearance. The shell applies it at once: it is the app's own
+    /// preference, not a device state, so nothing waits for a device.
+    SetAppearance(crate::prefs::Appearance),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
 }

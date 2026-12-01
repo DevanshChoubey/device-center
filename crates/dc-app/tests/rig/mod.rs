@@ -611,6 +611,44 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// The top edge of the widget with this label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn top_of(&self, label: &str) -> f32 {
+        self.rect_of(label).top()
+    }
+
+    /// Has the app write its preferences into `dir` (and read nothing from it).
+    pub fn use_prefs_dir(&mut self, dir: &std::path::Path) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .write_prefs_into(dir.to_owned());
+    }
+
+    /// The theme egui draws now (`ctx.theme()`).
+    pub fn egui_theme(&self) -> egui::Theme {
+        self.harness.ctx.theme()
+    }
+
+    /// The theme preference egui holds now.
+    pub fn egui_preference(&self) -> egui::ThemePreference {
+        self.harness.ctx.options(|o| o.theme_preference)
+    }
+
+    /// What the operating system says its theme is: `Some` of a theme, or `None` for a system
+    /// that does not say. Takes effect on the next frame.
+    pub fn set_os_theme(&mut self, theme: Option<egui::Theme>) {
+        self.harness.input_mut().system_theme = theme;
+        self.harness.run();
+    }
+
+    /// The theme choice the app holds.
+    pub fn appearance(&self) -> dc_app::prefs::Appearance {
+        self.harness.state().core().appearance()
+    }
+
     /// Clicks every widget with this label, one after another, drawing frames until the app is
     /// idle after each. Returns how many it clicked.
     pub fn click_each(&mut self, label: &str) -> usize {

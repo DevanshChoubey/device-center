@@ -49,7 +49,11 @@ fn data_dir_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, Stri
     })
 }
 
-fn system_data_dir() -> Result<PathBuf, String> {
+/// The directory the app keeps its files in (the device-id key, the settings).
+///
+/// # Errors
+/// A sentence saying the directory cannot be found (no home directory is set).
+pub fn system_data_dir() -> Result<PathBuf, String> {
     data_dir_from(|name| std::env::var_os(name))
 }
 

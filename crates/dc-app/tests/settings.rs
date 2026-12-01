@@ -3,8 +3,9 @@
 
 mod rig;
 
+use dc_app::prefs::Appearance;
 use dc_app::route::Route;
-use dc_app::screens::settings::{HEAD, PRIVACY, PRIVACY_ROWS};
+use dc_app::screens::settings::{APPEARANCE, GENERAL, HEAD, PRIVACY, PRIVACY_ROWS};
 use rig::Rig;
 
 #[test]
@@ -53,8 +54,11 @@ fn settings_dark_copy() {
     for r in PRIVACY_ROWS {
         assert_eq!(rig.count(r.title), 1, "{}", r.title);
     }
-    // G13: the General group is not drawn.
-    for omitted in ["General", "Open at login", "Low-battery alerts"] {
+    // The General group is drawn with the Appearance row (mock, approved 2026-12-01,
+    // design/mock/index.html:814-817, commit ae45a25); G13 still omits its other rows.
+    assert_eq!(rig.count(GENERAL), 1);
+    assert_eq!(rig.count(APPEARANCE), 1);
+    for omitted in ["Open at login", "Low-battery alerts"] {
         assert!(!rig.has(omitted), "{omitted}");
     }
 }
@@ -87,6 +91,96 @@ fn settings_column_is_700_wide_and_starts_at_22() {
     assert!(end.height() > 0.0);
 }
 
+#[test]
+fn appearance_is_the_first_row_of_general_and_system_is_on() {
+    // derived-doc: design/mock/index.html:814-817, commit ae45a25 (General first, Appearance its
+    // first row, segments System / Light / Dark, `appearance: "system"` the default).
+    let rig = Rig::state("settings.dark");
+    assert_eq!(rig.appearance(), Appearance::System);
+    let labels: Vec<_> = Appearance::ALL.map(Appearance::label).to_vec();
+    assert_eq!(labels, ["System", "Light", "Dark"]);
+    for l in &labels {
+        assert_eq!(rig.role_of(l), egui::accesskit::Role::RadioButton, "{l}");
+    }
+    assert!(rig.selected("System") == Some(true));
+    assert_eq!(
+        (rig.selected("Light"), rig.selected("Dark")),
+        (Some(false), Some(false))
+    );
+    assert_eq!(
+        rig.description_of(APPEARANCE).as_deref(),
+        Some("Follows your desktop's light or dark style")
+    );
+    let (general, appearance, privacy) = (
+        rig.top_of(GENERAL),
+        rig.top_of(APPEARANCE),
+        rig.top_of(PRIVACY),
+    );
+    assert!(general < appearance && appearance < privacy);
+}
+
+#[test]
+fn choosing_a_value_sets_the_egui_theme_at_once() {
+    // derived-doc: design/mock/index.html:816, :1260, :901, commit ae45a25 (each choice applies
+    // when clicked; Light and Dark hold whatever the desktop uses, System follows it).
+    for os in [Some(egui::Theme::Dark), Some(egui::Theme::Light)] {
+        let mut rig = Rig::state("settings.dark");
+        rig.set_os_theme(os);
+        rig.click("Light");
+        assert_eq!(rig.appearance(), Appearance::Light);
+        assert_eq!(rig.egui_preference(), egui::ThemePreference::Light);
+        assert_eq!(rig.egui_theme(), egui::Theme::Light, "Light, OS {os:?}");
+        assert!(rig.selected("Light") == Some(true));
+        assert_eq!(
+            rig.description_of(APPEARANCE).as_deref(),
+            Some("Stays light whatever the desktop uses")
+        );
+        rig.click("Dark");
+        assert_eq!(rig.egui_preference(), egui::ThemePreference::Dark);
+        assert_eq!(rig.egui_theme(), egui::Theme::Dark, "Dark, OS {os:?}");
+        assert_eq!(
+            rig.description_of(APPEARANCE).as_deref(),
+            Some("Stays dark whatever the desktop uses")
+        );
+        rig.click("System");
+        assert_eq!(rig.egui_preference(), egui::ThemePreference::System);
+        if let Some(os) = os {
+            assert_eq!(rig.egui_theme(), os, "System follows the OS");
+        }
+    }
+}
+
+#[test]
+fn system_follows_the_desktop_while_it_changes_and_falls_back_to_dark_when_unknown() {
+    let mut rig = Rig::state("settings.dark");
+    rig.click("Light");
+    rig.click("System");
+    rig.set_os_theme(Some(egui::Theme::Light));
+    assert_eq!(rig.egui_theme(), egui::Theme::Light);
+    rig.set_os_theme(Some(egui::Theme::Dark));
+    assert_eq!(rig.egui_theme(), egui::Theme::Dark);
+    // The desktop does not say: egui's fallback, dark, the app's default theme.
+    rig.set_os_theme(None);
+    assert_eq!(rig.egui_theme(), egui::Theme::Dark);
+    // Light holds against the desktop.
+    rig.click("Light");
+    rig.set_os_theme(Some(egui::Theme::Dark));
+    assert_eq!(rig.egui_theme(), egui::Theme::Light);
+}
+
+#[test]
+fn the_choice_is_saved_and_the_next_start_reads_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = Rig::state("settings.dark");
+    rig.use_prefs_dir(dir.path());
+    rig.click("Dark");
+    rig.click("Light");
+    // Dropping the app writes what is waiting.
+    drop(rig);
+    let stored = dc_app::prefs::Prefs::load(dir.path());
+    assert_eq!(stored.appearance, Appearance::Light);
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -97,6 +191,19 @@ mod snapshots {
         for theme in ["dark", "light"] {
             let mut rig = Rig::state(&format!("settings.{theme}"));
             rig.snapshot(&format!("settings_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    #[test]
+    fn settings_with_an_explicit_choice() {
+        // The Light and Dark segments on, against the opposite desktop theme, so the picture is
+        // of the choice winning over the desktop.
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (desktop, choice) in [("dark", "Light"), ("light", "Dark")] {
+            let mut rig = Rig::state(&format!("settings.{desktop}"));
+            rig.click(choice);
+            rig.snapshot(&format!("settings_{}_on_{desktop}", choice.to_lowercase()));
             results.extend(rig.take_snapshot_results());
         }
     }

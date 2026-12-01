@@ -10,6 +10,7 @@ pub mod boot;
 pub mod core;
 pub mod forgets;
 pub mod paint;
+pub mod prefs;
 pub mod route;
 pub mod screens;
 #[cfg(feature = "test-seams")]
@@ -29,6 +30,7 @@ use crate::args::Args;
 use crate::boot::{Boot, Source};
 use crate::core::{AppCore, CloseStep};
 use crate::paint::svg::Svgs;
+use crate::prefs::Prefs;
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
 
@@ -55,8 +57,14 @@ impl DcApp {
         // The system zone, or UTC when the system has none, which shows times as UTC rather than
         // guessing.
         let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
+        // The stored choice is read here, before the first frame, so the window opens in the
+        // theme the user chose. It is one read of a file of at most 4 KiB, made before any UI
+        // exists; every later write is on the settings thread.
+        let dir = boot::system_data_dir().ok();
+        let prefs = dir.as_deref().map_or_default(Prefs::load);
+        prefs::apply(&cc.egui_ctx, prefs.appearance);
         Self {
-            core: AppCore::new(boot, clock, tz),
+            core: AppCore::new(boot, clock, tz).with_prefs(prefs, dir),
             closing: false,
             svgs: Svgs::default(),
         }
@@ -114,8 +122,8 @@ impl eframe::App for DcApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // The theme follows the system and defaults to dark (mock `data-theme`): `theme()` is the
-        // system's theme unless the preference says otherwise.
+        // `theme()` is the stored choice (Settings > Appearance), and for System the desktop's
+        // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
         let pal = palette(mode, Material::native());
         screens::shell(ui, &mut self.core, &mut self.svgs, &pal);
