@@ -32,7 +32,7 @@ pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
-pub use error::ApiError;
+pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
 pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
 pub use pairing::{

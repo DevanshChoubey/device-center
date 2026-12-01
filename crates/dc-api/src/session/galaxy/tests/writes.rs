@@ -28,7 +28,6 @@ use crate::{TouchAction, TouchHold};
 const SET_NOISE_REDUCTION: &str = "fd 04 00 78 01 d1 91 dd";
 const SET_AMBIENT_LEVEL_3: &str = "fd 04 00 84 03 3f e7 dd";
 const SET_TOUCH_VOLUME_KEEP_RIGHT: &str = "fd 05 00 92 03 01 2b 53 dd";
-const SET_EQ_BASS_BOOST: &str = "fd 04 00 56 01 38 b4 dd";
 // derived-upstream: the device side: _parseUpdate for 0x77 (noise control), 0x92 (touch options)
 // and the 0x42 ACK (processData :142-218, ignored upstream), c7d169b.
 const PUSH_NOISE_REDUCTION: &str = "fd 04 00 77 01 ef 81 dd";
@@ -173,22 +172,47 @@ async fn touch_confirmed_by_0x92() {
     nothing_else_sent(&h, 10_000).await;
 }
 
-// plan call 1 and risk 4: the reply still holds the old equalizer (byte 9 = 3, Dynamic): the
-// write is not confirmed, the reply's value is what is shown, and exactly one 0x56 was sent.
+// galaxy-rf-hotfix: equalizer writes are turned off. BudsLink's id (0x56) is Samsung's RF test
+// command, so no equalizer request may reach the wire, whatever the readings say. The answer says
+// why, nothing is sent (the fixture has no `out` line after the init) and the reading is kept.
+#[tokio::test(start_paused = true)]
+async fn equalizer_write_is_refused_and_nothing_is_sent() {
+    let h = session("").await;
+    for eq in [
+        GalaxyEq::Off,
+        GalaxyEq::BassBoost,
+        GalaxyEq::TrebleBoost,
+        GalaxyEq::Unknown(9),
+    ] {
+        refused(
+            &h,
+            Setting::Galaxy(GalaxySetting::Eq(eq)),
+            ApiError::NotSupported {
+                reason: crate::GALAXY_EQ_OFF,
+            },
+        )
+        .await;
+    }
+    // Reading it stays as it was: read-only and safe.
+    let s = h.state.borrow().clone();
+    assert_eq!(g(&s).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
+}
+
+// plan call 1 and risk 4: the reply still holds the old ambient level (byte 23 = 2): the write is
+// not confirmed, the reply's value is what is shown, and the SET went out exactly once.
+// (Converted from the equalizer version of this test, which cannot run: EQ writes are off.)
 #[tokio::test(start_paused = true)]
 async fn old_value_in_reply_is_not_confirmed() {
     let tail = format!(
-        "1000 out {SET_EQ_BASS_BOOST}\n1000 out {OUT_STATUS}\n1100 in {}\n",
+        "1000 out {SET_AMBIENT_LEVEL_3}\n1000 out {OUT_STATUS}\n1100 in {}\n",
         frame_hex(0x61, &status_payload())
     );
     let h = session(&tail).await;
-    let answer = h
-        .set(Setting::Galaxy(GalaxySetting::Eq(GalaxyEq::BassBoost)))
-        .await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
-    assert_eq!(g(&s).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(1100)));
-    // never re-sent: the one `out` 0x56 line of the fixture is the only one the session wrote
+    assert_eq!(g(&s).ambient_level, confirmed(2, snapshot_at(1100)));
+    // never re-sent: the one `out` SET line of the fixture is the only one the session wrote
     nothing_else_sent(&h, 20_000).await;
 }
 
@@ -373,8 +397,6 @@ async fn out_of_range_is_refused() {
         (GalaxySetting::AncLevel(2), "noise cancelling level"),
         (GalaxySetting::StereoBalance(33), "stereo balance"),
         (custom(5), "custom ambient tone"),
-        // a value the table does not name is never written (rule A3)
-        (GalaxySetting::Eq(GalaxyEq::Unknown(9)), "equalizer"),
         (
             GalaxySetting::ConversationTimeout(ConversationTimeout::Unknown(3)),
             "conversation timeout",
@@ -573,23 +595,6 @@ async fn confirmed_by_status(
     nothing_else_sent(&h, 10_000).await;
     let after = h.state.borrow().clone();
     (before, after)
-}
-
-// derived-upstream: setEqPresets :739-749 sends [preset + 1] (bass boost = 1), the status carries
-// the preset at byte 9 (:582; the init has 3 = dynamic), c7d169b.
-#[tokio::test(start_paused = true)]
-async fn eq_confirmed_by_extended_status() {
-    let (before, after) = confirmed_by_status(
-        GalaxySetting::Eq(GalaxyEq::BassBoost),
-        SET_EQ_BASS_BOOST,
-        &[(9, 1)],
-    )
-    .await;
-    assert_eq!(g(&before).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
-    assert_eq!(
-        g(&after).eq,
-        confirmed(GalaxyEq::BassBoost, snapshot_at(1100))
-    );
 }
 
 // derived-upstream: setNoiseCancellationLevel :733-737 sends [level] (0x83); byte 24 (:622) is

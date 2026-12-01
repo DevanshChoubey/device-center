@@ -51,7 +51,9 @@ pub(crate) enum GalaxyChange {
         /// The wait.
         timeout: TimeoutArg,
     },
-    /// Select an equalizer preset.
+    /// Equalizer preset (turned off in this version while a safety fix is checked).
+    ///
+    /// The command is refused and nothing is sent.
     EqPreset {
         /// The preset.
         preset: GalaxyEqArg,

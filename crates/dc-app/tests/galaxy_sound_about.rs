@@ -30,6 +30,11 @@ const PRESETS: [&str; 6] = [
     "Treble boost",
 ];
 
+/// The line under the presets while equalizer changes are turned off (galaxy-rf-hotfix: the id
+/// BudsLink uses for them, 0x56, is Samsung's RF test command).
+const EQ_OFF: &str =
+    "Equalizer changes are turned off in this version while a safety fix is checked.";
+
 /// Whether the last frame painted a text containing `text` (a row's title, line and value are
 /// painted, not labelled widgets).
 fn shows(rig: &Rig, text: &str) -> bool {
@@ -67,8 +72,10 @@ fn six_presets_in_mock_order() {
         assert_eq!(rig.selected(p), Some(p == "Dynamic"), "{p}");
         // mock :382 `.modes.six .mode { height: 38px }`
         assert_eq!(rig.rect_of(p).height(), 38.0, "{p}");
-        assert!(!rig.disabled(p), "{p}");
+        // galaxy-rf-hotfix: equalizer changes are turned off, so the presets only show the reading.
+        assert!(rig.disabled(p), "{p}");
     }
+    assert!(shows(&rig, EQ_OFF), "{:?}", rig.painted_texts());
     assert!(rig.has("Galaxy Buds Pro has presets only. There are no band sliders."));
     assert!(shows(&rig, "Equalizer"), "the group title");
 }
@@ -158,48 +165,6 @@ fn drawn(rig: &Rig) -> (Vec<DrawnPreset>, Vec<egui::Rect>) {
     (drawn_presets(&ctx), dashes)
 }
 
-// mock :267 `.mode.pending { outline: 2px dashed var(--tone) }`, :373 (a pending preset keeps
-// full opacity), :1082 `gTarget("eq", k)`: the asked-for preset is dashed, the confirmed one
-// stays on.
-#[test]
-fn eq_pending_dashed_outline() {
-    let rig = sound(".eq-pending");
-    let (presets, dashes) = drawn(&rig);
-    assert_eq!(presets.len(), 6);
-    for p in &presets {
-        assert_eq!(p.pending, p.label == "Bass boost", "{}", p.label);
-        assert_eq!(p.on, p.label == "Dynamic", "{}", p.label);
-        assert!(
-            !p.enabled || p.label == "never",
-            "{} is off while a write waits",
-            p.label
-        );
-        let has_dash = dashes.iter().any(|d| p.rect.contains_rect(*d));
-        assert_eq!(has_dash, p.pending, "dashes in {}", p.label);
-    }
-    assert!(rig.has("Waiting for Galaxy Buds Pro to confirm equalizer\u{2026}"));
-}
-
-// mock :1023 (gMsg), :1018 GN: after the wait the page says so and the confirmed value stays.
-#[test]
-fn eq_failed_still_dynamic() {
-    let rig = sound(".eq-failed");
-    assert!(rig.has("Galaxy Buds Pro did not confirm equalizer. Still Dynamic."));
-    assert!(rig.has("Try again"));
-    assert_eq!(rig.selected("Dynamic"), Some(true));
-    assert_eq!(rig.selected("Bass boost"), Some(false));
-}
-
-// engineering rule A5: Try again is the user's own click and sends one request.
-#[test]
-fn eq_try_again_sends_one_request() {
-    let mut rig = sound(".eq-failed");
-    let id = rig.device().id;
-    assert!(!rig.core().write_pending(id));
-    rig.click("Try again");
-    assert!(rig.core().write_pending(id));
-}
-
 // mock :1023, GN :944: the slider is off while the write waits.
 #[test]
 fn bal_pending_slider_disabled() {
@@ -224,6 +189,65 @@ fn bal_failed_still() {
     assert!(rig.has("Galaxy Buds Pro did not confirm stereo balance. Still 16 of 32."));
     assert!(rig.has("Try again"));
     assert_eq!(rig.sliders()[0].2, 16.0);
+}
+
+// engineering rule A5: Try again is the user's own click and sends one request. (Converted from
+// the equalizer version: the Sound page's only writable control is now the balance slider.)
+#[test]
+fn bal_try_again_sends_one_request() {
+    let mut rig = balance_written("14:28:07");
+    let id = rig.device().id;
+    assert!(!rig.core().write_pending(id));
+    let sets = |rig: &Rig| {
+        rig.written_chunks()
+            .iter()
+            .filter(|c| c.get(3) == Some(&0x8F))
+            .count()
+    };
+    let before = sets(&rig);
+    assert_eq!(before, 1, "the first write");
+    rig.click("Try again");
+    assert!(rig.core().write_pending(id));
+    rig.advance_ms(500);
+    assert_eq!(sets(&rig), before + 1, "exactly one more request");
+}
+
+/// A rig on the balance fixture whose write at 14:28:01 is given up at 14:28:07 (the session's
+/// 5 s wait), checked to offer "Try again" while connected; then the link drops at 14:28:20 and
+/// the device stays away (rig at 14:28:30).
+fn balance_failed_then_dropped() -> Rig {
+    let opts = ReplayOptions {
+        disconnect_at_ms: Some(20_000),
+        gone_at_ms: Some(20_000),
+        ..ReplayOptions::default()
+    };
+    let mut rig = Rig::new(
+        "galaxy_mock_write_bal_never_derived.txt",
+        opts,
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(SubPage::GalaxySound));
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    rig.at("14:28:07");
+    assert!(!rig.disabled("Try again"), "offered while connected");
+    rig.at("14:28:30");
+    rig
+}
+
+// Plan :727, mock :1012, :1024. Review wb-app I3 (a): the balance write was not confirmed, then
+// the link dropped; the line stays, its "Try again" is off and a click on it sends nothing.
+#[test]
+fn bal_try_again_is_off_after_the_link_drops() {
+    let mut rig = balance_failed_then_dropped();
+    assert!(shows(&rig, "did not confirm stereo balance"));
+    assert!(rig.all_disabled("Try again"));
+    rig.advance_ms(1_000);
+    let before = rig.written_chunks().len();
+    assert!(rig.click_each("Try again") > 0);
+    rig.advance_ms(1_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
 }
 
 // mock :1082-1083 with the link dropped: every control is off, nothing reads as live.
@@ -256,29 +280,34 @@ fn sound_stale_values_say_as_of() {
     assert!(!shows(&live, "as of"), "{:?}", live.painted_texts());
 }
 
-// derived-upstream: fixtures/galaxy_mock_write_eq_never_derived.txt line `1000 out fd 04 00 56 01
-// 38 b4 dd` (BudsLink galaxyBudsSocket.js at c7d169b; `gen_galaxy.py` `eq` write of "Bass boost"):
-// a click on a preset is an `Intent::Write` that reaches the wire as that frame, and the preset
-// is not on until the device says so (rule A5).
+// galaxy-rf-hotfix: every preset is drawn off, none is waiting for the device (no dashes), and
+// the confirmed one is on.
 #[test]
-fn a_preset_click_writes_that_preset_and_is_not_on_until_confirmed() {
-    let mut rig = Rig::new(
-        "galaxy_mock_write_eq_never_derived.txt",
-        ReplayOptions::default(),
-        ThemeMode::Dark,
-    );
-    rig.at("14:28:01");
-    rig.show(Screen::Sub(SubPage::GalaxySound));
+fn presets_are_drawn_off_and_none_is_pending() {
+    let rig = sound("");
+    let (presets, dashes) = drawn(&rig);
+    assert_eq!(presets.len(), 6);
+    for p in &presets {
+        assert!(!p.enabled, "{} is off", p.label);
+        assert!(!p.pending, "{}", p.label);
+        assert_eq!(p.on, p.label == "Dynamic", "{}", p.label);
+    }
+    assert!(dashes.is_empty(), "no dashed outline: nothing is waiting");
+}
+
+// galaxy-rf-hotfix, rule A5: equalizer changes are turned off, so a click on a preset is not an
+// `Intent::Write`: nothing reaches the wire (BudsLink's equalizer id, 0x56, is Samsung's RF test
+// command), the preset is not on, and the confirmed one stays on.
+#[test]
+fn a_preset_click_sends_nothing() {
+    let mut rig = sound("");
     let before = rig.written_chunks().len();
+    let id = rig.device().id;
     rig.click("Bass boost");
     rig.advance_ms(10);
-    let sent = rig.written_chunks();
-    assert!(
-        sent[before..].contains(&vec![0xfd, 0x04, 0x00, 0x56, 0x01, 0x38, 0xb4, 0xdd]),
-        "{:02x?}",
-        &sent[before..]
-    );
-    assert_eq!(rig.selected("Bass boost"), Some(false), "no optimistic UI");
+    assert_eq!(rig.written_chunks().len(), before, "nothing was written");
+    assert!(!rig.core().write_pending(id));
+    assert_eq!(rig.selected("Bass boost"), Some(false));
     assert_eq!(rig.selected("Dynamic"), Some(true));
 }
 
@@ -339,80 +368,6 @@ fn about_in_gs_state_is_device_about() {
     ));
 }
 
-/// A rig on the write `fixture`, whose `click` on `page` at 14:28:01 is given up at 14:28:07
-/// (the session's 5 s wait), checked to offer "Try again" while connected; then the link drops
-/// at 14:28:20 and the device stays away (rig at 14:28:30).
-fn failed_then_dropped(fixture: &str, page: dc_app::route::SubPage, click: &str) -> Rig {
-    let opts = ReplayOptions {
-        disconnect_at_ms: Some(20_000),
-        gone_at_ms: Some(20_000),
-        ..ReplayOptions::default()
-    };
-    let mut rig = Rig::new(fixture, opts, ThemeMode::Dark);
-    rig.at("14:28:01");
-    rig.show(Screen::Sub(page));
-    rig.click(click);
-    rig.at("14:28:07");
-    assert!(!rig.disabled("Try again"), "offered while connected");
-    rig.at("14:28:30");
-    rig
-}
-
-/// "Try again" is drawn disabled and a click on it sends nothing.
-fn try_again_is_off(rig: &mut Rig) {
-    // Every line's "Try again" is off, not only the first one's.
-    assert!(rig.all_disabled("Try again"));
-    // What an earlier write still sends is sent first.
-    rig.advance_ms(1_000);
-    let before = rig.written_chunks().len();
-    assert!(rig.click_each("Try again") > 0);
-    rig.advance_ms(1_000);
-    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
-}
-
-// Plan :727 ("While any write waits, every control on every Galaxy page is disabled"), mock
-// :1012, :1024. Review wb-app I3 (a): the equalizer write was not confirmed, then the link
-// dropped; the line stays, its "Try again" is off.
-#[test]
-fn eq_try_again_is_off_after_the_link_drops() {
-    let mut rig = failed_then_dropped(
-        "galaxy_mock_write_eq_never_derived.txt",
-        SubPage::GalaxySound,
-        "Bass boost",
-    );
-    assert!(shows(&rig, "did not confirm equalizer"));
-    try_again_is_off(&mut rig);
-}
-
-// Plan :727, mock :1236. Review wb-app I3 (b): the equalizer was not confirmed and a balance
-// write waits.
-#[test]
-fn eq_try_again_is_off_while_another_write_waits() {
-    let mut rig = sound(".eq-failed");
-    assert!(!rig.disabled("Try again"));
-    let held = rig.drag_nth_slider_to_max(0);
-    rig.release_at(held);
-    let id = rig.device().id;
-    assert!(rig.core().write_pending(id), "the balance write waits");
-    assert!(rig.all_disabled("Try again"));
-    // The equalizer's SET frame (id 0x56, derived-upstream: the eq-never fixture's out frame).
-    let eq_sets = |rig: &Rig| {
-        rig.written_chunks()
-            .iter()
-            .filter(|c| c.get(3) == Some(&0x56))
-            .count()
-    };
-    let before = eq_sets(&rig);
-    // Clicked while the balance write still waits: time does not move between the two.
-    assert!(rig.click_each("Try again") > 0);
-    assert!(
-        rig.core().write_pending(id),
-        "the balance write still waits"
-    );
-    rig.advance_ms(1_000);
-    assert_eq!(eq_sets(&rig), before, "no equalizer request was sent");
-}
-
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -434,15 +389,7 @@ mod snapshots {
     #[test]
     fn sound_states() {
         let mut results = egui_kittest::SnapshotResults::new();
-        for v in [
-            "",
-            "noreply",
-            "unrec",
-            "invalid",
-            "stale",
-            "eq-pending",
-            "eq-failed",
-        ] {
+        for v in ["", "noreply", "unrec", "invalid", "stale"] {
             pair(&mut results, "sound", v);
         }
     }

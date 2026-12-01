@@ -5,6 +5,18 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ## Unreleased
 
+### Fixed (security)
+
+- Changing the equalizer on Galaxy Buds sent an RF test-mode command instead of an equalizer
+  change. On real Galaxy Buds Pro this renamed the earbuds "Buds_Pro_RF_Test" and dropped the
+  connection. The equalizer id we took from BudsLink is Samsung's RF test-mode command (the real
+  one is a different number). Equalizer changes on Galaxy Buds are turned off until the right
+  one is checked on real earbuds: the app shows the presets as read-only with the reason, and
+  `dcx set <device> eq-preset ...` refuses and says why. Reading the current equalizer still
+  works. A new test fails if any request could send a test, power, reset, factory, debug, log or
+  firmware-update command. An audit of every other Galaxy message id we send or read found no
+  other id that disagrees with GalaxyBudsClient (`docs/galaxy-id-audit.md`).
+
 ### Changed
 
 - Home is a little wider (760 pt, other screens stay 700 pt), so a card's three batteries fit on

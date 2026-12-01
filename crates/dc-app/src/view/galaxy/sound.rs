@@ -22,6 +22,15 @@ pub const PRESETS: [GalaxyEq; 6] = [
 /// The footnote under the equalizer group (mock :1082).
 pub const EQ_NOTE: &str = "Galaxy Buds Pro has presets only. There are no band sliders.";
 
+/// The line under the presets while equalizer changes are off (the reason the API gives, as a
+/// sentence). The presets stay as a read-only reading of what the device reports; a click does
+/// nothing. Unlike a missing reading, this is never a fault of the device.
+pub fn eq_off_line() -> String {
+    let mut chars = dc_api::GALAXY_EQ_OFF.chars();
+    let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+    format!("{}{}.", first.unwrap_or_default(), chars.as_str())
+}
+
 /// The balance slider's range (mock :1083 `max="32"`).
 pub const BALANCE_MAX: u8 = 32;
 
@@ -60,7 +69,7 @@ fn pending_target(g: &GalaxyReadings) -> Option<GalaxyEq> {
 }
 
 /// What the equalizer group draws.
-pub fn equalizer(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Equalizer {
+pub fn equalizer(g: &GalaxyReadings) -> Equalizer {
     let cell = cell_enum(&g.eq, |e| match e {
         GalaxyEq::Unknown(n) => Some(*n),
         GalaxyEq::Off
@@ -93,7 +102,6 @@ pub fn equalizer(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -
         | Cell::Unsupported(_)
         | Cell::Error(_) => None,
     };
-    let has_value = matches!(cell, Cell::Value(_) | Cell::Unrecognised(_));
     let target = pending_target(g);
     let presets = PRESETS
         .iter()
@@ -104,9 +112,15 @@ pub fn equalizer(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -
             pending: target == Some(*e),
         })
         .collect();
+    // Equalizer writes are turned off (`dc_api::GALAXY_EQ_OFF`): the presets show the reading,
+    // never take a click, and the reason always sits under them.
+    let status = Some(match status {
+        Some(why) => format!("{} {why}", eq_off_line()),
+        None => eq_off_line(),
+    });
     Equalizer {
         presets,
-        usable: has_value && can_change(device, &g.eq, writes),
+        usable: false,
         status,
         stale: stale_of(&g.eq),
     }
@@ -151,14 +165,6 @@ pub fn balance(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> 
         Cell::OutOfRange(n) => no_value(out_of_range(n)),
         Cell::Missing(why) => no_value(why.to_owned()),
         Cell::Unsupported(why) | Cell::Error(why) => no_value(why),
-    }
-}
-
-/// The preset a "Try again" sends: the one the device did not confirm.
-pub fn retry_eq(g: &GalaxyReadings) -> Option<GalaxySetting> {
-    match g.eq.value()? {
-        WriteState::NotConfirmed { requested, .. } => Some(GalaxySetting::Eq(*requested)),
-        WriteState::Confirmed(_) | WriteState::Pending { .. } => None,
     }
 }
 

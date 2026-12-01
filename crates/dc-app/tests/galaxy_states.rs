@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{
-    AmbientCustom, ConversationTimeout, CycleSet, DeviceManager, DeviceSnapshot, GalaxyEq,
-    GalaxyReadings, GalaxySetting, ManagerConfig, NoiseControl, NoiseCycle, Repaint, Setting,
-    TouchAction, WriteOutcome,
+    AmbientCustom, ConversationTimeout, CycleSet, DeviceManager, DeviceSnapshot, GalaxyReadings,
+    GalaxySetting, ManagerConfig, NoiseControl, NoiseCycle, Repaint, Setting, TouchAction,
+    WriteOutcome,
 };
 use dc_app::boot::REPLAY_ID_KEY;
 use dc_core::{Clock, LinkState, Reading, Timestamp, WriteState};
@@ -144,7 +144,7 @@ fn write_cases() -> Vec<(&'static str, GalaxySetting)> {
             }),
         ),
         ("sidetone", GalaxySetting::Sidetone(true)),
-        ("eq", GalaxySetting::Eq(GalaxyEq::BassBoost)),
+        // No "eq": equalizer writes are turned off (galaxy-rf-hotfix), so none can wait.
         ("bal", GalaxySetting::StereoBalance(32)),
         (
             "touch",
@@ -351,7 +351,7 @@ fn every_other_galaxy_state_is_not_on_the_pending_list() {
         .into_iter()
         .filter(|id| !pending.contains(id))
         .count();
-    assert_eq!(others, 154 - 6);
+    assert_eq!(others, 150 - 6);
 }
 
 #[test]
