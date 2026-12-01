@@ -1,0 +1,544 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), opoBuds/opoBudsSocket.js
+// (`postConnectInitialization` :41-84, `_parseData` :317-418, the request wait and the product id
+// re-ask), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The OPPO-family session: init, reads, pushes, stale on drop.
+//!
+//! Behaviour ported from upstream: the init order (handshake, notification registration, product
+//! id, firmware version, then batteries, noise control, feature switches, EQ preset and bass
+//! level, each only for a model that has it), a 500 ms wait for each reply with no retry, and one
+//! more product id request 2 s after the first when the model is still unknown.
+//!
+//! Our deviations (rule A5 and friends), not upstream:
+//! - One request is in flight at a time. Frames waiting on the link are handled BEFORE the next
+//!   request goes out, so nothing that arrived earlier can be taken for its reply.
+//! - A reply counts only when its command and sequence number are those of the request in
+//!   flight. A reply that arrives after its wait has expired, or that nobody asked for, is
+//!   dropped and logged by command; it never feeds a reading or confirms a write.
+//! - A request that is not answered in time turns what was "not read yet" into `NoReply`; a
+//!   value read earlier stays as it was, with the time it was read. No reading stays "not read
+//!   yet" for the whole link.
+//! - A reply with a non-zero status, one too short for its message, or with a byte outside what
+//!   the message allows, is a typed error on the readings it was about; a part the reply lacks
+//!   is `NotReported`. A byte value we cannot name is `InvalidValue` with the raw value, never
+//!   mapped to a default, and nothing is clamped.
+//! - Link start turns what failed on an earlier link ("not reported", "no reply", an invalid
+//!   value) back into "not read yet", and every earlier value stale.
+//! - A battery level of 0 is `NotReported`, above 100 `InvalidValue`; never a battery of 0%.
+//! - The model comes from the product id reply only. An id outside the table makes every
+//!   reading `Unsupported` and nothing is written.
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::time::Duration;
+
+use dc_core::{Clock, Freshness, LinkState};
+use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
+use dc_protocol::oppo::messages::{Message, Request, decode};
+use dc_protocol::oppo::models::{OppoModel, model_by_product_id};
+use dc_transport::Link;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep_until};
+use tracing::{Instrument as _, debug, info, info_span};
+
+mod values;
+mod write;
+
+use self::values::{
+    Target, apply, fail, identify, no_reply, read_error, restart, stale, target_of_push,
+    target_of_request, unrecognised,
+};
+use self::write::PendingWrite;
+use super::sony_v1::SessionEnd;
+use super::{COMMAND_CAPACITY, SessionCommand};
+use crate::oppo::model_of;
+use crate::{ApiError, DeviceSnapshot};
+
+/// How long to wait for the reply to one request (opoBudsSocket.js request timeout).
+const REPLY_WAIT: Duration = Duration::from_millis(500);
+/// How long after the first product id request a second one is sent while the model is unknown.
+const PRODUCT_ID_REASK: Duration = Duration::from_secs(2);
+/// How long a setting may wait for the session to be free before it is refused (cross-brand
+/// ruling: a hold is at most 5 s and ends in a typed result).
+const HOLD_LIMIT: Duration = Duration::from_secs(5);
+
+/// A setting asked for while the session was busy, and when it gives up waiting.
+struct Held {
+    command: SessionCommand,
+    deadline: Instant,
+}
+
+/// Drives one OPPO-family device over `link` until the link closes or [`SessionCommand::Close`]
+/// arrives (or every command sender is dropped).
+///
+/// `state` must already hold the device's id, name and class; the session publishes every change
+/// to the readings and the link state through it. On return every value is stale and queued
+/// writes are refused with [`ApiError::NotConnected`].
+pub(crate) async fn run_oppo(
+    link: Link,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+) -> SessionEnd {
+    let span = info_span!("session", device = %state.borrow().id.short());
+    Session::new(link, clock, state, commands)
+        .run()
+        .instrument(span)
+        .await
+}
+
+/// Why the session ends.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// The link closed.
+    LinkLost,
+    /// The owner asked to close, or dropped every command sender.
+    Closed,
+}
+
+/// What the product id reply has said on this link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Identity {
+    /// No product id reply yet.
+    Unknown,
+    /// The id is in the model table.
+    Known,
+    /// The id is not in the table.
+    NotInTable,
+}
+
+/// The request in flight.
+#[derive(Debug)]
+struct Awaiting {
+    /// The command its reply carries.
+    command: u16,
+    /// The sequence number its reply echoes.
+    seq: u8,
+    /// The readings it asks about.
+    target: Option<Target>,
+    /// Its reply arrived.
+    answered: bool,
+}
+
+struct Session {
+    rx: mpsc::Receiver<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    decoder: Decoder,
+    /// Frames decoded from received bytes and not handled yet, in arrival order.
+    inbox: VecDeque<Frame>,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    /// The model the product id named (or the earlier link did).
+    model: Option<&'static OppoModel>,
+    identity: Identity,
+    /// The sequence number of the last request.
+    seq: u8,
+    awaiting: Option<Awaiting>,
+    /// The write in flight, if any.
+    write: Option<PendingWrite>,
+    /// The earbuds answered the product id at least once on this link.
+    initialised: bool,
+    /// Settings asked for while the session waited on the device, in order (bounded by
+    /// [`COMMAND_CAPACITY`]).
+    deferred: VecDeque<Held>,
+    /// A refresh was asked for while the session was busy; it runs once the held settings have.
+    refresh_due: bool,
+}
+
+impl Session {
+    fn new(
+        link: Link,
+        clock: Clock,
+        state: watch::Sender<DeviceSnapshot>,
+        commands: mpsc::Receiver<SessionCommand>,
+    ) -> Self {
+        let model = model_of(&state.borrow());
+        Self {
+            rx: link.rx,
+            tx: link.tx,
+            decoder: Decoder::new(),
+            inbox: VecDeque::new(),
+            clock,
+            state,
+            commands,
+            model,
+            identity: Identity::Unknown,
+            seq: 0,
+            awaiting: None,
+            write: None,
+            initialised: false,
+            deferred: VecDeque::new(),
+            refresh_due: false,
+        }
+    }
+
+    async fn run(mut self) -> SessionEnd {
+        info!("session started");
+        self.start();
+        let Err(stop) = self.serve().await;
+        self.finish(stop);
+        info!(?stop, "session ended");
+        SessionEnd {
+            initialised: self.initialised,
+        }
+    }
+
+    async fn serve(&mut self) -> Result<Infallible, Stop> {
+        self.init().await?;
+        self.idle().await
+    }
+
+    /// Link up: what an earlier link left is stale, and what failed then is "not read yet".
+    fn start(&mut self) {
+        let now = self.clock.now();
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connected { since: now };
+            restart(s, now);
+        });
+    }
+
+    /// The upstream init: handshake, registration, product id, version, then the readings of the
+    /// model.
+    async fn init(&mut self) -> Result<(), Stop> {
+        self.ask(Request::Handshake).await?;
+        self.ask(Request::RegisterNotification).await?;
+        let asked_at = Instant::now();
+        self.ask(Request::ProductId).await?;
+        self.ask(Request::Version).await?;
+        if self.model.is_none() && self.identity == Identity::Unknown {
+            let due = asked_at.checked_add(PRODUCT_ID_REASK).unwrap_or(asked_at);
+            self.pump_until(due, |s| s.identity != Identity::Unknown)
+                .await?;
+            if self.identity == Identity::Unknown {
+                self.ask(Request::ProductId).await?;
+            }
+        }
+        if self.model.is_none() && self.identity == Identity::Unknown {
+            debug!("no product id reply");
+            self.state.send_modify(|s| no_reply(s, Target::Everything));
+        }
+        self.read_all().await
+    }
+
+    /// Asks for every reading the model has, one request at a time.
+    async fn read_all(&mut self) -> Result<(), Stop> {
+        let Some(model) = self.model else {
+            return Ok(());
+        };
+        self.ask(Request::Battery).await?;
+        if !model.noise.is_empty() {
+            self.ask(Request::NoiseControl).await?;
+        }
+        if !model.features.is_empty() {
+            self.ask(Request::FeatureSwitches(model.features)).await?;
+        }
+        if !model.eq_presets.is_empty() {
+            self.ask(Request::EqPreset).await?;
+        }
+        if model.bass_level {
+            self.ask(Request::BassLevel).await?;
+        }
+        Ok(())
+    }
+
+    /// Handles commands and incoming frames until the session ends.
+    async fn idle(&mut self) -> Result<Infallible, Stop> {
+        loop {
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(&frame);
+                continue;
+            }
+            self.expire_held();
+            if let Some(held) = self.deferred.pop_front() {
+                self.command(held.command).await?;
+                continue;
+            }
+            if self.refresh_due {
+                self.refresh_due = false;
+                self.command(SessionCommand::Refresh).await?;
+                continue;
+            }
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => match command {
+                    Some(command) => self.command(command).await?,
+                    None => return Err(Stop::Closed),
+                },
+            }
+        }
+    }
+
+    async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
+        match command {
+            SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
+            SessionCommand::Refresh if !self.initialised => self.init().await,
+            SessionCommand::Refresh => {
+                self.ask(Request::Version).await?;
+                self.read_all().await
+            }
+            SessionCommand::Close => Err(Stop::Closed),
+        }
+    }
+
+    /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
+    /// A command that arrives meanwhile is held or answered at once, see [`Self::hold`].
+    async fn pump_until(
+        &mut self,
+        deadline: Instant,
+        done: impl Fn(&Self) -> bool,
+    ) -> Result<bool, Stop> {
+        loop {
+            if done(self) {
+                return Ok(true);
+            }
+            if let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(&frame);
+                continue;
+            }
+            self.expire_held();
+            let wake = self
+                .next_hold_deadline()
+                .map_or(deadline, |d| d.min(deadline));
+            tokio::select! {
+                chunk = self.rx.recv() => self.receive(chunk)?,
+                command = self.commands.recv() => self.hold(command)?,
+                () = sleep_until(wake) => {
+                    if Instant::now() >= deadline {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A command that arrived while waiting on the device: a setting is refused at once while a
+    /// write waits, else held for up to [`HOLD_LIMIT`] until the session is idle (the held queue
+    /// is bounded, rule D2); a refresh is remembered and runs when the session is idle.
+    fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        match command {
+            None | Some(SessionCommand::Close) => Err(Stop::Closed),
+            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+                // One write at a time, never queued behind another write.
+                let _ = reply.send(Err(ApiError::WritePending));
+                Ok(())
+            }
+            Some(SessionCommand::Set(_, reply)) if self.deferred.len() >= COMMAND_CAPACITY => {
+                let _ = reply.send(Err(ApiError::TooManyRequests));
+                Ok(())
+            }
+            Some(command @ SessionCommand::Set(..)) => {
+                let deadline = Instant::now()
+                    .checked_add(HOLD_LIMIT)
+                    .unwrap_or_else(Instant::now);
+                self.deferred.push_back(Held { command, deadline });
+                Ok(())
+            }
+            // Not dropped: it runs when the session is idle again.
+            Some(SessionCommand::Refresh) => {
+                self.refresh_due = true;
+                Ok(())
+            }
+        }
+    }
+
+    /// The first moment a held setting gives up.
+    fn next_hold_deadline(&self) -> Option<Instant> {
+        self.deferred.iter().map(|h| h.deadline).min()
+    }
+
+    /// Refuses the held settings whose 5 s are over (`WritePending`: an earlier request still
+    /// has the session).
+    fn expire_held(&mut self) {
+        let now = Instant::now();
+        let (late, waiting): (VecDeque<Held>, VecDeque<Held>) =
+            self.deferred.drain(..).partition(|h| h.deadline <= now);
+        self.deferred = waiting;
+        for held in late {
+            if let SessionCommand::Set(_, reply) = held.command {
+                let _ = reply.send(Err(ApiError::WritePending));
+            }
+        }
+    }
+
+    fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
+        let Some(bytes) = chunk else {
+            return Err(Stop::LinkLost);
+        };
+        for result in self.decoder.push(&bytes) {
+            match result {
+                Ok(frame) => self.inbox.push_back(frame),
+                Err(error) => debug!(%error, "frame dropped"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Handles every frame that is waiting, before a request goes out. Nothing waits for the
+    /// network here: bytes already received are read, nothing more.
+    fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => return Err(Stop::LinkLost),
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(&frame);
+        }
+        Ok(())
+    }
+
+    /// Sends one request and waits up to 500 ms for its reply. Returns whether it came. Frames
+    /// that were waiting are handled first; an unanswered request turns what it asks about from
+    /// "not read yet" into `NoReply`.
+    async fn ask(&mut self, request: Request) -> Result<bool, Stop> {
+        self.drain()?;
+        self.exchange(request).await
+    }
+
+    /// [`Self::ask`] without the drain: the caller has drained and must not await before this.
+    async fn exchange(&mut self, request: Request) -> Result<bool, Stop> {
+        self.awaiting = None;
+        self.seq = next_seq(self.seq);
+        let seq = self.seq;
+        let bytes = match request.encode(seq) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                debug!(%error, "request not sent");
+                return Ok(false);
+            }
+        };
+        let target = target_of_request(&request);
+        let sent_at = Instant::now();
+        let due = sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at);
+        self.awaiting = Some(Awaiting {
+            command: request.reply_command(),
+            seq,
+            target,
+            answered: false,
+        });
+        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
+        let answered = self
+            .pump_until(due, |s| s.awaiting.as_ref().is_none_or(|a| a.answered))
+            .await?;
+        self.awaiting = None;
+        if !answered {
+            debug!(command = request.command(), "no reply within 500 ms");
+            // The product id has its own re-ask; the init says "no reply" once that is over.
+            if let Some(target) = target.filter(|_| request != Request::ProductId) {
+                self.state.send_modify(|s| no_reply(s, target));
+            }
+        }
+        Ok(answered)
+    }
+
+    fn handle_frame(&mut self, frame: &Frame) {
+        if frame.command & 0x8000 == 0 {
+            self.push(frame);
+            return;
+        }
+        let target = match self.awaiting.as_mut() {
+            Some(a) if !a.answered && a.command == frame.command && a.seq == frame.seq => {
+                a.answered = true;
+                a.target
+            }
+            Some(_) | None => {
+                // Late, repeated or unasked for: never counted (a late reply must not confirm
+                // a later write).
+                debug!(
+                    command = frame.command,
+                    "reply dropped: no request waits for it"
+                );
+                return;
+            }
+        };
+        self.reply(frame, target);
+    }
+
+    /// The reply to the request in flight.
+    fn reply(&mut self, frame: &Frame, target: Option<Target>) {
+        let now = self.clock.now();
+        let model = self.model;
+        match decode(frame) {
+            Ok(Message::ProductId { id }) => self.product_id(id),
+            Ok(message) => {
+                let freshness = Freshness::Snapshot { read_at: now };
+                self.state
+                    .send_modify(|s| apply(s, model, &message, freshness, true));
+            }
+            Err(error) => {
+                debug!(%error, "reply did not decode");
+                if let Some(target) = target {
+                    let why = read_error(target, &error);
+                    self.state.send_modify(|s| fail(s, target, &why));
+                }
+            }
+        }
+    }
+
+    /// A push: the earbuds report a value on their own.
+    fn push(&mut self, frame: &Frame) {
+        let now = self.clock.now();
+        let model = self.model;
+        match decode(frame) {
+            Ok(message) => {
+                let freshness = Freshness::Live { received_at: now };
+                self.state
+                    .send_modify(|s| apply(s, model, &message, freshness, false));
+            }
+            Err(error) => {
+                // Nothing from the payload goes to a log; nothing is applied.
+                debug!(%error, target = ?target_of_push(frame), "push did not decode; nothing changed");
+            }
+        }
+    }
+
+    /// The product id reply: the model, or an id outside the table.
+    fn product_id(&mut self, id: u32) {
+        self.initialised = true;
+        if let Some(model) = model_by_product_id(id) {
+            self.identity = Identity::Known;
+            self.model = Some(model);
+            self.state.send_modify(|s| identify(s, model));
+        } else {
+            self.identity = Identity::NotInTable;
+            self.model = None;
+            self.state.send_modify(|s| unrecognised(s, id));
+        }
+    }
+
+    /// The session ends: every value turns stale, queued writes are refused.
+    fn finish(&mut self, stop: Stop) {
+        let now = self.clock.now();
+        let link = match stop {
+            Stop::LinkLost => LinkState::Lost { at: now },
+            Stop::Closed => LinkState::NotConnected {
+                last_seen: Some(now),
+            },
+        };
+        self.state.send_modify(|s| {
+            s.link = link;
+            stale(s, now);
+        });
+        self.abandon_write();
+        self.commands.close();
+        let mut left: Vec<SessionCommand> = self.deferred.drain(..).map(|h| h.command).collect();
+        while let Ok(command) = self.commands.try_recv() {
+            left.push(command);
+        }
+        for command in left {
+            match command {
+                SessionCommand::Set(_, reply) => {
+                    let _ = reply.send(Err(ApiError::NotConnected));
+                }
+                SessionCommand::Refresh | SessionCommand::Close => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -12,9 +12,11 @@ mod app;
 mod args;
 mod args_galaxy;
 mod follow;
+mod oppo;
 mod pair;
 mod render;
 mod render_galaxy;
+mod render_oppo;
 mod select;
 
 use std::fmt::Write as _;
@@ -301,6 +303,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Oppo { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -366,6 +369,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Galaxy(galaxy) => match &s.galaxy {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
+        },
+        Setting::Oppo(oppo) => match &s.oppo {
+            Some(readings) => render_oppo::confirmed_value(readings, oppo),
+            None => Err("the device has no OPPO readings".to_owned()),
         },
     };
     match shown {
@@ -485,5 +492,21 @@ mod tests {
             panic!("refused although both were given");
         };
         assert_eq!((got.ambient_level, got.focus_on_voice), (3, false));
+    }
+
+    #[test]
+    fn not_confirmed_names_oppo_setting() {
+        let s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("Buds Air 7"),
+            Some(DeviceClass::Headphones),
+        );
+        // a device without OPPO readings has no value to name
+        let text = not_confirmed(&s, Setting::Oppo(dc_api::oppo::OppoSetting::BassLevel(1)));
+        assert!(
+            text.starts_with("Not confirmed; the current value is not known"),
+            "{text}"
+        );
     }
 }

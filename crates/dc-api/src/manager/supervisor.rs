@@ -32,7 +32,9 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::oppo::oppo_unreadable;
 use crate::session::galaxy::run_galaxy;
+use crate::session::oppo::run_oppo;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 
@@ -61,6 +63,12 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
+    /// model is not known until the session reads the product id.
+    Oppo {
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
 }
 
 impl SessionKind {
@@ -69,7 +77,8 @@ impl SessionKind {
         match self {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
-            | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            | Self::Galaxy { profile, .. }
+            | Self::Oppo { profile } => LinkProfile::Rfcomm { service: *profile },
         }
     }
 
@@ -85,6 +94,7 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
         }
     }
 
@@ -96,6 +106,7 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Oppo { .. } => oppo_unreadable(s, error),
         }
     }
 }

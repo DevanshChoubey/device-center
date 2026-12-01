@@ -23,7 +23,8 @@ use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::oppo::scrub::OppoScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -347,6 +348,7 @@ impl Transport for Tap {
                 let LinkProfile::Rfcomm { service } = profile;
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -392,6 +394,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// OPPO-family earbuds (`OnePlus`, Realme) frames.
+    Oppo(OppoScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +403,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Oppo(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +411,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Oppo(s) => s.finish(),
         }
     }
 }
@@ -605,5 +611,23 @@ mod tests {
         let want = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"Desk Laptop"));
         assert_eq!(seen[0].bytes, want);
         assert_eq!(seen[0].masked, 1);
+    }
+
+    // derived-upstream: opoBudsSocket.js _encode :150-176, c7d169b, computed by hand from the
+    // algorithm: an unknown command (0x8999) with payload 07 08 09 is masked to zeros on the OPPO
+    // service, where the Sony unframed scrubber would pass it unchanged.
+    #[tokio::test(start_paused = true)]
+    async fn oppo_service_picks_oppo_scrubber() {
+        let frame = [
+            0xaa, 0x0a, 0, 0, 0x99, 0x89, 0x04, 0x03, 0, 0x07, 0x08, 0x09,
+        ];
+        let seen = recorded_on(OPPO_UUID, &frame).await;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(
+            seen[0].bytes,
+            [0xaa, 0x0a, 0, 0, 0x99, 0x89, 0x04, 0x03, 0, 0, 0, 0]
+        );
+        assert_eq!(seen[0].masked, 1);
+        assert_eq!(seen[0].unmasked, 0);
     }
 }

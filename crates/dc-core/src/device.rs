@@ -28,6 +28,10 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// `OnePlus` (earbuds that speak the OPPO-family protocol).
+    OnePlus,
+    /// `Realme` (earbuds that speak the OPPO-family protocol).
+    Realme,
 }
 
 /// A stable 16-byte device identifier.

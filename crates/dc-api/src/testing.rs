@@ -34,7 +34,8 @@ use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
+use dc_protocol::model::{DeviceFacts, OPPO_UUID, SONY_V1_UUID};
+use dc_protocol::oppo::models::{FAMILY_LABEL, OPPO_MODELS};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
@@ -208,6 +209,10 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
+            } else if model == FAMILY_LABEL || OPPO_MODELS.iter().any(|m| m.label() == model) {
+                // An OPPO-family device is recognised by its service alone; the model is read
+                // from the product id the fixture replays.
+                (vec![OPPO_UUID], None)
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -469,6 +474,15 @@ mod tests {
             .unwrap()
             .remove(0)
             .uuids
+    }
+
+    // The family is recognised by its service alone; a fixture names the model it replays.
+    #[test]
+    fn model_header_realme_buds_air_7_advertises_oppo_uuid() {
+        for model in ["Realme Buds Air 7", FAMILY_LABEL] {
+            let text = format!("# model: {model}\n# address: 02:00:00:00:00:01\n");
+            assert_eq!(advertised(&text), vec![OPPO_UUID], "{model}");
+        }
     }
 
     #[test]

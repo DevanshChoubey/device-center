@@ -121,6 +121,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only OPPO-family earbuds have (`OnePlus`, Realme); `None` on every other
+    /// device. On such a device the battery, parts and firmware are in the generic fields above
+    /// and every Sony-only field is `Unsupported`.
+    pub oppo: Option<crate::oppo::OppoReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -157,6 +161,9 @@ impl DeviceSnapshot {
         if let Some(g) = self.galaxy.as_mut() {
             visit_galaxy(g, &mut Stale(since));
         }
+        if let Some(o) = self.oppo.as_mut() {
+            o.make_stale(since);
+        }
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -190,6 +197,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            oppo: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -235,6 +243,8 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// An OPPO-family setting; only an OPPO-family session accepts it.
+    Oppo(crate::oppo::OppoSetting),
 }
 
 /// How a write ended.

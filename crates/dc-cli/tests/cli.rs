@@ -1461,3 +1461,32 @@ fn pair_refuses_without_a_terminal() {
     );
     assert_eq!(stdout(&output), "");
 }
+
+// ---- OPPO-family earbuds (Realme Buds Air 7) ----------------------------------------------------
+
+/// The Air 7 init exchange: derived-upstream (opoBudsSocket.js, c7d169b), see the fixture header
+/// for the byte-level provenance and the synthetic inputs.
+const OPPO_AIR7: &str = include_str!("../../dc-api/tests/fixtures/oppo_air7_init_derived.txt");
+
+#[test]
+fn dc_status_on_oppo_air7_fixture() {
+    let env = Env::new();
+    let fixture = env.fixture("air7.txt", OPPO_AIR7);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("Studio Cans (Realme Buds Air 7)"), "{text}");
+    // values are the synthetic inputs named in the fixture header
+    for (label, value) in [
+        ("Noise control", "noise cancelling, high"),
+        ("EQ preset", "deep bass"),
+        ("Game mode", "Off"),
+        ("In-ear detection", "On"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}

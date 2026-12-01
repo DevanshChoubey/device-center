@@ -258,3 +258,11 @@ async fn pair(m: &DeviceManager, target: &str, t: &mut Fake) -> u8 {
 async fn scan_for(m: &DeviceManager, seconds: u64, all: bool, t: &mut Fake) -> u8 {
     run_scan_with(m, seconds, all, t, never()).await
 }
+
+// derived-upstream: opoBuds/deviceConfigs/OnePlusBuds4.js and RealmeBudsAir7.js (`name` starts
+// with the brand), c7d169b.
+#[test]
+fn brand_labels_name_the_oppo_family_brands() {
+    assert_eq!(super::brand_label(dc_core::Brand::OnePlus), "OnePlus");
+    assert_eq!(super::brand_label(dc_core::Brand::Realme), "Realme");
+}
