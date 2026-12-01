@@ -21,7 +21,7 @@
 //!    so one dropped reply is forgotten 35 s after its request however often the setting is read.
 //!    An entry forgotten before its own 35 s leaves a ghost until then; while a ghost is live no
 //!    reply to a read confirms a write (amendment 3b). Replies are still paid off as usual. A write
-//!    that ends NotConfirmed because a reply was quarantined leaves a ghost of its own until its
+//!    that ends `NotConfirmed` because a reply was quarantined leaves a ghost of its own until its
 //!    window end plus 5 s (ruling 3b-d).
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
@@ -94,6 +94,15 @@ pub(super) struct ActiveWrite {
     deadline: Option<Instant>,
     /// The read-back is in the queue and not sent yet.
     read_back_queued: bool,
+    /// A reply was quarantined while this write waited (ruling 3b-d).
+    quarantined: bool,
+}
+
+impl ActiveWrite {
+    /// A reply was quarantined while this write waited.
+    pub(super) fn mark_quarantined(&mut self) {
+        self.quarantined = true;
+    }
 }
 
 /// The reading a write changes, with what a report must show to confirm it.
@@ -380,6 +389,7 @@ impl Session {
                     stage: Stage::Queued,
                     deadline: None,
                     read_back_queued: false,
+                    quarantined: false,
                 });
                 self.queue.push_front(Request::Set(write));
             }
@@ -611,11 +621,10 @@ impl Session {
         };
         // A write whose reply was quarantined owes no debt (ruling 3b-c) but leaves a short
         // ghost of its own: its own reply may still come, slightly late (ruling 3b-d).
-        if !confirmed && std::mem::take(&mut self.quarantine_hit) {
+        if !confirmed && active.quarantined {
             let until = Instant::now().checked_add(REPLY_WAIT);
             self.ghosts.extend(until);
         }
-        self.quarantine_hit = false;
         // A read-back still owed is an old question from now on.
         for owed in &mut self.owed {
             owed.for_write = false;
