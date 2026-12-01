@@ -136,6 +136,10 @@ struct Session {
     owed: Vec<Instant>,
     /// Until when a debt that could not be recorded (list full) may still be answered.
     blind_until: Option<Instant>,
+    /// Ghosts (Amendment 3b): for each owed entry forgotten earlier than its natural forget time
+    /// (the hand-over's inherited deadline, a timed-out write that added no debt), the time its
+    /// reply may still arrive until. While one is live no frame confirms a write.
+    ghosts: Vec<Instant>,
 }
 
 impl Session {
@@ -162,6 +166,7 @@ impl Session {
             held: None,
             owed: Vec::new(),
             blind_until: None,
+            ghosts: Vec::new(),
         }
     }
 
@@ -186,6 +191,7 @@ impl Session {
             s.link = LinkState::Connected { since: now };
             s.make_stale(now);
             not_read_yet(s);
+            push_only_not_read_yet(s);
         });
     }
 
@@ -300,8 +306,19 @@ impl Session {
         }
         let paid = self.owed.remove(0);
         if let Some(front) = self.owed.first_mut() {
-            *front = (*front).min(paid);
+            if *front > paid {
+                // forgotten earlier than its own natural time: its reply may still come
+                self.ghosts.push(*front);
+                *front = paid;
+            }
         }
+    }
+
+    /// A reply may still arrive for an entry that was forgotten early (Amendment 3b).
+    fn ghost_live(&mut self) -> bool {
+        let now = Instant::now();
+        self.ghosts.retain(|until| *until > now);
+        !self.ghosts.is_empty()
     }
 
     /// Whether a GET we sent has not been answered and its wait has not run out.
@@ -474,8 +491,9 @@ impl Session {
         self.get_expired = false;
         self.initialised = true;
         self.last_anc = Some(status);
-        // A write sent while a debt could not be recorded is never decided by a reply.
-        let late = late || self.write.as_ref().is_some_and(|w| w.undecidable);
+        // A write sent while a debt could not be recorded is never decided by a reply, nor is
+        // one while a ghost is live (Amendment 3b).
+        let late = late || self.write.as_ref().is_some_and(|w| w.undecidable) || self.ghost_live();
         let requested = self.write.as_ref().map(PendingWrite::requested);
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
@@ -651,6 +669,15 @@ fn not_reported_push_only(s: &mut DeviceSnapshot) {
     fix(&mut s.firmware);
     if let Some(g) = s.gfps.as_mut() {
         fix(&mut g.model_id);
+    }
+}
+
+/// Firmware and model ID are only ever pushed, so the last link's values are not this link's:
+/// they are "not read yet" until a push arrives or init settles without one.
+fn push_only_not_read_yet(s: &mut DeviceSnapshot) {
+    s.firmware = Reading::Error(ReadError::NotReadYet);
+    if let Some(g) = s.gfps.as_mut() {
+        g.model_id = Reading::Error(ReadError::NotReadYet);
     }
 }
 

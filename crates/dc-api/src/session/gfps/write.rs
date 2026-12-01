@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::{REPLY_TIMEOUT, Session, Stop};
+use super::{OWED_FORGET, REPLY_TIMEOUT, Session, Stop};
 use crate::gfps_snapshot::GfpsReadings;
 use crate::session::reading::time_out;
 use crate::{ApiError, GfpsSetting, Setting, WriteOutcome};
@@ -259,8 +259,15 @@ impl Session {
         // The device may still answer this SET: that reply settles no later write. When a reply
         // arrived in this window it paid off an older debt and the SET's own reply is the one
         // missing, so nothing more is owed (the link heals after one NotConfirmed).
-        if self.write.as_ref().is_some_and(|w| !w.paid) {
-            self.add_owed();
+        match self.write.as_ref() {
+            Some(w) if !w.paid => self.add_owed(),
+            Some(w) => {
+                // No debt is recorded, yet the SET's own reply may still come until its
+                // natural forget time: a ghost (Amendment 3b).
+                let until = w.due.checked_add(OWED_FORGET).unwrap_or(w.due);
+                self.ghosts.push(until);
+            }
+            None => {}
         }
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
