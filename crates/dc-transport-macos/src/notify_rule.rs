@@ -15,6 +15,69 @@
 use crate::error::MacError;
 use crate::raw::RawEvent;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+/// How often the run-loop thread reads the adapter's power state while a subscriber is attached.
+/// IOBluetooth has no public power notification that fits the run-loop thread, so power is
+/// polled, as the scan does on Linux (`dc_transport::ADAPTER_POLL`, 2 s). Bounded and only while
+/// someone listens (rule D9). `pending` HW-M row: that this catches a power change within it.
+pub const POWER_POLL: Duration = Duration::from_secs(2);
+
+/// Whether the power poll is due at `now`: `next` is when it was scheduled, `None` when none is.
+#[must_use]
+pub fn power_poll_due(next: Option<Instant>, now: Instant) -> bool {
+    next.is_some_and(|at| now >= at)
+}
+
+/// The adapter's readiness, as far as a front end's listing would tell it apart: a change of
+/// class is a change the manager must list again for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Readiness {
+    Ready,
+    Off,
+    Missing,
+    Denied,
+    Other,
+}
+
+fn readiness(check: &Result<(), MacError>) -> Readiness {
+    match check {
+        Ok(()) => Readiness::Ready,
+        Err(MacError::AdapterOff) => Readiness::Off,
+        Err(MacError::AdapterMissing) => Readiness::Missing,
+        Err(MacError::PermissionDenied | MacError::AuthorizationUnknown(_)) => Readiness::Denied,
+        Err(
+            MacError::PowerState(_)
+            | MacError::NotPaired
+            | MacError::NotConnected
+            | MacError::ServiceNotFound
+            | MacError::ProfileBusy
+            | MacError::Timeout
+            | MacError::Unpair
+            | MacError::Stopped
+            | MacError::IoReturn(_),
+        ) => Readiness::Other,
+    }
+}
+
+/// Turns successive readiness checks into [`RawEvent::Adapter`] (contract clauses 1 to 3 of
+/// `dc_transport::TransportEvent::Adapter`): one event at the first check, so a change before the
+/// watch was armed is not lost, and one at every change of readiness after it, whether or not
+/// any device is paired or connected.
+#[derive(Debug, Default)]
+pub struct PowerWatch {
+    last: Option<Readiness>,
+}
+
+impl PowerWatch {
+    /// Records the result of `check_ready`; `Some(Adapter)` when the readiness changed.
+    pub fn observe(&mut self, check: &Result<(), MacError>) -> Option<RawEvent> {
+        let now = readiness(check);
+        let changed = self.last != Some(now);
+        self.last = Some(now);
+        changed.then_some(RawEvent::Adapter)
+    }
+}
 
 /// The events for one connect (`connected: true`) or disconnect callback of the device at `addr`.
 ///
@@ -46,17 +109,17 @@ pub fn notify_event(
 
 /// Whether a failed readiness check still allows registering for notifications (review I2).
 ///
-/// Only a permanent cause refuses (permission denied or unknown, no adapter): a closed stream is
-/// then the truth. A switched-off radio (or a transient power state) must still register, so a
-/// device that connects after Bluetooth is turned on is announced and the manager lists again,
-/// instead of showing the stale "Bluetooth is off" listing error until restart (rule A1).
+/// Only a permanent cause refuses (permission denied or unknown): a closed stream is then the
+/// truth. A switched-off radio, a transient power state and a missing adapter must still
+/// register: an app started at login can run before the controller is ready (M4b n4), and the
+/// power poll then reports the adapter appearing (contract clause 3), so the stream is not closed
+/// for the whole session and the stale "Bluetooth is off" listing error does not stay (rule A1).
 /// Whether IOBluetooth accepts the registration with the radio off is hardware gate HW-M.
 #[must_use]
 pub fn subscription_allowed(error: &MacError) -> bool {
     match error {
-        MacError::AdapterOff | MacError::PowerState(_) => true,
+        MacError::AdapterOff | MacError::PowerState(_) | MacError::AdapterMissing => true,
         MacError::PermissionDenied
-        | MacError::AdapterMissing
         | MacError::AuthorizationUnknown(_)
         | MacError::NotPaired
         | MacError::NotConnected
@@ -69,9 +132,29 @@ pub fn subscription_allowed(error: &MacError) -> bool {
     }
 }
 
+/// Whether the power poll must try to register for connect notifications now (review m13).
+///
+/// While nothing is registered and the adapter is usable (on, or off but present), a failed
+/// earlier attempt is tried again on every poll. macOS gives no notification when it becomes
+/// possible, so without this the stream would stay open and silent for devices.
+#[must_use]
+pub fn registration_due(ready: &Result<(), MacError>, registered: bool) -> bool {
+    !registered && matches!(ready, Ok(()) | Err(MacError::AdapterOff))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_registration_is_retried_while_the_adapter_is_usable() {
+        // Review m13: the retry does not wait for a readiness change.
+        assert!(registration_due(&Ok(()), false));
+        assert!(registration_due(&Err(MacError::AdapterOff), false));
+        assert!(!registration_due(&Ok(()), true));
+        assert!(!registration_due(&Err(MacError::AdapterMissing), false));
+        assert!(!registration_due(&Err(MacError::PermissionDenied), false));
+    }
 
     #[test]
     fn a_switched_off_radio_still_subscribes() {
@@ -79,7 +162,9 @@ mod tests {
         assert!(subscription_allowed(&MacError::AdapterOff));
         assert!(subscription_allowed(&MacError::PowerState(0xFF)));
         assert!(!subscription_allowed(&MacError::PermissionDenied));
-        assert!(!subscription_allowed(&MacError::AdapterMissing));
+        // M4b n4 (mandated change of the earlier `!`): an app started at login can run before the
+        // controller is ready, and must not be refused for the whole session.
+        assert!(subscription_allowed(&MacError::AdapterMissing));
         assert!(!subscription_allowed(&MacError::AuthorizationUnknown(9)));
     }
 
@@ -113,5 +198,51 @@ mod tests {
             notify_event(&mut seen, B, true, false),
             vec![RawEvent::Changed(B), RawEvent::Disconnected(B)]
         );
+    }
+
+    #[test]
+    fn power_is_reported_at_the_first_check_and_at_every_change() {
+        // Contract clauses 1 and 2: the first check arms the watch (one event), a steady state is
+        // silent, and each change of readiness is one event, with no device in sight.
+        let mut watch = PowerWatch::default();
+        let off = Err(MacError::AdapterOff);
+        let on = Ok(());
+        assert_eq!(watch.observe(&off), Some(RawEvent::Adapter));
+        assert_eq!(watch.observe(&off), None);
+        assert_eq!(watch.observe(&on), Some(RawEvent::Adapter));
+        assert_eq!(watch.observe(&on), None);
+        assert_eq!(watch.observe(&off), Some(RawEvent::Adapter));
+    }
+
+    #[test]
+    fn an_adapter_that_appears_after_login_is_reported() {
+        // Contract clause 3 (M4b n4): `AdapterMissing` at start, then the controller initialises.
+        let mut watch = PowerWatch::default();
+        assert_eq!(
+            watch.observe(&Err(MacError::AdapterMissing)),
+            Some(RawEvent::Adapter)
+        );
+        assert_eq!(watch.observe(&Err(MacError::AdapterMissing)), None);
+        assert_eq!(
+            watch.observe(&Err(MacError::AdapterOff)),
+            Some(RawEvent::Adapter)
+        );
+        assert_eq!(watch.observe(&Ok(())), Some(RawEvent::Adapter));
+    }
+
+    #[test]
+    fn a_permission_change_is_reported_too() {
+        let mut watch = PowerWatch::default();
+        watch.observe(&Err(MacError::PermissionDenied));
+        assert_eq!(watch.observe(&Ok(())), Some(RawEvent::Adapter));
+    }
+
+    #[test]
+    fn the_power_poll_is_due_only_once_scheduled_and_reached() {
+        let now = Instant::now();
+        assert!(!power_poll_due(None, now));
+        let later = now.checked_add(POWER_POLL).unwrap();
+        assert!(!power_poll_due(Some(later), now));
+        assert!(power_poll_due(Some(later), later));
     }
 }

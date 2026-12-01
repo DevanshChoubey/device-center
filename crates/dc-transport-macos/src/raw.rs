@@ -110,6 +110,10 @@ pub enum RawEvent {
     Disconnected([u8; 6]),
     /// Another property changed.
     Changed([u8; 6]),
+    /// The adapter appeared, powered on or off, or went away. It names no device: it is sent
+    /// even when nothing is paired or followed, so a listing error clears. The contract is
+    /// `dc_transport::TransportEvent::Adapter`.
+    Adapter,
 }
 
 /// The two byte channels of an open RFCOMM link.

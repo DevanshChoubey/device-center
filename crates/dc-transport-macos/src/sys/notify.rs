@@ -15,12 +15,15 @@
 
 use super::list::{device_addr, has_cached_services};
 use super::runloop::{wake_after, wake_self};
+use crate::error::MacError;
 use crate::fanout::Fanout;
 use crate::identity_rule::{
     IDENTITY_TIMEOUT, IdentityAction, IdentityFacts, IdentityOutcome, QueryState, identity_action,
     identity_outcome, identity_timed_out, is_current_target,
 };
-use crate::notify_rule::{notify_event, subscription_allowed};
+use crate::notify_rule::{
+    POWER_POLL, PowerWatch, notify_event, power_poll_due, registration_due, subscription_allowed,
+};
 use crate::raw::RawEvent;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObject};
@@ -99,6 +102,10 @@ struct NotifyState {
     queries: HashMap<[u8; 6], Query>,
     /// Addresses whose query finished or failed on this connection.
     tried: BTreeSet<[u8; 6]>,
+    /// What the power poll last saw, to report changes (`TransportEvent::Adapter`).
+    power: PowerWatch,
+    /// When the next power poll is due; `None` while nothing is subscribed.
+    next_power_poll: Option<Instant>,
 }
 
 thread_local! {
@@ -123,24 +130,40 @@ fn emit(events: Vec<RawEvent>) {
     }
 }
 
-/// Adds a subscriber, registering for connect notifications when it is the first.
+/// Adds a subscriber, registering for connect notifications when it is the first, and starts the
+/// power poll that reports the adapter itself (`RawEvent::Adapter`).
 ///
-/// A subscriber that cannot be served (Bluetooth off, permission denied, no notification) is
-/// dropped, so its stream is closed rather than silently empty (rule A1).
+/// A subscriber that cannot be served for a permanent reason (permission denied or unknown, no
+/// notification while the adapter is ready) is dropped, so its stream is closed rather than
+/// silently empty (rule A1). A switched-off or missing adapter is not permanent: the subscriber
+/// stays, and the poll registers and attaches the devices when the adapter is ready.
 pub(super) fn subscribe(tx: mpsc::Sender<RawEvent>) {
-    if let Err(error) = super::list::check_ready()
-        && !subscription_allowed(&error)
+    let ready = super::list::check_ready();
+    if let Err(error) = &ready
+        && !subscription_allowed(error)
     {
         tracing::debug!(kind = ?error, "event subscription refused");
         return;
     }
-    if !ensure_registered() {
+    let registered = ensure_registered();
+    if !registered && ready.is_ok() {
         tracing::debug!("event subscription refused: no connect notification");
         return;
     }
-    with_state(|s| s.fanout.attach(tx));
-    // Devices connected before we registered still need their disconnect notification and, when
-    // their service records are not cached, their identification query.
+    with_state(|s| {
+        s.fanout.attach(tx);
+        // A new stream gets its own first report (contract clause 2).
+        s.power = PowerWatch::default();
+    });
+    if registered {
+        attach_existing();
+    }
+    poll_power();
+}
+
+/// Devices connected before we registered still need their disconnect notification and, when
+/// their service records are not cached, their identification query.
+fn attach_existing() {
     // SAFETY: a class method with no arguments, called on the run-loop thread after the checks.
     let paired = unsafe { IOBluetoothDevice::pairedDevices() };
     for object in paired.iter().flat_map(|array| array.iter()) {
@@ -156,6 +179,37 @@ pub(super) fn subscribe(tx: mpsc::Sender<RawEvent>) {
             maybe_identify(&device);
         }
     }
+}
+
+/// Reads the adapter's readiness, reports a change to the subscribers, and schedules the next
+/// poll. When the adapter has become usable, it also registers for connect notifications (a
+/// start without an adapter could not) and picks up the devices already connected.
+fn poll_power() {
+    let ready = super::list::check_ready();
+    let event = with_state(|s| {
+        s.next_power_poll = Instant::now().checked_add(POWER_POLL);
+        s.power.observe(&ready)
+    })
+    .flatten();
+    let usable = matches!(ready, Ok(()) | Err(MacError::AdapterOff));
+    let registered = with_state(|s| s.connect.is_some()).unwrap_or(false);
+    if event.is_some() && usable {
+        if ensure_registered() {
+            attach_existing();
+        }
+    } else if registration_due(&ready, registered) {
+        // An earlier attempt failed while the adapter was usable: try again on every poll, since
+        // macOS gives no notification when it becomes possible (review m13).
+        if ensure_registered() {
+            attach_existing();
+        } else {
+            tracing::debug!("connect notification not registered yet; retrying at the next poll");
+        }
+    }
+    if let Some(event) = event {
+        emit(vec![event]);
+    }
+    wake_after(POWER_POLL);
 }
 
 /// Registers for connect notifications once; `false` when macOS gave no notification.
@@ -416,6 +470,16 @@ pub(super) fn on_turn() {
     }
     if idle {
         teardown();
+    }
+    let due = with_state(|s| {
+        let due = !s.fanout.is_empty() && power_poll_due(s.next_power_poll, Instant::now());
+        if s.fanout.is_empty() {
+            s.next_power_poll = None;
+        }
+        due
+    });
+    if due == Some(true) {
+        poll_power();
     }
 }
 

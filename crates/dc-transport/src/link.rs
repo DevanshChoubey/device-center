@@ -101,6 +101,26 @@ pub enum TransportEvent {
     Disconnected(BtAddr),
     /// Some other property of the device changed.
     Changed(BtAddr),
+    /// The adapter appeared, powered on, powered off or went away. It names no device and
+    /// carries no state: the listing is the truth, so the manager lists again.
+    ///
+    /// This is the one place the adapter-event contract is written; every backend implements it
+    /// and tests its half:
+    /// 1. A backend emits it at every such transition, also when no device is paired, followed or
+    ///    connected. Without it a listing error (`AdapterOff`, `AdapterMissing`) would stay
+    ///    shown after the radio is back, and a front end would show stale state (rule A1).
+    /// 2. It is emitted once when the watch is armed, as well as on transitions, so a change
+    ///    between the manager's first listing and the arming is not lost. A relist is cheap and
+    ///    correct; a missed one is not.
+    /// 3. A missing adapter at start (an app started at login, before the controller is ready)
+    ///    does not end the stream. The backend retries until an adapter appears, and then emits
+    ///    this event. The stream ends only when the receiver is dropped or the cause is
+    ///    permanent (permission denied, no backend).
+    /// 4. Events may be coalesced or dropped when the queue is full, because the manager lists
+    ///    again after the last event it receives and the listing reads live state.
+    /// 5. A backend may also use it to ask for one relist that names no device, when it lost
+    ///    notifications it cannot attribute (a Windows queue overflow that dropped an `Updated`).
+    Adapter,
 }
 
 /// A boxed future, so [`Transport`] stays dyn-compatible.
@@ -174,6 +194,9 @@ pub trait Transport: Send + Sync {
     /// manager lists devices again only when an event arrives, so without one the list would
     /// never be refreshed. A backend's hardware checks confirm that the platform's notifications
     /// fire when the radio is switched off.
+    ///
+    /// Backend contract: it also delivers [`TransportEvent::Adapter`] when the adapter appears,
+    /// powers on or off or goes away, as that variant's documentation lists.
     fn events(&self) -> mpsc::Receiver<TransportEvent>;
     /// Starts scanning for devices that are in pairing mode. Dropping the [`ScanSession`] stops
     /// discovery.

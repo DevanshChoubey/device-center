@@ -54,6 +54,49 @@ pub fn retry_backoff(failures: u32) -> Duration {
 struct OpenFailure {
     failures: u32,
     retry_at: Duration,
+    /// An `Updated` arrived inside the backoff window: retry once at `retry_at`.
+    wanted: bool,
+    /// Its address, when the open got far enough to read it (its handler failed to register).
+    addr: Option<[u8; 6]>,
+}
+
+/// A repeated job with a bounded backoff: the failures in a row and the next time it may run.
+#[derive(Clone, Copy, Default)]
+struct Timer {
+    failures: u32,
+    at: Option<Duration>,
+}
+
+impl Timer {
+    fn fail(&mut self, now: Duration) {
+        self.failures = self.failures.saturating_add(1);
+        self.at = Some(now.saturating_add(retry_backoff(self.failures)));
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Whether the job is due at `now`; a due job is taken (it runs, and calls `fail` or `reset`).
+    fn take_if_due(&mut self, now: Duration) -> bool {
+        if self.at.is_some_and(|at| now >= at) {
+            self.at = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// What is due at a monotonic offset, from [`Followed::take_due`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Due {
+    /// Unopened IDs to try to open again, in ID order.
+    pub open: Vec<String>,
+    /// The resync whose listing failed or timed out is to run again.
+    pub resync: bool,
+    /// The radio that could not be followed is to be looked up again.
+    pub radio: bool,
 }
 
 /// The paired devices a `DeviceWatcher` (filtered to paired devices) has reported, by device
@@ -65,6 +108,22 @@ pub struct Followed {
     by_id: BTreeMap<String, [u8; 6]>,
     /// Paired IDs whose `FromIdAsync` failed or timed out, so no connection handler is registered.
     unopened: BTreeMap<String, OpenFailure>,
+    /// The retry of a resync whose listing failed, so the repair it owed is not lost.
+    resync_retry: Timer,
+    /// The retry of the radio lookup (no adapter yet, an app started at login).
+    radio_retry: Timer,
+}
+
+/// Why a resync ran: it decides whether the manager must list again afterwards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResyncCause {
+    /// The radio changed. The radio change itself was reported first, so one more relist is due
+    /// only when the repair changed the set.
+    Radio,
+    /// The command queue overflowed, or a failed resync is being retried. A dropped `Updated` for
+    /// a device that is already followed leaves the set unchanged, yet its name or identity may
+    /// have moved on, so one relist is always due.
+    Overflow,
 }
 
 impl Followed {
@@ -82,10 +141,27 @@ impl Followed {
         self.addrs().first().map(|a| RawEvent::Changed(*a))
     }
 
+    /// Whether the manager must list again after a resync that ran for `cause` and did (or did
+    /// not) change the followed set.
+    #[must_use]
+    pub fn relist_after(cause: ResyncCause, changed: bool) -> bool {
+        match cause {
+            ResyncCause::Radio => changed,
+            ResyncCause::Overflow => true,
+        }
+    }
+
     /// Repairs the set against a fresh list of the paired IDs (after a notification was lost).
     /// Returns the IDs to follow and the followed devices that are gone (already forgotten here).
     pub fn resync(&mut self, now: &BTreeSet<String>) -> (Vec<String>, Vec<(String, [u8; 6])>) {
-        self.unopened.retain(|id, _| now.contains(id));
+        let mut unlisted = Vec::new();
+        self.unopened.retain(|id, failure| {
+            let listed = now.contains(id);
+            if !listed && let Some(addr) = failure.addr {
+                unlisted.push((id.clone(), addr));
+            }
+            listed
+        });
         let to_follow = now
             .iter()
             .filter(|id| !self.by_id.contains_key(*id))
@@ -97,10 +173,11 @@ impl Followed {
             .filter(|id| !now.contains(*id))
             .cloned()
             .collect();
-        let dropped = gone
+        let mut dropped: Vec<(String, [u8; 6])> = gone
             .into_iter()
             .filter_map(|id| self.by_id.remove(&id).map(|addr| (id, addr)))
             .collect();
+        dropped.extend(unlisted);
         (to_follow, dropped)
     }
 
@@ -124,8 +201,8 @@ impl Followed {
 
     /// A device left the paired set (unpaired or removed). An unknown ID gives `None`.
     pub fn removed(&mut self, id: &str) -> Option<RawEvent> {
-        self.unopened.remove(id);
-        let addr = self.by_id.remove(id)?;
+        let unopened = self.unopened.remove(id).and_then(|f| f.addr);
+        let addr = self.by_id.remove(id).or(unopened)?;
         watch_event(addr, Some(true), false, None)
     }
 
@@ -145,6 +222,8 @@ impl Followed {
             OpenFailure {
                 failures,
                 retry_at: now.saturating_add(retry_backoff(failures)),
+                wanted: false,
+                addr: None,
             },
         );
     }
@@ -156,10 +235,104 @@ impl Followed {
         !self.by_id.contains_key(id) && self.unopened.get(id).is_some_and(|f| now >= f.retry_at)
     }
 
+    /// An `Updated` arrived for `id` while it is unopened and inside its backoff window: remember
+    /// to retry it once, at its `retry_at` ([`Self::next_deadline`], [`Self::take_due`]). Any
+    /// number of calls in one window schedule one retry. Returns whether `id` is unopened.
+    pub fn defer_retry(&mut self, id: &str) -> bool {
+        if self.by_id.contains_key(id) {
+            return false;
+        }
+        match self.unopened.get_mut(id) {
+            Some(failure) => {
+                failure.wanted = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A paired device opened but its connection handler could not be registered. It is reported
+    /// like [`Self::added`] (a new device makes the manager list), but is not counted as followed:
+    /// it is recorded as unopened, with its address, so the retry rules apply and an unpair is
+    /// still reported.
+    pub fn added_without_handler(
+        &mut self,
+        id: &str,
+        addr: [u8; 6],
+        now: Duration,
+    ) -> Option<RawEvent> {
+        let event = self.added(id, addr);
+        self.by_id.remove(id);
+        self.open_failed(id, now);
+        if let Some(failure) = self.unopened.get_mut(id) {
+            failure.addr = Some(addr);
+        }
+        event
+    }
+
+    /// The resync's listing of the paired IDs failed or timed out at `now`: run it again after a
+    /// bounded backoff, so the repair an overflow or radio change asked for is not lost.
+    pub fn resync_failed(&mut self, now: Duration) {
+        self.resync_retry.fail(now);
+    }
+
+    /// A resync listing worked: forget earlier failures.
+    pub fn resync_done(&mut self) {
+        self.resync_retry.reset();
+    }
+
+    /// The radio could not be followed at `now` (no adapter yet): look it up again after a
+    /// bounded backoff.
+    pub fn radio_missing(&mut self, now: Duration) {
+        self.radio_retry.fail(now);
+    }
+
+    /// The radio is followed: stop looking.
+    pub fn radio_found(&mut self) {
+        self.radio_retry.reset();
+    }
+
+    /// The earliest time something is due ([`Self::take_due`]), if anything is: one `sleep_until`
+    /// serves every retry. An unopened device counts only once an `Updated` asked for its retry.
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<Duration> {
+        let opens = self
+            .unopened
+            .iter()
+            .filter(|(id, f)| f.wanted && !self.by_id.contains_key(*id))
+            .map(|(_, f)| f.retry_at);
+        opens
+            .chain(self.resync_retry.at)
+            .chain(self.radio_retry.at)
+            .min()
+    }
+
+    /// Takes what is due at `now`: each retry is returned once. The caller runs it and reports the
+    /// result with `open_failed`, `resync_failed` or `radio_missing` (or the success calls).
+    pub fn take_due(&mut self, now: Duration) -> Due {
+        let mut open = Vec::new();
+        for (id, failure) in &mut self.unopened {
+            if failure.wanted && now >= failure.retry_at && !self.by_id.contains_key(id) {
+                failure.wanted = false;
+                open.push(id.clone());
+            }
+        }
+        Due {
+            open,
+            resync: self.resync_retry.take_if_due(now),
+            radio: self.radio_retry.take_if_due(now),
+        }
+    }
+
     /// The followed addresses, in address order.
     #[must_use]
     pub fn addrs(&self) -> Vec<[u8; 6]> {
-        let mut all: Vec<[u8; 6]> = self.by_id.values().copied().collect();
+        let mut all: Vec<[u8; 6]> = self
+            .by_id
+            .values()
+            .copied()
+            .chain(self.unopened.values().filter_map(|f| f.addr))
+            .collect();
         all.sort_unstable();
         all.dedup();
         all
@@ -314,5 +487,193 @@ mod tests {
         f.added("id-a", A);
         f.open_failed("id-a", Duration::ZERO);
         assert!(!f.should_retry_open("id-a", Duration::from_secs(1000)));
+    }
+
+    #[test]
+    fn an_update_inside_the_backoff_window_retries_once_at_the_allowed_time() {
+        // LinkIo review m5: the XM4's open timed out at 10 s, its one `Updated` arrives at 11 s
+        // (inside the 2 s window ending at 12 s) and used to be dropped. It must schedule exactly
+        // one retry at 12 s; a second `Updated` in the window must not schedule a second one.
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.open_failed("id-a", secs(10));
+        assert_eq!(f.next_deadline(), None, "nothing is wanted yet");
+        assert!(!f.should_retry_open("id-a", secs(11)));
+        assert!(f.defer_retry("id-a"));
+        assert!(f.defer_retry("id-a"));
+        assert_eq!(f.next_deadline(), Some(secs(12)));
+        assert_eq!(f.take_due(secs(11)), Due::default());
+        assert_eq!(
+            f.take_due(secs(12)),
+            Due {
+                open: vec!["id-a".to_owned()],
+                ..Due::default()
+            }
+        );
+        // Taken: no second retry, and no deadline left.
+        assert_eq!(f.take_due(secs(500)), Due::default());
+        assert_eq!(f.next_deadline(), None);
+    }
+
+    #[test]
+    fn only_an_unopened_device_can_defer_a_retry() {
+        let mut f = Followed::new();
+        assert!(!f.defer_retry("nope"));
+        f.added("id-a", A);
+        assert!(!f.defer_retry("id-a"));
+        assert_eq!(f.next_deadline(), None);
+        // A device that opened by the time the timer fires is not retried.
+        let mut f = Followed::new();
+        f.open_failed("id-b", Duration::ZERO);
+        assert!(f.defer_retry("id-b"));
+        f.added("id-b", B);
+        assert_eq!(f.next_deadline(), None);
+        assert_eq!(f.take_due(Duration::from_secs(100)), Due::default());
+    }
+
+    #[test]
+    fn a_failed_retry_starts_a_new_window_and_needs_a_new_update() {
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.open_failed("id-a", secs(0));
+        assert!(f.defer_retry("id-a"));
+        assert_eq!(f.take_due(secs(2)).open, vec!["id-a".to_owned()]);
+        // The retry failed too: a longer wait, and nothing wanted until another `Updated`.
+        f.open_failed("id-a", secs(2));
+        assert_eq!(f.next_deadline(), None);
+        assert!(f.defer_retry("id-a"));
+        assert_eq!(f.next_deadline(), Some(secs(6)));
+    }
+
+    #[test]
+    fn an_overflow_resync_always_asks_for_one_relist() {
+        // W4b I1 step 3 (review I1): a dropped `Updated` for a device that is already followed
+        // leaves the set unchanged, so only an unconditional relist refreshes its name or its
+        // "not identified yet" state (rule A1).
+        let mut f = Followed::new();
+        let id = "dev-a".to_owned();
+        assert_eq!(f.added(&id, [1; 6]), None);
+        let paired: BTreeSet<String> = [id].into();
+        let (to_follow, dropped) = f.resync(&paired);
+        let changed = !to_follow.is_empty() || !dropped.is_empty();
+        assert!(!changed, "the set did not change");
+        assert!(Followed::relist_after(ResyncCause::Overflow, changed));
+    }
+
+    #[test]
+    fn a_radio_resync_relists_only_when_the_set_changed() {
+        // The radio change was already reported, so an unchanged set needs no second relist.
+        assert!(!Followed::relist_after(ResyncCause::Radio, false));
+        assert!(Followed::relist_after(ResyncCause::Radio, true));
+    }
+
+    #[test]
+    fn a_failed_resync_listing_is_retried_with_a_bounded_backoff() {
+        // LinkIo review m1: the repair an overflow asked for must not be lost when the listing
+        // times out, and a listing that keeps failing must not make a loop.
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        assert_eq!(f.next_deadline(), None);
+        f.resync_failed(secs(100));
+        assert_eq!(f.next_deadline(), Some(secs(102)));
+        assert_eq!(f.take_due(secs(101)), Due::default());
+        assert_eq!(
+            f.take_due(secs(102)),
+            Due {
+                resync: true,
+                ..Due::default()
+            }
+        );
+        f.resync_failed(secs(112));
+        assert_eq!(f.next_deadline(), Some(secs(116)));
+        for _ in 0..20 {
+            f.take_due(Duration::MAX);
+            f.resync_failed(secs(1000));
+        }
+        assert_eq!(f.next_deadline(), Some(secs(1000) + RETRY_MAX));
+        // A listing that worked forgets it.
+        f.resync_done();
+        assert_eq!(f.next_deadline(), None);
+        f.resync_failed(secs(2000));
+        assert_eq!(f.next_deadline(), Some(secs(2002)));
+    }
+
+    #[test]
+    fn a_missing_radio_is_looked_up_again_until_it_appears() {
+        // Contract clause 3: an adapter that is not there at start is waited for.
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.radio_missing(secs(0));
+        assert_eq!(f.next_deadline(), Some(secs(2)));
+        assert_eq!(
+            f.take_due(secs(2)),
+            Due {
+                radio: true,
+                ..Due::default()
+            }
+        );
+        f.radio_missing(secs(2));
+        assert_eq!(f.next_deadline(), Some(secs(6)));
+        f.radio_found();
+        assert_eq!(f.next_deadline(), None);
+    }
+
+    #[test]
+    fn the_earliest_deadline_wins() {
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.open_failed("id-a", secs(10));
+        assert!(f.defer_retry("id-a"));
+        f.radio_missing(secs(0));
+        f.resync_failed(secs(30));
+        assert_eq!(f.next_deadline(), Some(secs(2)));
+        let due = f.take_due(secs(40));
+        assert_eq!(
+            due,
+            Due {
+                open: vec!["id-a".to_owned()],
+                resync: true,
+                radio: true
+            }
+        );
+        assert_eq!(f.next_deadline(), None);
+    }
+
+    #[test]
+    fn a_device_whose_handler_failed_is_retried_and_not_lost() {
+        // LinkIo review m2: `follow_device` failed after the device opened. The newly paired
+        // device is still reported (its `Changed` is what makes the manager list it), but it is
+        // not counted as followed, so the retry rules apply to it.
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.enumeration_completed();
+        assert_eq!(
+            f.added_without_handler("id-a", A, secs(5)),
+            Some(RawEvent::Changed(A))
+        );
+        assert_eq!(f.updated("id-a"), None, "not followed: no handler");
+        assert!(f.should_retry_open("id-a", secs(7)));
+        // Unpaired meanwhile: still reported once (its address is known), then forgotten.
+        assert_eq!(f.removed("id-a"), Some(RawEvent::Changed(A)));
+        assert_eq!(f.removed("id-a"), None);
+        assert!(!f.should_retry_open("id-a", secs(100)));
+        // A resync that no longer lists it reports it as gone.
+        f.added_without_handler("id-b", B, secs(5));
+        let (to_follow, dropped) = f.resync(&BTreeSet::new());
+        assert_eq!(to_follow, Vec::<String>::new());
+        assert_eq!(dropped, vec![("id-b".to_owned(), B)]);
+        assert!(!f.should_retry_open("id-b", secs(100)));
+    }
+
+    #[test]
+    fn a_retry_that_opens_the_device_is_followed_normally() {
+        let secs = Duration::from_secs;
+        let mut f = Followed::new();
+        f.enumeration_completed();
+        f.added_without_handler("id-a", A, secs(0));
+        assert_eq!(f.addrs(), vec![A]);
+        assert_eq!(f.added("id-a", A), Some(RawEvent::Changed(A)));
+        assert_eq!(f.updated("id-a"), Some(RawEvent::Changed(A)));
+        assert!(!f.should_retry_open("id-a", secs(1000)));
     }
 }

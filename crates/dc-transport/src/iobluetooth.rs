@@ -186,6 +186,7 @@ pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
         RawEvent::Connected(a) => TransportEvent::Connected(BtAddr(a)),
         RawEvent::Disconnected(a) => TransportEvent::Disconnected(BtAddr(a)),
         RawEvent::Changed(a) => TransportEvent::Changed(BtAddr(a)),
+        RawEvent::Adapter => TransportEvent::Adapter,
     }
 }
 
@@ -261,6 +262,22 @@ mod tests {
             to_event(RawEvent::Changed(a)),
             TransportEvent::Changed(BtAddr(a))
         );
+    }
+
+    #[tokio::test]
+    async fn an_addressless_adapter_event_is_forwarded_and_keeps_the_stream_open() {
+        // Contract clause 1 and 3 (`TransportEvent::Adapter`): the power event names no device
+        // and does not end the stream.
+        let (raw_tx, raw) = tokio::sync::mpsc::channel(4);
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+        let task = tokio::spawn(forward(raw, sender));
+        raw_tx.send(RawEvent::Adapter).await.unwrap();
+        assert_eq!(receiver.recv().await, Some(TransportEvent::Adapter));
+        raw_tx.send(RawEvent::Adapter).await.unwrap();
+        assert_eq!(receiver.recv().await, Some(TransportEvent::Adapter));
+        assert!(!task.is_finished());
+        task.abort();
+        assert_eq!(to_event(RawEvent::Adapter), TransportEvent::Adapter);
     }
 
     #[test]
