@@ -43,6 +43,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Soundcore | Liberty 4 NC | 🟡 | — | — | | | not tested on hardware; controls in `dc`, the app lists the device |
+| Earbuds | Soundcore | Liberty 5 Pro | 🟡 | — | — | | | not tested on hardware; controls in `dc`, the app lists the device |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -105,6 +107,46 @@ checked" column says "not tested on hardware" for each):
 - Writes are confirmed by the device or not at all (plan call 1): `dc set` sends the setting once,
   asks for the extended status once, and prints `Confirmed` only when the device reports the
   value. Whether the Buds Pro answers that second request is the first hardware check below.
+
+Notes on the Soundcore rows (nothing in them has been checked on hardware yet):
+
+- Both models are detected from the paired device's UUIDs: the SPP UUID and the model's vendor
+  UUID, never the name (`soundcoreDevice.js`). Soundcore wins over Fast Pair when both match.
+- `dc status` shows battery left, right and case, firmware, noise control and its levels,
+  transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
+  auto power off, the volume limit, LDAC, dual connection and the paired devices. `dc set <device>
+  soundcore <setting>` changes everything but the volume limit, LDAC and the host list, which are
+  shown and never set (owner ruling). The app lists the device with its battery and says settings
+  are in `dc`.
+- Writes are confirmed by the device or not at all: `dc set` sends the setting once, asks for the
+  state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
+  shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
+- A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
+  case reports.
+- Windows and macOS have no Bluetooth transport yet, so both models are — there.
+
+## Hardware checklist: Soundcore Liberty 4 NC and Liberty 5 Pro (Linux)
+
+Nothing here has been done: the owner has no Soundcore device, so whoever has the earbuds runs it.
+Record each result (model, firmware, OS, BlueZ version, date) in the table above.
+
+- [ ] 1. Run `dc --trace-frames record <id> --out <scratch>/soundcore.txt`, then
+  `dc set <id> soundcore touch-tone off`. Does the device answer a second `01 01`, the read-back
+  of a write (plan call 1)? Does it send anything back for a SET? If there is no second reply and
+  no `06 01` push, every such write shows `Not confirmed`, and a later plan picks another
+  confirmation.
+- [ ] 2. What battery level does a bud in its case report? Level 0 shows "not reported" until this
+  is known (plan call 2).
+- [ ] 3. Does the 100 ms connect delay suffice on firmware 08.61?
+- [ ] 4. Does a `06 01` sound-modes push arrive when you tap the earbuds?
+- [ ] 5. Is each written setting `Confirmed`, and do the earbuds behave to match? (noise mode,
+  anc type and level, transport, transparency, wind noise, environment detection, equalizer
+  preset and custom curve, each gesture, the noise cycle, each on/off setting, auto power off)
+- [ ] 6. Privacy grep on the recording: the serial, the host names and addresses in both byte
+  orders, the device name. `dc record` reports `unmasked 0`.
+- [ ] 7. Commit the scrubbed recording as an observed fixture
+  (`provenance: observed`, model, firmware, OS and date) with one replay test, and mark the model
+  Verified on Linux in the table above.
 
 ## Pairing a device
 

@@ -28,6 +28,8 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Soundcore (Anker).
+    Soundcore,
 }
 
 /// A stable 16-byte device identifier.

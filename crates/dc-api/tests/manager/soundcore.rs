@@ -1,0 +1,246 @@
+//! Soundcore devices through the device manager (helpers come from the parent module).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use crate::helpers::*;
+
+use std::sync::Arc;
+
+use dc_api::soundcore::{Flag, SoundcoreSetting};
+use dc_api::testing::{self, ReplayOptions};
+use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport};
+use dc_core::{Brand, DeviceClass, Freshness, LinkState, Part, Reading};
+use dc_protocol::model::SPP_UUID;
+use dc_protocol::soundcore::models::vendor_uuid;
+use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
+
+/// A paired Soundcore device advertising the serial port and the vendor UUID of `code`, with a
+/// name that names no model and no modalias: only the UUID can identify it.
+fn soundcore_device(code: [u8; 2]) -> PairedDevice {
+    PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 7]),
+        name: Some("Pocket Earbuds".to_owned()),
+        modalias: None,
+        // derived-upstream: soundcoreDevice.js:43-54 (isSoundcore: SPP + the vendor UUID,
+        // 0cf12d31-fac3-4553-bd80-d6832e7b + the model code), c7d169b
+        uuids: vec![SPP_UUID, vendor_uuid(code)],
+        connected: true,
+    }
+}
+
+fn transport(device: PairedDevice) -> Arc<RecordedTransport> {
+    Arc::new(RecordedTransport::new(device, parse("").unwrap()))
+}
+
+fn why<T>(reading: &Reading<T>) -> Option<&str> {
+    match reading {
+        Reading::Unsupported { reason } => Some(reason),
+        Reading::Value { .. } | Reading::Error(_) => None,
+    }
+}
+
+fn sony_reasons(s: &DeviceSnapshot) -> Vec<Option<&str>> {
+    vec![
+        why(&s.listening),
+        why(&s.equalizer),
+        why(&s.speak_to_chat),
+        why(&s.speak_to_chat_config),
+        why(&s.dsee),
+        why(&s.pause_when_taken_off),
+        why(&s.auto_power_off),
+        why(&s.voice_notifications),
+        why(&s.paired_hosts),
+    ]
+}
+
+#[tokio::test(start_paused = true)]
+async fn soundcore_is_recognised_by_uuid() {
+    // derived-upstream: soundcoreConfig.js:6-9 (model codes 3947 and 3956), c7d169b
+    for (code, model) in [
+        ([0x39, 0x47], "Liberty 4 NC"),
+        ([0x39, 0x56], "Liberty 5 Pro"),
+    ] {
+        let mut h = start(transport(soundcore_device(code)));
+        let s = h.first("listing", |_| true).await;
+        assert_eq!(s.model, Some(model));
+        assert_eq!(s.brand, Some(Brand::Soundcore));
+        assert_eq!(s.class, Some(DeviceClass::Earbuds));
+        // our rule A1: only the CLI reaches it until the owner has run it on hardware
+        assert_eq!(s.settings, SettingsSupport::CliOnly);
+        // derived-upstream: deviceConfigs/SoundcoreLiberty4NC.js (case battery), c7d169b
+        assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+        let soundcore = s.soundcore.as_ref().expect("Soundcore readings");
+        // our rule A1: nothing was read from the device, so no reading holds a value
+        assert!(s.battery.iter().all(|b| b.reading.value().is_none()));
+        assert!(s.firmware.value().is_none());
+        assert!(soundcore.ambient.value().is_none());
+        assert!(soundcore.equalizer.value().is_none());
+        assert_eq!(soundcore.flags.len(), 8);
+        assert_eq!(soundcore.gestures.len(), 8);
+        assert_eq!(s.galaxy, None);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn soundcore_sony_fields_are_unsupported() {
+    let mut h = start(transport(soundcore_device([0x39, 0x47])));
+    let s = h.first("listing", |_| true).await;
+    // our rule A1: a Soundcore device has none of the Sony settings, and says so
+    assert_eq!(
+        sony_reasons(&s),
+        vec![Some("not available on Liberty 4 NC"); 9]
+    );
+    assert!(matches!(
+        s.link,
+        LinkState::Connecting | LinkState::Connected { .. }
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn sony_and_galaxy_devices_have_no_soundcore_readings() {
+    let mut h = start(Arc::new(xm4(INIT)));
+    assert_eq!(h.first("init", init_done).await.soundcore, None);
+    let text = "# provenance: derived-upstream\n# address: 02:00:00:00:00:05\n\
+                # name: Pocket Buds\n# model: Galaxy Buds Live\n";
+    let mut h = start(testing::recorded(text, ReplayOptions::default()).unwrap());
+    assert_eq!(h.first("listing", |_| true).await.soundcore, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sony_session_refuses_soundcore_setting() {
+    let transport = xm4(INIT);
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h.first("init", init_done).await;
+    h.at(500).await;
+    let ticket = h.manager().set(
+        &s.id,
+        Setting::Soundcore(SoundcoreSetting::Flag(Flag::TouchLock, true)),
+    );
+    // our rule A3: a Sony session has no Soundcore settings and sends nothing
+    assert_eq!(
+        answer(&ticket).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Soundcore settings",
+            model: "WH-1000XM4",
+        })
+    );
+    h.at(1_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn unknown_vendor_code_is_not_recognised() {
+    // derived-upstream: soundcoreDevice.js:43-54, a vendor UUID whose model code is not in the
+    // table is not a ported model, c7d169b
+    let mut h = start(transport(soundcore_device([0x39, 0x99])));
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.soundcore, None);
+    assert_eq!(s.brand, None);
+    assert_eq!(s.model, None);
+    // the serial port alone is not enough either
+    let spp_only = PairedDevice {
+        uuids: vec![SPP_UUID],
+        ..soundcore_device([0x39, 0x47])
+    };
+    let mut h = start(transport(spp_only));
+    assert_eq!(h.first("listing", |_| true).await.soundcore, None);
+    // and the vendor UUID without the serial port
+    let vendor_only = PairedDevice {
+        uuids: vec![vendor_uuid([0x39, 0x47])],
+        ..soundcore_device([0x39, 0x47])
+    };
+    let mut h = start(transport(vendor_only));
+    assert_eq!(h.first("listing", |_| true).await.soundcore, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn testing_header_resolves_a_soundcore_model() {
+    let text = "# provenance: derived-upstream\n# address: 02:00:00:00:00:07\n\
+                # name: Pocket Earbuds\n# model: Liberty 5 Pro\n";
+    let mut h = start(testing::recorded(text, ReplayOptions::default()).unwrap());
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, Some("Liberty 5 Pro"));
+    assert_eq!(s.brand, Some(Brand::Soundcore));
+}
+
+const BUDS_PRO_INIT: &str = include_str!("../fixtures/buds_pro_init_derived.txt");
+
+#[tokio::test(start_paused = true)]
+async fn galaxy_session_refuses_soundcore_setting() {
+    let transport = testing::recorded(BUDS_PRO_INIT, ReplayOptions::default()).unwrap();
+    let mut h = start(transport);
+    let s = h
+        .first("the noise-control push", |s| {
+            s.galaxy
+                .as_ref()
+                .is_some_and(|g| g.noise_control.value().is_some())
+        })
+        .await;
+    let ticket = h.manager().set(
+        &s.id,
+        Setting::Soundcore(SoundcoreSetting::Flag(Flag::TouchLock, true)),
+    );
+    // our rule A3: a Galaxy session has no Soundcore settings
+    assert_eq!(
+        answer(&ticket).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Soundcore settings",
+            model: "Galaxy Buds Pro",
+        })
+    );
+}
+
+const LIBERTY_INIT: &str = include_str!("../fixtures/liberty_4_nc_init_derived.txt");
+
+#[tokio::test(start_paused = true)]
+async fn soundcore_session_reads_then_goes_stale_and_recovers() {
+    let transport = testing::recorded(
+        LIBERTY_INIT,
+        ReplayOptions {
+            disconnect_at_ms: Some(2000),
+            ..ReplayOptions::default()
+        },
+    )
+    .unwrap();
+    let mut h = start(transport);
+    let s = h
+        .first("the host list", |s| {
+            s.soundcore
+                .as_ref()
+                .is_some_and(|r| r.hosts.value().is_some())
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Connected { since: ms(0) });
+    // derived-upstream: the fictional state body (left 4, right 3, case 5 of 5, 20 percent a step)
+    let levels: Vec<_> = s
+        .battery
+        .iter()
+        .map(|p| (p.part, p.reading.value().map(|b| b.percent.get())))
+        .collect();
+    assert_eq!(
+        levels,
+        vec![
+            (Part::Left, Some(80)),
+            (Part::Right, Some(60)),
+            (Part::Case, Some(100))
+        ]
+    );
+    assert_eq!(
+        s.firmware.value().map(String::as_str),
+        Some("08.61 / 08.60")
+    );
+    let s = h
+        .first("reconnecting", |s| {
+            matches!(s.link, LinkState::Reconnecting { .. })
+        })
+        .await;
+    assert_eq!(s.link, LinkState::Reconnecting { lost_at: ms(2000) });
+    let stale = Freshness::Stale { since: ms(2000) };
+    assert!(matches!(s.firmware, Reading::Value { freshness, .. } if freshness == stale));
+    let r = s.soundcore.as_ref().unwrap();
+    assert!(matches!(r.ambient, Reading::Value { freshness, .. } if freshness == stale));
+}

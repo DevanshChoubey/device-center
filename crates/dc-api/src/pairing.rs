@@ -910,5 +910,10 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        Kind::Soundcore(model, _) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Soundcore,
+            support: Support::CliOnly,
+        }),
     }
 }

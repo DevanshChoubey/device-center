@@ -649,6 +649,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::Soundcore => "Soundcore",
     }
 }
 
@@ -984,6 +985,13 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-soundcore.md "Owner rulings" 3 (the label
+    // is the product brand upstream uses, "Soundcore", not "Anker"), 2026-11-30.
+    #[test]
+    fn soundcore_brand_label() {
+        assert_eq!(brand_label(Brand::Soundcore), "Soundcore");
     }
 
     #[test]

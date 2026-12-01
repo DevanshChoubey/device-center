@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && soundcore_settled(s)
         }
     }
 }
@@ -115,6 +116,58 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.ambient_custom))
 }
 
+/// Whether every Soundcore reading has this link's answer (a device without them has none to
+/// wait for).
+fn soundcore_settled(s: &DeviceSnapshot) -> bool {
+    let Some(r) = &s.soundcore else {
+        return true;
+    };
+    !(waiting(&r.ambient)
+        || waiting(&r.nc_mode)
+        || waiting(&r.manual_level)
+        || waiting(&r.adaptive_level)
+        || waiting(&r.transparency)
+        || waiting(&r.transport)
+        || waiting(&r.wind_noise)
+        || waiting(&r.environment_detection)
+        || waiting(&r.equalizer)
+        || r.gestures.iter().any(|g| waiting(&g.reading))
+        || waiting(&r.cycle)
+        || r.flags.iter().any(|f| waiting(&f.reading))
+        || waiting(&r.auto_power_off)
+        || waiting(&r.volume_limit)
+        || waiting(&r.ldac)
+        || waiting(&r.multipoint)
+        || waiting(&r.hosts))
+}
+
+/// Whether a write to a Soundcore setting waits for the device.
+fn soundcore_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.soundcore.as_ref().is_some_and(|r| {
+        pending(&r.ambient)
+            || pending(&r.nc_mode)
+            || pending(&r.manual_level)
+            || pending(&r.transparency)
+            || pending(&r.transport)
+            || pending(&r.wind_noise)
+            || pending(&r.environment_detection)
+            || pending(&r.equalizer)
+            || r.gestures.iter().any(|g| pending(&g.reading))
+            || pending(&r.cycle)
+            || r.flags.iter().any(|f| pending(&f.reading))
+            || pending(&r.auto_power_off)
+    })
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
@@ -133,7 +186,8 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.dsee)
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
-        || pending(&s.voice_notifications);
+        || pending(&s.voice_notifications)
+        || soundcore_pending(s);
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)
