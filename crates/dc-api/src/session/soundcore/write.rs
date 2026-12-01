@@ -20,9 +20,11 @@
 //! amendment 3a). A state that pays off nothing updates the readings and decides nothing; owed
 //! replies never hold or refuse the write. While a ghost is live (an entry the hand-over forgot
 //! early, until the time it would have been forgotten) no state confirms the write either: its
-//! reply cannot be told from the reply to the write's own read-back (brief amendment 3b). A write whose reply was quarantined leaves a short ghost until its window end plus one reply
-//! wait, and a write sent inside it is quarantined too (ruling 3b-d; residual accepted: its own
-//! reply later than that, behind a late ghost reply). If its window closes first it ends
+//! reply cannot be told from the reply to the write's own read-back (brief amendment 3b). A
+//! write a ghost quarantined leaves a short ghost until its window end plus one reply wait, and
+//! a write sent inside it is quarantined too (ruling 3b-d; residual accepted: its own reply
+//! later than that, behind a late ghost reply, needs two late replies in a row). If its window
+//! closes first it ends
 //! `NotConfirmed`.
 //! A reply owed for more than 30 s after its wait is forgotten, and the entry behind a paid one
 //! takes the earlier forget time of the two (brief amendment 3).
@@ -447,9 +449,11 @@ impl Session {
         // A ghost live at the decision quarantines it (brief amendment 3b): the reply may be one
         // that was forgotten early, not the answer to this write's read-back.
         // A sound-modes push is never a reply to a request: it may decide inside a ghost.
-        let quarantined =
-            (echo_at_send || self.ghost_live() || self.echo_live()) && self.push_settled == pushes;
-        if reported && quarantined {
+        let ghost_hit = self.ghost_live();
+        let quarantined = (echo_at_send || ghost_hit) && self.push_settled == pushes;
+        // Only a ghost leaves a short one: a write quarantined by a short ghost alone does not,
+        // or writes retried inside each other's short ghosts would never heal (ruling 3b-c).
+        if reported && ghost_hit && quarantined {
             // It owes no debt (its reply was received), but its own reply may still come a
             // little late: a short ghost of its own, until its window end plus one reply wait
             // (brief ruling 3b-d), so that reply cannot decide the next write.
