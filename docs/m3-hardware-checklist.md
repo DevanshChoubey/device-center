@@ -84,7 +84,9 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     lost. Switch them on: it recovers.
   - No console window opens.
   - From PowerShell or cmd, `.\device-center.exe --version` and `--help` print to that console
-    (`pending`: the parent-console attach); redirected to a file, they write the file.
+    (`pending`: the parent-console attach); redirected to a file, they write the file. cmd and
+    PowerShell return to the prompt before the text appears (the GUI program does not hold them),
+    so the text may print after the prompt: that is expected, not a failure.
 - **W-9 Bluetooth off** (`pending`: that `Radio.StateChanged` reaches the watcher, and that
   `DeviceWatcher.Stopped` fires if the watcher aborts). Turn
   Bluetooth off in Settings, then `.\dcx.exe list`. Expect exactly

@@ -73,7 +73,9 @@ codesign --force --sign - --timestamp=none "$dmg_src/dcx"
 codesign --verify --strict --verbose=2 "$dmg_src/dcx"
 # The bundle id is permanent (TCC keys the Bluetooth permission to it): read it back from the
 # built binary, not from the source.
-codesign -dvv "$dmg_src/dcx" 2>&1 | grep -qx 'Identifier=me.devanshchoubey.device-center.dcx' \
+# Captured first: `grep -q` can exit early and SIGPIPE codesign, which fails under pipefail.
+dcx_sig=$(codesign -dvv "$dmg_src/dcx" 2>&1)
+grep -qx 'Identifier=me.devanshchoubey.device-center.dcx' <<<"$dcx_sig" \
   || { echo "package: dcx's code-signing Identifier is not me.devanshchoubey.device-center.dcx" >&2; exit 1; }
 cp -R "$stage/licenses" "$dmg_src/Licences and source/licenses"
 for f in LICENSE LICENSING.md NOTICE README.md CHANGELOG.md SOURCE THIRD-PARTY-LICENSES.md; do

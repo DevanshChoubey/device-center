@@ -35,7 +35,7 @@ fn point_at_console(which: STD_HANDLE) {
     if current.is_ok_and(|h| !h.is_invalid() && !h.0.is_null()) {
         return;
     }
-    let Ok(console) = OpenOptions::new().write(true).open("CONOUT$") else {
+    let Ok(console) = OpenOptions::new().read(true).write(true).open("CONOUT$") else {
         return;
     };
     // The handle stays open for the life of the process: it is the standard handle now.
