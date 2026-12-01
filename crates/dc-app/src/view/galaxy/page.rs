@@ -161,6 +161,7 @@ fn is_live(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. }
         | LinkView::NotConnected { .. } => false,
     }
 }
@@ -798,6 +799,7 @@ fn hero_link(s: &DeviceSnapshot, g: &GalaxyReadings) -> LinkView {
             | LinkView::Busy
             | LinkView::Lost { .. }
             | LinkView::Reconnecting { .. }
+            | LinkView::NotResponding { .. }
             | LinkView::NotConnected { .. },
             _,
         ) => link,

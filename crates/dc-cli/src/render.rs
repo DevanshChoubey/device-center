@@ -45,12 +45,12 @@ pub(crate) fn link(l: LinkState) -> String {
 }
 
 /// The device's link line. A connected device that has stopped answering (60 s of silence and
-/// no reply to the one status request that followed) reads "reconnecting", with the time of its
+/// no reply to the one status request that followed) reads "not responding", with the time of its
 /// last frame; its readings are already stale as of then ([`DeviceSnapshot::shown`]).
 pub(crate) fn link_of(s: &DeviceSnapshot) -> String {
     match (s.silence, s.link) {
         (Silence::Silent { last_frame }, LinkState::Connected { .. }) => {
-            format!("reconnecting (no reply since {})", clock_time(last_frame))
+            format!("not responding (no reply since {})", clock_time(last_frame))
         }
         (
             Silence::Answering | Silence::Silent { .. },
@@ -448,11 +448,12 @@ mod tests {
         )
     }
 
-    // A connected device that stopped answering reads "reconnecting" with its last frame time,
+    // A connected device that stopped answering reads "not responding" with its last frame time,
     // and its battery reads stale (rules A1, A2); an answering one reads as connected.
-    // derived-doc: the owner's brief for the reconnect check (60 s silence, 5 s reply wait).
+    // derived-doc: the owner's brief for the reconnect check (60 s silence, 5 s reply wait) and his
+    // 2026-12-01 "Yes, change it" (design/mock/NOTES.md): "not responding", not "reconnecting".
     #[test]
-    fn a_silent_device_reads_reconnecting_and_its_values_stale() {
+    fn a_silent_device_reads_not_responding_and_its_values_stale() {
         let at = Timestamp::from_millis(1_000);
         let mut s = snapshot();
         s.link = LinkState::Connected { since: at };
@@ -475,10 +476,10 @@ mod tests {
         let shown = s.shown();
         assert_eq!(
             link_of(&shown),
-            format!("reconnecting (no reply since {})", clock_time(at))
+            format!("not responding (no reply since {})", clock_time(at))
         );
-        assert!(header(&shown).contains("reconnecting (no reply since"));
-        assert!(list_line(&shown).contains("reconnecting (no reply since"));
+        assert!(header(&shown).contains("not responding (no reply since"));
+        assert!(list_line(&shown).contains("not responding (no reply since"));
         let lines = status_lines(&shown);
         let battery = lines.iter().find(|(l, _)| l == "Battery, left");
         let text = battery.map_or_default(|(_, t)| t.as_str());

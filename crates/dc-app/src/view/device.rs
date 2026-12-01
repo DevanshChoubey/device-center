@@ -1,6 +1,6 @@
 //! The device header: link and freshness line, batteries, names.
 
-use dc_api::{DeviceSnapshot, SettingsSupport};
+use dc_api::{DeviceSnapshot, SettingsSupport, Silence};
 use dc_core::{
     Battery, Brand, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp,
 };
@@ -50,6 +50,14 @@ pub enum LinkView {
     Reconnecting {
         /// When the values the page draws are from: the newest of them, but never later than the
         /// drop (a value kept from a link before is older than the drop). Not the drop time.
+        values_from: Timestamp,
+    },
+    /// The link is up but the device stopped answering: nothing for 60 s and no reply to the one
+    /// status request that followed. Nothing reconnects it and the link is not lost; the values
+    /// are old, as of the last frame.
+    NotResponding {
+        /// When the values the page draws are from: the newest of them, never later than the
+        /// last frame the device sent.
         values_from: Timestamp,
     },
     /// Not connected.
@@ -226,8 +234,16 @@ pub fn link_view_for(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
         },
         // The drop is when the link was lost; a drawn value older than that (kept from a link
         // before) is older than the line may say.
-        LinkState::Reconnecting { lost_at } => LinkView::Reconnecting {
-            values_from: drawn_since(snapshot, scope).map_or(lost_at, |t| t.min(lost_at)),
+        // `drawn` shows a silent device (`Silence::Silent` on a live link) as Reconnecting from
+        // its last frame and clears the verdict on any other link, so this pair is a device that
+        // stopped answering, not a lost link being re-established.
+        LinkState::Reconnecting { lost_at } => match snapshot.silence {
+            Silence::Silent { last_frame } => LinkView::NotResponding {
+                values_from: drawn_since(snapshot, scope).map_or(last_frame, |t| t.min(last_frame)),
+            },
+            Silence::Answering => LinkView::Reconnecting {
+                values_from: drawn_since(snapshot, scope).map_or(lost_at, |t| t.min(lost_at)),
+            },
         },
         LinkState::Lost { at } => LinkView::Lost { at },
         LinkState::NotConnected { last_seen } => LinkView::NotConnected { last_seen },
@@ -429,6 +445,14 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
         LinkView::Reconnecting { values_from } => fresh(
             FreshKind::Stale,
             format!("Reconnecting… · values from {}", day_time(values_from, now)),
+        ),
+        // design/mock/index.html:612
+        LinkView::NotResponding { values_from } => fresh(
+            FreshKind::Stale,
+            format!(
+                "Not responding… · values from {}",
+                day_time(values_from, now)
+            ),
         ),
         // design/mock/index.html:544
         LinkView::NotConnected { last_seen: None } => {
@@ -740,6 +764,19 @@ mod tests {
             line(reconnecting, true),
             "Reconnecting… · values from 14:29"
         );
+        // derived-doc: design/mock/index.html:612 (the `silent` capsule, this commit; owner
+        // approval 2026-12-01 in design/mock/NOTES.md).
+        let not_responding = LinkView::NotResponding {
+            values_from: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            line(not_responding, false),
+            "Not responding… · values from 14:29"
+        );
+        assert_eq!(
+            line(not_responding, true),
+            "Not responding… · values from 14:29"
+        );
         let off = LinkView::NotConnected {
             last_seen: Some(at("2026-11-24T19:05:00Z")),
         };
@@ -750,11 +787,12 @@ mod tests {
         assert_eq!(line(off, true), "Last seen yesterday, 19:05");
     }
 
-    // derived-doc: design/mock/index.html:543 and :629 (the Reconnecting state, commit 2428585) as
-    // the reconnect check's brief asks: a device connected but silent for 60 s that did not answer
-    // its one status request draws that state, dated from its last frame, and no reading is live.
+    // derived-doc: design/mock/index.html:612 (the `silent` capsule, this commit; owner approval
+    // 2026-12-01 in design/mock/NOTES.md) as the reconnect check's brief asks: a device connected
+    // but silent for 60 s that did not answer its one status request draws "Not responding…",
+    // dated from its last frame, and no reading is live.
     #[test]
-    fn a_silent_device_is_drawn_reconnecting_from_its_last_frame() {
+    fn a_silent_device_is_drawn_not_responding_from_its_last_frame() {
         let mut s = studio_cans(80);
         let last = at("2026-11-25T14:29:00Z");
         assert!(matches!(
@@ -766,7 +804,7 @@ mod tests {
         let view = link_view_for(&drawn, Scope::Device);
         assert_eq!(
             fresh_line(&view, &now(), false).text,
-            "Reconnecting… · values from 14:29"
+            "Not responding… · values from 14:29"
         );
         assert!(
             drawn.battery.iter().all(|b| matches!(
@@ -796,7 +834,31 @@ mod tests {
             let mut s = studio_cans(80);
             s.link = link;
             s.silence = dc_api::Silence::Silent { last_frame: last };
-            assert_eq!(crate::core::drawn(&s).link, link, "{link:?}");
+            let drawn = crate::core::drawn(&s);
+            assert_eq!(drawn.link, link, "{link:?}");
+            // The verdict is dropped, so a real reconnect is never read as "not responding".
+            assert_eq!(drawn.silence, dc_api::Silence::Answering, "{link:?}");
+        }
+    }
+
+    // derived-doc: design/mock/index.html:611 (the `reconnecting` capsule, commit 2428585): a
+    // lost link being re-established still reads "Reconnecting…", whatever the silence field held.
+    #[test]
+    fn a_real_reconnecting_link_still_reads_reconnecting() {
+        let last = at("2026-11-25T14:29:00Z");
+        for silence in [
+            dc_api::Silence::Answering,
+            dc_api::Silence::Silent { last_frame: last },
+        ] {
+            let mut s = studio_cans(80);
+            s.link = LinkState::Reconnecting { lost_at: last };
+            s.silence = silence;
+            let view = link_view_for(&crate::core::drawn(&s), Scope::Device);
+            assert!(matches!(view, LinkView::Reconnecting { .. }), "{view:?}");
+            assert_eq!(
+                fresh_line(&view, &now(), false).text,
+                "Reconnecting… · values from 14:29"
+            );
         }
     }
 

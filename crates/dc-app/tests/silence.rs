@@ -24,17 +24,18 @@ fn rig(fixture: &str) -> Rig {
     Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark)
 }
 
-// derived-doc: design/mock/index.html:611, :700 (the Reconnecting capsule and banner, commit
-// 2428585; "values from 14:28" is the last frame), and the mock's "Not responding" Home alert
-// (NOTES.md, controller ruling 2026-12-01).
+// derived-doc: design/mock/index.html:612 (the `silent` capsule, this commit; "values from 14:28"
+// is the last frame), :703 (its banner) and :854 (its sidebar line); owner approval 2026-12-01
+// ("Yes, change it", design/mock/NOTES.md); and the mock's "Not responding" Home alert (NOTES.md,
+// controller ruling 2026-12-01).
 #[test]
-fn a_device_that_stopped_answering_is_drawn_reconnecting_with_stale_values() {
+fn a_device_that_stopped_answering_is_drawn_not_responding_with_stale_values() {
     let mut rig = rig(SILENT);
     rig.at("14:28:02");
     rig.show(Screen::Device);
     rig.at("14:28:30");
     assert!(rig.has("Connected"), "answering at 30 s");
-    assert!(!rig.has("Reconnecting"));
+    assert!(!rig.has("Reconnecting") && !rig.has("Not responding"));
     rig.at("14:29:30");
     let device = rig.device().clone();
     assert!(
@@ -54,9 +55,10 @@ fn a_device_that_stopped_answering_is_drawn_reconnecting_with_stale_values() {
         }
     )));
     assert!(
-        rig.has("Reconnecting… · values from 14:28"),
+        rig.has("Not responding… · values from 14:28"),
         "the capsule says so"
     );
+    assert!(!rig.has("Reconnecting"), "nothing is reconnecting");
     assert!(!rig.has("live, updated"));
     rig.show(Screen::Home);
     assert!(rig.has("Studio Cans stopped responding at 14:28"));
@@ -72,12 +74,12 @@ fn any_frame_clears_it() {
     rig.at("14:28:02");
     rig.show(Screen::Device);
     rig.at("14:29:20");
-    assert!(rig.has("Reconnecting… · values from 14:28"));
+    assert!(rig.has("Not responding… · values from 14:28"));
     // The battery push at 14:29:30.36 is the first frame after the silence.
     rig.at("14:29:45");
     assert!(matches!(rig.device().silence, Silence::Answering));
     assert!(matches!(rig.device().link, LinkState::Connected { .. }));
-    assert!(!rig.has("Reconnecting"));
+    assert!(!rig.has("Reconnecting") && !rig.has("Not responding"));
 }
 
 // M4: a silent spell is not a new link. A device just forgotten (the OS answered Ok, the device

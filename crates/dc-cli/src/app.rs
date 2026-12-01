@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn a_device_that_stopped_answering_reads_reconnecting_with_stale_values() {
+    fn a_device_that_stopped_answering_reads_not_responding_with_stale_values() {
         let rt = rt();
         let app = app(&rt, &format!("{INIT}{PROBE_OUT}"));
         run(&rt, 30_000);
@@ -420,8 +420,11 @@ mod tests {
             crate::find(&app, "Studio Cans").unwrap(),
         ] {
             let header = render::header(&shown);
-            assert!(header.contains("reconnecting (no reply since"), "{header}");
-            assert!(render::list_line(&shown).contains("reconnecting (no reply since"));
+            assert!(
+                header.contains("not responding (no reply since"),
+                "{header}"
+            );
+            assert!(render::list_line(&shown).contains("not responding (no reply since"));
             let battery = battery_text(&shown);
             assert!(battery.contains("stale since"), "{battery}");
             assert!(
@@ -442,11 +445,14 @@ mod tests {
         run(&rt, 36_000);
         let silent = render::header(&app.device(id).unwrap());
         assert_ne!(before, silent);
-        assert!(silent.contains("reconnecting (no reply since"), "{silent}");
+        assert!(
+            silent.contains("not responding (no reply since"),
+            "{silent}"
+        );
         run(&rt, 5_000);
         let answering = render::header(&app.device(id).unwrap());
         assert!(answering.contains("connected since"), "{answering}");
-        assert!(!answering.contains("reconnecting"), "{answering}");
+        assert!(!answering.contains("not responding"), "{answering}");
         assert_eq!(app.device(id).unwrap().silence, dc_api::Silence::Answering);
     }
 }
