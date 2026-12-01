@@ -28,8 +28,8 @@ const HOST_NAMES: [&str; 2] = ["Test Laptop", "Test Phone"];
 // derived-upstream: sonySocketV1.js:_parsePausewhenTakenOff notification layout F9 03 00 <v>
 // (NTFY_SYSTEM_PARAM), c7d169b; device seq 1 (the 7th reply of the tail was seq 0), acknowledged
 // with seq 0; frame computed by hand with a scratch script written from _encodeSonyMessage.
-const NTFY_PAUSE_OFF: &str = "2000 in 3e 0c 01 00 00 00 04 f9 03 00 00 0d 3c\n\
-2000 out 3e 01 00 00 00 00 00 01 3c\n";
+const NTFY_PAUSE_OFF: &str = "2000 in 3e 0c 00 00 00 00 04 f9 03 00 00 0c 3c\n\
+2000 out 3e 01 01 00 00 00 00 02 3c\n";
 
 fn xm4_xm3() -> &'static ModelEntry {
     SONY_MODELS.iter().find(|m| m.name == "WH-1000XM3").unwrap()
@@ -42,11 +42,19 @@ fn value<T>(value: T, read_at: i64) -> Reading<WriteState<T>> {
     }
 }
 
+/// The settings are read once the last one the session asks for (the speak-to-chat
+/// configuration) has its value. The paired-host list is not asked for: the wire guard turns the
+/// request off (`docs/sony-id-audit.md`).
 async fn settings_done(h: &mut Harness) -> DeviceSnapshot {
-    h.until("paired hosts", |s| {
-        matches!(s.paired_hosts, Reading::Value { .. })
+    h.until("the settings", |s| {
+        matches!(s.speak_to_chat_config, Reading::Value { .. })
     })
     .await
+}
+
+/// The paired-host reading of a session that does not ask for the list.
+fn hosts_turned_off() -> Reading<Vec<PairedHost>> {
+    turned_off(Dialect::V1, MessageType::Command2, 0x36, 0x01)
 }
 
 #[test]
@@ -116,14 +124,9 @@ async fn settings_read_at_init() {
         )
     );
     // derived-upstream: sonySocketV1.js:_parseDeviceList (37 01 00 00: no hosts, play byte 00),
-    // at 260; a list with hosts is read in `paired_hosts_expose_no_address`
-    assert_eq!(
-        s.paired_hosts,
-        Reading::Value {
-            value: Vec::new(),
-            freshness: snapshot_at(260),
-        }
-    );
+    // at 260; the list is not asked for any more (the wire guard turns the request off), so the
+    // reading says so; a list the device sends is read in `paired_hosts_expose_no_address`
+    assert_eq!(s.paired_hosts, hosts_turned_off());
     // The existing readings are as before.
     assert_eq!(
         s.listening,
@@ -172,8 +175,9 @@ async fn unanswered_new_read_is_no_reply_only() {
         })
         .await;
     // our deviation (rule A5): a read unanswered 5 s after the last request is NoReply. The last
-    // GET (paired hosts) went out at 220 (fixture time), so init ends at 5220, within 5 s of it.
-    assert_eq!(h.now_ms(), 5220);
+    // GET (the speak-to-chat configuration; the host list is turned off) went out at 200 (fixture
+    // time), so init ends at 5200, within 5 s of it.
+    assert_eq!(h.now_ms(), 5200);
     // derived-upstream readings of the tail, all answered: voice at 140, pause at 170, auto power
     // off at 190, speak-to-chat at 210, config at 230, hosts at 250
     assert_eq!(s.voice_notifications, value(true, 140));
@@ -184,10 +188,7 @@ async fn unanswered_new_read_is_no_reply_only() {
         s.speak_to_chat_config,
         Reading::Value { freshness, .. } if freshness == snapshot_at(230)
     ));
-    assert!(matches!(
-        s.paired_hosts,
-        Reading::Value { freshness, .. } if freshness == snapshot_at(250)
-    ));
+    assert_eq!(s.paired_hosts, hosts_turned_off());
     assert!(matches!(s.listening, Reading::Value { .. }));
     assert!(matches!(s.equalizer, Reading::Value { .. }));
     assert!(matches!(s.firmware, Reading::Value { .. }));
@@ -197,7 +198,12 @@ async fn unanswered_new_read_is_no_reply_only() {
 #[tokio::test(start_paused = true)]
 async fn paired_hosts_expose_no_address() {
     let mut h = start(HOSTS_INIT, xm4(), None).await;
-    let s = settings_done(&mut h).await;
+    // The session never asks for the list, so this reply is one the device sends on its own.
+    let s = h
+        .until("the host list", |s| {
+            matches!(s.paired_hosts, Reading::Value { .. })
+        })
+        .await;
     // derived-upstream: sonySocketV1.js:_parseDeviceList (37 01 02, two hosts; the first has conn
     // 01, the second conn 00, trailing play byte 01 names the last host with conn 01), at 260;
     // the playing rule is ours (a disconnected host is never playing)
@@ -306,7 +312,7 @@ async fn link_drop_makes_new_settings_stale() {
     assert!(
         matches!(&s.speak_to_chat_config, Reading::Value { freshness, .. } if stale_value(freshness))
     );
-    assert!(matches!(&s.paired_hosts, Reading::Value { freshness, .. } if stale_value(freshness)));
+    assert_eq!(s.paired_hosts, hosts_turned_off());
     // the value is kept, only its freshness changed
     assert_eq!(
         s.voice_notifications,
@@ -346,8 +352,8 @@ async fn refresh_reads_the_settings_again() {
     h.at(3000).await;
     h.commands.send(SessionCommand::Refresh).await.unwrap();
     let s = h
-        .until("refreshed hosts", |s| {
-            matches!(s.paired_hosts, Reading::Value { freshness, .. } if freshness == snapshot_at(3200))
+        .until("refreshed settings", |s| {
+            matches!(s.speak_to_chat_config, Reading::Value { freshness, .. } if freshness == snapshot_at(3180))
         })
         .await;
     // derived-upstream: the replies of the refresh exchange in `REFRESH` (the settings reads of
@@ -361,6 +367,7 @@ async fn refresh_reads_the_settings_again() {
         s.speak_to_chat_config,
         Reading::Value { freshness, .. } if freshness == snapshot_at(3180)
     ));
+    assert_eq!(s.paired_hosts, hosts_turned_off());
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -372,43 +379,43 @@ async fn refresh_reads_the_settings_again() {
 // out as the parse functions read them (F7 03, 47 01 01, E7 02, F7 04, FB 05). Every frame is
 // computed by hand from the framing algorithm (sonySocketBase.js:_encodeSonyMessage: kind, seq,
 // u32 length, payload, sum checksum, escaping of 3C/3D/3E) with a scratch script. Our seq after the
-// init is 1 (the last init command was seq 0) and the device's next is 1; the ACKs carry 1 - seq
+// init is 0 (the last init command was seq 1) and the device's next is 0; the ACKs carry 1 - seq
 // (_encodeAck). The read-back step is our deviation (rule A5), not upstream.
 // Pause on to off, then the reply says off.
-const SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 04 f8 03 00 00 0c 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_PAUSE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 f7 03 00 00 0b 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 04 f8 03 00 00 0b 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 03 08 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_PAUSE_OFF: &str = "1030 in 3e 0c 00 00 00 00 04 f7 03 00 00 0a 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 // Voice notifications on to off, Command 2 for the SET and the GET.
-const SET_VOICE_OFF: &str = "1000 out 3e 0e 01 00 00 00 04 48 01 01 00 5d 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0e 00 00 00 00 03 46 01 01 59 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_VOICE_OFF: &str = "1030 in 3e 0e 01 00 00 00 04 47 01 01 00 5c 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_VOICE_OFF: &str = "1000 out 3e 0e 00 00 00 00 04 48 01 01 00 5c 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0e 01 00 00 00 03 46 01 01 5a 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_VOICE_OFF: &str = "1030 in 3e 0e 00 00 00 00 04 47 01 01 00 5b 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 // DSEE off to on, but the reply says off (E7 02 00 00).
-const SET_DSEE_ON: &str = "1000 out 3e 0c 01 00 00 00 04 e8 02 00 01 fc 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 e6 02 f6 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_DSEE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 e7 02 00 00 fa 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_DSEE_ON: &str = "1000 out 3e 0c 00 00 00 00 04 e8 02 00 01 fb 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 e6 02 f7 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_DSEE_OFF: &str = "1030 in 3e 0c 00 00 00 00 04 e7 02 00 00 f9 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 // Auto power off when taken off (state 10, time 00, the XM4 shape), reply the same.
-const SET_APO_TAKEN_OFF: &str = "1000 out 3e 0c 01 00 00 00 05 f8 04 01 10 00 1f 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 f6 04 08 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_APO_TAKEN_OFF: &str = "1030 in 3e 0c 01 00 00 00 05 f7 04 01 10 00 1e 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_APO_TAKEN_OFF: &str = "1000 out 3e 0c 00 00 00 00 05 f8 04 01 10 00 1e 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 04 09 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_APO_TAKEN_OFF: &str = "1030 in 3e 0c 00 00 00 00 05 f7 04 01 10 00 1d 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 // Speak-to-chat configuration High (01), Long (02), reply the same.
-const SET_CONFIG_HIGH_LONG: &str = "1000 out 3e 0c 01 00 00 00 06 fc 05 00 01 00 02 17 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 fa 05 0d 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_CONFIG_HIGH_LONG: &str = "1030 in 3e 0c 01 00 00 00 06 fb 05 00 01 00 02 16 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_CONFIG_HIGH_LONG: &str = "1000 out 3e 0c 00 00 00 00 06 fc 05 00 01 00 02 16 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 fa 05 0e 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_CONFIG_HIGH_LONG: &str = "1030 in 3e 0c 00 00 00 00 06 fb 05 00 01 00 02 15 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 
 #[tokio::test(start_paused = true)]
 async fn pause_write_confirmed_by_read_back() {

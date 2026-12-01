@@ -739,12 +739,12 @@ impl Session {
     /// `sony/guard.rs`).
     fn guard_off(&self, request: &Request) -> Option<&'static str> {
         match self.protocol.payload(request, &self.model.caps) {
-            Ok(_) => None,
             Err(MessageError::Disabled { reason }) => Some(reason),
             Err(MessageError::NeverSent { .. } | MessageError::NotSent) => {
                 Some("this command is never sent by this app")
             }
-            Err(
+            Ok(_)
+            | Err(
                 MessageError::Empty
                 | MessageError::TooShort { .. }
                 | MessageError::OutOfRange { .. }
@@ -1389,6 +1389,34 @@ impl Session {
     }
 
     fn unread(&mut self, want: Want, error: &ReadError) {
+        // A reading whose request the wire guard turns off was never asked: it is `Unsupported`
+        // with the guard's reason, not an error about a device that was never questioned.
+        //
+        // Before a v2 device's support list is known, the battery, noise-control and equalizer
+        // requests have no id yet (the list picks it), so nothing is said to be turned off: the
+        // reading is the error that stopped the init.
+        let list_unknown = matches!(self.protocol, Protocol::V2 { context: None });
+        let request = match want {
+            Want::Battery(_) | Want::Listening | Want::Equalizer if list_unknown => None,
+            Want::Battery(kind) => Some(Request::Battery(kind)),
+            Want::Listening => Some(self.nc_asm_read()),
+            Want::Equalizer => Some(Request::Equalizer),
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::Firmware
+            | Want::SpeakToChat
+            | Want::SpeakToChatConfig
+            | Want::Dsee
+            | Want::PauseWhenTakenOff
+            | Want::AutoPowerOff
+            | Want::VoiceNotifications
+            | Want::PairedHosts => setting_request(want),
+        };
+        if let Some(reason) = request.and_then(|r| self.guard_off(&r)) {
+            self.mark_off(want, reason);
+            return;
+        }
         match want {
             Want::Protocol | Want::Support | Want::Support2 => {}
             Want::Firmware => self
