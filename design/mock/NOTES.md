@@ -166,3 +166,11 @@ stop requesting repaints (idle cost returns to zero). With reduced motion, reque
 repaint request never blocks the UI thread and no read waits on it.
 
 Review aids (mock only): `#motion=reduced`, `#skt=0.45` freezes the sweep for screenshots.
+
+## Home card of a device that is not connected (owner-approved 2026-12-01)
+
+Owner, 2026-12-01: "when not connected just show not connected not the various LR battery empty
+bars". A Home card of a not-connected device (link `off`) draws no battery bars: only the name and
+the status line ("Not connected", or "Last seen ..." where the card has it). Connected, connecting,
+stale and not-responding cards keep their bars. Never a skeleton here. The sidebar row is unchanged.
+Mock: `card()` in `pageHome` skips `mini(d)` when `d.link === "off"` (index.html:718).

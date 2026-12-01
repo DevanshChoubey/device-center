@@ -715,7 +715,7 @@ function pageHome() {
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
         <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${mini(d)}${freshness(d, true)}</span></button>`;
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}</span></button>`;
   const xm = view("xm4");
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
