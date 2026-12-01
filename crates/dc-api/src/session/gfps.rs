@@ -64,6 +64,9 @@ use crate::{ApiError, DeviceSnapshot};
 /// our GET.
 pub(crate) const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The most owed replies recorded: a memory bound only, never reached with the 5 s waits and the
+/// 30 s forgetting.
+const MAX_OWED: usize = 32;
 /// How long a reply stays owed after its request's wait ran out.
 const OWED_FORGET: Duration = Duration::from_secs(30);
 
@@ -131,6 +134,8 @@ struct Session {
     /// device sends on its own (a button press) carries no request identity either and can be
     /// taken as an owed reply; the cost is one spurious `NotConfirmed`, never a `Confirmed`.
     owed: Vec<Instant>,
+    /// Until when a debt that could not be recorded (list full) may still be answered.
+    blind_until: Option<Instant>,
 }
 
 impl Session {
@@ -156,6 +161,7 @@ impl Session {
             write: None,
             held: None,
             owed: Vec::new(),
+            blind_until: None,
         }
     }
 
@@ -257,22 +263,45 @@ impl Session {
         self.get_due.is_some_and(|due| Instant::now() < due)
     }
 
-    /// One more reply is owed. At most two requests can be outstanding (a GET and a write), so
-    /// no more than two are counted.
+    /// One more reply is owed, forgotten [`OWED_FORGET`] after now. Nothing is dropped to make
+    /// room: at [`MAX_OWED`] (not reachable with the 5 s waits and the 30 s forgetting) the debt
+    /// is not recorded and writes sent until it would be forgotten are never confirmed.
     fn add_owed(&mut self) {
         self.prune_owed();
-        if self.owed.len() >= 2 {
-            self.owed.remove(0);
+        let now = Instant::now();
+        let deadline = now.checked_add(OWED_FORGET).unwrap_or(now);
+        if self.owed.len() >= MAX_OWED {
+            self.blind_until = Some(self.blind_until.map_or(deadline, |b| b.max(deadline)));
+        } else {
+            self.owed.push(deadline);
         }
-        self.owed.push(Instant::now());
     }
 
-    /// A reply owed for more than [`OWED_FORGET`] is not coming: without request ids a dropped
-    /// reply cannot be told from a late one, so it is forgotten (accepted residual risk).
+    /// Whether a write sent now could be settled by a reply that is not its own: the list is
+    /// full, or a debt could not be recorded and has not been forgotten yet.
+    fn owed_untracked(&self) -> bool {
+        self.owed.len() >= MAX_OWED || self.blind_until.is_some_and(|b| b > Instant::now())
+    }
+
+    /// A reply owed past its deadline is not coming: without request ids a dropped reply cannot
+    /// be told from a late one, so it is forgotten (accepted residual risk). Runs before every
+    /// pay-off and before a write is decided.
     fn prune_owed(&mut self) {
         let now = Instant::now();
-        self.owed
-            .retain(|since| now.saturating_duration_since(*since) < OWED_FORGET);
+        self.owed.retain(|deadline| *deadline > now);
+    }
+
+    /// A reply pays off the oldest owed entry (FIFO). The entry now at the front takes the
+    /// earlier of its own deadline and the paid one's, so polling or writing never extends how
+    /// long a dropped reply stays owed (Amendment 3).
+    fn pay_off_owed(&mut self) {
+        if self.owed.is_empty() {
+            return;
+        }
+        let paid = self.owed.remove(0);
+        if let Some(front) = self.owed.first_mut() {
+            *front = (*front).min(paid);
+        }
     }
 
     /// Whether a GET we sent has not been answered and its wait has not run out.
@@ -429,7 +458,7 @@ impl Session {
         let late = if self.get_open() {
             true
         } else if !self.owed.is_empty() {
-            self.owed.remove(0);
+            self.pay_off_owed();
             if let Some(write) = self.write.as_mut() {
                 write.paid = true;
             }
@@ -445,6 +474,8 @@ impl Session {
         self.get_expired = false;
         self.initialised = true;
         self.last_anc = Some(status);
+        // A write sent while a debt could not be recorded is never decided by a reply.
+        let late = late || self.write.as_ref().is_some_and(|w| w.undecidable);
         let requested = self.write.as_ref().map(PendingWrite::requested);
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {

@@ -333,3 +333,93 @@ async fn owed_reply_is_forgotten_after_thirty_seconds() {
     assert_eq!(w.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(r.session.owed.len(), 0);
 }
+
+// Amendment 3: one reply is dropped, then the app polls every 20 s. Pay-off stays FIFO and the
+// debt clock does not roll forward: the dropped request's 30 s deadline passes on to the entry
+// that follows, so a write at about 40 s is decided by its own, immediate reply
+#[tokio::test(start_paused = true)]
+async fn polling_after_a_dropped_reply_does_not_keep_the_debt_alive() {
+    let mut r = rig().await;
+    r.session.refresh().await.unwrap(); // dropped: expires at 5 s, forgotten at 35 s
+    assert_eq!(r.sent(), Some(get_frame()));
+    r.wait(5_001).await;
+    // every 20 s a refresh; the device answers each one, the first answer paying off the dropped one
+    advance(Duration::from_secs(15)).await;
+    r.session.refresh().await.unwrap();
+    assert_eq!(r.sent(), Some(get_frame()));
+    r.receive(notify(0xe8, NC)).await; // pays off the owed entry (the GET above stays open)
+    r.wait(5_001).await; // the open GET expires unanswered: a new debt, deadline 30 s later
+    advance(Duration::from_secs(10)).await;
+    r.session.refresh().await.unwrap();
+    assert_eq!(r.sent(), Some(get_frame()));
+    r.receive(notify(0xe8, NC)).await; // pays off the second debt: the clock must not roll on
+    // ~40 s since the first drop: the next write is decided by its own reply
+    advance(Duration::from_secs(5)).await;
+    let w = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert_eq!(w.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
+// the owed list has no cap that drops a debt; at the memory bound nothing is dropped silently:
+// a write sent while it is full (or after a debt could not be recorded) is never Confirmed
+#[tokio::test(start_paused = true)]
+async fn write_sent_with_the_owed_list_full_is_never_confirmed() {
+    let mut r = rig().await;
+    for _ in 0..crate::session::gfps::MAX_OWED {
+        r.session.add_owed();
+    }
+    assert_eq!(r.session.owed.len(), crate::session::gfps::MAX_OWED);
+    r.session.add_owed(); // cannot be recorded
+    assert_eq!(r.session.owed.len(), crate::session::gfps::MAX_OWED);
+    // the recorded debts are all paid off, the unrecorded one is not tracked
+    r.session.owed.clear();
+    let w = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    r.wait(5_001).await;
+    assert_eq!(w.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+}
+
+// the old cap of 2 let a third debt push out the oldest, so its reply could decide a write
+#[tokio::test(start_paused = true)]
+async fn three_owed_replies_are_all_paid_before_a_write_is_decided() {
+    let mut r = rig().await;
+    for _ in 0..3 {
+        r.session.add_owed();
+    }
+    let mut w = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    for _ in 0..3 {
+        r.receive(notify(0xe8, TRANSPARENCY)).await;
+        assert!(w.try_recv().is_err());
+    }
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert_eq!(w.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
+// Amendment 3: the debt clock does not roll forward. A GET is dropped (owed, forgotten at 35 s),
+// a SET at 10 s is ignored (owed, forgotten at 45 s on its own clock). A reply at 22 s pays off the
+// first debt; the second now takes the earlier deadline (35 s). A write at 40 s answered at once
+// is Confirmed; with a rolled-forward clock the second debt would still be owed until 45 s.
+#[tokio::test(start_paused = true)]
+async fn paying_off_a_debt_hands_its_deadline_to_the_next() {
+    let mut r = rig().await;
+    r.session.refresh().await.unwrap();
+    assert_eq!(r.sent(), Some(get_frame()));
+    r.wait(5_001).await; // dropped GET: owed, deadline ~35 s
+    advance(Duration::from_secs(5)).await; // ~10 s
+    let w1 = r.set(AncState::Transparency).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, TRANSPARENCY)));
+    r.wait(5_001).await; // ignored SET: NotConfirmed, owed, deadline ~45 s
+    assert_eq!(w1.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(r.session.owed.len(), 2);
+    advance(Duration::from_secs(7)).await; // ~22 s
+    r.receive(notify(0xe8, NC)).await; // pays off the first debt
+    assert_eq!(r.session.owed.len(), 1);
+    advance(Duration::from_secs(18)).await; // ~40 s
+    let w2 = r.set(AncState::Off).await;
+    assert_eq!(r.sent(), Some(set_frame(0xe8, OFF)));
+    r.receive(notify(0xe8, OFF)).await;
+    assert_eq!(w2.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}

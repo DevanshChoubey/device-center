@@ -42,6 +42,8 @@ pub(super) struct PendingWrite {
     due: Instant,
     /// An owed reply arrived while this write waited.
     pub(super) paid: bool,
+    /// Sent while an owed reply could not be recorded: no reply may confirm it.
+    pub(super) undecidable: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -108,6 +110,8 @@ impl Session {
             self.held = Some(HeldWrite { target, reply });
             return Ok(());
         }
+        // Forgotten debts are dropped before the write is decided.
+        self.prune_owed();
         let bytes = match dc_protocol::gfps::frame::encode(&frame) {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -139,6 +143,7 @@ impl Session {
             requested: target,
             due,
             paid: false,
+            undecidable: self.owed_untracked(),
             reply,
         });
         permit.send(bytes);
