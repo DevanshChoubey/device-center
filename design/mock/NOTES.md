@@ -100,7 +100,7 @@ new state, both themes: `design/mock/review/<state>.<theme>.png`.
 - Changes to existing screens are listed in section 3 of the spec.
 - URL hash presets for review, e.g. `#view=add&add=fail-timeout&theme=light`.
 
-## Skeleton loading (proposed 2026-12-01, pending owner approval)
+## Skeleton loading (approved by the owner 2026-12-01: "looks good")
 
 Owner request (2026-12-01): "for loading please do use skeleton shimmering one that looks really
 cool in our whole app". A shimmer means **a read is in flight right now**, nothing else (rule A1).
