@@ -10,7 +10,8 @@
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
-//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`) and Nothing frames
+//! (`dc_protocol::nothing::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
@@ -24,6 +25,8 @@ use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::nothing::models::NOTHING_UUID;
+use dc_protocol::nothing::scrub::NothingScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -345,7 +348,12 @@ impl Transport for Tap {
                 };
                 let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
+                // The service UUID identifies a Nothing link (the vendor UUID is the family's
+                // own), so it decides before the Galaxy and Sony checks.
                 match galaxy {
+                    _ if service == NOTHING_UUID => {
+                        TapScrubber::Nothing(NothingScrubber::new(rules))
+                    }
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
@@ -392,6 +400,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Nothing and CMF frames.
+    Nothing(NothingScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +409,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Nothing(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +417,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Nothing(s) => s.finish(),
         }
     }
 }
@@ -605,5 +617,25 @@ mod tests {
         let want = sony_frame(0x0e, 0x00, &v2_list(b"02:00:00:00:00:02", b"Desk Laptop"));
         assert_eq!(seen[0].bytes, want);
         assert_eq!(seen[0].masked, 1);
+    }
+
+    // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121
+    // (_encode) and nothingBudsConfig.js:137-178 (CRC), c7d169b; the serial frame is computed by an
+    // independent script (fictional serial "SH10ABCDEF").
+    #[tokio::test(start_paused = true)]
+    async fn nothing_service_picks_nothing_scrubber() {
+        let serial = [
+            0x55, 0x60, 0x01, 0x06, 0x40, 0x0f, 0x00, 0x30, 0x01, 0x31, 0x2c, 0x34, 0x2c, 0x53,
+            0x48, 0x31, 0x30, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0xfc, 0xc7,
+        ];
+        let masked = [
+            0x55, 0x60, 0x01, 0x06, 0x40, 0x0f, 0x00, 0x30, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
+            0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x13, 0x33,
+        ];
+        let seen = recorded_on(NOTHING_UUID, &serial).await;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, masked);
+        assert_eq!(seen[0].masked, 1);
+        assert_eq!(seen[0].unmasked, 0);
     }
 }

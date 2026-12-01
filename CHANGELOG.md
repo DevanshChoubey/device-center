@@ -3,6 +3,16 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Nothing and CMF earbuds, headphones and neckband in `dc` (19 models, untested on hardware):
+  `dc status` shows battery, firmware, noise control, equalizer, enhanced bass, low latency,
+  in-ear detection, personalised noise cancelling, spatial audio and multipoint, each with its
+  freshness; `dc set <device> nothing …` changes one and waits for the device to confirm it. The
+  app lists such a device with its battery and link and points at `dc` for its settings.
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

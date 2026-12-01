@@ -14,7 +14,7 @@ use dc_api::{
 use dc_core::{Brand, DeviceId};
 
 use crate::add::{AddFlow, AddIntent, FlowStep, Notice};
-use crate::view::device::brand_label;
+use crate::view::device::brand_model_label;
 
 /// The device shown for a page: a scanned row, as the flow's pages name it.
 #[derive(Clone, PartialEq, Eq)]
@@ -101,8 +101,7 @@ impl Target {
     /// `"<brand label> <model>"` of the hint, if there is one.
     #[must_use]
     pub fn hinted_model(&self) -> Option<String> {
-        self.hint
-            .map(|h| format!("{} {}", brand_label(h.brand), h.model))
+        self.hint.map(|h| brand_model_label(h.brand, h.model))
     }
 
     /// The hero's model line while the device is not paired: `"Likely <brand label> <model>"`
@@ -119,7 +118,10 @@ impl Target {
         match self.hint {
             None => ArtKind::Mic,
             Some(h) => match h.brand {
-                Brand::Samsung => ArtKind::Earbuds,
+                // Nothing's over-ear models say "Headphone" in their names; the neckband and the
+                // earbuds are drawn as earbuds.
+                Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
+                Brand::Samsung | Brand::Nothing => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -135,6 +137,8 @@ impl Target {
             Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
+                // The mock has no Nothing tone.
+                Brand::Nothing => ToneKind::Neutral,
                 Brand::Sony => ToneKind::Sony,
             },
             None => ToneKind::Neutral,
@@ -662,9 +666,8 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
                     format!("Likely {}", h.model),
                     TagKind::Likely,
                     format!(
-                        "From its name only. Confirmed as a {} {}, or not, once it is paired.",
-                        brand_label(h.brand),
-                        h.model
+                        "From its name only. Confirmed as a {}, or not, once it is paired.",
+                        brand_model_label(h.brand, h.model)
                     ),
                     RowButton::Pair,
                 ),
@@ -1041,7 +1044,7 @@ fn success_page(
     support: Support,
     listed: bool,
 ) -> FlowPage {
-    let label = format!("{} {model}", brand_label(brand));
+    let label = brand_model_label(brand, model);
     let mut steps = vec![
         paired_step(listed, false),
         step(
@@ -1276,6 +1279,44 @@ impl std::fmt::Debug for AddView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn nothing_target(model: &'static str) -> Target {
+        Target {
+            id: dc_core::DeviceId::from_bytes([8; 16]),
+            name: "Pocket Buds".to_owned(),
+            hint: Some(Hint {
+                model,
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        }
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (the over-ear models
+    // say "Headphone" in their upstream names; the mock has no Nothing art or tone), 2026-11-30.
+    #[test]
+    fn nothing_headphone_art_is_headphones() {
+        assert_eq!(
+            nothing_target("Nothing Headphone (1)").art(),
+            ArtKind::Headphones
+        );
+        assert_eq!(nothing_target("CMF Buds Pro 2").art(), ArtKind::Earbuds);
+        assert_eq!(nothing_target("Neckband Pro").art(), ArtKind::Earbuds);
+        assert_eq!(nothing_target("CMF Buds Pro 2").tone(), ToneKind::Neutral);
+    }
+
+    #[test]
+    fn nothing_hint_label_is_not_doubled() {
+        assert_eq!(
+            nothing_target("Nothing Ear (a)").hinted_model().as_deref(),
+            Some("Nothing Ear (a)")
+        );
+        assert_eq!(
+            nothing_target("CMF Buds 2").likely_line(),
+            "Likely Nothing CMF Buds 2"
+        );
+    }
 
     #[test]
     fn six_digit_codes_are_spaced_in_the_middle() {

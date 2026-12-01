@@ -28,6 +28,8 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Nothing (Nothing and CMF).
+    Nothing,
 }
 
 /// A stable 16-byte device identifier.

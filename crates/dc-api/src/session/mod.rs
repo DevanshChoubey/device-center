@@ -14,6 +14,7 @@ use tokio::sync::oneshot;
 use crate::{ApiError, Setting, WriteOutcome};
 
 pub(crate) mod galaxy;
+pub(crate) mod nothing;
 pub(crate) mod reading;
 pub(crate) mod sony_v1;
 

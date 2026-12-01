@@ -649,6 +649,25 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        Brand::Nothing => "Nothing",
+    }
+}
+
+/// `"{brand} {model}"`, or the model alone when it already starts with the brand label and a
+/// space (case-insensitive), so a Nothing model named "Nothing Ear (a)" is not shown as "Nothing
+/// Nothing Ear (a)". CMF models do not start with the label and keep it ("Nothing CMF Buds 2").
+pub fn brand_model_label(brand: Brand, model: &str) -> String {
+    let label = brand_label(brand);
+    let starts = model
+        .get(..label.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(label))
+        && model
+            .get(label.len()..)
+            .is_some_and(|rest| rest.starts_with(' '));
+    if starts {
+        model.to_owned()
+    } else {
+        format!("{label} {model}")
     }
 }
 
@@ -656,7 +675,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
 /// brand is not known.
 pub fn model_label(snapshot: &DeviceSnapshot) -> String {
     match (snapshot.brand, snapshot.model) {
-        (Some(brand), Some(model)) => format!("{} {model}", brand_label(brand)),
+        (Some(brand), Some(model)) => brand_model_label(brand, model),
         (None, Some(model)) => model.to_owned(),
         (Some(_) | None, None) => "Unrecognised device".to_owned(),
     }
@@ -984,6 +1003,43 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 and call 9 (the label
+    // is "Nothing"; CMF is Nothing's sub-brand), 2026-11-30.
+    #[test]
+    fn brand_label_nothing() {
+        assert_eq!(brand_label(Brand::Nothing), "Nothing");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (model_label_does_not_repeat_brand).
+    #[test]
+    fn model_label_does_not_repeat_brand() {
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "Nothing Ear (a)"),
+            "Nothing Ear (a)"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "CMF Buds 2"),
+            "Nothing CMF Buds 2"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "nothing ear (1)"),
+            "nothing ear (1)"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Sony, "WH-1000XM4"),
+            "Sony WH-1000XM4"
+        );
+        // The label alone, or followed by something that is not a word, is not a prefix.
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "Nothing"),
+            "Nothing Nothing"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "Nothingness"),
+            "Nothing Nothingness"
+        );
     }
 
     #[test]

@@ -1461,3 +1461,194 @@ fn pair_refuses_without_a_terminal() {
     );
     assert_eq!(stdout(&output), "");
 }
+
+// ---- Nothing and CMF ----------------------------------------------------------------------
+//
+// The fixtures are dc-api's Nothing exchanges (`nothing_ear_init_derived.txt`,
+// `nothing_ear_writes_derived.txt`; derived-upstream, nothingBudsSocket.js at c7d169b, device
+// bytes copied from the host encoder, not observed). The write tests drop the two push frames
+// (`400 in`, `500 in`) of the writes fixture: in real time a push that arrives after the SET was
+// built would end the write as not confirmed, which is the right answer but not what these
+// tests are about.
+
+const NOTHING_INIT: &str = include_str!("../../dc-api/tests/fixtures/nothing_ear_init_derived.txt");
+const NOTHING_WRITES: &str =
+    include_str!("../../dc-api/tests/fixtures/nothing_ear_writes_derived.txt");
+
+/// The writes fixture without its two pushes and without the bass exchange: init, then the
+/// noise control one (SET, GET, reply).
+fn nothing_noise_fixture() -> String {
+    let mut text = String::new();
+    for line in NOTHING_WRITES.lines() {
+        if line.starts_with("400 in ") || line.starts_with("500 in ") {
+            continue;
+        }
+        if line.starts_with("2000 ") || line.starts_with("2020 ") || line.starts_with("2040 ") {
+            break;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn status_shows_nothing_lines() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Pocket Buds (Nothing Ear)"), "{text}");
+    // the values are the ones the dc-api replay test reads from the same frames
+    for (label, value) in [
+        ("Battery, left", "72%  read "),
+        ("Battery, right", "65%  read "),
+        ("Battery, case", "40% (charging)  read "),
+        ("Noise control", "Transparency  read "),
+        ("Equalizer", "More bass  read "),
+        ("Enhanced bass", "On, level 3  read "),
+        ("Low latency mode", "Off  read "),
+        ("In-ear detection", "On  read "),
+    ] {
+        let line = status_line(&text, label);
+        let shown = line
+            .trim_start()
+            .strip_prefix(label)
+            .unwrap_or(line)
+            .trim_start();
+        assert!(shown.starts_with(value), "{label}: {line}");
+    }
+    // none of the Sony lines is shown for a Nothing device
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+#[test]
+fn set_nothing_noise_confirmed() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", &nothing_noise_fixture());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc-high",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Pocket Buds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
+    let env = Env::new();
+    // the device takes the SET and the GET but never reports the new value
+    let mut text = nothing_noise_fixture();
+    text = text
+        .lines()
+        .filter(|l| !l.starts_with("1020 in "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.push('\n');
+    let fixture = env.fixture("ear.txt", &text);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc-high",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on Transparency (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn set_unknown_value_lists_choices() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc",
+    ]);
+    // the Ear has the levels (derived-upstream: models.rs NC_LEVELS, NothingEar.js), not the
+    // single noise cancelling byte
+    assert_eq!(out.status.code(), Some(1));
+    let err = stderr(&out);
+    assert!(
+        err.contains("Pocket Buds (Nothing Ear) has no noise control \"anc\". It has: "),
+        "{err}"
+    );
+    assert!(err.contains("transparency"), "{err}");
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_nothing_bass_above_the_model_is_refused_before_sending() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "bass",
+        "9",
+    ]);
+    // clap's own range check (1 to 5): the usage exit code, nothing sent
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_nothing_on_sony_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "nothing",
+        "latency",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("WH-1000XM4"), "{}", stderr(&out));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
+}
+
+#[test]
+fn help_lists_nothing_subcommand() {
+    let env = Env::new();
+    let out = env.run(&["set", "x", "--help"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        stdout(&out)
+            .lines()
+            .any(|l| l.trim_start().starts_with("nothing")),
+        "{}",
+        stdout(&out)
+    );
+}

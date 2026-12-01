@@ -319,6 +319,21 @@ async fn feature_not_on_model_is_refused() {
     .await;
 }
 
+// Nothing settings belong to a Nothing session; a Galaxy session refuses them and sends nothing.
+#[tokio::test(start_paused = true)]
+async fn galaxy_refuses_a_nothing_setting() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Nothing(crate::nothing::NothingSetting::LowLatency(true)),
+        ApiError::FeatureNotOnModel {
+            feature: "Nothing settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
+}
+
 // plan call 10: upstream sends 0x09 for a side with no mode (setNcCycle :815-835); we refuse.
 #[tokio::test(start_paused = true)]
 async fn all_off_cycle_is_refused() {
