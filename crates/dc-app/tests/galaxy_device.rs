@@ -117,11 +117,14 @@ fn first_read_draws_connecting() {
     assert!(rig.has("Battery and settings appear when the earbuds answer."));
     assert_eq!(rig.count("Left earbud"), 1, "the title of a row being read");
     assert_eq!(rig.count("Right earbud"), 1);
-    assert!(
-        rig.count("Not read yet") >= 5,
-        "two earbuds, the strip's line, four rows and the firmware are blocks: {}",
-        rig.count("Not read yet")
+    assert_eq!(
+        rig.count("Not read yet"),
+        8,
+        "two earbuds, the strip, four More rows, the firmware"
     );
+    // The firmware value is one of those blocks (the row keeps its title, no sub line).
+    assert!(rig.has("Firmware"));
+    assert_eq!(rig.description_of("Firmware"), None);
     assert!(rig.has("Changes are off until the earbuds answer."));
     for words in ["In ear", "Out of the case", "In the case"] {
         assert!(!rig.has(words), "no guessed wear state: {words}");
@@ -338,7 +341,14 @@ fn the_connecting_page_keeps_banner_about_forget_and_skeletons_the_rest() {
     for group in ["Earbuds", "Listening mode", "More"] {
         assert!(rig.has(group), "{group}");
     }
-    assert!(rig.count("Not read yet") >= 5);
+    assert_eq!(
+        rig.count("Not read yet"),
+        8,
+        "two earbuds, the strip, four More rows, the firmware"
+    );
+    // The firmware value is one of those blocks (the row keeps its title, no sub line).
+    assert!(rig.has("Firmware"));
+    assert_eq!(rig.description_of("Firmware"), None);
     for button in ["Connect", "Reconnect", "Stop"] {
         assert_eq!(rig.count(button), 0, "{button}");
     }

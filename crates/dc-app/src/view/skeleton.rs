@@ -40,8 +40,10 @@ pub fn link_in_flight(link: &LinkState, now: &Now) -> bool {
     match link {
         LinkState::Connecting => true,
         LinkState::Connected { since } => {
+            // A link that came up after `now` (the clock stepped back) has no age we can trust:
+            // it is past the deadline, so a shimmer always ends.
             let age = now.at.as_millis().saturating_sub(since.as_millis());
-            u128::try_from(age).map_or(true, |ms| ms < DEADLINE.as_millis())
+            u128::try_from(age).is_ok_and(|ms| ms < DEADLINE.as_millis())
         }
         LinkState::Reconnecting { .. }
         | LinkState::Lost { .. }
@@ -139,8 +141,10 @@ mod tests {
             "the deadline is exclusive"
         );
         assert!(!in_flight(&since(60), UNREAD, &now()));
-        // A clock that reads before the link came up is not a negative age.
-        assert!(in_flight(&since(-3), UNREAD, &now()));
+        // Corrected (was: in flight). A clock that reads before the link came up gives no age to
+        // trust; a shimmer must always end, so it is past the deadline (rule A1, NOTES.md "Ends").
+        assert!(!in_flight(&since(-3), UNREAD, &now()));
+        assert_eq!(time_left(&since(-3), &now()), None);
     }
 
     #[test]

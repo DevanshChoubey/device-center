@@ -23,6 +23,7 @@ use crate::view::device::{
 };
 use crate::view::headphones::{BannerTone, link_banner};
 use crate::view::labels::{ModeBlock, ModeButton, ModeStatus, mode_label};
+use crate::view::loading::battery_loading;
 use crate::view::skeleton::link_in_flight;
 use crate::view::time::{Now, clock_time};
 use crate::writes::Writes;
@@ -49,6 +50,9 @@ pub struct HeroView {
     /// deadline): the page is the mock's skeleton page (design/mock/index.html:1117-1123,
     /// commit c447411).
     pub loading: bool,
+    /// Per battery part: still being read, so the hero draws a block for it. Only the parts no
+    /// reading answered yet; a part already read keeps its value. All false unless `loading`.
+    pub batteries_loading: Vec<bool>,
 }
 
 /// One earbud's row of the "Earbuds" group (mock :1047-1048).
@@ -818,10 +822,16 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<GalaxyPage
         },
         None => fresh_line(&link, now, false),
     };
+    let loading = st == GalaxyStatus::Connecting && link_in_flight(&s.link, now);
     let hero = HeroView {
         fresh,
         batteries: hero_batteries(s, st),
-        loading: st == GalaxyStatus::Connecting && link_in_flight(&s.link, now),
+        loading,
+        batteries_loading: if loading {
+            battery_loading(s, now)
+        } else {
+            vec![false; s.parts.len()]
+        },
     };
     if st != GalaxyStatus::Ready {
         return Some(GalaxyPage {

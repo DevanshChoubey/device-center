@@ -564,7 +564,7 @@ fn hero_text(
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &view.fresh, true, pal);
     ui.add_space(HERO_ROW_GAP);
-    let loading = vec![view.loading; view.batteries.len()];
+    let loading = view.batteries_loading.clone();
     batteries_with(ui, &view.batteries, &loading, svgs, pal);
 }
 

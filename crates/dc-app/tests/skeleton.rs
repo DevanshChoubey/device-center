@@ -350,3 +350,72 @@ mod snapshots {
         });
     }
 }
+
+// derived-doc: design/mock/NOTES.md "Skeleton loading" (Where it deliberately does NOT appear:
+// Unsupported) and the review of PR #115: a Galaxy whose model is not ported keeps its note,
+// "Not supported yet", on the Home card, the sidebar row and the device page, whether its link
+// is Connecting or Connected and younger than the reply deadline.
+#[test]
+fn an_unported_galaxy_is_never_a_skeleton_on_home_the_sidebar_or_its_page() {
+    let rig = Rig::state("galaxy-home.dark.connecting");
+    let now = now_of(&rig);
+    let base = rig.core().devices().to_vec();
+    let links = [
+        LinkState::Connecting,
+        LinkState::Connected {
+            since: Timestamp::from_millis(now.at.as_millis().saturating_sub(1_000)),
+        },
+    ];
+    for link in links {
+        let mut devices = base.clone();
+        for d in &mut devices {
+            d.settings = dc_api::SettingsSupport::NotSupported;
+            d.link = link;
+        }
+        let home = dc_app::view::home::home(&devices, &now);
+        assert!(
+            home.connected.iter().all(|c| !c.loading),
+            "{link:?}: {:?}",
+            home.connected
+        );
+        let nav = dc_app::view::nav::nav(&devices, &now);
+        assert!(
+            nav.connected
+                .iter()
+                .all(|n| !matches!(n.sub, dc_app::view::nav::NavSub::Reading { .. })),
+            "{link:?}"
+        );
+        for d in &devices {
+            let page = galaxy_page(&rig, d);
+            assert_eq!(page.skeletons, 0, "{link:?}: {:?}", page.texts);
+        }
+    }
+}
+
+// derived-doc: design/mock/index.html:1117-1123 (c447411) with the review of PR #115: only a
+// battery part no reading answered yet is a block; a part that already has a typed answer keeps
+// its words.
+#[test]
+fn the_galaxy_hero_blocks_only_the_parts_still_in_flight() {
+    let rig = Rig::state("galaxy-device.dark.connecting");
+    let mut device = rig.device().clone();
+    let now = now_of(&rig);
+    device.link = LinkState::Connecting;
+    let all = dc_app::view::galaxy::page::page(&device, &dc_app::writes::Writes::default(), &now)
+        .map(|p| p.hero.batteries_loading);
+    assert!(
+        all.as_ref()
+            .is_some_and(|v| !v.is_empty() && v.iter().all(|b| *b)),
+        "{all:?}"
+    );
+    if let Some(first) = device.battery.first_mut() {
+        first.reading = Reading::Error(ReadError::NotReported);
+    }
+    let some = dc_app::view::galaxy::page::page(&device, &dc_app::writes::Writes::default(), &now)
+        .map(|p| p.hero.batteries_loading);
+    assert_eq!(
+        some.as_ref().map(|v| v.iter().filter(|b| **b).count()),
+        all.as_ref().map(|v| v.len().saturating_sub(1)),
+        "{some:?}"
+    );
+}

@@ -114,8 +114,9 @@ impl eframe::App for DcApp {
         }
         // A placeholder that stands still (reduced motion) turns to text when the deadline
         // passes: one wake, and only while one is on screen.
-        if paint::skeleton::painted_last_frame(ctx) > 0
-            && let Some(left) = self.core.skeleton_deadline()
+        if let Some(left) = self
+            .core
+            .skeleton_wake(paint::skeleton::painted_last_frame(ctx))
         {
             ctx.request_repaint_after(left);
         }
