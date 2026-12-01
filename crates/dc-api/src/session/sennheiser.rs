@@ -345,8 +345,9 @@ impl Session {
     }
 
     /// The reply to the request in flight arrived (or its error reply): the next one may go. The
-    /// oldest owed read this frame can answer is paid off, and only that one. True when it was
-    /// not the read-back of the write in progress.
+    /// oldest owed read this frame can answer is paid off, and only that one. True when the frame
+    /// answers a read and that was not the read-back of the write in progress (a read's reply that
+    /// pays off nothing answers a forgotten read).
     fn release(&mut self, command: u16) -> bool {
         self.forget_old_replies();
         let answers = |o: &Owed| {
@@ -368,7 +369,12 @@ impl Session {
                 self.flight = None;
             }
         }
-        paid.is_some_and(|o| !o.for_write)
+        // A read's reply or error reply that pays off no owed read answers a forgotten read: it
+        // is old too (amendment 3a), and never decides or refuses a write.
+        let read_answer = Request::READS
+            .iter()
+            .any(|r| r.reply_command() == command || (r.command() | 0x0180) == command);
+        paid.map_or(read_answer, |o| !o.for_write)
     }
 
     fn message(&mut self, message: &Message, freshness: Freshness) {

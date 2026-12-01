@@ -823,3 +823,68 @@ async fn an_error_reply_that_pays_off_an_old_read_does_not_refuse_the_write() {
     assert_eq!(mismatches, Vec::<String>::new());
     assert_eq!(outcome, CONFIRMED);
 }
+
+/// The anc reads of refreshes at 1 s and 20 s, the first answered "on" 20 s late (at 21 s): it
+/// pays off its own read, and the read of 20 s inherits its forget time (36.1 s). That read is
+/// forgotten by 37 s while its own reply is still coming. `rest` follows, then a write "off" at
+/// 37 s.
+async fn forgotten_read_then_write(rest: Vec<String>) -> Result<dc_api::WriteOutcome, ApiError> {
+    let mut extra = refresh_lines(1_000, None);
+    extra.extend(refresh_lines(20_000, None));
+    extra.push(line(21_000, "in", 0x1b05, &[1]));
+    extra.push(line(37_000, "out", SET_ANC, &[0]));
+    extra.extend(rest);
+    let (outcome, mismatches) = anc_off_after(extra, &[1_000, 20_000], 37_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    outcome
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_to_a_forgotten_read_does_not_confirm_a_refused_write() {
+    // G4. The late reply (anc off, equal to the target) pays off no owed read, so it is an old
+    // answer; the device then refuses the SET with 0x1b84: NotConfirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies; error reply =
+    // request | 0x0180), c7d169b; the rule is ours (cross-brand amendment 3a, exec-brief
+    // 2026-12-01)
+    let outcome = forgotten_read_then_write(vec![
+        line(37_005, "in", 0x1b05, &[0]),
+        line(37_010, "in", 0x1b84, &[]),
+    ])
+    .await;
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_to_a_forgotten_read_with_the_old_value_does_not_end_an_applied_write() {
+    // G5, the mirror of G4. The late reply says "on", the state before the SET; the device then
+    // applies the SET and the read-back says "off": Confirmed.
+    // derived-upstream: as G4
+    let outcome = forgotten_read_then_write(vec![
+        line(37_005, "in", 0x1b05, &[1]),
+        line(37_010, "in", 0x1b04, &[]),
+        line(37_020, "out", GET_ANC, &[]),
+        line(37_030, "in", 0x1b05, &[0]),
+    ])
+    .await;
+    assert_eq!(outcome, CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_old_error_reply_after_the_read_back_went_out_does_not_refuse_the_write() {
+    // The anc read at 1 s is never answered. The write goes out at 8 s, is acknowledged, and
+    // the read-back GET is out when the device's late error reply to the old read (0x1b85)
+    // arrives. It pays off the old read, so it must not end the write as refused; the
+    // read-back's own reply, "off", confirms it.
+    // derived-upstream: senhBudsSocket.js:86-111 (error reply = request | 0x0180), c7d169b
+    let mut extra = refresh_lines(1_000, None);
+    extra.extend([
+        line(8_000, "out", SET_ANC, &[0]),
+        line(8_010, "in", 0x1b04, &[]),
+        line(8_020, "out", GET_ANC, &[]),
+        line(8_025, "in", 0x1b85, &[]),
+        line(8_030, "in", 0x1b05, &[0]),
+    ]);
+    let (outcome, mismatches) = anc_off_after(extra, &[1_000], 8_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(outcome, CONFIRMED);
+}
