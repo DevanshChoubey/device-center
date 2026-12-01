@@ -40,6 +40,8 @@ const FEATURE_SONY: &str = "Sony headphone settings";
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
     "this firmware does not report this setting, so a change could not be confirmed";
+/// Reason for a feature turned off in this version, other than the equalizer.
+const DISABLED: &str = "this change is turned off in this version while a safety fix is checked";
 /// Why a setting whose wire form is not ported cannot be written.
 const NOT_PORTED: &str = "this model's form of this setting is not ported yet";
 
@@ -208,10 +210,15 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
             ApiError::InvalidValue { what }
         }
         MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
-        // Only the equalizer is turned off.
-        MessageError::Disabled { .. } => ApiError::NotSupported {
+        // The equalizer has its own wording; any other disabled feature gets the general one.
+        MessageError::Disabled { what: "equalizer" } => ApiError::NotSupported {
             reason: GALAXY_EQ_OFF,
         },
+        // `NotSent` is the wire guard refusing an id; a request this module builds never gets
+        // there, and if one ever did it must read as turned off.
+        MessageError::Disabled { .. } | MessageError::NotSent { .. } => {
+            ApiError::NotSupported { reason: DISABLED }
+        }
         MessageError::LayoutNotPorted { .. } => ApiError::NotSupported {
             reason: "this model's status layout is not ported yet",
         },

@@ -178,7 +178,12 @@ async fn touch_confirmed_by_0x92() {
 #[tokio::test(start_paused = true)]
 async fn equalizer_write_is_refused_and_nothing_is_sent() {
     let h = session("").await;
-    for eq in [GalaxyEq::Off, GalaxyEq::BassBoost, GalaxyEq::TrebleBoost] {
+    for eq in [
+        GalaxyEq::Off,
+        GalaxyEq::BassBoost,
+        GalaxyEq::TrebleBoost,
+        GalaxyEq::Unknown(9),
+    ] {
         refused(
             &h,
             Setting::Galaxy(GalaxySetting::Eq(eq)),
@@ -191,6 +196,24 @@ async fn equalizer_write_is_refused_and_nothing_is_sent() {
     // Reading it stays as it was: read-only and safe.
     let s = h.state.borrow().clone();
     assert_eq!(g(&s).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
+}
+
+// plan call 1 and risk 4: the reply still holds the old ambient level (byte 23 = 2): the write is
+// not confirmed, the reply's value is what is shown, and the SET went out exactly once.
+// (Converted from the equalizer version of this test, which cannot run: EQ writes are off.)
+#[tokio::test(start_paused = true)]
+async fn old_value_in_reply_is_not_confirmed() {
+    let tail = format!(
+        "1000 out {SET_AMBIENT_LEVEL_3}\n1000 out {OUT_STATUS}\n1100 in {}\n",
+        frame_hex(0x61, &status_payload())
+    );
+    let h = session(&tail).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(g(&s).ambient_level, confirmed(2, snapshot_at(1100)));
+    // never re-sent: the one `out` SET line of the fixture is the only one the session wrote
+    nothing_else_sent(&h, 20_000).await;
 }
 
 // plan call 1 and risk 4: the device never answers: after 5 s the write is not confirmed, the

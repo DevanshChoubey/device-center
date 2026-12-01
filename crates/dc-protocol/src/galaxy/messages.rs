@@ -15,6 +15,7 @@
 use thiserror::Error;
 
 use super::frame::{Frame, FrameError};
+use super::guard;
 use super::models::{GalaxyCaps, GalaxyModel, Layout};
 
 mod values;
@@ -105,6 +106,12 @@ pub enum MessageError {
     Disabled {
         /// The feature.
         what: &'static str,
+    },
+    /// The request encodes an id that is not on the list of ids we send (see [`super::guard`]).
+    #[error("message {id:#04x} is not one this app sends")]
+    NotSent {
+        /// The id.
+        id: u8,
     },
     /// Status messages of this layout are not decoded yet.
     #[error("status layout {layout:?} is not ported yet")]
@@ -640,7 +647,17 @@ impl Request {
                 )
             }
         };
+        check_sent(id)?;
         Ok(Frame { id, payload })
+    }
+}
+
+/// The wire guard on a request's id: only ids on [`guard::SENT_IDS`] may leave [`Request::frame`].
+fn check_sent(id: u8) -> Result<(), MessageError> {
+    if guard::is_sent(id) {
+        Ok(())
+    } else {
+        Err(MessageError::NotSent { id })
     }
 }
 

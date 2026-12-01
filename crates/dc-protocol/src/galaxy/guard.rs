@@ -1,0 +1,136 @@
+// derived-upstream (SENT_IDS): BudsLink galaxyBudsConfig.js `GalaxyBudsMsgIds`, commit
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, cross-checked against GalaxyBudsClient (see
+// docs/galaxy-id-audit.md). derived-doc (NEVER_SENT_IDS): see the list.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The wire guard: which message ids this app may send, and which it must never send.
+//!
+//! Both lists are checked in production, not only in tests: [`super::messages::Request::frame`]
+//! refuses an id that is not in [`SENT_IDS`], and [`super::frame::encode`] refuses an id in
+//! [`NEVER_SENT_IDS`]. In v0.1.3 an id taken from BudsLink for the equalizer (0x56) was Samsung's
+//! RF test command and renamed and disconnected real earbuds.
+
+/// Message ids we deliberately send, each with its BudsLink name (`GalaxyBudsMsgIds`,
+/// `galaxyBudsConfig.js:82-112`). Adding an id here is a safety decision: check it against
+/// `GalaxyBudsClient` `MsgIds` and a real device first (`docs/galaxy-id-audit.md`).
+pub const SENT_IDS: [(u8, &str); 15] = [
+    (0x61, "EXTENDED_STATUS_UPDATED"),
+    (0x88, "MANAGER_INFO"),
+    (0x78, "NOISE_CONTROLS"),
+    (0x84, "AMBIENT_VOLUME"),
+    (0x83, "NOISE_REDUCTION_LEVEL"),
+    (0x90, "LOCK_TOUCHPAD"),
+    (0x92, "SET_TOUCHPAD_OPTION"),
+    (0x79, "SET_TOUCH_AND_HOLD_NOISE_CONTROLS"),
+    (0x7A, "SET_DETECT_CONVERSATIONS"),
+    (0x7B, "SET_DETECT_CONVERSATIONS_DURATION"),
+    (0x8F, "SET_HEARING_ENHANCEMENTS (stereo balance)"),
+    (0x8B, "SET_SIDETONE"),
+    (0x6F, "SET_ANC_WITH_ONE_EARBUD"),
+    (0x95, "OUTSIDE_DOUBLE_TAP"),
+    (0x82, "CUSTOMIZE_AMBIENT_SOUND"),
+];
+
+/// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
+/// find-my-earbuds and similar. Values and names are copied exactly.
+// derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
+// (`MsgIds`, decimal values written here in hex) and `GalaxyBudsClient/Message/HiddenCmds.cs`
+// (`HiddenCmds.Commands`), commit da9da2783f865b97c560e78c5153bc0228c72674, read 2026-12-01.
+pub const NEVER_SENT_IDS: &[(u8, &str)] = &[
+    (15, "HOT_COMMAND_MANAGE"),
+    (16, "SET_MODE_CHANGE"),
+    (18, "HIDDEN_CMD_MODE"),
+    (19, "HIDDEN_CMD_DATA"),
+    (21, "HIDDEN_FACTORYINFO_MODE1"),
+    (22, "HIDDEN_FACTORYINFO_MODE2"),
+    (23, "HIDDEN_FACTORYINFO_MODE3"),
+    (32, "SET_DEBUG_MODE"),
+    (33, "DEBUG_MODE_LOG"),
+    (34, "DEBUG_SKU"),
+    (36, "DEBUG_GET_VERSION"),
+    (38, "DEBUG_GET_ALL_DATA"),
+    (39, "UNKNOWN_39"), // upstream comment: Buds+ disconnects device
+    (40, "DEBUG_BUILD_INFO"),
+    (41, "DEBUG_SERIAL_NUMBER"),
+    (42, "ACC_SENSOR_LOGGING"),
+    (48, "LOG_COREDUMP_COMMIT_SUICIDE"),
+    (49, "LOG_COREDUMP_DATA_SIZE"),
+    (50, "LOG_COREDUMP_DATA"),
+    (51, "LOG_COREDUMP_COMPLETE"),
+    (52, "LOG_TRACE_START"),
+    (53, "LOG_TRACE_DATA"),
+    (54, "LOG_TRACE_COMPLETE"),
+    (55, "LOG_TRACE_ROLE_SWITCH"),
+    (56, "LOG_COREDUMP_DATA_DONE"),
+    (57, "LOG_TRACE_DATA_DONE"),
+    (58, "LOG_SESSION_OPEN"),
+    (59, "LOG_SESSION_CLOSE"),
+    (60, "LOG_GET_CONFIG"),
+    (61, "LOG_SET_CONFIG"),
+    (67, "WRITE_PROPERTY"),
+    (74, "AGING_TEST_REPORT"),
+    (75, "ACT_TEST_CMD"),
+    (80, "RESET"),
+    (82, "REBOOT"),
+    (83, "POWEROFF"),
+    (86, "RFTESTMODE"),
+    (100, "SET_HOT_COMMAND"),
+    (103, "SET_HEARING_TEST_RESULT"),
+    (114, "PAIRING_MODE"),
+    (141, "TAP_TEST_MODE"),
+    (160, "FIND_MY_EARBUDS_START"),
+    (161, "FIND_MY_EARBUDS_STOP"),
+    (166, "FIND_MY_EARBUDS_ON_WEARING_START"),
+    (169, "COUPLING_HELPER_READ"),
+    (170, "COUPLING_HELPER_WRITE"),
+    (171, "SELF_TEST"),
+    (172, "SET_FMM_CONFIG"),
+    (173, "GET_FMM_CONFIG"),
+    (176, "FOTA_V1_SESSION"),
+    (177, "FOTA_V1_CONTROL"),
+    (178, "FOTA_V1_DOWNLOAD_DATA"),
+    (179, "FOTA_V1_UPDATED"),
+    (180, "FOTA_DEVICE_INFO_SW_VERSION"),
+    (181, "FOTA_BACKGROUND_NEED"),
+    (182, "FOTA_BACKGROUND_READY"),
+    (183, "FOTA_CHANGE_HALL_IC_STATUS"),
+    (185, "FOTA_RESULT"),
+    (186, "FOTA_EMERGENCY"),
+    (187, "FOTA_OPEN"),
+    (188, "FOTA_CONTROL"),
+    (189, "FOTA_DOWNLOAD_DATA"),
+    (190, "FOTA_UPDATE"),
+    (195, "SPATIAL_AUDIO_CONTROL"),
+    (207, "RESET_BATTERY_SOC_CYCLE"),
+    (211, "GET_PERSONAL_NAME"),
+    (212, "UNK_DUMP_BONDED_DEVICES"),
+    (214, "UNK_BONDED_DEVICES"),
+    (241, "DEBUG_ERROR_CODE"),
+    (242, "DEBUG_EVENT"),
+    // `HiddenCmds.Commands` ids that fit in one byte. They travel inside HIDDEN_CMD_DATA, not as
+    // SPP message ids, but a frame must not carry them as an id either.
+    (0x4A, "TWU_AT_CMD_ID_SLEEP_MODE_SET"),
+    (0x55, "TWU_AT_CMD_ID_FACTORY_RESET"),
+    (0x56, "TWU_AT_CMD_ID_RF_TEST"),
+    (0x5B, "TWU_AT_CMD_ID_POWER_OFF"),
+    (0x5C, "TWU_AT_CMD_ID_SHIP_MODE_SET"),
+    (0x74, "TWU_AT_CMD_ID_PGM_LOG"),
+    (0x75, "TWU_AT_CMD_ID_POWER_OFF_TIMER_THREE_MIN"),
+    (0xCB, "TWU_AT_CMD_ID_POWER_OFF_TIMER"),
+    (0xFF, "TWU_AT_CMD_ID_BT_RF_TEST"),
+];
+
+/// The name of a never-sent id, or `None` when the id is not on the list.
+#[must_use]
+pub fn never_sent(id: u8) -> Option<&'static str> {
+    NEVER_SENT_IDS
+        .iter()
+        .find(|(listed, _)| *listed == id)
+        .map(|(_, name)| *name)
+}
+
+/// Whether `id` is one we deliberately send.
+#[must_use]
+pub fn is_sent(id: u8) -> bool {
+    SENT_IDS.iter().any(|(listed, _)| *listed == id)
+}

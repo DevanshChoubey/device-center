@@ -40,7 +40,6 @@ mod label {
     pub const CUSTOM: &str = "Custom ambient sound";
     /// The Sidetone switch.
     pub const SIDETONE: &str = "Sidetone";
-    /// The Bass boost equalizer button.
     /// The "Other (left action)" option of the left earbud's touch and hold.
     pub const TOUCH_LEFT_OTHER: &str = "Other (left action)";
     /// The Off chip of the left earbud's noise control cycle.

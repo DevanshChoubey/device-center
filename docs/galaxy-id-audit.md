@@ -70,3 +70,18 @@ also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
   fails if a `Request` ever encodes an id outside the 15 allowed ones, or any id in its denylist
   of test, power, reset, factory, debug, log, firmware-update and find-my-earbuds ids from
   GalaxyBudsClient's `SppMessageEnums.cs` and `HiddenCmds.cs`.
+
+## Ids reused across generations
+
+GalaxyBudsClient marks several ids with "prior:" names (`LegacyMsgIds`): older Galaxy Buds models use
+some ids for other things. The table above checks the current `MsgIds` only. 0x82 (custom ambient
+sound) and 0x83 (noise cancelling level) are such ids; they are reached only on models whose caps
+allow them (`ambient_customize` and `noise_reduction_adjustments` are false for Buds, Buds+ and
+Live), so they never reach those models.
+
+## Wire guard
+
+The audit is enforced in code, not only in this table: `dc-protocol` `galaxy/guard.rs` holds
+`SENT_IDS` (the ids above marked "send") and `NEVER_SENT_IDS` (derived-doc, GalaxyBudsClient
+`SppMessageEnums.cs` and `HiddenCmds.cs`, commit da9da27, 2026-12-01). `Request::frame` refuses an
+id that is not in `SENT_IDS` and `frame::encode` refuses an id in `NEVER_SENT_IDS`.

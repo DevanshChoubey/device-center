@@ -12,7 +12,7 @@ Removed 2026-12-01 (galaxy-rf-hotfix): `galaxy-sound.<theme>.eq-pending` and `.e
 changes are turned off (the id BudsLink uses for them is Samsung's RF test command), so an equalizer
 write can no longer wait or fail; the presets are read-only with the reason under them.
 
-Deviation (rule F7): until the equalizer is re-enabled the Sound screen differs from the mock. The six presets are drawn read-only with the reason line under them, so the `galaxy-sound.*` rows below match the mock except for the equalizer block. Needs mock approval or a mock update before the equalizer returns.
+Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `NOTES.md`) now draws the Galaxy Sound presets read-only with the reason line under them, by the controller's ruling, so the `galaxy-sound.*` rows below match the mock again.
 
 | id | mock anchor | panel settings | result |
 | --- | --- | --- | --- |

@@ -7,7 +7,7 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Fixed (security)
 
-- Changing the equalizer on Galaxy Buds sent a factory test command instead of an equalizer
+- Changing the equalizer on Galaxy Buds sent an RF test-mode command instead of an equalizer
   change. On real Galaxy Buds Pro this renamed the earbuds "Buds_Pro_RF_Test" and dropped the
   connection. The equalizer id we took from BudsLink is Samsung's RF test-mode command (the real
   one is a different number). Equalizer changes on Galaxy Buds are turned off until the right

@@ -3,6 +3,7 @@
 use super::super::frame::{Framing, decode_frame, encode};
 use super::super::models::{GALAXY_MODELS, GalaxyModelId, Layout};
 use super::*;
+use crate::galaxy::guard::{NEVER_SENT_IDS, SENT_IDS};
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
     GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
@@ -750,176 +751,65 @@ fn message_errors_display_no_payload() {
 // BudsLink has the same wrong id. These tests encode every `Request` value and pin the ids that
 // may reach the wire.
 
-/// Message ids we deliberately send, each with its BudsLink name (`GalaxyBudsMsgIds`,
-/// `galaxyBudsConfig.js:82-112`, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5).
-// derived-upstream: galaxyBudsConfig.js GalaxyBudsMsgIds + the `_sendPacket` calls in
-// galaxyBudsSocket.js, c7d169b. Cross-checked by hand against GalaxyBudsClient's `MsgIds`
-// (derived-doc, see the denylist below).
-const SENT_ID_ALLOWLIST: [(u8, &str); 15] = [
-    (0x61, "EXTENDED_STATUS_UPDATED"),
-    (0x88, "MANAGER_INFO"),
-    (0x78, "NOISE_CONTROLS"),
-    (0x84, "AMBIENT_VOLUME"),
-    (0x83, "NOISE_REDUCTION_LEVEL"),
-    (0x90, "LOCK_TOUCHPAD"),
-    (0x92, "SET_TOUCHPAD_OPTION"),
-    (0x79, "SET_TOUCH_AND_HOLD_NOISE_CONTROLS"),
-    (0x7A, "SET_DETECT_CONVERSATIONS"),
-    (0x7B, "SET_DETECT_CONVERSATIONS_DURATION"),
-    (0x8F, "SET_HEARING_ENHANCEMENTS (stereo balance)"),
-    (0x8B, "SET_SIDETONE"),
-    (0x6F, "SET_ANC_WITH_ONE_EARBUD"),
-    (0x95, "OUTSIDE_DOUBLE_TAP"),
-    (0x82, "CUSTOMIZE_AMBIENT_SOUND"),
-];
+// One entry per `Request` variant, written once: the macro makes the `Kind` enum and `KINDS`
+// from the same list. `kind_of` matches `Request` exhaustively (no wildcard), so a new `Request`
+// variant fails to compile until it has a `Kind`; `values_of` matches `Kind` exhaustively, so a
+// new `Kind` fails to compile until its values are listed. A variant cannot be left out.
+macro_rules! kinds {
+    ($($k:ident),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Kind { $($k),* }
+        const KINDS: &[Kind] = &[$(Kind::$k),*];
+    };
+}
 
-/// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
-/// find-my-earbuds and similar. Values and names are copied exactly.
-// derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
-// (`MsgIds`, decimal values written here in hex) and `GalaxyBudsClient/Message/HiddenCmds.cs`
-// (`HiddenCmds.Commands`), commit da9da2783f865b97c560e78c5153bc0228c72674, read 2026-12-01.
-const SENT_ID_DENYLIST: &[(u8, &str)] = &[
-    (15, "HOT_COMMAND_MANAGE"),
-    (16, "SET_MODE_CHANGE"),
-    (18, "HIDDEN_CMD_MODE"),
-    (19, "HIDDEN_CMD_DATA"),
-    (21, "HIDDEN_FACTORYINFO_MODE1"),
-    (22, "HIDDEN_FACTORYINFO_MODE2"),
-    (23, "HIDDEN_FACTORYINFO_MODE3"),
-    (32, "SET_DEBUG_MODE"),
-    (33, "DEBUG_MODE_LOG"),
-    (34, "DEBUG_SKU"),
-    (36, "DEBUG_GET_VERSION"),
-    (38, "DEBUG_GET_ALL_DATA"),
-    (39, "UNKNOWN_39"), // upstream comment: Buds+ disconnects device
-    (40, "DEBUG_BUILD_INFO"),
-    (41, "DEBUG_SERIAL_NUMBER"),
-    (42, "ACC_SENSOR_LOGGING"),
-    (48, "LOG_COREDUMP_COMMIT_SUICIDE"),
-    (49, "LOG_COREDUMP_DATA_SIZE"),
-    (50, "LOG_COREDUMP_DATA"),
-    (51, "LOG_COREDUMP_COMPLETE"),
-    (52, "LOG_TRACE_START"),
-    (53, "LOG_TRACE_DATA"),
-    (54, "LOG_TRACE_COMPLETE"),
-    (55, "LOG_TRACE_ROLE_SWITCH"),
-    (56, "LOG_COREDUMP_DATA_DONE"),
-    (57, "LOG_TRACE_DATA_DONE"),
-    (58, "LOG_SESSION_OPEN"),
-    (59, "LOG_SESSION_CLOSE"),
-    (60, "LOG_GET_CONFIG"),
-    (61, "LOG_SET_CONFIG"),
-    (67, "WRITE_PROPERTY"),
-    (74, "AGING_TEST_REPORT"),
-    (75, "ACT_TEST_CMD"),
-    (80, "RESET"),
-    (82, "REBOOT"),
-    (83, "POWEROFF"),
-    (86, "RFTESTMODE"),
-    (100, "SET_HOT_COMMAND"),
-    (114, "PAIRING_MODE"),
-    (141, "TAP_TEST_MODE"),
-    (160, "FIND_MY_EARBUDS_START"),
-    (161, "FIND_MY_EARBUDS_STOP"),
-    (166, "FIND_MY_EARBUDS_ON_WEARING_START"),
-    (170, "COUPLING_HELPER_WRITE"),
-    (171, "SELF_TEST"),
-    (172, "SET_FMM_CONFIG"),
-    (176, "FOTA_V1_SESSION"),
-    (177, "FOTA_V1_CONTROL"),
-    (178, "FOTA_V1_DOWNLOAD_DATA"),
-    (179, "FOTA_V1_UPDATED"),
-    (180, "FOTA_DEVICE_INFO_SW_VERSION"),
-    (181, "FOTA_BACKGROUND_NEED"),
-    (182, "FOTA_BACKGROUND_READY"),
-    (183, "FOTA_CHANGE_HALL_IC_STATUS"),
-    (185, "FOTA_RESULT"),
-    (186, "FOTA_EMERGENCY"),
-    (187, "FOTA_OPEN"),
-    (188, "FOTA_CONTROL"),
-    (189, "FOTA_DOWNLOAD_DATA"),
-    (190, "FOTA_UPDATE"),
-    (207, "RESET_BATTERY_SOC_CYCLE"),
-    (241, "DEBUG_ERROR_CODE"),
-    (242, "DEBUG_EVENT"),
-    // `HiddenCmds.Commands` ids that fit in one byte. They travel inside HIDDEN_CMD_DATA, not as
-    // SPP message ids, but a frame must not carry them as an id either.
-    (0x4A, "TWU_AT_CMD_ID_SLEEP_MODE_SET"),
-    (0x55, "TWU_AT_CMD_ID_FACTORY_RESET"),
-    (0x56, "TWU_AT_CMD_ID_RF_TEST"),
-    (0x5B, "TWU_AT_CMD_ID_POWER_OFF"),
-    (0x5C, "TWU_AT_CMD_ID_SHIP_MODE_SET"),
-    (0x74, "TWU_AT_CMD_ID_PGM_LOG"),
-    (0x75, "TWU_AT_CMD_ID_POWER_OFF_TIMER_THREE_MIN"),
-    (0xCB, "TWU_AT_CMD_ID_POWER_OFF_TIMER"),
-    (0xFF, "TWU_AT_CMD_ID_BT_RF_TEST"),
-];
+kinds!(
+    ExtendedStatus,
+    ManagerInfo,
+    NoiseControl,
+    AmbientLevel,
+    AncLevel,
+    Eq,
+    TouchLock,
+    Touch,
+    NoiseCycle,
+    DetectConversations,
+    ConversationTimeout,
+    StereoBalance,
+    Sidetone,
+    OneEarbud,
+    OutsideDoubleTap,
+    AmbientCustom,
+);
 
-/// Compile-time check for [`every_request`]: a new `Request` variant fails to compile here until
-/// it is listed (and so enumerated above).
-fn is_listed(r: &Request) -> bool {
+fn kind_of(r: &Request) -> Kind {
     match r {
-        Request::ExtendedStatus
-        | Request::ManagerInfo
-        | Request::SetNoiseControl(_)
-        | Request::SetAmbientLevel(_)
-        | Request::SetAncLevel(_)
-        | Request::SetEq(_)
-        | Request::SetTouchLock(_)
-        | Request::SetTouch(_)
-        | Request::SetNoiseCycle(_)
-        | Request::SetDetectConversations(_)
-        | Request::SetConversationTimeout(_)
-        | Request::SetStereoBalance(_)
-        | Request::SetSidetone(_)
-        | Request::SetOneEarbud(_)
-        | Request::SetOutsideDoubleTap(_)
-        | Request::SetAmbientCustom(_) => true,
+        Request::ExtendedStatus => Kind::ExtendedStatus,
+        Request::ManagerInfo => Kind::ManagerInfo,
+        Request::SetNoiseControl(_) => Kind::NoiseControl,
+        Request::SetAmbientLevel(_) => Kind::AmbientLevel,
+        Request::SetAncLevel(_) => Kind::AncLevel,
+        Request::SetEq(_) => Kind::Eq,
+        Request::SetTouchLock(_) => Kind::TouchLock,
+        Request::SetTouch(_) => Kind::Touch,
+        Request::SetNoiseCycle(_) => Kind::NoiseCycle,
+        Request::SetDetectConversations(_) => Kind::DetectConversations,
+        Request::SetConversationTimeout(_) => Kind::ConversationTimeout,
+        Request::SetStereoBalance(_) => Kind::StereoBalance,
+        Request::SetSidetone(_) => Kind::Sidetone,
+        Request::SetOneEarbud(_) => Kind::OneEarbud,
+        Request::SetOutsideDoubleTap(_) => Kind::OutsideDoubleTap,
+        Request::SetAmbientCustom(_) => Kind::AmbientCustom,
     }
 }
 
-/// Every value of every `Request` variant. The match makes a new variant fail to compile until
-/// it is enumerated here.
-fn every_request() -> Vec<Request> {
-    let noise = [
-        NoiseControl::Off,
-        NoiseControl::NoiseReduction,
-        NoiseControl::Ambient,
-        NoiseControl::Adaptive,
-    ];
-    let eqs = [
-        GalaxyEq::Off,
-        GalaxyEq::BassBoost,
-        GalaxyEq::Soft,
-        GalaxyEq::Dynamic,
-        GalaxyEq::Clear,
-        GalaxyEq::TrebleBoost,
-    ];
-    let timeouts = [
-        ConversationTimeout::Seconds5,
-        ConversationTimeout::Seconds10,
-        ConversationTimeout::Seconds15,
-    ];
-    let sets: Vec<CycleSet> = (0..8u8)
-        .map(|n| CycleSet {
-            off: n & 1 != 0,
-            ambient: n & 2 != 0,
-            anc: n & 4 != 0,
-        })
-        .collect();
-    let mut all = vec![Request::ExtendedStatus, Request::ManagerInfo];
-    all.extend(noise.iter().map(|m| Request::SetNoiseControl(*m)));
-    all.push(Request::SetNoiseControl(NoiseControl::Unknown(9)));
-    all.extend(eqs.iter().map(|e| Request::SetEq(*e)));
-    all.push(Request::SetEq(GalaxyEq::Unknown(9)));
-    all.extend(timeouts.iter().map(|t| Request::SetConversationTimeout(*t)));
-    all.push(Request::SetConversationTimeout(
-        ConversationTimeout::Unknown(9),
-    ));
+fn bools(make: fn(bool) -> Request) -> Vec<Request> {
+    vec![make(false), make(true)]
+}
+
+fn touch_values() -> Vec<Request> {
+    let mut all = Vec::new();
     for raw in 0..=u8::MAX {
-        all.push(Request::SetAmbientLevel(raw));
-        all.push(Request::SetAncLevel(raw));
-        all.push(Request::SetStereoBalance(raw));
         for other in [0, 1, 4, 255] {
             all.push(Request::SetTouch(TouchAndHold {
                 left: raw,
@@ -929,6 +819,35 @@ fn every_request() -> Vec<Request> {
                 left: other,
                 right: raw,
             }));
+        }
+    }
+    all
+}
+
+fn noise_cycle_values() -> Vec<Request> {
+    let sets: Vec<CycleSet> = (0..8u8)
+        .map(|n| CycleSet {
+            off: n & 1 != 0,
+            ambient: n & 2 != 0,
+            anc: n & 4 != 0,
+        })
+        .collect();
+    let mut all = Vec::new();
+    for left in &sets {
+        for right in &sets {
+            all.push(Request::SetNoiseCycle(NoiseCycle {
+                left: *left,
+                right: *right,
+            }));
+        }
+    }
+    all
+}
+
+fn ambient_custom_values() -> Vec<Request> {
+    let mut all = Vec::new();
+    for raw in 0..=u8::MAX {
+        for other in [0, 1, 4, 255] {
             for enabled in [false, true] {
                 all.push(Request::SetAmbientCustom(AmbientCustom {
                     enabled,
@@ -939,32 +858,79 @@ fn every_request() -> Vec<Request> {
             }
         }
     }
-    for on in [false, true] {
-        all.push(Request::SetTouchLock(on));
-        all.push(Request::SetDetectConversations(on));
-        all.push(Request::SetSidetone(on));
-        all.push(Request::SetOneEarbud(on));
-        all.push(Request::SetOutsideDoubleTap(on));
+    all
+}
+
+/// Every value of one kind of request (all 256 raw values where the value is a byte).
+fn values_of(kind: Kind) -> Vec<Request> {
+    let bytes = |make: fn(u8) -> Request| (0..=u8::MAX).map(make).collect::<Vec<_>>();
+    match kind {
+        Kind::ExtendedStatus => vec![Request::ExtendedStatus],
+        Kind::ManagerInfo => vec![Request::ManagerInfo],
+        Kind::NoiseControl => [
+            NoiseControl::Off,
+            NoiseControl::NoiseReduction,
+            NoiseControl::Ambient,
+            NoiseControl::Adaptive,
+            NoiseControl::Unknown(9),
+        ]
+        .into_iter()
+        .map(Request::SetNoiseControl)
+        .collect(),
+        Kind::AmbientLevel => bytes(Request::SetAmbientLevel),
+        Kind::AncLevel => bytes(Request::SetAncLevel),
+        Kind::Eq => [
+            GalaxyEq::Off,
+            GalaxyEq::BassBoost,
+            GalaxyEq::Soft,
+            GalaxyEq::Dynamic,
+            GalaxyEq::Clear,
+            GalaxyEq::TrebleBoost,
+            GalaxyEq::Unknown(9),
+        ]
+        .into_iter()
+        .map(Request::SetEq)
+        .collect(),
+        Kind::TouchLock => bools(Request::SetTouchLock),
+        Kind::Touch => touch_values(),
+        Kind::NoiseCycle => noise_cycle_values(),
+        Kind::DetectConversations => bools(Request::SetDetectConversations),
+        Kind::ConversationTimeout => [
+            ConversationTimeout::Seconds5,
+            ConversationTimeout::Seconds10,
+            ConversationTimeout::Seconds15,
+            ConversationTimeout::Unknown(9),
+        ]
+        .into_iter()
+        .map(Request::SetConversationTimeout)
+        .collect(),
+        Kind::StereoBalance => bytes(Request::SetStereoBalance),
+        Kind::Sidetone => bools(Request::SetSidetone),
+        Kind::OneEarbud => bools(Request::SetOneEarbud),
+        Kind::OutsideDoubleTap => bools(Request::SetOutsideDoubleTap),
+        Kind::AmbientCustom => ambient_custom_values(),
     }
-    for left in &sets {
-        for right in &sets {
-            all.push(Request::SetNoiseCycle(NoiseCycle {
-                left: *left,
-                right: *right,
-            }));
-        }
-    }
-    for r in &all {
-        assert!(is_listed(r));
+}
+
+/// Every value of every `Request` variant.
+fn every_request() -> Vec<Request> {
+    let all: Vec<Request> = KINDS.iter().flat_map(|k| values_of(*k)).collect();
+    // `values_of` must hand back requests of the kind it was asked for.
+    for k in KINDS {
+        assert!(
+            values_of(*k).iter().all(|r| kind_of(r) == *k),
+            "{k:?} has a value of another kind"
+        );
+        assert!(!values_of(*k).is_empty(), "{k:?} has no values");
     }
     all
 }
 
 #[test]
 fn guard_lists_do_not_overlap() {
-    for (id, name) in SENT_ID_ALLOWLIST {
+    for (id, name) in SENT_IDS {
         assert!(
-            !SENT_ID_DENYLIST.iter().any(|(d, _)| *d == id),
+            !NEVER_SENT_IDS.iter().any(|(d, _)| *d == id),
             "{name} ({id:#04x}) is in both lists"
         );
     }
@@ -978,7 +944,7 @@ fn every_encoded_request_uses_an_allowed_id() {
         for r in every_request() {
             if let Ok(frame) = r.frame(m) {
                 assert!(
-                    SENT_ID_ALLOWLIST.iter().any(|(id, _)| *id == frame.id),
+                    SENT_IDS.iter().any(|(id, _)| *id == frame.id),
                     "{r:?} on {} encodes id {:#04x}, which is not in the allowlist",
                     m.name,
                     frame.id
@@ -987,9 +953,21 @@ fn every_encoded_request_uses_an_allowed_id() {
             }
         }
     }
-    let listed: std::collections::BTreeSet<u8> =
-        SENT_ID_ALLOWLIST.iter().map(|(id, _)| *id).collect();
+    let listed: std::collections::BTreeSet<u8> = SENT_IDS.iter().map(|(id, _)| *id).collect();
     assert_eq!(seen, listed, "the allowlist and the ids encoded differ");
+}
+
+// The guard is in production code too: an id that is not listed cannot leave `frame()`.
+#[test]
+fn an_id_that_is_not_listed_is_refused() {
+    for (id, name) in SENT_IDS {
+        assert_eq!(check_sent(id), Ok(()), "{name}");
+    }
+    for id in 0..=u8::MAX {
+        if SENT_IDS.iter().all(|(listed, _)| *listed != id) {
+            assert_eq!(check_sent(id), Err(MessageError::NotSent { id }));
+        }
+    }
 }
 
 // Independent of the allowlist: no encoded id is a command that must never be sent.
@@ -998,7 +976,7 @@ fn no_encoded_request_uses_a_denied_id() {
     for m in &GALAXY_MODELS {
         for r in every_request() {
             let Ok(frame) = r.frame(m) else { continue };
-            if let Some((_, name)) = SENT_ID_DENYLIST.iter().find(|(id, _)| *id == frame.id) {
+            if let Some((_, name)) = NEVER_SENT_IDS.iter().find(|(id, _)| *id == frame.id) {
                 panic!(
                     "{r:?} on {} encodes id {:#04x} = {name}, a command that must never be sent",
                     m.name, frame.id

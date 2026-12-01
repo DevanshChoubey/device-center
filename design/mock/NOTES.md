@@ -186,3 +186,13 @@ text column in a 700 px page is about 222 pt, so every three-battery card wrappe
 Home alone now has `.content-inner.home { max-width: 760px }` (index.html:157; `render()` toggles
 the class). Device pages, Settings, Add and the sub pages keep 700 px. Below that width the cards
 shrink and the pills wrap as before.
+
+## Galaxy Sound: equalizer read-only (galaxy-rf-hotfix, controller ruling 2026-12-01)
+
+BudsLink's equalizer id for Galaxy Buds is Samsung's RF test command, so equalizer changes are
+turned off. On the Galaxy Sound page the six presets are drawn disabled (they still show the
+device's reading), a click does nothing, and the line under them always starts with "Equalizer
+changes are turned off in this version while a safety fix is checked." followed by any read-status
+text (the earbuds did not answer, unrecognised value). The equalizer has no pending or failed
+state any more. Balance is the only writable control on the page. Restore the old behaviour only
+after the equalizer id and payload are checked on real hardware.

@@ -191,6 +191,65 @@ fn bal_failed_still() {
     assert_eq!(rig.sliders()[0].2, 16.0);
 }
 
+// engineering rule A5: Try again is the user's own click and sends one request. (Converted from
+// the equalizer version: the Sound page's only writable control is now the balance slider.)
+#[test]
+fn bal_try_again_sends_one_request() {
+    let mut rig = balance_written("14:28:07");
+    let id = rig.device().id;
+    assert!(!rig.core().write_pending(id));
+    let sets = |rig: &Rig| {
+        rig.written_chunks()
+            .iter()
+            .filter(|c| c.get(3) == Some(&0x8F))
+            .count()
+    };
+    let before = sets(&rig);
+    assert_eq!(before, 1, "the first write");
+    rig.click("Try again");
+    assert!(rig.core().write_pending(id));
+    rig.advance_ms(500);
+    assert_eq!(sets(&rig), before + 1, "exactly one more request");
+}
+
+/// A rig on the balance fixture whose write at 14:28:01 is given up at 14:28:07 (the session's
+/// 5 s wait), checked to offer "Try again" while connected; then the link drops at 14:28:20 and
+/// the device stays away (rig at 14:28:30).
+fn balance_failed_then_dropped() -> Rig {
+    let opts = ReplayOptions {
+        disconnect_at_ms: Some(20_000),
+        gone_at_ms: Some(20_000),
+        ..ReplayOptions::default()
+    };
+    let mut rig = Rig::new(
+        "galaxy_mock_write_bal_never_derived.txt",
+        opts,
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(SubPage::GalaxySound));
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    rig.at("14:28:07");
+    assert!(!rig.disabled("Try again"), "offered while connected");
+    rig.at("14:28:30");
+    rig
+}
+
+// Plan :727, mock :1012, :1024. Review wb-app I3 (a): the balance write was not confirmed, then
+// the link dropped; the line stays, its "Try again" is off and a click on it sends nothing.
+#[test]
+fn bal_try_again_is_off_after_the_link_drops() {
+    let mut rig = balance_failed_then_dropped();
+    assert!(shows(&rig, "did not confirm stereo balance"));
+    assert!(rig.all_disabled("Try again"));
+    rig.advance_ms(1_000);
+    let before = rig.written_chunks().len();
+    assert!(rig.click_each("Try again") > 0);
+    rig.advance_ms(1_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
 // mock :1082-1083 with the link dropped: every control is off, nothing reads as live.
 #[test]
 fn sound_stale_presets_disabled() {
