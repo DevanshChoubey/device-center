@@ -79,8 +79,11 @@ pub(crate) const OWED_FORGET: Duration = Duration::from_secs(30);
 pub(crate) struct Owed {
     /// The function of the request.
     pub(crate) function: u16,
-    /// When the debt is forgotten.
+    /// When the debt is forgotten (never later than `natural`).
     pub(crate) forget_at: Instant,
+    /// When the debt would be forgotten by its own request alone: its expiry + 30 s. A debt
+    /// forgotten earlier leaves a ghost until then (amendment 3b).
+    pub(crate) natural: Instant,
 }
 
 /// Requests waiting to go out, and the one in flight.
@@ -91,6 +94,10 @@ pub(crate) struct Queue {
     /// Replies owed for requests that expired, oldest first. Each frame of the function pays off
     /// exactly one, until the debt is forgotten.
     owed: Vec<Owed>,
+    /// Debts forgotten earlier than their own natural time live on as ghosts until that time: a
+    /// reply that pays nothing may still be one of them, so while any ghost lives no frame decides
+    /// a write as confirmed (amendment 3b).
+    ghosts: Vec<Instant>,
 }
 
 impl Queue {
@@ -143,9 +150,12 @@ impl Queue {
             && flight.is_get
         {
             let own = now.checked_add(OWED_FORGET).unwrap_or(now);
+            let forget_at = flight.cap.map_or(own, |cap| cap.min(own));
+            self.ghost_if_earlier(forget_at, own);
             self.owe(Owed {
                 function: flight.function,
-                forget_at: flight.cap.map_or(own, |cap| cap.min(own)),
+                forget_at,
+                natural: own,
             });
         }
         expired
@@ -156,9 +166,23 @@ impl Queue {
         self.owed.push(owed);
     }
 
-    /// Drops the debts forgotten by `now`.
+    /// Drops the debts forgotten by `now`, and the ghosts that lapsed.
     fn forget(&mut self, now: Instant) {
         self.owed.retain(|o| o.forget_at > now);
+        self.ghosts.retain(|g| *g > now);
+    }
+
+    /// A debt due at `natural` is forgotten at `forget_at`: if that is earlier, it is a ghost
+    /// until `natural` (amendment 3b).
+    pub(crate) fn ghost_if_earlier(&mut self, forget_at: Instant, natural: Instant) {
+        if forget_at < natural {
+            self.ghosts.push(natural);
+        }
+    }
+
+    /// Whether a ghost lives at `now`: no frame may decide a write as confirmed.
+    pub(crate) fn ghost_live(&self, now: Instant) -> bool {
+        self.ghosts.iter().any(|g| *g > now)
     }
 
     /// A frame for `function` arrived: if a reply is owed for it, the oldest debt is paid off and
@@ -171,8 +195,13 @@ impl Queue {
             return false;
         };
         let paid = self.owed.remove(index);
+        let mut ghost = None;
         if let Some(next) = self.owed.iter_mut().find(|o| o.function == function) {
             next.forget_at = next.forget_at.min(paid.forget_at);
+            ghost = Some((next.forget_at, next.natural));
+        }
+        if let Some((forget_at, natural)) = ghost {
+            self.ghost_if_earlier(forget_at, natural);
         }
         if let Some(flight) = self.flight.as_mut().filter(|f| f.function == function) {
             flight.cap = Some(flight.cap.map_or(paid.forget_at, |c| c.min(paid.forget_at)));

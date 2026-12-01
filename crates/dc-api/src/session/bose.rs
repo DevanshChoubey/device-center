@@ -69,7 +69,7 @@ pub(crate) async fn run_bose(
 }
 
 /// [`run_bose`] with the hold limit of a queued write set by the caller (tests shorten it).
-pub(crate) async fn run_held(
+async fn run_held(
     link: Link,
     model: &'static BoseModel,
     clock: Clock,

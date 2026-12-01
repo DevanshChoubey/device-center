@@ -539,6 +539,8 @@ impl Session {
     /// between (audit B1 and R).
     pub(super) async fn start_queued(&mut self) -> Result<(), Stop> {
         self.drain_rx()?;
+        // A hold that ran out while this turn's frames were handled ends here, not on the wire.
+        self.hold_expired(Instant::now());
         let Some(QueuedWrite { setting, reply, .. }) = self.queued.take() else {
             return Ok(());
         };
@@ -606,6 +608,11 @@ impl Session {
             return Report::Other;
         };
         if function_of(message) != request_function(&write.current) {
+            return Report::Other;
+        }
+        // A ghost is live: this frame may be the reply of a debt forgotten early, so it never
+        // decides the write (it is applied as a reading; the write ends unconfirmed).
+        if self.queue.ghost_live(Instant::now()) {
             return Report::Other;
         }
         // Only an equalizer write has intermediate reports; every other request ends at the
@@ -684,14 +691,19 @@ impl Session {
             false
         } else {
             let paid = write.debts.remove(0);
+            let mut ghost = None;
             if let Some(next) = write.debts.first_mut() {
                 next.forget_at = next.forget_at.min(paid.forget_at);
+                ghost = Some((next.forget_at, next.natural));
             }
             write.paid_forget = Some(
                 write
                     .paid_forget
                     .map_or(paid.forget_at, |f| f.min(paid.forget_at)),
             );
+            if let Some((forget_at, natural)) = ghost {
+                self.queue.ghost_if_earlier(forget_at, natural);
+            }
             true
         }
     }
@@ -712,7 +724,10 @@ impl Session {
         if self.queued.as_ref().is_some_and(|q| q.deadline <= now)
             && let Some(queued) = self.queued.take()
         {
-            debug!("write refused: held 5 s behind queued requests");
+            debug!(
+                hold_ms = u64::try_from(self.hold_max.as_millis()).unwrap_or(u64::MAX),
+                "write refused: held behind queued requests past its limit"
+            );
             let _ = queued.reply.send(Err(ApiError::TooManyRequests));
         }
     }
@@ -732,12 +747,14 @@ impl Session {
                 let function = request_function(&write.current);
                 let own = now.checked_add(OWED_FORGET).unwrap_or(now);
                 let forget_at = write.paid_forget.map_or(own, |paid| paid.min(own));
+                self.queue.ghost_if_earlier(forget_at, own);
                 for owed in write.debts.drain(..) {
                     self.queue.owe(owed);
                 }
                 self.queue.owe(Owed {
                     function,
                     forget_at,
+                    natural: own,
                 });
             }
             self.conclude(false);

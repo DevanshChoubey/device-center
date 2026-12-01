@@ -680,29 +680,9 @@ async fn cnc_push_waiting_in_rx_when_the_write_starts() {
 // own STATUS at 34.1 s does. derived-upstream: setSpatial (`05 0f`), c7d169b; the timing is ours.
 #[tokio::test(start_paused = true)]
 async fn a_timed_out_write_that_paid_no_debt_owes_its_reply_for_30_s() {
-    let gets: Vec<_> = parse(QCUE).unwrap().lines.into_iter().skip(2).collect();
-    let extra = gets
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .zip(0_u64..)
-        .map(|([out, reply], k)| {
-            let at = 1000 + 21 * k;
-            let bytes = hex_line(&out.bytes);
-            if bytes.starts_with("05 0f") {
-                format!("{at} out {bytes}\n")
-            } else {
-                format!(
-                    "{at} out {bytes}\n{} in {}\n",
-                    at + 20,
-                    hex_line(&reply.bytes)
-                )
-            }
-        })
-        .collect::<Vec<String>>()
-        .concat();
     let text = format!(
-        "{QCUE}{extra}28000 out 05 0f 02 01 01\n33500 out 05 0f 02 01 00\n34000 in 05 0f 03 01 01\n34100 in 05 0f 03 01 00\n"
+        "{QCUE}{}28000 out 05 0f 02 01 01\n33500 out 05 0f 02 01 00\n34000 in 05 0f 03 01 01\n34100 in 05 0f 03 01 00\n",
+        refresh_lines(1000, true)
     );
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
@@ -751,7 +731,9 @@ fn refresh_lines(base: u64, drop_spatial: bool) -> String {
 // 1 s (owed, forgotten about 31.3 s). The app then refreshes at 20 s (the reply pays the debt and
 // the GET's own expiry must not start a fresh 30 s), writes at 22 s (NotConfirmed: its reply pays
 // the inherited debt), refreshes at 40 s and writes at 41 s: everything owed was forgotten by
-// 31.3 s, so the write answered at once is Confirmed. Fails if each pay-off restarts the clock.
+// 31.3 s, but the capped GET leaves a ghost until 50.4 s (amendment 3b), so the write answered at
+// once is NotConfirmed; ghost_heal_after_polling_and_the_ghosts_lapse shows it is Confirmed once
+// the ghosts lapse.
 // derived-upstream: setSpatial (`05 0f`), c7d169b; the timing is ours.
 #[tokio::test(start_paused = true)]
 async fn the_debt_clock_does_not_roll_forward_under_polling() {
@@ -773,7 +755,9 @@ async fn the_debt_clock_does_not_roll_forward_under_polling() {
     h.refresh().await;
     h.at(41_000).await;
     let second = h.set(bose(BoseSetting::Spatial(SpatialMode::Off))).await;
-    assert_eq!(outcome(second).await, Ok(WriteOutcome::Confirmed));
+    // Amendment 3b: the GET of the 20 s refresh was capped at the dropped read's time, so a ghost
+    // lives until 50.4 s; the write at 41 s is NotConfirmed (it was Confirmed before the quarantine).
+    assert_eq!(outcome(second).await, Ok(WriteOutcome::NotConfirmed));
     h.at(70_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -819,7 +803,7 @@ async fn a_write_held_behind_queued_gets_ends_after_the_hold_limit() {
         .await;
     h.at(1100).await;
     assert_eq!(
-        rx.await.unwrap(),
+        outcome(rx).await,
         Err(ApiError::TooManyRequests),
         "refused when the hold ends"
     );
@@ -836,4 +820,215 @@ async fn a_write_held_behind_queued_gets_ends_after_the_hold_limit() {
     );
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ---- Amendment 3b (ghost quarantine) -------------------------------------------------------
+// derived-upstream: setSpatial / getSpatial (`05 0f`), c7d169b; the timing and the rule are ours.
+
+fn freshness_of<T>(reading: &Reading<T>) -> Option<Freshness> {
+    match reading {
+        Reading::Value { freshness, .. } => Some(*freshness),
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
+// Refresh 1's spatial GET (out 1147, expires 1397, owed until 31_397) gets no reply in time;
+// its reply arrives at 20_160, while refresh 2's spatial GET (out 20_147) is in flight, so it pays
+// the debt and caps that GET at 31_397 (a ghost lives until 50_397). Refresh 2's own reply is late
+// too. The write goes out at `write_at`; `tail` are the frames after it.
+fn ghost_queue_text(write_at: u64, tail: &str) -> String {
+    let r2 = refresh_lines(20_000, true).replace(
+        "20147 out 05 0f 01 00\n",
+        "20147 out 05 0f 01 00\n20160 in 05 0f 03 01 01\n",
+    );
+    format!(
+        "{QCUE}{}{r2}{write_at} out 05 0f 02 01 01\n{tail}",
+        refresh_lines(1000, true),
+    )
+}
+
+async fn ghost_queue_run(
+    write_at: u64,
+    tail: &str,
+) -> (
+    Result<WriteOutcome, ApiError>,
+    Reading<WriteState<SpatialMode>>,
+) {
+    let text = ghost_queue_text(write_at, tail);
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(write_at).await;
+    let rx = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    let result = outcome(rx).await;
+    h.at(write_at.saturating_add(20_000)).await;
+    let shown = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    (result, shown)
+}
+
+// G4, queue path, STATUS refusal: refresh 2's late reply (Still, equal to the target) arrives
+// before the device's answer to the SET, which refuses (Off). A ghost is live, so the late reply
+// never decides the write.
+#[tokio::test(start_paused = true)]
+async fn ghost_queue_path_status_refusal_is_not_confirmed() {
+    let tail = "32010 in 05 0f 03 01 01\n32020 in 05 0f 03 01 00\n";
+    let (result, _) = ghost_queue_run(32_000, tail).await;
+    assert_eq!(result, Ok(WriteOutcome::NotConfirmed));
+}
+
+// G4, queue path, ERROR refusal.
+#[tokio::test(start_paused = true)]
+async fn ghost_queue_path_error_refusal_is_not_confirmed() {
+    let tail = "32010 in 05 0f 03 01 01\n32020 in 05 0f 04 01 05\n";
+    let (result, _) = ghost_queue_run(32_000, tail).await;
+    assert_eq!(result, Ok(WriteOutcome::NotConfirmed));
+}
+
+// G5 inside a live ghost: the late reply differs (Off) and the device applies the write (Still).
+// The write ends NotConfirmed (errs safe) and the reading still follows the device.
+#[tokio::test(start_paused = true)]
+async fn ghost_g5_inside_a_live_ghost_is_not_confirmed() {
+    let tail = "32010 in 05 0f 03 01 00\n32020 in 05 0f 03 01 01\n";
+    let (result, shown) = ghost_queue_run(32_000, tail).await;
+    assert_eq!(result, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        shown.value().map(|w| format!("{w:?}")),
+        Some("Confirmed(Still)".to_owned()),
+        "the reading follows the device: {shown:?}"
+    );
+}
+
+// G5 after the ghost lapsed (50_397): no stray reply is left, the device applies the write and
+// answers at once: Confirmed. (A stray late reply that differs would itself decide the write; a
+// reply more than 30 s late is Amendment 2's accepted residual.)
+#[tokio::test(start_paused = true)]
+async fn ghost_g5_after_the_ghost_lapsed_is_confirmed() {
+    let (result, shown) = ghost_queue_run(52_000, "52020 in 05 0f 03 01 01\n").await;
+    assert_eq!(result, Ok(WriteOutcome::Confirmed));
+    assert_eq!(shown, confirmed(SpatialMode::Still, snapshot_at(52_020)));
+}
+
+// G4 on the write path: W1 (Still) at 28_000 takes the debt (owed until 31_397), the debt's late
+// reply pays it at 28_010, W1 times out at 33_000 and its own owed reply inherits 31_397 (a ghost
+// lives until 63_000). W2 (Still) goes out at 33_500; W1's own reply arrives at 33_510; the device
+// then answers `device`.
+async fn ghost_write_run(
+    device: &str,
+) -> (
+    Result<WriteOutcome, ApiError>,
+    Result<WriteOutcome, ApiError>,
+) {
+    let text = format!(
+        "{QCUE}{}28000 out 05 0f 02 01 01\n28010 in 05 0f 03 01 00\n33500 out 05 0f 02 01 01\n33510 in 05 0f 03 01 01\n33520 in {device}\n",
+        refresh_lines(1000, true),
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(28_000).await;
+    let w1 = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    let first = outcome(w1).await;
+    h.at(33_500).await;
+    let w2 = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    let second = outcome(w2).await;
+    h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    (first, second)
+}
+
+#[tokio::test(start_paused = true)]
+async fn ghost_write_path_status_refusal_is_not_confirmed() {
+    let (first, second) = ghost_write_run("05 0f 03 01 00").await;
+    assert_eq!(first, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(second, Ok(WriteOutcome::NotConfirmed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn ghost_write_path_error_refusal_is_not_confirmed() {
+    let (first, second) = ghost_write_run("05 0f 04 01 05").await;
+    assert_eq!(first, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(second, Ok(WriteOutcome::NotConfirmed));
+}
+
+// Heal: one reply dropped at 1 s, the app refreshes every 20 s (each answered), and writes once
+// every ghost has lapsed (the last one at about 70 s): Confirmed.
+#[tokio::test(start_paused = true)]
+async fn ghost_heal_after_polling_and_the_ghosts_lapse() {
+    let text = format!(
+        "{QCUE}{}{}{}{}71000 out 05 0f 02 01 01\n71020 in 05 0f 03 01 01\n",
+        refresh_lines(1000, true),
+        refresh_lines(20_000, false),
+        refresh_lines(40_000, false),
+        refresh_lines(60_000, false),
+    );
+    let (h, _) = qcue_init(&text).await;
+    for at in [1000, 20_000, 40_000, 60_000] {
+        h.at(at).await;
+        h.refresh().await;
+    }
+    h.at(71_000).await;
+    let rx = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// M-1 (queue path): spatial replies dropped at 1 s and 10 s (owed until 31_397 and 40_397). The
+// refresh at 20 s is answered and pays the first, so the second is forgotten with it at 31_397
+// (amendment 3). The refresh at 36 s is therefore answered as a plain reply (Snapshot); with the
+// hand-over removed the second debt would still be owed and the reply would be a late one (Live).
+#[tokio::test(start_paused = true)]
+async fn two_drops_the_queue_hand_over_forgets_the_second_debt_with_the_first() {
+    let text = format!(
+        "{QCUE}{}{}{}{}",
+        refresh_lines(1000, true),
+        refresh_lines(10_000, true),
+        refresh_lines(20_000, false),
+        refresh_lines(36_000, false),
+    );
+    let (h, _) = qcue_init(&text).await;
+    for at in [1000, 10_000, 20_000, 36_000] {
+        h.at(at).await;
+        h.refresh().await;
+    }
+    h.at(37_000).await;
+    let spatial = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
+    assert_eq!(
+        freshness_of(&spatial),
+        Some(snapshot_at(36_000 + 21 * 7 + 20)),
+        "{spatial:?}"
+    );
+}
+
+// M-1 (write path): drops at 1 s and 10 s; W1 at 25 s takes both, its first reply pays the first,
+// so the second is forgotten with it (31_397). W1 times out at 30 s and returns the second debt.
+// The refresh at 36 s is answered as a plain reply (Snapshot); with the write-side hand-over
+// removed the second debt (40_397) would still be owed and the reply would be Live.
+#[tokio::test(start_paused = true)]
+async fn two_drops_the_write_hand_over_forgets_the_second_debt_with_the_first() {
+    let text = format!(
+        "{QCUE}{}{}25000 out 05 0f 02 01 01\n25010 in 05 0f 03 01 01\n{}",
+        refresh_lines(1000, true),
+        refresh_lines(10_000, true),
+        refresh_lines(36_000, false),
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(10_000).await;
+    h.refresh().await;
+    h.at(25_000).await;
+    let w = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(w).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(36_000).await;
+    h.refresh().await;
+    h.at(37_000).await;
+    let spatial = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
+    assert_eq!(
+        freshness_of(&spatial),
+        Some(snapshot_at(36_000 + 21 * 7 + 20)),
+        "{spatial:?}"
+    );
 }
