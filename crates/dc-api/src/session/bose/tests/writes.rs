@@ -1135,3 +1135,31 @@ async fn start_queued_refuses_a_write_whose_hold_ran_out() {
     session.start_queued().await.unwrap();
     assert_eq!(rx.await.unwrap(), Err(ApiError::TooManyRequests));
 }
+
+// Ruling 3b-d: one spatial reply dropped at 1 s, an answered refresh at 20 s (ghost until 50.4 s).
+// W1 (Still) at 45 s is inside the ghost: the ghost's late reply (45.01 s) is quarantined and W1
+// times out at 50 s, owing no debt, but leaving a short ghost of its own until 60 s. W1's own
+// reply then arrives 6 s past its window (56 s), during the same-mode retry W2 (Still, sent at
+// 55 s); the device then refuses W2 (Off). The late reply must not confirm W2.
+// derived-upstream: setSpatial (`05 0f`), c7d169b; the timing and the rule are ours.
+#[tokio::test(start_paused = true)]
+async fn ghost_own_late_reply_cannot_confirm_the_same_mode_retry() {
+    let text = format!(
+        "{QCUE}{}{}45000 out 05 0f 02 01 01\n45010 in 05 0f 03 01 00\n55000 out 05 0f 02 01 01\n56000 in 05 0f 03 01 01\n56020 in 05 0f 03 01 00\n",
+        refresh_lines(1000, true),
+        refresh_lines(20_000, false),
+    );
+    let (h, _) = qcue_init(&text).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(45_000).await;
+    let w1 = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(w1).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(55_000).await;
+    let w2 = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    assert_eq!(outcome(w2).await, Ok(WriteOutcome::NotConfirmed));
+    h.at(80_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

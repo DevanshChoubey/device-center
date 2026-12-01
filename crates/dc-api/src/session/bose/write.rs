@@ -41,6 +41,12 @@ use crate::{ApiError, Setting, WriteOutcome};
 /// How long the device has to report the value (the wait the Sony and Galaxy sessions use).
 pub(super) const WRITE_WAIT: Duration = Duration::from_secs(5);
 
+/// How long past its window a quarantined write's own reply is still expected: until then the
+/// write leaves a ghost of its own, so that reply cannot decide the next write (ruling 3b-d). It
+/// is two reply timeouts ([`WRITE_WAIT`]); a reply later than that, behind a late ghost reply, is
+/// an accepted residual.
+pub(super) const OWN_REPLY_TAIL: Duration = Duration::from_secs(10);
+
 /// How long a write may wait behind queued requests before it is refused with
 /// [`ApiError::TooManyRequests`] (amendment 2(b), (c): a bounded hold ending in a typed result).
 pub(super) const HOLD_MAX: Duration = Duration::from_secs(5);
@@ -758,7 +764,12 @@ impl Session {
                     self.queue.owe(owed);
                 }
                 // A reply that was received and quarantined is not owed any more (ruling 3b-c).
-                if !write.quarantined {
+                if write.quarantined {
+                    // Its own reply was received, but a slightly late one could still be taken
+                    // for the next write's: a short ghost of its own (ruling 3b-d).
+                    let tail = now.checked_add(OWN_REPLY_TAIL).unwrap_or(now);
+                    self.queue.ghost_if_earlier(now, tail);
+                } else {
                     self.queue.ghost_if_earlier(forget_at, own);
                     self.queue.owe(Owed {
                         function,
