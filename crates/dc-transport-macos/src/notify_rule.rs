@@ -79,6 +79,32 @@ impl PowerWatch {
     }
 }
 
+/// Failed registration polls (2 s each) after which one warning is logged: about 60 s.
+pub const REGISTRATION_WARN_AFTER: u32 = 30;
+
+/// Counts consecutive power polls on which the adapter was ready but connect notifications were
+/// still not registered, and says when to log the one warning of the streak (review r3).
+///
+/// A streak ends when registration succeeds or the adapter is no longer `Ready`; a later streak
+/// warns again. Pure, so the count is tested without a run loop.
+#[derive(Debug, Default)]
+pub struct RegistrationStreak {
+    failed_polls: u32,
+}
+
+impl RegistrationStreak {
+    /// Records one power poll. `true` exactly once per streak, on the poll that makes it
+    /// [`REGISTRATION_WARN_AFTER`] failures long.
+    pub fn observe(&mut self, ready: &Result<(), MacError>, registered: bool) -> bool {
+        if registered || ready.is_err() {
+            self.failed_polls = 0;
+            return false;
+        }
+        self.failed_polls = self.failed_polls.saturating_add(1);
+        self.failed_polls == REGISTRATION_WARN_AFTER
+    }
+}
+
 /// The events for one connect (`connected: true`) or disconnect callback of the device at `addr`.
 ///
 /// Unpaired devices give nothing. The first time a paired address is seen the result is
@@ -154,6 +180,47 @@ mod tests {
         assert!(!registration_due(&Ok(()), true));
         assert!(!registration_due(&Err(MacError::AdapterMissing), false));
         assert!(!registration_due(&Err(MacError::PermissionDenied), false));
+    }
+
+    #[test]
+    fn a_long_failed_registration_streak_warns_once() {
+        // Review r3: one warning after about 60 s (30 polls of 2 s) with the adapter ready.
+        let mut streak = RegistrationStreak::default();
+        for _ in 1..REGISTRATION_WARN_AFTER {
+            assert!(!streak.observe(&Ok(()), false));
+        }
+        assert!(streak.observe(&Ok(()), false));
+        for _ in 0..100 {
+            assert!(
+                !streak.observe(&Ok(()), false),
+                "not again in the same streak"
+            );
+        }
+    }
+
+    #[test]
+    fn a_streak_ends_on_success_or_when_the_adapter_is_not_ready() {
+        let mut streak = RegistrationStreak::default();
+        for _ in 1..REGISTRATION_WARN_AFTER {
+            assert!(!streak.observe(&Ok(()), false));
+        }
+        // Registered: the streak is over, so the next failures count from zero.
+        assert!(!streak.observe(&Ok(()), true));
+        for _ in 1..REGISTRATION_WARN_AFTER {
+            assert!(!streak.observe(&Ok(()), false));
+        }
+        // The adapter went off: not a failure of a ready adapter, and it resets the count.
+        assert!(!streak.observe(&Err(MacError::AdapterOff), false));
+        for _ in 1..REGISTRATION_WARN_AFTER {
+            assert!(!streak.observe(&Ok(()), false));
+        }
+        assert!(streak.observe(&Ok(()), false));
+        // A new streak warns again.
+        assert!(!streak.observe(&Ok(()), true));
+        for _ in 1..REGISTRATION_WARN_AFTER {
+            assert!(!streak.observe(&Ok(()), false));
+        }
+        assert!(streak.observe(&Ok(()), false));
     }
 
     #[test]

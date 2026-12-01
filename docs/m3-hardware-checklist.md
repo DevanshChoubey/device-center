@@ -83,6 +83,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   - Switch the headphones off: the page marks values as earlier or stale and shows the link
     lost. Switch them on: it recovers.
   - No console window opens.
+  - From PowerShell or cmd, `.\device-center.exe --version` and `--help` print to that console
+    (`pending`: the parent-console attach); redirected to a file, they write the file.
 - **W-9 Bluetooth off** (`pending`: that `Radio.StateChanged` reaches the watcher, and that
   `DeviceWatcher.Stopped` fires if the watcher aborts). Turn
   Bluetooth off in Settings, then `.\dcx.exe list`. Expect exactly
@@ -109,11 +111,13 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   is retried: both show only as the same "not opened" log lines and a late recovery.)
 - **W-9c Radio change with nothing followed, and no adapter at start** (`pending`: the whole
   row; `Radio.StateChanged` and `BluetoothAdapter.GetDefaultAsync` with no adapter). Needs no
-  headphones: unpair or leave the XM4 switched off. (1) With Bluetooth off in Settings, start
-  the app and open Add device: it shows "Bluetooth is off" (the main window draws no
-  listing error). Turn Bluetooth on: within a few seconds the Add-device screen starts scanning
-  and a paired device's card appears without any connect event; `dcx --log debug list` shows the
-  relist line. No restart. Turn it off and on again: same each
+  headphones: leave the XM4 paired and switched off, so its card shows as not connected. (1) Start
+  `dcx --log debug watch <id>` in a terminal and leave it open (`dcx list` lists once and exits, so it
+  cannot show this). With Bluetooth off in Settings, start the app: the XM4 card is not
+  connected (Windows has no scan, so Add device shows its "not on this platform" banner and never
+  "Bluetooth is off"; the main window draws no listing error). Turn Bluetooth on: within a few
+  seconds the XM4 card is still listed, still not connected, and the running `dcx watch <id>` prints
+  the relist line, with no connect event and no restart. Turn it off and on again: same each
   time. (2) Disable the Bluetooth adapter in Device Manager, then start the app (the way a
   login start can run before the adapter exists). It must start and stay open, not exit with
   "no Bluetooth adapter". Enable the adapter: within about a minute (the lookup is retried 2 s,
@@ -172,10 +176,13 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   whole row; that `IOBluetoothHostController.powerState` is readable and changes within the 2 s
   poll, that `registerForConnectNotifications` works with no controller, and that a nil
   `defaultController` or power state `0xFF` is what macOS reports before `bluetoothd` is ready).
-  (1) Switch the XM4 off. With the app open, turn Bluetooth off in Control Center, then on:
-  within about 3 s Add device stops saying "Bluetooth is off" and a paired device's card
-  appears without any device connecting, without a restart (the main window draws no listing
-  error; `dcx --log debug` shows the relist). Repeat off and on twice. (2) Add the app to System Settings › General › Login
+  (1) Switch the XM4 off and leave it paired. Start `dcx --log debug watch <id>` in a terminal and
+  leave it open (`dcx list` lists once and exits, so it cannot show this), and open the app.
+  Turn Bluetooth off in Control Center, then on: within about 3 s the running `dcx watch <id>` prints
+  the relist line and the XM4 card is listed as not connected, without any device connecting and
+  without a restart. (macOS has no scan, so Add device shows its "not on this platform" banner
+  and never "Bluetooth is off"; the main window draws no listing error.) Repeat off and on
+  twice. (2) Add the app to System Settings › General › Login
   Items, restart the Mac and log in: the app must start and, once Bluetooth is ready (give it a
   minute), show the paired devices without a restart. If it shows an error that never clears,
   that is a failure to record, with `dcx --log debug list` output taken at the same moment.
@@ -183,7 +190,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   Bluetooth on the XM4 reconnects and the card recovers (the poll re-registers the disconnect
   notification). (4) If a device that connects after Bluetooth is turned on never shows as
   connected, the connect registration kept failing: it is retried on every 2 s poll, and
-  `dcx --log debug` prints "connect notification not registered yet" until it works. Record how
+  `dcx --log debug watch <id>` prints "connect notification not registered yet" until it works. Record how
   long that took.
 
 ### Linux (BlueZ)
@@ -194,7 +201,7 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   on the adapter object to our stream). Start the app or `dcx watch` with Bluetooth on and no
   paired device connected. `bluetoothctl power off`: Add device shows "Bluetooth is off" and a
   connected card turns not-connected; `power on`: within a few seconds Add device scans again and
-  paired cards appear, with no device connecting (`dcx --log debug` shows the relist). Repeat twice.
+  paired cards appear, with no device connecting (`dcx --log debug watch <id>` shows the relist). Repeat twice.
 - **L-2 No adapter at start** (`pending`: that `Session::default_adapter` fails while there is
   no adapter and that the 2 s poll then finds one). Stop the Bluetooth service
   (`sudo systemctl stop bluetooth`) or unplug a USB adapter, start the app: it must start and

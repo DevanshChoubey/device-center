@@ -22,7 +22,8 @@ use crate::identity_rule::{
     identity_outcome, identity_timed_out, is_current_target,
 };
 use crate::notify_rule::{
-    POWER_POLL, PowerWatch, notify_event, power_poll_due, registration_due, subscription_allowed,
+    POWER_POLL, PowerWatch, RegistrationStreak, notify_event, power_poll_due, registration_due,
+    subscription_allowed,
 };
 use crate::raw::RawEvent;
 use objc2::rc::{Retained, autoreleasepool};
@@ -104,6 +105,8 @@ struct NotifyState {
     tried: BTreeSet<[u8; 6]>,
     /// What the power poll last saw, to report changes (`TransportEvent::Adapter`).
     power: PowerWatch,
+    /// Failed registration polls with the adapter ready, for the one warning per streak.
+    registration: RegistrationStreak,
     /// When the next power poll is due; `None` while nothing is subscribed.
     next_power_poll: Option<Instant>,
 }
@@ -154,6 +157,7 @@ pub(super) fn subscribe(tx: mpsc::Sender<RawEvent>) {
         s.fanout.attach(tx);
         // A new stream gets its own first report (contract clause 2).
         s.power = PowerWatch::default();
+        s.registration = RegistrationStreak::default();
     });
     if registered {
         attach_existing();
@@ -205,6 +209,16 @@ fn poll_power() {
         } else {
             tracing::debug!("connect notification not registered yet; retrying at the next poll");
         }
+    }
+    let registered = with_state(|s| s.connect.is_some()).unwrap_or(false);
+    let warn = with_state(|s| s.registration.observe(&ready, registered)).unwrap_or(false);
+    if warn {
+        // Not silent after all (review r3): the stream stays open and keeps retrying, but
+        // connect events for idle devices are missed until a registration succeeds.
+        tracing::warn!(
+            "connect notifications still not registered after about 60 s with Bluetooth ready; \
+             device connects are not reported until a later poll succeeds"
+        );
     }
     if let Some(event) = event {
         emit(vec![event]);

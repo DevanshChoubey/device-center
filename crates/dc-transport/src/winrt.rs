@@ -9,6 +9,10 @@ use dc_transport_windows::{PnpId, RawDevice, RawEvent, WinError};
 use crate::modalias::modalias_from_pnp;
 use crate::{BtAddr, PairedDevice, TransportError, TransportEvent};
 
+/// Attaches the process to its parent's console (see `dc_transport_windows::attach_parent_console`).
+#[cfg(target_os = "windows")]
+pub use dc_transport_windows::attach_parent_console;
+
 #[cfg(target_os = "windows")]
 use std::sync::Arc;
 

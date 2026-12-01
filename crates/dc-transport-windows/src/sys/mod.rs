@@ -1,8 +1,11 @@
 //! The WinRT calls: adapter state, listing and forget. Tests never reach this module (rule E5);
 //! the hardware checklist covers it.
 
+#![allow(unsafe_code, reason = "Win32 console FFI")]
+
 mod adapter;
 mod cancel;
+mod console;
 mod forget;
 mod list;
 mod open;
@@ -15,6 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use windows::core::Error;
 
+pub use self::console::attach_parent_console;
 use crate::error::{WinError, from_hresult};
 
 /// Maps a WinRT error to a [`WinError`]; no OS string is kept.

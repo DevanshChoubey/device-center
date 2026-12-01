@@ -17,7 +17,9 @@ grep -F '<key>CFBundleIdentifier</key><string>me.devanshchoubey.device-center</s
 grep -F 'me.devanshchoubey.device-center.dcx</string>' "$cli" > /dev/null || fail "dcx bundle id wrong"
 grep -F 'me.devanshchoubey.device-center.probe</string>' "$probe" > /dev/null || fail "probe bundle id wrong"
 grep -F 'rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,' "$cli" > /dev/null || fail "dcx build.rs lacks sectcreate"
-grep -F 'CARGO_CFG_TARGET_OS' "$cli" > /dev/null || fail "dcx build.rs is not macOS-only"
+grep -F 'std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos")' "$cli" > /dev/null \
+  || fail "dcx build.rs lacks the exact != Ok(\"macos\") guard"
+if grep -F 'cargo:warning' "$cli" > /dev/null; then fail "dcx build.rs must fail, not warn"; fi
 grep -F '#![cfg_attr(windows, windows_subsystem = "windows")]' "$root/crates/dc-app/src/main.rs" > /dev/null \
   || fail "dc-app main.rs lacks windows_subsystem"
 if grep -F windows_subsystem "$root/crates/dc-cli/src/main.rs" > /dev/null; then fail "dcx must stay a console program"; fi

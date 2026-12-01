@@ -9,6 +9,7 @@
 //! applied only when the device confirms it (rule A5).
 
 mod confirm;
+mod console;
 mod device_id;
 mod error;
 mod events;
@@ -36,6 +37,7 @@ pub const LOG_TARGETS: &[&str] = &[
 ];
 
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
+pub use console::attach_parent_console;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;
 pub use events::DeviceEvent;
