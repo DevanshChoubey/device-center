@@ -848,7 +848,6 @@ mod tests {
         assert_ne!(h.connected[0].batteries, Vec::new());
     }
 
-
     // derived-doc: design/mock/index.html:612 (the `silent` capsule on the Home card, this commit;
     // owner approval 2026-12-01 in design/mock/NOTES.md): a silent device's card says "Not
     // responding…" in the stale style, in Connected, with its Not responding alert. A real
