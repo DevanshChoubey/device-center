@@ -290,7 +290,9 @@ fn card_text(ui: &mut Ui, card: &Card, pal: &Palette) {
         let (area, _) = ui.allocate_exact_size(mode.size(), Sense::hover());
         ui.painter().galley(area.min, mode, pal.text_2);
     }
-    mini_batteries(ui, &card.batteries, card.off, pal);
+    if !card.batteries.is_empty() {
+        mini_batteries(ui, &card.batteries, card.off, pal);
+    }
     ui.add_space(CARD_FRESH_MARGIN_TOP);
     fresh(ui, &card.fresh, false, pal);
 }

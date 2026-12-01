@@ -299,7 +299,13 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         id: snapshot.id,
         name: display_name(snapshot),
         mode_line: mode_line(snapshot),
-        batteries: galaxy_home::card_batteries(snapshot, batteries(snapshot)),
+        // design/mock/index.html:718 (owner, 2026-12-01): a device that is not connected shows
+        // no battery bars, only the status line.
+        batteries: if matches!(link, LinkView::NotConnected { .. }) {
+            Vec::new()
+        } else {
+            galaxy_home::card_batteries(snapshot, batteries(snapshot))
+        },
         fresh,
         off: !live,
         tone: tone(tone_family(snapshot), position, live),
@@ -782,6 +788,57 @@ mod tests {
             "{:?}",
             card.batteries
         );
+    }
+
+    // derived-doc: design/mock/index.html:718, commit 21ee9f4 (owner's change of
+    // 2026-12-01, NOTES.md "Home card of a device that is not connected"): a not-connected card
+    // draws no battery bars, only the status line.
+    #[test]
+    fn a_not_connected_sony_card_draws_no_battery_pills() {
+        let mut s = studio_cans(72);
+        s.link = LinkState::NotConnected {
+            last_seen: Some(at("2026-11-25T14:00:00Z")),
+        };
+        s.make_stale(at("2026-11-25T14:00:00Z"));
+        let h = home(&[s], &now());
+        let card = &h.not_connected[0];
+        assert!(card.batteries.is_empty(), "{:?}", card.batteries);
+        assert!(
+            card.fresh.text.starts_with("Last seen"),
+            "{}",
+            card.fresh.text
+        );
+    }
+
+    // derived-doc: design/mock/index.html:718 (see above), Galaxy earbuds.
+    #[test]
+    fn a_not_connected_galaxy_card_draws_no_battery_pills() {
+        let h = home(&[crate::view::fixtures::gym_buds()], &now());
+        let card = &h.not_connected[0];
+        assert!(card.batteries.is_empty(), "{:?}", card.batteries);
+        assert!(
+            card.fresh.text.starts_with("Last seen"),
+            "{}",
+            card.fresh.text
+        );
+    }
+
+    // derived-doc: design/mock/index.html:718 (see above), a Galaxy model the app does not port.
+    #[test]
+    fn a_not_connected_unsupported_galaxy_card_draws_no_battery_pills() {
+        let mut s = crate::view::fixtures::gym_buds();
+        s.model = Some("Galaxy Buds2");
+        s.settings = dc_api::SettingsSupport::NotSupported;
+        let h = home(&[s], &now());
+        let card = &h.not_connected[0];
+        assert!(card.batteries.is_empty(), "{:?}", card.batteries);
+    }
+
+    // The same cards connected keep their bars.
+    #[test]
+    fn a_connected_card_keeps_its_battery_pills() {
+        let h = home(&[studio_cans(72)], &now());
+        assert!(!h.connected[0].batteries.is_empty());
     }
 
     // I1 on the card: it draws the batteries and the mode, so its "values from" time is theirs,
