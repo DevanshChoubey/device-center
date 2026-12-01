@@ -36,7 +36,7 @@ menu bar behind the tray keeps its blur too). Layout, tone,
 glass sidebar tint and colours are otherwise unchanged. Works in both themes. Every screen must draw
 both materials.
 
-**Wind (WH-1000XM4).** Wind added to the XM4 listening control, owner, 2026-11-30. Four segments share the width evenly; the tray popover drops the segment icons when a device has four modes.
+**Wind (WH-1000XM4).** Wind added to the XM4 listening control, owner, 2026-11-30. Four segments share the width evenly; the tray popover drops the segment icons when a device has four modes. UX review P0-7 (proposed, controller ruling 2026-12-01): with four modes the main strip uses the short labels "Noise Cancelling", "Wind", "Ambient", "Off"; the full name ("Wind Noise Reduction", "Ambient Sound") stays in the tooltip, the accessible name and the status line under the strip. See "UX review P0" below.
 
 Tray pending segment: dashed outline, no spinner, controller ruling 2026-11-30
 
@@ -52,16 +52,28 @@ the name, and one status line: "61% · Ambient Sound", "Link lost at 14:29" in o
 …" for not-connected devices (never a percentage that looks current). Footer: an Add device capsule
 and a round Settings button.
 
+**Sidebar groups (UX review P0-2, proposed, controller ruling 2026-12-01; replaces "only `off` leaves
+Connected").** Devices are grouped by whether the link is up now. **Connected:** Live, Snapshot,
+Syncing, Earlier, NoValues, Busy, Not responding, audio only. **Not connected:** Not connected,
+Connecting, Reconnecting, Link lost; sorted Link lost first, then Reconnecting and Connecting, then
+Not connected. Lost and Reconnecting rows (and cards) keep their dated values and bars; only a plain
+Not connected card drops its bars (the owner's 2026-12-01 ruling above is unchanged). Not responding
+stays in Connected because the link is up. A group heading with no devices is not drawn, and its count
+follows the group. The Home head line lists only non-zero parts and counts a device once, for example
+"4 connected · 1 link lost · 1 not connected", "2 connected", or "3 connected (1 not responding)";
+never "0 not connected". Mock: `linkUp()`, `groups()` and `headLine()` in `index.html`; the sidebar,
+Home and tray all use them.
+
 ## Surfaces
 
 | Surface | How to reach it | What it shows |
 | --- | --- | --- |
-| Tray / menu-bar popover | Right of the window (headphone icon in the fake menu bar toggles it) | Each connected device: battery per part, freshness, one-click listening mode; not-connected devices with Connect |
-| Home | Sidebar > Home | Needs attention (low battery, link lost, unconfirmed change, unreported reading), connected and not-connected device cards |
-| Headphones page | Sidebar > Studio Cans | Header with battery and freshness, listening mode (Noise Cancelling / Wind Noise Reduction / Ambient / Off, ambient level, focus on voice), More: Sound, Controls & Gestures, Battery, Connection, About; Forget |
+| Tray / menu-bar popover | Right of the window (headphone icon in the fake menu bar toggles it) | Each connected device: battery per part, freshness, one-click listening mode; not-connected devices (and link-lost ones, with their dated values) with Open Bluetooth settings, no Connect yet (gap G6) |
+| Home | Sidebar > Home | Needs attention (low battery, link lost, unconfirmed change, unreported reading), Connected and Not connected device cards grouped by link (see Sidebar groups); with no devices, the first-run state |
+| Headphones page | Sidebar > Studio Cans | Header with battery and freshness, listening mode (Noise Cancelling / Wind / Ambient / Off, full names in the tooltip, ambient level, focus on voice), More: Sound, Controls & Gestures, Battery, Connection, About; Forget |
 | Earbuds page | Sidebar > Commute Buds | Left / right / case battery (case not reported), ear state, listening mode, Ear Detection, Find My Buds (confirmed, hearing warning) |
 | Watch page | Sidebar > Run Watch | Steps, heart rate, sleep with sync time; health data stays on this computer; Notifications opt-in per category; Health & Activity export/delete; Find My Watch |
-| Not-connected device | Sidebar > Gym Buds | Dimmed header, last-seen banner with Connect, last known values, controls off |
+| Not-connected device | Sidebar > Gym Buds | Dimmed header, last-seen banner with Open Bluetooth settings (no Connect yet, gap G6), last known values, controls off |
 | Device without controls | Sidebar > Field Mic | Says plainly there are no controls for this model and where its battery comes from |
 | Sub pages | Any row in More | Sound (EQ preset, 5 bands, Clear Bass, DSEE), Controls, Battery, Connection, About, Ear detection, Notifications, Health |
 | Add device | Sidebar footer | Nearby devices while scanning, supported or audio-only |
@@ -74,7 +86,7 @@ and a round Settings button.
   until the device confirms it. With "Never confirms", it fails with "Still on …" and Try again,
   and Home lists it under Needs attention (rule A5).
 - Unknown battery shows "—" with "not reported", never 0% (rule A1).
-- Link dropped: orange freshness line, banner, grey battery, controls disabled (rule A2).
+- Link dropped: orange freshness line, banner with Open Bluetooth settings, grey battery, controls disabled (rule A2).
 - Not responding (a connected device that stopped answering; "Not responding" in the Link control):
   after 60 s with no frame from a connected device the app asks it its status once; with no reply
   within 5 s the screen leaves "Connected · last read 14 min ago" and draws what Reconnecting
@@ -177,13 +189,13 @@ Owner, 2026-12-01: "when not connected just show not connected not the various L
 bars". A Home card of a not-connected device (link `off`) draws no battery bars: only the name and
 the status line ("Not connected", or "Last seen ..." where the card has it). Connected, connecting,
 stale and not-responding cards keep their bars. Never a skeleton here. The sidebar row is unchanged.
-Mock: `card()` in `pageHome` skips `mini(d)` when `d.link === "off"` (index.html:718).
+Mock: `card()` in `pageHome` skips `mini(d)` when `d.link === "off"`.
 
 ## Home column is wider than the other pages (decided by the controller on the owner's delegation, 2026-12-01)
 
 Three battery pills at the mock's 12 px gap need about 247 pt even at 100/100/100, and the card's
 text column in a 700 px page is about 222 pt, so every three-battery card wrapped to a second row.
-Home alone now has `.content-inner.home { max-width: 760px }` (index.html:157; `render()` toggles
+Home alone now has `.content-inner.home { max-width: 760px }` (the `.content-inner.home` rule; `render()` toggles
 the class). Device pages, Settings, Add and the sub pages keep 700 px. Below that width the cards
 shrink and the pills wrap as before.
 
@@ -196,3 +208,178 @@ changes are turned off in this version while a safety fix is checked." followed 
 text (the earbuds did not answer, unrecognised value). The equalizer has no pending or failed
 state any more. Balance is the only writable control on the page. Restore the old behaviour only
 after the equalizer id and payload are checked on real hardware.
+
+## UX review P0 (proposed, controller rulings 2026-12-01; not owner-approved)
+
+Source: `docs/reviews/2026-12-01-ux-review.md`, section 2, P0-1 to P0-7. Where the controller ruled
+differently, the ruling wins and is named below. Mock panel group "UX review P0": Window size,
+Window chrome, Devices. URL presets: `#win=760`, `#chrome=mac`, `#devices=none`,
+`#focus=<css selector>` (review aid: puts keyboard focus on an element after the first draw).
+Screenshots of every new state, both themes, at 1140 and 760 wide:
+`.superpowers/sdd/m3/ux-p0-mock-shots/` (local, not committed).
+
+**P0-1 Window.** The window is resizable. Minimum 720 x 560; default 1140 x 780, clamped to 90% of
+the monitor's work area. Below 900 pt wide the sidebar collapses to a 72 pt rail: Home with its
+Needs-attention badge, one battery ring with the device icon per device (name and status in the
+tooltip and the accessible name; a thin rule separates Connected from Not connected), Add (+) and
+Settings at the bottom. The mock draws it as a state (Window size 860 / 760 / 720; the rail is on for
+every size under 900). Under 640 pt of content width the listening strip drops its icons and keeps
+one-line labels. The review's single pane under 760 pt (Home as the device list, "Devices" back
+button) is **not** adopted: the controller's ruling collapses at 900 and the rail holds to the 720
+minimum. Open question for the owner. Window chrome follows the OS: Linux and Windows draw minimize,
+maximize and close with standard glyphs on the right (close goes red on hover); macOS keeps traffic
+lights on the left. Both variants exist in the mock (Window chrome). Resize hit zones (6 pt edges, 12
+pt corners) and remembered size per monitor are in the review and are not drawn.
+
+**P0-2 Grouping.** See "Sidebar groups" above. Mock states: Headphones link Link lost, Reconnecting,
+Not responding, Connecting each move the device (or not) exactly as the table says.
+
+**P0-3 Not connected and link lost.** Cards, banners and tray rows for Link lost and Not connected
+carry a secondary button, **Open Bluetooth settings** (the app launches `gnome-control-center
+bluetooth`, `systemsettings kcm_bluetooth`, `ms-settings:bluetooth` or
+`x-apple.systempreferences:com.apple.BluetoothSettings`, and hides the button when none is found).
+Reconnecting and Connecting have no button (an attempt is running). **There is no Connect button
+yet** (controller ruling): dc-api has no connect call, so that stays **gap G6** and the mock's old
+Reconnect, Stop and Connect buttons are gone. Banner copy and the mode status lines follow the
+review's table: "Connection lost at 14:29. Values below are from then. Turn Studio Cans on or bring
+them closer, then connect them in your Bluetooth settings."; "Reconnecting... Values below are from
+14:29. Controls come back when Studio Cans answers."; "Mode from 14:29 · controls are off while
+disconnected"; "Mode from 14:29 · controls come back when it reconnects".
+
+**P0-4 Keyboard focus.** Every focusable control draws one ring: 2 pt `--focus` (the accent), 2 pt
+offset, following the control's radius, for keyboard focus only (`:focus-visible`; a mouse click draws
+none). Rows and Home cards are focusable (`role="button"`, Enter or Space activates). Tab order: the
+title bar is not focusable; focus starts on the first sidebar item (Home); the window buttons are
+last in the order and are never the first stop. In the app, arrow keys move inside a segmented
+control or the mode strip as a radio group (moving never sends; Space or Enter sends), Up and Down
+move through the sidebar, and dialogs start focus on Cancel for destructive confirmations. The mock
+shows the ring only; the arrow-key model is for the build. A group lets the ring out of its rounded
+clip while a child has focus.
+
+**P0-5 Contrast.** The orange, red and green fills stay for dots, bars, icons and tints. Text and
+filled-button labels use new tokens (hex, light / dark):
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--orange-text` | `#8F4B00` | `#FFAA33` | stale, lost, warning text and icons, `.tag.warn` |
+| `--red-text` | `#C62D24` | `#FF5A50` | failure lines, Forget, red button fill |
+| `--green-text` | `#0F6B34` | `#3DDC6F` | `.tag.ok`, done step, charging bolt fill |
+| `--on-tone` | `#14163A` | `#14163A` | label on the selected mode, any device tone |
+| `--on-accent` | `#FFFFFF` | `#14163A` | label on a primary button (`--accent` fill: `#4F5DFF` / `#8090FF`) |
+| `--on-status` | `#FFFFFF` | `#14163A` | label or glyph on a `--red-text` or `--green-text` fill |
+| `--on-orange` | `#1F1100` | `#1F1100` | Home badge number on the orange fill |
+| `--focus` | `#4F5DFF` | `#8090FF` | focus ring (the accent) |
+| `--text-2a` | 66% of `#12141B` | 80% of `#ECEEF6` | secondary text; replaces `--text-2` (60% / 62%, kept in `:root` only because the app's token test pins it) |
+| `--text-3a` | 54% of `#12141B` | 54% of `#ECEEF6` | large or UI-part grey only; replaces `--text-3` (36% / 36%); never small text (Search, counts and the code field now use `--text-2`) |
+
+`--on-tone` is one ink for both themes because the selected mode uses the same tone in both. Ratios
+are WCAG relative luminance, computed on the composited backgrounds of the solid ("Linux, no desktop
+blur") window, #FAFAFB light and #242424 dark, with the sidebar glass and the 30% end of the selected
+row's tone gradient (its darkest/lightest point) worst case. Required: 4.5:1 for text, 3:1 for large
+text and UI parts. Pixel spot checks of rendered screenshots, translucent and solid, agree: stale
+hero capsule 5.9:1 light and 4.8:1 dark, selected sidebar row 4.7:1 light and 4.9:1 dark (Studio Cans,
+Link lost), warning banner text 9.0 to 16.5:1.
+
+| Theme | Pair | On | Ratio | Needs |
+| --- | --- | --- | --- | --- |
+| light | text-2 secondary text | window | 5.83:1 | 4.5:1 |
+| light | text-3 unknown "—" 40 pt, chevrons (large/UI) | window | 3.89:1 | 3:1 |
+| light | orange-text (stale/lost) | window | 6.34:1 | 4.5:1 |
+| light | red-text (failure, Forget) | window | 5.3:1 | 4.5:1 |
+| light | green-text (tag "ok") | window | 6.34:1 | 4.5:1 |
+| light | focus ring --accent (UI part) | window | 4.64:1 | 3:1 |
+| light | text on window | window | 17.63:1 | 4.5:1 |
+| light | text-2 secondary text | card | 5.9:1 | 4.5:1 |
+| light | text-3 unknown "—" 40 pt, chevrons (large/UI) | card | 3.94:1 | 3:1 |
+| light | orange-text (stale/lost) | card | 6.62:1 | 4.5:1 |
+| light | red-text (failure, Forget) | card | 5.52:1 | 4.5:1 |
+| light | green-text (tag "ok") | card | 6.62:1 | 4.5:1 |
+| light | focus ring --accent (UI part) | card | 4.84:1 | 3:1 |
+| light | text on window | card | 18.4:1 | 4.5:1 |
+| light | text-2 on selected sidebar row | worst tone: Grey (not live) #7d8293 | 5.07:1 | 4.5:1 |
+| light | orange-text on selected sidebar row ("Link lost at 14:29") | worst tone: Grey (not live), the only tone a lost device has | 4.65:1 | 4.5:1 |
+| light | focus ring --accent on the sidebar glass (UI part) | sidebar | 4.75:1 | 3:1 |
+| light | text on selected sidebar row | worst tone: Grey (not live) #7d8293 | 12.93:1 | 4.5:1 |
+| light | primary button: --on-accent on --accent | button fill | 4.84:1 | 4.5:1 |
+| light | red button: --on-status on --red-text | button fill | 5.52:1 | 4.5:1 |
+| light | charging bolt: --on-status on --green-text | glyph on badge | 6.62:1 | 3:1 |
+| light | Home badge: --on-orange on --orange | badge fill | 7.33:1 | 4.5:1 |
+| light | selected mode: --on-tone on tone | Sony #6c7bff | 4.91:1 | 4.5:1 |
+| light | selected mode: --on-tone on tone | Galaxy #ec6aa5 | 5.95:1 | 4.5:1 |
+| light | selected mode: --on-tone on tone | Buds #b67cff | 6.07:1 | 4.5:1 |
+| light | selected mode: --on-tone on tone | Gym #2fc9b4 | 8.41:1 | 4.5:1 |
+| light | selected mode: --on-tone on tone | Watch #ff9a3d | 8.25:1 | 4.5:1 |
+| light | selected mode: --on-tone on tone | Mic #93a0b8 | 6.6:1 | 4.5:1 |
+| light | tag ok text on its 20% tint (on card) | card | 5.45:1 | 4.5:1 |
+| light | tag warn text on its 20% tint (on card) | card | 5.53:1 | 4.5:1 |
+| light | tag likely text (--text) on 16% accent tint | card | 14.82:1 | 4.5:1 |
+| light | orange-text on warn banner tint | banner | 5.93:1 | 4.5:1 |
+| light | text on warn banner | banner | 16.5:1 | 4.5:1 |
+| light | warn banner icon --orange-text (UI) | banner | 5.93:1 | 3:1 |
+| dark | text-2 secondary text | window | 9.09:1 | 4.5:1 |
+| dark | text-3 unknown "—" 40 pt, chevrons (large/UI) | window | 4.93:1 | 3:1 |
+| dark | orange-text (stale/lost) | window | 8.17:1 | 4.5:1 |
+| dark | red-text (failure, Forget) | window | 5.05:1 | 4.5:1 |
+| dark | green-text (tag "ok") | window | 8.62:1 | 4.5:1 |
+| dark | focus ring --accent (UI part) | window | 5.43:1 | 3:1 |
+| dark | text on window | window | 13.4:1 | 4.5:1 |
+| dark | text-2 secondary text | card | 8.83:1 | 4.5:1 |
+| dark | text-3 unknown "—" 40 pt, chevrons (large/UI) | card | 4.85:1 | 3:1 |
+| dark | orange-text (stale/lost) | card | 7.91:1 | 4.5:1 |
+| dark | red-text (failure, Forget) | card | 4.89:1 | 4.5:1 |
+| dark | green-text (tag "ok") | card | 8.35:1 | 4.5:1 |
+| dark | focus ring --accent (UI part) | card | 5.26:1 | 3:1 |
+| dark | text on window | card | 12.98:1 | 4.5:1 |
+| dark | text-2 on selected sidebar row | worst tone: Gym #2fc9b4 | 4.61:1 | 4.5:1 |
+| dark | orange-text on selected sidebar row ("Link lost at 14:29") | worst tone: Grey (not live), the only tone a lost device has | 4.59:1 | 4.5:1 |
+| dark | focus ring --accent on the sidebar glass (UI part) | sidebar | 4.42:1 | 3:1 |
+| dark | text on selected sidebar row | worst tone: Gym #2fc9b4 | 6.13:1 | 4.5:1 |
+| dark | primary button: --on-accent on --accent | button fill | 6.1:1 | 4.5:1 |
+| dark | red button: --on-status on --red-text | button fill | 5.67:1 | 4.5:1 |
+| dark | charging bolt: --on-status on --green-text | glyph on badge | 9.68:1 | 3:1 |
+| dark | Home badge: --on-orange on --orange | badge fill | 9.71:1 | 4.5:1 |
+| dark | selected mode: --on-tone on tone | Sony #6c7bff | 4.91:1 | 4.5:1 |
+| dark | selected mode: --on-tone on tone | Galaxy #ec6aa5 | 5.95:1 | 4.5:1 |
+| dark | selected mode: --on-tone on tone | Buds #b67cff | 6.07:1 | 4.5:1 |
+| dark | selected mode: --on-tone on tone | Gym #2fc9b4 | 8.41:1 | 4.5:1 |
+| dark | selected mode: --on-tone on tone | Watch #ff9a3d | 8.25:1 | 4.5:1 |
+| dark | selected mode: --on-tone on tone | Mic #93a0b8 | 6.6:1 | 4.5:1 |
+| dark | tag ok text on its 20% tint (on card) | card | 5.45:1 | 4.5:1 |
+| dark | tag warn text on its 20% tint (on card) | card | 5.23:1 | 4.5:1 |
+| dark | tag likely text (--text) on 16% accent tint | card | 10.01:1 | 4.5:1 |
+| dark | orange-text on warn banner tint | banner | 5.42:1 | 4.5:1 |
+| dark | text on warn banner | banner | 8.9:1 | 4.5:1 |
+| dark | warn banner icon --orange-text (UI) | banner | 5.42:1 | 3:1 |
+
+Not covered by the table, by design: disabled controls (exempt); icon tints beside a text label
+(`.row-icon`, battery bars, freshness dots: redundant with their text); the green switch knob. Under
+the translucent material the background is the desktop, so only the solid-material numbers are
+guaranteed; the wall in the mock is dark-biased and the spot checks pass on it.
+
+**P0-6 First run.** Panel Devices: None. Home shows the title, then centred: the headphones and
+earbuds line art at 120 pt in `--text-3`, the heading "Add your headphones or earbuds", one line
+("Device Center shows battery and changes settings on supported models, fully offline."), a primary
+**Add device** button, and the small honest line "Works with Galaxy Buds and Sony WH-1000XM4 today".
+The count line, Needs attention and the group headings are not drawn. The sidebar shows Home and one
+"No devices yet" line (no empty headings); the tray shows "No devices yet" with Add device. The
+review's Supported models sheet and its "paired but unsupported" list are not drawn (controller
+ruling). This resolves G9.
+
+**P0-7 Wind segment.** The strip's segments are equal cells that centre their own content and clip at
+the cell; icons stay 20 pt and the strip padding 5 pt (the review's 18 pt and 4 pt would move app size constants that widget tests pin; not needed to fix the overlap), labels are one line with an ellipsis, the selected pill fills its cell. With four modes the strip reads "Noise Cancelling", "Wind", "Ambient", "Off";
+the full names are in the tooltip, the accessible name and the status line. The Wind icon no longer
+sits under the selected pill and no label wraps at 760.
+
+## Unknown parts on cards and the tray (owner feedback on PR #121, controller rulings 2026-12-01; proposed)
+
+- **Unknown case:** the mini battery row (Home card, tray) leaves the case out; "Needs attention"
+  already says "Commute Buds case: battery not reported". Nothing is shown as a value.
+- **Unknown bud (L or R), or a single unknown part:** a muted "R —" (or "Battery —") on the same
+  baseline and height as the other pills, no empty battery outline, the dash never wrapped below the
+  letter.
+- **Names:** each pill has a tooltip and an accessible name, "Case 82%", "Right battery not reported".
+  The letters L, R and C stay only as the visible short form on cards and the tray.
+- **Device page hero:** every unknown part is spelled out on one line with its reason, "Case · not
+  reported" (labels Left, Right, Case); never a lone letter.
+- Audit: the sidebar row and the narrow rail show one ring (lowest known part) with no letters; the
+  Add page has no battery pills. Both are unchanged. Mock: `mini()` in `index.html`.
