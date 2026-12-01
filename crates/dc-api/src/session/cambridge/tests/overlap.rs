@@ -289,11 +289,13 @@ async fn a_change_folded_into_a_bands_read_in_flight_still_fails_it_when_it_runs
 
 // derived-upstream: as `a_reading_answered_after_a_get_was_sent_is_not_failed_by_its_expiry`
 // (0x1680 notification, GET 0x1604, reply 0x1704, the SET 0x1605; config QcNtf, QcRsp, :190-195),
-// c7d169b; exec brief Amendment 3. The first re-read (3000) is lost and runs out at 8000. The
-// next one (23000) is answered at once, which pays off the first, so the one after is owed: it is
-// not forgotten 30 s after its own expiry (28000) but together with the first, 30 s after 8000.
-// A write at 40000 is answered at once and is Confirmed; with the clock rolled forward it would
-// pay off the owed record and end NotConfirmed.
+// c7d169b; exec brief Amendments 3 and 3b. The first re-read (3000) is lost and runs out at 8000.
+// The next one (23000) is answered at once, which pays off the first, so the one after is owed: it
+// is not forgotten 30 s after its own expiry (28000) but together with the first, 30 s after
+// 8000 (Amendment 3). Forgetting it early makes it a ghost until its natural forget time (58000,
+// Amendment 3b): the write at 40000 is answered at once but ends NotConfirmed (it was Confirmed
+// before 3b: this outcome is stricter, never looser), and the write at 60000, after the ghost has
+// lapsed, is Confirmed.
 #[tokio::test(start_paused = true)]
 async fn one_dropped_reply_is_forgotten_30_s_after_its_expiry_however_often_the_app_reads() {
     let text = init_then(
@@ -304,7 +306,10 @@ async fn one_dropped_reply_is_forgotten_30_s_after_its_expiry_however_often_the_
          23050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
          40000 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
          40100 out ff 04 00 02 00 1d 16 04 05 00\n\
-         40120 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n",
+         40120 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n\
+         60000 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 11\n\
+         60100 out ff 04 00 02 00 1d 16 04 05 00\n\
+         60120 in ff 04 00 05 00 1d 17 04 05 40 82 80 11\n",
     );
     let mut h = start(&text, None).await;
     h.init_done().await;
@@ -314,7 +319,288 @@ async fn one_dropped_reply_is_forgotten_30_s_after_its_expiry_however_often_the_
     .await;
     h.at(40_000).await;
     let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(60_000).await;
+    let outcome = h.set(LEFT_VOLUME_DOWN).await;
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+const LEFT_VOLUME_DOWN: CambridgeSetting = CambridgeSetting::Touch {
+    side: Side::Left,
+    gesture: Gesture::Double,
+    action: TouchAction::VolumeDown,
+};
+
+// derived-upstream: as above; the frames of `touch_write_is_refused_while_the_gesture_is_being_reread`
+// (0x1680 05, GET 0x1604, reply 0x1704, SET 0x1605), c7d169b; exec brief Amendments 3a and 3b
+// (G4, route 1: the hand-over to the entry still in flight). The first re-read (3000) is late, not
+// lost: it runs out at 8000 and its own reply comes at 30050, which pays it off and hands its
+// forget time (38000) to the second (sent 30000, runs out 35000). The second is not really owed,
+// and its own reply is late too. The write at 38050 goes out after it was forgotten; that reply,
+// equal to the target, arrives before the device's refusal. It must not confirm the write: a ghost
+// is live until the second's natural forget time (65000). It was Confirmed on c2e3fe7.
+#[tokio::test(start_paused = true)]
+async fn g4_a_late_reply_after_the_hand_over_does_not_confirm_a_write_in_flight_route() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         30000 in ff 04 00 01 00 1d 16 80 05\n\
+         30000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         30050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         38050 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+         38150 out ff 04 00 02 00 1d 16 04 05 00\n\
+         38250 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n\
+         38300 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the first late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.at(38_050).await;
+    let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.until("the refusal", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.at(39_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as above; exec brief Amendments 3a and 3b (G4, route 2: the hand-over to a
+// lapsed entry). Two re-reads (3000, 13000) are both late, not lost. The first one's reply (23000)
+// pays it off and pulls the second's forget time back from 48000 to 38000. The write at 38050 then
+// sees the second's own late reply (equal to the target) before the device's refusal. A ghost is
+// live until 48000, so the write ends NotConfirmed. It was Confirmed on c2e3fe7.
+#[tokio::test(start_paused = true)]
+async fn g4_a_late_reply_after_the_hand_over_does_not_confirm_a_write_lapsed_route() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         13000 in ff 04 00 01 00 1d 16 80 05\n\
+         13000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         23000 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         38050 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+         38150 out ff 04 00 02 00 1d 16 04 05 00\n\
+         38250 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n\
+         38300 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the first late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.at(38_050).await;
+    let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(39_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as above; exec brief Amendment 3b (G5). The script of the route 1 test, but the
+// second re-read's late reply differs from the target (the device applied the SET: its own reply,
+// at 38300, is the target). Inside the ghost (until 65000) the write is NotConfirmed whatever the
+// reply says. After it has lapsed, a write is decided by its own reply alone: Confirmed.
+#[tokio::test(start_paused = true)]
+async fn g5_a_write_inside_a_ghost_is_not_confirmed_and_after_it_is() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         30000 in ff 04 00 01 00 1d 16 80 05\n\
+         30000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         30050 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         38050 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 10\n\
+         38150 out ff 04 00 02 00 1d 16 04 05 00\n\
+         38250 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         38300 in ff 04 00 05 00 1d 17 04 05 40 82 80 10\n\
+         66000 out ff 04 00 06 00 1d 16 05 05 00 40 82 80 11\n\
+         66100 out ff 04 00 02 00 1d 16 04 05 00\n\
+         66120 in ff 04 00 05 00 1d 17 04 05 40 82 80 11\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the first late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.at(38_050).await;
+    let inside = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(inside.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(66_000).await;
+    let after = h.set(LEFT_VOLUME_DOWN).await;
+    assert_eq!(after.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the noise control SET 0x000e / GET 0x000d / reply 0x010d (config :60-96),
+// c7d169b; exec brief Amendments 2 (a), 3 and 3b. The first write's GET (3200) gets no reply and
+// runs out at 8200. The write at 10000 is answered at once (Anc): that reply pays off the lapsed
+// GET (a late reply), so it is applied as a report, `Live`, and does not confirm the write, which
+// ends NotConfirmed with that report as its last confirmed value (this kills the late-reply
+// `Report` arm). The write's own GET inherits the forget time 8200 and is a ghost until 45100: a
+// write at 46000 is Confirmed.
+#[tokio::test(start_paused = true)]
+async fn after_one_dropped_reply_a_write_is_not_confirmed_then_a_later_write_is() {
+    let text = init_then(
+        "3100 out ff 04 00 01 0b 9e 00 0e 01\n\
+         3200 out ff 04 00 00 0b 9e 00 0d\n\
+         10000 out ff 04 00 01 0b 9e 00 0e 01\n\
+         10100 out ff 04 00 00 0b 9e 00 0d\n\
+         10150 in ff 04 00 01 0b 9e 01 0d 01\n\
+         46000 out ff 04 00 01 0b 9e 00 0e 01\n\
+         46100 out ff 04 00 00 0b 9e 00 0d\n\
+         46150 in ff 04 00 01 0b 9e 01 0d 01\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(3_100).await;
+    let dropped = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(dropped.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    let first = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let snapshot = h.snapshot();
+    let Reading::Value {
+        value:
+            WriteState::NotConfirmed {
+                requested,
+                last_confirmed,
+            },
+        freshness,
+    } = &c(&snapshot).noise_control
+    else {
+        panic!("{:?}", c(&snapshot).noise_control);
+    };
+    assert_eq!(*requested, NoiseControl::Anc);
+    assert_eq!(*last_confirmed, NoiseControl::Anc);
+    assert!(
+        matches!(freshness, Freshness::Live { received_at } if received_at.as_millis() == 10_150),
+        "{freshness:?}"
+    );
+    h.at(46_000).await;
+    let second = h
+        .set(CambridgeSetting::NoiseControl(NoiseControl::Anc))
+        .await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as `touch_write_is_refused_while_the_gesture_is_being_reread`, c7d169b; from the
+// re-review of fix round 4 (I-2). LEFT_VOLUME_UP goes out (the right earbud's entry `40 83` is
+// sent back unchanged), 30 ms after its GET a 0x1680 05 arrives (the double tap changed), and the
+// write's GET gets no reply. The notification is folded into that GET, so when the GET runs out
+// (8200) the re-read must go out. Until it is answered, a touch write is not built from the entries
+// read before the change (it is refused, `WritePending`, and no SET leaves); when the re-read is
+// lost too (13200) the entries are unknown.
+#[tokio::test(start_paused = true)]
+async fn a_change_folded_into_a_writes_own_get_is_read_again_when_it_runs_out() {
+    let text = init_then(
+        "3100 out ff 04 00 06 00 1d 16 05 05 00 40 83 80 10\n\
+         3200 out ff 04 00 02 00 1d 16 04 05 00\n\
+         3230 in ff 04 00 01 00 1d 16 80 05\n\
+         8200 out ff 04 00 02 00 1d 16 04 05 00\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(3_100).await;
+    let first = h.set(LEFT_VOLUME_UP).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(8_300).await;
+    let second = h.set(LEFT_VOLUME_DOWN).await;
+    assert!(matches!(second.await.unwrap(), Err(ApiError::WritePending)));
+    h.at(13_300).await;
+    assert_eq!(right_double(&h.snapshot()), None);
+    let third = h.set(LEFT_VOLUME_DOWN).await;
+    assert!(matches!(
+        third.await.unwrap(),
+        Err(ApiError::StateUnknown { .. })
+    ));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as `a_change_folded_into_a_get_in_flight_still_fails_it_when_it_runs_out`, from
+// the re-review of fix round 4 (m-3). The late reply and the next 0x1680 05 arrive in one read and
+// are handled at the same instant. The notification is after the answer in the order the device
+// sent them, so a tie must not count as answered after the change: when the second GET runs out the
+// reading is "no reply" and the write is refused.
+#[tokio::test(start_paused = true)]
+async fn a_reply_and_a_change_handled_at_the_same_instant_do_not_count_as_answered() {
+    let text = init_then(
+        "3000 in ff 04 00 01 00 1d 16 80 05\n\
+         3000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         9000 in ff 04 00 01 00 1d 16 80 05\n\
+         9000 out ff 04 00 02 00 1d 16 04 05 00\n\
+         11000 in ff 04 00 05 00 1d 17 04 05 80 82 40 82\n\
+         11000 in ff 04 00 01 00 1d 16 80 05\n",
+    );
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.until("the late reply", |s| {
+        right_double(s) == Some(TouchAction::Next)
+    })
+    .await;
+    h.until("the second re-read to run out", |s| {
+        c(s).touch
+            .iter()
+            .any(|t| t.gesture == Gesture::Double && t.action.value().is_none())
+    })
+    .await;
+    h.at(14_100).await;
+    let outcome = h.set(LEFT_VOLUME_UP).await;
+    assert!(matches!(
+        outcome.await.unwrap(),
+        Err(ApiError::StateUnknown { .. })
+    ));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 0x0A82 notification, the bands GET 0x0a05 [00 06], the bands SET 0x0a04 and
+// their frames (config QcNtf :44-47; the init fixture's bands reply; `writes.rs` EQ write), c7d169b;
+// from the re-review of fix round 4 (m-5) and exec brief Amendment 3b. The first bands read (3000)
+// is lost (expires 8000). The second (15000) is answered at 15050, which pays the first off, so
+// the second is owed with the first's forget time; a bands write at 15100 has its reply taken by
+// the second (oldest first), and its own GET runs out (20200) still carrying the time 8000. The
+// write at 40000 is inside the ghost (until 50200): NotConfirmed; the write at 52000 is Confirmed.
+#[tokio::test(start_paused = true)]
+async fn the_debt_clock_does_not_roll_forward_when_a_write_reply_takes_the_owed_read() {
+    use super::writes::{FLAT, GET_BANDS, ROCK, SET_BANDS_FLAT, SET_BANDS_ROCK};
+    let text = init_then(&format!(
+        "3000 in ff 04 00 00 00 1d 0a 82\n\
+         3000 out {GET_BANDS}\n\
+         15000 in ff 04 00 00 00 1d 0a 82\n\
+         15000 out {GET_BANDS}\n\
+         15050 in {rock}\n\
+         15100 out {SET_BANDS_FLAT}\n\
+         15200 out {GET_BANDS}\n\
+         15250 in {flat}\n\
+         40000 out {SET_BANDS_ROCK}\n\
+         40100 out {GET_BANDS}\n\
+         40120 in {rock}\n\
+         52000 out {SET_BANDS_FLAT}\n\
+         52100 out {GET_BANDS}\n\
+         52120 in {flat}\n",
+        rock = eq_reply([84, 288, 66, 24, 84, 48, -102]),
+        flat = eq_reply([0; 7]),
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(15_100).await;
+    let first = h.set(CambridgeSetting::EqBands(FLAT)).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(40_000).await;
+    let inside = h.set(CambridgeSetting::EqBands(ROCK)).await;
+    assert_eq!(inside.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(52_000).await;
+    let after = h.set(CambridgeSetting::EqBands(FLAT)).await;
+    assert_eq!(after.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 

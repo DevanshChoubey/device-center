@@ -18,15 +18,15 @@ use dc_protocol::cambridge::values::{
 use super::*;
 use crate::cambridge_snapshot::{CambridgeEq, CambridgeReadings, CambridgeSetting, Toggle};
 
-const ROCK: EqGains = EqGains([84, 288, 66, 24, 84, 48, -102]);
-const FLAT: EqGains = EqGains([0; 7]);
+pub(super) const ROCK: EqGains = EqGains([84, 288, 66, 24, 84, 48, -102]);
+pub(super) const FLAT: EqGains = EqGains([0; 7]);
 // derived-upstream: setEqGains :311-322 ([0, bands-1, 7 x i16 big endian]) under SET_USER_EQ_BANDS
 // 0x0a06 (config :23-34, `QcCmd`), c7d169b.
-const SET_BANDS_ROCK: &str =
+pub(super) const SET_BANDS_ROCK: &str =
     "ff 04 00 10 00 1d 0a 06 00 06 00 54 01 20 00 42 00 18 00 54 00 30 ff 9a";
-const SET_BANDS_FLAT: &str =
+pub(super) const SET_BANDS_FLAT: &str =
     "ff 04 00 10 00 1d 0a 06 00 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
-const GET_BANDS: &str = "ff 04 00 02 00 1d 0a 05 00 06";
+pub(super) const GET_BANDS: &str = "ff 04 00 02 00 1d 0a 05 00 06";
 
 fn c(s: &DeviceSnapshot) -> &CambridgeReadings {
     s.cambridge.as_ref().unwrap()

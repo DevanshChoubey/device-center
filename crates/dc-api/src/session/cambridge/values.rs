@@ -8,7 +8,7 @@
 //! - A reading of a setting that has a write pending stays pending under a report, unless the
 //!   report is the reply to the write's own confirming GET ([`Settle::Yes`]): then it is
 //!   `Confirmed` when it is the target, else `NotConfirmed` showing what the device reported. A
-//!   reply that answered a read ([`Settle::Report`]) becomes its last confirmed value; a push or
+//!   reply that answered a read, or a late one ([`Settle::Report`]) becomes its last confirmed value; a push or
 //!   a SET reply changes nothing.
 //! - A battery level of 0xFF is `Error(NotReported)`, above 100 `Error(InvalidValue)`, and a part
 //!   missing from a reply keeps its previous reading. `charging` is never known.

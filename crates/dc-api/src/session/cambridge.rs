@@ -647,7 +647,13 @@ impl Session {
             Some(InFlight {
                 purpose: Purpose::WriteGet,
                 ..
-            }) => self.settle(message),
+            }) => {
+                if self.queue.ghost_live(Instant::now()) {
+                    self.report_without_settling(message);
+                } else {
+                    self.settle(message);
+                }
+            }
             Some(InFlight { .. }) => {
                 self.initialised = true;
                 let freshness = Freshness::Snapshot { read_at: now };
@@ -673,6 +679,27 @@ impl Session {
                 });
             }
         }
+    }
+
+    /// The reply to a write's GET while an entry forgotten before its time is a ghost: it may be
+    /// that entry's own late reply, so it is a report and not the write's confirmation (exec
+    /// brief, Amendment 3b). The write ends `NotConfirmed`.
+    fn report_without_settling(&mut self, message: Message) {
+        let model = self.model;
+        let freshness = Freshness::Snapshot {
+            read_at: self.clock.now(),
+        };
+        self.state.send_modify(|s| {
+            apply(
+                s,
+                model,
+                &mut self.local,
+                message,
+                freshness,
+                Settle::Report,
+            );
+        });
+        self.conclude(false, false);
     }
 
     /// Remembers that the GET `message` answers was answered now.
@@ -776,7 +803,18 @@ impl Session {
     /// An awaited GET got no reply in time.
     fn expire(&mut self, flight: &InFlight) {
         match flight.purpose {
-            Purpose::WriteGet => self.conclude(false, false),
+            Purpose::WriteGet => {
+                self.conclude(false, false);
+                // A change the device announced after this GET left was folded into it: the
+                // entries held are out of date and nothing read them again.
+                if self
+                    .changed
+                    .iter()
+                    .any(|(r, at)| *r == flight.request && *at >= flight.sent_at)
+                {
+                    self.queue.push_read(flight.request.clone());
+                }
+            }
             Purpose::Read | Purpose::WriteSet => {
                 // A reply to this GET came after it was sent (a late reply to an older one, which
                 // is all we can tell): the reading was answered since, and is not "no reply".
@@ -791,7 +829,7 @@ impl Session {
                 if self
                     .answered
                     .iter()
-                    .any(|(r, at)| *r == flight.request && *at >= bar)
+                    .any(|(r, at)| *r == flight.request && *at > bar)
                 {
                     debug!("get expired, but its reading was answered since it was sent");
                     return;
@@ -837,7 +875,6 @@ impl Session {
     }
 }
 
-/// The GET a decoded reply answers; none for a notification, a status push or a SET reply.
 /// Records `now` as the time of `request` in `list`.
 fn note_at(list: &mut Vec<(Request, Instant)>, request: Request) {
     let now = Instant::now();
@@ -847,6 +884,7 @@ fn note_at(list: &mut Vec<(Request, Instant)>, request: Request) {
     }
 }
 
+/// The GET a decoded reply answers; none for a notification, a status push or a SET reply.
 fn request_of(message: &Message) -> Option<Request> {
     match message {
         Message::AppVersion(_) => Some(Request::GetAppVersion),

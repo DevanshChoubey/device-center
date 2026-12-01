@@ -108,6 +108,9 @@ pub(super) struct TxQueue {
     /// GETs whose wait ran out, with when: their replies may still come, and must not be taken
     /// for the reply to a later GET of the same key.
     lapsed: VecDeque<(Request, Instant)>,
+    /// Until when each entry that was forgotten before its own time stays a ghost (exec brief,
+    /// Amendment 3b): its own expiry plus [`LAPSED_KEEP`].
+    ghosts: Vec<Instant>,
     /// The earliest the next frame may go out.
     next_at: Instant,
 }
@@ -118,6 +121,7 @@ impl TxQueue {
             queue: VecDeque::new(),
             inflight: VecDeque::new(),
             lapsed: VecDeque::new(),
+            ghosts: Vec::new(),
             next_at: now,
         }
     }
@@ -190,14 +194,29 @@ impl TxQueue {
             .iter_mut()
             .find(|(r, _)| reply_key(r) == Some(key) && accept(r))
         {
-            *at = (*at).min(paid);
+            if paid < *at {
+                self.ghosts.push(at.checked_add(LAPSED_KEEP).unwrap_or(*at));
+                *at = paid;
+            }
         } else if let Some(f) = self
             .inflight
             .iter_mut()
             .find(|f| reply_key(&f.request) == Some(key) && accept(&f.request))
         {
-            f.owed_since = Some(f.owed_since.map_or(paid, |o| o.min(paid)));
+            let natural = f.due().checked_add(LAPSED_KEEP).unwrap_or(f.due());
+            if f.owed_since.is_none_or(|o| paid < o) {
+                f.owed_since = Some(paid);
+            }
+            self.ghosts.push(natural);
         }
+    }
+
+    /// Whether an entry forgotten before its time is still a ghost at `now`: while one is, no
+    /// frame decides a write (exec brief, Amendment 3b), because a stray late reply of the
+    /// forgotten entry cannot be told from the reply to the write's own GET.
+    pub(super) fn ghost_live(&mut self, now: Instant) -> bool {
+        self.ghosts.retain(|until| *until > now);
+        !self.ghosts.is_empty()
     }
 
     /// The next frame, if its turn has come; the next one is then due [`TX_INTERVAL`] later.
@@ -232,7 +251,12 @@ impl TxQueue {
             .inflight
             .iter()
             .position(|f| reply_key(&f.request) == Some(key) && accept(&f.request))?;
-        self.inflight.remove(index)
+        let taken = self.inflight.remove(index)?;
+        // Taking the owed entry leaves the debt with the next one of its key.
+        if let Some(owed) = taken.owed_since {
+            self.pass_on(key, owed, &accept);
+        }
+        Some(taken)
     }
 
     /// When the next queued frame may go out, if one is queued.
@@ -267,6 +291,7 @@ impl TxQueue {
         self.queue.clear();
         self.inflight.clear();
         self.lapsed.clear();
+        self.ghosts.clear();
     }
 }
 
@@ -413,5 +438,60 @@ mod tests {
         q.sent(&item, at(t0, 40_000));
         assert_eq!(q.expired(at(t0, 45_000)).len(), 1);
         assert!(q.late(key, at(t0, 74_000), |_| true));
+    }
+
+    // synthetic, from exec brief Amendments 3 and 3b: two entries of one key are owed (both ran
+    // out). The reply that pays off the first pulls the second's forget time back to the first's
+    // (the lapsed branch: "the entry now at the front"), and the second becomes a ghost until its
+    // own natural forget time.
+    #[tokio::test(start_paused = true)]
+    async fn paying_off_an_entry_shortens_the_next_lapsed_one_and_leaves_a_ghost() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        let key = reply_key(&Request::GetBattery).unwrap();
+        for sent in [0, 10_000] {
+            q.push(Request::GetBattery, Purpose::Read);
+            let item = q.pop_due(at(t0, sent)).unwrap();
+            q.sent(&item, at(t0, sent));
+        }
+        // they run out at 5000 and 15000
+        assert_eq!(q.expired(at(t0, 5_000)).len(), 1);
+        assert_eq!(q.expired(at(t0, 15_000)).len(), 1);
+        assert!(!q.ghost_live(at(t0, 16_000)));
+        assert!(q.late(key, at(t0, 20_000), |_| true));
+        // the second would be kept until 45000: it is forgotten at 35000 instead
+        assert!(q.ghost_live(at(t0, 44_999)));
+        assert!(!q.ghost_live(at(t0, 45_000)));
+        assert!(!q.late(key, at(t0, 35_000), |_| true));
+    }
+
+    // synthetic, from the re-review of fix round 4 (m-5): the reply to a write's GET is taken by
+    // the owed read in front of it (oldest first). That read leaves its forget time to the write's
+    // own GET, so the debt does not start again when that runs out.
+    #[tokio::test(start_paused = true)]
+    async fn taking_the_owed_entry_leaves_its_forget_time_to_the_next() {
+        let t0 = Instant::now();
+        let mut q = TxQueue::new(t0);
+        let key = reply_key(&Request::GetBattery).unwrap();
+        // the first read is lost (runs out at 5000); the second is sent at 15000 and its reply at
+        // 15050 pays the first off: the second is owed since 5000
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(t0).unwrap();
+        q.sent(&item, t0);
+        assert_eq!(q.expired(at(t0, 5_000)).len(), 1);
+        q.push(Request::GetBattery, Purpose::Read);
+        let item = q.pop_due(at(t0, 15_000)).unwrap();
+        q.sent(&item, at(t0, 15_000));
+        assert!(q.late(key, at(t0, 15_050), |_| true));
+        // the write's GET goes out and its reply is taken by the second read
+        q.push(Request::GetBattery, Purpose::WriteGet);
+        let item = q.pop_due(at(t0, 15_200)).unwrap();
+        q.sent(&item, at(t0, 15_200));
+        assert_eq!(q.take_reply(key, |_| true).unwrap().purpose, Purpose::Read);
+        // the write's GET runs out at 20200; it is forgotten at 35000, not 50200
+        assert_eq!(q.expired(at(t0, 20_200)).len(), 1);
+        assert!(q.late(key, at(t0, 34_999), |_| true));
+        q.push(Request::GetBattery, Purpose::Read);
+        assert!(!q.late(key, at(t0, 35_000), |_| true));
     }
 }
