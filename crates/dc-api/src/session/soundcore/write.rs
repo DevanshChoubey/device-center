@@ -15,9 +15,15 @@
 //! it is built on the newest readings and no frame older than the SET can count as its
 //! confirmation; it is marked pending and its SET goes out with no await in between. A state
 //! that arrives while replies are owed to earlier state requests is the reply to one of them,
-//! oldest first, so the write is decided only by the state after every reply owed at its SET
-//! (`owed_states`); owed replies never hold or refuse it. If its window closes first it ends
-//! `NotConfirmed`. A reply owed for more than 30 s after its wait is forgotten.
+//! oldest first, so the write is decided only by the state that pays off its own read-back
+//! request (`owed_states`, `paid_upto`) or by a sound-modes push that settles it (brief
+//! amendment 3a). A state that pays off nothing updates the readings and decides nothing; owed
+//! replies never hold or refuse the write. While a ghost is live (an entry the hand-over forgot
+//! early, until the time it would have been forgotten) no state confirms the write either: its
+//! reply cannot be told from the reply to the write's own read-back (brief amendment 3b). If
+//! its window closes first it ends `NotConfirmed`.
+//! A reply owed for more than 30 s after its wait is forgotten, and the entry behind a paid one
+//! takes the earlier forget time of the two (brief amendment 3).
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
@@ -408,10 +414,12 @@ impl Session {
             return Err(refuse(reply, stop));
         }
         // Replies owed to earlier state requests (a refresh, the read-back of a write before,
-        // one that never came) never hold or refuse this write, but they come first: the
-        // device answers in order, so this write is decided only by a state after those.
-        let owed = u32::try_from(self.owed()).unwrap_or(u32::MAX);
-        let states_before = self.state_count;
+        // one that never came) never hold or refuse this write. The device answers in order,
+        // so the write is decided only by the state that pays off its own read-back request,
+        // or by a sound-modes push that settles it (brief amendment 3a): a state that pays off
+        // nothing, or something older, updates the readings but decides nothing.
+        let pushes = self.push_settled;
+        let own = self.next_owed_id;
         // `begin` and the send are one step: no await, so no frame is handled in between.
         let (request, want) = match self.begin(setting) {
             Ok(planned) => planned,
@@ -422,18 +430,18 @@ impl Session {
         };
         self.write = Some(PendingWrite { want, reply });
         self.send_now(&request).await?;
-        let before = self.state_count;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
-        let reported = if owed > 0 {
-            self.pump_until(due, move |s| {
-                s.state_count.wrapping_sub(states_before) > owed
+        // The request is owed only when it was sent: a request that was not sent has no reply.
+        let own = (self.next_owed_id > own).then_some(own);
+        let reported = self
+            .pump_until(due, move |s| {
+                own.is_some_and(|id| s.paid_upto > id) || s.push_settled != pushes
             })
-            .await?
-        } else {
-            self.pump_until(due, move |s| s.state_count != before || s.settled())
-                .await?
-        };
+            .await?;
+        // A ghost live at the decision quarantines it (brief amendment 3b): the reply may be one
+        // that was forgotten early, not the answer to this write's read-back.
+        let reported = reported && !self.ghost_live();
         self.conclude(reported);
         Ok(())
     }

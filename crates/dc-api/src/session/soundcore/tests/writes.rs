@@ -7,6 +7,8 @@ use dc_protocol::soundcore::messages::{
 };
 use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
 
+use std::fmt::Write as _;
+
 use super::*;
 use crate::soundcore::SoundcoreSetting;
 
@@ -833,7 +835,16 @@ async fn after_a_dropped_reply_the_third_write_at_52_seconds_is_confirmed() {
         let answer = h.set(touch_tone_off()).await;
         outcomes.push(answer.await.unwrap());
     }
-    assert_eq!(outcomes[2], Ok(WriteOutcome::Confirmed));
+    // The entry of the 10 s write inherits the forget time of the dropped one (36250) and is
+    // pruned before the write at 45 s, which its own reply confirms.
+    assert_eq!(
+        outcomes,
+        [
+            Ok(WriteOutcome::NotConfirmed),
+            Ok(WriteOutcome::Confirmed),
+            Ok(WriteOutcome::Confirmed)
+        ]
+    );
     h.at(70_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -843,7 +854,9 @@ async fn refreshes_every_20_seconds_do_not_keep_a_dropped_reply_owed() {
     // brief amendment 3: one dropped read-back (1250, wait ends 6250, forgotten 36250), then
     // refreshes at 20 s and 40 s, each answered at once. A reply that pays off an owed entry
     // hands its forget time to the entry behind it, so the refresh at 20 s does not stay owed
-    // past 36250 and the write at 41 s, answered at once, is confirmed.
+    // past 36250. Under amendment 3b that refresh entry is a ghost until 55000 (its natural
+    // forget time), so the write at 41 s, answered at once, is `NotConfirmed` (was `Confirmed`
+    // under amendment 3 alone); the write at 56 s is `Confirmed`.
     let on = state_with(body_write(144, 0));
     let refresh = |at: u32| {
         format!(
@@ -852,7 +865,8 @@ async fn refreshes_every_20_seconds_do_not_keep_a_dropped_reply_owed() {
         )
     };
     let text = dropped_read_back(&format!(
-        "{}{}41000 out {SET_TOUCH_TONE_OFF}\n41250 out {OUT_STATE}\n41300 in {on}\n",
+        "{}{}41000 out {SET_TOUCH_TONE_OFF}\n41250 out {OUT_STATE}\n41300 in {on}\n\
+         56000 out {SET_TOUCH_TONE_OFF}\n56250 out {OUT_STATE}\n56300 in {on}\n",
         refresh(20),
         refresh(40)
     ));
@@ -867,7 +881,241 @@ async fn refreshes_every_20_seconds_do_not_keep_a_dropped_reply_owed() {
     h.refresh().await;
     h.at(41_000).await;
     let second = h.set(touch_tone_off()).await;
-    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(56_000).await;
+    let third = h.set(touch_tone_off()).await;
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(70_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// Brief amendment 3: writes at the given times after a dropped read-back at 1250, each
+/// answered 50 ms after its read-back request. Returns the outcomes.
+async fn writes_after_a_drop(times: &[u64]) -> Vec<Result<WriteOutcome, ApiError>> {
+    let on = state_with(body_write(144, 0));
+    let mut rest = String::new();
+    for t in times {
+        let _ = write!(
+            rest,
+            "{t} out {SET_TOUCH_TONE_OFF}\n{} out {OUT_STATE}\n{} in {on}\n",
+            t.saturating_add(250),
+            t.saturating_add(300)
+        );
+    }
+    let mut h = start(&dropped_read_back(&rest), None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let mut outcomes = Vec::new();
+    for at in times {
+        h.at(*at).await;
+        let answer = h.set(touch_tone_off()).await;
+        outcomes.push(answer.await.unwrap());
+    }
+    h.at(times.last().copied().unwrap_or(0).saturating_add(20_000))
+        .await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    outcomes
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_at_10_and_40_seconds_after_a_drop_are_quarantined_until_the_ghost_lapses() {
+    // brief amendment 3 pin (re-review 3 N-1), in the stricter form of amendment 3b: the entry
+    // of the 10 s write inherits 36250 and is a ghost until 45250, so the 40 s write is
+    // `NotConfirmed` (was `Confirmed` under amendment 3 alone) and the write at 50 s is
+    // `Confirmed`.
+    assert_eq!(
+        writes_after_a_drop(&[10_000, 40_000, 50_000]).await,
+        [
+            Ok(WriteOutcome::NotConfirmed),
+            Ok(WriteOutcome::NotConfirmed),
+            Ok(WriteOutcome::Confirmed)
+        ]
+    );
+}
+
+/// A refresh answered on the way: three frames, as `init` does.
+fn refresh_script(at: u32) -> String {
+    format!(
+        "{at}000 out {OUT_STATE}\n{at}050 in {STATE}\n{at}300 out {OUT_LDAC}\n{at}350 in {LDAC_OFF}\n\
+         {at}550 out {OUT_HOSTS}\n{at}600 in {HOSTS}\n"
+    )
+}
+
+/// G4 and G5 (re-review 3 C-1, brief amendments 3a and 3b): the read-back of the write at 1 s
+/// (GET at 1250) is answered late at 21 s and the refresh at 20 s (entry handed 36250, a ghost
+/// until 55000) is answered late, `late`, either after the SET and before the write's own GET
+/// (`after_get` false: it pays off nothing) or after the GET (it pays off the write's own
+/// entry, and the wire cannot tell them apart). The write at `at` is then answered by `own`.
+async fn late_refresh_reply(
+    at: u64,
+    after_get: bool,
+    late: &str,
+    own: &str,
+) -> Result<WriteOutcome, ApiError> {
+    let (late_at, get_at, own_at) = if after_get {
+        (
+            at.saturating_add(280),
+            at.saturating_add(250),
+            at.saturating_add(300),
+        )
+    } else {
+        (
+            at.saturating_add(100),
+            at.saturating_add(250),
+            at.saturating_add(300),
+        )
+    };
+    let (first, second) = if after_get {
+        (
+            format!("{get_at} out {OUT_STATE}\n{late_at} in {late}\n"),
+            "",
+        )
+    } else {
+        (
+            format!("{late_at} in {late}\n{get_at} out {OUT_STATE}\n"),
+            "",
+        )
+    };
+    let text = dropped_read_back(&format!(
+        "20000 out {OUT_STATE}\n21000 in {STATE}\n21250 out {OUT_LDAC}\n21300 in {LDAC_OFF}\n\
+         21500 out {OUT_HOSTS}\n21550 in {HOSTS}\n\
+         {at} out {SET_TOUCH_TONE_OFF}\n{first}{own_at} in {own}\n{second}"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let write = h.set(touch_tone_off()).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(at).await;
+    let write = h.set(touch_tone_off()).await;
+    let outcome = write.await.unwrap();
+    h.at(at.saturating_add(20_000)).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    outcome
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_showing_the_target_does_not_confirm_a_refused_write() {
+    // G4: the late reply shows touch tone off, the device refused the SET (its own read-back
+    // shows on).
+    let off = state_with(body_write(144, 0));
+    assert_eq!(
+        late_refresh_reply(37_000, false, &off, STATE).await,
+        Ok(WriteOutcome::NotConfirmed)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_after_the_read_back_request_does_not_confirm_a_refused_write() {
+    // G4 variant (brief amendment 3b): the late reply lands after the write's own GET, so it
+    // pays off the write's own entry. The ghost of the refresh is live until 55000: no
+    // confirmation.
+    let off = state_with(body_write(144, 0));
+    assert_eq!(
+        late_refresh_reply(37_000, true, &off, STATE).await,
+        Ok(WriteOutcome::NotConfirmed)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_showing_the_old_value_does_not_decide_an_applied_write_inside_a_ghost() {
+    // G5 inside a live ghost (brief amendment 3b): not confirmed although the device applied it.
+    let off = state_with(body_write(144, 0));
+    assert_eq!(
+        late_refresh_reply(37_000, false, STATE, &off).await,
+        Ok(WriteOutcome::NotConfirmed)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_same_applied_write_is_confirmed_after_the_ghost_lapses() {
+    // G5 after the ghost lapsed (55000): the late reply pays off nothing, the write's own reply
+    // decides, and it is confirmed.
+    let off = state_with(body_write(144, 0));
+    assert_eq!(
+        late_refresh_reply(56_000, false, STATE, &off).await,
+        Ok(WriteOutcome::Confirmed)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refresh_reply_after_the_set_does_not_confirm_when_the_own_reply_never_comes() {
+    // probe X: refresh at 32 s (due 37000, entry inherits 36250 from the paid dropped entry),
+    // write at 36300, the refresh's reply (target value, composed before the SET) at 36400, the
+    // write's own read-back at 36550 is never answered.
+    let off = state_with(body_write(144, 0));
+    let text = dropped_read_back(&format!(
+        "{}36300 out {SET_TOUCH_TONE_OFF}\n36400 in {off}\n36550 out {OUT_STATE}\n",
+        refresh_script(32)
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(32_000).await;
+    h.refresh().await;
+    h.at(36_300).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(50_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_dropped_replies_then_a_late_one_do_not_confirm_a_write() {
+    // re-review 3, two drops: the read-back at 1250 (due 6250) and the one of the write at 10 s
+    // (GET 10250, due 15250) get no reply in their waits; the first answers late at 20 s; the
+    // write at 37 s sees the second one's reply (target value, 21.85 s late) at 37100 and no
+    // reply of its own.
+    let off = state_with(body_write(144, 0));
+    let text = dropped_read_back(&format!(
+        "10000 out {SET_TOUCH_TONE_OFF}\n10250 out {OUT_STATE}\n20000 in {off}\n\
+         37000 out {SET_TOUCH_TONE_OFF}\n37100 in {off}\n37250 out {OUT_STATE}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    let second = h.set(touch_tone_off()).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(37_000).await;
+    let third = h.set(touch_tone_off()).await;
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_prune_before_a_pay_off_keeps_a_forgotten_entry_from_hiding_a_live_one() {
+    // re-review 3 I-1 (M2): the dropped read-back is forgotten at 36250; a refresh at 37 s gets
+    // no reply (forgotten 72 s); a refresh at 43 s is answered. Its reply must pay off the 37 s
+    // entry, not the forgotten one, or the 43 s entry would stay owed to 78 s and the write at
+    // 79 s (after the ghost of the 43 s entry lapsed at 78000) would not be confirmed: its own
+    // reply would pay off a forgotten entry instead.
+    let on = state_with(body_write(144, 0));
+    let text = dropped_read_back(&format!(
+        "37000 out {OUT_STATE}\n{}79000 out {SET_TOUCH_TONE_OFF}\n79250 out {OUT_STATE}\n79300 in {on}\n",
+        refresh_script(43)
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(37_000).await;
+    h.refresh().await;
+    h.at(43_000).await;
+    h.refresh().await;
+    h.at(79_000).await;
+    let write = h.set(touch_tone_off()).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(95_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

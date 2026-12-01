@@ -30,9 +30,13 @@
 //!   One write at a time; others wait in a short queue or are refused with `WritePending`.
 //! - A write waits out the TX gap and takes in every frame that is waiting before it is built,
 //!   marked pending and sent, with no await between the three. Each state pays off one owed
-//!   state request, oldest first; a write is decided only by a state after every reply owed at
-//!   its SET, and ends `NotConfirmed` when its window closes first. Owed replies never hold or
-//!   refuse a write.
+//!   state request, oldest first (the one behind it takes the earlier forget time of the two,
+//!   so a dropped reply is forgotten about 35 s after the drop). A write is decided only by the
+//!   state that pays off its own read-back request, or by a sound-modes push that settles it;
+//!   a state that pays off nothing updates the readings and decides nothing, and while a ghost
+//!   (an entry the hand-over forgot early, until its natural forget time) is live no state
+//!   confirms a write (brief amendment 3b). It ends
+//!   `NotConfirmed` when its window closes first. Owed replies never hold or refuse a write.
 //! - Once the device reports a state layout that is not ported, a sound modes push does not make
 //!   its readings writable again.
 
@@ -43,7 +47,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::soundcore::eq::EqBlock;
 use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
-use dc_protocol::soundcore::messages::{Message, Request, SoundcoreHost, decode};
+use dc_protocol::soundcore::messages::{Message, Request, SoundModes, SoundcoreHost, decode};
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -101,16 +105,25 @@ struct PartialHosts {
     hosts: Vec<SoundcoreHost>,
 }
 
-/// How long after its reply wait a state request stays owed. RFCOMM is ordered and reliable, so a
-/// reply later than this is not a realistic event (accepted residual risk, brief amendment 2).
+/// How long after its reply wait a state request stays owed, unless a reply paid off the request
+/// before it: that one's earlier forget time is handed to the request behind it (brief
+/// amendment 3), so a dropped reply is forgotten about 35 s after the drop however often the app
+/// polls. RFCOMM is ordered and reliable, so a reply later than this is not a realistic event
+/// (accepted residual risk, brief amendment 2).
 const OWED_FORGOTTEN: Duration = Duration::from_secs(30);
 
 /// A state request no state has paid off yet.
 #[derive(Debug, Clone, Copy)]
 struct Owed {
-    /// When it stops being owed: [`OWED_FORGOTTEN`] after its reply wait, or earlier when a
-    /// reply paid off the request before it.
-    forgotten_at: Instant,
+    /// Its place in the order the requests were sent, from 0 on this link.
+    id: u64,
+    /// When it stops being owed: [`OWED_FORGOTTEN`] after its reply wait, or the earlier time of
+    /// the request before it when that one was paid off. `None` when that time cannot be
+    /// represented: the request is then never forgotten.
+    forgotten_at: Option<Instant>,
+    /// [`OWED_FORGOTTEN`] after its own reply wait: when it would be forgotten with no
+    /// hand-over. `None` as for `forgotten_at`.
+    natural: Option<Instant>,
 }
 
 /// What a host list page makes of the list being assembled.
@@ -140,6 +153,16 @@ struct Session {
     /// [`OWED_FORGOTTEN`] after that: without request ids a dropped reply cannot be told from a
     /// late one, so counting alone would never recover.
     owed_states: VecDeque<Owed>,
+    /// The id the next state request gets.
+    next_owed_id: u64,
+    /// The ids below this are paid off or forgotten before a later one was paid off.
+    paid_upto: u64,
+    /// Until when a ghost is live (brief amendment 3b): an entry whose forget time the hand-over
+    /// shortened may still have its reply on the way, and that reply cannot be told from the
+    /// reply to a write's own read-back. While a ghost is live no state confirms a write.
+    ghost_until: Option<Instant>,
+    /// How many sound-modes pushes settled a write that was pending (brief amendment 3a).
+    push_settled: u32,
     /// How many states arrived on this link.
     state_count: u32,
     /// The same for the LDAC reply.
@@ -182,6 +205,10 @@ impl Session {
             commands,
             state_due: None,
             owed_states: VecDeque::new(),
+            ghost_until: None,
+            next_owed_id: 0,
+            paid_upto: 0,
+            push_settled: 0,
             state_count: 0,
             ldac_due: None,
             ldac_count: 0,
@@ -398,24 +425,49 @@ impl Session {
 
     /// A state arrived: it pays off the oldest request still owed. Requests forgotten by now
     /// are dropped first, so a reply never pays off one that no longer counts.
+    ///
+    /// The device answers in order, so a reply that arrives while an older request is still
+    /// owed may belong to either. Whichever it is, the request behind cannot stay owed longer
+    /// than the one paid off (brief amendment 3), or a dropped reply would stay owed as long
+    /// as requests keep coming. A state that pays off nothing (every request it could answer
+    /// is forgotten) is not an answer to anything sent: it updates the readings but never
+    /// decides a write (brief amendment 3a, see `write.rs`).
     fn pay_off(&mut self) {
         self.owed();
-        if let Some(paid) = self.owed_states.pop_front()
-            && let Some(next) = self.owed_states.front_mut()
-        {
-            // The device answers in order, so a reply that arrives while an older request is
-            // still owed may belong to either; whichever it is, the one behind cannot be
-            // owed longer than the one paid off (brief amendment 3), or a dropped reply
-            // would stay owed as long as requests keep coming.
-            next.forgotten_at = next.forgotten_at.min(paid.forgotten_at);
+        let Some(paid) = self.owed_states.pop_front() else {
+            return;
+        };
+        self.paid_upto = paid.id.saturating_add(1);
+        if let Some(next) = self.owed_states.front_mut() {
+            let shortened = match (next.forgotten_at, paid.forgotten_at) {
+                (Some(own), Some(handed)) if handed < own => Some(handed),
+                (None, Some(handed)) => Some(handed),
+                (Some(_) | None, _) => None,
+            };
+            if let Some(handed) = shortened {
+                // Forgotten early: its reply may still come, and then it is a ghost until
+                // the time it would have been forgotten (brief amendment 3b).
+                next.forgotten_at = Some(handed);
+                self.ghost_until = match (self.ghost_until, next.natural) {
+                    (_, None) => Some(far_future()),
+                    (Some(until), Some(natural)) => Some(until.max(natural)),
+                    (None, Some(natural)) => Some(natural),
+                };
+            }
         }
     }
 
-    /// How many state replies are still owed: requests whose wait ended more than
-    /// [`OWED_FORGOTTEN`] ago are forgotten.
+    /// Whether a ghost is live: no state confirms a write now (brief amendment 3b).
+    fn ghost_live(&self) -> bool {
+        self.ghost_until.is_some_and(|until| until > Instant::now())
+    }
+
+    /// How many state replies are still owed: requests whose forget time has passed are
+    /// dropped (an entry without one stays).
     fn owed(&mut self) -> usize {
         let now = Instant::now();
-        self.owed_states.retain(|owed| owed.forgotten_at > now);
+        self.owed_states
+            .retain(|owed| owed.forgotten_at.is_none_or(|at| at > now));
         self.owed_states.len()
     }
 
@@ -459,8 +511,14 @@ impl Session {
         match encode(Direction::HostToDevice, &frame) {
             Ok(bytes) => {
                 if matches!(request, Request::GetState) {
+                    // An instant too far ahead to add to is never forgotten: the entry stays.
+                    let forgotten_at = due.checked_add(OWED_FORGOTTEN);
+                    let id = self.next_owed_id;
+                    self.next_owed_id = id.saturating_add(1);
                     self.owed_states.push_back(Owed {
-                        forgotten_at: due.checked_add(OWED_FORGOTTEN).unwrap_or(due),
+                        id,
+                        forgotten_at,
+                        natural: forgotten_at,
                     });
                 }
                 self.tx
@@ -533,13 +591,7 @@ impl Session {
                 // base for a write
                 debug!("sound modes push ignored: the state layout is not ported");
             }
-            Ok(Message::SoundModes(pushed)) => {
-                let freshness = Freshness::Live {
-                    received_at: self.clock.now(),
-                };
-                self.state
-                    .send_modify(|s| apply_sound_modes(s, &pushed, freshness));
-            }
+            Ok(Message::SoundModes(pushed)) => self.apply_push(&pushed),
             Ok(Message::HostsPage {
                 total,
                 index,
@@ -562,6 +614,20 @@ impl Session {
                 debug!(command = frame.command, "message did not decode");
                 self.undecodable(frame.command);
             }
+        }
+    }
+
+    /// A sound-modes push: it updates the readings and, when it settles the write in flight,
+    /// counts as that write's confirmation (or refusal).
+    fn apply_push(&mut self, pushed: &SoundModes) {
+        let freshness = Freshness::Live {
+            received_at: self.clock.now(),
+        };
+        let waiting = !self.settled();
+        self.state
+            .send_modify(|s| apply_sound_modes(s, pushed, freshness));
+        if waiting && self.settled() {
+            self.push_settled = self.push_settled.wrapping_add(1);
         }
     }
 
@@ -645,3 +711,10 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+
+/// An instant no ghost outlives.
+fn far_future() -> Instant {
+    Instant::now()
+        .checked_add(Duration::from_hours(24 * 365))
+        .unwrap_or_else(Instant::now)
+}
