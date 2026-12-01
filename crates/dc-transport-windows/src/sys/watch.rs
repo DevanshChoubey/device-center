@@ -18,7 +18,9 @@
 //! - that the fresh `BluetoothDevice` a listing builds already shows the new `ConnectionStatus`
 //!   when our callback fires (a relist right after a callback must see the new state);
 //! - that `FromIdAsync` works with the radio off at start (a device not opened is picked up by
-//!   the resync on the next radio change).
+//!   the resync on the next radio change);
+//! - that the watcher's `Updated` reaches a device that did not open at start, so the retry
+//!   (`Followed::should_retry_open`, bounded backoff) can open it (step W-9b).
 //!
 //! Control signals cannot be lost: `Stopped`, a lost `EnumerationCompleted`, a radio change and
 //! a command-queue overflow are flags with a `Notify`, not queue items. An overflow makes the task
@@ -26,8 +28,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc};
@@ -53,6 +56,16 @@ const COMMAND_CAPACITY: usize = 64;
 
 /// How long one paired device may take to open before it is skipped (a resync retries it).
 const DEVICE_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long the resync's listing of the paired IDs may take. On a timeout the resync is skipped
+/// (logged) and the watcher stays alive, so a later `Stopped` is still seen. Our choice.
+const RESYNC_LIST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A monotonic offset for the retry backoff (any fixed origin works).
+fn now() -> Duration {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
+}
 
 /// Signals that must never be lost, shared with the WinRT handlers.
 #[derive(Default)]
@@ -405,8 +418,12 @@ async fn apply(
     match next {
         Command::Added(id) => added(&id, session, followed, tx).await,
         Command::Updated(id) => {
-            if let Some(event) = followed.updated(&id.to_string()) {
+            let key = id.to_string();
+            if let Some(event) = followed.updated(&key) {
                 emit(tx, event);
+            } else if followed.should_retry_open(&key, now()) {
+                // It did not open before: try again, so its connection changes are seen.
+                added(&id, session, followed, tx).await;
             }
         }
         Command::Removed(id) => {
@@ -442,9 +459,21 @@ async fn resync(session: &mut Session, followed: &mut Followed, tx: &mpsc::Sende
 
 /// The IDs of the paired devices now, or `None` (logged) if Windows does not list them.
 async fn paired_ids() -> Option<BTreeSet<String>> {
-    let selector = BluetoothDevice::GetDeviceSelectorFromPairingState(true).ok()?;
-    match awaited!(DeviceInformation::FindAllAsyncAqsFilter(&selector)) {
-        Ok(infos) => {
+    let selector = match BluetoothDevice::GetDeviceSelectorFromPairingState(true) {
+        Ok(selector) => selector,
+        Err(e) => {
+            tracing::debug!(error = ?win_error(&e), "paired selector not built for a resync");
+            return None;
+        }
+    };
+    // The task is spawned on the captured runtime, so a timer context exists. A stalled listing
+    // must not hold the task: it would hide a later `Stopped`.
+    let listed = tokio::time::timeout(RESYNC_LIST_TIMEOUT, async {
+        awaited!(DeviceInformation::FindAllAsyncAqsFilter(&selector))
+    })
+    .await;
+    match listed {
+        Ok(Ok(infos)) => {
             // The collection's iterator is `!Send`; it is consumed before any await.
             let ids: Vec<DeviceInformation> = infos.into_iter().collect();
             Some(
@@ -454,8 +483,12 @@ async fn paired_ids() -> Option<BTreeSet<String>> {
                     .collect(),
             )
         }
-        Err(e) => {
+        Ok(Err(e)) => {
             tracing::debug!(error = ?win_error(&e), "paired devices not listed for a resync");
+            None
+        }
+        Err(_) => {
+            tracing::debug!("paired devices listing timed out for a resync; the watcher goes on");
             None
         }
     }
@@ -469,7 +502,7 @@ async fn added(
     tx: &mpsc::Sender<RawEvent>,
 ) {
     // This task is spawned on the captured runtime, so a timer context exists. A device that
-    // does not open in time is skipped (logged); a resync retries it.
+    // does not open in time is skipped (logged); a resync or a later `Updated` retries it.
     let opened = tokio::time::timeout(DEVICE_OPEN_TIMEOUT, async {
         awaited!(BluetoothDevice::FromIdAsync(id))
     })
@@ -478,10 +511,12 @@ async fn added(
         Ok(Ok(device)) => device,
         Ok(Err(e)) => {
             tracing::debug!(error = ?win_error(&e), "paired device not opened; not followed");
+            followed.open_failed(&id.to_string(), now());
             return;
         }
         Err(_) => {
             tracing::debug!("paired device open timed out; not followed");
+            followed.open_failed(&id.to_string(), now());
             return;
         }
     };

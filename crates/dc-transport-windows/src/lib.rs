@@ -4,6 +4,7 @@
 pub mod addr;
 pub mod error;
 pub mod guid;
+pub mod link;
 pub mod listing;
 pub mod pending;
 pub mod raw;
@@ -14,6 +15,7 @@ pub mod watch_rule;
 pub use addr::*;
 pub use error::*;
 pub use guid::*;
+pub use link::{LinkClosed, LinkIo, start as start_link};
 pub use listing::*;
 pub use pending::*;
 pub use raw::*;

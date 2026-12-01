@@ -10,10 +10,10 @@ publish = false
 
 [dependencies]
 thiserror.workspace = true
+tracing.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
-tracing.workspace = true
 windows = { version = "0.62.2", features = [
   "Devices_Bluetooth",
   "Devices_Bluetooth_Rfcomm",
