@@ -708,18 +708,14 @@ fn refused_toggle_writes_no_bytes_and_a_valid_one_writes() {
     let before = refused.written_chunks().len();
     refused.click("Right earbud: Noise Cancelling");
     refused.advance_ms(10_000);
-    // The 60 s silence check (derived-upstream, BudsLink galaxyBudsSocket.js status request;
-    // see `with_probes` in `gen_galaxy.py`) may write its status request inside these ten
-    // seconds. That is the session's own probe, not the toggle: anything else is a leak.
+    // The 60 s silence check (derived-upstream: BudsLink galaxyBudsSocket.js status request; see
+    // `with_probes` in `gen_galaxy.py`) may write its one status request inside these ten
+    // seconds. That is the session's own probe, not the toggle: at most one, and nothing else.
     let status_request = vec![0xfd, 0x03, 0x00, 0x61, 0x87, 0x7c, 0xdd];
-    let sent: Vec<_> = refused
-        .written_chunks()
-        .into_iter()
-        .skip(before)
-        .filter(|chunk| *chunk != status_request)
-        .collect();
-    assert!(sent.is_empty(), "nothing was sent: {sent:?}");
-
+    let sent: Vec<_> = refused.written_chunks().into_iter().skip(before).collect();
+    let others: Vec<_> = sent.iter().filter(|c| **c != status_request).collect();
+    assert!(others.is_empty(), "nothing was sent: {others:?}");
+    assert!(sent.len() <= 1, "at most the one probe: {sent:?}");
     let mut valid = Rig::state_before_ui("galaxy-controls.dark.cycle-pending");
     let before = valid.written_chunks().len();
     valid.click("Left earbud: Off");
