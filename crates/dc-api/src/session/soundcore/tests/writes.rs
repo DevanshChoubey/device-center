@@ -1137,3 +1137,67 @@ async fn writes_every_15_seconds_after_a_drop_heal_by_80_seconds() {
         ]
     );
 }
+
+/// A push of the modes of `MODES_PUSH` with the ambient mode set to noise cancelling, so it does
+/// not show the target of `SET_TRANSPARENCY`. derived-upstream: the bytes of `MODES_PUSH`
+/// (soundcoreConfig.js decode of `06 01`, c7d169b) with byte 0 of the body 0x00 and the checksum
+/// one lower.
+const MODES_PUSH_NC: &str = "09 ff 00 00 01 06 01 11 00 00 32 01 01 00 01 00 56";
+
+/// A sound-modes write at 37 s while the refresh at 20 s is a ghost (until 55000): the push
+/// arrives at 37100. Returns the outcome and the ambient reading afterwards.
+async fn push_inside_a_ghost(
+    push: &str,
+) -> (
+    Result<WriteOutcome, ApiError>,
+    Reading<WriteState<AmbientMode>>,
+) {
+    let text = dropped_read_back(&format!(
+        "20000 out {OUT_STATE}\n21000 in {STATE}\n21250 out {OUT_LDAC}\n21300 in {LDAC_OFF}\n\
+         21500 out {OUT_HOSTS}\n21550 in {HOSTS}\n\
+         37000 out {SET_TRANSPARENCY}\n37100 in {push}\n37250 out {OUT_STATE}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(37_000).await;
+    let write = h
+        .set(Setting::Soundcore(SoundcoreSetting::Ambient(
+            AmbientMode::Transparency,
+        )))
+        .await;
+    let outcome = write.await.unwrap();
+    h.at(60_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    let ambient = h.state.borrow().soundcore.clone().unwrap().ambient;
+    (outcome, ambient)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_push_equal_to_the_target_confirms_a_write_inside_a_ghost() {
+    // PR #105 re-review ruling 2: the quarantine covers replies only; a push is never a reply.
+    assert_eq!(
+        push_inside_a_ghost(MODES_PUSH).await,
+        (
+            Ok(WriteOutcome::Confirmed),
+            confirmed(AmbientMode::Transparency, live_at(37_100))
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_push_of_another_value_does_not_confirm_a_write_inside_a_ghost() {
+    // The mirror: the push shows noise cancelling, so the write ends `NotConfirmed` and the
+    // reading shows what the device reported.
+    assert_eq!(
+        push_inside_a_ghost(MODES_PUSH_NC).await,
+        (
+            Ok(WriteOutcome::NotConfirmed),
+            confirmed(AmbientMode::NoiseCancelling, live_at(37_100))
+        )
+    );
+}
