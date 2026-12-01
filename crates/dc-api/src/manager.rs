@@ -29,6 +29,7 @@ use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
+use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -41,6 +42,7 @@ use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::pairing::{self, Pairing};
+use crate::pixel_snapshot::pixel_unreadable;
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
@@ -136,6 +138,8 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Pixel Buds device, recognised by the Maestro service UUID alone.
+    Pixel(&'static PixelModel),
 }
 
 impl Kind {
@@ -152,6 +156,10 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
+        // Pixel before Sony: the Maestro service is the whole of its match.
+        if let Some(model) = match_pixel(&facts) {
+            return Self::Pixel(model);
+        }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::NotRecognised,
             MatchResult::NeedsModalias => Self::NeedsModalias,
@@ -183,6 +191,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Pixel(model) => pixel_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -251,6 +260,16 @@ impl Kind {
                 if !has_session(model) {
                     s.link = link;
                 }
+                s
+            }
+            // The brand, model and parts; the supervisor takes the link from here once the device
+            // is connected. The CLI reads and writes it; the approved mock has no Pixel screens.
+            Self::Pixel(model) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Google);
+                pixel_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = SettingsSupport::CliOnly;
                 s
             }
         }
@@ -548,7 +567,11 @@ impl DeviceManager {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(
-                Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
+                Kind::SonyV1 { .. }
+                | Kind::Galaxy(..)
+                | Kind::Pixel(_)
+                | Kind::NotRecognised
+                | Kind::NeedsModalias,
             )
             | None => None,
         }
@@ -676,11 +699,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Pixel(_) => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -936,6 +961,10 @@ fn upsert(
             let kind = supervisor::SessionKind::SonyV2 { model, profile };
             start_when_connected(id, entry, device.connected, kind)
         }
+        Kind::Pixel(model) => {
+            let kind = supervisor::SessionKind::Pixel { model };
+            start_when_connected(id, entry, device.connected, kind)
+        }
     }
 }
 
@@ -1003,6 +1032,9 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 
 #[cfg(test)]
 mod galaxy_tests;
+
+#[cfg(test)]
+mod pixel_tests;
 
 #[cfg(test)]
 mod tests;

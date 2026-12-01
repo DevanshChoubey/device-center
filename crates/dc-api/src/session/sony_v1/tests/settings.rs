@@ -530,6 +530,27 @@ async fn set_refused_when_not_on_model() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_pixel_setting_is_refused() {
+    // Pixel Buds settings belong to the Pixel session; no frame is sent for one.
+    let mut h = start(XM3_INIT, xm4_xm3(), None).await;
+    h.until("auto power off", |s| {
+        matches!(s.auto_power_off, Reading::Value { .. })
+    })
+    .await;
+    let outcome = h
+        .set(Setting::Pixel(crate::pixel::PixelSetting::VolumeEq(true)))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Pixel Buds settings",
+            model: "WH-1000XM3",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
 async fn timed_power_off_refused_on_xm4() {
     // sonySocketV1.js sends the timed shape only to models with timed power off; the XM4 has
     // "when taken off" (deviceConfigs/WH-1000XM4.js, c7d169b). No SET frame in the stream.

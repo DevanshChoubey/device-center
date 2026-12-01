@@ -39,8 +39,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
 | Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
 | Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
-| Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
-| Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
+| Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID. A device that also offers the Maestro service goes to Google Pixel Buds, not here |
+| Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | One entry, Pixel Buds, matched by the Maestro UUID; settings in `dc` only. Listed in the app with battery |
 | OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |
 | Realme | Planned | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models |
 | Xiaomi and Redmi | Planned | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models |
@@ -208,4 +208,5 @@ Upstream has no OPPO-named model. The family name `opoBuds` and the README discl
 </details>
 
 Sony models are in [devices.md](devices.md). Google Fast Pair and Pixel Buds have no
-`deviceConfigs/` folder upstream, so there is no model list for them.
+`deviceConfigs/` folder upstream, so there is no model list for them. Pixel Buds are one generic
+entry until captures show per-model differences.

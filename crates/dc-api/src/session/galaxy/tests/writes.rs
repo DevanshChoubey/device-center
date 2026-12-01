@@ -507,6 +507,21 @@ async fn a_sony_setting_is_refused() {
     }
 }
 
+// Pixel Buds settings belong to the Pixel session: a Galaxy session refuses one, nothing sent.
+#[tokio::test(start_paused = true)]
+async fn a_pixel_setting_is_refused() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Pixel(crate::pixel::PixelSetting::VolumeEq(true)),
+        ApiError::FeatureNotOnModel {
+            feature: "Pixel Buds settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
+}
+
 // plan call 1: a setting asked for while the init still waits for the first status is held, then
 // done on the status it was waiting for (the manager info goes out first).
 #[tokio::test(start_paused = true)]

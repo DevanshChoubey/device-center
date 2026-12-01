@@ -910,5 +910,10 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        Kind::Pixel(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Google,
+            support: Support::CliOnly,
+        }),
     }
 }

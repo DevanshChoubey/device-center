@@ -196,3 +196,17 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Google Pixel Buds (plan `2026-11-30-brand-pixel`)
+
+- Owner check: Task 13, the Pixel Buds hardware checklist in `docs/devices.md`. It also settles
+  whether the buds volunteer the software info at connect (plan call 2).
+- Per-model identification: there is one generic "Pixel Buds" entry, matched by the Maestro UUID.
+  Split it when captures show per-model differences (which noise modes, which settings are refused).
+- Add-flow name hint: a Pixel Buds model is not named before pairing, so the scan shows no brand
+  hint for it. Add a name pattern once real advertised names are captured.
+- App screens: Pixel Buds are listed with battery only. The device page and its sub pages wait for
+  a mock (`docs/m2-mock-gaps.md`).
+- The gesture-loop write (which noise modes the touch gesture cycles through) is read but never
+  written; no encoder exists.
+- Windows and macOS transport (neither has a Bluetooth backend yet, so Pixel is Linux only).

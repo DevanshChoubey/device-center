@@ -3,6 +3,13 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Google Pixel Buds (any device with the Maestro service): battery, firmware, noise control,
+  Volume EQ and the five-band equalizer in `dc`; listed in the app. Untested on hardware.
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

@@ -24,7 +24,8 @@ use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_protocol::model::{MAESTRO_UUID, ModelEntry, Uuid128};
+use dc_protocol::pixel::models::PixelModel;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
@@ -32,7 +33,9 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::pixel_snapshot::pixel_unreadable;
 use crate::session::galaxy::run_galaxy;
+use crate::session::pixel::run_pixel;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 
@@ -61,6 +64,11 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Pixel Buds device, reached over RFCOMM on the Maestro service.
+    Pixel {
+        /// The model's table entry.
+        model: &'static PixelModel,
+    },
 }
 
 impl SessionKind {
@@ -70,6 +78,9 @@ impl SessionKind {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            Self::Pixel { .. } => LinkProfile::Rfcomm {
+                service: MAESTRO_UUID,
+            },
         }
     }
 
@@ -85,6 +96,7 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Pixel { model } => run_pixel(link, model, clock, state, commands).await,
         }
     }
 
@@ -96,6 +108,7 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Pixel { model } => pixel_unreadable(s, model, error),
         }
     }
 }
