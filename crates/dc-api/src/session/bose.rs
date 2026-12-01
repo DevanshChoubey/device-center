@@ -27,6 +27,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future::pending;
+use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::bose::frame::{Decoder, Frame, Operator};
@@ -43,9 +44,10 @@ mod write;
 
 use self::queue::Queue;
 use self::values::{
-    Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, field_of, visit, visit_field,
+    Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, battery_unnamed, field_of,
+    visit, visit_field,
 };
-use self::write::PendingWrite;
+use self::write::{HOLD_MAX, PendingWrite, QueuedWrite};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::bose_snapshot::{Has, bose_unreadable};
@@ -63,11 +65,32 @@ pub(crate) async fn run_bose(
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
+    run_held(link, model, clock, state, commands, HOLD_MAX).await
+}
+
+/// [`run_bose`] with the hold limit of a queued write set by the caller (tests shorten it).
+async fn run_held(
+    link: Link,
+    model: &'static BoseModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    hold_max: Duration,
+) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
-    Session::new(link, model, clock, state, commands)
+    Session::new(link, model, clock, state, commands, hold_max)
         .run()
         .instrument(span)
         .await
+}
+
+/// How a frame relates to the requests sent.
+#[derive(Debug, Clone, Copy)]
+struct Arrival {
+    /// It answered the GET in flight.
+    was_get: bool,
+    /// It pays off a reply owed for an expired request: applied as `Live`, decides nothing.
+    late: bool,
 }
 
 /// Why the session ends.
@@ -121,6 +144,11 @@ struct Session {
     charging: Option<bool>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// A write accepted while requests were still queued: it is built from the readings, marked
+    /// pending and sent together once the queue is idle.
+    queued: Option<QueuedWrite>,
+    /// How long a write may be held behind queued requests.
+    hold_max: Duration,
     /// A reading arrived on this link.
     initialised: bool,
 }
@@ -132,6 +160,7 @@ impl Session {
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
+        hold_max: Duration,
     ) -> Self {
         Self {
             rx: link.rx,
@@ -145,6 +174,8 @@ impl Session {
             queue: Queue::default(),
             charging: None,
             write: None,
+            queued: None,
+            hold_max,
             initialised: false,
         }
     }
@@ -192,6 +223,9 @@ impl Session {
             while let Some(frame) = self.inbox.pop_front() {
                 self.handle_frame(&frame);
             }
+            if self.queued.is_some() && self.queue.is_idle() {
+                self.start_queued().await?;
+            }
             self.flush().await?;
             if !self.inbox.is_empty() {
                 continue;
@@ -199,6 +233,7 @@ impl Session {
             let deadline = [
                 self.queue.deadline(),
                 self.write.as_ref().and_then(PendingWrite::due),
+                self.queued.as_ref().map(|q| q.deadline),
             ]
             .into_iter()
             .flatten()
@@ -244,6 +279,7 @@ impl Session {
     fn expire(&mut self) {
         let now = Instant::now();
         self.write_timed_out(now);
+        self.hold_expired(now);
         let Some(flight) = self.queue.expire(now) else {
             return;
         };
@@ -260,7 +296,8 @@ impl Session {
         match command {
             SessionCommand::Set(setting, reply) => self.set(setting, reply),
             // A read is already under way, or a write waits on the replies a read would race.
-            SessionCommand::Refresh if !self.queue.is_idle() || self.write.is_some() => {}
+            SessionCommand::Refresh
+                if !self.queue.is_idle() || self.write.is_some() || self.queued.is_some() => {}
             SessionCommand::Refresh => {
                 for request in reads(self.model) {
                     self.queue.push(request);
@@ -282,8 +319,15 @@ impl Session {
     /// One frame: it releases the request in flight if it answers it, then it is applied
     /// whether or not anything waited for it.
     fn handle_frame(&mut self, frame: &Frame) {
-        self.queue.heard(frame.function);
-        let flight = self.queue.release(frame.function);
+        // A reply still owed for an expired request is paid off first, oldest first; such a frame
+        // is applied as a `Live` reading and decides nothing (no request id to tell it apart).
+        let at = Instant::now();
+        let late = self.pays_write_debt(frame.function, at) || self.queue.pay(frame.function, at);
+        let flight = if late {
+            None
+        } else {
+            self.queue.release(frame.function)
+        };
         let answered = matches!(frame.operator, Operator::Status | Operator::Result);
         let now = self.clock.now();
         let freshness = if flight.is_some() && answered {
@@ -306,14 +350,26 @@ impl Session {
                 return;
             }
         };
-        self.dispatch(frame.function, &message, freshness, was_get);
+        self.dispatch(
+            frame.function,
+            &message,
+            freshness,
+            Arrival { was_get, late },
+        );
     }
 
     /// Acts on a decoded message: an error or a reading is applied, anything else is logged.
-    fn dispatch(&mut self, function: u16, message: &Message, freshness: Freshness, was_get: bool) {
+    fn dispatch(
+        &mut self,
+        function: u16,
+        message: &Message,
+        freshness: Freshness,
+        arrival: Arrival,
+    ) {
+        let Arrival { was_get, late } = arrival;
         match message {
             Message::DeviceError { function, code } => {
-                self.device_error(*function, *code, was_get);
+                self.device_error(*function, *code, was_get, late);
             }
             Message::Notifications(blocks) => debug!(?blocks, "notification blocks"),
             Message::Ignored {
@@ -350,8 +406,21 @@ impl Session {
             | Message::AutoPowerOff(_) => {
                 trace!(function, "reading applied");
                 self.initialised = true;
-                self.apply_report(message, freshness);
+                self.apply_report(message, freshness, late);
+                self.battery_answered(message, freshness, was_get);
             }
+        }
+    }
+
+    /// A battery reply that answered our GET: the parts it did not name are "not reported".
+    fn battery_answered(&mut self, message: &Message, freshness: Freshness, was_get: bool) {
+        if was_get
+            && matches!(freshness, Freshness::Snapshot { .. })
+            && let Message::Battery(records) = message
+        {
+            let model = self.model;
+            self.state
+                .send_modify(|s| battery_unnamed(s, model, records));
         }
     }
 
@@ -373,9 +442,11 @@ impl Session {
 
     /// The device answered a function with an error: a pending write for it is not confirmed,
     /// and a GET it answered reads as unsupported.
-    fn device_error(&mut self, function: u16, code: Option<u8>, was_get: bool) {
+    fn device_error(&mut self, function: u16, code: Option<u8>, was_get: bool, late: bool) {
         debug!(function, ?code, "the device reported an error");
-        self.write_error(function);
+        if !late {
+            self.write_error(function);
+        }
         if was_get && let Some(field) = field_of(function) {
             self.state
                 .send_modify(|s| visit_field(s, field, &mut Unavailable));
@@ -404,6 +475,9 @@ impl Session {
             visit(s, &mut Stale(now));
         });
         self.abandon_write();
+        if let Some(queued) = self.queued.take() {
+            let _ = queued.reply.send(Err(ApiError::NotConnected));
+        }
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             match command {

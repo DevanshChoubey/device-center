@@ -28,6 +28,9 @@ pub(crate) struct Flight {
     pub(crate) is_get: bool,
     /// When it stops holding the queue.
     pub(crate) until: Instant,
+    /// A debt of its function was paid off while it was in flight: if it expires unanswered, its
+    /// own debt is forgotten no later than the paid one's time (amendment 3).
+    cap: Option<Instant>,
 }
 
 /// Whether a request only reads. Every variant is named (rule A3).
@@ -66,14 +69,42 @@ pub(crate) fn is_get(request: Request) -> bool {
     }
 }
 
+/// How long an owed reply is expected after its request expired. Without request ids a dropped
+/// reply cannot be told from a late one, so a debt older than this is forgotten (a reply more than
+/// 30 s late on an ordered, reliable RFCOMM link is not a realistic event: accepted residual risk).
+pub(crate) const OWED_FORGET: Duration = Duration::from_secs(30);
+
+/// A reply a request expired without, still owed by the device.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Owed {
+    /// The function of the request.
+    pub(crate) function: u16,
+    /// When the debt is forgotten (never later than `natural`).
+    pub(crate) forget_at: Instant,
+    /// When the debt would be forgotten by its own request alone: its expiry + 30 s. A debt
+    /// forgotten earlier leaves a ghost until then (amendment 3b).
+    pub(crate) natural: Instant,
+}
+
+/// A ghost: until when, and whether it is a short one (a quarantined write's own, ruling 3b-d).
+#[derive(Debug, Clone, Copy)]
+struct Ghost {
+    until: Instant,
+    short: bool,
+}
+
 /// Requests waiting to go out, and the one in flight.
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
     waiting: VecDeque<Request>,
     flight: Option<Flight>,
-    /// Functions of GETs that timed out with no reply at all, until any frame for the function
-    /// arrives.
-    unanswered: Vec<u16>,
+    /// Replies owed for requests that expired, oldest first. Each frame of the function pays off
+    /// exactly one, until the debt is forgotten.
+    owed: Vec<Owed>,
+    /// Debts forgotten earlier than their own natural time live on as ghosts until that time: a
+    /// reply that pays nothing may still be one of them, so while any ghost lives no frame decides
+    /// a write as confirmed (amendment 3b).
+    ghosts: Vec<Ghost>,
 }
 
 impl Queue {
@@ -102,6 +133,7 @@ impl Queue {
             function: request_function(&request),
             is_get: is_get(request),
             until: now.checked_add(QUEUE_RELEASE).unwrap_or(now),
+            cap: None,
         });
     }
 
@@ -114,8 +146,8 @@ impl Queue {
         }
     }
 
-    /// The request in flight, if its time is up at `now`. A GET that timed out stays
-    /// unanswered until a frame for its function arrives.
+    /// The request in flight, if its time is up at `now`. A GET that timed out leaves a reply
+    /// owed.
     pub(crate) fn expire(&mut self, now: Instant) -> Option<Flight> {
         let expired = match self.flight {
             Some(flight) if flight.until <= now => self.flight.take(),
@@ -123,29 +155,89 @@ impl Queue {
         };
         if let Some(flight) = expired
             && flight.is_get
-            && !self.unanswered.contains(&flight.function)
         {
-            self.unanswered.push(flight.function);
+            let own = now.checked_add(OWED_FORGET).unwrap_or(now);
+            let forget_at = flight.cap.map_or(own, |cap| cap.min(own));
+            self.ghost_if_earlier(forget_at, own);
+            self.owe(Owed {
+                function: flight.function,
+                forget_at,
+                natural: own,
+            });
         }
         expired
     }
 
-    /// A frame for `function` arrived, so a timed-out read of it is no longer unanswered.
-    pub(crate) fn heard(&mut self, function: u16) {
-        self.unanswered.retain(|f| *f != function);
+    /// A reply is owed for a request of `owed.function`.
+    pub(crate) fn owe(&mut self, owed: Owed) {
+        self.owed.push(owed);
     }
 
-    /// Whether a read of `function` is still waiting for its reply: in flight, queued, or timed
-    /// out and not heard from since.
-    pub(crate) fn get_unanswered(&self, function: u16) -> bool {
-        self.unanswered.contains(&function)
-            || self
-                .flight
-                .is_some_and(|f| f.is_get && f.function == function)
-            || self
-                .waiting
-                .iter()
-                .any(|r| is_get(*r) && request_function(r) == function)
+    /// Drops the debts forgotten by `now`, and the ghosts that lapsed.
+    fn forget(&mut self, now: Instant) {
+        self.owed.retain(|o| o.forget_at > now);
+        self.ghosts.retain(|g| g.until > now);
+    }
+
+    /// A debt due at `natural` is forgotten at `forget_at`: if that is earlier, it is a ghost
+    /// until `natural` (amendment 3b).
+    pub(crate) fn ghost_if_earlier(&mut self, forget_at: Instant, natural: Instant) {
+        if forget_at < natural {
+            self.ghosts.push(Ghost {
+                until: natural,
+                short: false,
+            });
+        }
+    }
+
+    /// A short ghost until `until`: a write's own late reply must not decide the next write
+    /// (ruling 3b-d). Short ghosts never come from other short ghosts (ruling 3b-e).
+    pub(crate) fn short_ghost(&mut self, until: Instant) {
+        self.ghosts.push(Ghost { until, short: true });
+    }
+
+    /// Whether a ghost of a forgotten read (not a short one) lives at `now`.
+    pub(crate) fn read_ghost_live(&self, now: Instant) -> bool {
+        self.ghosts.iter().any(|g| !g.short && g.until > now)
+    }
+
+    /// Whether a ghost lives at `now`: no frame may decide a write as confirmed.
+    pub(crate) fn ghost_live(&self, now: Instant) -> bool {
+        self.ghosts.iter().any(|g| g.until > now)
+    }
+
+    /// A frame for `function` arrived: if a reply is owed for it, the oldest debt is paid off and
+    /// the frame is a late reply. The debt now at the front, and the GET of the function still in
+    /// flight, are forgotten no later than the paid debt was: the clock does not roll forward
+    /// however often the app polls (amendment 3).
+    pub(crate) fn pay(&mut self, function: u16, now: Instant) -> bool {
+        self.forget(now);
+        let Some(index) = self.owed.iter().position(|o| o.function == function) else {
+            return false;
+        };
+        let paid = self.owed.remove(index);
+        let mut ghost = None;
+        if let Some(next) = self.owed.iter_mut().find(|o| o.function == function) {
+            next.forget_at = next.forget_at.min(paid.forget_at);
+            ghost = Some((next.forget_at, next.natural));
+        }
+        if let Some((forget_at, natural)) = ghost {
+            self.ghost_if_earlier(forget_at, natural);
+        }
+        if let Some(flight) = self.flight.as_mut().filter(|f| f.function == function) {
+            flight.cap = Some(flight.cap.map_or(paid.forget_at, |c| c.min(paid.forget_at)));
+        }
+        true
+    }
+
+    /// Hands the debts for `function` to a write that is about to go out, oldest first.
+    pub(crate) fn take_owed(&mut self, function: u16, now: Instant) -> Vec<Owed> {
+        self.forget(now);
+        let (taken, kept) = std::mem::take(&mut self.owed)
+            .into_iter()
+            .partition(|o| o.function == function);
+        self.owed = kept;
+        taken
     }
 
     /// When the request in flight stops holding the queue.

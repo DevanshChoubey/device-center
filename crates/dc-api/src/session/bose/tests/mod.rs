@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::run_bose;
+use super::{HOLD_MAX, run_held};
 use crate::bose_snapshot::bose_unreadable;
 use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -97,6 +97,15 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, id: BoseModelId, disconnect_ms: Option<u64>) -> Harness {
+    start_held(text, id, disconnect_ms, HOLD_MAX).await
+}
+
+pub(super) async fn start_held(
+    text: &str,
+    id: BoseModelId,
+    disconnect_ms: Option<u64>,
+    hold_max: Duration,
+) -> Harness {
     let model = model(id);
     let device = PairedDevice {
         addr: ADDR,
@@ -127,7 +136,7 @@ pub(super) async fn start(text: &str, id: BoseModelId, disconnect_ms: Option<u64
     bose_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    let task = tokio::spawn(run_bose(link, model, clock, state_tx, rx));
+    let task = tokio::spawn(run_held(link, model, clock, state_tx, rx, hold_max));
     Harness {
         transport,
         state,
@@ -264,4 +273,37 @@ fn reply_times_follow_the_fixture_rule() {
         .find(|l| l.dir == Dir::In)
         .unwrap();
     assert_eq!(last.at_ms, 314);
+}
+
+/// A session that has not been started: the QCUE seed (nothing read yet) and a link over the QCUE
+/// fixture. For tests that call its methods directly.
+pub(super) async fn bare_session(hold_max: Duration) -> super::Session {
+    let id = BoseModelId::QcUltraEarbuds;
+    let model = model(id);
+    let device = PairedDevice {
+        addr: ADDR,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![BOSE_UUID, SPP_UUID],
+        connected: true,
+    };
+    let transport = RecordedTransport::new(device, parse(QCUE).unwrap());
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let link = transport
+        .open(ADDR, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    let mut seed = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        Some("Pocket Buds".to_owned()),
+        Some(model.name),
+        Some(model.class),
+    );
+    bose_unreadable(&mut seed, model, &ReadError::NotConnected);
+    let (state_tx, _state) = watch::channel(seed);
+    let (_commands, rx) = mpsc::channel(COMMAND_CAPACITY);
+    super::Session::new(link, model, clock, state_tx, rx, hold_max)
 }

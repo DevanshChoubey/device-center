@@ -26,18 +26,30 @@ use dc_protocol::bose::messages::{
     VoicePrompts, encode_request, request_function,
 };
 use dc_protocol::bose::models::BoseModel;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::Session;
+use super::queue::{OWED_FORGET, Owed};
 use super::values::function_of;
+use super::{Session, Stop};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
 /// How long the device has to report the value (the wait the Sony and Galaxy sessions use).
 pub(super) const WRITE_WAIT: Duration = Duration::from_secs(5);
+
+/// How long past its window a quarantined write's own reply is still expected: until then the
+/// write leaves a ghost of its own, so that reply cannot decide the next write (ruling 3b-d). It
+/// is two reply timeouts ([`WRITE_WAIT`]); a reply later than that, behind a late ghost reply, is
+/// an accepted residual.
+pub(super) const OWN_REPLY_TAIL: Duration = Duration::from_secs(10);
+
+/// How long a write may wait behind queued requests before it is refused with
+/// [`ApiError::TooManyRequests`] (amendment 2(b), (c): a bounded hold ending in a typed result).
+pub(super) const HOLD_MAX: Duration = Duration::from_secs(5);
 
 /// The feature named when a Bose session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
@@ -99,6 +111,22 @@ pub(super) struct PendingWrite {
     rest: VecDeque<Request>,
     /// `current` has not gone out yet.
     awaiting: bool,
+    /// Replies owed for the write's function when it was sent, oldest first. Bose replies carry no
+    /// request id, so these frames are taken for the old requests' replies (applied as `Live`) and
+    /// only a frame after them can decide the write; if the window closes first it is not
+    /// confirmed (amendments of 2026-12-01).
+    debts: Vec<Owed>,
+    /// The earliest forget time of the debts a frame paid off. Only then (a frame may have been
+    /// the write's own reply, taken for the debt's) does the write's own owed reply inherit it,
+    /// whatever its own 30 s would give; if no debt was paid it is forgotten 30 s after the
+    /// write's own window closed (audit M1, amendment 3).
+    paid_forget: Option<Instant>,
+    /// A frame of the write's function was received while a ghost lived and was not allowed to
+    /// decide the write: the write's own reply has come, so it owes none (ruling 3b-c).
+    quarantined: bool,
+    /// The ghost that quarantined it was a forgotten read's (not another write's short ghost):
+    /// only then does the write leave a short ghost of its own (ruling 3b-e).
+    by_read_ghost: bool,
     /// When the report stops counting; set once `current` is out.
     due: Option<Instant>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -117,6 +145,15 @@ impl PendingWrite {
             self.due = Some(now.checked_add(WRITE_WAIT).unwrap_or(now));
         }
     }
+}
+
+/// A write accepted while requests were queued, waiting to be built and sent.
+#[derive(Debug)]
+pub(super) struct QueuedWrite {
+    /// When the hold ends: the write is refused if it has not gone out by then.
+    pub(super) deadline: Instant,
+    pub(super) setting: BoseSetting,
+    pub(super) reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
 /// How a report relates to the write in flight.
@@ -430,8 +467,9 @@ fn slot<'a>(b: &'a mut BoseReadings, target: &Target) -> Box<dyn Slot + 'a> {
 }
 
 impl Session {
-    /// One write: refuse it, or mark it pending and queue its first request. The answer comes
-    /// when the device reports on it or 5 s after the request went out.
+    /// One write: refuse it, or hold it until the queue is idle; only then is it built from the
+    /// readings, marked pending and sent (see `start_queued`). The answer comes when the device
+    /// reports on it or 5 s after the request went out.
     pub(super) fn set(
         &mut self,
         setting: Setting,
@@ -457,52 +495,110 @@ impl Session {
                 return;
             }
         };
-        if self.write.is_some() {
+        if self.write.is_some() || self.queued.is_some() {
             let _ = reply.send(Err(ApiError::WritePending));
             return;
         }
-        let now = self.clock.now();
-        let model = self.model;
-        let queue = &self.queue;
-        let mut result = Err(ApiError::StateUnknown {
-            feature: "settings",
+        // Refuse now what can already be refused; nothing is built to send and nothing is marked
+        // pending. The write is built again from the readings of the moment it goes out.
+        if let Err(error) = self.check_write(bose) {
+            let _ = reply.send(Err(error));
+            return;
+        }
+        self.queued = Some(QueuedWrite {
+            deadline: Instant::now()
+                .checked_add(self.hold_max)
+                .unwrap_or_else(Instant::now),
+            setting: bose,
+            reply,
         });
+    }
+
+    /// Checks `setting` against the readings now: nothing is changed. Replies still owed never
+    /// refuse a write; they only keep it from being decided (see `PendingWrite::debts`).
+    fn check_write(&self, setting: BoseSetting) -> Result<Plan, ApiError> {
+        let snapshot = self.state.borrow();
+        let Some(b) = snapshot.bose.as_ref() else {
+            return Err(ApiError::StateUnknown {
+                feature: "settings",
+            });
+        };
+        let plan = plan_write(setting, b, self.model)?;
+        Ok(plan)
+    }
+
+    /// Reads every chunk already received and handles its frames. Err when the link is gone.
+    fn drain_rx(&mut self) -> Result<(), Stop> {
+        let mut lost = false;
+        loop {
+            match self.rx.try_recv() {
+                Ok(bytes) => self.inbox.extend(self.decoder.push(&bytes)),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    lost = true;
+                    break;
+                }
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(&frame);
+        }
+        if lost { Err(Stop::LinkLost) } else { Ok(()) }
+    }
+
+    /// The queue is idle: take in everything the device already sent, then build the SET from the
+    /// readings as they are, mark it pending and put it on the wire, with nothing handled in
+    /// between (audit B1 and R).
+    pub(super) async fn start_queued(&mut self) -> Result<(), Stop> {
+        self.drain_rx()?;
+        // A hold that ran out while this turn's frames were handled ends here, not on the wire.
+        self.hold_expired(Instant::now());
+        let Some(QueuedWrite { setting, reply, .. }) = self.queued.take() else {
+            return Ok(());
+        };
+        let plan = match self.check_write(setting) {
+            Ok(plan) => plan,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        let now = self.clock.now();
+        let mut result = Ok(());
         self.state.send_if_modified(|s| {
             let Some(b) = s.bose.as_mut() else {
                 return false;
             };
-            result = plan_write(bose, b, model).and_then(|plan| {
-                // A reply to an earlier read of this function could still arrive and would be
-                // taken for the write's report (review M1): wait for it.
-                if plan
-                    .requests
-                    .first()
-                    .is_some_and(|r| queue.get_unanswered(request_function(r)))
-                {
-                    return Err(ApiError::TooManyRequests);
-                }
-                slot(b, &plan.target).start(now)?;
-                Ok(plan)
-            });
+            result = slot(b, &plan.target).start(now);
             result.is_ok()
         });
-        debug!(ok = result.is_ok(), "write requested");
-        let plan = match result {
-            Ok(plan) => plan,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
+        debug!(ok = result.is_ok(), "write started");
+        if let Err(error) = result {
+            let _ = reply.send(Err(error));
+            return Ok(());
+        }
         let mut rest: VecDeque<Request> = plan.requests.into();
         let Some(current) = rest.pop_front() else {
-            // `plan_write` always builds a request; if it ever did not, nothing was marked
-            // pending that could be left behind.
+            // `plan_write` always builds a request; if it ever did not, the pending mark is
+            // undone by timing the write out.
+            self.state.send_modify(|s| {
+                if let Some(b) = s.bose.as_mut() {
+                    slot(b, &plan.target).time_out();
+                }
+            });
             let _ = reply.send(Err(ApiError::InvalidValue { what: "setting" }));
-            return;
+            return Ok(());
         };
+        // Replies still owed for this function are paid off before a reply can decide the write.
+        let debts = self
+            .queue
+            .take_owed(request_function(&current), Instant::now());
         self.queue.push(current);
         self.write = Some(PendingWrite {
+            debts,
+            paid_forget: None,
+            quarantined: false,
+            by_read_ghost: false,
             target: plan.target,
             current,
             rest,
@@ -510,6 +606,7 @@ impl Session {
             due: None,
             reply,
         });
+        self.flush().await
     }
 
     fn not_on_model(&self, feature: &'static str) -> ApiError {
@@ -520,11 +617,22 @@ impl Session {
     }
 
     /// How `message` relates to the write in flight.
-    fn report_of(&self, message: &Message) -> Report {
-        let Some(write) = self.write.as_ref().filter(|w| !w.awaiting) else {
+    fn report_of(&mut self, message: &Message) -> Report {
+        let now = Instant::now();
+        let ghost = self.queue.ghost_live(now);
+        let read_ghost = self.queue.read_ghost_live(now);
+        let Some(write) = self.write.as_mut().filter(|w| !w.awaiting) else {
             return Report::Other;
         };
         if function_of(message) != request_function(&write.current) {
+            return Report::Other;
+        }
+        // A ghost is live: this frame may be the reply of a debt forgotten early, so it never
+        // decides the write (it is applied as a reading; the write ends unconfirmed).
+        // It still counted as a reply (it paid off what it could before getting here).
+        if ghost {
+            write.quarantined = true;
+            write.by_read_ghost |= read_ghost;
             return Report::Other;
         }
         // Only an equalizer write has intermediate reports; every other request ends at the
@@ -543,8 +651,13 @@ impl Session {
     }
 
     /// Applies a report of a reading, and settles the write if it was about it.
-    pub(super) fn apply_report(&mut self, message: &Message, freshness: Freshness) {
-        let report = self.report_of(message);
+    pub(super) fn apply_report(&mut self, message: &Message, freshness: Freshness, late: bool) {
+        let report = if late {
+            // A late reply to an earlier request: applied, never a report on the write.
+            Report::Other
+        } else {
+            self.report_of(message)
+        };
         match report {
             Report::Other => self.apply_reading(message, freshness),
             Report::Final => {
@@ -583,6 +696,38 @@ impl Session {
         }
     }
 
+    /// A frame of `function` arrived: if the write in flight was sent with replies still owed for
+    /// it, this frame pays the oldest off and is not the write's report.
+    pub(super) fn pays_write_debt(&mut self, function: u16, now: Instant) -> bool {
+        let Some(write) = self
+            .write
+            .as_mut()
+            .filter(|w| !w.awaiting && request_function(&w.current) == function)
+        else {
+            return false;
+        };
+        write.debts.retain(|d| d.forget_at > now);
+        if write.debts.is_empty() {
+            false
+        } else {
+            let paid = write.debts.remove(0);
+            let mut ghost = None;
+            if let Some(next) = write.debts.first_mut() {
+                next.forget_at = next.forget_at.min(paid.forget_at);
+                ghost = Some((next.forget_at, next.natural));
+            }
+            write.paid_forget = Some(
+                write
+                    .paid_forget
+                    .map_or(paid.forget_at, |f| f.min(paid.forget_at)),
+            );
+            if let Some((forget_at, natural)) = ghost {
+                self.queue.ghost_if_earlier(forget_at, natural);
+            }
+            true
+        }
+    }
+
     /// The device answered the write's function with an error: not confirmed.
     pub(super) fn write_error(&mut self, function: u16) {
         let waits = self
@@ -591,6 +736,19 @@ impl Session {
             .is_some_and(|w| !w.awaiting && request_function(&w.current) == function);
         if waits {
             self.conclude(false);
+        }
+    }
+
+    /// The hold of a queued write ran out: it is refused with a typed error and nothing was sent.
+    pub(super) fn hold_expired(&mut self, now: Instant) {
+        if self.queued.as_ref().is_some_and(|q| q.deadline <= now)
+            && let Some(queued) = self.queued.take()
+        {
+            debug!(
+                hold_ms = u64::try_from(self.hold_max.as_millis()).unwrap_or(u64::MAX),
+                "write refused: held behind queued requests past its limit"
+            );
+            let _ = queued.reply.send(Err(ApiError::TooManyRequests));
         }
     }
 
@@ -603,6 +761,32 @@ impl Session {
             .is_some_and(|due| due <= now)
         {
             debug!("write not confirmed within 5 s");
+            // Its report may still come: it is owed, and pays off before it can settle a later
+            // write (audit B2). It is forgotten 30 s on, or with the oldest debt it paid off.
+            if let Some(write) = self.write.as_mut() {
+                let function = request_function(&write.current);
+                let own = now.checked_add(OWED_FORGET).unwrap_or(now);
+                let forget_at = write.paid_forget.map_or(own, |paid| paid.min(own));
+                for owed in write.debts.drain(..) {
+                    self.queue.owe(owed);
+                }
+                // A reply that was received and quarantined is not owed any more (ruling 3b-c).
+                if write.quarantined {
+                    // Its own reply was received, but a slightly late one could still be taken
+                    // for the next write's: a short ghost of its own (ruling 3b-d).
+                    if write.by_read_ghost {
+                        let tail = now.checked_add(OWN_REPLY_TAIL).unwrap_or(now);
+                        self.queue.short_ghost(tail);
+                    }
+                } else {
+                    self.queue.ghost_if_earlier(forget_at, own);
+                    self.queue.owe(Owed {
+                        function,
+                        forget_at,
+                        natural: own,
+                    });
+                }
+            }
             self.conclude(false);
         }
     }
