@@ -510,7 +510,7 @@ async fn handover_ghost() -> Rig {
 
 /// Path 2 (the I1 heal rule). GET1 expires at ~5 s (owed until ~35 s). W1 (Transparency) is sent
 /// and GET1's late reply at ~6 s pays off in its window, so W1's timeout at ~10 s adds no debt
-/// while W1's own reply may still come until ~40 s. Returns at ~10.1 s, W1 NotConfirmed.
+/// while W1's own reply may still come until ~40 s. Returns at ~10.1 s, W1 `NotConfirmed`.
 async fn i1_ghost() -> Rig {
     let mut r = rig().await;
     r.session.refresh().await.unwrap();
