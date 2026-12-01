@@ -11,9 +11,9 @@ use egui::{
     WidgetInfo, WidgetType, pos2, vec2,
 };
 
-use super::Intent;
 use super::galaxy_sub::write_line;
 use super::headphones::{FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, footnote_of};
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
@@ -28,10 +28,9 @@ use crate::theme::tokens::{GALAXY_TONE, Palette};
 use crate::view::device::{art_for, display_name, model_label};
 use crate::view::galaxy::GalaxyStatus;
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
-use crate::view::headphones::{BannerTone, hero_is_off, hero_tone};
+use crate::view::headphones::{hero_is_off, hero_tone};
 use crate::view::loading::more_row_width;
 use crate::view::time::Now;
-use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::battery::batteries_with;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
@@ -88,21 +87,18 @@ pub fn show(
     let view = page(device, &core.writes, &now)?;
     ui.push_id(("galaxy", device.id), |ui| {
         hero(ui, core, device, &view.hero, view.status, svgs, pal);
-        if let Some(note) = &view.banner {
-            let kind = match note.tone {
-                BannerTone::Warn => BannerKind::Warn,
-                BannerTone::Info => BannerKind::Info,
-                BannerTone::Err => BannerKind::Err,
-            };
-            banner(ui, kind, &note.bold, &note.rest, svgs, pal);
-        }
+        let open = view
+            .banner
+            .as_ref()
+            .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+        bluetooth_error(ui, core, svgs, pal);
         if view.hero.loading {
-            return loading_page(ui, core, device, svgs, pal);
+            return open.or(loading_page(ui, core, device, svgs, pal));
         }
         if view.status != GalaxyStatus::Ready {
             // The mock's `gs`: the About group and Forget only (:1076).
             super::galaxy_sub::gs_about(ui, device, false, svgs, pal);
-            return forget(ui, core, device, svgs, pal);
+            return open.or(forget(ui, core, device, svgs, pal));
         }
         let tone = hero_tone(core.devices(), device);
         let mut intent = None;
@@ -115,7 +111,7 @@ pub fn show(
         if let Some(text) = &view.footnote {
             footnote_of(ui, text, pal);
         }
-        intent.or(go).or(gone)
+        open.or(intent).or(go).or(gone)
     })
     .inner
 }

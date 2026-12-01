@@ -38,7 +38,9 @@ use crate::theme::size::{
     SIDEBAR_BORDER_WIDTH, SIDEBAR_COL, SIDEBAR_MARGIN_BOTTOM, SIDEBAR_MARGIN_LEFT,
     SIDEBAR_MARGIN_TOP, TITLEBAR_HEIGHT, TITLEBAR_PAD_X, WINDOW_BORDER_RADIUS,
 };
-use crate::theme::text::{BACK, BODY, BTN, MAIN_TITLE, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME};
+use crate::theme::text::{
+    BACK, BODY, BTN, MAIN_TITLE, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME, TextSpec,
+};
 use crate::theme::tokens::{DOT_CLOSE, DOT_MAXIMIZE, DOT_MINIMIZE, Palette};
 use crate::view::device::display_name;
 use crate::view::galaxy::is_galaxy;
@@ -121,6 +123,12 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
         Some(Intent::SetAppearance(appearance)) => {
             core.set_appearance(appearance);
             crate::prefs::apply(ui.ctx(), appearance);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::OpenBluetoothSettings) => {
+            // A worker starts the panel; its answer is read by `tick`.
+            core.open_bluetooth_settings();
             ui.ctx().request_repaint();
             None
         }
@@ -400,7 +408,15 @@ fn nav_list(ui: &mut Ui, nav: &Nav, route: Route, svgs: &mut Svgs, pal: &Palette
                         ("Connected", &nav.connected),
                         ("Not connected", &nav.not_connected),
                     ];
+                    // P0-2, P0-6: a group with no devices draws no heading, and with no devices at
+                    // all one line says so (design/mock/index.html:1055).
+                    if nav.connected.is_empty() && nav.not_connected.is_empty() {
+                        no_devices_yet(ui, pal);
+                    }
                     for (title, items) in groups {
+                        if items.is_empty() {
+                            continue;
+                        }
                         group_label(ui, title, items.len(), pal);
                         for item in items {
                             let active = matches!(
@@ -416,6 +432,40 @@ fn nav_list(ui: &mut Ui, nav: &Nav, route: Route, svgs: &mut Svgs, pal: &Palette
         });
     went
 }
+
+/// `.nav-empty`: "No devices yet" in `--text-2` (design/mock/index.html:477).
+fn no_devices_yet(ui: &mut Ui, pal: &Palette) {
+    const TEXT: &str = "No devices yet";
+    let width = ui.available_width() - 2.0 * NAV_EMPTY_MARGIN_X;
+    let line = galley(ui, TEXT, NAV_EMPTY, pal.text_2, width);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(
+            ui.available_width(),
+            line.size().y + 2.0 * NAV_EMPTY_MARGIN_Y,
+        ),
+        Sense::hover(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, TEXT));
+    ui.painter().galley(
+        pos2(
+            rect.left() + NAV_EMPTY_MARGIN_X,
+            rect.top() + NAV_EMPTY_MARGIN_Y,
+        ),
+        line,
+        pal.text_2,
+    );
+}
+
+/// `.nav-empty margin` (design/mock/index.html:477).
+const NAV_EMPTY_MARGIN_X: f32 = 12.0;
+const NAV_EMPTY_MARGIN_Y: f32 = 8.0;
+/// `.nav-empty font-size` (design/mock/index.html:477).
+const NAV_EMPTY: TextSpec = TextSpec {
+    size: 12.0,
+    weight: 400,
+    letter_spacing_em: 0.0,
+    line_height: None,
+};
 
 /// A whole number of points as a margin (egui's margins are `i8`).
 fn margin(px: f32) -> i8 {

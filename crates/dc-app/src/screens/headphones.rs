@@ -12,7 +12,7 @@ use egui::{
     pos2, vec2,
 };
 
-use super::Intent;
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
@@ -26,7 +26,7 @@ use crate::view::device::{
     model_label, settings_notice,
 };
 use crate::view::headphones::{
-    BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
+    footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
 };
 use crate::view::labels::{ModeView, mode_block};
 use crate::view::loading::{
@@ -100,19 +100,14 @@ pub fn show(
         // The Connecting page's own banner (design/mock/index.html:760, commit c447411), else
         // the link's.
         let note = connecting_banner(device).or_else(|| link_banner(device, &now, Scope::Device));
-        if let Some(note) = note {
-            let kind = match note.tone {
-                BannerTone::Warn => BannerKind::Warn,
-                BannerTone::Info => BannerKind::Info,
-                BannerTone::Err => BannerKind::Err,
-            };
-            banner(ui, kind, &note.bold, &note.rest, svgs, pal);
-        }
+        let open = note
+            .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+        bluetooth_error(ui, core, svgs, pal);
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
-            return forget;
+            return open.or(forget);
         }
         let intent = listening(ui, core, device, &now, svgs, pal);
         let go = more(ui, device, &now, svgs, pal);
@@ -122,7 +117,7 @@ pub fn show(
         } else {
             footnote(ui, device, pal);
         }
-        intent.or(go).or(forget)
+        open.or(intent).or(go).or(forget)
     })
     .inner
 }

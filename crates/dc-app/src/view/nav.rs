@@ -12,7 +12,7 @@ use super::device::{
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
-use super::home::{alerts, is_listed_connected, is_live_for, mode_line, recognised, tone};
+use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
 
@@ -120,9 +120,9 @@ pub struct NavItem {
 /// The sidebar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nav {
-    /// Devices with a link, including one that dropped.
+    /// Devices whose link is up now.
     pub connected: Vec<NavItem>,
-    /// Devices without one.
+    /// Devices whose link is not up (lost, reconnecting, connecting, not connected), in that order.
     pub not_connected: Vec<NavItem>,
     /// The Needs attention count on Home. The same list as the Home page's.
     pub badge: usize,
@@ -260,12 +260,16 @@ pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let row = item(snapshot, position, now);
-        if is_listed_connected(snapshot) {
+        let standing = device_standing(snapshot);
+        if standing.is_up() {
             connected.push(row);
         } else {
-            not_connected.push(row);
+            not_connected.push((standing.rank(), row));
         }
     }
+    // Lost first, then Reconnecting and Connecting, then Not connected; stable within a rank.
+    not_connected.sort_by_key(|(rank, _)| *rank);
+    let not_connected = not_connected.into_iter().map(|(_, row)| row).collect();
     Nav {
         connected,
         not_connected,

@@ -6,6 +6,7 @@
 
 pub mod add;
 pub mod args;
+pub mod bluetooth_settings;
 pub mod boot;
 pub mod core;
 pub mod forgets;
@@ -61,7 +62,9 @@ impl DcApp {
         let dir = boot::system_data_dir().ok();
         let prefs = prefs::start_up(&cc.egui_ctx, dir.as_deref());
         Self {
-            core: AppCore::new(boot, clock, tz).with_prefs(prefs, dir),
+            core: AppCore::new(boot, clock, tz)
+                .with_prefs(prefs, dir)
+                .with_bluetooth(bluetooth_settings::Detection::start()),
             closing: false,
             svgs: Svgs::default(),
         }

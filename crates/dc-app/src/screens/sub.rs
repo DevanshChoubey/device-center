@@ -11,7 +11,7 @@ use dc_api::{DeviceSnapshot, Equalizer, Setting};
 use dc_core::{Reading, WriteState};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2};
 
-use super::Intent;
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
@@ -25,7 +25,7 @@ use crate::theme::tokens::Palette;
 use crate::view::device::{
     LinkView, Scope, can_write, fresh_line, link_view_for, model_label, settings_notice,
 };
-use crate::view::headphones::{BannerTone, eq_preset_label, link_banner};
+use crate::view::headphones::{eq_preset_label, link_banner};
 use crate::view::sub::{
     BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PRESET_SEGMENTS, PowerOffView, bands_after,
     gain_text, power_off_sub, power_off_toggle, power_off_view, preset_after, preset_segment,
@@ -76,19 +76,14 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         // The link banner first (:850), drawn from the same view data as the device page's.
-        if let Some(note) = link_banner(device, &now, Scope::Sub(page)) {
-            let kind = match note.tone {
-                BannerTone::Warn => BannerKind::Warn,
-                BannerTone::Info => BannerKind::Info,
-                BannerTone::Err => BannerKind::Err,
-            };
-            banner(ui, kind, &note.bold, &note.rest, svgs, pal);
-        }
+        let open = link_banner(device, &now, Scope::Sub(page))
+            .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+        bluetooth_error(ui, core, svgs, pal);
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
-            return None;
+            return open;
         }
         // G8: on a live link whose values are from an earlier one, the device page's capsule says
         // so. A sub page has no capsule: it draws the same line, from the same view data, as a
@@ -117,7 +112,7 @@ pub fn show(
             | LinkView::Connecting { .. } => {}
         }
         let page_ctx = Page { core, device, pal };
-        match page {
+        let intent = match page {
             SubPage::Sound => sound(ui, &page_ctx, svgs),
             SubPage::Controls => controls(ui, &page_ctx, svgs),
             SubPage::Battery => battery(ui, &page_ctx, svgs),
@@ -131,7 +126,8 @@ pub fn show(
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
             | SubPage::GalaxyControls => None,
-        }
+        };
+        open.or(intent)
     })
     .inner
 }

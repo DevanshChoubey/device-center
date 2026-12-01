@@ -13,6 +13,7 @@ use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 use crate::add::{AddFlow, AddIntent};
+use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
 use crate::prefs::{Appearance, Prefs, Settings};
@@ -25,6 +26,8 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(2);
 const EVENTS_PER_TICK: usize = 512;
 /// The shortest wait between idle frames.
 const MIN_IDLE: Duration = Duration::from_secs(1);
+/// How soon the app looks again for the answer of a worker that opens the Bluetooth settings.
+const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
 /// What one [`AppCore::tick`] found.
@@ -91,6 +94,8 @@ pub struct AppCore {
     pub(crate) frames: FrameRequests,
     /// The app's own preferences (Settings), and their file.
     pub(crate) settings: Settings,
+    /// The hand-off to the system's Bluetooth settings (P0-3).
+    bluetooth: Handoff,
     clock: Clock,
     tz: TimeZone,
 }
@@ -130,9 +135,37 @@ impl AppCore {
             #[cfg(feature = "test-seams")]
             frames: FrameRequests::OnDemand,
             settings: Settings::default(),
+            // No lookup here: the unit tests and the rig never probe the machine, so they draw no
+            // button unless they give a target. The app starts the lookup (`with_bluetooth`).
+            bluetooth: Handoff::new(Detection::skipped()),
             clock,
             tz,
         }
+    }
+
+    /// The core with the Bluetooth settings hand-off over `detection` (the app starts the lookup
+    /// on a worker thread; a test gives the target it wants).
+    #[must_use]
+    pub fn with_bluetooth(mut self, detection: Detection) -> Self {
+        self.bluetooth = Handoff::new(detection);
+        self
+    }
+
+    /// Whether this system has a Bluetooth settings panel the app can open: "Open Bluetooth
+    /// settings" is drawn only then (a button that cannot act is never shown, G56).
+    pub fn bluetooth_settings_available(&self) -> bool {
+        self.bluetooth.available()
+    }
+
+    /// Opens the system's Bluetooth settings (the button's click). Starts a worker and returns
+    /// at once; a failure is read back with [`AppCore::bluetooth_settings_error`].
+    pub(crate) fn open_bluetooth_settings(&mut self) {
+        self.bluetooth.open();
+    }
+
+    /// The sentence of the last failed attempt to open the Bluetooth settings, until the next.
+    pub fn bluetooth_settings_error(&self) -> Option<String> {
+        self.bluetooth.error_line()
     }
 
     /// The core with the preferences read at start-up, which are written back into `dir` when
@@ -163,12 +196,18 @@ impl AppCore {
         changed |= !self.writes.poll().is_empty();
         changed |= !self.forgets.poll().is_empty();
         let add_wake = self.add.poll(self.clock.now());
+        let bluetooth_changed = self.bluetooth.poll();
         if changed {
             self.refresh();
         }
+        let mut repaint_after = self.repaint_after(add_wake);
+        if self.bluetooth.waiting() {
+            // Hear the worker's answer within a few frames; it ends when the answer comes.
+            repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
         TickOutcome {
-            changed,
-            repaint_after: Some(self.repaint_after(add_wake)),
+            changed: changed | bluetooth_changed,
+            repaint_after: Some(repaint_after),
         }
     }
 

@@ -117,4 +117,66 @@ pub enum Intent {
     SetAppearance(crate::prefs::Appearance),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
+    /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or
+    /// banner, P0-3). The shell starts it on a worker thread and never waits.
+    OpenBluetoothSettings,
+}
+
+/// Draws a link or status banner, with its button when it has one; returns the intent the button
+/// asks for. Every screen's banner goes through here, so a button reads the same everywhere.
+pub(crate) fn note_banner(
+    ui: &mut egui::Ui,
+    core: &crate::core::AppCore,
+    note: (
+        crate::view::headphones::BannerTone,
+        &str,
+        &str,
+        Option<crate::view::headphones::BannerAction>,
+    ),
+    svgs: &mut crate::paint::svg::Svgs,
+    pal: &crate::theme::tokens::Palette,
+) -> Option<Intent> {
+    use crate::view::headphones::{BannerAction, BannerTone};
+    use crate::widgets::banner::{BannerKind, banner_with_action};
+    let (tone, bold, rest, action) = note;
+    // A button that cannot act is never drawn (G56): no panel found, no button.
+    let action = action.filter(|_| core.bluetooth_settings_available());
+    let kind = match tone {
+        BannerTone::Warn => BannerKind::Warn,
+        BannerTone::Info => BannerKind::Info,
+        BannerTone::Err => BannerKind::Err,
+    };
+    let (_, clicked) = banner_with_action(
+        ui,
+        kind,
+        bold,
+        rest,
+        action.map(BannerAction::label),
+        svgs,
+        pal,
+    );
+    match action {
+        Some(BannerAction::OpenBluetoothSettings) if clicked => Some(Intent::OpenBluetoothSettings),
+        Some(BannerAction::OpenBluetoothSettings) | None => None,
+    }
+}
+
+/// Draws the line that says the Bluetooth settings did not open, when the last attempt failed (an
+/// error banner naming what failed and what to do, rule B3). Nothing is drawn otherwise.
+pub(crate) fn bluetooth_error(
+    ui: &mut egui::Ui,
+    core: &crate::core::AppCore,
+    svgs: &mut crate::paint::svg::Svgs,
+    pal: &crate::theme::tokens::Palette,
+) {
+    if let Some(line) = core.bluetooth_settings_error() {
+        crate::widgets::banner::banner(
+            ui,
+            crate::widgets::banner::BannerKind::Err,
+            &line,
+            "",
+            svgs,
+            pal,
+        );
+    }
 }

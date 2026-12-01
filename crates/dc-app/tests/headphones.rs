@@ -309,7 +309,10 @@ fn stale_disables_controls() {
         assert!(rig.disabled(mode), "{mode} takes clicks on a lost link");
     }
     assert!(rig.has("Connection lost at 14:29."));
-    assert!(rig.has("Controls are off."));
+    // design/mock/index.html:884 (commit 49b3c2b): the way forward is the Bluetooth settings.
+    assert!(rig.has(
+        "Turn Studio Cans on or bring them closer, then connect them in your Bluetooth settings."
+    ));
     assert!(rig.has("Changes are off while not connected."));
     // The last known mode is still marked, as the last known one.
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
@@ -761,7 +764,7 @@ fn connecting_over_old_values_draws_the_reconnecting_marks() {
     let painted = paint_device(&rig, &device);
     for want in [
         "Reconnecting… · values from 14:29",
-        "Reconnecting… Values below are from 14:29.",
+        "Reconnecting… Values below are from 14:29. Controls come back when Studio Cans answers.",
     ] {
         assert!(painted.has(want), "{want:?} in {:?}", painted.texts);
     }
@@ -812,14 +815,18 @@ fn the_device_page_dates_its_marks_by_the_readings_it_draws() {
         (
             LinkState::Connecting,
             "Reconnecting… · values from 14:20",
-            Some("Reconnecting… Values below are from 14:20."),
+            Some(
+                "Reconnecting… Values below are from 14:20. Controls come back when Studio Cans answers.",
+            ),
         ),
         (
             LinkState::Reconnecting {
                 lost_at: t("2026-11-25T14:29:00Z"),
             },
             "Reconnecting… · values from 14:20",
-            Some("Reconnecting… Values below are from 14:20."),
+            Some(
+                "Reconnecting… Values below are from 14:20. Controls come back when Studio Cans answers.",
+            ),
         ),
         (
             LinkState::Connected {
