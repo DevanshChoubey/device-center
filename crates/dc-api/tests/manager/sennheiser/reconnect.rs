@@ -172,6 +172,9 @@ async fn an_error_answer_to_the_model_id_on_a_later_link_is_asked_again_once() {
 
 #[tokio::test(start_paused = true)]
 async fn a_second_error_answer_to_the_model_id_is_a_typed_reading_not_stale() {
+    // Link 2 answers the model id with an error twice (the first answer and the retry).
+    // derived-upstream: senhBudsSocket.js:86-111 (an error reply is the request | 0x0180),
+    // c7d169b; the one retry is our rule (re-review of 2026-12-01, N2)
     let second = format!("10 in {}", frame(0x1386, &[]));
     let (mut h, _, later) = two_links(&model_id_error_then(&[second.as_str()])).await;
     let s = h
@@ -188,6 +191,8 @@ async fn a_second_error_answer_to_the_model_id_is_a_typed_reading_not_stale() {
 
 #[tokio::test(start_paused = true)]
 async fn an_unanswered_second_model_id_ask_ends_in_no_reply_not_stale() {
+    // derived-upstream: senhBudsSocket.js:86-111 (an error reply is the request | 0x0180),
+    // c7d169b; the one retry and the 5 s wait are our rule (re-review of 2026-12-01, N2; A1)
     // The retry is not answered either: after its 5 s the values of link 1 say nobody answered;
     // the model of link 1 is kept as the device's identity, and no reading is live.
     let (mut h, _, later) = two_links(&model_id_error_then(&[])).await;
