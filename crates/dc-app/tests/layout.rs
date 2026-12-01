@@ -151,3 +151,29 @@ fn a_confirmation_in_a_short_window_keeps_its_buttons_on_screen() {
         }
     }
 }
+
+#[test]
+fn three_full_batteries_of_a_home_card_share_one_row_where_home_is_wide() {
+    // derived-doc: design/mock/index.html:156 and the `.home` modifier added beside it (Home's
+    // column is wider than 700 so three batteries fit the card's text column at the mock's 12 px
+    // gap; decided by the controller on the owner's delegation, 2026-12-01, design/mock/NOTES.md).
+    // The window sizes are those where the column can be its full width.
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        for (w, h) in [(1090.0, 560.0), (1140.0, 780.0), (1400.0, 900.0)] {
+            let mut rig = full_home(theme);
+            rig.resize(w, h, 1.0);
+            let content = rig.rect_containing(" card").shrink(CARD_INSET);
+            let pills = ["Left 100%", "Right 100%", "Case 100%"].map(|p| rig.rect_of(p));
+            for pill in pills {
+                assert!(
+                    content.contains_rect(pill),
+                    "a battery {pill:?} leaves the card's content {content:?} at {w}x{h}"
+                );
+                assert!(
+                    (pill.top() - pills[0].top()).abs() < 0.5,
+                    "the batteries are not on one row at {w}x{h}: {pills:?}"
+                );
+            }
+        }
+    }
+}

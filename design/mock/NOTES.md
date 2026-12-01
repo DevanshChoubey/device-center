@@ -178,3 +178,11 @@ bars". A Home card of a not-connected device (link `off`) draws no battery bars:
 the status line ("Not connected", or "Last seen ..." where the card has it). Connected, connecting,
 stale and not-responding cards keep their bars. Never a skeleton here. The sidebar row is unchanged.
 Mock: `card()` in `pageHome` skips `mini(d)` when `d.link === "off"` (index.html:718).
+
+## Home column is wider than the other pages (decided by the controller on the owner's delegation, 2026-12-01)
+
+Three battery pills at the mock's 12 px gap need about 247 pt even at 100/100/100, and the card's
+text column in a 700 px page is about 222 pt, so every three-battery card wrapped to a second row.
+Home alone now has `.content-inner.home { max-width: 760px }` (index.html:157; `render()` toggles
+the class). Device pages, Settings, Add and the sub pages keep 700 px. Below that width the cards
+shrink and the pills wrap as before.
