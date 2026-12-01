@@ -102,7 +102,7 @@ fn appearance_is_the_first_row_of_general_and_system_is_on() {
     for l in &labels {
         assert_eq!(rig.role_of(l), egui::accesskit::Role::RadioButton, "{l}");
     }
-    assert!(rig.selected("System") == Some(true));
+    assert_eq!(rig.selected("System"), Some(true));
     assert_eq!(
         (rig.selected("Light"), rig.selected("Dark")),
         (Some(false), Some(false))
@@ -130,7 +130,7 @@ fn choosing_a_value_sets_the_egui_theme_at_once() {
         assert_eq!(rig.appearance(), Appearance::Light);
         assert_eq!(rig.egui_preference(), egui::ThemePreference::Light);
         assert_eq!(rig.egui_theme(), egui::Theme::Light, "Light, OS {os:?}");
-        assert!(rig.selected("Light") == Some(true));
+        assert_eq!(rig.selected("Light"), Some(true));
         assert_eq!(
             rig.description_of(APPEARANCE).as_deref(),
             Some("Stays light whatever the desktop uses")
