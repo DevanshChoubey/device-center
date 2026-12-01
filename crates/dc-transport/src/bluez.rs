@@ -186,6 +186,7 @@ fn device_event(
         | DeviceProperty::Alias(_)
         | DeviceProperty::Uuids(_)
         | DeviceProperty::Modalias(_)
+        | DeviceProperty::ServicesResolved(true)
             if *was_paired =>
         {
             Some(TransportEvent::Changed(addr))
@@ -605,14 +606,62 @@ async fn describe(
         .flatten()
         .map(|m| modalias_string(&m.source, m.vendor, m.product, m.device));
     let connected = device.is_connected().await.map_err(dev_err)?;
-    Ok(Some(PairedDevice {
+    // A property that cannot be read counts as "not resolved": the device then stays "not
+    // identified yet" rather than being guessed as read (rule A1).
+    let services_resolved = device.is_services_resolved().await.unwrap_or(false);
+    Ok(Some(paired_from_facts(BluezFacts {
         addr: BtAddr(address.0),
         name,
         modalias,
         uuids,
         connected,
-        identity_known: true,
-    }))
+        services_resolved,
+    })))
+}
+
+/// What BlueZ told us about one paired device.
+#[derive(Debug)]
+struct BluezFacts {
+    addr: BtAddr,
+    name: Option<String>,
+    modalias: Option<String>,
+    uuids: Vec<Uuid128>,
+    connected: bool,
+    /// BlueZ's `ServicesResolved`: it finished reading the device's service records.
+    services_resolved: bool,
+}
+
+/// Whether BlueZ read this device's identity, so empty `uuids` and `modalias` mean "none" and not
+/// "unread".
+///
+/// The same rule as the WinRT backend's `identity_read` (`dc-transport-windows`), on the facts both
+/// have: a device that left something in the cache is read. With nothing cached, only a connected
+/// device whose services were resolved (BlueZ) or whose uncached query answered (WinRT) is read; a
+/// disconnected or unresolved one is "not identified yet", never "no services" (rule A1). Parity is
+/// pinned by `identity_rule_matches_the_windows_backend`.
+fn identity_known(
+    connected: bool,
+    services_resolved: bool,
+    uuids: usize,
+    has_modalias: bool,
+) -> bool {
+    uuids > 0 || has_modalias || (connected && services_resolved)
+}
+
+fn paired_from_facts(f: BluezFacts) -> PairedDevice {
+    PairedDevice {
+        identity_known: identity_known(
+            f.connected,
+            f.services_resolved,
+            f.uuids.len(),
+            f.modalias.is_some(),
+        ),
+        addr: f.addr,
+        name: f.name,
+        modalias: f.modalias,
+        uuids: f.uuids,
+        connected: f.connected,
+    }
 }
 
 #[cfg(test)]
@@ -789,6 +838,77 @@ mod tests {
 
     fn prop(p: DeviceProperty) -> DeviceEvent {
         DeviceEvent::PropertyChanged(p)
+    }
+
+    #[test]
+    fn identity_rule_matches_the_windows_backend() {
+        // Parity (carry n4): BlueZ and WinRT must agree on when a device's identity is known.
+        // Each row is (connected, the OS answered a service read, records cached) with the
+        // expected result. Windows facts: no records = 0 SDP records and 0 RFCOMM UUIDs; a
+        // disconnected device reports `DeviceNotConnected`; an unanswered re-query timed out.
+        // Behaviour defined here (rule A1, as the WinRT rule's own tests): "not identified yet"
+        // is only ever "unread", never "no services".
+        let rows = [
+            (false, false, false, false),
+            (false, false, true, true),
+            (true, true, false, true),
+            (true, false, false, false),
+            (true, true, true, true),
+            (true, false, true, true),
+        ];
+        for (connected, answered, cached, expected) in rows {
+            let bluez = identity_known(connected, answered, usize::from(cached), false);
+            let records = usize::from(cached);
+            let windows = dc_transport_windows::identity_read(
+                connected,
+                !connected,
+                connected && !answered && !cached,
+                records,
+                records,
+            );
+            assert_eq!(
+                (bluez, windows),
+                (expected, expected),
+                "connected={connected} answered={answered} cached={cached}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cold_device_is_listed_as_not_identified() {
+        let cold = BluezFacts {
+            addr: BtAddr(A.0),
+            name: None,
+            modalias: None,
+            uuids: Vec::new(),
+            connected: false,
+            services_resolved: false,
+        };
+        assert!(!paired_from_facts(cold).identity_known);
+        let read = BluezFacts {
+            addr: BtAddr(A.0),
+            name: None,
+            modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
+            uuids: Vec::new(),
+            connected: false,
+            services_resolved: false,
+        };
+        assert!(paired_from_facts(read).identity_known);
+    }
+
+    #[test]
+    fn a_resolved_service_list_reports_a_change() {
+        // The identity of a connected device becomes known when BlueZ resolves its services, so
+        // the manager must list again then (otherwise "not identified yet" would never clear).
+        let mut paired = BTreeMap::from([(A, true)]);
+        assert_eq!(
+            device_event(
+                &mut paired,
+                A,
+                &prop(DeviceProperty::ServicesResolved(true))
+            ),
+            Some(TransportEvent::Changed(BtAddr(A.0)))
+        );
     }
 
     #[test]
