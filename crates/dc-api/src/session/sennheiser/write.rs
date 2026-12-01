@@ -22,7 +22,8 @@
 //!    An entry forgotten before its own 35 s leaves a ghost until then; while a ghost is live no
 //!    reply to a read confirms a write (amendment 3b). Replies are still paid off as usual. A write
 //!    that ends `NotConfirmed` because a reply was quarantined leaves a ghost of its own until its
-//!    window end plus 5 s (ruling 3b-d).
+//!    window end plus 5 s (ruling 3b-d), but only when a forgotten read's
+//!    ghost quarantined it, so these short ghosts never chain (ruling 3b-e).
 //! 3. The SET goes out once. After its reply, its error reply, or `PACE`, one GET reads the
 //!    setting back. It is never sent again.
 //! 4. The first report of the setting (a reply to the GET, or a notification) ends the write:
@@ -474,14 +475,17 @@ impl Session {
             keep
         });
         ghosts.retain(|until| now < *until);
+        self.short_ghosts.retain(|until| now < *until);
     }
 
     /// Whether an owed read was forgotten before its natural time and that time has not come
     /// yet (a ghost): its late reply may still be on its way and pay off a later request's
     /// entry, so no reply to a read can confirm a write (amendment 3b).
-    pub(super) fn ghost_live(&mut self) -> bool {
+    ///
+    /// Returns whether a forgotten read's ghost is live, and whether a short ghost of a write is.
+    pub(super) fn ghost_live(&mut self) -> (bool, bool) {
         self.forget_old_replies();
-        !self.ghosts.is_empty()
+        (!self.ghosts.is_empty(), !self.short_ghosts.is_empty())
     }
 
     /// `request` was just sent: the SET starts the 5 s a report may take.
@@ -623,7 +627,7 @@ impl Session {
         // ghost of its own: its own reply may still come, slightly late (ruling 3b-d).
         if !confirmed && active.quarantined {
             let until = Instant::now().checked_add(REPLY_WAIT);
-            self.ghosts.extend(until);
+            self.short_ghosts.extend(until);
         }
         // A read-back still owed is an old question from now on.
         for owed in &mut self.owed {

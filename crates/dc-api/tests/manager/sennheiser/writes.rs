@@ -1036,3 +1036,110 @@ async fn a_quarantined_write_that_timed_out_leaves_a_short_ghost_of_its_own() {
     assert_eq!(transport.mismatches(), Vec::<String>::new());
     assert_eq!(outcomes, [NOT_CONFIRMED, NOT_CONFIRMED]);
 }
+
+/// Writes every `step` ms from 35 s after a drop, each applied and read back as asked: the time
+/// of the first Confirmed answer, if any, with the replay's mismatches.
+async fn first_confirmed_with_writes_every(step: u32) -> (Option<u32>, Vec<String>) {
+    let times: Vec<u32> = (0..)
+        .map(|k| 35_000 + k * step)
+        .take_while(|t| *t <= 110_000)
+        .collect();
+    let events: Vec<Do> = times
+        .iter()
+        .enumerate()
+        .map(|(k, &t)| Do::Write(t, k % 2 == 1))
+        .collect();
+    let (outcomes, mismatches) = after_a_drop(&events).await;
+    let first = outcomes
+        .iter()
+        .position(|o| *o == CONFIRMED)
+        .and_then(|k| times.get(k).copied());
+    (first, mismatches)
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_retried_every_8_s_still_heal() {
+    // Ruling 3b-e: the short ghost of a quarantined write does not chain. The anc read of 1 s is
+    // dropped; writes every 8 s from 35 s are each applied and read back. A write held only by
+    // another write's short ghost leaves none, so one is Confirmed within about 85 s of the drop.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the rule is
+    // ours (cross-brand rulings 3b-c to 3b-e, exec-brief 2026-12-01)
+    let (first, mismatches) = first_confirmed_with_writes_every(8_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert!(first.is_some_and(|t| t <= 85_000), "{first:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_drop_writes_retried_every_6_s_still_heal() {
+    // As above with writes every 6 s.
+    // derived-upstream: as above
+    let (first, mismatches) = first_confirmed_with_writes_every(6_000).await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert!(first.is_some_and(|t| t <= 85_000), "{first:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_equal_to_the_target_before_an_old_read_back_is_not_confirmed_inside_a_ghost()
+{
+    // G4's second refusal form (the read-back reports the old value), in order: the forgotten
+    // read's late reply "off" (equal to the target) arrives after the read-back GET went out and
+    // pays off its entry; the read-back's own reply, "on", the old value, follows. Inside the
+    // ghost the late reply cannot decide: NotConfirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the rule
+    // is ours (cross-brand amendment 3b)
+    let outcome = forgotten_read_then_write(vec![
+        line(37_010, "in", 0x1b04, &[]),
+        line(37_020, "out", GET_ANC, &[]),
+        line(37_030, "in", 0x1b05, &[0]),
+        line(37_040, "in", 0x1b05, &[1]),
+    ])
+    .await;
+    assert_eq!(outcome, NOT_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_entry_dropped_by_the_cap_leaves_a_ghost() {
+    // The 64-entry cap forgets the oldest owed read before its natural time: a ghost until then
+    // (amendment 3b, the cap path). Four refreshes answer only the anc read, so the others stay
+    // owed and the fourth overflows the cap at about 19 s. The write at 25 s is inside the
+    // ghost (until about 36 s): NotConfirmed though its reply says "off"; the write at 45 s,
+    // after the ghost lapsed, is Confirmed.
+    // derived-upstream: senhBudsSocket.js:86-111 (no request id on replies), c7d169b; the cap
+    // and the rule are ours (cross-brand amendment 3b)
+    let on = frame(0x1b05, &[1]);
+    let mut extra = Vec::new();
+    for at in [1_000, 7_000, 13_000, 19_000] {
+        extra.extend(
+            refresh_lines(at, Some(&on))
+                .into_iter()
+                .filter(|l| !l.contains(" in ") || l.ends_with(&on)),
+        );
+    }
+    extra.extend(write_lines(25_000, false));
+    extra.extend(write_lines(45_000, true));
+    extra.sort_by_key(|l| l.split(' ').next().unwrap().parse::<u32>().unwrap());
+    let transport = replay(&script(MOMENTUM4, &extra));
+    let mut h = start(Arc::new(transport.clone()));
+    let s = h
+        .first("the codec", |s| {
+            s.sennheiser
+                .as_ref()
+                .is_some_and(|r| r.codec.value().is_some())
+        })
+        .await;
+    for at in [1_000, 7_000, 13_000, 19_000] {
+        h.at(at).await;
+        let _ = h.manager().refresh(&s.id);
+    }
+    let mut outcomes = Vec::new();
+    for (at, on) in [(25_000, false), (45_000, true)] {
+        h.at(at).await;
+        let ticket = h
+            .manager()
+            .set(&s.id, Setting::Sennheiser(SennheiserSetting::Anc(on)));
+        outcomes.push(answer(&ticket).await);
+    }
+    h.at(60_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert_eq!(outcomes, [NOT_CONFIRMED, CONFIRMED]);
+}

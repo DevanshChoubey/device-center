@@ -124,6 +124,9 @@ struct Session {
     /// Until when each owed read forgotten before its natural time may still have a reply on its
     /// way (amendment 3b).
     ghosts: Vec<Instant>,
+    /// Until when each write that ended `NotConfirmed` because a ghost quarantined it may still
+    /// get its own reply (ruling 3b-d). These never make another write leave one (ruling 3b-e).
+    short_ghosts: Vec<Instant>,
     /// The frame being handled paid off a read that was not the write's own read-back: it is
     /// the answer to an earlier question, never the effect of the write.
     paid_old: bool,
@@ -157,6 +160,7 @@ impl Session {
             write: None,
             owed: Vec::new(),
             ghosts: Vec::new(),
+            short_ghosts: Vec::new(),
             paid_old: false,
             unrecognised: false,
             model_retried: false,
@@ -383,11 +387,14 @@ impl Session {
     /// The frame answers a read while a ghost is live: it is paid off like any other, but it can
     /// never decide a write (amendment 3b and ruling 3b-c).
     fn quarantined(&mut self, command: u16) -> bool {
-        let hit = answers_a_read(command) && self.ghost_live();
-        if hit && let Some(active) = self.write.as_mut() {
+        if !answers_a_read(command) {
+            return false;
+        }
+        let (forgotten, short) = self.ghost_live();
+        if forgotten && let Some(active) = self.write.as_mut() {
             active.mark_quarantined();
         }
-        hit
+        forgotten || short
     }
 
     fn message(&mut self, message: &Message, freshness: Freshness) {
