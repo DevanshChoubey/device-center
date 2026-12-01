@@ -997,13 +997,12 @@ fn every_encoded_request_uses_an_allowed_id() {
 fn no_encoded_request_uses_a_denied_id() {
     for m in &GALAXY_MODELS {
         for r in every_request() {
-            if let Ok(frame) = r.frame(m) {
-                if let Some((_, name)) = SENT_ID_DENYLIST.iter().find(|(id, _)| *id == frame.id) {
-                    panic!(
-                        "{r:?} on {} encodes id {:#04x} = {name}, a command that must never be sent",
-                        m.name, frame.id
-                    );
-                }
+            let Ok(frame) = r.frame(m) else { continue };
+            if let Some((_, name)) = SENT_ID_DENYLIST.iter().find(|(id, _)| *id == frame.id) {
+                panic!(
+                    "{r:?} on {} encodes id {:#04x} = {name}, a command that must never be sent",
+                    m.name, frame.id
+                );
             }
         }
     }
