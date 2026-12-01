@@ -22,6 +22,7 @@
 // and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
 pub mod add;
 mod galaxy;
+pub mod window;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -810,6 +811,52 @@ impl Rig {
                     if let Some(section) = t.galley.job.sections.first() {
                         out.push((t.galley.text().to_owned(), section.format.color, t.pos));
                     }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for clipped in &self.harness.output().shapes {
+            walk(&clipped.shape, &mut out);
+        }
+        out
+    }
+
+    /// Every text the last frame painted with the box it covers (its galley's rows, not just
+    /// where it starts) and the number of rows it was laid out in.
+    pub fn painted_text_boxes(&self) -> Vec<(String, egui::Rect, usize)> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only text shapes matter, whatever other shapes egui adds"
+        )]
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect, usize)>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Text(t) => {
+                    let rect = t.galley.rect.translate(t.pos.to_vec2());
+                    out.push((t.galley.text().to_owned(), rect, t.galley.rows.len()));
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for clipped in &self.harness.output().shapes {
+            walk(&clipped.shape, &mut out);
+        }
+        out
+    }
+
+    /// The bounds of every textured mesh (an icon) the last frame painted.
+    pub fn painted_icon_boxes(&self) -> Vec<egui::Rect> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only meshes matter, whatever other shapes egui adds"
+        )]
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => {
+                    out.push(m.calc_bounds());
                 }
                 _ => {}
             }

@@ -77,11 +77,13 @@
 
 pub mod add;
 pub mod add_dialogs;
+mod chrome;
 pub mod confirm;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
 pub mod home;
+mod rail;
 pub mod settings;
 pub mod shell;
 pub mod sub;

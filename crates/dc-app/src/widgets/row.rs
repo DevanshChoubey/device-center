@@ -143,6 +143,7 @@ fn row_core(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    super::focus::register(&response, super::focus::ROW_RADIUS);
     let kind = if spec.chevron || act.is_some() {
         WidgetType::Button
     } else {
@@ -184,7 +185,7 @@ fn row_core(
     };
     let text_left = inner.left() + icon_width;
     let text_width = (inner.right() - used_width - text_left).max(0.0);
-    let title_ink = if spec.danger { pal.red } else { pal.text };
+    let title_ink = if spec.danger { pal.red_text } else { pal.text };
     let title_ink = if act == Some(false) {
         faded(title_ink, DISABLED_OPACITY)
     } else {
@@ -193,7 +194,7 @@ fn row_core(
     let title = galley(ui, spec.title, ROW_TITLE, title_ink, text_width);
     let sub = spec
         .sub
-        .map(|s| galley(ui, s, ROW_SUB, pal.text_2, text_width));
+        .map(|s| galley(ui, s, ROW_SUB, pal.text_2a, text_width));
     let sub_height = match (&sub, loading) {
         (_, Some(RowLoading::Sub(_))) => Some(LOADING_SUB_HEIGHT),
         (Some(g), _) => Some(g.size().y),
@@ -230,7 +231,7 @@ fn row_core(
     let painter = ui.painter();
     painter.galley(pos2(text_left, top), title, title_ink);
     if let Some(sub) = sub {
-        painter.galley(pos2(text_left, sub_top), sub, pal.text_2);
+        painter.galley(pos2(text_left, sub_top), sub, pal.text_2a);
     }
     response
 }
@@ -282,7 +283,7 @@ fn draw_right(
     );
     right_ui.spacing_mut().item_spacing.x = ROW_GAP;
     if spec.chevron {
-        let tex = svgs.icon(ui.ctx(), Icon::Chev, pal.text_3, CHEV_SIZE);
+        let tex = svgs.icon(ui.ctx(), Icon::Chev, pal.text_3a, CHEV_SIZE);
         right_ui.add(egui::Image::new(egui::load::SizedTexture::new(
             tex.id(),
             square(CHEV_SIZE),
@@ -297,7 +298,7 @@ fn draw_right(
             egui::Label::new(egui::WidgetText::from(
                 egui::text::LayoutJob::single_section(
                     value.to_owned(),
-                    crate::theme::text::format(ROW_VALUE, pal.text_2),
+                    crate::theme::text::format(ROW_VALUE, pal.text_2a),
                 ),
             ))
             .selectable(false),

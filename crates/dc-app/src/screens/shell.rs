@@ -9,11 +9,12 @@ use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
 use egui::{
     Align, Color32, CursorIcon, Layout, Margin, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, WidgetType, pos2, scroll_area, vec2,
+    StrokeKind, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, scroll_area, vec2,
 };
 
 use super::{
-    Intent, add, add_dialogs, confirm, galaxy, galaxy_sub, headphones, home, settings, sub,
+    Intent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub, headphones, home, rail,
+    settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -25,23 +26,24 @@ use crate::theme::effect::{
     FLOAT_SHADOW_DARK, FLOAT_SHADOW_LIGHT, FOOT_ACTIVE_BG_PERCENT, FOOT_ACTIVE_BORDER_PERCENT,
     RgbaShadow,
 };
+use crate::theme::frame::{RAIL_ADD_SIZE, RAIL_COL, RAIL_CONTENT_PAD_X};
 use crate::theme::size::{
     ADD_BTN_GAP, ADD_BTN_HEIGHT, ADD_BTN_ICON, BACK_GAP, BACK_HEIGHT, BACK_ICON, BACK_PAD_LEFT,
     CAPSULE_BORDER_WIDTH, CAPSULE_PAD_X, CONTENT_MAX, CONTENT_PAD_BOTTOM, CONTENT_PAD_TOP,
-    CONTENT_PAD_TOP_WITH_BAR, CONTENT_PAD_X, DOT_SIZE, DOTS_GAP, FOOT_BTN_BORDER, FOOT_GAP,
-    FOOT_PAD, GEAR_BTN_SIZE, GEAR_ICON, HOME_CONTENT_MAX, MAIN_BAR_GAP, MAIN_BAR_HEIGHT,
-    MAIN_BAR_SIDE, MAIN_BAR_TOP, NAV_BADGE_HEIGHT, NAV_CHIP_GLYPH, NAV_HOME_CHIP_SIZE,
-    NAV_HOME_MIN_HEIGHT, NAV_HOME_PAD_LEFT, NAV_ITEM_GAP, NAV_ITEM_PAD_RIGHT, NAV_ITEM_PAD_Y,
-    NAV_LABEL_PAD_BOTTOM, NAV_LABEL_PAD_TOP, NAV_LABEL_PAD_X, NAV_PAD_BOTTOM, NAV_PAD_X,
-    SCROLLBAR_INSET_X, SCROLLED_AFTER, SEARCH_GAP, SEARCH_HEIGHT, SEARCH_ICON,
-    SEARCH_MARGIN_BOTTOM, SEARCH_MARGIN_TOP, SEARCH_MARGIN_X, SEARCH_PAD_X, SIDEBAR_BORDER_RADIUS,
-    SIDEBAR_BORDER_WIDTH, SIDEBAR_COL, SIDEBAR_MARGIN_BOTTOM, SIDEBAR_MARGIN_LEFT,
-    SIDEBAR_MARGIN_TOP, TITLEBAR_HEIGHT, TITLEBAR_PAD_X, WINDOW_BORDER_RADIUS,
+    CONTENT_PAD_TOP_WITH_BAR, CONTENT_PAD_X, FOOT_BTN_BORDER, FOOT_GAP, FOOT_PAD, GEAR_BTN_SIZE,
+    GEAR_ICON, HOME_CONTENT_MAX, MAIN_BAR_GAP, MAIN_BAR_HEIGHT, MAIN_BAR_SIDE, MAIN_BAR_TOP,
+    NAV_BADGE_HEIGHT, NAV_CHIP_GLYPH, NAV_HOME_CHIP_SIZE, NAV_HOME_MIN_HEIGHT, NAV_HOME_PAD_LEFT,
+    NAV_ITEM_BORDER_RADIUS, NAV_ITEM_GAP, NAV_ITEM_PAD_RIGHT, NAV_ITEM_PAD_Y, NAV_LABEL_PAD_BOTTOM,
+    NAV_LABEL_PAD_TOP, NAV_LABEL_PAD_X, NAV_PAD_BOTTOM, NAV_PAD_X, SCROLLBAR_INSET_X,
+    SCROLLED_AFTER, SEARCH_GAP, SEARCH_HEIGHT, SEARCH_ICON, SEARCH_MARGIN_BOTTOM,
+    SEARCH_MARGIN_TOP, SEARCH_MARGIN_X, SEARCH_PAD_X, SIDEBAR_BORDER_RADIUS, SIDEBAR_BORDER_WIDTH,
+    SIDEBAR_COL, SIDEBAR_MARGIN_BOTTOM, SIDEBAR_MARGIN_LEFT, SIDEBAR_MARGIN_TOP, TITLEBAR_HEIGHT,
+    WINDOW_BORDER_RADIUS,
 };
 use crate::theme::text::{
     BACK, BODY, BTN, MAIN_TITLE, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME, TextSpec,
 };
-use crate::theme::tokens::{DOT_CLOSE, DOT_MAXIMIZE, DOT_MINIMIZE, Palette};
+use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::galaxy::is_galaxy;
 use crate::view::labels::sub_title;
@@ -51,8 +53,9 @@ use crate::widgets;
 use crate::widgets::badge::badge;
 use crate::widgets::nav_item::{nav_item, paint_background};
 use crate::widgets::{
-    baseline, count, galley, galley_ellipsized, paint_icon, radius, square, to_u8,
+    baseline, focus, galley, galley_ellipsized, paint_icon, radius, square, to_u8,
 };
+use crate::window::{Chrome, is_rail};
 
 /// The search field's text (design/mock/index.html:394).
 const SEARCH_TEXT: &str = "Search";
@@ -67,26 +70,30 @@ const HOME_NAME: &str = "Home";
 ///
 /// Takes the `Ui` eframe gives the app rather than a `Context`: the window is one rectangle of
 /// it, drawn with explicit geometry.
-pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
+pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, chrome: Chrome) {
     leave_a_device_that_is_gone(core);
     redirect_a_mismatched_route(core);
+    focus::track_input(ui.ctx());
     let window = ui.max_rect();
     ui.painter()
         .rect_filled(window, radius(WINDOW_BORDER_RADIUS), pal.window);
+    // Below 900 pt the sidebar is the rail (design/mock/NOTES.md, "P0-1 Window").
+    let rail = is_rail(window.width());
+    let column = if rail { RAIL_COL } else { SIDEBAR_COL };
     let (at, tz) = core.now();
     let sidebar_rect = Rect::from_min_max(
         window.min + vec2(SIDEBAR_MARGIN_LEFT, SIDEBAR_MARGIN_TOP),
-        pos2(
-            window.min.x + SIDEBAR_COL,
-            window.max.y - SIDEBAR_MARGIN_BOTTOM,
-        ),
+        pos2(window.min.x + column, window.max.y - SIDEBAR_MARGIN_BOTTOM),
     );
-    let main_rect = Rect::from_min_max(pos2(window.min.x + SIDEBAR_COL, window.min.y), window.max);
+    let main_rect = Rect::from_min_max(pos2(window.min.x + column, window.min.y), window.max);
     let nav = nav::nav(core.devices(), &Now { at, tz });
     let route = *core.route();
+    // Under every control, so a control wins where they overlap.
+    chrome::drag_region(ui, window, chrome);
+    let frame = Frame { chrome, rail };
     // What was clicked is applied once both halves are drawn, so one frame shows one page.
-    let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal);
-    let (back, intent) = main_area(ui, main_rect, core, svgs, pal);
+    let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal, rail);
+    let (back, intent) = main_area(ui, main_rect, core, svgs, pal, frame);
     // An open dialog is over everything, so only it can be clicked this frame.
     let intent = confirm::show(ui.ctx(), core, svgs, pal).or(intent);
     // The Add flow's dialogs are over the Add page the same way.
@@ -143,6 +150,18 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette) {
         core.go(route);
         ui.ctx().request_repaint();
     }
+    // Last, so the window's buttons are the last tab stops and sit over everything, and the
+    // resize zones win at the edges.
+    chrome::window_buttons(ui, window, chrome, pal);
+    chrome::resize_zones_of(ui, window, chrome);
+    focus::paint(ui.ctx(), pal);
+}
+
+/// How the window is framed this frame: the OS's buttons and whether the sidebar is the rail.
+#[derive(Clone, Copy)]
+struct Frame {
+    chrome: Chrome,
+    rail: bool,
 }
 
 /// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is only on
@@ -203,7 +222,13 @@ fn shadow_color(spec: RgbaShadow) -> Color32 {
 
 /// `box-shadow: var(--float)` under `rect`: the drop shadow, then `base` over it so the shadow
 /// shows only outside the panel (CSS clips an outer shadow to outside the border box).
-fn float_panel(ui: &Ui, rect: Rect, base: Color32, glass_spec: &GlassSpec, pal: &Palette) {
+pub(super) fn float_panel(
+    ui: &Ui,
+    rect: Rect,
+    base: Color32,
+    glass_spec: &GlassSpec,
+    pal: &Palette,
+) {
     let corner = radius(glass_spec.radius);
     let spec = if pal.is_dark() {
         FLOAT_SHADOW_DARK
@@ -225,32 +250,6 @@ fn float_panel(ui: &Ui, rect: Rect, base: Color32, glass_spec: &GlassSpec, pal: 
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::route::SubPage;
-
-    #[test]
-    fn two_devices_have_pages_with_ids_of_their_own() {
-        let (a, b) = (DeviceId::from_bytes([1; 16]), DeviceId::from_bytes([2; 16]));
-        assert_ne!(page_id(Route::Device(a)), page_id(Route::Device(b)));
-        assert_ne!(
-            page_id(Route::Sub(a, SubPage::Sound)),
-            page_id(Route::Sub(b, SubPage::Sound))
-        );
-        assert_ne!(
-            page_id(Route::Sub(a, SubPage::Sound)),
-            page_id(Route::Sub(a, SubPage::Controls))
-        );
-    }
-
-    #[test]
-    fn the_gear_button_is_a_circle_of_its_own_size() {
-        // derived-doc: design/mock/index.html:136, commit 2428585 (`.gear-btn`: 38 px, `border-radius: 50%`).
-        assert!((gear_radius() * 2.0 - GEAR_BTN_SIZE).abs() < f32::EPSILON);
-    }
-}
-
 // ---- The sidebar ----
 
 /// Draws the sidebar and returns the page a click on it asks for.
@@ -261,6 +260,7 @@ fn sidebar(
     route: Route,
     svgs: &mut Svgs,
     pal: &Palette,
+    rail: bool,
 ) -> Option<Route> {
     float_panel(
         ui,
@@ -278,84 +278,37 @@ fn sidebar(
     );
     panel.spacing_mut().item_spacing = vec2(0.0, 0.0);
     panel.set_clip_rect(inner.intersect(ui.clip_rect()));
-    titlebar(&mut panel, svgs, pal);
-    search(&mut panel, svgs, pal);
-    let foot_height = 2.0 * FOOT_PAD + ADD_BTN_HEIGHT;
+    titlebar(&mut panel);
+    if !rail {
+        search(&mut panel, svgs, pal);
+    }
+    let foot_height = if rail {
+        rail::FOOT_HEIGHT
+    } else {
+        2.0 * FOOT_PAD + ADD_BTN_HEIGHT
+    };
     let nav_height = (panel.available_height() - foot_height).max(0.0);
     let width = panel.available_width();
     let mut went = None;
     panel.allocate_ui(vec2(width, nav_height), |ui| {
-        went = nav_list(ui, nav, route, svgs, pal);
+        went = if rail {
+            rail::nav_list(ui, nav, route, svgs, pal)
+        } else {
+            nav_list(ui, nav, route, svgs, pal)
+        };
     });
-    let settings = footer(&mut panel, route, svgs, pal);
+    let settings = if rail {
+        rail::footer(&mut panel, route, svgs, pal)
+    } else {
+        footer(&mut panel, route, svgs, pal)
+    };
     went.or(settings)
 }
 
-/// The titlebar: the three dots, and the window drag (design/mock/index.html:393).
-fn titlebar(ui: &mut Ui, _svgs: &mut Svgs, _pal: &Palette) {
-    let (bar, _) =
-        ui.allocate_exact_size(vec2(ui.available_width(), TITLEBAR_HEIGHT), Sense::hover());
-    let drag = ui.interact(bar, ui.id().with("dc-titlebar"), Sense::click_and_drag());
-    if drag.drag_started() {
-        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-    }
-    for (i, dot) in Dot::ALL.into_iter().enumerate() {
-        let x = bar.left() + TITLEBAR_PAD_X + count(i) * (DOT_SIZE + DOTS_GAP);
-        let rect = Rect::from_min_size(pos2(x, bar.center().y - DOT_SIZE / 2.0), square(DOT_SIZE));
-        let response = ui
-            .interact(rect, ui.id().with(("dc-dot", i)), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, dot.name()));
-        ui.painter()
-            .circle_filled(rect.center(), DOT_SIZE / 2.0, dot.color());
-        if response.clicked() {
-            dot.clicked(ui.ctx());
-        }
-    }
-}
-
-/// One of the titlebar's three dots, left to right.
-#[derive(Clone, Copy)]
-enum Dot {
-    Close,
-    Minimize,
-    Maximize,
-}
-
-impl Dot {
-    const ALL: [Self; 3] = [Self::Close, Self::Minimize, Self::Maximize];
-
-    /// The accessible name; the mock's dots have none (gap G29).
-    fn name(self) -> &'static str {
-        match self {
-            Self::Close => "Close",
-            Self::Minimize => "Minimize",
-            Self::Maximize => "Maximize",
-        }
-    }
-
-    /// The dot's colour (design/mock/index.html:90-92).
-    fn color(self) -> Color32 {
-        match self {
-            Self::Close => DOT_CLOSE,
-            Self::Minimize => DOT_MINIMIZE,
-            Self::Maximize => DOT_MAXIMIZE,
-        }
-    }
-
-    /// What it does: close starts the close flow (`DcApp` answers the close request and waits for
-    /// the links to close), minimise, and toggle maximise.
-    fn clicked(self, ctx: &egui::Context) {
-        let command = match self {
-            Self::Close => ViewportCommand::Close,
-            Self::Minimize => ViewportCommand::Minimized(true),
-            Self::Maximize => {
-                let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
-                ViewportCommand::Maximized(!maximized)
-            }
-        };
-        ctx.send_viewport_cmd(command);
-    }
+/// The titlebar's room: the window's buttons are drawn over it (`chrome::window_buttons`) and
+/// the window drag is the region `chrome::drag_region` makes (design/mock/index.html:87).
+fn titlebar(ui: &mut Ui) {
+    ui.allocate_space(vec2(ui.available_width(), TITLEBAR_HEIGHT));
 }
 
 /// The search field, drawn and inactive (design/mock/index.html:394; gap G12).
@@ -375,13 +328,13 @@ fn search(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
         ),
         square(SEARCH_ICON),
     );
-    paint_icon(ui, svgs, Icon::Search, pal.text_3, icon);
-    let label = galley(ui, SEARCH_TEXT, BODY, pal.text_3, f32::INFINITY);
+    paint_icon(ui, svgs, Icon::Search, pal.text_2a, icon);
+    let label = galley(ui, SEARCH_TEXT, BODY, pal.text_2a, f32::INFINITY);
     let at = pos2(
         icon.right() + SEARCH_GAP,
         rect.center().y - label.size().y / 2.0,
     );
-    ui.painter().galley(at, label, pal.text_3);
+    ui.painter().galley(at, label, pal.text_2a);
     ui.add_space(SEARCH_MARGIN_BOTTOM);
 }
 
@@ -468,15 +421,15 @@ const NAV_EMPTY: TextSpec = TextSpec {
 };
 
 /// A whole number of points as a margin (egui's margins are `i8`).
-fn margin(px: f32) -> i8 {
+pub(super) fn margin(px: f32) -> i8 {
     px.round().clamp(0.0, 127.0) as i8
 }
 
 /// `.nav-label`: the group's title and its count, on one baseline (design/mock/index.html:97-98).
 fn group_label(ui: &mut Ui, title: &str, n: usize, pal: &Palette) {
     let width = ui.available_width() - 2.0 * NAV_LABEL_PAD_X;
-    let name = galley(ui, title, NAV_LABEL, pal.text_2, width);
-    let number = galley(ui, &n.to_string(), NAV_LABEL_COUNT, pal.text_3, width);
+    let name = galley(ui, title, NAV_LABEL, pal.text_2a, width);
+    let number = galley(ui, &n.to_string(), NAV_LABEL_COUNT, pal.text_2a, width);
     let (name_base, number_base) = (baseline(&name), baseline(&number));
     let above = name_base.max(number_base);
     let below = (name.size().y - name_base).max(number.size().y - number_base);
@@ -491,9 +444,9 @@ fn group_label(ui: &mut Ui, title: &str, n: usize, pal: &Palette) {
     painter.galley(
         pos2(rect.left() + NAV_LABEL_PAD_X, top + above - name_base),
         name,
-        pal.text_2,
+        pal.text_2a,
     );
-    painter.galley(number_at, number, pal.text_3);
+    painter.galley(number_at, number, pal.text_2a);
 }
 
 /// `.nav-item.nav-home`: the chip with the home icon, the name, and the Needs attention badge
@@ -545,6 +498,7 @@ fn home_row(
             .layout(Layout::right_to_left(Align::Center)),
     );
     badge(&mut badge_ui, attention, pal);
+    focus::register(&response, NAV_ITEM_BORDER_RADIUS);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -560,7 +514,7 @@ fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<R
         square(GEAR_BTN_SIZE),
     );
     let add = Rect::from_min_max(row.min, pos2(gear.left() - FOOT_GAP, row.bottom()));
-    let added = add_button(ui, add, route == Route::AddDevice, svgs, pal);
+    let added = add_button(ui, add, route == Route::AddDevice, false, svgs, pal);
     let settings = gear_button(ui, gear, route == Route::Settings, svgs, pal);
     added
         .then_some(Route::AddDevice)
@@ -569,7 +523,17 @@ fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<R
 
 /// The Add device button; true when it was clicked. It opens the Add page and has the `.active`
 /// look there (design/mock/index.html:138, :438, commit ad7aa27), as the gear has on Settings.
-fn add_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Palette) -> bool {
+///
+/// `compact` is the rail's: a 44 px circle with the plus alone (`body[data-rail] .add-btn`,
+/// design/mock/index.html:453, :460); its name is still "Add device".
+pub(super) fn add_button(
+    ui: &mut Ui,
+    rect: Rect,
+    active: bool,
+    compact: bool,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> bool {
     let response = ui
         .interact(rect, ui.id().with("dc-add"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
@@ -585,7 +549,12 @@ fn add_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pale
     } else {
         (pal.fill, pal.line)
     };
-    let corner = radius(ADD_BTN_HEIGHT);
+    let corner = radius(if compact {
+        RAIL_ADD_SIZE
+    } else {
+        ADD_BTN_HEIGHT
+    });
+    focus::register(&response, rect.height() / 2.0);
     ui.painter().rect_filled(rect, corner, fill);
     ui.painter().rect_stroke(
         rect,
@@ -593,6 +562,16 @@ fn add_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pale
         Stroke::new(FOOT_BTN_BORDER, border),
         StrokeKind::Inside,
     );
+    if compact {
+        paint_icon(
+            ui,
+            svgs,
+            Icon::Plus,
+            pal.text,
+            Rect::from_center_size(rect.center(), square(ADD_BTN_ICON)),
+        );
+        return response.clicked();
+    }
     let label = galley(ui, ADD_TEXT, BTN, pal.text, f32::INFINITY);
     let content = ADD_BTN_ICON + ADD_BTN_GAP + label.size().x;
     let left = rect.center().x - content / 2.0;
@@ -615,12 +594,19 @@ fn add_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pale
 }
 
 /// The round Settings button; true when it was clicked.
-fn gear_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Palette) -> bool {
+pub(super) fn gear_button(
+    ui: &mut Ui,
+    rect: Rect,
+    active: bool,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> bool {
     let response = ui
         .interact(rect, ui.id().with("dc-gear"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(SETTINGS_NAME);
     response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, SETTINGS_NAME));
+    focus::register(&response, GEAR_BTN_SIZE / 2.0);
     let (fill, border, ink) = if active {
         (
             mix(pal.accent, FOOT_ACTIVE_BG_PERCENT, Mix::Transparent),
@@ -628,9 +614,9 @@ fn gear_button(ui: &mut Ui, rect: Rect, active: bool, svgs: &mut Svgs, pal: &Pal
             pal.text,
         )
     } else if response.hovered() {
-        (pal.fill_2, pal.line, pal.text_2)
+        (pal.fill_2, pal.line, pal.text_2a)
     } else {
-        (pal.fill, pal.line, pal.text_2)
+        (pal.fill, pal.line, pal.text_2a)
     };
     let border_width = FOOT_BTN_BORDER;
     if ui.pixels_per_point().fract() == 0.0 {
@@ -707,17 +693,24 @@ fn main_area(
     core: &mut AppCore,
     svgs: &mut Svgs,
     pal: &Palette,
+    frame: Frame,
 ) -> (Option<Route>, Option<Intent>) {
     let bar = bar_of(core);
-    let top = if matches!(bar, Bar::Empty) {
-        CONTENT_PAD_TOP
-    } else {
+    let with_bar = !matches!(bar, Bar::Empty);
+    let base = if with_bar {
         CONTENT_PAD_TOP_WITH_BAR
+    } else {
+        CONTENT_PAD_TOP
     };
-    let intent = content(ui, rect, top, core, svgs, pal);
+    let top = chrome::content_pad_top(frame.chrome, base, with_bar);
+    let intent = content(ui, rect, top, frame.rail, core, svgs, pal);
+    let right = chrome::bar_inset_right(frame.chrome, MAIN_BAR_SIDE);
     let bar_rect = Rect::from_min_size(
         rect.min + vec2(MAIN_BAR_SIDE, MAIN_BAR_TOP),
-        vec2(rect.width() - 2.0 * MAIN_BAR_SIDE, MAIN_BAR_HEIGHT),
+        vec2(
+            (rect.width() - MAIN_BAR_SIDE - right).max(0.0),
+            MAIN_BAR_HEIGHT,
+        ),
     );
     (main_bar(ui, bar_rect, &bar, svgs, pal), intent)
 }
@@ -728,11 +721,18 @@ fn content(
     ui: &mut Ui,
     rect: Rect,
     top: f32,
+    rail: bool,
     core: &mut AppCore,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
     let route = *core.route();
+    // The rail narrows the page's side padding (`body[data-rail] .content`, :461).
+    let pad_x = if rail {
+        RAIL_CONTENT_PAD_X
+    } else {
+        CONTENT_PAD_X
+    };
     let mut area = ui.new_child(
         UiBuilder::new()
             .id_salt("dc-content")
@@ -764,8 +764,8 @@ fn content(
         ui.spacing_mut().scroll.bar_outer_margin = outer_margin;
         egui::Frame::NONE
             .inner_margin(Margin {
-                left: margin(CONTENT_PAD_X),
-                right: margin(CONTENT_PAD_X),
+                left: margin(pad_x),
+                right: margin(pad_x),
                 top: margin(top),
                 bottom: margin(CONTENT_PAD_BOTTOM),
             })
@@ -981,6 +981,7 @@ fn back_capsule(
     }
     response
         .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Back to {name}")));
+    focus::register(&response, BACK_HEIGHT / 2.0);
     capsule_frame(ui, rect, pal);
     let icon_left = rect.left() + CAPSULE_BORDER_WIDTH + BACK_PAD_LEFT;
     paint_icon(
@@ -999,4 +1000,30 @@ fn back_capsule(
     );
     ui.painter().galley(text_at, label, pal.text);
     (width, response.clicked())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::route::SubPage;
+
+    #[test]
+    fn two_devices_have_pages_with_ids_of_their_own() {
+        let (a, b) = (DeviceId::from_bytes([1; 16]), DeviceId::from_bytes([2; 16]));
+        assert_ne!(page_id(Route::Device(a)), page_id(Route::Device(b)));
+        assert_ne!(
+            page_id(Route::Sub(a, SubPage::Sound)),
+            page_id(Route::Sub(b, SubPage::Sound))
+        );
+        assert_ne!(
+            page_id(Route::Sub(a, SubPage::Sound)),
+            page_id(Route::Sub(a, SubPage::Controls))
+        );
+    }
+
+    #[test]
+    fn the_gear_button_is_a_circle_of_its_own_size() {
+        // derived-doc: design/mock/index.html:136, commit 2428585 (`.gear-btn`: 38 px, `border-radius: 50%`).
+        assert!((gear_radius() * 2.0 - GEAR_BTN_SIZE).abs() < f32::EPSILON);
+    }
 }

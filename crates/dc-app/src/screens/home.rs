@@ -287,7 +287,7 @@ fn head(ui: &mut Ui, counts: &str, counted: bool, pal: &Palette) {
     head_line(ui, "Your devices", HOME_TITLE, pal.text, true);
     if counted {
         ui.add_space(HEAD_SUB_MARGIN_TOP);
-        head_line(ui, counts, HOME_SUB, pal.text_2, false);
+        head_line(ui, counts, HOME_SUB, pal.text_2a, false);
     }
 }
 
@@ -398,6 +398,7 @@ fn draw_card(
 ) -> (Response, f32, bool) {
     let id = ui.id().with(("dc-card", card.id));
     let response = ui.interact(rect, id, Sense::click());
+    crate::widgets::focus::register(&response, CARD_BORDER_RADIUS);
     let name = if card.mode_line.is_empty() {
         format!("{} card", card.name)
     } else {
@@ -455,9 +456,9 @@ fn card_text(ui: &mut Ui, card: &Card, settings_available: bool, pal: &Palette) 
     } else if !card.mode_line.is_empty() {
         // G19: a card with no mode to show draws no line.
         ui.add_space(CARD_MODE_MARGIN_TOP);
-        let mode = galley(ui, &card.mode_line, CARD_MODE, pal.text_2, width);
+        let mode = galley(ui, &card.mode_line, CARD_MODE, pal.text_2a, width);
         let (area, _) = ui.allocate_exact_size(mode.size(), Sense::hover());
-        ui.painter().galley(area.min, mode, pal.text_2);
+        ui.painter().galley(area.min, mode, pal.text_2a);
     }
     if card.loading {
         mini_batteries_loading(ui, &card.batteries, pal);

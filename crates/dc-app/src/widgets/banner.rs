@@ -53,9 +53,9 @@ pub fn banner_with_action(
 ) -> (Response, bool) {
     ui.add_space(BANNER_MARGIN_TOP);
     let (icon, icon_color) = match kind {
-        BannerKind::Warn => (Icon::Warn, pal.orange),
-        BannerKind::Info => (Icon::Info, pal.text_2),
-        BannerKind::Err => (Icon::Warn, pal.red),
+        BannerKind::Warn => (Icon::Warn, pal.orange_text),
+        BannerKind::Info => (Icon::Info, pal.text_2a),
+        BannerKind::Err => (Icon::Warn, pal.red_text),
     };
     let (fill, border) = match kind {
         BannerKind::Warn => (

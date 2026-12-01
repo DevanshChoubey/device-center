@@ -218,6 +218,7 @@ fn draw(
                 Sense::hover()
             };
             let response = ui.interact(rect, base.with(i), sense);
+            super::focus::register(&response, rect.height() / 2.0);
             let selected = on == Some(i);
             let label = options.get(i).copied().unwrap_or_default();
             response.widget_info(|| {

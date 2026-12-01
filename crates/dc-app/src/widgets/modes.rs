@@ -23,20 +23,20 @@ use super::button::btn_small_inked;
 use super::row::{RowSpec, row_with};
 use super::slider::{RangeOutcome, range, slider_row_columns};
 use super::switch::{SwitchState, switch};
-use super::{faded, galley, paint_icon, radius, square};
+use super::{faded, galley, paint_icon_in, radius, square};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::spinner::spinner;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{MODE_DISABLED_OPACITY, MODE_ON_HIGHLIGHT_ALPHA, MODE_ON_SHADOW};
 use crate::theme::size::{
-    BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, MODE_GAP, MODE_HEIGHT, MODE_ICON, MODE_OUTLINE,
-    MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET, MODE_SPIN, MODE_STATUS_GAP,
-    MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM, MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN,
-    MODES_PAD, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM,
-    SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, TRAY_MODE_GAP, TRAY_MODE_HEIGHT, TRAY_MODE_ICON,
-    TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM, TRAY_MODES_MARGIN_LEFT,
-    TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
+    BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, MODE_GAP, MODE_HEIGHT, MODE_ICON, MODE_ICONS_MIN_GROUP,
+    MODE_OUTLINE, MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET, MODE_PAD_X,
+    MODE_SPIN, MODE_STATUS_GAP, MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM, MODE_STATUS_PAD_X,
+    MODES_GAP, MODES_MARGIN, MODES_PAD, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP,
+    SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X, TRAY_MODE_GAP, TRAY_MODE_HEIGHT,
+    TRAY_MODE_ICON, TRAY_MODE_PAD_X, TRAY_MODES_GAP, TRAY_MODES_MARGIN_BOTTOM,
+    TRAY_MODES_MARGIN_LEFT, TRAY_MODES_MARGIN_TOP, TRAY_MODES_PAD,
 };
 use crate::theme::text::{
     self, BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
@@ -88,6 +88,20 @@ fn short_label(mode: ListeningMode) -> &'static str {
         ListeningMode::Ambient => "Ambient",
         ListeningMode::Wind => "Wind",
         ListeningMode::Off => mode_label(mode),
+    }
+}
+
+/// The strip's label when it has four modes or more (mock `modesBlock`: `short`, design/mock/
+/// index.html:859, UX review P0-7): the long names drop to "Wind" and "Ambient"; the full name
+/// stays in the tooltip, the accessible name and the status line.
+fn strip_label(button: &ModeButton, many: bool) -> &str {
+    if !many {
+        return button.label;
+    }
+    match button.mode {
+        ListeningMode::Wind => "Wind",
+        ListeningMode::Ambient => "Ambient",
+        ListeningMode::NoiseCancelling | ListeningMode::Off => button.label,
     }
 }
 
@@ -299,7 +313,7 @@ fn pill_form(compact: bool) -> (Form, f32, f32) {
                 icon: MODE_ICON,
                 gap: MODE_GAP,
                 label: MODE_LABEL,
-                pad_x: 0.0,
+                pad_x: MODE_PAD_X,
                 icons: true,
                 spinner: true,
                 galaxy: false,
@@ -352,6 +366,11 @@ fn segments(
     form.galaxy = galaxy;
     // `.tray .modes.many .mode svg { display: none }`: four modes or more drop the icons.
     form.icons = !(compact && block.buttons.len() > 3);
+    // `@container grp (max-width: 640px) { .modes .mode svg { display: none } }`: under 640 pt of
+    // group content the full strip drops its icons (P0-7), so a label never has to share a cell.
+    if !compact && ui.available_width() <= MODE_ICONS_MIN_GROUP {
+        form.icons = false;
+    }
     // `.modes`: padding and a 1 px border around the segments.
     let pill = allocate_pill(ui, form.height + 2.0 * (pad + 1.0), compact, pal);
     let inner = pill.shrink(pad + 1.0);
@@ -367,9 +386,10 @@ fn segments(
         let label = if compact {
             short_label(button.mode)
         } else {
-            button.label
+            strip_label(button, block.buttons.len() > 3)
         };
         let response = ui.interact(rect, base.with(("dc-mode", index)), Sense::click());
+        super::focus::register(&response, rect.height() / 2.0);
         response.widget_info(|| {
             WidgetInfo::selected(
                 WidgetType::RadioButton,
@@ -380,6 +400,8 @@ fn segments(
         });
         let hovered = response.hovered() && button.enabled;
         paint_segment(ui, svgs, rect, button, (label, &form), tone, hovered, pal);
+        // The full name, as the mock's `title`, for the short label.
+        let response = response.on_hover_text(button.label);
         if button.enabled {
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -410,11 +432,11 @@ fn paint_segment(
     };
     let corner = radius(rect.height());
     let ink = if button.on {
-        Color32::WHITE
+        pal.on_tone
     } else if button.pending || hovered {
         pal.text
     } else {
-        pal.text_2
+        pal.text_2a
     };
     if button.on {
         ui.painter().extend(css_shadow_shapes(
@@ -461,58 +483,48 @@ fn paint_segment(
     if icon.is_some() {
         fixed.push(form.icon);
     }
-    // The label is a flex item with `min-width: 0` and centred text: it takes what the spinner,
-    // the icon, the gaps and the button's padding leave, and wraps when it does not fit.
+    // The label is a flex item with `min-width: 0`, `white-space: nowrap` and an ellipsis: it takes
+    // what the spinner, the icon, the gaps and the button's padding leave and is cut there.
     let taken = fixed.iter().sum::<f32>() + form.gap * super::count(fixed.len());
     let room = (rect.width() - 2.0 * form.pad_x - taken).max(0.0);
     let text = label_galley(ui, label, form.label, faded(ink, opacity), room);
-    // A label that wrapped is a flex item that shrank to the room, so it fills it; one that fits
-    // is as wide as its text. Either way the whole row is centred in the button.
-    let wrapped = text.rows.len() > 1;
-    let slot = if wrapped { room } else { text.rect.width() };
+    let slot = text.rect.width();
     let total = taken + slot;
+    // `.mode { overflow: hidden }`: nothing leaves its own cell, whatever the content's width.
+    let clipped = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let mut x = rect.center().x - total / 2.0;
     let y = rect.center().y;
     if spin {
-        spinner(
-            ui.painter(),
-            pos2(x + MODE_SPIN / 2.0, y),
-            faded(tone, opacity),
-        );
+        spinner(&clipped, pos2(x + MODE_SPIN / 2.0, y), faded(tone, opacity));
         x += MODE_SPIN + form.gap;
     }
     if let Some(icon) = icon {
         let icon_rect = Rect::from_center_size(pos2(x + form.icon / 2.0, y), square(form.icon));
-        paint_icon(ui, svgs, icon, faded(ink, opacity), icon_rect);
+        paint_icon_in(ui, &clipped, svgs, icon, faded(ink, opacity), icon_rect);
         x += form.icon + form.gap;
     }
     // A centred galley's rect straddles its anchor, which is the middle of the slot.
     let top = y - text.size().y / 2.0;
-    ui.painter().galley(pos2(x + slot / 2.0, top), text, ink);
+    clipped.galley(pos2(x + slot / 2.0, top), text, ink);
 }
 
-/// The label as one centred galley, wrapped to `room` when it does not fit on one line.
+/// The label as one centred line, cut with an ellipsis where `room` ends
+/// (`white-space: nowrap; text-overflow: ellipsis`, design/mock/index.html:306).
 fn label_galley(ui: &Ui, label: &str, spec: TextSpec, color: Color32, room: f32) -> Arc<Galley> {
-    let lay = |wrap: f32| {
-        let mut job = LayoutJob::single_section(label.to_owned(), text::format(spec, color));
-        job.wrap.max_width = wrap;
-        job.halign = Align::Center;
-        ui.ctx().fonts_mut(|f| f.layout_job(job))
-    };
-    let one_line = lay(f32::INFINITY);
-    if one_line.rect.width() <= room {
-        one_line
-    } else {
-        lay(room)
-    }
+    let mut job = LayoutJob::single_section(label.to_owned(), text::format(spec, color));
+    job.wrap.max_width = room;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.halign = Align::Center;
+    ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
 /// The status line under the pill. Returns whether "Try again" was clicked.
 fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
     let ink = if block.status_is_error() {
-        pal.red
+        pal.red_text
     } else {
-        pal.text_2
+        pal.text_2a
     };
     let retry = matches!(block.status, ModeStatus::Failed { .. });
     let retry_width = if retry {
@@ -565,9 +577,9 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
 fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
     let shown = level.map_or_else(String::new, |l| l.to_string());
-    let value = galley(ui, &shown, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let value = galley(ui, &shown, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let columns = slider_row_columns(width - 2.0 * SLIDER_ROW_PAD_X, value.size().x);
-    let label = galley(ui, LEVEL_LABEL, SLIDER_LABEL, pal.text_2, columns.label);
+    let label = galley(ui, LEVEL_LABEL, SLIDER_LABEL, pal.text_2a, columns.label);
     // The thumb overflows the row: `.slider-row` is as tall as its text (design/mock/index.html:273).
     let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
@@ -577,13 +589,16 @@ fn level_row(ui: &mut Ui, level: Option<i8>, usable: bool, pal: &Palette) -> Ran
     let middle = rect.top() + SLIDER_ROW_PAD_TOP + content / 2.0;
     let left = rect.left() + SLIDER_ROW_PAD_X;
     let right = rect.right() - SLIDER_ROW_PAD_X;
-    ui.painter()
-        .galley(pos2(left, middle - label.size().y / 2.0), label, pal.text_2);
+    ui.painter().galley(
+        pos2(left, middle - label.size().y / 2.0),
+        label,
+        pal.text_2a,
+    );
     let value_left = right - value.size().x;
     ui.painter().galley(
         pos2(value_left, middle - value.size().y / 2.0),
         value,
-        pal.text_2,
+        pal.text_2a,
     );
     // The browser's flex layout shrinks the label, the track and the value box to fit; the track
     // has the range input's own 2 px margin.

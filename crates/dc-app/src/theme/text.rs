@@ -44,6 +44,8 @@ pub const NAV_SUB: TextSpec = spec(11.5, 400, 0.0, None);
 pub const NAV_LABEL: TextSpec = spec(12.0, 600, 0.0, None);
 /// `.nav-badge`: design/mock/index.html:128.
 pub const NAV_BADGE: TextSpec = spec(11.0, 700, 0.0, None);
+/// `body[data-rail] .nav-badge`: design/mock/index.html:457.
+pub const NAV_BADGE_RAIL: TextSpec = spec(10.5, 700, 0.0, None);
 /// `.main-title`: design/mock/index.html:154.
 pub const MAIN_TITLE: TextSpec = spec(13.0, 600, 0.0, None);
 /// `.group-title`: design/mock/index.html:160.

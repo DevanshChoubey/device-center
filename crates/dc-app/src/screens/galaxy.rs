@@ -346,12 +346,18 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
     let width = ui.available_width();
     let shown = i8::try_from(level).unwrap_or(0);
     let text = format!("{level} of 3");
-    let value = galley(ui, &text, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let value = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let columns = slider_row_columns(
         width - 2.0 * SLIDER_ROW_PAD_X,
         value.size().x.max(WIDE_VALUE),
     );
-    let label = galley(ui, "Ambient level", SLIDER_LABEL, pal.text_2, columns.label);
+    let label = galley(
+        ui,
+        "Ambient level",
+        SLIDER_LABEL,
+        pal.text_2a,
+        columns.label,
+    );
     let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
@@ -367,7 +373,7 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
         Rect::from_min_size(label_at, label.size()),
         "Ambient level",
     );
-    ui.painter().galley(label_at, label, pal.text_2);
+    ui.painter().galley(label_at, label, pal.text_2a);
     let at = pos2(right - value.size().x, middle - value.size().y / 2.0);
     named_text(
         ui,
@@ -375,7 +381,7 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
         Rect::from_min_size(at, value.size()),
         &text,
     );
-    ui.painter().galley(at, value, pal.text_2);
+    ui.painter().galley(at, value, pal.text_2a);
     let track_left = left + columns.label + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
         pos2(track_left, middle - RANGE_THUMB / 2.0),
@@ -551,12 +557,12 @@ fn hero_text(
         &*ui,
         &model_label(device),
         HERO_MODEL,
-        pal.text_2,
+        pal.text_2a,
         text_width,
     );
     let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
     model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-    ui.painter().galley(model_rect.min, model, pal.text_2);
+    ui.painter().galley(model_rect.min, model, pal.text_2a);
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &view.fresh, true, pal);
     ui.add_space(HERO_ROW_GAP);
