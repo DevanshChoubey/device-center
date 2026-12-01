@@ -1461,3 +1461,194 @@ fn pair_refuses_without_a_terminal() {
     );
     assert_eq!(stdout(&output), "");
 }
+
+// ---- Sennheiser ------------------------------------------------------------------------------
+
+const SENN_M4: &str =
+    include_str!("../../dc-api/tests/fixtures/sennheiser_momentum4_init_derived.txt");
+const SENN_MTW4: &str =
+    include_str!("../../dc-api/tests/fixtures/sennheiser_mtw4_init_derived.txt");
+
+/// The Momentum 4 init exchange without its trailing battery notification (79 % at 400 ms), so a
+/// status shows the 80 % the polled reply said whatever the timing.
+fn senn_init() -> String {
+    let lines: Vec<&str> = SENN_M4.lines().filter(|l| !l.starts_with("400 ")).collect();
+    lines.join("\n") + "\n"
+}
+
+// derived-upstream: senhBudsConfig.js:31-209 (ANC_SET 0x1a04, its reply 0x1b04, ANC_GET 0x1a05, its
+// reply 0x1b05), c7d169b; frames laid out per the dc-protocol request tests (Task 3). Anc off, then
+// the read-back GET, which the device answers with off (`[00]`).
+const SENN_SET_ANC_OFF: &str = "1000 out ff 03 00 01 04 95 1a 04 00\n\
+1010 in ff 03 00 00 04 95 1b 04\n\
+1020 out ff 03 00 00 04 95 1a 05\n";
+const SENN_ANC_IS_OFF: &str = "1030 in ff 03 00 01 04 95 1b 05 00\n";
+const SENN_ANC_IS_ON: &str = "1030 in ff 03 00 01 04 95 1b 05 01\n";
+
+#[test]
+fn sennheiser_list_shows_model() {
+    let env = Env::new();
+    let fixture = env.fixture("senn.txt", &senn_init());
+    let out = env.run(&["--replay", path(&fixture), "list"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    // the model comes from the device after the connect, so the list waits for it
+    assert!(text.contains("Quiet Cans"), "{text}");
+    assert!(text.contains("Momentum Wireless 4"), "{text}");
+}
+
+#[test]
+fn sennheiser_list_before_the_model_is_read() {
+    // owner ruling 1: a Sennheiser that never connected has no model to show
+    let env = Env::new();
+    let fixture = env.fixture(
+        "senn_busy.txt",
+        "# provenance: derived-upstream\n# protocol: sennheiser\n# address: 02:00:00:00:00:01\n\
+         # name: Quiet Cans\n# replay: busy\n",
+    );
+    let out = env.run(&["--replay", path(&fixture), "list"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Sennheiser, model not read yet"), "{text}");
+    let status = env.run(&["--replay", path(&fixture), "status", "Quiet Cans"]);
+    let all = format!("{}{}", stdout(&status), stderr(&status));
+    assert!(
+        all.contains("Quiet Cans (Sennheiser, model not read yet)"),
+        "{all}"
+    );
+    // the busy copy never tells a Sennheiser owner to stop the Sony service
+    assert!(all.contains("control channel"), "{all}");
+    assert!(!all.contains("sonyd"), "{all}");
+}
+
+#[test]
+fn sennheiser_status_momentum4() {
+    let env = Env::new();
+    let fixture = env.fixture("senn.txt", &senn_init());
+    let out = env.run(&["--replay", path(&fixture), "status", "Quiet Cans"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Quiet Cans (Momentum Wireless 4)"), "{text}");
+    // the fixture's replies (its note: battery 80 % charging, firmware 1.2.3, rock EQ, auto power
+    // off 15 min, AAC), each a polled reply
+    for (label, value) in [
+        ("Battery", "80% (charging)  read "),
+        ("Firmware", "1.2.3  read "),
+        ("Noise cancelling", "On  read "),
+        ("Auto power off", "15 minutes  read "),
+        ("Codec", "AAC  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    let eq = galaxy_line(&text, "Equalizer");
+    assert!(eq.contains("+2.0 +2.5 +1.5 -2.0"), "{eq}");
+    assert!(eq.contains("rock"), "{eq}");
+    // no Sony line is shown for a Sennheiser device
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+#[test]
+fn sennheiser_set_anc_off_confirmed() {
+    let env = Env::new();
+    let text = format!("{}{SENN_SET_ANC_OFF}{SENN_ANC_IS_OFF}", senn_init());
+    let fixture = env.fixture("senn.txt", &text);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Quiet Cans",
+        "sennheiser",
+        "anc",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Quiet Cans to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn sennheiser_set_not_confirmed_exit_code() {
+    let env = Env::new();
+    // the read-back says it is still on
+    let text = format!("{}{SENN_SET_ANC_OFF}{SENN_ANC_IS_ON}", senn_init());
+    let fixture = env.fixture("senn.txt", &text);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Quiet Cans",
+        "sennheiser",
+        "anc",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(text.contains("Not confirmed: still on On"), "{text}");
+    assert_eq!(out.status.code(), Some(3));
+}
+
+#[test]
+fn sennheiser_eq_band_parses_tenths() {
+    // derived-upstream: senhBudsSocket.js:856-860 (band SET `[band, gain]`), c7d169b: band 5 on
+    // the command line is band 4 on the wire, -2.5 dB is -25 tenths, 0xe7; the read-back GET is
+    // one `[00]` and the device answers with all five gains
+    let env = Env::new();
+    let tail = "1000 out ff 03 00 02 04 95 10 01 04 e7\n\
+        1010 in ff 03 00 00 04 95 11 01\n\
+        1020 out ff 03 00 01 04 95 10 02 00\n\
+        1030 in ff 03 00 05 04 95 11 02 00 14 19 0f e7\n";
+    let fixture = env.fixture("senn.txt", &format!("{}{tail}", senn_init()));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Quiet Cans",
+        "sennheiser",
+        "eq-band",
+        "5",
+        "-2.5",
+    ]);
+    assert!(stdout(&out).lines().any(|l| l == "Confirmed"), "{out:?}");
+    assert_eq!(out.status.code(), Some(0));
+    // two decimals and out-of-range gains are refused before anything starts
+    for gain in ["-2.55", "7", "2.", "loud"] {
+        let out = env.run(&[
+            "--replay",
+            path(&fixture),
+            "set",
+            "Quiet Cans",
+            "sennheiser",
+            "eq-band",
+            "5",
+            gain,
+        ]);
+        assert_eq!(out.status.code(), Some(2), "{gain}");
+    }
+}
+
+#[test]
+fn sennheiser_set_on_basic_model_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("senn_mtw4.txt", SENN_MTW4);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "sennheiser",
+        "anc",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("Noise cancelling is not available on Momentum True Wireless 4"),
+        "{}",
+        stderr(&out)
+    );
+}

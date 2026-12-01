@@ -10,8 +10,10 @@
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
 //!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
-//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
-//!   Absent means v1; any other value is refused.
+//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
+//!   `sennheiser` advertises only the Sennheiser UUID (no `model` line: the model is read from the
+//!   device).
+//!   Absent means v1; any value other than `v2` or `sennheiser` is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dc --replay` can replay it from a file).
@@ -34,7 +36,7 @@ use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
+use dc_protocol::model::{DeviceFacts, SENNHEISER_UUID, SONY_V1_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
@@ -44,7 +46,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
-use crate::frames::{FrameSink, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
+use crate::frames::{FrameSink, PROTOCOL_HEADER, PROTOCOL_SENNHEISER, PROTOCOL_V2, Tap};
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -198,13 +200,16 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
     let service = match fixture.header_value(PROTOCOL_HEADER) {
         None => SONY_V1_UUID,
         Some(PROTOCOL_V2) => SONY_V2_UUID,
+        Some(PROTOCOL_SENNHEISER) => SENNHEISER_UUID,
         Some(_) => {
             return Err(ReplayError::Fixture(
-                "protocol must be v2 when present".to_owned(),
+                "protocol must be v2 or sennheiser when present".to_owned(),
             ));
         }
     };
     let (uuids, mut modalias) = match fixture.header_value("model") {
+        // A Sennheiser device is recognised by its service UUID alone: no model, no modalias.
+        _ if service == SENNHEISER_UUID => (vec![service], None),
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
@@ -477,11 +482,13 @@ mod tests {
         assert_eq!(advertised(v2), vec![SONY_V2_UUID]);
         let v1 = "# model: WH-1000XM4\n# address: 02:00:00:00:00:01\n";
         assert_eq!(advertised(v1), vec![SONY_V1_UUID]);
+        let senh = "# protocol: sennheiser\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(senh), vec![dc_protocol::model::SENNHEISER_UUID]);
         let bad = "# protocol: v1\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
         assert_eq!(
             replayed_device(bad, ReplayOptions::default()).err(),
             Some(ReplayError::Fixture(
-                "protocol must be v2 when present".to_owned()
+                "protocol must be v2 or sennheiser when present".to_owned()
             ))
         );
     }

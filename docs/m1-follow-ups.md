@@ -196,3 +196,15 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Sennheiser (plan `2026-11-30-brand-sennheiser`)
+
+- Owner check: the Sennheiser hardware checklist in `docs/devices.md` (no owner hardware; status is
+  Supported (Untested)).
+- Momentum True Wireless 3 is excluded (owner ruling 3).
+- Parametric EQ (`peq` audio mode) is not offered in the CLI, and EQ preset writes are not ported.
+- Paired devices (multipoint list) and ring/find are not ported.
+- No app listing before first connect: the model is only known after the first connect (owner
+  ruling 1), so `dc list` shows "Sennheiser, model not read yet".
+- `Recognition::Brand` for the pairing view (owner ruling 2); until then a Sennheiser device stays
+  `Checking` while pairing.

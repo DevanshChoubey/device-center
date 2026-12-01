@@ -893,7 +893,9 @@ async fn wait_until(at: Option<Instant>) {
 /// check needs.
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::NeedsModalias => None,
+        // A Sennheiser device's model is only known after the first connect, so there is
+        // nothing to name yet.
+        Kind::NeedsModalias | Kind::Sennheiser { .. } => None,
         Kind::NotRecognised => Some(Recognition::NoMatch),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
             name: model.name,
@@ -910,5 +912,22 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+    }
+}
+
+#[cfg(test)]
+mod recognise_tests {
+    use dc_protocol::model::SENNHEISER_UUID;
+
+    use super::{Kind, recognise};
+
+    #[test]
+    fn pairing_recognise_is_checking() {
+        // The model is only known after the first connect (owner ruling 1), so the pairing view
+        // keeps checking instead of naming a model or a brand it cannot know.
+        let kind = Kind::Sennheiser {
+            profile: SENNHEISER_UUID,
+        };
+        assert_eq!(recognise(kind), None);
     }
 }

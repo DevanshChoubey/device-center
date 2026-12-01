@@ -88,8 +88,43 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && sennheiser_settled(s)
         }
     }
+}
+
+/// Whether every Sennheiser reading has this link's answer (a device without them has none to
+/// wait for).
+fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
+    let Some(r) = &s.sennheiser else {
+        return true;
+    };
+    !(r.wear.iter().any(|p| waiting(&p.reading))
+        || waiting(&r.anc)
+        || waiting(&r.anti_wind)
+        || waiting(&r.adaptive)
+        || waiting(&r.noise_level)
+        || waiting(&r.audio_mode)
+        || waiting(&r.eq)
+        || waiting(&r.bass_boost)
+        || waiting(&r.crossfeed)
+        || waiting(&r.sidetone)
+        || waiting(&r.comfort_call)
+        || waiting(&r.pause_on_transparency)
+        || waiting(&r.on_head_detection)
+        || waiting(&r.smart_pause)
+        || waiting(&r.auto_answer)
+        || waiting(&r.auto_power_off)
+        || waiting(&r.codec))
+}
+
+/// Whether a connected Sennheiser has not yet said which model it is, so a listing would show
+/// no model for a device that is about to have one. It stops waiting once the device has
+/// answered (or the reading says it did not).
+pub(crate) fn model_pending(s: &DeviceSnapshot) -> bool {
+    matches!(s.link, LinkState::Connected { .. })
+        && crate::render::model_unread(s)
+        && waiting(&s.firmware)
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -134,22 +169,40 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications);
-    sony || s.galaxy.as_ref().is_some_and(|g| {
-        pending(&g.noise_control)
-            || pending(&g.ambient_level)
-            || pending(&g.anc_level)
-            || pending(&g.noise_cycle)
-            || pending(&g.detect_conversations)
-            || pending(&g.conversation_timeout)
-            || pending(&g.eq)
-            || pending(&g.stereo_balance)
-            || pending(&g.touch_lock)
-            || pending(&g.touch_and_hold)
-            || pending(&g.sidetone)
-            || pending(&g.one_earbud)
-            || pending(&g.outside_double_tap)
-            || pending(&g.ambient_custom)
-    })
+    let sennheiser = s.sennheiser.as_ref().is_some_and(|r| {
+        pending(&r.anc)
+            || pending(&r.anti_wind)
+            || pending(&r.adaptive)
+            || pending(&r.noise_level)
+            || pending(&r.audio_mode)
+            || pending(&r.eq)
+            || pending(&r.bass_boost)
+            || pending(&r.crossfeed)
+            || pending(&r.sidetone)
+            || pending(&r.comfort_call)
+            || pending(&r.pause_on_transparency)
+            || pending(&r.on_head_detection)
+            || pending(&r.smart_pause)
+            || pending(&r.auto_answer)
+            || pending(&r.auto_power_off)
+    });
+    sony || sennheiser
+        || s.galaxy.as_ref().is_some_and(|g| {
+            pending(&g.noise_control)
+                || pending(&g.ambient_level)
+                || pending(&g.anc_level)
+                || pending(&g.noise_cycle)
+                || pending(&g.detect_conversations)
+                || pending(&g.conversation_timeout)
+                || pending(&g.eq)
+                || pending(&g.stereo_balance)
+                || pending(&g.touch_lock)
+                || pending(&g.touch_and_hold)
+                || pending(&g.sidetone)
+                || pending(&g.one_earbud)
+                || pending(&g.outside_double_tap)
+                || pending(&g.ambient_custom)
+        })
 }
 
 /// Whether another app holds the device's control channel.

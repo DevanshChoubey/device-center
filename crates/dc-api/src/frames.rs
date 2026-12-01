@@ -10,7 +10,8 @@
 //! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
-//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`); what could not be confirmed fully
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`) and Sennheiser frames
+//! (`dc_protocol::sennheiser::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
@@ -23,7 +24,8 @@ use dc_core::DeviceId;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, SENNHEISER_UUID, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
@@ -39,6 +41,9 @@ pub const PROTOCOL_HEADER: &str = "protocol";
 /// The only value of [`PROTOCOL_HEADER`]: the device advertises the Sony v2 service. An absent
 /// header means v1.
 pub const PROTOCOL_V2: &str = "v2";
+
+/// The value of [`PROTOCOL_HEADER`] for a Sennheiser device: it advertises the Sennheiser service.
+pub const PROTOCOL_SENNHEISER: &str = "sennheiser";
 
 /// The address a recording uses instead of the device's (rule E8: locally administered range).
 pub const RECORDING_ADDRESS: &str = "02:00:00:00:00:01";
@@ -181,8 +186,9 @@ pub fn recording_header_with(
             "note".to_owned(),
             "recorded with dc record; header address and name replaced; Bluetooth addresses and \
              paired-device names found inside decoded Sony and Galaxy frames masked in place \
-             (02:00:00:00:00:NN, *); other personal data is not masked: check every line before \
-             committing"
+             (02:00:00:00:00:NN, *), and likewise, with serial numbers and paired-device data, \
+             inside Sennheiser frames; other personal data is not masked: check every line \
+             before committing"
                 .to_owned(),
         ),
     ]);
@@ -345,6 +351,9 @@ impl Transport for Tap {
                 };
                 let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
+                if service == SENNHEISER_UUID {
+                    return TapScrubber::Sennheiser(SennheiserScrubber::new(rules));
+                }
                 match galaxy {
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
@@ -392,6 +401,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Sennheiser frames.
+    Sennheiser(SennheiserScrubber),
 }
 
 impl TapScrubber {
@@ -399,6 +410,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Sennheiser(s) => s.push(bytes),
         }
     }
 
@@ -406,6 +418,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Sennheiser(s) => s.finish(),
         }
     }
 }

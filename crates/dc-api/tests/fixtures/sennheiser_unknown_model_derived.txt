@@ -1,0 +1,8 @@
+# provenance: derived-upstream
+# upstream: senhBudsSocket.js:57-111 (request pacing), :520-598 (init order), c7d169b
+# protocol: sennheiser
+# address: 02:00:00:00:00:01
+# name: Mystery Cans
+# note: hand-written exchange; MTW3 is not a ported model (owner ruling 3): the model id names no table entry, so nothing is sent after the first request
+0 out ff 03 00 00 04 95 12 06
+10 in ff 03 00 0a 04 95 13 06 4d 54 57 33 20 31 2e 30 2e 30

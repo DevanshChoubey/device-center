@@ -513,6 +513,56 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
 
+// derived-upstream: senhBudsConfig.js:26-29 (QCOM vendor 0x001D, serial reply 0x0103) and
+// senhBudsSocket.js:113-128 (frame layout), c7d169b; the frame is written by hand, the serial is
+// fictional. The device advertises the Sennheiser service
+// `a2129ff3-081b-4c45-8afe-469d9c4842ec` (senhBudsDevice.js:19, c7d169b), and the link opens on it.
+#[tokio::test(start_paused = true)]
+async fn sennheiser_link_uses_the_sennheiser_scrubber() {
+    use dc_protocol::model::SENNHEISER_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let serial: Vec<u8> = vec![
+        0xff, 0x03, 0x00, 0x06, 0x00, 0x1d, 0x01, 0x03, 0x53, 0x4e, 0x31, 0x32, 0x33, 0x34,
+    ];
+    let mut masked = vec![0xff, 0x03, 0x00, 0x06, 0x00, 0x1d, 0x01, 0x03];
+    masked.extend([0x2a; 6]);
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0a]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Pocket Cans".to_owned()),
+        modalias: None,
+        uuids: vec![SENNHEISER_UUID],
+        connected: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: serial,
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(
+            addr,
+            LinkProfile::Rfcomm {
+                service: SENNHEISER_UUID,
+            },
+        )
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,

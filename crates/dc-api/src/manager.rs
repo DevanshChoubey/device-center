@@ -27,7 +27,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
+    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, SENNHEISER_UUID, Uuid128,
+    match_device,
 };
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
@@ -38,10 +39,11 @@ use tracing::{debug, info, info_span, warn};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_SENNHEISER, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
+use crate::sennheiser::sennheiser_unreadable;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::ticket::{Completer, Repaint, Ticket};
@@ -136,6 +138,12 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Sennheiser device, recognised by its service UUID alone. The model is learned from the
+    /// device after the first connect (the session sets it), so none is known here.
+    Sennheiser {
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
 }
 
 impl Kind {
@@ -146,6 +154,13 @@ impl Kind {
         // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
+        }
+        // Then Sennheiser, by its UUID alone: the brand module wins over every name or modalias
+        // guess (a Sennheiser device named like a Sony model stays Sennheiser).
+        if device.uuids.contains(&SENNHEISER_UUID) {
+            return Self::Sennheiser {
+                profile: SENNHEISER_UUID,
+            };
         }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
@@ -183,6 +198,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Sennheiser { .. } => sennheiser_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -251,6 +267,14 @@ impl Kind {
                 if !has_session(model) {
                     s.link = link;
                 }
+                s
+            }
+            // No model until the first connect (owner ruling 1); the supervisor takes the link.
+            Self::Sennheiser { .. } => {
+                let mut s = DeviceSnapshot::not_connected(id, name, None, None);
+                s.brand = Some(Brand::Sennheiser);
+                sennheiser_unreadable(&mut s, &ReadError::NotConnected);
+                s.settings = SettingsSupport::CliOnly;
                 s
             }
         }
@@ -542,11 +566,13 @@ impl DeviceManager {
     }
 
     /// The fixture `protocol` header value a recording of this device needs: `Some(PROTOCOL_V2)`
-    /// for a Sony device on the v2 profile, `None` for every other device (a Sony v1 device
-    /// included, since an absent header means v1) and for an unknown one.
+    /// for a Sony device on the v2 profile, `Some(PROTOCOL_SENNHEISER)` for a Sennheiser device,
+    /// `None` for every other device (a Sony v1 device included, since an absent header means
+    /// v1) and for an unknown one.
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(Kind::Sennheiser { .. }) => Some(PROTOCOL_SENNHEISER),
             Some(
                 Kind::SonyV1 { .. } | Kind::Galaxy(..) | Kind::NotRecognised | Kind::NeedsModalias,
             )
@@ -676,11 +702,13 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
-            Control::Session(sender) => Ok(sender),
-            Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Idle => Err(ApiError::NotConnected),
-        },
+        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Sennheiser { .. } => {
+            match &entry.control {
+                Control::Session(sender) => Ok(sender),
+                Control::Busy => Err(ApiError::ControlChannelBusy),
+                Control::Idle => Err(ApiError::NotConnected),
+            }
+        }
     }
 }
 
@@ -927,6 +955,10 @@ fn upsert(
             } else {
                 None
             }
+        }
+        Kind::Sennheiser { profile } => {
+            let kind = supervisor::SessionKind::Sennheiser { profile };
+            start_when_connected(id, entry, device.connected, kind)
         }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };

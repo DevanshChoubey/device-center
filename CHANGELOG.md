@@ -3,6 +3,10 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+- Sennheiser headphones and earbuds in `dc` (seven models, untested on hardware).
+
 ## 0.1.0
 
 First release. Linux only, over BlueZ. The app has full settings for Sony headphones and earbuds

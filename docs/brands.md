@@ -44,7 +44,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |
 | Realme | Planned | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models |
 | Xiaomi and Redmi | Planned | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models |
-| Sennheiser | Planned | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 8 models |
+| Sennheiser | Supported (Untested) | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 7 models |
 | Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
 | Cambridge Audio | Planned | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | 1 model |
 | Jabra | Research needed | None known | Not known | Later | None |
@@ -184,11 +184,11 @@ Upstream has no OPPO-named model. The family name `opoBuds` and the README discl
 </details>
 
 <details>
-<summary>Sennheiser (<code>senhBuds/</code>, 8)</summary>
+<summary>Sennheiser (<code>senhBuds/</code>, 7)</summary>
 
 - Accentum Wireless, Accentum Plus Wireless, Accentum True Wireless
 - HDB 630
-- Momentum True Wireless 3, Momentum True Wireless 4
+- Momentum True Wireless 4
 - Momentum Wireless 4, Momentum Wireless 5
 
 </details>

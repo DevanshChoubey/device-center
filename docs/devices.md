@@ -30,6 +30,13 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
+| Headphones | Sennheiser | Momentum Wireless 5 | 🟡 | — | — | | | not tested on hardware |
+| Headphones | Sennheiser | Momentum Wireless 4 | 🟡 | — | — | | | not tested on hardware |
+| Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | — | — | | | not tested on hardware |
+| Headphones | Sennheiser | HDB 630 | 🟡 | — | — | | | not tested on hardware |
+| Headphones | Sennheiser | Accentum Wireless | 🟡 | — | — | | | not tested on hardware |
+| Earbuds | Sennheiser | Accentum True Wireless | 🟡 | — | — | | | not tested on hardware |
+| Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | — | — | | | not tested on hardware |
 | Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dc` |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -201,3 +208,31 @@ WF-SP800N. Record each as an `observed` capture (`dc record`: model, firmware, O
 - Close the case lid with the buds out, and open it again: confirm with a capture whether a case
   level of 0 means "not reported" (as device-center reads it; upstream shows 0%) or a really empty
   case.
+
+## Hardware checklist: Sennheiser (any model)
+
+No one has hardware for these models yet, so every item below is a guess carried over from
+BudsLink (`senhBuds/`, c7d169b) and awaits a capture. Record each result (model, firmware, OS,
+date) in the table above and turn the capture into an `observed` fixture.
+
+1. Exact payload lengths. The decoder accepts only the lengths BudsLink uses; any real device that
+   sends a longer or shorter payload shows `InvalidValue` for that setting.
+2. EQ read. `dc status` sends one GET `[00]` and expects all five bands back. Confirm that a single
+   GET returns five bands, and that a band write reads back as sent.
+3. Battery.
+   - Is a bud level of 0 a really empty bud or "not reported"? (device-center shows "not
+     reported", upstream shows 0%.)
+   - Which battery-status values other than 0 and 1 occur? (They show as unknown.)
+   - Headband models report one battery level; earbuds report three (left, right, case). Confirm
+     the counts.
+4. ANC mode echo. Confirm the payload length of the noise-cancelling mode reply and of its NOTI.
+5. Crossfeed. The SET reply (0x2f00) is unhandled upstream; confirm that the read-back after a
+   SET is what confirms it.
+6. Momentum Wireless 5. Upstream matches the model token with a typo (`modalais`); confirm the
+   id token the real device sends.
+7. Codec. Confirm the codec values reported, and what an unknown value looks like.
+8. Confirmed writes. For each setting, `dc set <device> sennheiser <setting> ...` prints
+   `Confirmed` only after the device's own report or a read-back matches; check that no write is
+   ever applied twice, and that a refused value exits 1 and an unconfirmed one exits 3.
+9. Model. The model is learned after the first connect (the list says "Sennheiser, model not read
+   yet" before); confirm the model-id reply for each of the seven models.

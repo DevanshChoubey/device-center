@@ -3,10 +3,11 @@
 
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
-    PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    PowerOffTime, SettingsSupport, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 use dc_core::{
-    Battery, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
+    Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+    WriteState,
 };
 use jiff::tz::TimeZone;
 
@@ -255,6 +256,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(sennheiser) = &s.sennheiser {
+        return crate::render_sennheiser::lines(s, sennheiser);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -305,6 +309,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     };
     if s.parts.is_empty() && s.battery.is_empty() {
         let why = match s.link {
+            LinkState::Connected { .. } if model_unread(s) => NOT_READ_YET.to_owned(),
             LinkState::Connected { .. } if s.model.is_none() => {
                 ReadError::ModelNotRecognised.to_string()
             }
@@ -331,9 +336,9 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy device has none of the Sony noise control and equalizer lines: its own come
-    // with `settings_lines`.
-    if s.galaxy.is_none() {
+    // A Galaxy or Sennheiser device has none of the Sony noise control and equalizer lines: its
+    // own come with `settings_lines`.
+    if s.galaxy.is_none() && s.sennheiser.is_none() {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -375,13 +380,23 @@ pub(crate) fn name(s: &DeviceSnapshot) -> String {
         .map_or_else(|| format!("device {}", s.id.short()), printable)
 }
 
+/// Whether the device is a Sennheiser whose model has not been read from it yet. The model of
+/// a Sennheiser comes from the device after the first connect (owner ruling), so until then
+/// there is none to show, which is not the same as a model that is not recognised.
+pub(crate) fn model_unread(s: &DeviceSnapshot) -> bool {
+    s.brand == Some(Brand::Sennheiser)
+        && s.model.is_none()
+        && s.settings != SettingsSupport::NotSupported
+}
+
 /// The device and its model, as messages name them: "Studio Cans (WH-1000XM4)".
 pub(crate) fn device(s: &DeviceSnapshot) -> String {
-    format!(
-        "{} ({})",
-        name(s),
-        s.model.unwrap_or("model not recognised")
-    )
+    let model = match s.model {
+        Some(model) => model,
+        None if model_unread(s) => "Sennheiser, model not read yet",
+        None => "model not recognised",
+    };
+    format!("{} ({model})", name(s))
 }
 
 pub(crate) fn header(s: &DeviceSnapshot) -> String {
@@ -394,7 +409,11 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
         "{}  {:<20}  {:<16}  {}",
         s.id.short(),
         s.name.as_deref().unwrap_or("(no name)"),
-        s.model.unwrap_or("not recognised"),
+        match s.model {
+            Some(model) => model,
+            None if model_unread(s) => "Sennheiser, model not read yet",
+            None => "not recognised",
+        },
         link(s.link)
     )
 }
@@ -406,6 +425,11 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         Some(_) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
         }
+        // Our copy (it is the Sony text without its Sony-only remedy): no `sonyd` hint here.
+        None if s.sennheiser.is_some() => format!(
+            "Another app is using the control channel of {}. Close it and try again.",
+            device(s)
+        ),
         None => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
              --user stop sonyd) and try again.",
