@@ -118,6 +118,8 @@ pub enum TransportEvent {
     ///    permanent (permission denied, no backend).
     /// 4. Events may be coalesced or dropped when the queue is full, because the manager lists
     ///    again after the last event it receives and the listing reads live state.
+    /// 5. A backend may also use it to ask for one relist that names no device, when it lost
+    ///    notifications it cannot attribute (a Windows queue overflow that dropped an `Updated`).
     Adapter,
 }
 

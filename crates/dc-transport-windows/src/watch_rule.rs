@@ -114,6 +114,18 @@ pub struct Followed {
     radio_retry: Timer,
 }
 
+/// Why a resync ran: it decides whether the manager must list again afterwards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResyncCause {
+    /// The radio changed. The radio change itself was reported first, so one more relist is due
+    /// only when the repair changed the set.
+    Radio,
+    /// The command queue overflowed, or a failed resync is being retried. A dropped `Updated` for
+    /// a device that is already followed leaves the set unchanged, yet its name or identity may
+    /// have moved on, so one relist is always due.
+    Overflow,
+}
+
 impl Followed {
     /// An empty set; the watcher is still in its initial enumeration.
     #[must_use]
@@ -127,6 +139,16 @@ impl Followed {
     pub fn enumeration_completed(&mut self) -> Option<RawEvent> {
         self.enumerated = true;
         self.addrs().first().map(|a| RawEvent::Changed(*a))
+    }
+
+    /// Whether the manager must list again after a resync that ran for `cause` and did (or did
+    /// not) change the followed set.
+    #[must_use]
+    pub fn relist_after(cause: ResyncCause, changed: bool) -> bool {
+        match cause {
+            ResyncCause::Radio => changed,
+            ResyncCause::Overflow => true,
+        }
     }
 
     /// Repairs the set against a fresh list of the paired IDs (after a notification was lost).
@@ -521,6 +543,28 @@ mod tests {
         assert_eq!(f.next_deadline(), None);
         assert!(f.defer_retry("id-a"));
         assert_eq!(f.next_deadline(), Some(secs(6)));
+    }
+
+    #[test]
+    fn an_overflow_resync_always_asks_for_one_relist() {
+        // W4b I1 step 3 (review I1): a dropped `Updated` for a device that is already followed
+        // leaves the set unchanged, so only an unconditional relist refreshes its name or its
+        // "not identified yet" state (rule A1).
+        let mut f = Followed::new();
+        let id = "dev-a".to_owned();
+        assert_eq!(f.added(&id, [1; 6]), None);
+        let paired: BTreeSet<String> = [id].into();
+        let (to_follow, dropped) = f.resync(&paired);
+        let changed = !to_follow.is_empty() || !dropped.is_empty();
+        assert!(!changed, "the set did not change");
+        assert!(Followed::relist_after(ResyncCause::Overflow, changed));
+    }
+
+    #[test]
+    fn a_radio_resync_relists_only_when_the_set_changed() {
+        // The radio change was already reported, so an unchanged set needs no second relist.
+        assert!(!Followed::relist_after(ResyncCause::Radio, false));
+        assert!(Followed::relist_after(ResyncCause::Radio, true));
     }
 
     #[test]

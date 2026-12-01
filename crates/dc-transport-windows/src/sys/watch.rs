@@ -51,7 +51,7 @@ use super::win_error;
 use crate::addr::addr_from_u64;
 use crate::error::WinError;
 use crate::raw::{EVENT_CAPACITY, RawEvent};
-use crate::watch_rule::{Followed, watch_event};
+use crate::watch_rule::{Followed, ResyncCause, watch_event};
 
 /// Capacity of the queue between WinRT's threads and the watcher task. A full queue drops the
 /// notification (logged); a handler never waits.
@@ -404,11 +404,13 @@ async fn step(
         // at once and also when nothing is paired or followed. Then the set is repaired (a device
         // not opened at start is retried) and, when that changed it, listed once more.
         emit(tx, RawEvent::Adapter);
-        if resync(session, followed, tx).await {
+        if resync(session, followed, tx, ResyncCause::Radio).await {
             emit(tx, RawEvent::Adapter);
         }
     }
-    if signals.overflow.swap(false, Ordering::SeqCst) && resync(session, followed, tx).await {
+    if signals.overflow.swap(false, Ordering::SeqCst)
+        && resync(session, followed, tx, ResyncCause::Overflow).await
+    {
         emit(tx, RawEvent::Adapter);
     }
     if signals.enumeration_lost.swap(false, Ordering::SeqCst)
@@ -451,7 +453,7 @@ async fn retry_due(
     for id in due.open {
         added(&HSTRING::from(id), session, followed, tx).await;
     }
-    if due.resync && resync(session, followed, tx).await {
+    if due.resync && resync(session, followed, tx, ResyncCause::Overflow).await {
         emit(tx, RawEvent::Adapter);
     }
     if due.radio {
@@ -502,12 +504,15 @@ async fn apply(
 }
 
 /// Repairs the followed set from a fresh listing of the paired IDs (a notification was lost, or
-/// the radio changed). Returns whether it changed the set, so one more relist is due. A failed
-/// or timed-out listing schedules its own retry on a backoff, so the repair is not lost.
+/// the radio changed). Returns whether one more relist is due, which `Followed::relist_after`
+/// decides: always after an overflow (a dropped `Updated` leaves the set as it was), after a
+/// radio change only when the set changed. A failed or timed-out listing schedules its own retry
+/// on a backoff, so the repair is not lost, and asks for no relist now.
 async fn resync(
     session: &mut Session,
     followed: &mut Followed,
     tx: &mpsc::Sender<RawEvent>,
+    cause: ResyncCause,
 ) -> bool {
     let Some(now_paired) = paired_ids().await else {
         followed.resync_failed(now());
@@ -523,7 +528,7 @@ async fn resync(
     for id in to_follow {
         added(&HSTRING::from(id), session, followed, tx).await;
     }
-    changed
+    Followed::relist_after(cause, changed)
 }
 
 /// The IDs of the paired devices now, or `None` (logged) if Windows does not list them.
