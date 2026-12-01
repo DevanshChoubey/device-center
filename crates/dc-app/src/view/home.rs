@@ -838,7 +838,7 @@ mod tests {
     #[test]
     fn a_connected_card_keeps_its_battery_pills() {
         let h = home(&[studio_cans(72)], &now());
-        assert!(!h.connected[0].batteries.is_empty());
+        assert_ne!(h.connected[0].batteries, Vec::new());
     }
 
     // I1 on the card: it draws the batteries and the mode, so its "values from" time is theirs,

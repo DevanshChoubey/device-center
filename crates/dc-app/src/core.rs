@@ -476,6 +476,21 @@ impl AppCore {
         let minute = until_next_minute(self.clock.now());
         add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
     }
+
+    /// The time to the soonest skeleton deadline: a connected link younger than the reply deadline
+    /// still shows placeholders for what it has not read, and they turn to text when it passes.
+    /// One wake, not a loop (the sweep's own frames are asked for by the skeleton, not here). The
+    /// front end asks for it only while a skeleton is on screen.
+    pub fn skeleton_deadline(&self) -> Option<Duration> {
+        let (at, tz) = self.now();
+        let now = crate::view::time::Now { at, tz };
+        self.devices
+            .iter()
+            .filter_map(|d| crate::view::skeleton::time_left(&d.link, &now))
+            .min()
+            // A millisecond past, so the check sees the deadline passed.
+            .map(|left| left.saturating_add(Duration::from_millis(1)))
+    }
 }
 
 /// A device as the screens draw it. One that stopped answering (`Silence::Silent`: nothing for

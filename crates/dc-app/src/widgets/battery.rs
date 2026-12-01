@@ -13,6 +13,7 @@ use egui::{
 };
 
 use super::{baseline, count, galley, half_leading_lift, paint_icon, radius, square};
+use crate::paint::skeleton;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::size::{
     BATT_BAR_HEIGHT, BATT_BAR_MARGIN_BOTTOM, BATT_BAR_MARGIN_TOP, BATT_BAR_RADIUS, BATT_BOLT,
@@ -25,6 +26,12 @@ use crate::theme::text::{
 };
 use crate::theme::tokens::Palette;
 use crate::view::device::{BatteryView, Level};
+
+/// The numeral skeleton's width as a share of the column (`sk("72%", 34, 10)`, mock :679).
+const LOADING_NUMBER_SHARE: f32 = 0.72;
+/// Its height and corner radius (mock :679).
+const LOADING_NUMBER_HEIGHT: f32 = 34.0;
+const LOADING_NUMBER_RADIUS: f32 = 10.0;
 
 /// The bar's fill colour for a level (`.batt-bar b`, `.mb-bar b`).
 fn level_color(level: Level, pal: &Palette) -> Color32 {
@@ -59,7 +66,7 @@ struct Column {
 /// Measures one part's text: the numeral (`--text-2` when the value is old, `--text-3` when
 /// there is none; `.batt.stale .batt-num` follows `.batt-num.unknown` in the mock's CSS), the
 /// unit, and the label with its note.
-fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
+fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette) -> Column {
     let ink = if part.level == Level::Old {
         pal.text_2
     } else if part.percent.is_none() {
@@ -70,9 +77,10 @@ fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
     let number = part
         .percent
         .map_or_else(|| "—".to_owned(), |p| p.to_string());
-    let label = match &part.note {
-        Some(note) => format!("{} · {note}", part.label),
-        None => part.label.clone(),
+    // A part being read keeps its name; the words after it are the skeleton's (mock :679).
+    let label = match (&part.note, loading) {
+        (Some(note), false) => format!("{} · {note}", part.label),
+        (Some(_) | None, true) | (None, false) => part.label.clone(),
     };
     let numeral = galley(ui, &number, BATT_NUM, ink, f32::INFINITY);
     Column {
@@ -89,13 +97,31 @@ fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
 /// width equally when there is less (`flex: 1; max-width: 150px`), 14 px apart, under a 10 px
 /// margin.
 pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Palette) {
+    batteries_with(ui, parts, &[], svgs, pal);
+}
+
+/// As [`batteries`], where the part at index `i` is a skeleton while `loading[i]` (a read of it
+/// is in flight: mock `.batt` with `sk()`, design/mock/index.html:679). A part with no entry is
+/// drawn as it is.
+pub fn batteries_with(
+    ui: &mut Ui,
+    parts: &[BatteryView],
+    loading: &[bool],
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
     ui.add_space(BATT_MARGIN_TOP);
     if parts.is_empty() {
         return;
     }
     let n = count(parts.len());
     let width = ((ui.available_width() - BATT_GAP * (n - 1.0)) / n).clamp(0.0, BATT_MAX_WIDTH);
-    let columns: Vec<Column> = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+    let is_loading = |index: usize| loading.get(index).copied().unwrap_or(false);
+    let columns: Vec<Column> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| measure(ui, p, is_loading(i), width, pal))
+        .collect();
     let number_height = columns
         .iter()
         .map(|c| c.number.size().y)
@@ -115,9 +141,41 @@ pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Pale
         let rect = Rect::from_min_size(pos2(left, area.top()), vec2(width, height));
         left += width + BATT_GAP;
         let response = ui.interact(rect, ui.id().with(("dc-battery", index)), Sense::hover());
+        if is_loading(index) {
+            let text = format!("{} battery: not read yet", part.label);
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text.clone()));
+            paint_loading_column(ui, rect, number_height, column, pal);
+            continue;
+        }
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
         paint_column(ui, svgs, rect, number_height, (part, column), pal);
     }
+}
+
+/// The skeleton of one column (mock :679): a block 72% of the column wide and 34 px tall where the
+/// numeral is, a bar-high block for the bar, and the part's label.
+fn paint_loading_column(ui: &Ui, rect: Rect, number_height: f32, column: Column, pal: &Palette) {
+    let number = Rect::from_center_size(
+        pos2(
+            rect.left() + rect.width() * LOADING_NUMBER_SHARE / 2.0,
+            rect.top() + number_height / 2.0,
+        ),
+        vec2(rect.width() * LOADING_NUMBER_SHARE, LOADING_NUMBER_HEIGHT),
+    );
+    skeleton::paint_block(ui.painter(), number, LOADING_NUMBER_RADIUS, pal);
+    let bar = Rect::from_min_size(
+        pos2(
+            rect.left(),
+            rect.top() + number_height + BATT_BAR_MARGIN_TOP,
+        ),
+        vec2(rect.width(), BATT_BAR_HEIGHT),
+    );
+    skeleton::paint_block(ui.painter(), bar, BATT_BAR_RADIUS, pal);
+    ui.painter().galley(
+        pos2(rect.left(), bar.bottom() + BATT_BAR_MARGIN_BOTTOM),
+        column.label,
+        pal.text_2,
+    );
 }
 
 /// One column: the numeral, the unit on its baseline (`align-items: baseline`), the bolt centred

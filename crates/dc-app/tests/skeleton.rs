@@ -1,0 +1,198 @@
+//! The skeleton placeholders (the mock's "Skeleton loading", approved 2026-12-01): where a page
+//! draws one, where it never does, the reply deadline and the repaint rule.
+//!
+//! Provenance for every expected value here: derived-doc, design/mock/index.html at commit
+//! c447411 (the line is cited at each test), and the owner's ruling of 2026-12-01 for the
+//! deadline (a skeleton only while the link is Connecting, or Connected and younger than the
+//! session's reply deadline, `dc_api::REPLY_WAIT`).
+
+mod rig;
+
+use dc_api::DeviceSnapshot;
+use dc_core::{LinkState, ReadError, Reading, Timestamp};
+use rig::{Painted, Rig, ThemeMode};
+
+/// The Sony fixture's device as it is before any read: not connected, never read.
+fn fresh_device(rig: &Rig) -> DeviceSnapshot {
+    let old = rig.device();
+    let mut d = DeviceSnapshot::not_connected(old.id, old.name.clone(), old.model, old.class);
+    // The model's own parts and listening modes, as the manager's snapshot of a known model has.
+    d.parts = old.parts;
+    d.listening_modes = old.listening_modes;
+    d
+}
+
+/// Every reading of the device page "not read from the device yet" (a session that has started
+/// and has had no answer).
+fn awaiting(mut d: DeviceSnapshot) -> DeviceSnapshot {
+    d.listening = Reading::Error(ReadError::NotReadYet);
+    d.equalizer = Reading::Error(ReadError::NotReadYet);
+    d.dsee = Reading::Error(ReadError::NotReadYet);
+    d.speak_to_chat = Reading::Error(ReadError::NotReadYet);
+    d.auto_power_off = Reading::Error(ReadError::NotReadYet);
+    d.firmware = Reading::Error(ReadError::NotReadYet);
+    d
+}
+
+/// The device page, drawn on a bare context at the rig's time.
+fn page(rig: &Rig, device: &DeviceSnapshot) -> Painted {
+    rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        dc_app::screens::headphones::show(ui, rig.core(), device, svgs, pal);
+    })
+}
+
+fn connected_for(rig: &Rig, device: DeviceSnapshot, millis: i64) -> DeviceSnapshot {
+    let now = rig.core().now().0.as_millis();
+    let mut d = awaiting(device);
+    d.link = LinkState::Connected {
+        since: Timestamp::from_millis(now.saturating_sub(millis)),
+    };
+    d
+}
+
+// derived-doc: design/mock/index.html:772-781 (`pageHeadphones` while `reading(d)`). The
+// Connecting page: the batteries, the listening mode strip and the More rows are skeletons, the
+// banner says "Connecting…", and the footnote says changes are off until the headphones answer.
+#[test]
+fn a_connecting_sony_page_draws_skeletons_banner_and_footnote() {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = fresh_device(&rig);
+    device.link = LinkState::Connecting;
+    let painted = page(&rig, &device);
+    assert!(
+        painted.skeletons >= 6,
+        "hero, strip and rows: {} {:?} {:?}",
+        painted.skeletons,
+        painted.texts,
+        painted.labels
+    );
+    for want in [
+        "Headphones battery: not read yet",
+        "Listening mode: not read yet",
+    ] {
+        assert!(
+            painted.labels.iter().any(|l| l == want),
+            "{want:?} in {:?}",
+            painted.labels
+        );
+    }
+    assert!(
+        painted
+            .labels
+            .iter()
+            .filter(|l| *l == "Not read yet")
+            .count()
+            >= 3,
+        "{:?}",
+        painted.labels
+    );
+    assert!(painted.has("Connecting… Battery and settings appear when the headphones answer."));
+    assert!(painted.has("Changes are off until the headphones answer."));
+    assert!(
+        !painted.has("Equalizer: Off") && !painted.texts.iter().any(|t| t.contains("Equalizer")),
+        "no guessed value: {:?}",
+        painted.texts
+    );
+}
+
+// The same page asks for another frame: the sweep is moving.
+#[test]
+fn a_page_with_a_skeleton_asks_for_the_next_frame() {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = fresh_device(&rig);
+    device.link = LinkState::Connecting;
+    assert!(page(&rig, &device).repaint_requested);
+}
+
+// Owner's rule, 2026-12-01: no frames are requested when nothing on the page is a skeleton.
+#[test]
+fn a_page_with_no_skeleton_requests_no_repaint() {
+    let rig = Rig::state("headphones.dark");
+    let painted = page(&rig, &rig.device().clone());
+    assert_eq!(painted.skeletons, 0);
+    assert!(!painted.repaint_requested);
+}
+
+// derived-doc: design/mock/index.html:772 (`reading(d)`) and the owner's deadline ruling: on a
+// live link a read that has had no answer is a skeleton for the first reply deadline, and is
+// the static "Not read yet" text after it.
+#[test]
+fn a_connected_link_shows_skeletons_only_until_the_reply_deadline() {
+    let rig = Rig::state("headphones.dark");
+    let young = connected_for(&rig, fresh_device(&rig), 4_000);
+    let painted = page(&rig, &young);
+    assert!(painted.skeletons > 0, "at +4 s: {:?}", painted.texts);
+
+    let old = connected_for(&rig, fresh_device(&rig), 6_000);
+    let painted = page(&rig, &old);
+    assert_eq!(painted.skeletons, 0, "at +6 s: {:?}", painted.texts);
+    assert!(!painted.repaint_requested);
+    assert!(
+        painted
+            .texts
+            .iter()
+            .any(|t| t.contains("not read from the device yet")),
+        "the static words: {:?}",
+        painted.texts
+    );
+}
+
+// derived-doc: design/mock/NOTES.md "Skeleton loading": a stale value, an unsupported feature,
+// an error, a busy control channel and a disconnected device never read are never a skeleton.
+#[test]
+fn what_is_not_in_flight_is_never_a_skeleton() {
+    let rig = Rig::state("headphones.dark.stale");
+    // Stale values.
+    assert_eq!(page(&rig, rig.device()).skeletons, 0, "stale");
+    // A device never read, not connected.
+    let never = fresh_device(&rig);
+    let painted = page(&rig, &never);
+    assert_eq!(painted.skeletons, 0, "never read: {:?}", painted.texts);
+    assert!(!painted.repaint_requested);
+    // A link that dropped, and one that is coming back over old values.
+    for link in [
+        LinkState::Lost {
+            at: Timestamp::from_millis(0),
+        },
+        LinkState::Reconnecting {
+            lost_at: Timestamp::from_millis(0),
+        },
+    ] {
+        let mut d = awaiting(fresh_device(&rig));
+        d.link = link;
+        assert_eq!(page(&rig, &d).skeletons, 0);
+    }
+    // Errors other than "not read yet", on a young live link.
+    for error in [
+        ReadError::NoReply,
+        ReadError::LinkDropped,
+        ReadError::ControlChannelBusy,
+        ReadError::NotReported,
+        ReadError::ModelNotRecognised,
+        ReadError::FeatureNotOnModel,
+    ] {
+        let mut d = connected_for(&rig, fresh_device(&rig), 1_000);
+        d.listening = Reading::Error(error.clone());
+        d.equalizer = Reading::Error(error.clone());
+        d.dsee = Reading::Error(error.clone());
+        d.speak_to_chat = Reading::Error(error.clone());
+        d.auto_power_off = Reading::Error(error.clone());
+        d.firmware = Reading::Error(error.clone());
+        d.battery.clear();
+        let painted = page(&rig, &d);
+        // Only the batteries (no reading at all) may be in flight.
+        assert!(
+            painted.skeletons <= 3,
+            "{error:?}: {} skeletons in {:?}",
+            painted.skeletons,
+            painted.labels
+        );
+        assert!(
+            !painted
+                .labels
+                .iter()
+                .any(|l| l == "Listening mode: not read yet"),
+            "{error:?}"
+        );
+    }
+}
