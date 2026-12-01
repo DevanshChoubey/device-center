@@ -86,6 +86,13 @@ pub(crate) struct Owed {
     pub(crate) natural: Instant,
 }
 
+/// A ghost: until when, and whether it is a short one (a quarantined write's own, ruling 3b-d).
+#[derive(Debug, Clone, Copy)]
+struct Ghost {
+    until: Instant,
+    short: bool,
+}
+
 /// Requests waiting to go out, and the one in flight.
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
@@ -97,7 +104,7 @@ pub(crate) struct Queue {
     /// Debts forgotten earlier than their own natural time live on as ghosts until that time: a
     /// reply that pays nothing may still be one of them, so while any ghost lives no frame decides
     /// a write as confirmed (amendment 3b).
-    ghosts: Vec<Instant>,
+    ghosts: Vec<Ghost>,
 }
 
 impl Queue {
@@ -169,20 +176,34 @@ impl Queue {
     /// Drops the debts forgotten by `now`, and the ghosts that lapsed.
     fn forget(&mut self, now: Instant) {
         self.owed.retain(|o| o.forget_at > now);
-        self.ghosts.retain(|g| *g > now);
+        self.ghosts.retain(|g| g.until > now);
     }
 
     /// A debt due at `natural` is forgotten at `forget_at`: if that is earlier, it is a ghost
     /// until `natural` (amendment 3b).
     pub(crate) fn ghost_if_earlier(&mut self, forget_at: Instant, natural: Instant) {
         if forget_at < natural {
-            self.ghosts.push(natural);
+            self.ghosts.push(Ghost {
+                until: natural,
+                short: false,
+            });
         }
+    }
+
+    /// A short ghost until `until`: a write's own late reply must not decide the next write
+    /// (ruling 3b-d). Short ghosts never come from other short ghosts (ruling 3b-e).
+    pub(crate) fn short_ghost(&mut self, until: Instant) {
+        self.ghosts.push(Ghost { until, short: true });
+    }
+
+    /// Whether a ghost of a forgotten read (not a short one) lives at `now`.
+    pub(crate) fn read_ghost_live(&self, now: Instant) -> bool {
+        self.ghosts.iter().any(|g| !g.short && g.until > now)
     }
 
     /// Whether a ghost lives at `now`: no frame may decide a write as confirmed.
     pub(crate) fn ghost_live(&self, now: Instant) -> bool {
-        self.ghosts.iter().any(|g| *g > now)
+        self.ghosts.iter().any(|g| g.until > now)
     }
 
     /// A frame for `function` arrived: if a reply is owed for it, the oldest debt is paid off and

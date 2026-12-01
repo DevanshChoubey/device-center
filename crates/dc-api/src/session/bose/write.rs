@@ -124,6 +124,9 @@ pub(super) struct PendingWrite {
     /// A frame of the write's function was received while a ghost lived and was not allowed to
     /// decide the write: the write's own reply has come, so it owes none (ruling 3b-c).
     quarantined: bool,
+    /// The ghost that quarantined it was a forgotten read's (not another write's short ghost):
+    /// only then does the write leave a short ghost of its own (ruling 3b-e).
+    by_read_ghost: bool,
     /// When the report stops counting; set once `current` is out.
     due: Option<Instant>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -595,6 +598,7 @@ impl Session {
             debts,
             paid_forget: None,
             quarantined: false,
+            by_read_ghost: false,
             target: plan.target,
             current,
             rest,
@@ -614,7 +618,9 @@ impl Session {
 
     /// How `message` relates to the write in flight.
     fn report_of(&mut self, message: &Message) -> Report {
-        let ghost = self.queue.ghost_live(Instant::now());
+        let now = Instant::now();
+        let ghost = self.queue.ghost_live(now);
+        let read_ghost = self.queue.read_ghost_live(now);
         let Some(write) = self.write.as_mut().filter(|w| !w.awaiting) else {
             return Report::Other;
         };
@@ -626,6 +632,7 @@ impl Session {
         // It still counted as a reply (it paid off what it could before getting here).
         if ghost {
             write.quarantined = true;
+            write.by_read_ghost |= read_ghost;
             return Report::Other;
         }
         // Only an equalizer write has intermediate reports; every other request ends at the
@@ -767,8 +774,10 @@ impl Session {
                 if write.quarantined {
                     // Its own reply was received, but a slightly late one could still be taken
                     // for the next write's: a short ghost of its own (ruling 3b-d).
-                    let tail = now.checked_add(OWN_REPLY_TAIL).unwrap_or(now);
-                    self.queue.ghost_if_earlier(now, tail);
+                    if write.by_read_ghost {
+                        let tail = now.checked_add(OWN_REPLY_TAIL).unwrap_or(now);
+                        self.queue.short_ghost(tail);
+                    }
                 } else {
                     self.queue.ghost_if_earlier(forget_at, own);
                     self.queue.owe(Owed {

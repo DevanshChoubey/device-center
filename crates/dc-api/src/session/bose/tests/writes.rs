@@ -1163,3 +1163,32 @@ async fn ghost_own_late_reply_cannot_confirm_the_same_mode_retry() {
     h.at(80_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Ruling 3b-e: short ghosts never chain. Writes every 8 s (and every 6 s) from 35 s after a drop at
+// 1 s and an answered refresh at 20 s, each applied and read back as its target: one of the writes
+// sent within about 85 s of the drop is Confirmed, and once one is, the later ones are too.
+async fn heals_within_85_s(gap: u64) {
+    let n = 51_000_u64.checked_div(gap).unwrap_or(0).saturating_add(1);
+    let results = retry_run(gap, n).await;
+    let first = results
+        .iter()
+        .position(|r| *r == Ok(WriteOutcome::Confirmed))
+        .unwrap_or(usize::MAX);
+    assert_ne!(first, usize::MAX, "never healed: {results:?}");
+    assert!(
+        results[first..]
+            .iter()
+            .all(|r| *r == Ok(WriteOutcome::Confirmed)),
+        "{results:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn ghost_retries_every_8_s_heal_within_85_s() {
+    heals_within_85_s(8_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn ghost_retries_every_6_s_heal_within_85_s() {
+    heals_within_85_s(6_000).await;
+}
