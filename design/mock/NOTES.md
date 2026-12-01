@@ -103,3 +103,78 @@ new state, both themes: `design/mock/review/<state>.<theme>.png`.
   cancelled.
 - Changes to existing screens are listed in section 3 of the spec.
 - URL hash presets for review, e.g. `#view=add&add=fail-timeout&theme=light`.
+
+## Skeleton loading (approved by the owner 2026-12-01: "looks good")
+
+Owner request (2026-12-01): "for loading please do use skeleton shimmering one that looks really
+cool in our whole app". A shimmer means **a read is in flight right now**, nothing else (rule A1).
+
+**Look.** Shapes match the real layout they stand in for (battery number and bar, mode strip,
+settings-row subtitles, about value, nav ring and status line, Home card, tray row, Add-device
+row). Base is `--fill-2`, highlight is `--glass-hi`: no new colours, both themes. One soft
+diagonal highlight (105 degrees) sweeps left to right in about 1.7 s (sweep 1.3 s, then a short
+rest) across the whole screen on **one shared clock**: every skeleton shows the slice of the same
+band that falls on it, so the sidebar, page and tray light up in step (nothing runs on its own
+phase). Text alternative on every block: `aria-busy="true"` plus a visually hidden label ("Not
+read yet", "Battery: not read yet", "Searching for nearby devices"). The visible words stay too:
+the "Connecting…" capsule and banner.
+
+**Where a skeleton appears** (each with how to reach it in the mock panel):
+
+| Place | Skeleton | Mock state |
+| --- | --- | --- |
+| Galaxy / Sony page hero | battery number and bar per part (label "Left", "Right", "Case" stays) | Headphones link or Galaxy link: Connecting |
+| Listening mode group | the mode strip and its status line | same |
+| More rows | each row's subtitle (title and icon stay; row is not a link until read) | same |
+| Galaxy Earbuds group | left and right wear state | Galaxy link: Connecting |
+| About, Firmware row | value ("Model" is known from pairing and stays) | Galaxy link: Connecting |
+| About, Firmware row, connected but not sent yet | value, with the existing note kept | Galaxy readings: Firmware not reported yet, then Galaxy sub page About |
+| Sidebar | battery ring (grey ring placeholder), percentage; "Connecting…" text stays | Connecting |
+| Home card | mode line, mini battery per part; "Connecting…" freshness text stays | Connecting |
+| Tray popover | mini battery per part and the mode strip | Connecting |
+| Add device, scan | one extra placeholder row under the found devices while scanning continues | Add device: Scanning, devices found / all nearby |
+| Add device, first seconds | three placeholder rows before anything answered | Add device: Scanning, first seconds (shimmer) |
+| Add device, Paired, checking the model | the model line under the name | Add device: Paired, checking the model |
+
+**Where it deliberately does NOT appear.**
+
+- **Stale values** (Link lost, Reconnecting, Not responding, Snapshot): the values keep showing
+  with "values from 14:29" or "last read 2 min ago". A skeleton never covers a stale value.
+- **Unsupported** ("Not supported yet", "not on this model", "Not reported by this firmware"),
+  **errors** ("The earbuds did not answer", out of range, unrecognised value) and **"Another app
+  has the control channel"**: plain text and "—", no shimmer.
+- **Busy device** (control channel in use): red banner, no shimmer.
+- **Pending write** (tap on a mode, switch or slider, "Waiting for … to confirm"): keeps the
+  existing pending treatment (dashed outline, spinner). No skeleton over controls after a tap (rule A5).
+- **Disconnected, nothing read** ("Not connected · not read yet", battery "—", "not read yet"):
+  static text. No endless shimmer. It becomes a skeleton only when a connect attempt starts
+  ("Connecting…").
+- **Watch "Syncing…"**: the last values stay visible with their sync time. Not a skeleton.
+- **Names and models** that the OS already gave us (hero name, model, device names): shown as
+  text. The hero name line is never a skeleton for a paired device.
+- Dialogs, Settings, Forget and other controls that need no read.
+
+**Ends.** A skeleton ends on the first reply (value) or on a typed result: the connect timeout
+turns "Connecting…" into the error state, and a reading the device never sends turns into
+"Not reported". It never shimmers without a deadline.
+
+**Reduced motion.** With `prefers-reduced-motion: reduce` (mock panel: Shimmer motion > Reduced
+motion) the skeletons are the still base shapes: no sweep, no animation, no cost. Layout, labels
+and screen-reader text are identical.
+
+**Cost note for the Rust build.** egui repaints only on demand, so the screen will animate only
+while a skeleton is on screen: while at least one skeleton is drawn, call
+`ctx.request_repaint_after` at about 16-33 ms; the shared sweep position is one value from one
+clock (time modulo 1.7 s), read by every skeleton in that frame. When no skeleton is on screen,
+stop requesting repaints (idle cost returns to zero). With reduced motion, request none. The
+repaint request never blocks the UI thread and no read waits on it.
+
+Review aids (mock only): `#motion=reduced`, `#skt=0.45` freezes the sweep for screenshots.
+
+## Home card of a device that is not connected (owner-approved 2026-12-01)
+
+Owner, 2026-12-01: "when not connected just show not connected not the various LR battery empty
+bars". A Home card of a not-connected device (link `off`) draws no battery bars: only the name and
+the status line ("Not connected", or "Last seen ..." where the card has it). Connected, connecting,
+stale and not-responding cards keep their bars. Never a skeleton here. The sidebar row is unchanged.
+Mock: `card()` in `pageHome` skips `mini(d)` when `d.link === "off"` (index.html:718).

@@ -7,6 +7,13 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Skeleton loading: while a device's first reading is on its way (the link is connecting, or up
+  for less than the 5 s reply deadline), its battery, listening mode, More rows, Galaxy earbud
+  rows, sidebar row, Home card and the Add device scan and model check show a soft placeholder
+  with one highlight sweeping across, instead of an empty or guessed value. Stale, unsupported,
+  failed and never-read values never show it. After the deadline the old text ("not read from the
+  device yet") returns. The app asks for frames only while a placeholder is on screen.
+
 - Reconnect check: after 60 s with no frame from a connected device, the session asks its status
   once. With no frame within 5 s more, the device shows "Not responding…" (app) or "not responding (no
   reply since HH:MM:SS)" (`dcx list`, `status`, `watch`) and its readings are stale as of its last
@@ -18,6 +25,10 @@ been checked on real hardware yet (see `docs/devices.md`).
   applies at once and is kept in a small `settings` file in the app's data directory, read before
   the window first draws. A missing, unreadable or unrecognised value means System. When the
   desktop does not report a light or dark style, System draws the dark theme.
+
+### Changed
+
+- Home: a device that is not connected shows its status line only, no empty battery bars.
 
 ## 0.1.2
 

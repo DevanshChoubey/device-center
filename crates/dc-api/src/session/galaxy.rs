@@ -100,7 +100,7 @@ use crate::{ApiError, DeviceSnapshot, Silence};
 /// How long after its window closed an owed 0x61 is forgotten (RFCOMM is ordered and reliable).
 const OWED_FORGET: Duration = Duration::from_secs(30);
 /// How long to wait for the extended status after asking (the wait Sony's session uses).
-const REPLY_WAIT: Duration = Duration::from_secs(5);
+const REPLY_WAIT: Duration = crate::REPLY_WAIT;
 
 /// Drives one Galaxy Buds Pro over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).

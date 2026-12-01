@@ -13,6 +13,7 @@ use egui::{
 };
 
 use super::{baseline, count, galley, half_leading_lift, paint_icon, radius, square};
+use crate::paint::skeleton;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::size::{
     BATT_BAR_HEIGHT, BATT_BAR_MARGIN_BOTTOM, BATT_BAR_MARGIN_TOP, BATT_BAR_RADIUS, BATT_BOLT,
@@ -25,6 +26,13 @@ use crate::theme::text::{
 };
 use crate::theme::tokens::Palette;
 use crate::view::device::{BatteryView, Level};
+use crate::view::skeleton::BATTERY_NOT_READ_YET;
+
+/// The numeral skeleton's width as a share of the column (`sk("72%", 34, 10)`, mock :679).
+const LOADING_NUMBER_SHARE: f32 = 0.72;
+/// Its height and corner radius (mock :679).
+const LOADING_NUMBER_HEIGHT: f32 = 34.0;
+const LOADING_NUMBER_RADIUS: f32 = 10.0;
 
 /// The bar's fill colour for a level (`.batt-bar b`, `.mb-bar b`).
 fn level_color(level: Level, pal: &Palette) -> Color32 {
@@ -59,7 +67,7 @@ struct Column {
 /// Measures one part's text: the numeral (`--text-2` when the value is old, `--text-3` when
 /// there is none; `.batt.stale .batt-num` follows `.batt-num.unknown` in the mock's CSS), the
 /// unit, and the label with its note.
-fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
+fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette) -> Column {
     let ink = if part.level == Level::Old {
         pal.text_2
     } else if part.percent.is_none() {
@@ -70,9 +78,10 @@ fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
     let number = part
         .percent
         .map_or_else(|| "—".to_owned(), |p| p.to_string());
-    let label = match &part.note {
-        Some(note) => format!("{} · {note}", part.label),
-        None => part.label.clone(),
+    // A part being read keeps its name; the words after it are the skeleton's (mock :679).
+    let label = match (&part.note, loading) {
+        (Some(note), false) => format!("{} · {note}", part.label),
+        (Some(_) | None, true) | (None, false) => part.label.clone(),
     };
     let numeral = galley(ui, &number, BATT_NUM, ink, f32::INFINITY);
     Column {
@@ -89,6 +98,19 @@ fn measure(ui: &Ui, part: &BatteryView, width: f32, pal: &Palette) -> Column {
 /// width equally when there is less (`flex: 1; max-width: 150px`), 14 px apart, under a 10 px
 /// margin.
 pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Palette) {
+    batteries_with(ui, parts, &[], svgs, pal);
+}
+
+/// As [`batteries`], where the part at index `i` is a skeleton while `loading[i]` (a read of it
+/// is in flight: mock `.batt` with `sk()`, design/mock/index.html:679). A part with no entry is
+/// drawn as it is.
+pub fn batteries_with(
+    ui: &mut Ui,
+    parts: &[BatteryView],
+    loading: &[bool],
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
     ui.add_space(BATT_MARGIN_TOP);
     if parts.is_empty() {
         return;
@@ -96,7 +118,15 @@ pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Pale
     let available = ui.available_width();
     let mut per_row = parts.len();
     let mut width = column_width(available, per_row);
-    let mut columns: Vec<Column> = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+    let is_loading = |index: usize| loading.get(index).copied().unwrap_or(false);
+    let measure_all = |ui: &Ui, width: f32| -> Vec<Column> {
+        parts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| measure(ui, p, is_loading(i), width, pal))
+            .collect()
+    };
+    let mut columns = measure_all(ui, width);
     // The mock's row never wraps (its columns are 150 px or the share of a wide enough hero);
     // when a column is too narrow for its numeral, the parts that do not fit start the next row.
     let needed = parts
@@ -109,7 +139,7 @@ pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Pale
         width = column_width(available, per_row);
     }
     if per_row < parts.len() {
-        columns = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+        columns = measure_all(ui, width);
     }
     let number_height = columns
         .iter()
@@ -140,9 +170,41 @@ pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Pale
             vec2(width, height),
         );
         let response = ui.interact(rect, ui.id().with(("dc-battery", index)), Sense::hover());
+        if is_loading(index) {
+            let text = format!("{} battery: not read yet", part.label);
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text.clone()));
+            paint_loading_column(ui, rect, number_height, column, pal);
+            continue;
+        }
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
         paint_column(ui, svgs, rect, number_height, (part, column), pal);
     }
+}
+
+/// The skeleton of one column (mock :679): a block 72% of the column wide and 34 px tall where the
+/// numeral is, a bar-high block for the bar, and the part's label.
+fn paint_loading_column(ui: &Ui, rect: Rect, number_height: f32, column: Column, pal: &Palette) {
+    let number = Rect::from_center_size(
+        pos2(
+            rect.left() + rect.width() * LOADING_NUMBER_SHARE / 2.0,
+            rect.top() + number_height / 2.0,
+        ),
+        vec2(rect.width() * LOADING_NUMBER_SHARE, LOADING_NUMBER_HEIGHT),
+    );
+    skeleton::paint_block(ui.painter(), number, LOADING_NUMBER_RADIUS, pal);
+    let bar = Rect::from_min_size(
+        pos2(
+            rect.left(),
+            rect.top() + number_height + BATT_BAR_MARGIN_TOP,
+        ),
+        vec2(rect.width(), BATT_BAR_HEIGHT),
+    );
+    skeleton::paint_block(ui.painter(), bar, BATT_BAR_RADIUS, pal);
+    ui.painter().galley(
+        pos2(rect.left(), bar.bottom() + BATT_BAR_MARGIN_BOTTOM),
+        column.label,
+        pal.text_2,
+    );
 }
 
 /// The width of each of `per_row` columns in `available`: an equal share, at most 150 px.
@@ -301,6 +363,67 @@ pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Pal
         }
         let origin = pos2(text_x, rect.center().y - value.size().y / 2.0);
         ui.painter().galley(origin, value, pal.text_2);
+    }
+}
+
+/// The width and height of the charge block of a loading mini battery (`sk(26, 10, 5)`).
+const MB_VALUE_BLOCK: (f32, f32, f32) = (26.0, 10.0, 5.0);
+
+/// As [`mini_batteries`], while every part is still being read: per part a 24 x 11 block for the
+/// bar, the letter when there are several, and a 26 x 10 block for the charge (mock `mini` with
+/// `sk(24, 11, 4)` and `sk(26, 10, 5)`, design/mock/index.html:688, commit c447411).
+pub fn mini_batteries_loading(ui: &mut Ui, parts: &[BatteryView], pal: &Palette) {
+    ui.add_space(MB_MARGIN_TOP);
+    let several = parts.len() > 1;
+    let letters: Vec<Option<Arc<Galley>>> = parts
+        .iter()
+        .map(|part| {
+            let letter: String = part.label.chars().take(1).collect();
+            several.then(|| galley(ui, &letter, MINIBATT, pal.text_2, f32::INFINITY))
+        })
+        .collect();
+    let row_height = letters
+        .iter()
+        .flatten()
+        .map(|g| g.size().y)
+        .fold(MB_BAR_HEIGHT, f32::max);
+    let widths: Vec<f32> = letters
+        .iter()
+        .map(|letter| {
+            let letter_width = letter.as_ref().map_or(0.0, |g| g.size().x + MB_ITEM_GAP);
+            MB_BAR_WIDTH + MB_ITEM_GAP + letter_width + MB_VALUE_BLOCK.0
+        })
+        .collect();
+    let total = widths.iter().sum::<f32>() + MB_GAP * (count(parts.len()) - 1.0).max(0.0);
+    let (area, _) = ui.allocate_exact_size(vec2(total, row_height), Sense::hover());
+    let mut x = area.left();
+    for (index, (letter, width)) in letters.into_iter().zip(widths).enumerate() {
+        let rect = Rect::from_min_size(pos2(x, area.top()), vec2(width, row_height));
+        x += width + MB_GAP;
+        let response = ui.interact(
+            rect,
+            ui.id().with(("dc-mini-battery", index)),
+            Sense::hover(),
+        );
+        response.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Label, true, BATTERY_NOT_READ_YET.to_owned())
+        });
+        let bar = Rect::from_min_size(
+            pos2(rect.left(), rect.center().y - MB_BAR_HEIGHT / 2.0),
+            vec2(MB_BAR_WIDTH, MB_BAR_HEIGHT),
+        );
+        skeleton::paint_block(ui.painter(), bar, 4.0, pal);
+        let mut text_x = bar.right() + MB_ITEM_GAP;
+        if let Some(letter) = letter {
+            let origin = pos2(text_x, rect.center().y - letter.size().y / 2.0);
+            text_x += letter.size().x + MB_ITEM_GAP;
+            ui.painter().galley(origin, letter, pal.text_2);
+        }
+        let value = Rect::from_min_size(
+            pos2(text_x, rect.center().y - MB_VALUE_BLOCK.1 / 2.0),
+            vec2(MB_VALUE_BLOCK.0, MB_VALUE_BLOCK.1),
+        );
+        skeleton::paint_block(ui.painter(), value, MB_VALUE_BLOCK.2, pal);
     }
 }
 

@@ -170,3 +170,24 @@ pub(crate) fn record_switch(ctx: &egui::Context, switch: DrawnSwitch) {
             .push(switch);
     });
 }
+
+/// Where a test leaves the time the skeletons sweep by.
+const SKELETON_CLOCK: &str = "dc-skeleton-clock";
+
+/// Freezes the skeletons' sweep at `seconds` on the frame clock, so a snapshot does not depend on
+/// how many frames ran before it (the mock's `#skt=0.45`). A frozen sweep still asks for the
+/// next frame like a moving one; only its position stands still.
+pub fn freeze_skeleton(ctx: &egui::Context, seconds: f64) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SKELETON_CLOCK), seconds));
+}
+
+/// The frozen sweep time, when a test set one.
+pub(crate) fn skeleton_clock(ctx: &egui::Context) -> Option<f64> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SKELETON_CLOCK)))
+}
+
+/// How many skeleton blocks the last finished frame painted (0: none on screen, so no frame was
+/// asked for).
+pub fn skeletons_painted(ctx: &egui::Context) -> u32 {
+    crate::paint::skeleton::painted_last_frame(ctx)
+}

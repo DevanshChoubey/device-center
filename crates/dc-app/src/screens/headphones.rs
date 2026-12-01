@@ -29,13 +29,17 @@ use crate::view::headphones::{
     BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
 };
 use crate::view::labels::{ModeView, mode_block};
+use crate::view::loading::{
+    CONNECTING_FOOTNOTE, battery_loading, connecting_banner, connecting_first_read,
+    listening_loading, more_row_loading, more_row_width,
+};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::batteries;
+use crate::widgets::battery::batteries_with;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::modes::{ModesOutcome, modes};
-use crate::widgets::row::{RowSpec, row, row_act};
+use crate::widgets::modes::{ModesOutcome, modes, modes_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading};
 use crate::widgets::slider::RangeOutcome;
 use crate::widgets::{faded, galley, half_leading_lift, radius};
 
@@ -93,7 +97,10 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         hero(ui, core, device, &now, svgs, pal);
-        if let Some(note) = link_banner(device, &now, Scope::Device) {
+        // The Connecting page's own banner (design/mock/index.html:760, commit c447411), else
+        // the link's.
+        let note = connecting_banner(device).or_else(|| link_banner(device, &now, Scope::Device));
+        if let Some(note) = note {
             let kind = match note.tone {
                 BannerTone::Warn => BannerKind::Warn,
                 BannerTone::Info => BannerKind::Info,
@@ -107,10 +114,14 @@ pub fn show(
             footnote(ui, device, pal);
             return forget;
         }
-        let intent = listening(ui, core, device, svgs, pal);
-        let go = more(ui, device, svgs, pal);
+        let intent = listening(ui, core, device, &now, svgs, pal);
+        let go = more(ui, device, &now, svgs, pal);
         let forget = forget(ui, core, device, svgs, pal);
-        footnote(ui, device, pal);
+        if connecting_first_read(device) {
+            footnote_of(ui, CONNECTING_FOOTNOTE, pal);
+        } else {
+            footnote(ui, device, pal);
+        }
         intent.or(go).or(forget)
     })
     .inner
@@ -228,7 +239,13 @@ fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, p
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &fresh_line(&link_view(device), now, false), true, pal);
     ui.add_space(HERO_ROW_GAP);
-    batteries(ui, &battery_views(device), svgs, pal);
+    batteries_with(
+        ui,
+        &battery_views(device),
+        &battery_loading(device, now),
+        svgs,
+        pal,
+    );
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border
@@ -274,12 +291,21 @@ fn listening(
     ui: &mut Ui,
     core: &AppCore,
     device: &DeviceSnapshot,
+    now: &Now,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
     // A line drawn in an earlier frame is not this frame's (test seam).
     #[cfg(feature = "test-seams")]
     crate::testing::clear_mode_status(ui.ctx());
+    // The read is in flight: the strip is a skeleton (design/mock/index.html:662-666, :774).
+    if listening_loading(device, now) && !device.listening_modes.is_empty() {
+        group_title(ui, "Listening mode", pal);
+        group(ui, pal, |ui| {
+            modes_loading(ui, device.listening_modes.len(), false, pal);
+        });
+        return None;
+    }
     let refusal = core
         .write_refusal(device.id)
         .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
@@ -309,9 +335,9 @@ fn listening(
             return None;
         }
     };
+    group_title(ui, "Listening mode", pal);
     #[cfg(feature = "test-seams")]
     crate::testing::record_mode_status(ui.ctx(), &block.status);
-    group_title(ui, "Listening mode", pal);
     let tone = hero_tone(core.devices(), device);
     let mut outcome = ModesOutcome::None;
     group(ui, pal, |ui| {
@@ -360,7 +386,13 @@ fn write_for(
 }
 
 /// "More": the rows that open a sub page (:640-644).
-fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+fn more(
+    ui: &mut Ui,
+    device: &DeviceSnapshot,
+    now: &Now,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
     let rows = more_rows(device);
     group_title(ui, "More", pal);
     let mut go = None;
@@ -388,6 +420,12 @@ fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) ->
                 chevron: true,
                 danger: false,
             };
+            // design/mock/index.html:775-779: the line under the title is a skeleton.
+            if more_row_loading(device, more_row.page, now) {
+                let width = more_row_width(more_row.page);
+                row_loading(ui, svgs, &spec, RowLoading::Sub(width), pal);
+                continue;
+            }
             if row(ui, svgs, &spec, pal).clicked() {
                 go = Some(Intent::Go(Route::Sub(device.id, more_row.page)));
             }

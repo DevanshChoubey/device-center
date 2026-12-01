@@ -424,6 +424,38 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
 .mockpanel select { width: 100%; background: #222; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 4px 6px; font: inherit; }
 .mockpanel .collapse { position: absolute; top: 8px; right: 10px; background: none; border: 0; color: #888; cursor: pointer; }
 .mockpanel.min > *:not(h3):not(.collapse) { display: none; }
+
+/* ---------- Skeleton loading (proposed 2026-12-01, pending owner approval) ----------
+   A placeholder stands only where a read is in flight right now (rule A1). One soft diagonal
+   highlight sweeps across the whole screen on a single shared clock (--sk-t, 0 to 1): each block
+   shows the slice of that one band that falls on it, so every skeleton lights up in step.
+   Colours are the existing tokens (--fill-2 base, --glass-hi highlight). */
+@property --sk-t { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes sk-sweep { 0% { --sk-t: 0; } 78% { --sk-t: 1; } 100% { --sk-t: 1; } }
+body.has-sk { animation: sk-sweep 1.7s cubic-bezier(.45, .05, .45, .95) infinite; }
+.sk {
+  --sk-base: var(--fill-2); --sk-hi: var(--glass-hi); --sk-band: 380;
+  display: inline-block; vertical-align: middle; border-radius: 7px; position: relative; flex-shrink: 0;
+  background-color: var(--sk-base);
+  background-image: linear-gradient(105deg, transparent 0%, transparent 22%, var(--sk-hi) 50%, transparent 78%, transparent 100%);
+  background-repeat: no-repeat; background-size: calc(var(--sk-band) * 1px) 100%;
+  background-position: calc((var(--sk-t) * (var(--sk-win, 1400) + var(--sk-band)) - var(--sk-band) - var(--ox, 0)) * 1px) 0;
+}
+.sk-ring { position: absolute; inset: 0; width: 40px; height: 40px; border-radius: 50%; background-size: calc(var(--sk-band) * 1px) 100%;
+  -webkit-mask: radial-gradient(circle closest-side, transparent 17.2px, #000 17.6px, #000 19.7px, transparent 20.1px);
+  mask: radial-gradient(circle closest-side, transparent 17.2px, #000 17.6px, #000 19.7px, transparent 20.1px); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.batt-bar.reading { background: none; }
+.row.reading .row-icon { opacity: .55; }
+.row.reading .row-sub { display: flex; align-items: center; height: 17px; }
+.modes.sk-modes .sk { height: 46px; border-radius: 999px; width: 100%; }
+.tray .modes.sk-modes .sk { height: 30px; }
+.nav-sub .sk, .card-mode .sk { margin-right: 4px; }
+/* Reduced motion: a still placeholder, no sweep and no animation. */
+@media (prefers-reduced-motion: reduce) { .sk { background-image: none; } body.has-sk { animation: none; } }
+body[data-skt].has-sk { animation: none; }
+body[data-motion="reduced"] .sk { background-image: none; }
+body[data-motion="reduced"].has-sk { animation: none; }
 </style>
 </head>
 <body data-theme="dark" data-blur="on">
@@ -465,7 +497,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
   <label>Headphones link (WH-1000XM4)</label>
-  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option></select>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option></select>
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
@@ -483,6 +515,10 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <select id="m-gmodel"><option value="pro">Galaxy Buds Pro</option><option value="buds2">Galaxy Buds2 (not ported)</option></select>
   <label>Paired with this computer</label>
   <select id="m-gpaired"><option value="yes">Yes</option><option value="no">No</option></select>
+  <h4>Skeleton loading (proposed)</h4>
+  <div class="note">Headphones link and Galaxy link both have "Connecting". Add device has "Scanning, first seconds".</div>
+  <label>Shimmer motion</label>
+  <select id="m-motion"><option value="system">Follow system (sweeps)</option><option value="reduced">Reduced motion (still)</option></select>
   <h4>Add device (proposed)</h4>
   <label>State</label>
   <select id="m-add"></select>
@@ -548,7 +584,7 @@ const S = {
   pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
   dialog: null,
   mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
-    glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan" },
+    glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan", motion: "system" },
   appearance: "system",  // Settings › Appearance: "system" follows the desktop (the mock panel's System theme)
   addTarget: null, addTimer: null
 };
@@ -597,6 +633,10 @@ function view(id) {
     if (S.mock.batt === "charging") d.parts[0].charging = true;
     d.mode = D.xm4.mode; d.eq = D.xm4.eq;
   }
+  if (id === "xm4" && d.link === "connecting") {
+    d.link = "unsupported"; d.gs = "connecting"; d.parts.forEach(p => { p.pct = null; p.note = "not read yet"; });
+    d.freshText = d.freshShort = d.navNote = "Connecting…"; delete d.mode;
+  }
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
   if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
@@ -616,9 +656,28 @@ function freshness(d, short) {
 }
 const isLiveish = d => d.link === "live" || d.link === "snapshot" || d.link === "syncing";
 
+/* ---------- Skeleton (proposed): only while a first read is in flight, never over a stale value ---------- */
+const reading = d => d.gs === "connecting";
+const sk = (w, h, r) => `<span class="sk" aria-hidden="true" style="width:${typeof w === "number" ? w + "px" : w};height:${h}px${r != null ? ";border-radius:" + r + "px" : ""}"></span>`;
+const vh = t => `<span class="vh">${t}</span>`;
+function skModes(d, compact) {
+  const n = D[d.id].modes.length;
+  return `<div class="modes sk-modes" style="--n:${n}" aria-busy="true">${Array.from({ length: n }, () => sk("100%", 46, 999)).join("")}${vh("Listening mode: not read yet")}</div>` +
+    (compact ? "" : `<div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div>`);
+}
+const skRow = (icon, color, title, w) => `<div class="row reading ${icon ? "" : "noicon"}" aria-busy="true">${icon ? `<span class="row-icon" style="--c:${color}">${icon}</span>` : ""}<span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sk(w, 10, 5)}${vh("Not read yet")}</span></span></div>`;
+const skValueRow = (title, w) => `<div class="row noicon" aria-busy="true"><span class="row-main"><span class="row-title">${title}</span></span><span class="row-value">${sk(w, 12, 6)}${vh("Not read yet")}</span></div>`;
+function skSync() {
+  const els = document.querySelectorAll(".sk");
+  document.body.classList.toggle("has-sk", els.length > 0);
+  document.documentElement.style.setProperty("--sk-win", innerWidth + 260);
+  els.forEach(e => { const r = e.getBoundingClientRect(); e.style.setProperty("--ox", (r.left + (r.top + r.height / 2) * 0.268).toFixed(1)); });
+}
+
 /* ---------- Battery ---------- */
 function batteries(d) {
   const stale = !isLiveish(d);
+  if (reading(d)) return `<div class="batteries">${d.parts.map(p => `<div class="batt" aria-busy="true"><div class="batt-num">${sk("72%", 34, 10)}</div><div class="batt-bar reading">${sk("100%", 5, 3)}</div><div class="batt-label">${p.label}${vh(" battery: not read yet")}</div></div>`).join("")}</div>`;
   return `<div class="batteries">${d.parts.map(p => {
     const cls = stale ? "old" : p.pct == null ? "" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
     return `<div class="batt ${stale ? "stale" : ""}">
@@ -629,6 +688,7 @@ function batteries(d) {
 }
 function mini(d) {
   const stale = !isLiveish(d) && d.link !== "unsupported";
+  if (reading(d)) return `<div class="minibatt">${d.parts.map(p => `<span class="mb" aria-busy="true">${sk(24, 11, 4)}${d.parts.length > 1 ? p.label[0] + " " : ""}${sk(26, 10, 5)}${vh("Battery: not read yet")}</span>`).join("")}</div>`;
   return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.map(p => {
     if (p.pct == null) return `<span class="mb"><span class="mb-bar"></span>${d.parts.length > 1 ? p.label[0] + " " : ""}—</span>`;
     const cls = stale ? "old" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
@@ -655,8 +715,8 @@ function pageHome() {
   const card = d => `<button class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
-        <span class="card-mode">${d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${mini(d)}${freshness(d, true)}</span></button>`;
+        <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}</span></button>`;
   const xm = view("xm4");
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
@@ -698,6 +758,7 @@ function hero(d) {
     <div class="hero-name">${d.name}</div><div class="hero-model">${d.model}</div>${freshness(d)}${batteries(d)}</div>`;
 }
 function linkBanner(d) {
+  if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the headphones answer.</span></div>`;
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
   if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
   if (d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Not responding…</b> Values below are from 14:29.</span></div>`;
@@ -707,6 +768,13 @@ function linkBanner(d) {
 
 function pageHeadphones(d) {
   const can = isLiveish(d);
+  if (reading(d)) return `${hero(d)}${linkBanner(d)}
+    <div class="group-title">Listening mode</div><div class="group">${skModes(d)}</div>
+    <div class="group-title">More</div>
+    <div class="group">${skRow(I.sound, "#e5487a", "Sound", 200)}${skRow(I.hand, "#8a5cf5", "Controls & Gestures", 230)}${skRow(I.battery, "var(--green)", "Battery", 120)}${skRow(I.link, "var(--accent)", "Connection", 190)}${skRow(I.about, "#8e8e93", "About", 110)}</div>
+    <div class="group-title"> </div>
+    <div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+    <p class="footnote">Changes are off until the headphones answer.</p>`;
   return `${hero(d)}${linkBanner(d)}
     <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}</div>
     <div class="group-title">More</div>
@@ -836,6 +904,7 @@ function navRing(d) {
   // Battery ring around the device chip: lowest known part; dashed when nothing is reported; grey when not live.
   const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
   const live = isLiveish(d) || d.link === "unsupported";
+  if (reading(d)) return `<span class="sk sk-ring" aria-hidden="true"></span>`;
   const r = 18.5, c = 2 * Math.PI * r;
   const track = `<circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--fill-2)" stroke-width="2.5" ${known.length ? "" : 'stroke-dasharray="2.5 3.5"'}/>`;
   if (!known.length) return `<svg class="ringsvg" viewBox="0 0 40 40">${track}</svg>`;
@@ -851,7 +920,7 @@ function navHtml() {
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" style="--tone:${live ? d.tone : "#7d8293"}">
       <span class="nav-avatar">${navRing(d)}<span class="nav-chip">${ART[d.cls].replace('stroke-width="3"', 'stroke-width="8"').replace(/fill="var\(--card\)"/g, 'fill="none"')}</span>${charging ? `<span class="bolt">${I.bolt}</span>` : ""}</span>
@@ -875,7 +944,7 @@ function homeAlertCount() {
 function trayHtml() {
   const all = order().map(view);
   const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${freshness(d, true)}</div>
-    ${mini(d)}${d.modes && isLiveish(d) ? modesBlock(d, true) : ""}</div>`;
+    ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}</div>`;
   return all.filter(d => d.link !== "off").map(dev).join("") +
     all.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · not connected<button class="btn small" style="margin-left:auto">Connect</button></div>`).join("") +
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button></div>`;
@@ -902,7 +971,7 @@ function dialogHtml() {
 
 function render() {
   document.body.dataset.theme = S.appearance === "system" ? S.mock.theme : S.appearance;
-  document.body.dataset.blur = S.mock.blur;
+  document.body.dataset.blur = S.mock.blur; document.body.dataset.motion = S.mock.motion;
   document.getElementById("nav").innerHTML = navHtml();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
@@ -927,6 +996,7 @@ function render() {
   document.getElementById("tray").innerHTML = trayHtml();
   document.getElementById("trayWrap").classList.toggle("hidden", S.mock.tray === "no");
   document.getElementById("dialog").innerHTML = dialogHtml();
+  skSync();
 }
 
 /* =================================================================================
@@ -1046,8 +1116,13 @@ function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not 
 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
-  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "busy" || d.gs === "connecting" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "connecting" || d.gs === "unread" ? "Not read yet" : "" })}</div>`;
+  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
   const forget = `<div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  if (reading(d)) return `${hero(d)}${gBanner(d)}
+      <div class="group-title">Earbuds</div><div class="group">${skValueRow("Left earbud", 90)}${skValueRow("Right earbud", 90)}</div>
+      <div class="group-title">Listening mode</div><div class="group">${skModes(d)}</div>
+      <div class="group-title">More</div><div class="group">${skRow(I.nc, "#8a5cf5", "Noise Control", 210)}${skRow(I.sound, "#e5487a", "Sound", 190)}${skRow(I.ambient, "#14a3b8", "Ambient Sound", 200)}${skRow(I.hand, "#8a5cf5", "Controls & Gestures", 230)}</div>
+      ${about}${forget}<p class="footnote">Changes are off until the earbuds answer.</p>`;
   if (d.gs) return `${hero(d)}${gBanner(d)}${about}${forget}`;
   const old = d.link === "stale" || d.link === "reconnecting" || d.link === "silent" ? " · as of 14:29" : d.link === "off" ? " · last known" : "";
   const wearVal = s => (WEAR[s] || s) + old;
@@ -1095,7 +1170,7 @@ function pageGSub(d) {
     case "g-controls": return grp("Touch panel", [gSwitch(d, "lock", "Lock the touchpad"), gSwitch(d, "dtap", "Double tap the outside edge for volume")], null, ["lock", "dtap"]) +
       grp("Touch and hold", ["l", "r"].map(tRow), "Other is an action the Samsung app defines for that earbud. Device Center cannot show what it does.", ["touch"]) +
       grp("Noise control cycle", gnote("cycle") ? [`<div class="row noicon"><span class="row-main"><span class="row-title">Modes in the cycle</span><span class="row-sub">${gnote("cycle")}</span></span><span class="row-value">—</span></div>`] : [side("Left earbud", cycle("l")), side("Right earbud", cycle("r"))], "Touch and hold steps through the modes you tick. Each earbud needs at least one.", ["cycle"]);
-    case "g-about": return grp("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: S.mock.gread === "nofw" ? "—" : g.about.firmware, sub: S.mock.gread === "nofw" ? "Not reported yet. The earbuds send it a moment after connecting." : "" })], "Firmware updates are done in the maker's app for now.");
+    case "g-about": return grp("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: S.mock.gread === "nofw" ? sk(64, 12, 6) + vh("Not read yet") : g.about.firmware, sub: S.mock.gread === "nofw" ? "Not reported yet. The earbuds send it a moment after connecting." : "" })], "Firmware updates are done in the maker's app for now.");
   }
   return "";
 }
@@ -1104,7 +1179,7 @@ function pageGSub(d) {
    Add device (proposed): scan, pick, confirm, pair, passkey, result. In-app pairing, Linux first.
    ================================================================================= */
 const ADD_STATES = [
-  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
+  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-first", "Scanning, first seconds (shimmer)"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
   ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
   ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
   ["success", "Paired"], ["success-checking", "Paired, checking the model"], ["success-nomatch", "Paired, matches no supported model"], ["success-noinfo", "Paired, model information not reported"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
@@ -1156,6 +1231,7 @@ function failPage(t, title, body) {
     ${tipBlock(t.tip)}
     <div class="flow-actions"><button class="btn" data-add="back">Back to nearby devices</button><button class="btn primary" data-add="pick:${addTargetId()}">Try again</button></div>`;
 }
+const skAddRow = () => `<div class="row noicon" aria-busy="true"><span class="row-main"><span class="row-title">${sk(150, 13, 6)}</span><span class="row-sub">${sk(250, 10, 5)}</span></span><span class="row-actions">${sk(54, 20, 999)}${sk(64, 26, 999)}</span><span class="vh">Searching for nearby devices</span></div>`;
 function pageAdd() {
   const st = S.mock.add, t = TARGETS[addTargetId()];
   const head = `<div class="home-head"><h1>Add a device</h1><p>Put the device in pairing mode. Only devices you choose are paired.</p></div>`;
@@ -1164,6 +1240,7 @@ function pageAdd() {
     case "bt-off": return head + emptyState(I2.bt, "Bluetooth is off", "Turn Bluetooth on in your system settings. This page starts scanning by itself when it is on.");
     case "no-adapter": return head + emptyState(I2.bt, "No Bluetooth adapter found", "Connect a Bluetooth adapter or check that it is enabled. Device Center looks again when one appears.");
     case "bt-unavailable": return head + emptyState(I.warn, "The Bluetooth service is not running", "Start it from your system, then come back.", '<p style="margin-top:12px;font-size:12px;color:var(--text-3)">Bluetooth error: the Bluetooth service did not answer.</p>');
+    case "scan-first": return head + `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${skAddRow()}${skAddRow()}${skAddRow()}</div>` + note;
     case "scan-empty": return head + `<div class="group-title">Nearby · scanning</div><div class="group"><div class="row noicon"><span class="row-main"><span class="row-title">No devices found yet</span><span class="row-sub">Check that the device is on and in pairing mode, and close to this computer. Devices already paired are in the sidebar.</span></span><span class="spin-s"></span></div></div>` + note;
     case "pairing": case "passkey-compare": case "passkey-enter": case "passkey-show": {
       const waiting = st === "pairing" ? stepRow("busy", "Pairing with this computer…", "Stops by itself after 60 seconds") : stepRow("busy", "Waiting for you…", st === "passkey-compare" ? "Confirm the code" : st === "passkey-enter" ? "Type the code" : "Type the code on the device");
@@ -1175,7 +1252,7 @@ function pageAdd() {
     case "success": return `${flowHero(t, '<span class="fresh live"><i></i>Paired</span>', t.tone)}
         <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("done", "Recognised as " + t.model, "Matched by the model information it reported. Controls are untested on hardware.")}${stepRow("busy", "Connecting to read battery and settings…")}</div>
         <div class="flow-actions"><button class="btn" data-add="again">Add another device</button><button class="btn primary" data-add="open">Open ${t.name}</button></div>`;
-    case "success-checking": return `${flowHero({ ...t, model: "Checking the model…" }, '<span class="fresh"><i></i>Paired · checking the model</span>', t.tone)}
+    case "success-checking": return `${flowHero({ ...t, model: `<span aria-busy="true">${sk(160, 14, 7)}${vh("Model: not read yet")}</span>` }, '<span class="fresh"><i></i>Paired · checking the model</span>', t.tone)}
         <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("busy", "Checking the model…", "Waiting for the model information the device reports. Device Center shows no controls until it knows.")}</div>
         <div class="flow-actions"><button class="btn" data-add="again">Add another device</button></div>`;
     case "success-nomatch": return `${flowHero({ ...t, model: "No supported model" }, '<span class="fresh"><i></i>Paired · audio only</span>', t.tone)}
@@ -1191,7 +1268,7 @@ function pageAdd() {
     case "fail-rejected": return failPage(t, "Pairing was rejected.", `${t.name} refused the pairing, or did not accept the code it was given.`);
     case "fail-notmode-galaxy": case "fail-notmode-xm5": case "fail-notmode-other": return failPage(t, `Could not reach ${t.name}.`, "It may be switched off, out of range or not in pairing mode. Device Center cannot tell which.");
   }
-  const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("");
+  const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("") + skAddRow();
   const more = `<p class="footnote"><button class="btn small" data-add="${all ? "audioonly" : "showall"}">${all ? "Show audio devices only" : "Show all nearby"}</button> ${all ? "" : "· other devices seen in this scan are hidden"}</p>`;
   return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") +
     `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + more + note;
@@ -1309,10 +1386,11 @@ document.getElementById("content").addEventListener("scroll", e => {
   if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
 });
 document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add"]) {
+for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {
   document.getElementById("m-" + k).addEventListener("change", e => {
     S.mock[k] = e.target.value; S.pending = null;
     if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
+    if (k === "link" && e.target.value === "connecting") { S.view = "device"; S.dev = "xm4"; S.sub = null; }
     if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }
     render();
   });
@@ -1326,6 +1404,7 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   else if (k === "panel" && v === "min") document.getElementById("mockpanel").classList.add("min");
   else if (k === "h") document.getElementById("window").style.height = v + "px";
   else if (k === "shot") document.body.dataset.shot = "1";
+  else if (k === "skt") { document.body.dataset.skt = v; document.body.style.setProperty("--sk-t", v); } // review aid: freeze the sweep at v (0 to 1)
   else if (k === "gmode") D.gbp.mode = v;
   else if (k === "pend") { const [f, val, state] = v.split("|"), value = JSON.parse(val); S.pending = { dev: "gbp", field: f, value, prev: D.gbp[f], prevLabel: gval(f, D.gbp[f]), state };
     if (state === "refused") S.pending.msg = "Each earbud needs at least one mode. Device Center did not send this change."; }
@@ -1333,6 +1412,11 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
 }
 if (S.mock.add !== "scan" && !location.hash.includes("view=")) S.view = "add";
 for (const k of Object.keys(S.mock)) { const el = document.getElementById("m-" + k); if (el) el.value = S.mock[k]; }
+let skFrame = 0;
+const skLater = () => { cancelAnimationFrame(skFrame); skFrame = requestAnimationFrame(skSync); };
+window.addEventListener("resize", skLater);
+document.getElementById("content").addEventListener("scroll", skLater);
+document.getElementById("nav").addEventListener("scroll", skLater);
 document.getElementById("collapse").addEventListener("click", () => document.getElementById("mockpanel").classList.toggle("min"));
 document.getElementById("trayBtn").addEventListener("click", () => document.getElementById("tray").classList.toggle("hidden"));
 render();

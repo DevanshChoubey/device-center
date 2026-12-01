@@ -221,6 +221,60 @@ fn modes_in(
     outcome
 }
 
+/// The listening mode strip while its read is in flight (mock `skModes`, design/mock/index.html:
+/// 662-666): the pill with one skeleton per mode, and, unless `compact`, a skeleton for the status
+/// line. `count` is the number of modes the model has.
+pub fn modes_loading(ui: &mut Ui, count: usize, compact: bool, pal: &Palette) {
+    let (form, pad, gap) = pill_form(compact);
+    let pill = allocate_pill(ui, form.height + 2.0 * (pad + 1.0), compact, pal);
+    let inner = pill.shrink(pad + 1.0);
+    let n = super::count(count.max(1));
+    let each = (inner.width() - gap * (n - 1.0)) / n;
+    let base = ui.next_auto_id();
+    ui.skip_ahead_auto_ids(1);
+    for index in 0..count.max(1) {
+        let left = inner.left() + (each + gap) * super::count(index);
+        let rect = Rect::from_min_size(pos2(left, inner.top()), vec2(each, form.height));
+        // Only the strip as a whole is announced: "Listening mode: not read yet".
+        let response = ui.interact(rect, base.with(("dc-mode-skeleton", index)), Sense::hover());
+        if index == 0 {
+            response.widget_info(|| {
+                WidgetInfo::labeled(
+                    WidgetType::Label,
+                    true,
+                    crate::view::skeleton::MODE_STRIP_NOT_READ_YET,
+                )
+            });
+        }
+        crate::paint::skeleton::paint_block(ui.painter(), rect, form.height, pal);
+    }
+    if compact {
+        return;
+    }
+    let width = ui.available_width();
+    let total = MODE_STATUS_MIN_HEIGHT + MODE_STATUS_PAD_BOTTOM;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
+    let line = Rect::from_min_size(
+        pos2(
+            rect.left() + MODE_STATUS_PAD_X,
+            rect.top() + (MODE_STATUS_MIN_HEIGHT - LOADING_STATUS.1) / 2.0,
+        ),
+        vec2(LOADING_STATUS.0, LOADING_STATUS.1),
+    );
+    let response = ui.interact(line, base.with("dc-mode-status-skeleton"), Sense::hover());
+    crate::paint::skeleton::paint_labelled(
+        ui,
+        &response,
+        line,
+        LOADING_STATUS.2,
+        crate::view::skeleton::NOT_READ_YET,
+        pal,
+    );
+}
+
+/// The status line skeleton: width, height, radius (`sk(170, 10, 5)`, mock :665).
+const LOADING_STATUS: (f32, f32, f32) = (170.0, 10.0, 5.0);
+
 /// The sizes of the pill for a form: the form, its padding and the gap between segments.
 fn pill_form(compact: bool) -> (Form, f32, f32) {
     if compact {

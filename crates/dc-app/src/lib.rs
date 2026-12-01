@@ -112,6 +112,14 @@ impl eframe::App for DcApp {
         if let Some(after) = outcome.repaint_after {
             ctx.request_repaint_after(after);
         }
+        // A placeholder that stands still (reduced motion) turns to text when the deadline
+        // passes: one wake, and only while one is on screen.
+        if let Some(left) = self
+            .core
+            .skeleton_wake(paint::skeleton::painted_last_frame(ctx))
+        {
+            ctx.request_repaint_after(left);
+        }
         #[cfg(feature = "test-seams")]
         if self.core.frames == core::FrameRequests::Forever {
             ctx.request_repaint();
@@ -124,6 +132,9 @@ impl eframe::App for DcApp {
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
         let pal = palette(mode, Material::native());
         screens::shell(ui, &mut self.core, &mut self.svgs, &pal);
+        // A frame that painted a sweeping skeleton asks for the next one; one that painted none
+        // asks for nothing (design/mock/NOTES.md, "Cost note for the Rust build").
+        paint::skeleton::end_frame(ui.ctx());
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

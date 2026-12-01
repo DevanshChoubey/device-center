@@ -303,6 +303,11 @@ fn epoch_ms(rfc3339: &str) -> i64 {
 #[cfg(feature = "snapshots")]
 const SNAPSHOT_SPINNER_SECONDS: f64 = 7.016_666_667;
 
+/// Where the skeletons' sweep is frozen in a snapshot: the mock's review aid `#skt=0.45`
+/// (design/mock/NOTES.md, "Review aids"), as a time on the frame clock.
+#[cfg(feature = "snapshots")]
+pub const SNAPSHOT_SKELETON_SECONDS: f64 = 0.8;
+
 /// The app on a recorded session. See the module documentation.
 pub struct Rig {
     // The harness (and with it the app and the manager handle) drops before the runtime its
@@ -1155,6 +1160,8 @@ impl Rig {
         // would depend on how many frames ran, and a loaded machine runs more. The clock is frozen
         // at the time the committed pictures were taken at (the frame clock read 7.0167 s).
         dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
+        // The skeletons' sweep is frozen the same way (the mock's `#skt`).
+        dc_app::testing::freeze_skeleton(&self.harness.ctx, SNAPSHOT_SKELETON_SECONDS);
         self.settle_spinning();
         self.harness.snapshot(id);
     }
@@ -1169,6 +1176,7 @@ impl Rig {
         self.harness.remove_cursor();
         // As in `snapshot`: a pending segment's spinner must not depend on how many frames ran.
         dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
+        dc_app::testing::freeze_skeleton(&self.harness.ctx, SNAPSHOT_SKELETON_SECONDS);
         self.settle_spinning();
         let options = egui_kittest::SnapshotOptions::new().output_path(dir);
         self.harness.snapshot_options(name, &options);
@@ -1288,6 +1296,11 @@ impl Rig {
 
     /// Whether a write is pending: the segment that waits for the device draws a spinner.
     fn a_spinner_is_shown(&self) -> bool {
+        // A skeleton that sweeps asks for a frame about 16 ms later; egui takes the frame step
+        // off that wait, so under the harness's 0.25 s step it is a frame after every frame.
+        if dc_app::testing::skeletons_painted(&self.harness.ctx) > 0 {
+            return true;
+        }
         let core = self.harness.state().core();
         core.devices().iter().any(|d| {
             core.write_pending(d.id)
@@ -1395,6 +1408,12 @@ pub struct Painted {
     pub fills: Vec<egui::Color32>,
     /// The palette the page was drawn with.
     pub pal: dc_app::theme::tokens::Palette,
+    /// The accessible label of every widget of the frame.
+    pub labels: Vec<String>,
+    /// How many skeleton blocks the frame painted.
+    pub skeletons: u32,
+    /// Whether the frame asked for another one (a repaint request of any delay).
+    pub repaint_requested: bool,
 }
 
 impl Painted {
@@ -1419,7 +1438,7 @@ impl Painted {
 /// it painted. A new helper: it does not touch the rig's own `painted_texts`.
 pub fn painted_screen(
     theme: ThemeMode,
-    draw: impl FnOnce(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
+    mut draw: impl FnMut(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
 ) -> Painted {
     fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
         match shape {
@@ -1438,6 +1457,7 @@ pub fn painted_screen(
         }
     }
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     dc_app::theme::fonts::install(&ctx);
     let pal = dc_app::theme::tokens::palette(theme, dc_app::theme::tokens::Material::Solid);
     let mut svgs = dc_app::paint::svg::Svgs::default();
@@ -1448,18 +1468,47 @@ pub fn painted_screen(
         )),
         ..egui::RawInput::default()
     };
-    let mut draw = Some(draw);
-    let mut output = ctx.run_ui(input, |ui| {
-        if let Some(draw) = draw.take() {
-            draw(ui, &mut svgs, &pal);
-        }
+    let mut output = ctx.run_ui(input.clone(), |ui| {
+        draw(ui, &mut svgs, &pal);
+        // What the app does once a frame, after its screens.
+        dc_app::paint::skeleton::end_frame(ui.ctx());
     });
     output.textures_delta.clear();
+    let skeletons = dc_app::testing::skeletons_painted(&ctx);
+    // egui asks for frames of its own while it settles (fonts, the first layout); frames a
+    // second apart show only what the page itself asks for.
+    let mut repaint_requested = false;
+    for step in 1..=6 {
+        let mut next = input.clone();
+        next.time = Some(f64::from(step));
+        let later = ctx.run_ui(next, |ui| {
+            draw(ui, &mut svgs, &pal);
+            dc_app::paint::skeleton::end_frame(ui.ctx());
+        });
+        repaint_requested = later
+            .viewport_output
+            .values()
+            .any(|v| v.repaint_delay != std::time::Duration::MAX);
+    }
     let (mut texts, mut fills) = (Vec::new(), Vec::new());
     for clipped in &output.shapes {
         walk(&clipped.shape, &mut texts, &mut fills);
     }
-    Painted { texts, fills, pal }
+    let labels = output
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|update| update.nodes.iter())
+        .filter_map(|(_, node)| node.label().or_else(|| node.value()).map(str::to_owned))
+        .collect();
+    Painted {
+        texts,
+        fills,
+        pal,
+        labels,
+        skeletons,
+        repaint_requested,
+    }
 }
 
 impl Rig {

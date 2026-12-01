@@ -17,7 +17,7 @@ use super::headphones::{FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, footnote_o
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
-use crate::route::Route;
+use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
     GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS, RANGE_MARGIN, RANGE_THUMB,
@@ -29,13 +29,14 @@ use crate::view::device::{art_for, display_name, model_label};
 use crate::view::galaxy::GalaxyStatus;
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
 use crate::view::headphones::{BannerTone, hero_is_off, hero_tone};
+use crate::view::loading::more_row_width;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::batteries;
+use crate::widgets::battery::batteries_with;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::modes::{ModesOutcome, modes_galaxy};
-use crate::widgets::row::{RowSpec, row, row_act, row_with};
+use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
 use crate::widgets::slider::{RangeOutcome, range, slider_row_columns};
 use crate::widgets::{faded, galley, half_leading_lift, radius};
@@ -95,9 +96,12 @@ pub fn show(
             };
             banner(ui, kind, &note.bold, &note.rest, svgs, pal);
         }
+        if view.hero.loading {
+            return loading_page(ui, core, device, svgs, pal);
+        }
         if view.status != GalaxyStatus::Ready {
             // The mock's `gs`: the About group and Forget only (:1076).
-            super::galaxy_sub::gs_about(ui, device, svgs, pal);
+            super::galaxy_sub::gs_about(ui, device, false, svgs, pal);
             return forget(ui, core, device, svgs, pal);
         }
         let tone = hero_tone(core.devices(), device);
@@ -115,6 +119,81 @@ pub fn show(
     })
     .inner
 }
+
+/// The Connecting page below the banner (design/mock/index.html:1117-1123, commit c447411): every
+/// group is a placeholder until the earbuds answer. Changes are off, so it returns no write.
+fn loading_page(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    group_title(ui, "Earbuds", pal);
+    group(ui, pal, |ui| {
+        for title in ["Left earbud", "Right earbud"] {
+            let spec = RowSpec {
+                icon: None,
+                title,
+                sub: None,
+                value: None,
+                chevron: false,
+                danger: false,
+            };
+            row_loading(ui, svgs, &spec, RowLoading::Value(EARBUD_WIDTH), pal);
+        }
+    });
+    group_title(ui, "Listening mode", pal);
+    group(ui, pal, |ui| {
+        // A snapshot from before the first read has no mode list; the Galaxy models' lists are
+        // Noise Cancelling, Ambient and Off (design/mock/index.html:548, :555, :570).
+        let count = match device.listening_modes.len() {
+            0 => GALAXY_MODE_COUNT,
+            n => n,
+        };
+        modes_loading(ui, count, false, pal);
+    });
+    group_title(ui, "More", pal);
+    group(ui, pal, |ui| {
+        for (page, icon, color, title) in [
+            (SubPage::GalaxyNoise, Icon::Nc, NOISE_COLOR, "Noise Control"),
+            (SubPage::GalaxySound, Icon::Sound, SOUND_COLOR, "Sound"),
+            (
+                SubPage::GalaxyAmbient,
+                Icon::Ambient,
+                AMBIENT_COLOR,
+                "Ambient Sound",
+            ),
+            (
+                SubPage::GalaxyControls,
+                Icon::Hand,
+                CONTROLS_COLOR,
+                "Controls & Gestures",
+            ),
+        ] {
+            let spec = RowSpec {
+                icon: Some((icon, color)),
+                title,
+                sub: None,
+                value: None,
+                chevron: true,
+                danger: false,
+            };
+            let width = more_row_width(page);
+            row_loading(ui, svgs, &spec, RowLoading::Sub(width), pal);
+        }
+    });
+    super::galaxy_sub::gs_about(ui, device, true, svgs, pal);
+    let gone = forget(ui, core, device, svgs, pal);
+    footnote_of(ui, "Changes are off until the earbuds answer.", pal);
+    gone
+}
+
+/// The modes of a Galaxy model, for the strip placeholder before they are known.
+const GALAXY_MODE_COUNT: usize = 3;
+
+/// The width of an earbud's wear value block (`skValueRow("Left earbud", 90)`, :1120).
+const EARBUD_WIDTH: f32 = 90.0;
 
 /// "Earbuds": one row per earbud (mock :1047-1048).
 fn earbuds(ui: &mut Ui, view: &GalaxyPage, svgs: &mut Svgs, pal: &Palette) {
@@ -485,7 +564,8 @@ fn hero_text(
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &view.fresh, true, pal);
     ui.add_space(HERO_ROW_GAP);
-    batteries(ui, &view.batteries, svgs, pal);
+    let loading = view.batteries_loading.clone();
+    batteries_with(ui, &view.batteries, &loading, svgs, pal);
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border

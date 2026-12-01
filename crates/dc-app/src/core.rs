@@ -476,6 +476,29 @@ impl AppCore {
         let minute = until_next_minute(self.clock.now());
         add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
     }
+
+    /// The time to the soonest skeleton deadline: a connected link younger than the reply deadline
+    /// still shows placeholders for what it has not read, and they turn to text when it passes.
+    /// One wake, not a loop (the sweep's own frames are asked for by the skeleton, not here).
+    /// `None` when no skeleton was painted last frame (`painted` is 0): nothing waits then.
+    pub fn skeleton_wake(&self, painted: u32) -> Option<Duration> {
+        if painted == 0 {
+            return None;
+        }
+        self.skeleton_deadline()
+    }
+
+    /// The time until the next skeleton deadline, whether or not one is on screen.
+    pub fn skeleton_deadline(&self) -> Option<Duration> {
+        let (at, tz) = self.now();
+        let now = crate::view::time::Now { at, tz };
+        self.devices
+            .iter()
+            .filter_map(|d| crate::view::skeleton::time_left(&d.link, &now))
+            .min()
+            // A millisecond past, so the check sees the deadline passed.
+            .map(|left| left.saturating_add(Duration::from_millis(1)))
+    }
 }
 
 /// A device as the screens draw it. One that stopped answering (`Silence::Silent`: nothing for
@@ -903,6 +926,39 @@ mod tests {
         assert!(
             !core.add.is_active(),
             "the Add flow was entered again by the boot"
+        );
+    }
+
+    // derived-doc: owner ruling 2026-12-01 (design/mock/NOTES.md "Skeleton loading", Ends): a
+    // still placeholder (reduced motion) turns to text at the reply deadline. The wake is asked
+    // for only while a skeleton was painted, only for a young connected link, and never loops.
+    #[test]
+    fn the_skeleton_wake_needs_a_painted_skeleton_and_a_young_connected_link() {
+        use dc_api::DeviceSnapshot;
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        let now = core.now().0.as_millis();
+        let mut d =
+            DeviceSnapshot::not_connected(dc_core::DeviceId::from_bytes([1; 16]), None, None, None);
+        d.link = LinkState::Connected {
+            since: Timestamp::from_millis(now - 1_000),
+        };
+        core.devices = vec![d.clone()];
+        let wake = core.skeleton_wake(1);
+        // 4 s left, plus the millisecond past.
+        assert_eq!(wake, Some(Duration::from_millis(4_001)));
+        assert_eq!(core.skeleton_wake(0), None, "nothing painted, no wake");
+
+        d.link = LinkState::Connected {
+            since: Timestamp::from_millis(now - 6_000),
+        };
+        core.devices = vec![d.clone()];
+        assert_eq!(core.skeleton_wake(1), None, "past the deadline");
+        d.link = LinkState::Connecting;
+        core.devices = vec![d];
+        assert_eq!(
+            core.skeleton_wake(1),
+            None,
+            "connecting has no deadline to wake for"
         );
     }
 

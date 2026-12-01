@@ -18,8 +18,11 @@ use crate::view::sub::stale_since;
 use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowSpec, row};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_loading};
 use crate::widgets::status_line::{Retry, StatusLine, status_line};
+
+/// The width of the firmware version's block (`sk(64, 12, 6)`, design/mock/index.html:1117).
+const FIRMWARE_WIDTH: f32 = 64.0;
 
 pub mod about;
 pub mod ambient;
@@ -43,7 +46,7 @@ pub fn show(
     if let Some(note) = status(device).and_then(|st| gs_banner(device, st)) {
         draw_banner(ui, note.tone, &note.bold, &note.rest, svgs, pal);
     }
-    if gs_about(ui, device, svgs, pal) {
+    if gs_about(ui, device, false, svgs, pal) {
         return None;
     }
     // The link's banner opens every Galaxy sub page, once, here (mock :914, `linkBanner`;
@@ -189,6 +192,7 @@ pub(crate) fn grp_gated(
 pub(crate) fn gs_about(
     ui: &mut Ui,
     device: &DeviceSnapshot,
+    loading: bool,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> bool {
@@ -212,7 +216,12 @@ pub(crate) fn gs_about(
             sub: sub.as_deref(),
             ..plain("Firmware", Some("\u{2014}"))
         };
-        row(ui, svgs, &firmware, pal);
+        // design/mock/index.html:1117: the first read in flight, the version is a block.
+        if loading {
+            row_loading(ui, svgs, &firmware, RowLoading::Value(FIRMWARE_WIDTH), pal);
+        } else {
+            row(ui, svgs, &firmware, pal);
+        }
     });
     true
 }
