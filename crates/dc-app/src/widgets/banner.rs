@@ -123,10 +123,10 @@ pub fn banner_with_action(
             pos2(area.right() - inset - button_width, top),
             vec2(button_width, BTN_SMALL_HEIGHT),
         );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(button_rect), |ui| {
-            btn(ui, label, BtnKind::Plain, true, true, pal).clicked()
-        })
-        .inner
+        // A child that never advances this ui: the banner is already allocated, and a scope
+        // would move the cursor back up to the button's bottom edge.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button_rect));
+        btn(&mut child, label, BtnKind::Plain, true, true, pal).clicked()
     });
     (response, clicked)
 }

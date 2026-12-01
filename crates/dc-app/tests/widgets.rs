@@ -1183,7 +1183,7 @@ mod snapshots {
 
     #[test]
     fn batteries_and_mini_batteries() {
-        shot("batteries", vec2(420.0, 420.0), |ui, svgs, pal| {
+        shot("batteries", vec2(420.0, 560.0), |ui, svgs, pal| {
             let two = [
                 part("Left", Some(72), false, Level::Ok),
                 part("Right", Some(12), false, Level::Low),

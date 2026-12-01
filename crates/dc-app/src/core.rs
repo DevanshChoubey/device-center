@@ -151,6 +151,19 @@ impl AppCore {
         self
     }
 
+    /// Replaces the Bluetooth settings hand-off with one over `detection` (a test's seam: the rig
+    /// is built before it knows which panel the test wants).
+    #[cfg(feature = "test-seams")]
+    pub fn use_bluetooth(&mut self, detection: Detection) {
+        self.bluetooth = Handoff::new(detection);
+    }
+
+    /// Whether the Bluetooth settings hand-off is waiting to hear from a worker (a lookup or a
+    /// launch): the app asks for a frame every 100 ms until it does.
+    pub fn bluetooth_settings_waiting(&self) -> bool {
+        self.bluetooth.waiting()
+    }
+
     /// Whether this system has a Bluetooth settings panel the app can open: "Open Bluetooth
     /// settings" is drawn only then (a button that cannot act is never shown, G56).
     pub fn bluetooth_settings_available(&self) -> bool {

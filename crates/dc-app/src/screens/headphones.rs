@@ -305,7 +305,7 @@ fn listening(
         .write_refusal(device.id)
         .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
         .map(|(_, error)| error);
-    let block = match mode_block(device, refusal) {
+    let block = match mode_block(device, now, refusal) {
         ModeView::Block(block) => block,
         // A model without a listening mode has no such group.
         ModeView::Unsupported => return None,
