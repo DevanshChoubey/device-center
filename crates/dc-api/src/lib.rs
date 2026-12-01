@@ -23,6 +23,13 @@ mod snapshot;
 pub mod testing;
 mod ticket;
 
+use std::time::Duration;
+
+/// How long a session waits for the reply to a request (upstream `waitForResponse`'s 5 s). A
+/// front end uses it as the deadline of "the first read is in flight": past it on a young link, a
+/// reading still not read is no longer being waited for, so no placeholder may shimmer for it.
+pub const REPLY_WAIT: Duration = Duration::from_secs(5);
+
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::ApiError;

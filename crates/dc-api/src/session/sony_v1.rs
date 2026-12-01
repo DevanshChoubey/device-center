@@ -137,7 +137,7 @@ use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, WriteOutco
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
 const ACK_WAIT: Duration = Duration::from_millis(300);
 /// How long to wait for a reply (`sonySocketBase.js` `waitForResponse` default).
-const REPLY_WAIT: Duration = Duration::from_secs(5);
+const REPLY_WAIT: Duration = crate::REPLY_WAIT;
 /// Attempts for the init requests that are re-asked (`waitForResponse` default).
 const INIT_ATTEMPTS: u32 = 3;
 

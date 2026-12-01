@@ -28,7 +28,7 @@ use tokio::time::Instant;
 pub(crate) const SILENCE: Duration = Duration::from_secs(60);
 /// How long the probe's reply is awaited before the device is shown as not answering. The
 /// same 5 s every session gives a request's reply.
-pub(crate) const REPLY_WAIT: Duration = Duration::from_secs(5);
+pub(crate) const REPLY_WAIT: Duration = crate::REPLY_WAIT;
 
 /// Where the silence timer stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
