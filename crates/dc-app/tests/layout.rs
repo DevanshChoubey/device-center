@@ -1,0 +1,153 @@
+//! Layout: nothing a screen draws leaves the box it belongs to, at the window sizes the app is
+//! really used at (the owner's 1090 x 560 among them) and at 125% and 150% scale.
+//!
+//! The fixtures are `synthetic` (see their headers): they exist to put 100% in every battery and a
+//! very long name on a device, which the mock's data never does. Expected geometry is the mock's
+//! box model (`derived-doc: design/mock/index.html:<line>, commit 2428585`), never the app's own
+//! output.
+
+mod rig;
+
+use dc_api::testing::ReplayOptions;
+use dc_app::route::{Route, SubPage};
+use egui::Rect;
+use rig::{Rig, ThemeMode};
+
+/// A Galaxy Buds Pro with 100% in the left bud, the right bud and the case.
+const FULL: &str = "layout_galaxy_buds_pro_full_synthetic.txt";
+/// The same, with a 66 character name.
+const LONG_NAME: &str = "layout_galaxy_buds_pro_long_name_synthetic.txt";
+
+/// A card's padding and border: `.card { padding: 18px; border: 1px }` (derived-doc:
+/// design/mock/index.html:283-289, commit 2428585). The card's content lies inside them.
+const CARD_INSET: f32 = 18.0 + 1.0;
+
+/// The window sizes of the owner's reports and of the mock, in pixels: (width, height, scale).
+const WINDOWS: [(f32, f32, f32); 5] = [
+    (1090.0, 560.0, 1.0),
+    (900.0, 600.0, 1.0),
+    (1140.0, 780.0, 1.0),
+    (1400.0, 900.0, 1.0),
+    (1140.0, 780.0, 1.5),
+];
+
+fn full_home(theme: ThemeMode) -> Rig {
+    let mut rig = Rig::new(FULL, ReplayOptions::default(), theme);
+    rig.at("14:32:00");
+    rig.go(Route::Home);
+    rig
+}
+
+#[test]
+fn every_battery_of_a_home_card_is_inside_the_cards_content() {
+    // derived-doc: design/mock/index.html:283-289, :294, :298, commit 2428585: the card's text
+    // column is `flex: 1; min-width: 0` inside 18 px of padding and a 1 px border, so what the
+    // column holds ends at the card's inner edge. Three 100% batteries do not fit one row of the
+    // 222 pt column at 700 pt; the app wraps them rather than draw them past the border.
+    for theme in [ThemeMode::Dark, ThemeMode::Light] {
+        for (w, h, scale) in WINDOWS {
+            let mut rig = full_home(theme);
+            rig.resize(w, h, scale);
+            let card = rig.rect_containing(" card");
+            let content = card.shrink(CARD_INSET);
+            let pills = ["Left 100%", "Right 100%", "Case 100%"].map(|p| rig.rect_of(p));
+            for pill in pills {
+                assert!(
+                    content.contains_rect(pill),
+                    "a battery {pill:?} leaves the card's content {content:?} at {w}x{h} @{scale}"
+                );
+            }
+        }
+    }
+}
+
+/// The page column the shell gave the screen.
+#[expect(
+    clippy::expect_used,
+    reason = "a test: a page the shell did not record has nothing to measure"
+)]
+fn column(rig: &Rig) -> Rect {
+    rig.screen_probe().expect("the shell recorded the screen").0
+}
+
+#[test]
+fn the_hero_of_a_device_with_old_values_stays_in_the_page_column_at_150_percent() {
+    // derived-doc: design/mock/index.html:156, :223-227, :228-240, commit 2428585 (the page is
+    // at most 700 wide; the freshness capsule is `inline-flex` and the batteries `flex: 1`, so
+    // neither is wider than the hero's text column). 1140 px at 150% is a 760 pt window.
+    for id in [
+        "galaxy-device.dark.stale",
+        "galaxy-device.dark.reconnecting",
+    ] {
+        let mut rig = Rig::state(id);
+        rig.resize(1140.0, 780.0, 1.5);
+        let column = column(&rig);
+        let capsules = rig.rects_containing("values from");
+        assert!(!capsules.is_empty(), "{id} draws a freshness line");
+        for capsule in capsules {
+            assert!(
+                column.contains_rect(capsule),
+                "{id}: the capsule {capsule:?} leaves the page column {column:?}"
+            );
+        }
+        for part in ["Left", "Right", "Case"] {
+            for rect in rig.rects_containing(part) {
+                assert!(
+                    rect.right() <= column.right() + 0.5,
+                    "{id}: {part} {rect:?} leaves the page column {column:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_back_and_title_capsules_stay_in_the_bar_with_a_long_name() {
+    // derived-doc: design/mock/index.html:152-154, commit 2428585 (`.back` and `.main-title` are
+    // pills in the 20 px inset of the bar); a name wider than the bar is cut with an ellipsis, as
+    // the sidebar's rows cut it (`text-overflow: ellipsis`), and the time/words that say what
+    // the page is stay (the title is the page's, not the device's).
+    let mut rig = Rig::new(LONG_NAME, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:32:00");
+    let id = rig.core().devices()[0].id;
+    for page in [SubPage::GalaxyNoise, SubPage::GalaxyAmbient, SubPage::About] {
+        rig.go(Route::Sub(id, page));
+        for (w, h, scale) in [
+            (900.0, 600.0, 1.0),
+            (640.0, 600.0, 1.0),
+            (1140.0, 780.0, 1.5),
+        ] {
+            rig.resize(w, h, scale);
+            let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w / scale, h / scale));
+            let back = rig.rect_containing("Back to ");
+            let title = rig.rect_containing("Page title: ");
+            assert!(
+                window.contains_rect(back) && window.contains_rect(title),
+                "{page:?} at {w}x{h} @{scale}: back {back:?}, title {title:?} leave the window {window:?}"
+            );
+            assert!(
+                back.right() <= title.left(),
+                "{page:?} at {w}x{h} @{scale}: back {back:?} overlaps the title {title:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_confirmation_in_a_short_window_keeps_its_buttons_on_screen() {
+    // derived-doc: design/mock/index.html:1203-1215, commit 2428585 (the dialog is centred in the
+    // window with a 380 px card). A window shorter than the card scrolls the body; the buttons
+    // are always reachable (rule A4: a confirmation can always be answered).
+    let (mut rig, _radio) = Rig::add_state("add-confirm-galaxy.dark").expect("a known state");
+    for height in [400.0_f32, 320.0, 560.0] {
+        rig.resize(1090.0, height, 1.0);
+        let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1090.0, height));
+        for button in ["Cancel", "Pair"] {
+            let rect = rig.rect_of(button);
+            assert!(
+                window.contains_rect(rect),
+                "{button} {rect:?} is outside the {height} pt window"
+            );
+        }
+    }
+}

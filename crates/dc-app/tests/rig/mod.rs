@@ -934,6 +934,39 @@ impl Rig {
         self.harness.get_by_label(label).rect()
     }
 
+    /// The rectangle of the one widget whose label contains `text`.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has such a label.
+    pub fn rect_containing(&self, text: &str) -> egui::Rect {
+        self.harness.get_by_label_contains(text).rect()
+    }
+
+    /// The rectangles of every widget whose label contains `text`.
+    pub fn rects_containing(&self, text: &str) -> Vec<egui::Rect> {
+        self.harness
+            .query_all_by_label_contains(text)
+            .map(|n| n.rect())
+            .collect()
+    }
+
+    /// Gives the window `width` x `height` pixels at `scale` pixels per point (the window is
+    /// `width / scale` points wide), and draws frames until the page has taken the new size.
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "test support: a size in pixels to points"
+    )]
+    pub fn resize(&mut self, width: f32, height: f32, scale: f32) {
+        self.harness
+            .set_size(egui::vec2(width / scale, height / scale));
+        self.harness.set_pixels_per_point(scale);
+        // A size or a scale applies on the next frame, and a card measures its text one frame
+        // before it draws it at the height it found.
+        self.harness.run_steps(6);
+        // A page with a spinner behind a dialog never rests; the sizes are taken by now.
+        let _ = self.harness.try_run();
+    }
+
     /// How many widgets have exactly this label.
     pub fn count(&self, label: &str) -> usize {
         self.harness.query_all_by_label(label).count()
