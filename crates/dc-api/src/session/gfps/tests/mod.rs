@@ -28,6 +28,7 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{AncState, ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod ordering;
 mod reads;
 mod writes;
 

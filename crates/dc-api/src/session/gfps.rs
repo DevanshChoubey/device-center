@@ -23,13 +23,16 @@
 //! - With no battery within 5 s of the open, the noise control readings that nothing has filled
 //!   are `Error(NoReply)`; with no `08 13` within 5 s of the GET the same holds. The session
 //!   listens on either way, and a late message is read as any other.
-//! - Firmware and model ID are `Live` when pushed and `Error(NotReadYet)` before (plan call 8).
+//! - Firmware and model ID are `Live` when pushed, `Error(NotReadYet)` before, and `Error(NotReported)` once init settles (the first GET answered or expired, or no battery in 5 s) without a push; a later push replaces that (plan call 8, rule 3).
 //!   A noise control state we do not name is `Error(InvalidValue)`.
 //! - Acknowledgements and anything else we do not decode are logged by group, code and length
 //!   and change nothing. A message that does not decode changes nothing either.
 //! - A refresh sends one GET (never while one is in flight, never before the first battery).
 //! - Settings are handled in `write`: one noise control write at a time, confirmed only by an
-//!   `08 13` that reports the requested state (plan call 4).
+//!   `08 13` that reports the requested state (plan call 4). A write first waits for any GET in
+//!   flight, then drains what was already received, then builds the SET from the latest
+//!   notification and sends it with nothing in between. The answer to a GET, or a late answer
+//!   to a request whose wait ran out, never settles a write (`owed`).
 
 use std::convert::Infallible;
 use std::future::pending;
@@ -37,7 +40,7 @@ use std::time::Duration;
 
 use dc_core::{
     Battery as CoreBattery, Clock, DeviceClass, Freshness, LinkState, Part, PartReading, Percent,
-    ReadError, Reading,
+    ReadError, Reading, WriteState,
 };
 use dc_protocol::gfps::frame::{Decoder, Frame, encode};
 use dc_protocol::gfps::messages::{
@@ -50,7 +53,7 @@ use tracing::{Instrument as _, debug, info, info_span};
 
 mod write;
 
-use self::write::PendingWrite;
+use self::write::{HeldWrite, PendingWrite, Seen};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
 use crate::gfps_snapshot::{GfpsReadings, gfps_unreadable};
@@ -60,6 +63,12 @@ use crate::{ApiError, DeviceSnapshot};
 /// How long to wait for the first battery after the open, and for the noise control state after
 /// our GET.
 pub(crate) const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The most owed replies recorded: a memory bound only, never reached with the 5 s waits and the
+/// 30 s forgetting.
+const MAX_OWED: usize = 32;
+/// How long a reply stays owed after its request's wait ran out.
+const OWED_FORGET: Duration = Duration::from_secs(30);
 
 /// The parts of a device whose battery message has one byte.
 const PARTS_SINGLE: &[Part] = &[Part::Single];
@@ -116,6 +125,21 @@ struct Session {
     last_anc: Option<AncStatus>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// A write asked for while a GET is outstanding: it waits for the GET's answer (or its
+    /// expiry) so that answer cannot settle it. One at a time.
+    held: Option<HeldWrite>,
+    /// Requests (GET or SET) whose wait ran out and whose reply may still come. The device
+    /// answers in order and a reply names no request, so the next `08 13` of this link is
+    /// taken as the oldest owed reply: it updates the readings and settles no write. A push the
+    /// device sends on its own (a button press) carries no request identity either and can be
+    /// taken as an owed reply; the cost is one spurious `NotConfirmed`, never a `Confirmed`.
+    owed: Vec<Instant>,
+    /// Until when a debt that could not be recorded (list full) may still be answered.
+    blind_until: Option<Instant>,
+    /// Ghosts (Amendment 3b): for each owed entry forgotten earlier than its natural forget time
+    /// (the hand-over's inherited deadline, a timed-out write that added no debt), the time its
+    /// reply may still arrive until. While one is live no frame confirms a write.
+    ghosts: Vec<Ghost>,
 }
 
 impl Session {
@@ -139,6 +163,10 @@ impl Session {
             initialised: false,
             last_anc: None,
             write: None,
+            held: None,
+            owed: Vec::new(),
+            blind_until: None,
+            ghosts: Vec::new(),
         }
     }
 
@@ -163,6 +191,7 @@ impl Session {
             s.link = LinkState::Connected { since: now };
             s.make_stale(now);
             not_read_yet(s);
+            push_only_not_read_yet(s);
         });
     }
 
@@ -178,6 +207,7 @@ impl Session {
                 },
                 () = wait_for(due) => self.timer(),
             }
+            self.release_held().await?;
         }
     }
 
@@ -194,15 +224,22 @@ impl Session {
         if self.battery_due.is_some_and(|due| due <= now) {
             self.battery_due = None;
             debug!("no battery within 5 s");
-            self.state.send_modify(no_reply);
+            self.state.send_modify(|s| {
+                no_reply(s);
+                not_reported_push_only(s);
+            });
         }
         if self.write.as_ref().is_some_and(|w| w.due() <= now) {
             self.write_timed_out();
         }
         if self.get_due.is_some_and(|due| due <= now) && !self.get_expired {
             self.get_expired = true;
+            self.add_owed();
             debug!("no noise control state within 5 s of the request");
-            self.state.send_modify(no_reply);
+            self.state.send_modify(|s| {
+                no_reply(s);
+                not_reported_push_only(s);
+            });
         }
     }
 
@@ -220,7 +257,8 @@ impl Session {
             debug!("refresh before the first battery ignored");
             return Ok(());
         }
-        if self.get_in_flight() {
+        if self.get_in_flight() || self.write.is_some() || self.held.is_some() {
+            // A GET before the SET would have its answer read as the write's (Minor 4).
             return Ok(());
         }
         self.send_get().await
@@ -229,6 +267,70 @@ impl Session {
     /// Whether a GET we sent may still be answered.
     fn get_in_flight(&self) -> bool {
         self.get_due.is_some_and(|due| Instant::now() < due)
+    }
+
+    /// One more reply is owed, forgotten [`OWED_FORGET`] after now. Nothing is dropped to make
+    /// room: at [`MAX_OWED`] (not reachable with the 5 s waits and the 30 s forgetting) the debt
+    /// is not recorded and writes sent until it would be forgotten are never confirmed.
+    fn add_owed(&mut self) {
+        self.prune_owed();
+        let now = Instant::now();
+        let deadline = now.checked_add(OWED_FORGET).unwrap_or(now);
+        if self.owed.len() >= MAX_OWED {
+            self.blind_until = Some(self.blind_until.map_or(deadline, |b| b.max(deadline)));
+        } else {
+            self.owed.push(deadline);
+        }
+    }
+
+    /// Whether a write sent now could be settled by a reply that is not its own: the list is
+    /// full, or a debt could not be recorded and has not been forgotten yet.
+    fn owed_untracked(&self) -> bool {
+        self.owed.len() >= MAX_OWED || self.blind_until.is_some_and(|b| b > Instant::now())
+    }
+
+    /// A reply owed past its deadline is not coming: without request ids a dropped reply cannot
+    /// be told from a late one, so it is forgotten (accepted residual risk). Runs before every
+    /// pay-off and before a write is decided.
+    fn prune_owed(&mut self) {
+        let now = Instant::now();
+        self.owed.retain(|deadline| *deadline > now);
+    }
+
+    /// A reply pays off the oldest owed entry (FIFO). The entry now at the front takes the
+    /// earlier of its own deadline and the paid one's, so polling or writing never extends how
+    /// long a dropped reply stays owed (Amendment 3).
+    fn pay_off_owed(&mut self) {
+        if self.owed.is_empty() {
+            return;
+        }
+        let paid = self.owed.remove(0);
+        if let Some(front) = self.owed.first_mut()
+            && *front > paid
+        {
+            // forgotten earlier than its own natural time: its reply may still come
+            self.ghosts.push(Ghost {
+                until: *front,
+                short: false,
+            });
+            *front = paid;
+        }
+    }
+
+    /// Whether a reply may still arrive for an entry that was forgotten early (Amendment 3b),
+    /// and whether a ghost of a forgotten read (not only a write's short ghost) is live.
+    fn ghost_state(&mut self) -> (bool, bool) {
+        let now = Instant::now();
+        self.ghosts.retain(|g| g.until > now);
+        (
+            !self.ghosts.is_empty(),
+            self.ghosts.iter().any(|g| !g.short),
+        )
+    }
+
+    /// Whether a GET we sent has not been answered and its wait has not run out.
+    fn get_open(&self) -> bool {
+        self.get_due.is_some() && !self.get_expired
     }
 
     async fn send_get(&mut self) -> Result<(), Stop> {
@@ -374,20 +476,55 @@ impl Session {
         } else {
             Freshness::Live { received_at: now }
         };
+        // Whose reply this is: the open GET's, else the oldest request whose wait ran out.
+        // Neither can settle a write (no write starts while a GET is open).
+        self.prune_owed();
+        if let Some(write) = self.write.as_mut() {
+            write.seen = write.seen.max(Seen::Reply);
+        }
+        let late = if self.get_open() {
+            true
+        } else if !self.owed.is_empty() {
+            self.pay_off_owed();
+            if let Some(write) = self.write.as_mut() {
+                write.paid = true;
+            }
+            true
+        } else {
+            false
+        };
+        if self.get_open() {
+            // init has settled: the answer came, so what is only ever pushed is not coming
+            self.state.send_modify(not_reported_push_only);
+        }
         self.get_due = None;
         self.get_expired = false;
         self.initialised = true;
         self.last_anc = Some(status);
+        // A write sent while a debt could not be recorded is never decided by a reply, nor is
+        // one while a ghost is live (Amendment 3b).
+        let (ghost, long_ghost) = self.ghost_state();
+        if long_ghost && let Some(write) = self.write.as_mut() {
+            // Ruling 3b-e: only a forgotten read's ghost earns the write a short ghost
+            write.seen = Seen::ReadGhost;
+        }
+        let late = late || self.write.as_ref().is_some_and(|w| w.undecidable) || ghost;
         let requested = self.write.as_ref().map(PendingWrite::requested);
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
-                apply_anc(g, status, freshness);
-                if let Some(requested) = requested {
-                    write::unconfirmed(g, requested, status.state, freshness);
+                match requested {
+                    Some(_) if late => {
+                        apply_anc_keep_pending(g, status, freshness);
+                    }
+                    Some(requested) => {
+                        apply_anc(g, status, freshness);
+                        write::unconfirmed(g, requested, status.state, freshness);
+                    }
+                    None => apply_anc(g, status, freshness),
                 }
             }
         });
-        if let Some(requested) = requested {
+        if let Some(requested) = requested.filter(|_| !late) {
             self.conclude_write(status.state == requested);
         }
     }
@@ -407,6 +544,9 @@ impl Session {
             s.make_stale(now);
         });
         self.abandon_write();
+        if let Some(held) = self.held.take() {
+            let _ = held.reply.send(Err(ApiError::NotConnected));
+        }
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             match command {
@@ -507,6 +647,55 @@ fn apply_anc(g: &mut GfpsReadings, status: AncStatus, freshness: Freshness) {
     };
 }
 
+/// A late reply while a write is pending: the noise control reading keeps showing the write as
+/// pending, with what the device reports as the last confirmed value.
+fn apply_anc_keep_pending(g: &mut GfpsReadings, status: AncStatus, freshness: Freshness) {
+    use dc_protocol::gfps::messages::AncState;
+    let pending = match &g.noise_control {
+        Reading::Value {
+            value: WriteState::Pending {
+                requested, since, ..
+            },
+            ..
+        } if !matches!(status.state, AncState::Unknown(_)) => Some((*requested, *since)),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
+    };
+    apply_anc(g, status, freshness);
+    if let Some((requested, since)) = pending {
+        g.noise_control = Reading::Value {
+            value: WriteState::Pending {
+                requested,
+                last_confirmed: status.state,
+                since,
+            },
+            freshness,
+        };
+    }
+}
+
+/// Firmware and model ID are only ever pushed: once init has settled without them they are
+/// `NotReported` for this link (a later push still replaces that).
+fn not_reported_push_only(s: &mut DeviceSnapshot) {
+    fn fix<T>(reading: &mut Reading<T>) {
+        if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
+            *reading = Reading::Error(ReadError::NotReported);
+        }
+    }
+    fix(&mut s.firmware);
+    if let Some(g) = s.gfps.as_mut() {
+        fix(&mut g.model_id);
+    }
+}
+
+/// Firmware and model ID are only ever pushed, so the last link's values are not this link's:
+/// they are "not read yet" until a push arrives or init settles without one.
+fn push_only_not_read_yet(s: &mut DeviceSnapshot) {
+    s.firmware = Reading::Error(ReadError::NotReadYet);
+    if let Some(g) = s.gfps.as_mut() {
+        g.model_id = Reading::Error(ReadError::NotReadYet);
+    }
+}
+
 /// A reading that said the device was not connected, that another app held the channel or that
 /// it did not reply is "not read yet" on a fresh link.
 fn not_read_yet(s: &mut DeviceSnapshot) {
@@ -514,7 +703,10 @@ fn not_read_yet(s: &mut DeviceSnapshot) {
         if matches!(
             reading,
             Reading::Error(
-                ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NoReply
+                ReadError::NotConnected
+                    | ReadError::ControlChannelBusy
+                    | ReadError::NoReply
+                    | ReadError::NotReported
             )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
@@ -549,6 +741,14 @@ fn no_reply(s: &mut DeviceSnapshot) {
         fix(&mut g.noise_control);
         fix(&mut g.noise_modes);
     }
+}
+
+/// A reply that may still arrive for a request that was forgotten early.
+struct Ghost {
+    /// Until when it may arrive.
+    until: Instant,
+    /// A write's own short ghost (Ruling 3b-d), which never earns another write one (3b-e).
+    short: bool,
 }
 
 #[cfg(test)]
