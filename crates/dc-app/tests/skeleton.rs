@@ -297,3 +297,56 @@ fn the_sidebar_row_of_a_device_being_read_says_its_battery_is_not_read_yet() {
     let rig = Rig::state("galaxy-home.dark.connecting");
     assert!(rig.has("Galaxy Buds Pro, Battery: not read yet · Connecting…"));
 }
+
+// Owner's rule, 2026-12-01 (and the mock's `prefers-reduced-motion` rule): with motion off the
+// placeholder is drawn still and asks for no frames.
+#[test]
+fn reduced_motion_draws_still_blocks_and_requests_no_repaint() {
+    let rig = Rig::state("headphones.dark.stale");
+    let mut device = fresh_device(&rig);
+    device.link = LinkState::Connecting;
+    let painted = rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
+        ui.ctx().global_style_mut(|s| s.animation_time = 0.0);
+        dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
+    });
+    assert!(painted.skeletons > 0);
+    assert!(!painted.repaint_requested);
+}
+
+/// The skeletons' sweep position is a function of the clock alone: two frames of the same time
+/// are the same picture however many frames ran before (the mock's `#skt` hash).
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    /// Extra frames before the snapshot: one frame is 0.25 s of the frame clock, a fraction of
+    /// the sweep's 1.7 s cycle.
+    const EXTRA_FRAMES: [usize; 4] = [0, 1, 2, 3];
+
+    #[test]
+    fn the_skeleton_snapshot_does_not_depend_on_the_frame_count() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for theme in ["dark", "light"] {
+            for extra in EXTRA_FRAMES {
+                let mut rig = Rig::state(&format!("galaxy-device.{theme}.connecting"));
+                for _ in 0..extra {
+                    rig.step();
+                }
+                rig.snapshot(&format!("galaxy_device_connecting_{theme}"));
+                results.extend(rig.take_snapshot_results());
+            }
+        }
+    }
+
+    // The Sony Connecting page (design/mock/index.html:772-781, c447411): no earlier values.
+    #[test]
+    fn the_sony_connecting_page() {
+        let rig = Rig::state("headphones.dark.stale");
+        let mut device = fresh_device(&rig);
+        device.link = LinkState::Connecting;
+        rig::snapshot_screen("connecting_first_headphones", 1000.0, |ui, svgs, pal| {
+            dc_app::testing::freeze_skeleton(ui.ctx(), rig::SNAPSHOT_SKELETON_SECONDS);
+            dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
+        });
+    }
+}
