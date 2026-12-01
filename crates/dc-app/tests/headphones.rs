@@ -193,13 +193,17 @@ fn try_again_sends_exactly_one_write() {
     rig.click("Ambient Sound");
     rig.at("14:28:07");
     assert!(rig.has("Try again"));
+    // The first read-back never got a reply. The session forgets that owed reply 30 s after its
+    // 5 s window, so a retry before then could not tell the device's late answer from its own.
+    rig.at("14:28:40");
+    assert!(rig.has("Try again"));
     rig.click("Try again");
     assert!(rig.core().write_pending(rig.device().id));
     // The fixture holds one retry: a second write, or a different one, is not in it and closes
     // the link, so a connected link and a confirmed mode are one write that matched.
-    rig.at("14:28:09");
+    rig.at("14:28:42");
     assert_eq!(rig.selected("Ambient Sound"), Some(true));
-    rig.at("14:28:30");
+    rig.at("14:29:05");
     assert!(connected(&rig));
     assert_eq!(rig.selected("Ambient Sound"), Some(true));
     assert!(!rig.has("Try again"));
