@@ -15,6 +15,7 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 use crate::add::{AddFlow, AddIntent};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
+use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::Route;
 use crate::writes::Writes;
 
@@ -85,6 +86,8 @@ pub struct AppCore {
     /// ends would.
     #[cfg(feature = "test-seams")]
     pub(crate) frames: FrameRequests,
+    /// The app's own preferences (Settings), and their file.
+    pub(crate) settings: Settings,
     clock: Clock,
     tz: TimeZone,
 }
@@ -122,9 +125,29 @@ impl AppCore {
             scrolled: false,
             #[cfg(feature = "test-seams")]
             frames: FrameRequests::OnDemand,
+            settings: Settings::default(),
             clock,
             tz,
         }
+    }
+
+    /// The core with the preferences read at start-up, which are written back into `dir` when
+    /// there is one. Without this the core keeps its defaults in memory only.
+    #[must_use]
+    pub fn with_prefs(mut self, prefs: Prefs, dir: Option<std::path::PathBuf>) -> Self {
+        self.settings = Settings::new(prefs, dir);
+        self
+    }
+
+    /// The theme choice (Settings > Appearance).
+    pub fn appearance(&self) -> Appearance {
+        self.settings.appearance()
+    }
+
+    /// Takes a new theme choice. The caller applies it to egui; the file is written by the
+    /// settings thread.
+    pub fn set_appearance(&mut self, appearance: Appearance) {
+        self.settings.set_appearance(appearance);
     }
 
     /// Takes in what happened since the last call: the boot result, device events (the device

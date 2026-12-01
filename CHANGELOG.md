@@ -13,6 +13,11 @@ been checked on real hardware yet (see `docs/devices.md`).
   frame, instead of "synced N min ago" as if current. Any frame clears it. Sony (v1 and v2) and
   Galaxy Buds Pro.
 
+- Settings > General > Appearance: System (follows the desktop, the default), Light or Dark. It
+  applies at once and is kept in a small `settings` file in the app's data directory, read before
+  the window first draws. A missing, unreadable or unrecognised value means System. When the
+  desktop does not report a light or dark style, System draws the dark theme.
+
 ## 0.1.2
 
 The command-line tool is now `dcx`, not `dc`.
