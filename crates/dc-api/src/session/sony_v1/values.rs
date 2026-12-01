@@ -315,7 +315,10 @@ pub(super) fn text_read_error(error: &MessageError, what: &'static str) -> ReadE
         | MessageError::UnknownMode { .. }
         | MessageError::NotOnModel { .. }
         | MessageError::NotListed { .. }
-        | MessageError::NotPorted { .. } => read_error(error),
+        | MessageError::NotPorted { .. }
+        | MessageError::Disabled { .. }
+        | MessageError::NeverSent { .. }
+        | MessageError::NotSent => read_error(error),
     }
 }
 
@@ -344,6 +347,17 @@ pub(super) fn read_error(error: &MessageError) -> ReadError {
         MessageError::NotOnModel { what }
         | MessageError::NotListed { what }
         | MessageError::NotPorted { what } => ReadError::InvalidValue { what, raw: 0 },
+        // Refusals are about what we send, never about a reply, so they do not arise when
+        // decoding; if one did, it is not a value the device gave.
+        MessageError::Disabled { reason } => ReadError::InvalidValue {
+            what: reason,
+            raw: 0,
+        },
+        MessageError::NeverSent { name, .. } => ReadError::InvalidValue { what: name, raw: 0 },
+        MessageError::NotSent => ReadError::InvalidValue {
+            what: "command not sent",
+            raw: 0,
+        },
     }
 }
 
@@ -361,6 +375,9 @@ pub(super) fn support_read_error(error: &MessageError) -> ReadError {
         | MessageError::BadUtf8
         | MessageError::NotOnModel { .. }
         | MessageError::NotListed { .. }
-        | MessageError::NotPorted { .. } => read_error(error),
+        | MessageError::NotPorted { .. }
+        | MessageError::Disabled { .. }
+        | MessageError::NeverSent { .. }
+        | MessageError::NotSent => read_error(error),
     }
 }

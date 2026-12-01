@@ -606,7 +606,10 @@ impl Session {
         if let Some(error) = self.unreadable_list("support functions") {
             return Ok(Some(error));
         }
+        // The T2 list feeds no reading, and its request is not dual-sourced: the wire guard turns
+        // it off (docs/sony-id-audit.md), so it is not asked.
         if self.protocol.asks_support2()
+            && self.guard_off(&Request::SupportFunctions2).is_none()
             && !self
                 .ask_for_init(
                     &Request::SupportFunctions2,
@@ -708,6 +711,12 @@ impl Session {
     ) -> Result<(), Stop> {
         let mut deadline = Instant::now();
         for (request, want) in requests {
+            if let Some(reason) = self.guard_off(&request) {
+                // Turned off by the wire guard: say so now, instead of waiting for a reply to a
+                // request that is never sent and showing a timeout.
+                self.mark_off(want, reason);
+                continue;
+            }
             wanted.push((want, self.replies.get(want)));
             self.replies.expect(want);
             deadline = self.send_request(&request).await?;
@@ -724,6 +733,75 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Why the wire guard will not send `request`, if it will not (rule H, `dc-protocol`
+    /// `sony/guard.rs`).
+    fn guard_off(&self, request: &Request) -> Option<&'static str> {
+        match self.protocol.payload(request, &self.model.caps) {
+            Ok(_) => None,
+            Err(MessageError::Disabled { reason }) => Some(reason),
+            Err(MessageError::NeverSent { .. } | MessageError::NotSent) => {
+                Some("this command is never sent by this app")
+            }
+            Err(
+                MessageError::Empty
+                | MessageError::TooShort { .. }
+                | MessageError::OutOfRange { .. }
+                | MessageError::UnknownMode { .. }
+                | MessageError::BadUtf8
+                | MessageError::NotOnModel { .. }
+                | MessageError::NotListed { .. }
+                | MessageError::NotPorted { .. },
+            ) => None,
+        }
+    }
+
+    /// The reading `want` belongs to is `Unsupported` for `reason` (a command the guard turns off).
+    fn mark_off(&mut self, want: Want, reason: &'static str) {
+        fn off<T>(reading: &mut Reading<T>, reason: &'static str) {
+            *reading = Reading::Unsupported {
+                reason: reason.to_owned(),
+            };
+        }
+        match want {
+            Want::Protocol | Want::Support | Want::Support2 => {}
+            Want::Firmware => self.state.send_modify(|s| off(&mut s.firmware, reason)),
+            Want::Battery(kind) => {
+                for part in parts_of(kind) {
+                    if self.model.parts.contains(part) {
+                        self.set_part(
+                            *part,
+                            Reading::Unsupported {
+                                reason: reason.to_owned(),
+                            },
+                        );
+                    }
+                }
+            }
+            Want::Listening => self.state.send_modify(|s| off(&mut s.listening, reason)),
+            Want::Equalizer => self.state.send_modify(|s| off(&mut s.equalizer, reason)),
+            Want::SpeakToChat => self
+                .state
+                .send_modify(|s| off(&mut s.speak_to_chat, reason)),
+            Want::SpeakToChatConfig => {
+                self.state
+                    .send_modify(|s| off(&mut s.speak_to_chat_config, reason));
+            }
+            Want::Dsee => self.state.send_modify(|s| off(&mut s.dsee, reason)),
+            Want::PauseWhenTakenOff => {
+                self.state
+                    .send_modify(|s| off(&mut s.pause_when_taken_off, reason));
+            }
+            Want::AutoPowerOff => self
+                .state
+                .send_modify(|s| off(&mut s.auto_power_off, reason)),
+            Want::VoiceNotifications => {
+                self.state
+                    .send_modify(|s| off(&mut s.voice_notifications, reason));
+            }
+            Want::PairedHosts => self.state.send_modify(|s| off(&mut s.paired_hosts, reason)),
+        }
     }
 
     fn nc_asm_read(&self) -> Request {
@@ -877,10 +955,19 @@ impl Session {
             seq: self.seq,
             payload,
         };
+        let bytes = match encode(self.protocol.dialect(), &frame) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // The guard refused the frame: nothing is sent, the sequence number is not used
+                // up, and no reply is waited for.
+                debug!(%error, "frame refused by the wire guard");
+                return Ok(Instant::now());
+            }
+        };
         self.seq = 1u8.wrapping_sub(self.seq);
         self.acked = false;
         let sent_at = Instant::now();
-        self.write(encode(&frame)).await?;
+        self.write(bytes).await?;
         let ack_by = sent_at.checked_add(ACK_WAIT).unwrap_or(sent_at);
         if !self.pump_until(ack_by, |s| s.acked).await? {
             debug!("no ACK within 300 ms; continuing without resending");
@@ -910,7 +997,13 @@ impl Session {
             seq: 1u8.wrapping_sub(seq),
             payload: Vec::new(),
         };
-        self.write(encode(&ack)).await
+        match encode(self.protocol.dialect(), &ack) {
+            Ok(bytes) => self.write(bytes).await,
+            Err(error) => {
+                debug!(%error, "ack refused by the wire guard");
+                Ok(())
+            }
+        }
     }
 
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {

@@ -8,6 +8,7 @@
 //! decides: which battery type codes and which EQ inquiry type the device understands.
 
 use super::frame::MessageType;
+use super::guard::{Dialect, check};
 use super::v1::{
     AutoPowerOff, BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
     NcAsmSetting, PairedHostRaw, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -227,7 +228,22 @@ const NO_NC: MessageError = MessageError::NotListed {
 ///
 /// The ASM type inside [`Request::NcAsm`] is ignored on v2: the GET uses the type the support
 /// list gave ([`Context::asm_type`]).
+///
+/// The wire guard (`super::guard`) then checks the payload: [`MessageError::Disabled`] for a
+/// command with no second source, [`MessageError::NeverSent`] or [`MessageError::NotSent`].
 pub fn payload(
+    request: &Request,
+    caps: &SonyCaps,
+    context: &Context,
+) -> Result<Vec<u8>, MessageError> {
+    let payload = build_unguarded(request, caps, context)?;
+    // The wire guard, in production: a payload that is not on the list of commands we send does
+    // not leave this function.
+    check(Dialect::V2, message_type(request), &payload)?;
+    Ok(payload)
+}
+
+pub(super) fn build_unguarded(
     request: &Request,
     caps: &SonyCaps,
     context: &Context,
@@ -1023,6 +1039,7 @@ mod tests {
     // with the type chosen from the support list (:1383-1400). [sonySocketV2.js, c7d169b]
     #[test]
     fn battery_request_uses_the_context_code() {
+        use super::build_unguarded as payload;
         let with = Context {
             battery_single: Some(0x08),
             ..Context::default()
@@ -1129,6 +1146,7 @@ mod tests {
     // `[06, 00]` on COMMAND_2. [sonySocketV2.js, c7d169b]
     #[test]
     fn init_requests_match_upstream() {
+        use super::build_unguarded as payload;
         let c = Context::default();
         let caps = SonyCaps::NONE;
         let cases = [
@@ -1413,6 +1431,7 @@ mod tests {
     // only on 0x15 (:439-440). [sonySocketV2.js, c7d169b, computed by hand from the algorithm]
     #[test]
     fn nc_set_payloads_match_upstream() {
+        use super::build_unguarded as payload;
         let caps = SonyCaps::NONE;
         let set = |asm: u8, setting: NcAsmSetting| {
             payload(&Request::SetNcAsm(setting), &caps, &ctx_asm(asm)).unwrap()
@@ -1512,6 +1531,27 @@ mod tests {
 
     fn send(request: &Request, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         payload(request, caps, &Context::default())
+    }
+
+    /// Builds without the production guard: the upstream byte checks test the builder, and the
+    /// guard tests (`guard::tests`) prove the public `payload` refuses these.
+    fn send_raw(request: &Request, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
+        super::build_unguarded(request, caps, &Context::default())
+    }
+
+    #[test]
+    fn disabled_requests_are_refused_by_the_public_builder() {
+        let caps = SonyCaps::NONE;
+        for request in [
+            Request::PairedHosts,
+            Request::VoiceNotifications,
+            Request::PauseWhenTakenOff,
+        ] {
+            assert!(
+                matches!(send(&request, &caps), Err(MessageError::Disabled { .. })),
+                "{request:?}"
+            );
+        }
     }
 
     fn timed_caps() -> SonyCaps {
@@ -1621,7 +1661,7 @@ mod tests {
     fn pause_roundtrip() {
         let caps = SonyCaps::NONE;
         assert_eq!(
-            send(&Request::PauseWhenTakenOff, &caps).unwrap(),
+            send_raw(&Request::PauseWhenTakenOff, &caps).unwrap(),
             vec![0xf6, 0x01]
         );
         assert_eq!(
@@ -1639,11 +1679,11 @@ mod tests {
             })
         ));
         assert_eq!(
-            send(&Request::SetPauseWhenTakenOff(false), &caps).unwrap(),
+            send_raw(&Request::SetPauseWhenTakenOff(false), &caps).unwrap(),
             vec![0xf8, 0x01, 0x01]
         );
         assert_eq!(
-            send(&Request::SetPauseWhenTakenOff(true), &caps).unwrap(),
+            send_raw(&Request::SetPauseWhenTakenOff(true), &caps).unwrap(),
             vec![0xf8, 0x01, 0x00]
         );
     }
@@ -1947,15 +1987,15 @@ mod tests {
         );
         let caps = SonyCaps::NONE;
         assert_eq!(
-            send(&Request::VoiceNotifications, &caps),
+            send_raw(&Request::VoiceNotifications, &caps),
             Ok(vec![0x46, 0x03])
         );
         assert_eq!(
-            send(&Request::SetVoiceNotifications(true), &caps),
+            send_raw(&Request::SetVoiceNotifications(true), &caps),
             Ok(vec![0x48, 0x03, 0x00])
         );
         assert_eq!(
-            send(&Request::SetVoiceNotifications(false), &caps),
+            send_raw(&Request::SetVoiceNotifications(false), &caps),
             Ok(vec![0x48, 0x03, 0x01])
         );
         assert_eq!(
@@ -2127,6 +2167,7 @@ mod tests {
     // connection type is the T1 list's (`Context::connection_type`). [sonySocketV2.js, c7d169b]
     #[test]
     fn paired_hosts_request_uses_connection_type() {
+        use super::build_unguarded as payload;
         let context = Context {
             connection_type: 0x00,
             ..Context::default()

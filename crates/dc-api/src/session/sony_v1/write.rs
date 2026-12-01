@@ -508,6 +508,10 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::NotListed { what } | MessageError::NotPorted { what } => {
             ApiError::NotSupported { reason: what }
         }
+        MessageError::Disabled { reason } => ApiError::NotSupported { reason },
+        MessageError::NeverSent { .. } | MessageError::NotSent => ApiError::NotSupported {
+            reason: "this command is never sent by this app",
+        },
         MessageError::OutOfRange { what, .. } => ApiError::InvalidValue { what },
         MessageError::Empty
         | MessageError::TooShort { .. }
