@@ -61,6 +61,12 @@ pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now, scope: Scope) -> Option
             "Reconnecting…".to_owned(),
             format!("Values below are from {}.", day_time(values_from, now)),
         )),
+        // design/mock/index.html:703: the link is up and nothing reconnects.
+        LinkView::NotResponding { values_from } => Some(banner(
+            BannerTone::Warn,
+            "Not responding…".to_owned(),
+            format!("Values below are from {}.", day_time(values_from, now)),
+        )),
         // design/mock/index.html:629, G41: a connection attempt over values kept from an earlier
         // link is the mock's Reconnecting: the values below are old.
         LinkView::Connecting {
@@ -313,6 +319,20 @@ mod tests {
         assert_eq!(b.rest, "Last seen 14:29. Values below are from then.");
         s.link = dc_core::LinkState::NotConnected { last_seen: None };
         assert_eq!(link_banner(&s, &now(), Scope::Device).unwrap().rest, "");
+    }
+
+    // derived-doc: design/mock/index.html:703 (the `silent` banner, this commit; owner approval
+    // 2026-12-01 in design/mock/NOTES.md): a silent device's banner says "Not responding…".
+    #[test]
+    fn a_silent_device_draws_the_not_responding_banner() {
+        let mut s = studio_cans(72);
+        s.silence = dc_api::Silence::Silent {
+            last_frame: at("2026-11-25T14:29:00Z"),
+        };
+        let b = link_banner(&crate::core::drawn(&s), &now(), Scope::Device).unwrap();
+        assert_eq!(b.tone, BannerTone::Warn);
+        assert_eq!(b.bold, "Not responding…");
+        assert_eq!(b.rest, "Values below are from 14:29.");
     }
 
     // derived-doc: design/mock/index.html:629, commit 2428585 (the Reconnecting banner); G41: a

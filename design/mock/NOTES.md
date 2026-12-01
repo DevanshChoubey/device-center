@@ -78,12 +78,16 @@ and a round Settings button.
 - Not responding (a connected device that stopped answering; "Not responding" in the Link control):
   after 60 s with no frame from a connected device the app asks it its status once; with no reply
   within 5 s the screen leaves "Connected · last read 14 min ago" and draws what Reconnecting
-  draws (capsule "Reconnecting… · values from 14:29", the banner, values dated from the device's
-  last frame, controls off). Any frame from the device clears it. Only the Home alert differs,
-  because nothing reconnects and the link is not lost: "Studio Cans stopped responding at 14:29",
-  "Not responding. Waiting for the device." Approved under the owner's 2026-12-01 "Yes go ahead"
-  for the reconnect check, by controller ruling (alert copy, in place of "Reconnecting
-  automatically").
+  draws, worded "Not responding…" (capsule "Not responding… · values from 14:29" on the device
+  screen and the Home card, the banner "Not responding… Values below are from 14:29.", the sidebar
+  line "Not responding…", values dated from the device's last frame, controls off). Any frame from
+  the device clears it. The Home alert says it too, because nothing reconnects and the link is not
+  lost: "Studio Cans stopped responding at 14:29", "Not responding. Waiting for the device."
+  Approved under the owner's 2026-12-01 "Yes go ahead" for the reconnect check, by controller
+  ruling (alert copy, in place of "Reconnecting automatically"). The capsule, banner and sidebar
+  wording changed from "Reconnecting…" to "Not responding…" on 2026-12-01, approved by the owner
+  ("Yes, change it"). A real reconnect (a lost link being re-established) and a connection attempt
+  over values from an earlier link keep "Reconnecting…".
 
 ## Galaxy Buds Pro and in-app pairing (proposed, pending owner approval, 2026-11-30)
 

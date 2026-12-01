@@ -110,6 +110,7 @@ pub fn show(
             }
             LinkView::Lost { .. }
             | LinkView::Reconnecting { .. }
+            | LinkView::NotResponding { .. }
             | LinkView::NotConnected { .. }
             | LinkView::Busy
             | LinkView::NoValues

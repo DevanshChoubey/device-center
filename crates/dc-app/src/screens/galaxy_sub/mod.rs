@@ -101,6 +101,7 @@ fn link_banner_of(
         }
         LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. }
         | LinkView::NotConnected { .. }
         | LinkView::Busy
         | LinkView::NoValues

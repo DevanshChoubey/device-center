@@ -77,7 +77,7 @@ pub enum Silence {
     Answering,
     /// The device sent nothing for 60 s, was asked its normal status once, and did not answer
     /// within 5 s. The link is still open, but nothing it showed is known to be current: front
-    /// ends draw "Reconnecting…" over the readings (rules A1, A2). Any frame clears it.
+    /// ends draw "Not responding…" over the readings (rules A1, A2). Any frame clears it.
     Silent {
         /// When the last frame arrived. The readings are no newer than this.
         last_frame: Timestamp,

@@ -204,6 +204,7 @@ pub(super) fn is_live(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. }
         | LinkView::NotConnected { .. } => false,
     }
 }
@@ -218,7 +219,8 @@ pub(super) fn in_connected_group(link: &LinkView) -> bool {
         | LinkView::NoValues
         | LinkView::Busy
         | LinkView::Lost { .. }
-        | LinkView::Reconnecting { .. } => true,
+        | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. } => true,
         LinkView::Connecting { .. } | LinkView::NotConnected { .. } => false,
     }
 }
@@ -781,6 +783,30 @@ mod tests {
                 .all(|b| b.level == Level::Old && !b.charging && b.percent == Some(72)),
             "{:?}",
             card.batteries
+        );
+    }
+
+    // derived-doc: design/mock/index.html:612 (the `silent` capsule on the Home card, this commit;
+    // owner approval 2026-12-01 in design/mock/NOTES.md): a silent device's card says "Not
+    // responding…" in the stale style, in Connected, with its Not responding alert. A real
+    // Reconnecting link on the same card still says "Reconnecting…".
+    #[test]
+    fn a_silent_card_says_not_responding_and_a_reconnecting_one_says_reconnecting() {
+        use crate::view::device::FreshKind;
+        let last = at("2026-11-25T14:29:00Z");
+        let mut s = studio_cans(72);
+        s.silence = Silence::Silent { last_frame: last };
+        let h = home(&[crate::core::drawn(&s)], &now());
+        let card = &h.connected[0];
+        assert_eq!(card.fresh.text, "Not responding… · values from 14:29");
+        assert_eq!(card.fresh.kind, FreshKind::Stale);
+        assert_eq!(h.alerts.len(), 1);
+        let mut real = lost(studio_cans(72));
+        real.link = LinkState::Reconnecting { lost_at: last };
+        let h = home(&[crate::core::drawn(&real)], &now());
+        assert_eq!(
+            h.connected[0].fresh.text,
+            "Reconnecting… · values from 14:29"
         );
     }
 
