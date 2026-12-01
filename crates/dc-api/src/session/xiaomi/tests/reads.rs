@@ -730,3 +730,24 @@ async fn stale_noise_control_whose_re_read_is_unanswered_says_no_reply() {
     .await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// Review I1-r2 (per-link reset): the firmware said "not reported" on an earlier link. On this one
+// the challenge is never answered (the stream is the 6 Pro's first line only, as in the test of
+// the handshake wait above), so it must say "no reply" after the wait, not repeat a statement
+// about the earlier link.
+#[tokio::test(start_paused = true)]
+async fn not_reported_firmware_of_an_earlier_link_is_reset_at_link_start() {
+    let lines: Vec<String> = body(SIX_PRO).into_iter().take(1).collect();
+    let mut h = start_seeded(&fixture_of(&lines), None, |s| {
+        s.firmware = Reading::Error(ReadError::NotReported);
+    })
+    .await;
+    h.at(100).await;
+    assert_eq!(
+        h.state.borrow().firmware,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    h.until("no reply", |s| s.firmware == Reading::Error(NO_REPLY))
+        .await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

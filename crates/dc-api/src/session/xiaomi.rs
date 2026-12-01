@@ -66,6 +66,8 @@ const INFO_GAP: Duration = Duration::from_millis(300);
 const INFO_ASKS: u8 = 5;
 /// How long after the last init request an unanswered reading is "no reply".
 const READ_WAIT: Duration = Duration::from_secs(1);
+/// Most passes a drain makes before the write goes out; what is left is handled in the loop.
+const DRAIN_PASSES: usize = 8;
 /// The `REPORT_STATUS` opcode (`redmiBudsConfig.js:84`).
 const OP_REPORT: u8 = 0x0E;
 /// The `NOTIFY_CONFIG` opcode (`redmiBudsConfig.js:89`).
@@ -260,6 +262,10 @@ impl Session {
             } else {
                 visit(s, &mut Stale(now));
                 visit(s, &mut NotBusy);
+                // "Not reported" was said about an earlier link's device info.
+                if s.firmware == Reading::Error(ReadError::NotReported) {
+                    s.firmware = Reading::Error(ReadError::NotReadYet);
+                }
             }
         });
     }
@@ -290,10 +296,7 @@ impl Session {
                     }
                     None => return Err(Stop::Closed),
                 },
-                chunk = self.rx.recv() => {
-                    self.fire_expired().await?;
-                    self.receive(chunk)?;
-                }
+                chunk = self.rx.recv() => self.receive(chunk)?,
                 () = wait_for(due.map(|(at, _)| at)) => {
                     if let Some((_, which)) = due {
                         self.fire(which).await?;
@@ -352,7 +355,12 @@ impl Session {
                 self.state.send_modify(|s| visit(s, &mut NoReply));
             }
             Due::WriteGet => self.read_back().await?,
-            Due::WriteSettle => self.conclude(false),
+            Due::WriteSettle => {
+                // What the earbuds already sent counts: a reply received at the deadline is
+                // not late.
+                self.drain().await?;
+                self.conclude(false);
+            }
         }
         Ok(())
     }
@@ -389,9 +397,15 @@ impl Session {
     /// SET must start from what they said last, and nothing they said before it may count as an
     /// answer to it.
     pub(super) async fn drain(&mut self) -> Result<(), Stop> {
+        // The write's own deadline, when it has not passed yet, ends the drain (Amendment 2(c)).
+        let limit = self
+            .write
+            .as_ref()
+            .and_then(|w| w.get_due.or(w.settle_due))
+            .filter(|at| *at > Instant::now());
         // Handling a frame awaits the send of its acknowledgement, and more can arrive meanwhile:
-        // go on until both the channel and the inbox are empty.
-        loop {
+        // go on until both the channel and the inbox are empty, but not for ever.
+        for _ in 0..DRAIN_PASSES {
             let mut any = false;
             while let Ok(chunk) = self.rx.try_recv() {
                 self.receive(Some(chunk))?;
@@ -400,11 +414,15 @@ impl Session {
             while let Some(frame) = self.inbox.pop_front() {
                 self.handle_frame(frame).await?;
                 any = true;
+                if limit.is_some_and(|at| at <= Instant::now()) {
+                    return Ok(());
+                }
             }
             if !any {
-                return Ok(());
+                break;
             }
         }
+        Ok(())
     }
 
     /// Matches a reply to the request it answers (by the sequence number it echoes) and

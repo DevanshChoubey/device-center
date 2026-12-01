@@ -6,12 +6,18 @@
 //! The values are synthetic inputs. A frame's L counts its payload plus the sequence number (and
 //! the status byte on a response), as `_encode` :134-147 does.
 
-use dc_core::{Reading, WriteState};
+use super::run_xiaomi;
+use crate::session::COMMAND_CAPACITY;
+use crate::xiaomi_snapshot::xiaomi_unreadable;
+use dc_core::{Clock, DeviceClass, DeviceId, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::xiaomi::models::{
     GestureAction as A, GestureKind as K, NcLevel, NoiseMode, SpatialScene, TransparencyLevel,
     XiaomiEq,
 };
+use dc_transport::{Dir, parse};
 use tokio::sync::oneshot;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, timeout};
 
 use super::*;
 use crate::xiaomi_snapshot::{
@@ -925,5 +931,139 @@ async fn write_asked_at_the_deadline_of_the_previous_one_is_not_refused() {
     );
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M1-r2: the reply to the read-back (GET seq
+// 11, sent at 440 ms) arrives at 3440 ms, exactly when the write's window closes. It is received
+// in time, so it decides the write: confirmed.
+#[tokio::test(start_paused = true)]
+async fn reply_at_the_settle_deadline_confirms() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "3440 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 05 ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro init (fixture) and its notify frames as above (redmiBudsSocket.js
+// c7d169b). Review M3-r2 (H): the session's send side holds one frame, so the acknowledgement of
+// the first push (level 07, seq 30) waits for room. The test lets a second push (level 08, seq
+// 31) reach the session while that acknowledgement is waiting, so a drain that looks once misses
+// it. The SET with no strength must carry the level of the second push. The link is driven by
+// hand, not by the recorded transport, because the transport cannot deliver during a send.
+#[tokio::test(start_paused = true)]
+async fn push_that_arrives_while_a_push_is_acknowledged_is_read_before_the_set() {
+    let lines = parse(&fixture_of(&six_pro_init())).unwrap().lines;
+    let last_out = lines.iter().rposition(|l| l.dir == Dir::Out).unwrap();
+    let (to_session, rx) = mpsc::channel::<Vec<u8>>(64);
+    let (tx, mut from_session) = mpsc::channel::<Vec<u8>>(1);
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let mut seed = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        Some("Studio Buds".to_owned()),
+        None,
+        Some(DeviceClass::Earbuds),
+    );
+    xiaomi_unreadable(&mut seed, None, &ReadError::NotConnected);
+    let (state_tx, mut state) = watch::channel(seed);
+    let (commands, command_rx) = mpsc::channel(COMMAND_CAPACITY);
+    let _session = tokio::spawn(run_xiaomi(
+        dc_transport::Link { rx, tx },
+        clock,
+        state_tx,
+        command_rx,
+        challenge(),
+    ));
+    // The init, played by hand; the last request is left unread, so the send side is full.
+    for (i, line) in lines.iter().enumerate() {
+        match line.dir {
+            Dir::In => to_session.send(line.bytes.clone()).await.unwrap(),
+            Dir::Out if i == last_out => {}
+            Dir::Out => {
+                from_session.recv().await.unwrap();
+            }
+        }
+    }
+    timeout(
+        Duration::from_secs(60),
+        state.wait_for(|s| {
+            s.xiaomi
+                .as_ref()
+                .is_some_and(|x| x.custom_eq.value().is_some())
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (reply, _answer) = oneshot::channel();
+    to_session
+        .try_send(parse_hex("fe dc ba c7 f4 00 06 30 04 00 0b 01 07 ef"))
+        .unwrap();
+    commands
+        .try_send(SessionCommand::Set(
+            Setting::Xiaomi(noise_set(NoiseMode::NoiseCancelling, None)),
+            reply,
+        ))
+        .unwrap();
+    // The session takes the command, drains, and waits to acknowledge the first push.
+    for _ in 0..5 {
+        tokio::task::yield_now().await;
+    }
+    to_session
+        .try_send(parse_hex("fe dc ba c7 f4 00 06 31 04 00 0b 01 08 ef"))
+        .unwrap();
+    let mut sent = Vec::new();
+    while sent.len() < 4 {
+        match timeout(Duration::from_secs(1), from_session.recv()).await {
+            Ok(Some(frame)) => sent.push(frame),
+            Ok(None) | Err(_) => break,
+        }
+    }
+    assert_eq!(
+        sent.last(),
+        Some(&parse_hex("fe dc ba c4 f2 00 06 10 04 00 0b 01 08 ef")),
+        "{sent:x?}"
+    );
+}
+
+fn parse_hex(text: &str) -> Vec<u8> {
+    text.split(' ')
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M3-r2 (F): a truncated config reply of
+// kind 05 (neither a request nor a response kind) with the read-back's sequence number (11) is
+// not the read-back, so it does not end the write; the real reply at 450 ms (kind 04) shows
+// level 5 and confirms.
+#[tokio::test(start_paused = true)]
+async fn undecodable_frame_of_a_non_response_kind_does_not_end_the_write() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "445 in fe dc ba 05 f3 00 05 00 11 03 00 0b ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 05 ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
