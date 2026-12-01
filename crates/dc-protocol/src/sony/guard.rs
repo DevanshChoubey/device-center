@@ -132,7 +132,10 @@ pub enum Refusal {
 const C1: MessageType = MessageType::Command1;
 const C2: MessageType = MessageType::Command2;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a const table constructor: one positional row per sent command"
+)]
 const fn sent(
     dialect: Dialect,
     kind: MessageType,

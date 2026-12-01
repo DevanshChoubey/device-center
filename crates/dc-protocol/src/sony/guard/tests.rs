@@ -26,16 +26,23 @@ fn kind_byte(kind: MessageType) -> u8 {
 
 // ---- the tables -------------------------------------------------------------------------------
 
-// The one sent command whose second source confirms the opcode but not the sub-id. It is listed
-// in docs/sony-id-audit.md and in the PR; a second one must not slip in unnoticed.
+// The sent commands whose second source confirms the opcode but not the sub-id: the support-function
+// request in both dialects. They are listed in docs/sony-id-audit.md and in the PR; a third one
+// must not slip in unnoticed.
 #[test]
-fn only_the_v1_support_request_lacks_a_confirmed_sub_id() {
+fn only_the_support_requests_lack_a_confirmed_sub_id() {
     let weak: Vec<_> = SENT_COMMANDS
         .iter()
         .filter(|c| matches!(c.second, Source::Gadgetbridge { sub: None, .. }))
         .map(|c| (c.dialect, c.kind, c.opcode, c.sub))
         .collect();
-    assert_eq!(weak, [(Dialect::V1, MessageType::Command1, 0x06, 0x00)]);
+    assert_eq!(
+        weak,
+        [
+            (Dialect::V1, MessageType::Command1, 0x06, 0x00),
+            (Dialect::V2, MessageType::Command1, 0x06, 0x00)
+        ]
+    );
 }
 
 // Rule "every id we send needs two independent sources": each entry's second source is
@@ -356,6 +363,10 @@ fn bools(make: fn(bool) -> Request) -> Vec<Request> {
 }
 
 /// Every value of one kind of request.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per request kind: the enumeration is the point"
+)]
 fn values_of(kind: Kind) -> Vec<Request> {
     match kind {
         Kind::ProtocolInfo => vec![Request::ProtocolInfo],
@@ -619,14 +630,14 @@ fn the_payload_builders_return_only_sent_commands() {
                         seen.insert((dialect as u8, kind_byte(kind), payload[0], payload[1]));
                     }
                     Err(MessageError::Disabled { .. }) => disabled += 1,
-                    // An arbitrary context value (not one the support list gives) builds an id on
-                    // no list: refused, which is the guard failing closed.
-                    Err(MessageError::NotSent) => {}
                     Err(MessageError::NeverSent { .. }) => {
                         panic!("{request:?} built a command that must never be sent")
                     }
+                    // `NotSent`: an arbitrary context value (not one the support list gives) builds
+                    // an id on no list: refused, which is the guard failing closed.
                     Err(
-                        MessageError::Empty
+                        MessageError::NotSent
+                        | MessageError::Empty
                         | MessageError::TooShort { .. }
                         | MessageError::OutOfRange { .. }
                         | MessageError::UnknownMode { .. }
@@ -722,5 +733,47 @@ fn only_the_codec_and_the_scrubber_skip_the_guard() {
             "{hit} calls encode_unchecked, which skips the wire guard"
         );
     }
-    assert!(!hits.is_empty());
+    assert_ne!(
+        hits.len(),
+        0,
+        "no encode_unchecked caller found: the scan is broken"
+    );
+}
+
+// A write is applied only when a read-back confirms it (rule A4). A SET that is sent while its
+// read-back GET is turned off could never be confirmed, so every sent SET has its GET (opcode two
+// lower, same sub-id, same kind) on the sent list.
+#[test]
+fn every_sent_set_has_its_read_back_get_on_the_sent_list() {
+    let is_sent = |dialect: Dialect, kind: MessageType, op: u8, sub: u8| {
+        SENT_COMMANDS
+            .iter()
+            .any(|c| c.dialect == dialect && c.kind == kind && c.opcode == op && c.sub == sub)
+    };
+    let mut sets = 0usize;
+    for request in every_request() {
+        if !format!("{request:?}").starts_with("Set") {
+            continue;
+        }
+        for caps in caps_variants() {
+            let mut results = vec![(Dialect::V1, request.message_type(), request.payload(&caps))];
+            for context in reachable_contexts() {
+                results.push((
+                    Dialect::V2,
+                    v2::message_type(&request),
+                    v2::payload(&request, &caps, &context),
+                ));
+            }
+            for (dialect, kind, result) in results {
+                let Ok(payload) = result else { continue };
+                sets += 1;
+                let (op, sub) = (payload[0], payload[1]);
+                assert!(
+                    is_sent(dialect, kind, op.wrapping_sub(2), sub),
+                    "{request:?}: {dialect:?} {kind:?} {op:#04x}/{sub:#04x} is sent but its read-back GET is not"
+                );
+            }
+        }
+    }
+    assert!(sets > 0, "the sweep found no sent SET");
 }

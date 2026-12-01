@@ -74,9 +74,9 @@ Gadgetbridge builds a request). A test fails if a row has no second source that 
 | v2 | C1 | 0xE6 | 0x01 | `PTV2T1.AUDIO_GET_PARAM / DSEE` | `PayloadTypeV1.AUDIO_UPSAMPLING_GET` / 0x01 | SonyProtocolImplV2.getAudioUpsampling/setAudioUpsampling |
 | v2 | C1 | 0xE8 | 0x01 | `PTV2T1.AUDIO_SET_PARAM / DSEE` | `PayloadTypeV1.AUDIO_UPSAMPLING_SET` / 0x01 | SonyProtocolImplV2.getAudioUpsampling/setAudioUpsampling |
 
-Weak row: v1 C1 `0x06`/`0x00` (support-function request). Gadgetbridge names the opcode
-(`INIT_2_REQUEST`) but builds no request, so the sub-id `0x00` rests on BudsLink alone. It stays
-sent because v1 init cannot proceed without it; it is the first thing to check against a capture.
+Weak rows: v1 and v2 C1 `0x06`/`0x00` (support-function request). Gadgetbridge names the opcode
+but builds no request, so the sub-id `0x00` rests on BudsLink alone. They stay sent because init
+cannot proceed without them; they are the first thing to check against a capture.
 
 ## Disabled: BudsLink only, or Gadgetbridge disagrees
 
