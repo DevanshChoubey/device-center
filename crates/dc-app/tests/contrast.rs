@@ -4,6 +4,9 @@
 #![allow(
     clippy::float_arithmetic,
     clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names,
     clippy::panic,
     reason = "contrast maths in an integration test"
 )]
@@ -30,11 +33,11 @@ fn luminance(c: Color32) -> f64 {
 
 /// `top` (any alpha) composited over the opaque `under`.
 fn over(top: Color32, under: Color32) -> Color32 {
-    let [r, g, b, a] = top.to_srgba_unmultiplied();
-    let a = f32::from(a) / 255.0;
+    let [tr, tg, tb, ta] = top.to_srgba_unmultiplied();
+    let alpha = f32::from(ta) / 255.0;
     let [ur, ug, ub, _] = under.to_srgba_unmultiplied();
-    let m = |x: u8, y: u8| (f32::from(x) * a + f32::from(y) * (1.0 - a)).round() as u8;
-    Color32::from_rgb(m(r, ur), m(g, ug), m(b, ub))
+    let blend = |x: u8, y: u8| (f32::from(x) * alpha + f32::from(y) * (1.0 - alpha)).round() as u8;
+    Color32::from_rgb(blend(tr, ur), blend(tg, ug), blend(tb, ub))
 }
 
 fn ratio(fg: Color32, bg: Color32) -> f64 {
@@ -112,6 +115,13 @@ fn pairs(mode: ThemeMode) -> Vec<String> {
             TEXT,
         );
     }
+    f.extend(tint_pairs(&p));
+    f
+}
+
+/// Text on tints and on the selected sidebar row.
+fn tint_pairs(p: &Palette) -> Vec<String> {
+    let mut f = Vec::new();
     // Tags on their 20% tint over a card.
     let ok = over(mix(p.green, 20, Mix::Transparent), p.card);
     let warn = over(mix(p.orange, 20, Mix::Transparent), p.card);

@@ -147,7 +147,12 @@ fn assert_palette(p: &Palette, v: &BTreeMap<String, String>, window: Color32) {
     assert_eq!(p.green, e("green"), "green");
     assert_eq!(p.orange, e("orange"), "orange");
     assert_eq!(p.red, e("red"), "red");
-    // P0-5 contrast tokens (NOTES.md, "P0-5 Contrast").
+    assert_contrast_tokens(p, v);
+}
+
+/// The P0-5 contrast tokens (NOTES.md, "P0-5 Contrast").
+fn assert_contrast_tokens(p: &Palette, v: &BTreeMap<String, String>) {
+    let e = |n: &str| expected(v, n);
     assert_eq!(p.orange_text, e("orange-text"), "orange-text");
     assert_eq!(p.red_text, e("red-text"), "red-text");
     assert_eq!(p.green_text, e("green-text"), "green-text");
