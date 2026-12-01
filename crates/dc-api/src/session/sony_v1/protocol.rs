@@ -214,6 +214,42 @@ impl Protocol {
         }
     }
 
+    /// Whether a payload is a notification (a push) by its opcode, whatever its body: a report the
+    /// device sent on its own, never the reply to one of our requests.
+    pub(super) fn is_notification(&self, kind: MessageType, payload: &[u8]) -> bool {
+        let Some(opcode) = payload.first().copied() else {
+            return false;
+        };
+        match (self, kind) {
+            (Self::V1, MessageType::Command1) => matches!(
+                opcode,
+                V1_NTFY_BATTERY
+                    | V1_NTFY_NC_ASM
+                    | V1_NTFY_EQ
+                    | V1_NTFY_SYSTEM_PARAM
+                    | V1_NTFY_SYSTEM_EXT
+                    | V1_NTFY_AUDIO_PARAM
+            ),
+            (Self::V1, MessageType::Command2) => {
+                matches!(opcode, V1_NTFY_PAIRED_HOSTS | V1_NTFY_VOICE)
+            }
+            (Self::V2 { .. }, MessageType::Command1) => matches!(
+                opcode,
+                V2_NTFY_BATTERY
+                    | V2_NTFY_POWER_PARAM
+                    | V2_NTFY_EQ
+                    | V2_NTFY_NC_ASM
+                    | V2_NTFY_SYSTEM_PARAM
+                    | V2_NTFY_SYSTEM_EXT
+                    | V2_NTFY_AUDIO_PARAM
+            ),
+            (Self::V2 { .. }, MessageType::Command2) => {
+                matches!(opcode, V2_NTFY_PAIRED_HOSTS | V2_NTFY_VOICE)
+            }
+            (_, MessageType::Ack | MessageType::Unknown(_)) => false,
+        }
+    }
+
     /// The reading a payload that did not decode belongs to, from its opcode and (for the
     /// parameter families) its sub-type; `None` when it belongs to no reading.
     pub(super) fn failed_reading(&self, kind: MessageType, payload: &[u8]) -> Option<Failed> {

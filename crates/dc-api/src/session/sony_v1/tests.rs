@@ -34,6 +34,7 @@ use crate::{
 };
 
 mod buds;
+mod ordering;
 mod settings;
 mod stale;
 mod v2;

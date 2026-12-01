@@ -406,6 +406,7 @@ fn every_variant_shows_dsee_on_and_two_connected_hosts() {
         "write_slow",
         "write_never",
         "write_retry",
+        "write_retry_soon",
         "off",
         "voice_pending",
     ] {
