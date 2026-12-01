@@ -55,12 +55,18 @@ fn a_v2_device_page_shows_no_writable_controls_and_the_notice() {
     assert_eq!(rig.sliders().len(), 0, "no slider");
 }
 
-// our rule A1: what the session read is shown: the battery the init exchange delivered.
+// our rules A1 and the wire-safety rule: the XM5 single-battery read (C1 22/08) is turned off by the
+// wire guard, so the page shows no battery value, not 0%, and says why (docs/sony-id-audit.md).
 #[test]
-fn a_v2_device_page_still_shows_what_the_session_read() {
+fn a_v2_device_page_says_the_battery_read_is_turned_off() {
     let mut rig = xm5();
     rig.show(Screen::Device);
-    assert!(rig.has("80%"), "the battery the session read");
+    assert!(!rig.has("80%"), "the battery was never asked for");
+    assert!(!rig.has("0%"), "an unknown battery is not 0%");
+    assert!(
+        rig.has("turned off until it is verified on hardware: Gadgetbridge uses a different id"),
+        "the reason"
+    );
 }
 
 #[test]

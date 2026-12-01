@@ -38,14 +38,14 @@ const HOSTS_INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_settings_
 // hand from the framing algorithm (the frames of the dc-api session test
 // `write_confirmed_by_read_back`). Our seq after init is 0. The read-back is our deviation (rule
 // A5), not upstream.
-const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const SET_AMBIENT_12: &str = "1000 out 3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
 // derived-upstream: sonySocketV1.js:_parseAmbientSoundControl (m0 01, m1 02, m2 00 = Ambient,
 // voice 00, level 0c), device seq 0, acknowledged with seq 1; c7d169b, computed by hand.
-const RET_AMBIENT_12: &str = "1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const RET_AMBIENT_12: &str = "1030 in 3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 
 /// The message for a busy control channel (plan Task 10, "Copy").
 const BUSY: &str = "Another app is using the control channel of Studio Cans (WH-1000XM4). Close it \
@@ -640,29 +640,29 @@ fn record_flags_the_file_when_an_address_cannot_be_masked() {
 // (F6 03 / F7 03, E6 02 / E7 02, FA 05 / FB 05), commit c7d169b. The read-back is our deviation
 // (rule A5), not upstream.
 // Pause on to off, then the reply says off.
-const SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 04 f8 03 00 00 0c 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_PAUSE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 f7 03 00 00 0b 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 04 f8 03 00 00 0b 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 f6 03 08 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_PAUSE_OFF: &str = "1030 in 3e 0c 00 00 00 00 04 f7 03 00 00 0a 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 // DSEE off to on, but the reply says off (E7 02 00 00).
-const SET_DSEE_ON: &str = "1000 out 3e 0c 01 00 00 00 04 e8 02 00 01 fc 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 e6 02 f6 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_DSEE_OFF: &str = "1030 in 3e 0c 01 00 00 00 04 e7 02 00 00 fa 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_DSEE_ON: &str = "1000 out 3e 0c 00 00 00 00 04 e8 02 00 01 fb 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 e6 02 f7 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_DSEE_OFF: &str = "1030 in 3e 0c 00 00 00 00 04 e7 02 00 00 f9 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 // Speak-to-chat configuration Low (02), Long (02): the same frames as the dc-api High/Long ones
 // with the sensitivity byte 01 -> 02 and the checksum +1 (0x17 -> 0x18 for the SET, 0x16 -> 0x17
 // for the reply), computed by hand. The init reads High/Long, so Long is the part the command
 // does not give and must keep.
-const SET_CONFIG_LOW_LONG: &str = "1000 out 3e 0c 01 00 00 00 06 fc 05 00 02 00 02 18 3c\n\
-1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 fa 05 0d 3c\n\
-1020 in 3e 01 01 00 00 00 00 02 3c\n";
-const RET_CONFIG_LOW_LONG: &str = "1030 in 3e 0c 01 00 00 00 06 fb 05 00 02 00 02 17 3c\n\
-1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const SET_CONFIG_LOW_LONG: &str = "1000 out 3e 0c 00 00 00 00 06 fc 05 00 02 00 02 17 3c\n\
+1010 in 3e 01 01 00 00 00 00 02 3c\n\
+1010 out 3e 0c 01 00 00 00 02 fa 05 0e 3c\n\
+1020 in 3e 01 00 00 00 00 00 01 3c\n";
+const RET_CONFIG_LOW_LONG: &str = "1030 in 3e 0c 00 00 00 00 06 fb 05 00 02 00 02 16 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
 
 /// The label of a status line: the text before the first double space.
 fn label_of(line: &str) -> &str {
@@ -695,7 +695,6 @@ fn status_shows_new_settings_with_freshness() {
         ("Pause when taken off", "On"),
         ("Auto power off", "When taken off"),
         ("Voice notifications", "On"),
-        ("Paired devices", "none connected"),
     ] {
         let line = status_line(&text, label);
         let shown = line.trim_start()[label.len()..].trim_start();
@@ -704,6 +703,15 @@ fn status_shows_new_settings_with_freshness() {
             "{label}: {line}"
         );
     }
+    // wire safety: the paired-hosts request (C2 36/01) is turned off, so the line says so and why,
+    // not "none connected" (docs/sony-id-audit.md)
+    let hosts = status_line(&text, "Paired devices");
+    assert!(
+        hosts.contains(
+            "\u{2014}  the paired-hosts list is turned off until it is verified on hardware"
+        ),
+        "{hosts}"
+    );
 }
 
 #[test]
@@ -843,24 +851,42 @@ fn auto_power_off_times_refused_on_xm4() {
 }
 
 #[test]
-fn paired_devices_line_has_no_address() {
+fn paired_devices_line_is_turned_off_and_has_no_address() {
     let env = Env::new();
-    let fixture = env.fixture("hosts.txt", HOSTS_INIT);
+    // The device's unrequested host-list reply and our ack of it (lines "3f 37 01 02" and the next)
+    // arrive 20 ms after the init ends, a race against the status line; they are left out so the
+    // run is deterministic (the dc-api tests read a list the device sends on its own).
+    let mut lines = HOSTS_INIT.lines().peekable();
+    let mut kept = String::new();
+    while let Some(line) = lines.next() {
+        if line.contains(" 3f 37 01 02 ") {
+            lines.next();
+            continue;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    let fixture = env.fixture("hosts.txt", &kept);
     let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
-    // derived-upstream: _parseDeviceList of the reply in xm4_settings_hosts_derived.txt: Test
-    // Laptop (connected, playing) and Test Phone (not connected), made-up names and addresses;
-    // only connected hosts are shown (c7d169b)
+    // wire safety: the host-list request (C2 36/01) is turned off by the guard
+    // (docs/sony-id-audit.md). The recording still holds the device's reply (derived-upstream,
+    // _parseDeviceList, c7d169b: Test Laptop connected, Test Phone not, made-up names and
+    // addresses) is not replayed here; the session never asks, so it shows the reason, and no name
+    // or address reaches the output.
     let line = status_line(&text, "Paired devices");
     assert!(
         line.trim_start()["Paired devices".len()..]
             .trim_start()
-            .starts_with("Test Laptop (playing)  read "),
+            .starts_with(
+                "\u{2014}  the paired-hosts list is turned off until it is verified on hardware"
+            ),
         "{line}"
     );
-    assert!(!text.contains("Test Phone"), "{text}");
     for shown in [text, stderr(&out)] {
+        assert!(!shown.contains("Test Laptop"), "{shown}");
+        assert!(!shown.contains("Test Phone"), "{shown}");
         assert!(!shown.contains("02:00:00:aa"), "{shown}");
     }
 }
@@ -1189,7 +1215,7 @@ fn unported_model_status_says_not_ported() {
 /// `text` with every `HH:MM:SS` replaced by `hh:mm:ss` (the times are the wall clock of the run).
 fn mask_times(text: &str) -> String {
     let bytes = text.as_bytes();
-    let mut out = String::new();
+    let mut out: Vec<u8> = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
         let is_time = bytes.get(i..i + 8).is_some_and(|w| {
@@ -1199,14 +1225,14 @@ fn mask_times(text: &str) -> String {
             })
         });
         if is_time {
-            out.push_str("hh:mm:ss");
+            out.extend_from_slice(b"hh:mm:ss");
             i += 8;
         } else {
-            out.push(char::from(bytes[i]));
+            out.push(bytes[i]);
             i += 1;
         }
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 // Expected `dcx status` output for xm4_init_derived.txt, derived by hand (provenance:
@@ -1235,7 +1261,8 @@ fn mask_times(text: &str) -> String {
 //                           state=payload[3]=0x10 (AutoPowerOffState.ENABLE), time=payload[4]=0;
 //                           WH-1000XM4 has no automaticPowerOffByTime, so no time is shown
 //   Voice notifications On  line 35, payload 47 01 01 01: _parseVoiceNotifications payload[3]=01
-//   Paired devices          line 58, payload 37 01 00 00: _parseDeviceList deviceCount=payload[2]=0
+//   Paired devices          not read: the host-list request (C2 36/01) is turned off by the wire
+//                           guard, so the line shows the reason (docs/sony-id-audit.md, `Disabled`)
 // Label, layout and wording (column width, "read hh:mm:ss", "Noise Cancelling", "0 of 20",
 // "Custom 1, bands ...", "none connected", "When taken off") are copied from
 // crates/dc-cli/src/render.rs (its Sony lines are the same at e04c812 and now; only Galaxy
@@ -1256,7 +1283,7 @@ Studio Cans (WH-1000XM4), id <ID>: connected since hh:mm:ss
   Pause when taken off       On  read hh:mm:ss
   Auto power off             When taken off  read hh:mm:ss
   Voice notifications        On  read hh:mm:ss
-  Paired devices             none connected  read hh:mm:ss
+  Paired devices             \u{2014}  the paired-hosts list is turned off until it is verified on hardware: Gadgetbridge has no such command
 ";
 
 #[test]
@@ -1358,15 +1385,6 @@ fn set_on_an_unported_model_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
-// derived-upstream: sonySocketV2.js setPauseWhenTakenOff (`F8 01 d`, 01 = off), GET `F6 01`, reply
-// of _parsePauseWhenTakenOff `F7 01 01`; c7d169b (frames as in the dc-api v2 write tests)
-const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
-
 #[test]
 fn status_on_a_v2_replay() {
     let env = Env::new();
@@ -1379,12 +1397,10 @@ fn status_on_a_v2_replay() {
     // on level 12, Bright, auto power off when taken off, empty paired-host list. Only the
     // message layouts they are encoded in are derived-upstream (sonySocketV2.js, c7d169b).
     for (label, value) in [
-        ("Battery", "80%"),
         ("Listening mode", "Ambient Sound"),
         ("Equalizer", "Bright, bands 0 +2 +3 0 -1 +1"),
         ("Firmware", "1.2.3"),
         ("Auto power off", "When taken off"),
-        ("Paired devices", "none connected"),
     ] {
         let line = status_line(&text, label);
         let shown = line.trim_start()[label.len()..].trim_start();
@@ -1393,13 +1409,36 @@ fn status_on_a_v2_replay() {
             "{label}: {line}"
         );
     }
+    // wire safety: the XM5 battery read (C1 22/08) and the host-list reads (C2 36/00, 36/02) are
+    // turned off by the guard (docs/sony-id-audit.md): the lines say so, they do not show 0% or
+    // "none connected"
+    for (label, reason) in [
+        (
+            "Battery",
+            "turned off until it is verified on hardware: Gadgetbridge uses a different id",
+        ),
+        (
+            "Paired devices",
+            "the paired-hosts list is turned off until it is verified on hardware",
+        ),
+    ] {
+        let line = status_line(&text, label);
+        let shown = line.trim_start()[label.len()..].trim_start();
+        assert!(
+            shown.starts_with(&format!("\u{2014}  {reason}")),
+            "{label}: {line}"
+        );
+    }
     assert!(!text.contains("not ported"), "{text}");
 }
 
+// wire safety: pause when taken off on v2 (C1 F8/01 with its read-back F6/01) is turned off by the
+// guard because Gadgetbridge reads it with a different command (docs/sony-id-audit.md). The write
+// is refused with the reason before anything is sent; nothing is confirmed.
 #[test]
-fn set_pause_on_v2_confirmed() {
+fn set_pause_on_v2_is_refused_with_its_reason() {
     let env = Env::new();
-    let fixture = env.fixture("set.txt", &format!("{XM5_INIT}{V2_SET_PAUSE_OFF}"));
+    let fixture = env.fixture("set.txt", XM5_INIT);
     let out = env.run(&[
         "--replay",
         path(&fixture),
@@ -1408,9 +1447,14 @@ fn set_pause_on_v2_confirmed() {
         "pause-when-taken-off",
         "off",
     ]);
-    let text = stdout(&out);
-    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("pause when taken off is turned off until verified on hardware"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
 }
 
 #[cfg(unix)]

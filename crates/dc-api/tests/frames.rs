@@ -55,7 +55,7 @@ async fn first(
 
 fn init_done(s: &DeviceSnapshot) -> bool {
     // The last reading of the init exchange (the settings reads follow the noise control).
-    matches!(s.paired_hosts, Reading::Value { .. })
+    matches!(s.speak_to_chat_config, Reading::Value { .. })
 }
 
 fn collecting() -> (FrameSink, Arc<Mutex<Vec<FrameRecord>>>) {

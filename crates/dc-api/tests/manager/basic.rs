@@ -8,11 +8,10 @@ use dc_api::testing::{self, ReplayError, ReplayOptions};
 use dc_api::{
     ApiError, DeviceManager, ListeningMode, ManagerConfig, NcAsmSetting, Setting, WriteOutcome,
 };
-use dc_core::{
-    Battery, Clock, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
-    WriteState,
-};
+use dc_core::{Clock, Freshness, LinkState, Part, PartReading, ReadError, Reading, WriteState};
 use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::sony::frame::MessageType;
+use dc_protocol::sony::guard::{DISABLED_COMMANDS, Dialect};
 use dc_transport::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, RecordedTransport, Transport,
     TransportError, TransportEvent, parse,
@@ -118,10 +117,9 @@ async fn sony_v2_device_runs_a_v2_session() {
     });
     let mut h = start(Arc::clone(&transport) as Arc<dyn Transport>);
     let s = h
-        .first(
-            "v2 init",
-            |s| matches!(s.battery.first(), Some(p) if matches!(p.reading, Reading::Value { .. })),
-        )
+        .first("v2 init", |s| {
+            matches!(s.speak_to_chat_config, Reading::Value { .. })
+        })
         .await;
     // our rule A5 and the mock-first rule: the CLI writes and confirms a v2 device, the mock has
     // no v2 screens, so a front end gets the readings and points at the CLI
@@ -142,19 +140,25 @@ async fn sony_v2_device_runs_a_v2_session() {
             freshness: Freshness::Snapshot { read_at: ms(40) },
         }
     );
-    // derived-upstream: sonySocketV2.js _parseBatteryStatus (23 08 50 00: single, 80%, not
-    // charging), read at 100
+    // The single-battery request (`22 08`, answered `23 08 50 00`, 80%, before) is turned off by
+    // the wire guard: Gadgetbridge asks other ids (docs/sony-id-audit.md), so it is never sent
+    // and the battery says why, not 0% and not a timeout.
     assert_eq!(s.parts, &[Part::Single]);
+    let row = DISABLED_COMMANDS
+        .iter()
+        .find(|c| {
+            c.dialect == Dialect::V2
+                && c.kind == MessageType::Command1
+                && c.opcode == 0x22
+                && c.sub == 0x08
+        })
+        .unwrap();
     assert_eq!(
         s.battery,
         vec![PartReading {
             part: Part::Single,
-            reading: Reading::Value {
-                value: Battery {
-                    percent: Percent::new(80).unwrap(),
-                    charging: Some(false),
-                },
-                freshness: Freshness::Snapshot { read_at: ms(100) },
+            reading: Reading::Unsupported {
+                reason: row.reason.to_owned()
             },
         }]
     );
