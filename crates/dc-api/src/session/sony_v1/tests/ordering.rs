@@ -109,16 +109,18 @@ async fn a_late_reply_to_an_expired_read_back_does_not_settle_the_next_write() {
 // A dropped reply, then two writes (amendment). W1's GET is answered by nobody: NotConfirmed at
 // 6010, one reply owed. W2 (6100) goes out at once and gets one reply (6200): it pays off W1's
 // GET, so it is not W2's answer, and W2 ends NotConfirmed; the request it answered is forgiven.
-// W2's read-back stays owed 5 s more (to 16100), so W3 is asked for after that: W3 (16200)
-// works normally, its reply (16300) decides. (A write inside that 5 s ends NotConfirmed too.) A device that dropped one reply costs one
-// spurious NotConfirmed.
+// W2's read-back stays owed 5 s more (to 16100) and leaves a ghost until its natural time (41110,
+// Amendment 3b): W3 (16200) is inside it and ends NotConfirmed, W4 (41500) is decided by its own
+// reply. A device that dropped one reply costs a few NotConfirmed within ~70 s.
 #[tokio::test(start_paused = true)]
 async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
     let text = format!(
         "{INIT}{SET_AMBIENT_12}6100 out {SET_AMBIENT_10_BODY}\n6110 in {ACK_IN_0}\n6110 out {GET_AMBIENT}\n\
          6120 in {ACK_IN_1}\n6200 in {RET_AMBIENT_10_SEQ_1}\n6200 out {ACK_OUT_0}\n\
          16200 out {SET_AMBIENT_12_BODY}\n16210 in {ACK_IN_0}\n16210 out {GET_AMBIENT}\n\
-         16220 in {ACK_IN_1}\n16300 in {RET_AMBIENT_12_SEQ_0}\n16300 out {ACK_OUT_1}\n"
+         16220 in {ACK_IN_1}\n16300 in {RET_AMBIENT_12_SEQ_0}\n16300 out {ACK_OUT_1}\n\
+         41500 out {SET_AMBIENT_12_BODY}\n41510 in {ACK_IN_0}\n41510 out {GET_AMBIENT}\n\
+         41520 in {ACK_IN_1}\n41600 in {RET_AMBIENT_12_SEQ_1}\n41600 out {ACK_OUT_0}\n"
     );
     let mut h = start(&text, xm4(), None).await;
     h.init_done().await;
@@ -130,9 +132,14 @@ async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     h.at(16_200).await;
     let third = h.set(Setting::Listening(ambient_12())).await;
-    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.state.borrow().listening, confirmed_listening(12, 16_300));
-    h.at(30_000).await;
+    // inside the ghost that forgiving W2 left (its read-back is forgotten at 11110 and its
+    // natural time is 41110, Amendment 3b) no reply confirms: NotConfirmed (stricter than before)
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(41_500).await;
+    let fourth = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(fourth.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, confirmed_listening(12, 41_600));
+    h.at(60_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -313,76 +320,6 @@ async fn a_late_reply_to_a_refresh_get_does_not_settle_a_write() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// Amendment 3a, G4 (the device refuses the SET). Two refreshes (1000, 12000) leave one owed GET of the noise control each.
-// The first one's reply is late, not dropped (30000, level 12): it pays the first entry and the
-// second takes its forget time (36000). The write at 36500 (ambient 10) finds the second forgotten.
-// That read's own late reply (level 10, equal to the target) reaches us before the SET's ACK, when the read-back GET
-// has not gone out: it pays nothing, so it may not decide the write. The device then refuses the SET and reports level 12 to the read-back: NotConfirmed, never Confirmed on the old late reply.
-// derived-doc: the controller's brief, exec-brief.md Amendment 3a (2026-12-01); frames computed
-// from sonySocketBase.js:_encodeSonyMessage at commit c7d169b, as the rest of this file.
-#[tokio::test(start_paused = true)]
-async fn g4_a_forgotten_reads_late_reply_equal_to_the_target_does_not_confirm_a_refused_write() {
-    let refresh_outs: Vec<&str> = REFRESH
-        .lines()
-        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
-        .collect();
-    assert_eq!(refresh_outs.len(), 10);
-    let refresh_outs = refresh_outs.join("\n") + "\n";
-    let text = format!(
-        "{INIT}{refresh_outs}{refresh_outs}\
-         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
-         36500 out {SET_AMBIENT_10_BODY}\n36505 in {RET_AMBIENT_10_SEQ_0}\n36505 out {ACK_OUT_1}\n\
-         36510 in {ACK_IN_0}\n36510 out {GET_AMBIENT}\n36520 in {ACK_IN_1}\n\
-         36600 in {RET_AMBIENT_12_SEQ_1}\n36600 out {ACK_OUT_0}\n"
-    );
-    let mut h = start(&text, xm4(), None).await;
-    h.init_done().await;
-    h.at(1000).await;
-    h.commands.send(SessionCommand::Refresh).await.unwrap();
-    h.at(12_000).await;
-    h.commands.send(SessionCommand::Refresh).await.unwrap();
-    h.at(36_500).await;
-    let write = h.set(Setting::Listening(ambient(10))).await;
-    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
-    h.at(60_000).await;
-    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-}
-
-// Amendment 3a, G5 (the device applies the SET). Two refreshes (1000, 12000) leave one owed GET of the noise control each.
-// The first one's reply is late, not dropped (30000, level 12): it pays the first entry and the
-// second takes its forget time (36000). The write at 36500 (ambient 10) finds the second forgotten.
-// That read's own late reply (level 12, not the target) reaches us before the SET's ACK, when the read-back GET
-// has not gone out: it pays nothing, so it may not decide the write. The device applies the SET and reports level 10 to the read-back: Confirmed.
-// derived-doc: the controller's brief, exec-brief.md Amendment 3a (2026-12-01); frames computed
-// from sonySocketBase.js:_encodeSonyMessage at commit c7d169b, as the rest of this file.
-#[tokio::test(start_paused = true)]
-async fn g5_a_forgotten_reads_late_reply_that_differs_does_not_refuse_an_applied_write() {
-    let refresh_outs: Vec<&str> = REFRESH
-        .lines()
-        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
-        .collect();
-    assert_eq!(refresh_outs.len(), 10);
-    let refresh_outs = refresh_outs.join("\n") + "\n";
-    let text = format!(
-        "{INIT}{refresh_outs}{refresh_outs}\
-         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
-         36500 out {SET_AMBIENT_10_BODY}\n36505 in {RET_AMBIENT_12_SEQ_0}\n36505 out {ACK_OUT_1}\n\
-         36510 in {ACK_IN_0}\n36510 out {GET_AMBIENT}\n36520 in {ACK_IN_1}\n\
-         36600 in {RET_AMBIENT_10_SEQ_1}\n36600 out {ACK_OUT_0}\n"
-    );
-    let mut h = start(&text, xm4(), None).await;
-    h.init_done().await;
-    h.at(1000).await;
-    h.commands.send(SessionCommand::Refresh).await.unwrap();
-    h.at(12_000).await;
-    h.commands.send(SessionCommand::Refresh).await.unwrap();
-    h.at(36_500).await;
-    let write = h.set(Setting::Listening(ambient(10))).await;
-    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    h.at(60_000).await;
-    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-}
-
 // M1 of the review (the Sony form of probe P2): a slow device. W1's GET (1010) is answered late;
 // W2 (6100, ambient 10) is paid by that late reply (6200) and its own reply is late too, so W2
 // ends NotConfirmed (11110) and its read-back stays owed for 5 s more. W3 (11150, ambient 12) is
@@ -451,7 +388,9 @@ async fn polling_does_not_keep_a_dropped_reply_owed() {
     let text = format!(
         "{INIT}{SET_AMBIENT_12}{REFRESH}\
          40000 out {SET_AMBIENT_10_BODY}\n40010 in {ACK_IN_0}\n40010 out {GET_AMBIENT}\n\
-         40020 in {ACK_IN_1}\n40100 in {RET_AMBIENT_10_SEQ_1}\n40100 out {ACK_OUT_0}\n"
+         40020 in {ACK_IN_1}\n40100 in {RET_AMBIENT_10_SEQ_1}\n40100 out {ACK_OUT_0}\n\
+         57500 out {SET_AMBIENT_10_BODY}\n57510 in {ACK_IN_0}\n57510 out {GET_AMBIENT}\n\
+         57520 in {ACK_IN_1}\n57600 in {RET_AMBIENT_10_SEQ_0}\n57600 out {ACK_OUT_1}\n"
     );
     let mut h = start(&text, xm4(), None).await;
     h.init_done().await;
@@ -461,10 +400,15 @@ async fn polling_does_not_keep_a_dropped_reply_owed() {
     h.at(21_000).await;
     h.commands.send(SessionCommand::Refresh).await.unwrap();
     h.at(40_000).await;
+    let inside = h.set(Setting::Listening(ambient(10))).await;
+    // inside the ghost the hand-over leaves (the refresh's entry, natural time 56600): its reply
+    // could be a forgotten read's, so no reply confirms (Amendment 3b)
+    assert_eq!(inside.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(57_500).await;
     let write = h.set(Setting::Listening(ambient(10))).await;
     assert_eq!(write.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.state.borrow().listening, confirmed_listening(10, 40_100));
-    h.at(60_000).await;
+    assert_eq!(h.state.borrow().listening, confirmed_listening(10, 57_600));
+    h.at(80_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -494,20 +438,334 @@ async fn polling_does_not_keep_a_dropped_get_owed_in_the_shared_bookkeeping() {
     );
 }
 
-// Amendment 3a for the Sony v2 protocol, which shares the owed-GET bookkeeping: a write's own
-// read-back entry is the one numbered `mark` or later. Once it is forgotten or paid, a reply
-// pays nothing of the write's and `owes_from` says so.
+// The refresh frames of the two-refresh scenarios below: two refreshes (1000, 12000) each owe one
+// GET of the noise control; the first one's reply is late (30000, level 12) and pays the first
+// entry, so the second takes its forget time (36000) and leaves a ghost until its natural time
+// (47000, Amendment 3b).
+fn two_refreshes_and_a_late_reply() -> String {
+    let refresh_outs: Vec<&str> = REFRESH
+        .lines()
+        .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
+        .collect();
+    assert_eq!(refresh_outs.len(), 10);
+    let refresh_outs = refresh_outs.join("\n") + "\n";
+    format!(
+        "{INIT}{refresh_outs}{refresh_outs}\
+         30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n"
+    )
+}
+
+async fn after_two_refreshes(text: &str, write_at: u64) -> (Harness, WriteOutcome) {
+    let mut h = start(text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(12_000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(write_at).await;
+    let write = h.set(Setting::Listening(ambient(10))).await;
+    let outcome = write.await.unwrap().unwrap();
+    h.at(write_at.saturating_add(25_000)).await;
+    (h, outcome)
+}
+
+// The noise-control GETs of the two-refresh scenarios go out at 1.6 s and at 14 s (a refresh is
+// paced by the 300 ms ACK window of each command; measured with a probe in `Replies::expect`). The
+// first is owed until 36600 and the second inherits that when the late reply pays the first, so
+// from 36600 a ghost lives until the second's natural time, 14 s + 5 s + 30 s = 49000.
+const IN_GHOST: u64 = 37_000;
+const AFTER_GHOST: u64 = 52_000;
+
+// A slow-ACK write (the SET is not ACKed within 300 ms), I-C (re-review probe SG4b): the device
+// ACKs at +400 ms, in order. The read-back GET goes out only after that first ACK, so the
+// forgotten read's late reply (+400 ms, level 10 = the target) arrives before it is asked and is
+// not its answer; the device then refuses the SET (level 12 to the read-back): NotConfirmed.
+// derived-doc: the re-review's probe SG4b (wo-main-rereview.md); frames as above.
 #[tokio::test(start_paused = true)]
-async fn a_reply_that_pays_no_entry_of_the_write_is_old_in_the_shared_bookkeeping() {
-    use super::super::values::{Replies, Want};
-    let mut replies = Replies::default();
-    replies.expect(Want::PauseWhenTakenOff); // an older read
-    let mark = replies.mark();
-    assert!(!replies.owes_from(Want::PauseWhenTakenOff, mark));
-    replies.expect(Want::PauseWhenTakenOff); // the write's read-back
-    assert!(replies.owes_from(Want::PauseWhenTakenOff, mark));
-    replies.bump(Want::PauseWhenTakenOff); // pays the older read, not the write's
-    assert!(replies.owes_from(Want::PauseWhenTakenOff, mark));
-    replies.bump(Want::PauseWhenTakenOff); // pays the write's
-    assert!(!replies.owes_from(Want::PauseWhenTakenOff, mark));
+async fn sg4b_a_slow_ack_does_not_let_a_late_reply_confirm_a_refused_write() {
+    let t = IN_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {RET_AMBIENT_10_SEQ_0}\n{} out {ACK_OUT_1}\n\
+         {} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n{} in {ACK_IN_1}\n\
+         {} in {RET_AMBIENT_12_SEQ_1}\n{} out {ACK_OUT_0}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 400,
+        t + 400,
+        t + 410,
+        t + 410,
+        t + 420,
+        t + 500,
+        t + 500
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::NotConfirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// SG4b's mirror (G5): the same slow ACK inside the ghost; the late reply says level 12, the
+// device applies the SET and reports 10. A ghost is live: NotConfirmed (the cost of 3b).
+#[tokio::test(start_paused = true)]
+async fn sg5_a_slow_ack_inside_a_live_ghost_is_not_confirmed() {
+    let t = IN_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {RET_AMBIENT_12_SEQ_0}\n{} out {ACK_OUT_1}\n\
+         {} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n{} in {ACK_IN_1}\n\
+         {} in {RET_AMBIENT_10_SEQ_1}\n{} out {ACK_OUT_0}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 400,
+        t + 400,
+        t + 410,
+        t + 410,
+        t + 420,
+        t + 500,
+        t + 500
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::NotConfirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The same slow ACK after the ghost lapsed: the device applies the SET and reports 10: Confirmed.
+#[tokio::test(start_paused = true)]
+async fn sg5_a_slow_ack_after_the_ghost_lapses_confirms_an_applied_write() {
+    let t = AFTER_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n\
+         {} in {ACK_IN_1}\n{} in {RET_AMBIENT_10_SEQ_0}\n{} out {ACK_OUT_1}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 400,
+        t + 400,
+        t + 410,
+        t + 500,
+        t + 500
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::Confirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A device that never ACKs the SET: no read-back is asked, and the write ends NotConfirmed.
+#[tokio::test(start_paused = true)]
+async fn a_set_that_is_never_acked_asks_no_read_back_and_is_not_confirmed() {
+    let text = format!("{INIT}1000 out {SET_AMBIENT_10_BODY}\n");
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let write = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(write.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// G4 before the SET's ACK (the late reply is held as the gate is not armed): the forgotten read's
+// late reply (level 10 = target) comes at +5 ms, the device then refuses (level 12): NotConfirmed.
+// derived-doc: the controller's brief, exec-brief.md Amendment 3a/3b (2026-12-01); frames as above.
+#[tokio::test(start_paused = true)]
+async fn g4_a_late_reply_before_the_ack_does_not_confirm_a_refused_write() {
+    let t = IN_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {RET_AMBIENT_10_SEQ_0}\n{} out {ACK_OUT_1}\n\
+         {} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n{} in {ACK_IN_1}\n\
+         {} in {RET_AMBIENT_12_SEQ_1}\n{} out {ACK_OUT_0}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 5,
+        t + 5,
+        t + 10,
+        t + 10,
+        t + 20,
+        t + 100,
+        t + 100
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::NotConfirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Ruling 3b-all: a hand-over-forgotten read's late reply arrives in order AFTER the write's
+// read-back GET went out (the device answered the old request slowly) and equals the target; it
+// pays the write's own entry. A ghost is live (until 49000), so it does not confirm; the
+// device then refuses the SET (level 12): NotConfirmed.
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-all (2026-12-01); frames as above.
+#[tokio::test(start_paused = true)]
+async fn g4_a_forgotten_reads_late_reply_after_the_read_back_does_not_confirm_a_refused_write() {
+    let t = IN_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n\
+         {} in {ACK_IN_1}\n{} in {RET_AMBIENT_10_SEQ_0}\n{} out {ACK_OUT_1}\n\
+         {} in {RET_AMBIENT_12_SEQ_1}\n{} out {ACK_OUT_0}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 10,
+        t + 10,
+        t + 20,
+        t + 100,
+        t + 100,
+        t + 200,
+        t + 200
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::NotConfirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// G5 inside the live ghost, after the read-back GET: the late reply says 12, the device applies
+// the SET and says 10. The ghost is live, so NotConfirmed (the cost of 3b, the safe side).
+#[tokio::test(start_paused = true)]
+async fn g5_inside_a_live_ghost_after_the_read_back_is_not_confirmed() {
+    let t = IN_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n\
+         {} in {ACK_IN_1}\n{} in {RET_AMBIENT_12_SEQ_0}\n{} out {ACK_OUT_1}\n\
+         {} in {RET_AMBIENT_10_SEQ_1}\n{} out {ACK_OUT_0}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 10,
+        t + 10,
+        t + 20,
+        t + 100,
+        t + 100,
+        t + 200,
+        t + 200
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::NotConfirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The same write after the ghost lapsed, answered at once with the target: Confirmed.
+#[tokio::test(start_paused = true)]
+async fn g5_after_the_ghost_lapses_is_confirmed() {
+    let t = AFTER_GHOST;
+    let text = format!(
+        "{}{t} out {SET_AMBIENT_10_BODY}\n{} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n\
+         {} in {ACK_IN_1}\n{} in {RET_AMBIENT_10_SEQ_0}\n{} out {ACK_OUT_1}\n",
+        two_refreshes_and_a_late_reply(),
+        t + 10,
+        t + 10,
+        t + 20,
+        t + 100,
+        t + 100
+    );
+    let (h, outcome) = after_two_refreshes(&text, t).await;
+    assert_eq!(outcome, WriteOutcome::Confirmed);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Ruling 3b-c on Sony: the quarantine blocks deciding, never accounting. One reply is dropped (W1
+// at 1000, whose GET is owed until 36010). Writes every 15 s from 35 s are each answered at once
+// with the target. W(35 s) is paid W1's debt first and is not confirmed, and its own entry, left
+// owed, is forgiven early and leaves a ghost until 70010; W(50 s) and W(65 s) fall inside it:
+// NotConfirmed; W(80 s) and W(95 s) are Confirmed. The heal bound is up to about 70 s after the
+// drop. The device's seqs alternate; each write is SET (seq 1), GET (seq 0).
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-c (2026-12-01).
+#[tokio::test(start_paused = true)]
+async fn writes_every_15_s_after_a_dropped_reply_heal_after_the_ghost() {
+    let times = [35_000u64, 50_000, 65_000, 80_000, 95_000];
+    let mut text = format!("{INIT}{SET_AMBIENT_12}");
+    for (i, t) in times.iter().enumerate() {
+        let (ret, ack) = if i % 2 == 0 {
+            (RET_AMBIENT_10_SEQ_1, ACK_OUT_0)
+        } else {
+            (RET_AMBIENT_10_SEQ_0, ACK_OUT_1)
+        };
+        text = format!(
+            "{text}{t} out {SET_AMBIENT_10_BODY}\n{} in {ACK_IN_0}\n{} out {GET_AMBIENT}\n\
+             {} in {ACK_IN_1}\n{} in {ret}\n{} out {ack}\n",
+            t.saturating_add(10),
+            t.saturating_add(10),
+            t.saturating_add(20),
+            t.saturating_add(100),
+            t.saturating_add(100)
+        );
+    }
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let first = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let mut outcomes = Vec::new();
+    for t in times {
+        h.at(t).await;
+        let write = h.set(Setting::Listening(ambient(10))).await;
+        outcomes.push(write.await.unwrap().unwrap());
+    }
+    assert_eq!(
+        outcomes,
+        vec![
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::Confirmed,
+            WriteOutcome::Confirmed,
+        ]
+    );
+    h.at(120_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The Sony v2 opcode list of `is_notification` (the V2_NTFY_* constants of `protocol.rs`, each
+// cited there to its upstream source): a payload starting with one of these is a push whatever its
+// body; a reply opcode, a v1-only opcode, an opcode of the other command, an empty payload, an
+// ACK and an unknown kind are not.
+// derived-upstream: sonySocketV2.js notification opcodes, via the constants' own citations.
+#[test]
+fn the_v2_opcode_list_decides_what_a_notification_is() {
+    use super::super::protocol::Protocol;
+    use dc_protocol::sony::frame::MessageType;
+    let v2 = Protocol::V2 { context: None };
+    for opcode in [0x25u8, 0x29, 0x59, 0x69, 0xF9, 0xFD, 0xE9] {
+        assert!(
+            v2.is_notification(MessageType::Command1, &[opcode, 0, 0]),
+            "{opcode:#x}"
+        );
+        assert!(!v2.is_notification(MessageType::Command2, &[opcode, 0, 0]));
+    }
+    for opcode in [0x39u8, 0x49] {
+        assert!(
+            v2.is_notification(MessageType::Command2, &[opcode, 0, 0]),
+            "{opcode:#x}"
+        );
+        assert!(
+            !v2.is_notification(MessageType::Command1, &[opcode, 0, 0]),
+            "{opcode:#x}"
+        );
+    }
+    // v1's battery notification is not a v2 one; a reply opcode is never a notification.
+    assert!(!v2.is_notification(MessageType::Command1, &[0x13, 0]));
+    assert!(!v2.is_notification(MessageType::Command1, &[0x67, 0x02]));
+    assert!(!v2.is_notification(MessageType::Command1, &[]));
+    assert!(!v2.is_notification(MessageType::Ack, &[0x69]));
+    assert!(!v2.is_notification(MessageType::Unknown(7), &[0x69]));
+}
+
+// Ruling 3b-d on Sony: a write whose reply was quarantined owes no debt (3b-c) and leaves a short
+// ghost until its window end + 5 s. Ghost as in the G4 tests (two refreshes, the first one's late
+// reply at 30000, ghost until 49000). W (ambient 10, 44000) is inside it: the ghost's late reply
+// (44100, level 10) pays W's own entry and is quarantined; W times out at 49010. The same-mode
+// retry W2 (49100) is after the ghost: W's own late reply (51000, level 10) lands in W2's window
+// and would confirm it, but the short ghost (until 54010) quarantines it; the device refuses W2
+// (53200, level 12): NotConfirmed. Residual: as on Galaxy, documented in the module docs.
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-d (2026-12-01); frames as above.
+#[tokio::test(start_paused = true)]
+async fn a_quarantined_writes_own_late_reply_does_not_confirm_the_next_write() {
+    let text = format!(
+        "{}44000 out {SET_AMBIENT_10_BODY}\n44010 in {ACK_IN_0}\n44010 out {GET_AMBIENT}\n\
+         44020 in {ACK_IN_1}\n44100 in {RET_AMBIENT_10_SEQ_0}\n44100 out {ACK_OUT_1}\n\
+         49100 out {SET_AMBIENT_10_BODY}\n49110 in {ACK_IN_0}\n49110 out {GET_AMBIENT}\n\
+         49120 in {ACK_IN_1}\n51000 in {RET_AMBIENT_10_SEQ_1}\n51000 out {ACK_OUT_0}\n\
+         53200 in {RET_AMBIENT_12_SEQ_0}\n53200 out {ACK_OUT_1}\n",
+        two_refreshes_and_a_late_reply()
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(12_000).await;
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(44_000).await;
+    let first = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(49_100).await;
+    let retry = h.set(Setting::Listening(ambient(10))).await;
+    assert_eq!(retry.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(70_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

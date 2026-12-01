@@ -198,6 +198,9 @@ fixtures['write_never'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, N
 fixtures['write_retry'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, None)
     + write(40000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450),
     "write_retry: as write_never (the first write at t = 1000 ms is never confirmed); the user's 'Try again' sends the same write once more at t = 40000 ms (more than 30 s after the first read-back's 5 s window, so the session has forgotten the reply it never got) and the device confirms it 450 ms later")
+fixtures['write_retry_soon'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, None, None)
+    + write(7000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450),
+    "write_retry_soon: as write_retry, but the user's 'Try again' comes at t = 7000 ms, inside the 35 s the session still owes the first read-back's reply: the device's one reply pays that debt and is not the retry's answer, so the retry ends not confirmed too")
 fixtures['off'] = (base_lines() + write(1000, SET_OFF, REPLY_OFF, 450),
     "off: as write_confirms for Off (level 12 and voice on kept; Off keeps the level, at least 1)")
 fixtures['voice_pending'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY_AMBIENT_VOICE, 450)

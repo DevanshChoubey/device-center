@@ -1015,8 +1015,9 @@ async fn an_expired_refresh_does_not_hold_the_set_and_its_late_reply_does_not_se
 // status byte 23 (:621), c7d169b; the SET for level 2 (84 02) has its CRC from an independent
 // script. The refresh at 1000 is never answered. Write 1 (1100) gets one reply, to its own 0x61
 // (1300): it pays off the dropped refresh and is not the answer, so write 1 ends NotConfirmed
-// at 6100; the forgiven entry of write 1 is forgotten 5 s later (11100). Write 2 (11200) works
-// normally: its reply (11400) decides.
+// at 6100; the forgiven entry of write 1 is forgotten 5 s later (11100) and leaves a ghost until
+// its natural time (36100, Amendment 3b). Write 2 (11200) is inside it: NotConfirmed. Write 3
+// (36500) works normally: its reply (36600) decides.
 #[tokio::test(start_paused = true)]
 async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
     const SET_AMBIENT_LEVEL_2: &str = "fd 04 00 84 02 1e f7 dd";
@@ -1026,8 +1027,10 @@ async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
     two_[23] = 2;
     let tail = format!(
         "1000 out {OUT_STATUS}\n1100 out {SET_AMBIENT_LEVEL_3}\n1100 out {OUT_STATUS}\n\
-         1300 in {}\n11200 out {SET_AMBIENT_LEVEL_2}\n11200 out {OUT_STATUS}\n11400 in {}\n",
+         1300 in {}\n11200 out {SET_AMBIENT_LEVEL_2}\n11200 out {OUT_STATUS}\n11400 in {}\n\
+         36500 out {SET_AMBIENT_LEVEL_2}\n36500 out {OUT_STATUS}\n36600 in {}\n",
         frame_hex(0x61, &three),
+        frame_hex(0x61, &two_),
         frame_hex(0x61, &two_)
     );
     let h = session(&tail).await;
@@ -1037,12 +1040,17 @@ async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     h.at(11_200).await;
     let second = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(2))).await;
-    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // inside the ghost that forgiving write 1 left (its 0x61 sent at 1100 has its natural time at
+    // 36100, Amendment 3b): no reply confirms, so NotConfirmed (stricter than before 3b)
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(36_500).await;
+    let third = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(2))).await;
+    assert_eq!(third.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(
         g(&h.state.borrow()).ambient_level,
-        confirmed(2, snapshot_at(11400))
+        confirmed(2, snapshot_at(36600))
     );
-    nothing_else_sent(&h, 20_000).await;
+    nothing_else_sent(&h, 60_000).await;
 }
 
 // A frame received before the owed reply is paid does not decide the write (G1). derived-upstream:
@@ -1260,7 +1268,9 @@ async fn a_change_reported_before_the_gate_is_paid_is_not_reverted_by_the_next_w
             right: None,
         }))
         .await;
-    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // inside the ghost the forgiveness left (3b) the write is NotConfirmed (stricter than before);
+    // what the test pins is the SET frame it sent: the side the device holds now, 03 03
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -1423,4 +1433,165 @@ async fn g5_after_the_ghosts_lapse_is_confirmed() {
         forgotten_read_then_write(47_500, None, 3).await,
         WriteOutcome::Confirmed
     );
+}
+
+// I-A (re-review probe GM1): forgiving a write that got no reply in time forgets its own 0x61
+// early, and that leaves a ghost until its natural time (Amendment 3b). A refresh at 1000 is late;
+// W1 (level 3, 6100) is paid its debt by the late reply (6200) and gets no reply of its own, so it
+// ends NotConfirmed and is forgiven (forgotten at 11100 + 5 s). W2 (level 3, 16500) runs inside
+// the ghost: W1's late reply (level 3, 16600) pays W1's entry and must not confirm W2, whose own
+// reply (16700) says level 2: the device refused.
+// derived-doc: the re-review's probe GM1 (wo-main-rereview.md), Amendment 3b.
+#[tokio::test(start_paused = true)]
+async fn forgiving_a_write_leaves_a_ghost_so_its_late_reply_does_not_confirm_the_next() {
+    let mut three = status_payload();
+    three[23] = 3;
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n6100 out {SET_AMBIENT_LEVEL_3}\n6100 out {OUT_STATUS}\n\
+         6200 in {}\n16500 out {SET_AMBIENT_LEVEL_3}\n16500 out {OUT_STATUS}\n16600 in {}\n\
+         16700 in {}\n",
+        frame_hex(0x61, &status_payload()),
+        frame_hex(0x61, &three),
+        frame_hex(0x61, &status_payload()),
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(6_100).await;
+    let first = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(16_500).await;
+    let second = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    nothing_else_sent(&h, 30_000).await;
+}
+
+// I-B (re-review): Amendment 3 for Galaxy under steady polling, which the single-refresh test
+// above does not pin (it passes without the hand-over). A refresh at 1000 is dropped (forgotten
+// at 36000). Refreshes every 20 s are each answered at once (21100, 41100, 61100): the 21100
+// reply pays the dropped one, and the 21000 entry takes the earlier forget time (36000, natural
+// 56000), leaving a ghost until 56000. Nothing else is owed from then on, so a write at 62000,
+// after the ghost, answered at once, is decided by its own reply: Confirmed. Without the hand-over
+// the 21000 entry stays owed, each reply pays the one before it, and the write at 62000 is gated
+// behind the 61000 refresh: NotConfirmed.
+// derived-doc: the re-review's suggested replacement (wo-main-rereview.md I-B), Amendment 3.
+#[tokio::test(start_paused = true)]
+async fn polling_every_20_s_after_a_dropped_reply_heals_once_the_ghost_lapses() {
+    let mut three = status_payload();
+    three[23] = 3;
+    let plain = frame_hex(0x61, &status_payload());
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n21000 out {OUT_STATUS}\n21100 in {plain}\n\
+         41000 out {OUT_STATUS}\n41100 in {plain}\n61000 out {OUT_STATUS}\n61100 in {plain}\n\
+         62000 out {SET_AMBIENT_LEVEL_3}\n62000 out {OUT_STATUS}\n62100 in {}\n",
+        frame_hex(0x61, &three)
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    for t in [21_000, 41_000, 61_000] {
+        h.at(t).await;
+        h.refresh().await;
+    }
+    h.at(62_000).await;
+    let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    nothing_else_sent(&h, 80_000).await;
+}
+
+// Ruling 3b-c (I-D): the quarantine blocks deciding, never accounting. One reply is dropped (a
+// refresh at 1000), then writes every 15 s from 35 s are each answered at once with the target.
+// W(35 s) is paid the dropped refresh's debt first, so its own reply is the second one: not
+// confirmed; its own entry is forgiven early and leaves a ghost until its natural time (70000).
+// W(50 s) and W(65 s) are inside it (NotConfirmed); W(80 s) and W(95 s) are Confirmed. The heal
+// bound the code gives is up to about 70 s after the drop.
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-c (2026-12-01).
+#[tokio::test(start_paused = true)]
+async fn writes_every_15_s_after_a_dropped_reply_heal_after_the_ghost() {
+    let mut three = status_payload();
+    three[23] = 3;
+    let reply = frame_hex(0x61, &three);
+    let times = [35_000u64, 50_000, 65_000, 80_000, 95_000];
+    let mut tail = format!("1000 out {OUT_STATUS}\n");
+    for t in times {
+        tail = format!(
+            "{tail}{t} out {SET_AMBIENT_LEVEL_3}\n{t} out {OUT_STATUS}\n{} in {reply}\n",
+            t.saturating_add(100)
+        );
+    }
+    let h = session(&tail).await;
+    h.refresh().await;
+    let mut outcomes = Vec::new();
+    for t in times {
+        h.at(t).await;
+        let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+        outcomes.push(answer.await.unwrap().unwrap());
+    }
+    assert_eq!(
+        outcomes,
+        vec![
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::NotConfirmed,
+            WriteOutcome::Confirmed,
+            WriteOutcome::Confirmed,
+        ]
+    );
+    nothing_else_sent(&h, 120_000).await;
+}
+
+// Ruling (PR #105 re-review, 2): the quarantine covers replies only. A push (an unsolicited 0x77,
+// never a reply to a request of ours) inside a live ghost still decides a noise-control write
+// under the push rule. Ghost as in G4: refreshes at 1000 and 12000, the first one's late reply at
+// 30000, the write at 36500.
+// derived-doc: the re-review's probe Gpush and its ruling (exec-brief.md), c7d169b for the 0x77.
+#[tokio::test(start_paused = true)]
+async fn a_push_inside_a_live_ghost_still_decides_a_write_under_the_push_rule() {
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n12000 out {OUT_STATUS}\n30000 in {}\n\
+         36500 out {SET_NOISE_REDUCTION}\n36500 out {OUT_STATUS}\n36600 in {PUSH_NOISE_REDUCTION}\n",
+        frame_hex(0x61, &status_payload()),
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(12_000).await;
+    h.refresh().await;
+    h.at(36_500).await;
+    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    nothing_else_sent(&h, 60_000).await;
+}
+
+// Ruling 3b-d: a write whose reply was quarantined owes no debt (3b-c), and leaves a short ghost
+// of its own until its window end + 5 s, so its own slightly late reply cannot confirm the next
+// write. Ghost as in G4 (refreshes at 1000 and 12000, the first one's late reply at 30000, ghost
+// until 47000). W (level 3, 44000) is inside it: the ghost's late reply (44100, level 3) pays W's
+// own entry and is quarantined; W times out at 49000. A same-mode retry W2 (49100) runs after the
+// ghost lapsed: W's own late reply (51000, 2 s past its window, level 3) lands in W2's window and
+// would pay W2's entry and confirm it, but the short ghost (until 54000) quarantines it; the
+// device refuses W2 (its own reply at 53200 says level 2): NotConfirmed.
+// Residual (accepted, documented): W's own reply later than the short ghost, behind a late ghost
+// reply (two late replies in a row), is not told apart.
+// derived-doc: the controller's brief, exec-brief.md Ruling 3b-d (2026-12-01).
+#[tokio::test(start_paused = true)]
+async fn a_quarantined_writes_own_late_reply_does_not_confirm_the_next_write() {
+    let mut three = status_payload();
+    three[23] = 3;
+    let plain = frame_hex(0x61, &status_payload());
+    let target = frame_hex(0x61, &three);
+    let tail = format!(
+        "1000 out {OUT_STATUS}\n12000 out {OUT_STATUS}\n30000 in {plain}\n\
+         44000 out {SET_AMBIENT_LEVEL_3}\n44000 out {OUT_STATUS}\n44100 in {target}\n\
+         49100 out {SET_AMBIENT_LEVEL_3}\n49100 out {OUT_STATUS}\n51000 in {target}\n\
+         53200 in {plain}\n"
+    );
+    let h = session(&tail).await;
+    h.refresh().await;
+    h.at(12_000).await;
+    h.refresh().await;
+    h.at(44_000).await;
+    let first = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(49_100).await;
+    let retry = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
+    assert_eq!(retry.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    nothing_else_sent(&h, 70_000).await;
 }

@@ -17,7 +17,7 @@ use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, WriteGate, has_setting,
+    FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate, has_setting,
 };
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
@@ -119,11 +119,20 @@ impl Session {
         self.gate = Some(WriteGate {
             want,
             mark: self.replies.mark(),
-            armed: false,
+            stage: Stage::Sent,
             paid: false,
-            decided: false,
+            quarantined: false,
         });
-        self.send_payload(kind, payload).await?;
+        let due = self.send_payload(kind, payload).await?;
+        // The read-back is asked, and waited for, only after the first ACK that follows the SET:
+        // a device still busy with an older request answers that one first, and its late reply
+        // would otherwise be taken for the answer to ours. No ACK within the 5 s: the SET is not
+        // known to have arrived, and the write ends `NotConfirmed`.
+        if !self.acked && !self.pump_until(due, |s| s.acked).await? {
+            debug!("no ACK for the SET: no read-back asked");
+            self.conclude(false);
+            return Ok(());
+        }
         let read_back = match want {
             Want::Equalizer => Request::Equalizer,
             Want::Protocol
@@ -143,11 +152,13 @@ impl Session {
         // The read-back GET goes out after the SET's ACK window. Only the reply to it decides.
         self.replies.expect(want);
         if let Some(gate) = self.gate.as_mut() {
-            gate.armed = true;
+            gate.stage = Stage::Armed;
         }
         let deadline = self.send_request(&read_back).await?;
         let decided = self
-            .pump_until(deadline, |s| s.gate.as_ref().is_some_and(|g| g.decided))
+            .pump_until(deadline, |s| {
+                s.gate.as_ref().is_some_and(|g| g.stage == Stage::Decided)
+            })
             .await?;
         self.conclude(decided);
         Ok(())
@@ -387,13 +398,20 @@ impl Session {
             return;
         };
         if let Some(gate) = self.gate.take()
-            && !gate.decided
-            && gate.paid
+            && gate.stage != Stage::Decided
         {
-            // A reply was paid off but none answered the read-back: the device dropped one of
-            // the requests. The read-back is given up so that it does not stay owed for the
-            // link: one write ended `NotConfirmed`, the next works normally.
-            self.replies.forgive(gate.want, gate.mark);
+            if gate.quarantined {
+                // Its reply was quarantined, so it owes no debt (3b-c); its own late reply must
+                // not confirm the next write either, so a short ghost lives one reply timeout
+                // (Ruling 3b-d).
+                self.replies.ghost(gate.want);
+            }
+            if gate.paid {
+                // A reply was paid off but none answered the read-back: the device dropped one
+                // of the requests. The read-back is given up so that it does not stay owed for
+                // the link: one write ended `NotConfirmed`, the next works normally.
+                self.replies.forgive(gate.want, gate.mark);
+            }
         }
         let outcome = if reported {
             let snapshot = self.state.borrow();

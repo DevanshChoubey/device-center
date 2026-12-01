@@ -45,8 +45,15 @@
 //!   forward under polling). An entry forgotten before its natural time (expiry + 30 s) leaves a
 //!   ghost until then (Amendment 3b): while one is live no status confirms a write, which ends
 //!   `NotConfirmed` (the reading still updates), as its late reply cannot be told from the
-//!   write's own. Residual: a device that drops one reply costs a spurious
-//!   `NotConfirmed` for writes within that time; owed counts start at 0 on every link.
+//!   write's own. Quarantined statuses still pay off their entries (Ruling 3b-c), and a push
+//!   (0x77, 0x84, 0x90, 0x92 are never replies to a request of ours) may still decide a write
+//!   inside a ghost under the push rule. Forgiving a write's own 0x61 early leaves a ghost too.
+//!   Residual: a device that drops one reply costs spurious `NotConfirmed` for writes for up to
+//!   about 70 s after the drop (the heal bound the code gives); owed counts start at 0 on every
+//!   link. A write that ends unanswered after a status was quarantined for it leaves a short
+//!   ghost until its window end + 5 s (Ruling 3b-d), so its own slightly late reply cannot
+//!   confirm the next write. Residual: its own reply later than that, behind a late ghost reply
+//!   (two late replies in a row), is not told apart.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -425,6 +432,7 @@ impl Session {
         // So is one that comes while a ghost is live: it may be a forgotten read's (Amendment 3b).
         let old =
             !debt && self.write.is_some() && (self.status_owed.is_empty() || self.quarantined());
+        self.note_quarantine(old);
         if !self.status_owed.is_empty() {
             let paid = self.status_owed.remove(0);
             // The debt clock does not roll forward: the entry now at the front is forgotten no
@@ -459,6 +467,16 @@ impl Session {
             self.send(&Request::ManagerInfo).await?;
         }
         Ok(())
+    }
+
+    /// A status held back by a live ghost marks the write in flight (Ruling 3b-d).
+    fn note_quarantine(&mut self, old: bool) {
+        if old
+            && self.quarantined()
+            && let Some(write) = self.write.as_mut()
+        {
+            write.quarantined = true;
+        }
     }
 
     /// How many owed 0x61 were sent before the write in flight's own: the statuses that pay them

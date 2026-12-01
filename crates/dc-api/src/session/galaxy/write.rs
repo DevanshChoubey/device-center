@@ -70,6 +70,9 @@ pub(super) struct PendingWrite {
     pub(super) start_seq: u64,
     /// An extended status was paid off during the write.
     pub(super) paid: bool,
+    /// A status was quarantined for this write (a ghost was live, Amendment 3b): if it times
+    /// out it leaves a short ghost of its own (Ruling 3b-d).
+    pub(super) quarantined: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -407,6 +410,7 @@ impl Session {
             request: request.clone(),
             start_seq: self.status_seq,
             paid: false,
+            quarantined: false,
             reply,
         });
         self.send(&request).await?;
@@ -483,18 +487,26 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        if !reported && write.quarantined {
+            // Its reply was quarantined, so it owes no debt (3b-c); its own late reply must not
+            // confirm the next write either, so a short ghost lives one reply timeout (3b-d).
+            let until = Instant::now()
+                .checked_add(super::REPLY_WAIT)
+                .unwrap_or_else(Instant::now);
+            self.ghosts.push(until);
+        }
         if !reported && write.paid {
             // A status was paid off but none answered this write: the device dropped one of the
             // requests. This write's own 0x61 stays owed but is forgotten after 5 s, so that a
             // late (not dropped) reply to it pays that entry and does not settle the next
-            // write, while a dropped one costs at most one more `NotConfirmed`.
+            // write, while a dropped one costs at most one more `NotConfirmed`. Its natural forget time is kept, so
+            // the early forgetting leaves a ghost (Amendment 3b).
             let forget = Instant::now()
                 .checked_add(super::REPLY_WAIT)
                 .unwrap_or_else(Instant::now);
             for owed in &mut self.status_owed {
                 if owed.seq == write.start_seq && owed.forget > forget {
                     owed.forget = forget;
-                    owed.natural = forget;
                 }
             }
         }

@@ -57,6 +57,9 @@ pub(super) struct Replies {
     owed: Vec<Owed>,
     /// The number the next owed GET gets.
     next_seq: u64,
+    /// Ghosts: the setting and until when an owed GET forgotten before its natural time could
+    /// still be answered.
+    ghosts: Vec<(Want, Instant)>,
 }
 
 /// One owed GET: its setting, its number in the order sent and when it is forgotten.
@@ -65,6 +68,9 @@ struct Owed {
     want: Want,
     seq: u64,
     forget: Instant,
+    /// When it would be forgotten with no hand-over or forgiveness: its expiry plus
+    /// [`OWED_FORGET`]. An entry forgotten before that leaves a ghost (Amendment 3b).
+    natural: Instant,
 }
 
 /// How long after its window closed an owed reply is forgotten (RFCOMM is ordered and reliable).
@@ -134,7 +140,20 @@ impl Replies {
     /// Owed GETs older than their forget time are dropped.
     fn forget_expired(&mut self) {
         let now = Instant::now();
+        for owed in &self.owed {
+            if owed.forget <= now && owed.natural > now {
+                self.ghosts.push((owed.want, owed.natural));
+            }
+        }
         self.owed.retain(|owed| owed.forget > now);
+        self.ghosts.retain(|(_, until)| *until > now);
+    }
+
+    /// Whether a ghost of `want` is live: an entry of that setting was forgotten early and its
+    /// late reply may still come, so no reply confirms a write of it (Amendment 3b).
+    pub(super) fn quarantined(&mut self, want: Want) -> bool {
+        self.forget_expired();
+        self.ghosts.iter().any(|(ghost, _)| *ghost == want)
     }
 
     /// A push arrived: counted, and no GET is answered by it.
@@ -165,6 +184,7 @@ impl Replies {
             want,
             seq: self.next_seq,
             forget,
+            natural: forget,
         });
         self.next_seq = self.next_seq.wrapping_add(1);
     }
@@ -186,13 +206,12 @@ impl Replies {
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
-    /// Whether a GET of `want` numbered `mark` or later is still owed: the write's own read-back.
-    /// A reply that pays no such entry is old (Amendment 3a).
-    pub(super) fn owes_from(&self, want: Want, mark: u64) -> bool {
+    /// A write of `want` ended unanswered after a reply was quarantined for it: a ghost for one
+    /// more reply timeout (Ruling 3b-d).
+    pub(super) fn ghost(&mut self, want: Want) {
         let now = Instant::now();
-        self.owed
-            .iter()
-            .any(|owed| owed.want == want && owed.seq >= mark && owed.forget > now)
+        let until = now.checked_add(GET_WINDOW).unwrap_or(now);
+        self.ghosts.push((want, until));
     }
 
     /// The GET numbered `mark` was a write's read-back that closed undecided after an older reply

@@ -48,12 +48,21 @@
 //!   `NotConfirmed`, and its read-back stays owed for 5 s more when an older reply was paid. An
 //!   owed GET is forgotten 30 s after its window closed; when one is paid, the entry behind it
 //!   takes the earlier forget time (the debt clock does not roll forward under polling). A
-//!   garbled notification never counts as a reply. Residual: a GET the device dropped costs a
-//!   spurious `NotConfirmed` for writes within that time; a notification the device sent after
-//!   the read-back GET but before it handled our SET is not told apart; owed counts start at 0
-//!   on every link. A reply that pays none of the write's own read-back never decides it
-//!   (Amendment 3a). A late reply arriving after the read-back GET went out would pay the write's
-//!   own entry; that needs out-of-order replies, which RFCOMM ordering rules out (accepted).
+//!   garbled notification never counts as a reply. The read-back GET is asked, and waited for,
+//!   only after the first ACK that follows the SET (a device slow to ACK is still answering an
+//!   older request); without that ACK within 5 s the write ends `NotConfirmed`. An entry
+//!   forgotten before its natural time (expiry + 30 s), by the hand-over or by the early
+//!   forgetting of a write's own read-back, leaves a ghost of that setting until then (Amendment
+//!   3b): while one is live no reply confirms a write of it (the write ends `NotConfirmed`), as a
+//!   forgotten read's late reply, which may arrive in order after the read-back GET, cannot be
+//!   told from the write's own. Quarantined replies still pay off their entries (Ruling 3b-c).
+//!   Residual: one dropped reply costs spurious `NotConfirmed` for writes for up to about 70 s
+//!   after the drop (the heal bound the code gives; two drops are accepted at the same bound); a
+//!   notification the device sent after the read-back GET but before it handled our SET is not
+//!   told apart; owed counts start at 0 on every link. A write that ends unanswered after a reply
+//!   was quarantined for it leaves a short ghost until its window end + 5 s (Ruling 3b-d), so
+//!   its own slightly late reply cannot confirm the next write. Residual: its own reply later
+//!   than that, behind a late ghost reply (two late replies in a row), is not told apart.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
@@ -367,6 +376,17 @@ enum Stop {
     Closed,
 }
 
+/// How far a write has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// The SET is out; the read-back GET is not asked yet, so no reply can be its answer.
+    Sent,
+    /// The read-back GET is on the wire (or about to be), so a reply can be its answer.
+    Armed,
+    /// The answer to the read-back GET arrived.
+    Decided,
+}
+
 /// What decides the write in flight. The protocol has no request ids, so the reply to the
 /// write's read-back GET is told by counting: `remaining` replies were owed when the SET went
 /// out, each reply of the setting pays one off (oldest first) and is not the answer; the reply
@@ -377,12 +397,13 @@ struct WriteGate {
     /// The number of the first GET owed from now on: owed GETs below it were sent before the
     /// write, and the replies that pay them off are not its answer.
     mark: u64,
-    /// The read-back GET is on the wire (or about to be), so a reply can be its answer.
-    armed: bool,
+    /// How far the write has got: sent, read-back asked, answered.
+    stage: Stage,
     /// A reply was paid off during the write.
     paid: bool,
-    /// The answer to the read-back GET arrived.
-    decided: bool,
+    /// A reply was quarantined for this write (a ghost was live, Amendment 3b): if it times out
+    /// it leaves a short ghost of its own (Ruling 3b-d).
+    quarantined: bool,
 }
 
 struct Session {
@@ -1025,7 +1046,11 @@ impl Session {
     /// Whether a report of `want` must leave its reading alone: a write of it waits for the
     /// answer to its read-back GET, and this report is not it. Called once per report.
     fn hold_report(&mut self, want: Want, pushed: bool) -> bool {
-        let Some(gate) = self.gate.as_mut().filter(|g| g.want == want && !g.decided) else {
+        let Some(gate) = self
+            .gate
+            .as_mut()
+            .filter(|g| g.want == want && g.stage != Stage::Decided)
+        else {
             return false;
         };
         if pushed {
@@ -1035,11 +1060,16 @@ impl Session {
             gate.paid = true;
             return true;
         }
-        // Only a reply that pays off the write's own read-back decides; one that pays nothing
-        // is old (Amendment 3a).
-        if gate.armed && self.replies.owes_from(want, gate.mark) {
-            gate.decided = true;
-            return false;
+        // Only the first reply to the write's own read-back decides, and none does while a ghost
+        // of the setting is live: it may be a forgotten read's late reply (Amendment 3b). A held
+        // reply still pays off its entry (Ruling 3b-c).
+        if gate.stage == Stage::Armed {
+            if self.replies.quarantined(want) {
+                gate.quarantined = true;
+            } else {
+                gate.stage = Stage::Decided;
+                return false;
+            }
         }
         true
     }
