@@ -6,12 +6,18 @@
 //! The values are synthetic inputs. A frame's L counts its payload plus the sequence number (and
 //! the status byte on a response), as `_encode` :134-147 does.
 
-use dc_core::{Reading, WriteState};
+use super::run_xiaomi;
+use crate::session::COMMAND_CAPACITY;
+use crate::xiaomi_snapshot::xiaomi_unreadable;
+use dc_core::{Clock, DeviceClass, DeviceId, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::xiaomi::models::{
     GestureAction as A, GestureKind as K, NcLevel, NoiseMode, SpatialScene, TransparencyLevel,
     XiaomiEq,
 };
+use dc_transport::{Dir, parse};
 use tokio::sync::oneshot;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, timeout};
 
 use super::*;
 use crate::xiaomi_snapshot::{
@@ -667,4 +673,397 @@ async fn read_back_with_the_old_value_is_not_confirmed() {
             .map(|x| x.noise_control.clone()),
         Some(confirmed(nc(10), snapshot_at(450)))
     );
+}
+
+// derived-upstream: the 6 Pro frames are laid out as above (redmiBudsSocket.js `_setConfig`
+// :647-652, c7d169b). Audit scenario R (write-ordering-audit.md, Xiaomi, via Cambridge Important
+// 2): a notify push that changed the NC level is still unread in `rx` when the command is taken.
+// The SET for "noise cancelling, no strength" must carry the level of that push (07), not the
+// 10 of the init, so the push is read and acknowledged first. Deterministic: the session takes
+// commands before frames (biased select), and the transport's delivery at 300 ms is woken before
+// the test's own wait for 300 ms, so the push is queued in `rx` before the command is sent.
+#[tokio::test(start_paused = true)]
+async fn waiting_push_is_read_before_the_set_is_built() {
+    let mut more = vec![
+        "300 in fe dc ba c7 f4 00 06 30 04 00 0b 01 07 ef".to_owned(),
+        "300 out fe dc ba 04 f4 00 02 00 30 ef".to_owned(),
+    ];
+    more.extend(exchange(300, 0x10, "04 00 0b 01 07", "04 00 0b 01 07"));
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    h.at(300).await;
+    let rx = ask(&h, noise_set(NoiseMode::NoiseCancelling, None));
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: as above. Audit scenario X2 (an earlier request's late reply decides a later
+// write). Write 1 gets no answer to its read-back GET (seq 11) and ends not confirmed at 3440.
+// Write 2 (SET seq 12, GET seq 13) is then decided by the reply to GET 11, which comes late at
+// 3760 and shows the old level 10: that reply is dropped, and the reply to GET 13 confirms.
+#[tokio::test(start_paused = true)]
+async fn late_reply_of_an_expired_read_back_does_not_decide_the_next_write() {
+    let mut more = exchange(190, 0x10, "04 00 0b 01 05", "04 00 0b 01 05");
+    more.pop();
+    more.extend([
+        "3500 out fe dc ba c4 f2 00 06 12 04 00 0b 01 06 ef".to_owned(),
+        "3510 in fe dc ba 04 f2 00 02 00 12 ef".to_owned(),
+        "3750 out fe dc ba c4 f3 00 03 13 00 0b ef".to_owned(),
+        "3760 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 0a ef".to_owned(),
+        "3770 in fe dc ba 04 f3 00 07 00 13 04 00 0b 01 06 ef".to_owned(),
+    ]);
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(3_500).await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(6))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        x(&h.state.borrow()).noise_control,
+        confirmed(nc(6), snapshot_at(3_770))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 3 Pro init (fixture) and its GET frames; a refresh asks for the device
+// info (seq 09), the run info (0a) and the five GETs (0b..0f; the noise control is 0f) again.
+// Amendment 2026-12-01: an unanswered read never refuses or blocks a write. The refresh's reads
+// of the noise control are unanswered when the write goes out (SET seq 10, read-back GET seq 11).
+// The late read reply (seq 0f) shows the target value `0b 01 03` and does not decide the write:
+// only the reply to its own read-back (seq 11, still the old `0b 02 01`) does, so it is not
+// confirmed.
+#[tokio::test(start_paused = true)]
+async fn unanswered_read_does_not_block_or_decide_a_write() {
+    let mut lines = body(THREE_PRO);
+    lines.extend(
+        [
+            "110 out fe dc ba c4 02 00 05 09 ff ff ff ff ef",
+            "110 out fe dc ba c4 09 00 05 0a ff ff ff ff ef",
+            "110 out fe dc ba c4 f3 00 03 0b 00 02 ef",
+            "110 out fe dc ba c4 f3 00 03 0c 00 03 ef",
+            "110 out fe dc ba c4 f3 00 03 0d 00 04 ef",
+            "110 out fe dc ba c4 f3 00 03 0e 00 0a ef",
+            "110 out fe dc ba c4 f3 00 03 0f 00 0b ef",
+            "150 out fe dc ba c4 f2 00 06 10 04 00 0b 01 03 ef",
+            "160 in fe dc ba 04 f2 00 02 00 10 ef",
+            "170 in fe dc ba 04 f3 00 07 00 0f 04 00 0b 01 03 ef",
+            "400 out fe dc ba c4 f3 00 03 11 00 0b ef",
+            "410 in fe dc ba 04 f3 00 07 00 11 04 00 0b 02 01 ef",
+        ]
+        .map(str::to_owned),
+    );
+    let mut h = start(&fixture_of(&lines), None).await;
+    h.until("the init", three_pro_init_done).await;
+    h.commands.try_send(SessionCommand::Refresh).unwrap();
+    h.at(150).await;
+    let rx = ask(
+        &h,
+        noise_set(
+            NoiseMode::NoiseCancelling,
+            Some(ModeStrength::Nc(NcLevel::Adaptive)),
+        ),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro read-back GET (seq 11) is answered with a frame cut to its config
+// type, as the undecodable-reply test above lays it out (redmiBudsSocket.js config replies
+// :566-640, c7d169b). Re-review N1: an undecodable read-back ends the write not confirmed at
+// once (the reading says the reply was invalid), and nothing is sent again.
+#[tokio::test(start_paused = true)]
+async fn undecodable_read_back_is_not_confirmed() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 05 00 11 03 00 0b ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        x(&h.state.borrow()).noise_control,
+        Reading::Error(ReadError::InvalidValue {
+            what: "noise control reply",
+            raw: 0
+        })
+    );
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 3 Pro init and its GET frames as in the test above (redmiBudsSocket.js
+// c7d169b); the in-ear notify is the 6 Pro fixture's push at 1390 (`03 00 0c 0c`, no noise
+// field). Review I1: a push settles a write only if it carried the write's field. Here the late
+// read reply (seq 0f) shows the target; a notify that carries only the in-ear state arrives next
+// and must not confirm the write; the write's own read-back (seq 11) shows the old value, so the
+// write is not confirmed.
+#[tokio::test(start_paused = true)]
+async fn push_without_the_write_field_does_not_confirm_a_write() {
+    let mut lines = body(THREE_PRO);
+    lines.extend(
+        [
+            "110 out fe dc ba c4 02 00 05 09 ff ff ff ff ef",
+            "110 out fe dc ba c4 09 00 05 0a ff ff ff ff ef",
+            "110 out fe dc ba c4 f3 00 03 0b 00 02 ef",
+            "110 out fe dc ba c4 f3 00 03 0c 00 03 ef",
+            "110 out fe dc ba c4 f3 00 03 0d 00 04 ef",
+            "110 out fe dc ba c4 f3 00 03 0e 00 0a ef",
+            "110 out fe dc ba c4 f3 00 03 0f 00 0b ef",
+            "150 out fe dc ba c4 f2 00 06 10 04 00 0b 01 03 ef",
+            "160 in fe dc ba 04 f2 00 02 00 10 ef",
+            "170 in fe dc ba 04 f3 00 07 00 0f 04 00 0b 01 03 ef",
+            "200 in fe dc ba c7 f4 00 05 31 03 00 0c 0c ef",
+            "200 out fe dc ba 04 f4 00 02 00 31 ef",
+            "400 out fe dc ba c4 f3 00 03 11 00 0b ef",
+            "410 in fe dc ba 04 f3 00 07 00 11 04 00 0b 02 01 ef",
+        ]
+        .map(str::to_owned),
+    );
+    let mut h = start(&fixture_of(&lines), None).await;
+    h.until("the init", three_pro_init_done).await;
+    h.commands.try_send(SessionCommand::Refresh).unwrap();
+    h.at(150).await;
+    let rx = ask(
+        &h,
+        noise_set(
+            NoiseMode::NoiseCancelling,
+            Some(ModeStrength::Nc(NcLevel::Adaptive)),
+        ),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as in the late-reply test above. Review M1: a late reply to
+// the read-back of an earlier write (seq 11, 3760 ms, level 10) arrives while write 2 is in
+// flight. It is dropped: it does not touch the write's reading, which stays pending until the
+// reply to write 2's own read-back (seq 13, 3770 ms) confirms it.
+#[tokio::test(start_paused = true)]
+async fn late_reply_is_dropped_and_leaves_the_pending_write_alone() {
+    let mut more = exchange(190, 0x10, "04 00 0b 01 05", "04 00 0b 01 05");
+    more.pop();
+    more.extend([
+        "3500 out fe dc ba c4 f2 00 06 12 04 00 0b 01 06 ef".to_owned(),
+        "3510 in fe dc ba 04 f2 00 02 00 12 ef".to_owned(),
+        "3750 out fe dc ba c4 f3 00 03 13 00 0b ef".to_owned(),
+        "3760 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 0a ef".to_owned(),
+        "3770 in fe dc ba 04 f3 00 07 00 13 04 00 0b 01 06 ef".to_owned(),
+    ]);
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(3_500).await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(6))),
+    );
+    h.at(3_765).await;
+    assert!(matches!(
+        x(&h.state.borrow()).noise_control,
+        Reading::Value {
+            value: WriteState::Pending { .. },
+            ..
+        }
+    ));
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M4: a frame the earbuds start themselves
+// (kind c7, not a response) that carries the config GET's opcode and the read-back's sequence
+// number (11) is not the read-back: the SET of 5 is decided by the real reply at 450 ms, which
+// shows level 10, so it is not confirmed.
+#[tokio::test(start_paused = true)]
+async fn earbuds_initiated_frame_with_the_read_back_seq_does_not_decide_a_write() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "445 in fe dc ba c7 f3 00 06 11 04 00 0b 01 05 ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 0a ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M2: write 1's read-back (GET seq 11 at 440
+// ms) is never answered, so its window closes at 3440 ms. A second write asked for at that very
+// instant finds the first one over (not confirmed) and goes out, instead of being refused as
+// pending: an expired timer fires before a command is taken.
+#[tokio::test(start_paused = true)]
+async fn write_asked_at_the_deadline_of_the_previous_one_is_not_refused() {
+    let mut more = exchange(190, 0x10, "04 00 0b 01 05", "04 00 0b 01 05");
+    more.pop();
+    more.extend(exchange(3_440, 0x12, "04 00 0b 01 06", "04 00 0b 01 06"));
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let first = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    h.at(3_440).await;
+    let second = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(6))),
+    );
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M1-r2: the reply to the read-back (GET seq
+// 11, sent at 440 ms) arrives at 3440 ms, exactly when the write's window closes. It is received
+// in time, so it decides the write: confirmed.
+#[tokio::test(start_paused = true)]
+async fn reply_at_the_settle_deadline_confirms() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "3440 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 05 ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: the 6 Pro init (fixture) and its notify frames as above (redmiBudsSocket.js
+// c7d169b). Review M3-r2 (H): the session's send side holds one frame, so the acknowledgement of
+// the first push (level 07, seq 30) waits for room. The test lets a second push (level 08, seq
+// 31) reach the session while that acknowledgement is waiting, so a drain that looks once misses
+// it. The SET with no strength must carry the level of the second push. The link is driven by
+// hand, not by the recorded transport, because the transport cannot deliver during a send.
+#[tokio::test(start_paused = true)]
+async fn push_that_arrives_while_a_push_is_acknowledged_is_read_before_the_set() {
+    let lines = parse(&fixture_of(&six_pro_init())).unwrap().lines;
+    let last_out = lines.iter().rposition(|l| l.dir == Dir::Out).unwrap();
+    let (to_session, rx) = mpsc::channel::<Vec<u8>>(64);
+    let (tx, mut from_session) = mpsc::channel::<Vec<u8>>(1);
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let mut seed = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        Some("Studio Buds".to_owned()),
+        None,
+        Some(DeviceClass::Earbuds),
+    );
+    xiaomi_unreadable(&mut seed, None, &ReadError::NotConnected);
+    let (state_tx, mut state) = watch::channel(seed);
+    let (commands, command_rx) = mpsc::channel(COMMAND_CAPACITY);
+    let _session = tokio::spawn(run_xiaomi(
+        dc_transport::Link { rx, tx },
+        clock,
+        state_tx,
+        command_rx,
+        challenge(),
+    ));
+    // The init, played by hand; the last request is left unread, so the send side is full.
+    for (i, line) in lines.iter().enumerate() {
+        match line.dir {
+            Dir::In => to_session.send(line.bytes.clone()).await.unwrap(),
+            Dir::Out if i == last_out => {}
+            Dir::Out => {
+                from_session.recv().await.unwrap();
+            }
+        }
+    }
+    timeout(
+        Duration::from_secs(60),
+        state.wait_for(|s| {
+            s.xiaomi
+                .as_ref()
+                .is_some_and(|x| x.custom_eq.value().is_some())
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (reply, _answer) = oneshot::channel();
+    to_session
+        .try_send(parse_hex("fe dc ba c7 f4 00 06 30 04 00 0b 01 07 ef"))
+        .unwrap();
+    commands
+        .try_send(SessionCommand::Set(
+            Setting::Xiaomi(noise_set(NoiseMode::NoiseCancelling, None)),
+            reply,
+        ))
+        .unwrap();
+    // The session takes the command, drains, and waits to acknowledge the first push.
+    for _ in 0..5 {
+        tokio::task::yield_now().await;
+    }
+    to_session
+        .try_send(parse_hex("fe dc ba c7 f4 00 06 31 04 00 0b 01 08 ef"))
+        .unwrap();
+    let mut sent = Vec::new();
+    while sent.len() < 4 {
+        match timeout(Duration::from_secs(1), from_session.recv()).await {
+            Ok(Some(frame)) => sent.push(frame),
+            Ok(None) | Err(_) => break,
+        }
+    }
+    assert_eq!(
+        sent.last(),
+        Some(&parse_hex("fe dc ba c4 f2 00 06 10 04 00 0b 01 08 ef")),
+        "{sent:x?}"
+    );
+}
+
+fn parse_hex(text: &str) -> Vec<u8> {
+    text.split(' ')
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+// derived-upstream: the 6 Pro frames as above. Review M3-r2 (F): a truncated config reply of
+// kind 05 (neither a request nor a response kind) with the read-back's sequence number (11) is
+// not the read-back, so it does not end the write; the real reply at 450 ms (kind 04) shows
+// level 5 and confirms.
+#[tokio::test(start_paused = true)]
+async fn undecodable_frame_of_a_non_response_kind_does_not_end_the_write() {
+    let more = vec![
+        "190 out fe dc ba c4 f2 00 06 10 04 00 0b 01 05 ef".to_owned(),
+        "200 in fe dc ba 04 f2 00 02 00 10 ef".to_owned(),
+        "440 out fe dc ba c4 f3 00 03 11 00 0b ef".to_owned(),
+        "445 in fe dc ba 05 f3 00 05 00 11 03 00 0b ef".to_owned(),
+        "450 in fe dc ba 04 f3 00 07 00 11 04 00 0b 01 05 ef".to_owned(),
+    ];
+    let mut h = start(&stream(six_pro_init(), more), None).await;
+    h.init_done().await;
+    let rx = ask(
+        &h,
+        noise_set(NoiseMode::NoiseCancelling, Some(ModeStrength::NcLevel(5))),
+    );
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

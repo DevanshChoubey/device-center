@@ -694,12 +694,17 @@ fn challenge_of(payload: &[u8]) -> Result<[u8; 16], MessageError> {
     first_n(rest, "challenge")
 }
 
+/// Whether the frame is a response (to a request of ours), not a frame the earbuds start.
+pub fn is_response(frame: &Frame) -> bool {
+    frame.kind == RESPONSE || frame.kind == EARBUDS_RESPONSE
+}
+
 /// Decodes one frame from the earbuds.
 ///
 /// # Errors
 /// A [`MessageError`] when the payload is shorter than the message needs.
 pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
-    let is_response = frame.kind == RESPONSE || frame.kind == EARBUDS_RESPONSE;
+    let is_response = is_response(frame);
     let payload = frame.payload.as_slice();
     Ok(match frame.opcode {
         OP_AUTH_CHALLENGE if is_response => Message::AuthResponse(challenge_of(payload)?),

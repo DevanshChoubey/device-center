@@ -27,14 +27,15 @@
 //! - With no reply in time every reading that was never answered is `Error(NoReply)`; the
 //!   session listens on, and a late reply is applied as any other.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceClass, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::xiaomi::frame::{Decoder, Frame};
 use dc_protocol::xiaomi::messages::{
-    ConfigType, DeviceInfo, Message, Request, decode, firmware_text, undecodable_config,
+    ConfigType, DeviceInfo, Message, Request, decode, firmware_text, is_response,
+    undecodable_config,
 };
 use dc_protocol::xiaomi::models::{Immersive, NoiseMode, XiaomiModel, model_for};
 use dc_transport::Link;
@@ -65,6 +66,8 @@ const INFO_GAP: Duration = Duration::from_millis(300);
 const INFO_ASKS: u8 = 5;
 /// How long after the last init request an unanswered reading is "no reply".
 const READ_WAIT: Duration = Duration::from_secs(1);
+/// Most passes a drain makes before the write goes out; what is left is handled in the loop.
+const DRAIN_PASSES: usize = 8;
 /// The `REPORT_STATUS` opcode (`redmiBudsConfig.js:84`).
 const OP_REPORT: u8 = 0x0E;
 /// The `NOTIFY_CONFIG` opcode (`redmiBudsConfig.js:89`).
@@ -117,6 +120,58 @@ enum Due {
     WriteSettle,
 }
 
+/// What a request of ours waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Awaited {
+    /// The reply to a GET of this config.
+    Config(ConfigType),
+    /// The reply to the run info request, which carries the noise control.
+    RunInfo,
+}
+
+impl Awaited {
+    /// The config whose reading the reply feeds.
+    fn config(self) -> ConfigType {
+        match self {
+            Awaited::Config(config) => config,
+            Awaited::RunInfo => ConfigType::Anc,
+        }
+    }
+}
+
+/// Why a request was sent, which decides what its reply may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// An init or refresh read: the reply is an ordinary reading, and no write of the same
+    /// setting starts until it came.
+    Read,
+    /// The read-back of the write in flight: its reply decides that write.
+    ReadBack,
+    /// The read-back of a write that is over (it ended before the reply): the reply is late and
+    /// never settles a later write.
+    Abandoned,
+}
+
+/// A request of ours whose reply has not come. Replies echo our sequence number, so the number
+/// is the identity of the request.
+#[derive(Debug, Clone, Copy)]
+struct Outstanding {
+    awaited: Awaited,
+    role: Role,
+}
+
+/// What a reply is, against the requests we still wait for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Claim {
+    /// The reply to the read-back of the write in flight.
+    ReadBack,
+    /// An ordinary reply, or a frame that answers nothing we sent.
+    Plain,
+    /// The reply to a request that was given up on: dropped while a write of that setting is in
+    /// flight, so it cannot decide that write; otherwise it is as any reply.
+    Late,
+}
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -147,6 +202,8 @@ struct Session {
     write: Option<PendingWrite>,
     /// The strengths the earbuds last confirmed per mode.
     strengths: Strengths,
+    /// The GET and run info requests not answered yet, by our sequence number.
+    requests: HashMap<u8, Outstanding>,
 }
 
 impl Session {
@@ -178,6 +235,7 @@ impl Session {
             reads_due: None,
             write: None,
             strengths: Strengths::default(),
+            requests: HashMap::new(),
         }
     }
 
@@ -204,6 +262,10 @@ impl Session {
             } else {
                 visit(s, &mut Stale(now));
                 visit(s, &mut NotBusy);
+                // "Not reported" was said about an earlier link's device info.
+                if s.firmware == Reading::Error(ReadError::NotReported) {
+                    s.firmware = Reading::Error(ReadError::NotReadYet);
+                }
             }
         });
     }
@@ -217,13 +279,24 @@ impl Session {
                 self.handle_frame(frame).await?;
                 continue;
             }
+            // A deadline that has passed is dealt with before anything else is taken, so a flood
+            // of commands or frames cannot hold a write's window open.
+            self.fire_expired().await?;
             let due = self.next_due();
+            // Commands first: a write drains what is waiting before it is built, so which of
+            // the two is taken first cannot change its outcome, and the order is fixed.
             tokio::select! {
-                chunk = self.rx.recv() => self.receive(chunk)?,
+                biased;
                 command = self.commands.recv() => match command {
-                    Some(command) => self.command(command).await?,
+                    // The select may have woken for the command and a deadline at once: the
+                    // write the deadline belongs to is over before the command is looked at.
+                    Some(command) => {
+                        self.fire_expired().await?;
+                        self.command(command).await?;
+                    }
                     None => return Err(Stop::Closed),
                 },
+                chunk = self.rx.recv() => self.receive(chunk)?,
                 () = wait_for(due.map(|(at, _)| at)) => {
                     if let Some((_, which)) = due {
                         self.fire(which).await?;
@@ -231,6 +304,17 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// Fires every timer whose deadline has passed, earliest first.
+    async fn fire_expired(&mut self) -> Result<(), Stop> {
+        while let Some((at, which)) = self.next_due() {
+            if at > Instant::now() {
+                break;
+            }
+            self.fire(which).await?;
+        }
+        Ok(())
     }
 
     /// The earliest timer that is set.
@@ -271,7 +355,12 @@ impl Session {
                 self.state.send_modify(|s| visit(s, &mut NoReply));
             }
             Due::WriteGet => self.read_back().await?,
-            Due::WriteSettle => self.conclude(false),
+            Due::WriteSettle => {
+                // What the earbuds already sent counts: a reply received at the deadline is
+                // not late.
+                self.drain().await?;
+                self.conclude(false);
+            }
         }
         Ok(())
     }
@@ -304,6 +393,79 @@ impl Session {
         self.send_init(model).await
     }
 
+    /// Reads everything the earbuds already sent, and handles it, before a write is built: the
+    /// SET must start from what they said last, and nothing they said before it may count as an
+    /// answer to it.
+    pub(super) async fn drain(&mut self) -> Result<(), Stop> {
+        // The write's own deadline, when it has not passed yet, ends the drain (Amendment 2(c)).
+        let limit = self
+            .write
+            .as_ref()
+            .and_then(|w| w.get_due.or(w.settle_due))
+            .filter(|at| *at > Instant::now());
+        // Handling a frame awaits the send of its acknowledgement, and more can arrive meanwhile:
+        // go on until both the channel and the inbox are empty, but not for ever.
+        for _ in 0..DRAIN_PASSES {
+            let mut any = false;
+            while let Ok(chunk) = self.rx.try_recv() {
+                self.receive(Some(chunk))?;
+                any = true;
+            }
+            while let Some(frame) = self.inbox.pop_front() {
+                self.handle_frame(frame).await?;
+                any = true;
+                if limit.is_some_and(|at| at <= Instant::now()) {
+                    return Ok(());
+                }
+            }
+            if !any {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Matches a reply to the request it answers (by the sequence number it echoes) and
+    /// forgets that request.
+    fn claim(&mut self, seq: u8, awaited: Option<Awaited>) -> Claim {
+        let Some(awaited) = awaited else {
+            return Claim::Plain;
+        };
+        match self.requests.get(&seq) {
+            Some(o) if o.awaited == awaited => {
+                let role = o.role;
+                self.requests.remove(&seq);
+                match role {
+                    Role::Read => Claim::Plain,
+                    Role::ReadBack => Claim::ReadBack,
+                    Role::Abandoned => Claim::Late,
+                }
+            }
+            Some(_) | None => Claim::Plain,
+        }
+    }
+
+    /// Whether the reply is the read-back of the write in flight; `None` when it is a late
+    /// reply that must not touch the write's reading.
+    fn claim_reply(&mut self, frame: &Frame, message: &Message) -> Option<bool> {
+        // Only a response echoes the sequence number of a request of ours; a frame the earbuds
+        // start themselves carries their own.
+        let awaited = if is_response(frame) {
+            awaited_by_reply(message)
+        } else {
+            None
+        };
+        let claim = self.claim(frame.seq, awaited);
+        if claim == Claim::Late && awaited.is_some_and(|a| self.is_writing(a.config())) {
+            debug!(
+                opcode = frame.opcode,
+                "late reply to a request given up on; dropped"
+            );
+            return None;
+        }
+        Some(claim == Claim::ReadBack)
+    }
+
     fn receive(&mut self, chunk: Option<Vec<u8>>) -> Result<(), Stop> {
         let Some(bytes) = chunk else {
             return Err(Stop::LinkLost);
@@ -327,6 +489,15 @@ impl Session {
             }
         };
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
+        if let Some(awaited) = awaited_by_request(request) {
+            self.requests.insert(
+                self.seq,
+                Outstanding {
+                    awaited,
+                    role: Role::Read,
+                },
+            );
+        }
         if uses_our_seq(request) {
             self.seq = self.seq.wrapping_add(1);
         }
@@ -343,7 +514,9 @@ impl Session {
             self.undecodable(&frame);
             return Ok(());
         };
-        let readback = self.is_readback(&message);
+        let Some(readback) = self.claim_reply(&frame, &message) else {
+            return Ok(());
+        };
         for step in self.handshake.on(&message) {
             match step {
                 Step::Send(request) => self.send(&request).await?,
@@ -363,9 +536,15 @@ impl Session {
             debug!("message before the handshake was confirmed; ignored");
             return Ok(());
         }
+        // A push settles a write only when it carried the write's field: the noise control for
+        // a noise control write. A battery or in-ear push says nothing about it.
+        let push = matches!(
+            message,
+            Message::Report { noise: Some(_), .. } | Message::Notify { noise: Some(_), .. }
+        ) && self.is_writing(ConfigType::Anc);
         self.apply(message).await?;
         self.remember_strengths();
-        self.settle_write(readback);
+        self.settle_write(readback, push);
         Ok(())
     }
 
@@ -378,6 +557,12 @@ impl Session {
         let Some((config, raw)) = undecodable_config(frame) else {
             return;
         };
+        let awaited = is_response(frame).then_some(Awaited::Config(config));
+        let claim = self.claim(frame.seq, awaited);
+        if claim == Claim::Late && self.is_writing(config) {
+            debug!("late undecodable reply to a request given up on; dropped");
+            return;
+        }
         if self.model.is_none() {
             return;
         }
@@ -386,8 +571,7 @@ impl Session {
                 apply_undecodable(x, config, raw);
             }
         });
-        let readback = self.write_is_read_back_by(config);
-        self.settle_write(readback);
+        self.settle_write(claim == Claim::ReadBack, false);
     }
 
     /// Remembers the strength the earbuds confirmed for the mode they are in, so a later switch
@@ -543,6 +727,20 @@ impl Session {
             if let (Some(model), Some(bytes)) = (model, info.battery) {
                 apply_battery(s, model, bytes, freshness);
             }
+            // The info came without a firmware entry: it is not coming, and the reading must
+            // not wait for it for the whole link.
+            if info.firmware.is_none()
+                && matches!(
+                    s.firmware,
+                    Reading::Error(ReadError::NotReadYet | ReadError::NoReply)
+                        | Reading::Value {
+                            freshness: Freshness::Stale { .. },
+                            ..
+                        }
+                )
+            {
+                s.firmware = Reading::Error(ReadError::NotReported);
+            }
         });
         if let Some(model) = start_init {
             self.send_init(model).await?;
@@ -645,6 +843,38 @@ fn is_handshake(message: &Message) -> bool {
         | Message::Config(_)
         | Message::SetAck { .. }
         | Message::Unknown { .. } => false,
+    }
+}
+
+/// What the request waits for an answer to, when it is one we track.
+fn awaited_by_request(request: &Request) -> Option<Awaited> {
+    match request {
+        Request::Get(config) => Some(Awaited::Config(*config)),
+        Request::RunInfo => Some(Awaited::RunInfo),
+        Request::AuthChallenge(_)
+        | Request::AuthAnswer { .. }
+        | Request::AuthConfirm
+        | Request::AuthConfirmAck { .. }
+        | Request::StatusAck { .. }
+        | Request::DeviceInfo
+        | Request::Set(_) => None,
+    }
+}
+
+/// What request the message answers, when it is a reply we track.
+fn awaited_by_reply(message: &Message) -> Option<Awaited> {
+    match message {
+        Message::Config(reply) => Some(Awaited::Config(reply.config())),
+        Message::RunInfo { .. } => Some(Awaited::RunInfo),
+        Message::DeviceInfo(_)
+        | Message::Report { .. }
+        | Message::Notify { .. }
+        | Message::SetAck { .. }
+        | Message::AuthChallenge { .. }
+        | Message::AuthResponse(_)
+        | Message::AuthConfirmed
+        | Message::AuthConfirmRequest { .. }
+        | Message::Unknown { .. } => None,
     }
 }
 

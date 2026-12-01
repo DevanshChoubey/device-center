@@ -92,7 +92,7 @@ three columns are empty):
 - Hardware checklist for the first Xiaomi or Redmi owner (record firmware, OS and date; then
   `dc record` a session and commit it as an observed fixture):
   - Does the handshake pass, and in what order do the earbuds send their challenge and confirm?
-  - Do replies echo our sequence number (plan call 2)? Is byte 0 of a GET reply a length (call 12)?
+  - Do replies echo our sequence number (plan call 2), and is the kind of a GET reply `04` or `07`? Is byte 0 of a GET reply a length (call 12)?
   - Does `GET 0x25` return adaptive NC (call 8)? Does the Redmi Buds 8 Lite answer `GET 0x0B`?
   - Does every write confirm by read-back, and does the device send an `F2` response?
   - What modalias does BlueZ report (could the model be known before connecting)?
