@@ -248,7 +248,14 @@ pub(crate) fn start(
         shared: Arc::clone(shared),
         generation: Some(target.generation),
     };
-    let attempt = Attempt::new(shared, id, target, view_tx, answers, cancel, slot);
+    // The caller is a front end's thread, outside the runtime. `Instant::now` there reads the
+    // wall clock, not the runtime's: the deadline would start from a different clock than the one
+    // that runs it (on a paused test clock, seconds late on a loaded machine). Enter the runtime so
+    // the deadline is on the same clock as the task.
+    let attempt = {
+        let _runtime = shared.runtime().enter();
+        Attempt::new(shared, id, target, view_tx, answers, cancel, slot)
+    };
     shared.runtime().spawn(attempt.run());
     Ok(Pairing {
         view,
