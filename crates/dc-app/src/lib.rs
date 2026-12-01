@@ -30,7 +30,6 @@ use crate::args::Args;
 use crate::boot::{Boot, Source};
 use crate::core::{AppCore, CloseStep};
 use crate::paint::svg::Svgs;
-use crate::prefs::Prefs;
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
 
@@ -57,12 +56,10 @@ impl DcApp {
         // The system zone, or UTC when the system has none, which shows times as UTC rather than
         // guessing.
         let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
-        // The stored choice is read here, before the first frame, so the window opens in the
-        // theme the user chose. It is one read of a file of at most 4 KiB, made before any UI
-        // exists; every later write is on the settings thread.
+        // The stored choice is read and applied here, before the first frame (see
+        // `prefs::start_up`), so the window opens in the theme the user chose.
         let dir = boot::system_data_dir().ok();
-        let prefs = dir.as_deref().map_or_default(Prefs::load);
-        prefs::apply(&cc.egui_ctx, prefs.appearance);
+        let prefs = prefs::start_up(&cc.egui_ctx, dir.as_deref());
         Self {
             core: AppCore::new(boot, clock, tz).with_prefs(prefs, dir),
             closing: false,

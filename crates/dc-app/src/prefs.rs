@@ -12,12 +12,13 @@
 use std::fs::{self, File};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 /// The file name inside the data directory.
 pub const FILE: &str = "settings";
-/// A settings file longer than this is read only up to here; the rest is ignored.
+/// Only this many bytes of the file are read; a line the limit cuts through is dropped.
 pub const MAX_BYTES: u64 = 4096;
 
 /// The key of [`Appearance`] in the file.
@@ -94,6 +95,23 @@ pub fn apply(ctx: &egui::Context, appearance: Appearance) {
     }
 }
 
+/// Reads the stored preferences and makes `ctx` draw them, before the first frame.
+///
+/// This is the one read made on the UI thread: it runs before the window draws, on a file of at
+/// most [`MAX_BYTES`], so the first frame is already in the stored theme.
+pub fn start_up(ctx: &egui::Context, dir: Option<&Path>) -> Prefs {
+    let prefs = dir.map_or_default(Prefs::load);
+    apply(ctx, prefs.appearance);
+    prefs
+}
+
+/// A temp file name no other save (this process's, or another instance's) uses.
+fn temp_name() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{FILE}.{}.{n}.tmp", std::process::id())
+}
+
 /// Everything stored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
@@ -121,16 +139,31 @@ impl Prefs {
         format!("{APPEARANCE_KEY}={}\n", self.appearance.key())
     }
 
-    /// Reads `dir/settings`. A missing, unreadable, over-long or not-UTF-8 file gives the
-    /// defaults.
+    /// Reads `dir/settings`. Only the first [`MAX_BYTES`] are read, and when the file is longer
+    /// than that the line the limit cuts through is dropped, so a cut never makes a different
+    /// value. A missing, unreadable, not-regular (a FIFO would block the open), or not-UTF-8 file
+    /// gives the defaults.
     pub fn load(dir: &Path) -> Self {
-        let mut bytes = Vec::new();
-        let read =
-            File::open(dir.join(FILE)).and_then(|f| f.take(MAX_BYTES).read_to_end(&mut bytes));
-        match (read, String::from_utf8(bytes)) {
-            (Ok(_), Ok(text)) => Self::parse(&text),
-            _ => Self::default(),
+        let path = dir.join(FILE);
+        if !fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+            return Self::default();
         }
+        let mut bytes = Vec::new();
+        if File::open(&path)
+            .and_then(|f| f.take(MAX_BYTES).read_to_end(&mut bytes))
+            .is_err()
+        {
+            return Self::default();
+        }
+        if u64::try_from(bytes.len()).is_ok_and(|n| n >= MAX_BYTES) {
+            // Maybe cut: keep whole lines only.
+            let whole = bytes
+                .iter()
+                .rposition(|b| *b == b'\n')
+                .map_or(0, |i| i.saturating_add(1));
+            bytes.truncate(whole);
+        }
+        String::from_utf8(bytes).map_or_else(|_| Self::default(), |t| Self::parse(&t))
     }
 
     /// Writes `dir/settings` whole: to a new file beside it, then renamed over it, so a crash
@@ -140,12 +173,14 @@ impl Prefs {
     /// The I/O error of creating the directory, writing or renaming.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
-        let temp = dir.join(format!("{FILE}.tmp"));
+        let temp = dir.join(temp_name());
         let mut file = File::create(&temp)?;
         file.write_all(self.render().as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temp, dir.join(FILE))
+        fs::rename(&temp, dir.join(FILE)).inspect_err(|_| {
+            let _ = fs::remove_file(&temp);
+        })
     }
 }
 
@@ -257,6 +292,10 @@ impl Default for Settings {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "test byte counts of a few thousand"
+)]
 mod tests {
     use super::*;
 
@@ -308,12 +347,75 @@ mod tests {
         assert_eq!(Prefs::parse(text).appearance, Appearance::Light);
     }
 
+    fn padded(before: usize, line: &str, tail: usize) -> String {
+        // `before` bytes of comment lines, then `line`, then `tail` more bytes of comment.
+        let comments = |n: usize| {
+            let mut out = String::new();
+            if n % 2 == 1 {
+                out.push('\n');
+            }
+            while out.len() + 2 <= n {
+                out.push_str("#\n");
+            }
+            out
+        };
+        format!("{}{line}\n{}", comments(before), comments(tail))
+    }
+
     #[test]
-    fn a_value_past_the_size_limit_is_not_read() {
+    fn only_the_first_max_bytes_are_read_and_a_line_cut_by_the_limit_is_ignored() {
+        let max = usize::try_from(MAX_BYTES).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let text = format!("{}appearance=dark\n", "#".repeat(5000));
-        fs::write(dir.path().join(FILE), text).unwrap();
+        let write = |text: String| fs::write(dir.path().join(FILE), text).unwrap();
+        // A whole line inside the limit is read, however long the file is after it.
+        write(padded(100, "appearance=light", 100_000));
+        assert_eq!(Prefs::load(dir.path()).appearance, Appearance::Light);
+        // A line that ends exactly at the limit is read.
+        let line = "appearance=dark";
+        write(padded(max - line.len() - 1, line, 100_000));
+        assert_eq!(Prefs::load(dir.path()).appearance, Appearance::Dark);
+        // A whole line wholly past the limit is not.
+        write(padded(max + 10, "appearance=light", 100));
         assert_eq!(Prefs::load(dir.path()).appearance, Appearance::System);
+        // A line the limit cuts through is not read either, even where the cut leaves a valid
+        // value ("appearance=dark" cut from "appearance=darkness").
+        let cut = "appearance=darkness";
+        write(padded(max - "appearance=dark".len(), cut, 100));
+        assert_eq!(Prefs::load(dir.path()).appearance, Appearance::System);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_not_regular_is_not_opened() {
+        // A directory named `settings` (a FIFO would block `open`; both are not regular files).
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(FILE)).unwrap();
+        assert_eq!(Prefs::load(dir.path()).appearance, Appearance::System);
+    }
+
+    #[test]
+    fn two_saves_use_different_temp_files() {
+        assert_ne!(temp_name(), temp_name());
+    }
+
+    #[test]
+    fn start_up_applies_the_stored_theme_before_any_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        for appearance in Appearance::ALL {
+            Prefs { appearance }.save(dir.path()).unwrap();
+            let ctx = egui::Context::default();
+            let prefs = start_up(&ctx, Some(dir.path()));
+            assert_eq!(prefs.appearance, appearance);
+            assert_eq!(ctx.options(|o| o.theme_preference), appearance.preference());
+        }
+        // No data directory: System, applied.
+        let ctx = egui::Context::default();
+        ctx.set_theme(egui::ThemePreference::Light);
+        assert_eq!(start_up(&ctx, None).appearance, Appearance::System);
+        assert_eq!(
+            ctx.options(|o| o.theme_preference),
+            egui::ThemePreference::System
+        );
     }
 
     #[test]
