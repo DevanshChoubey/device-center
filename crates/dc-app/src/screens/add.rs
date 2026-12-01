@@ -14,6 +14,7 @@ use super::home::{HEAD_PAD_TOP, HEAD_SUB_MARGIN_TOP, head_line};
 use crate::add::AddIntent;
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
+use crate::paint::skeleton::paint_block;
 use crate::paint::spinner::spinner;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::theme::color::{Mix, mix};
@@ -25,6 +26,7 @@ use crate::view::add::{
     RowView, ToneKind, add_view, list_behind, tip_text,
 };
 use crate::view::device::{FreshKind, FreshLine};
+use crate::view::skeleton::{MODEL_NOT_READ_YET, SEARCHING};
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::button::{BtnKind, btn, btn_sized};
 use crate::widgets::empty_state::empty_state;
@@ -350,12 +352,17 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
     }
     // Everything the scan found is hidden by the audio filter: no rows, but the line below still
     // offers them (gap row for the filtered-empty list).
-    if !rows.is_empty() {
+    // While the scan runs, one more row is a placeholder for the next device found (mock
+    // `skAddRow` after the rows, design/mock/index.html:1269, commit c447411).
+    if !rows.is_empty() || !ended {
         group(ui, pal, |ui| {
             for r in rows {
                 if let Some(i) = scan_row(ui, r, svgs, pal) {
                     intent = Some(i);
                 }
+            }
+            if !ended {
+                scan_row_loading(ui, svgs, pal);
             }
         });
     }
@@ -365,6 +372,55 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
     footnote_of(ui, NOTE, pal);
     intent
 }
+
+/// The placeholder row of a scan that is still running (mock `skAddRow`, :1232): a title block
+/// (150 x 13), a line block (250 x 10) and the two action blocks (54 x 20 and 64 x 26 pills).
+fn scan_row_loading(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
+    const TITLE: (f32, f32, f32) = (150.0, 13.0, 6.0);
+    const LINE: (f32, f32, f32) = (250.0, 10.0, 5.0);
+    const TAG: (f32, f32) = (54.0, 20.0);
+    const BUTTON: (f32, f32) = (64.0, 26.0);
+    // A blank title and line give the row the height of a scanned device's.
+    let spec = RowSpec {
+        icon: None,
+        title: "\u{a0}",
+        sub: Some("\u{a0}"),
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    let response = row_with(ui, svgs, &spec, pal, |ui| {
+        ui.spacing_mut().item_spacing.x = ROW_ACTIONS_GAP;
+        for (w, h) in [BUTTON, TAG] {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+            paint_block(ui.painter(), rect, h / 2.0, pal);
+        }
+    });
+    let left = response.rect.left() + crate::theme::size::ROW_PAD_X;
+    let top = response.rect.center().y - ROW_LOADING_TEXT_HEIGHT / 2.0;
+    for (block, center) in [
+        (TITLE, top + ROW_LOADING_TITLE_LINE / 2.0),
+        (
+            LINE,
+            top + ROW_LOADING_TITLE_LINE + ROW_LOADING_SUB_GAP + ROW_LOADING_SUB_LINE / 2.0,
+        ),
+    ] {
+        let rect = Rect::from_min_size(pos2(left, center - block.1 / 2.0), vec2(block.0, block.1));
+        paint_block(ui.painter(), rect, block.2, pal);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, SEARCHING.to_owned()));
+}
+
+/// The lines of a scanned device's row: the title's, the gap, the line's (13.5 px and 12 px text
+/// at their line heights, `.row-sub` margin 2 px).
+const ROW_LOADING_TITLE_LINE: f32 = 16.0;
+/// See [`ROW_LOADING_TITLE_LINE`].
+const ROW_LOADING_SUB_GAP: f32 = 2.0;
+/// See [`ROW_LOADING_TITLE_LINE`].
+const ROW_LOADING_SUB_LINE: f32 = 16.2;
+/// See [`ROW_LOADING_TITLE_LINE`].
+const ROW_LOADING_TEXT_HEIGHT: f32 =
+    ROW_LOADING_TITLE_LINE + ROW_LOADING_SUB_GAP + ROW_LOADING_SUB_LINE;
 
 /// One scanned device (mock `addRow`, :1129).
 fn scan_row(ui: &mut Ui, r: &RowView, svgs: &mut Svgs, pal: &Palette) -> Option<AddIntent> {
@@ -656,6 +712,10 @@ fn hero(ui: &mut Ui, h: &HeroView, svgs: &mut Svgs, pal: &Palette) {
 }
 
 /// The text column: the name, the model and the capsule.
+/// The model block of a device whose model is being checked: width, height, radius
+/// (`sk(160, 14, 7)`, design/mock/index.html:1253).
+const MODEL_BLOCK: (f32, f32, f32) = (160.0, 14.0, 7.0);
+
 fn hero_text(ui: &mut Ui, h: &HeroView, pal: &Palette) {
     let text_width = ui.available_width();
     let name = galley(&*ui, &h.name, HERO_NAME, pal.text, text_width);
@@ -665,10 +725,24 @@ fn hero_text(ui: &mut Ui, h: &HeroView, pal: &Palette) {
     ui.painter()
         .galley(name_rect.min - vec2(0.0, lift), name, pal.text);
     ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
-    let model = galley(&*ui, &h.model, HERO_MODEL, pal.text_2, text_width);
-    let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
-    model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-    ui.painter().galley(model_rect.min, model, pal.text_2);
+    if h.model_pending {
+        // design/mock/index.html:1253: the model is a block (`sk(160, 14, 7)`) until it is read.
+        let line = galley(&*ui, "M", HERO_MODEL, pal.text_2, text_width);
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(MODEL_BLOCK.0, line.size().y.max(MODEL_BLOCK.1)),
+            Sense::hover(),
+        );
+        response.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Label, true, MODEL_NOT_READ_YET.to_owned())
+        });
+        let block = Rect::from_center_size(rect.center(), vec2(MODEL_BLOCK.0, MODEL_BLOCK.1));
+        paint_block(ui.painter(), block, MODEL_BLOCK.2, pal);
+    } else {
+        let model = galley(&*ui, &h.model, HERO_MODEL, pal.text_2, text_width);
+        let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
+        model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
+        ui.painter().galley(model_rect.min, model, pal.text_2);
+    }
     ui.add_space(HERO_ROW_GAP);
     let kind = match h.capsule_kind {
         CapsuleKind::Live => FreshKind::Live,

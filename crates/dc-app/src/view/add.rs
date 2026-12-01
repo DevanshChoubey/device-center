@@ -804,6 +804,10 @@ pub struct HeroView {
     pub tone: Option<ToneKind>,
     /// The drawing.
     pub art: ArtKind,
+    /// The model is being checked: the line under the name is a block, not text (design/mock/
+    /// index.html:1253, commit c447411). Ends when the model watch times out and the page says
+    /// the model was not reported.
+    pub model_pending: bool,
 }
 
 /// The tone of a note under the hero.
@@ -907,6 +911,7 @@ fn hero_of(
         capsule_kind,
         tone: tone.then(|| target.tone()),
         art: target.art(),
+        model_pending: false,
     }
 }
 
@@ -1073,13 +1078,16 @@ fn success_page(
 /// The page while the model is not known yet.
 fn checking_page(target: &Target, listed: bool) -> FlowPage {
     FlowPage {
-        hero: hero_of(
-            target,
-            "Checking the model\u{2026}".to_owned(),
-            "Paired \u{b7} checking the model",
-            CapsuleKind::Plain,
-            true,
-        ),
+        hero: HeroView {
+            model_pending: true,
+            ..hero_of(
+                target,
+                "Checking the model\u{2026}".to_owned(),
+                "Paired \u{b7} checking the model",
+                CapsuleKind::Plain,
+                true,
+            )
+        },
         note: None,
         steps: vec![
             paired_step(listed, false),

@@ -716,8 +716,10 @@ fn success_checking_rows() {
             "Add another device",
         ],
     );
-    // The hero model and the step both read "Checking the model…".
-    assert_eq!(rig.count_exactly("Checking the model\u{2026}"), 2);
+    // design/mock/index.html:1253 at commit c447411 (approved 2026-12-01): the hero's model line is
+    // a block labelled "Model: not read yet"; only the step still reads "Checking the model…".
+    assert_eq!(rig.count_exactly("Checking the model\u{2026}"), 1);
+    assert_eq!(rig.count("Model: not read yet"), 1);
     hides(&rig, &["Open WH-1000XM5"]);
 }
 
@@ -1021,6 +1023,19 @@ fn an_ended_scan_is_not_shown_as_scanning_and_can_be_started_again() {
     assert!(rig.says("Nearby \u{b7} scanning"));
     shows(&rig, &["Galaxy Buds Pro"]);
     hides(&rig, &["Scan again"]);
+}
+
+// design/mock/index.html:1269 and :1232 (commit c447411, approved 2026-12-01): a scan that is
+// running lists one placeholder row after the devices found, labelled "Searching for nearby
+// devices"; once the scan has ended there is nothing to wait for and no placeholder.
+#[test]
+fn a_running_scan_lists_one_placeholder_row_and_an_ended_one_none() {
+    let (mut rig, _) = on(script_scan_ends());
+    rig.add_run_ms(1000);
+    shows(&rig, &["Galaxy Buds Pro"]);
+    assert_eq!(rig.count("Searching for nearby devices"), 1);
+    rig.add_run_ms(6_000);
+    assert_eq!(rig.count("Searching for nearby devices"), 0);
 }
 
 // mock :1226 (`cancelled`).
