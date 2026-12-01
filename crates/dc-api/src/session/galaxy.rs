@@ -53,9 +53,12 @@
 //!   link. A write that ends unanswered after a status was quarantined for it leaves a short
 //!   ghost until its window end + 5 s (Ruling 3b-d), so its own slightly late reply cannot
 //!   confirm the next write. Short ghosts never chain: a write held only by another write's short
-//!   ghost ends `NotConfirmed` and leaves none (Ruling 3b-e). Residual: its own reply later than
-//!   that, behind a late ghost reply
-//!   (two late replies in a row), is not told apart.
+//!   ghost ends `NotConfirmed` and leaves none (Ruling 3b-e).
+//!   Residual (Ruling 3b-d): a write's own reply arriving later than its short ghost, behind a late
+//!   ghost reply (two late replies in a row), is not told apart; and a run where every reply is one
+//!   write slot late is indistinguishable from the honest run: after a single late ghost reply,
+//!   back-to-back writes whose replies each come one slot late are each decided by the previous
+//!   write's reply.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).

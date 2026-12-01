@@ -63,7 +63,11 @@
 //!   was quarantined for it leaves a short ghost until its window end + 5 s (Ruling 3b-d), so
 //!   its own slightly late reply cannot confirm the next write. Short ghosts never chain: a write
 //!   held only by another write's short ghost ends `NotConfirmed` and leaves none (Ruling 3b-e).
-//!   Residual: its own reply later than that, behind a late ghost reply (two late replies in a row), is not told apart.
+//!   Residual (Ruling 3b-d): a write's own reply arriving later than its short ghost, behind a late
+//!   ghost reply (two late replies in a row), is not told apart; and a run where every reply is one
+//!   write slot late is indistinguishable from the honest run: after a single late ghost reply,
+//!   back-to-back writes whose replies each come one slot late are each decided by the previous
+//!   write's reply.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
