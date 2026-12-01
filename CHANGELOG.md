@@ -3,6 +3,16 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Reconnect check: after 60 s with no frame from a connected device, the session asks its status
+  once. With no frame within 5 s more, the device shows "Reconnecting…" (app) or "reconnecting (no
+  reply since HH:MM:SS)" (`dcx list`, `status`, `watch`) and its readings are stale as of its last
+  frame, instead of "synced N min ago" as if current. Any frame clears it. Sony (v1 and v2) and
+  Galaxy Buds Pro.
+
 ## 0.1.2
 
 The command-line tool is now `dcx`, not `dc`.

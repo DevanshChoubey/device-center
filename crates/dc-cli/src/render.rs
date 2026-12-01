@@ -3,7 +3,7 @@
 
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
-    PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 use dc_core::{
     Battery, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
@@ -41,6 +41,25 @@ pub(crate) fn link(l: LinkState) -> String {
         LinkState::NotConnected { last_seen: Some(t) } => {
             format!("not connected (last seen {})", clock_time(t))
         }
+    }
+}
+
+/// The device's link line. A connected device that has stopped answering (60 s of silence and
+/// no reply to the one status request that followed) reads "reconnecting", with the time of its
+/// last frame; its readings are already stale as of then ([`DeviceSnapshot::shown`]).
+pub(crate) fn link_of(s: &DeviceSnapshot) -> String {
+    match (s.silence, s.link) {
+        (Silence::Silent { last_frame }, LinkState::Connected { .. }) => {
+            format!("reconnecting (no reply since {})", clock_time(last_frame))
+        }
+        (
+            Silence::Answering | Silence::Silent { .. },
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+        ) => link(s.link),
     }
 }
 
@@ -385,7 +404,7 @@ pub(crate) fn device(s: &DeviceSnapshot) -> String {
 }
 
 pub(crate) fn header(s: &DeviceSnapshot) -> String {
-    format!("{}, id {}: {}", device(s), s.id.short(), link(s.link))
+    format!("{}, id {}: {}", device(s), s.id.short(), link_of(s))
 }
 
 /// `dcx list`: short id, name, model, link.
@@ -395,7 +414,7 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
         s.id.short(),
         s.name.as_deref().unwrap_or("(no name)"),
         s.model.unwrap_or("not recognised"),
-        link(s.link)
+        link_of(s)
     )
 }
 
@@ -427,6 +446,44 @@ mod tests {
             Some("WH-1000XM4"),
             Some(DeviceClass::Headphones),
         )
+    }
+
+    // A connected device that stopped answering reads "reconnecting" with its last frame time,
+    // and its battery reads stale (rules A1, A2); an answering one reads as connected.
+    // derived-doc: the owner's brief for the reconnect check (60 s silence, 5 s reply wait).
+    #[test]
+    fn a_silent_device_reads_reconnecting_and_its_values_stale() {
+        let at = Timestamp::from_millis(1_000);
+        let mut s = snapshot();
+        s.link = LinkState::Connected { since: at };
+        s.battery = vec![PartReading {
+            part: Part::Left,
+            reading: Reading::Value {
+                value: Battery {
+                    percent: Percent::new(40).unwrap(),
+                    charging: Some(true),
+                },
+                freshness: Freshness::Live { received_at: at },
+            },
+        }];
+        assert!(
+            link_of(&s).starts_with("connected since"),
+            "{}",
+            link_of(&s)
+        );
+        s.silence = Silence::Silent { last_frame: at };
+        let shown = s.shown();
+        assert_eq!(
+            link_of(&shown),
+            format!("reconnecting (no reply since {})", clock_time(at))
+        );
+        assert!(header(&shown).contains("reconnecting (no reply since"));
+        assert!(list_line(&shown).contains("reconnecting (no reply since"));
+        let lines = status_lines(&shown);
+        let battery = lines.iter().find(|(l, _)| l == "Battery, left");
+        let text = battery.map_or_default(|(_, t)| t.as_str());
+        assert!(text.contains("stale since"), "{lines:?}");
+        assert!(!text.contains("live"), "{lines:?}");
     }
 
     #[test]

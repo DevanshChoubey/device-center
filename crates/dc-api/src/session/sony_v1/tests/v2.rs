@@ -16,6 +16,7 @@ use crate::{
     AutoPowerOff, PairedHost, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 
+mod silence;
 mod streams;
 mod write;
 

@@ -116,9 +116,19 @@ impl App {
         })
     }
 
+    /// Every device as the CLI shows it: a silent device's readings are stale as of its last
+    /// frame ([`DeviceSnapshot::shown`]), never live.
+    pub(crate) fn devices(&self) -> Vec<DeviceSnapshot> {
+        self.manager
+            .devices()
+            .iter()
+            .map(DeviceSnapshot::shown)
+            .collect()
+    }
+
     /// The device's snapshot now, if it is still listed.
     pub(crate) fn device(&self, id: DeviceId) -> Option<DeviceSnapshot> {
-        self.manager.devices().into_iter().find(|d| d.id == id)
+        self.devices().into_iter().find(|d| d.id == id)
     }
 
     /// Waits on changes until `done` holds for the device list or `limit` passes; returns the
@@ -130,7 +140,7 @@ impl App {
     ) -> (Vec<DeviceSnapshot>, bool) {
         let deadline = Instant::now().checked_add(limit);
         loop {
-            let devices = self.manager.devices();
+            let devices = self.devices();
             if done(&devices) {
                 return (devices, true);
             }

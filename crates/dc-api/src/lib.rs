@@ -36,7 +36,7 @@ pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_mod
 pub use snapshot::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
-    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Speak2ChatSensitivity,
+    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Silence, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

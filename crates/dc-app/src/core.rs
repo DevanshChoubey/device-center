@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::{
     ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
-    Ticket,
+    Silence, Ticket,
 };
 use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
@@ -385,7 +385,7 @@ impl AppCore {
     /// Reads the device list again, as a front end must treat a shut-down manager's devices.
     fn refresh(&mut self) {
         if let Some(manager) = &self.manager {
-            self.devices = manager.devices();
+            self.devices = manager.devices().iter().map(drawn).collect();
         }
         self.add
             .set_listed(self.devices.iter().map(|d| d.id).collect());
@@ -441,6 +441,20 @@ impl AppCore {
         let minute = until_next_minute(self.clock.now());
         add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
     }
+}
+
+/// A device as the screens draw it. One that stopped answering (`Silence::Silent`: nothing for
+/// 60 s and no reply to the one status request that followed) is the mock's Reconnecting state:
+/// the link reads `Reconnecting` from its last frame, and every reading is stale as of then, so
+/// nothing shows as live or polled (rules A1, A2). Any other device is drawn as it is.
+pub(crate) fn drawn(snapshot: &DeviceSnapshot) -> DeviceSnapshot {
+    let mut shown = snapshot.shown();
+    if let Silence::Silent { last_frame } = shown.silence {
+        shown.link = LinkState::Reconnecting {
+            lost_at: last_frame,
+        };
+    }
+    shown
 }
 
 /// The link of a device whose manager has shut down. The time it was last connected is kept.

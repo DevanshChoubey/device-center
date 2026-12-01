@@ -235,8 +235,37 @@ def writing(s, mid, payload, answer=None):
     return out
 
 
+# The session asks the device its status once after 60 s with no frame (dc-api `session::watchdog`;
+# our addition, not upstream). The rig runs these recordings for minutes of virtual time, so each
+# recording holds the probes a session sends over PROBE_HORIZON_MS: our 0x61 (the request the init
+# sends, galaxyBudsSocket.js:postConnectInitialization) and a device acknowledgement frame (0x42,
+# as the writes' acknowledgements) in place of the extended status: any frame clears the silence
+# timer, and this one changes no reading, so the screens these fixtures drive keep the freshness
+# they were made to show. The probe's real reply is tested in the dc-api session tests
+# (`galaxy/tests/silence.rs`), not here. A recording with no lines (no session) gets none.
+SILENCE_MS = 60000
+PROBE_HORIZON_MS = 900000
+
+
+def with_probes(lines):
+    if not lines:
+        return lines
+    out, last = [], 0
+    for line in lines:
+        if line[1] == 'in':
+            while line[0] - last > SILENCE_MS:
+                last += SILENCE_MS
+                out += [(last, 'out', REQ_STATUS), (last, 'in', frame(0x42, [0x61]))]
+            last = line[0]
+        out.append(line)
+    while last + SILENCE_MS <= PROBE_HORIZON_MS:
+        last += SILENCE_MS
+        out += [(last, 'out', REQ_STATUS), (last, 'in', frame(0x42, [0x61]))]
+    return out
+
+
 def render(hdr, lines):
-    return '\n'.join(hdr) + '\n' + ''.join(f'{t} {d} {b.hex(" ")}\n' for t, d, b in lines)
+    return '\n'.join(hdr) + '\n' + ''.join(f'{t} {d} {b.hex(" ")}\n' for t, d, b in with_probes(lines))
 
 
 def fixtures():

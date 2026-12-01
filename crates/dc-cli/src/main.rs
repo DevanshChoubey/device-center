@@ -124,7 +124,7 @@ fn list(app: &App) -> Result<u8, Failure> {
 
 /// The one device `query` names.
 fn find(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
-    let devices = app.manager.devices();
+    let devices = app.devices();
     let found = select::matching(&devices, query);
     match found.as_slice() {
         [one] => Ok((*one).clone()),

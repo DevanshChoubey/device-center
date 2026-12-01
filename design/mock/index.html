@@ -465,7 +465,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
   <label>Headphones link (WH-1000XM4)</label>
-  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option></select>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting (link dropped, or no reply after 60 s)</option></select>
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
@@ -474,7 +474,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <select id="m-watch"><option value="synced">Synced</option><option value="syncing">Syncing</option><option value="notsupported">Feature not on model</option></select>
   <h4>Galaxy Buds Pro (proposed)</h4>
   <label>Link</label>
-  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="off">Not connected (nothing read this run)</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
+  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting (link dropped, or no reply after 60 s)</option><option value="off">Not connected (nothing read this run)</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
   <label>Wear and battery</label>
   <select id="m-gwear"><option value="normal">Both in ears, all known</option><option value="oneCase">Right bud in case</option><option value="bothClosed">Both in closed case</option><option value="budOff">Right bud not reported</option><option value="caseNR">Case not reported</option><option value="lowBud">Left bud low (12%)</option></select>
   <label>Readings</label>

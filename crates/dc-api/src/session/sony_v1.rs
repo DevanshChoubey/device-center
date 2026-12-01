@@ -25,6 +25,9 @@
 //!   bug. See the deviations below.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
+//! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one status
+//!   request, and no frame within 5 s of it marks the snapshot `Silence::Silent`. Any frame clears
+//!   it.
 //! - After the state above, init reads voice notifications, DSEE, pause when taken off, auto
 //!   power off, speak-to-chat, its configuration and the paired hosts, in that order and only
 //!   those the model has. This differs from upstream in three ways: voice notifications come
@@ -113,6 +116,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod probe;
 mod protocol;
 mod reads;
 mod values;
@@ -126,8 +130,9 @@ use self::values::{
 };
 use self::write::PendingWrite;
 use super::reading::{observe, time_out, update};
+use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, WriteOutcome};
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
 const ACK_WAIT: Duration = Duration::from_millis(300);
@@ -441,6 +446,8 @@ struct Session {
     /// Set when a support list arrived that could not be read; init then ends with this error
     /// on every reading it would have read (rule A1: the device did reply).
     support_error: Option<ReadError>,
+    /// The silence timer: one status request after 60 s with no frame (see `probe`).
+    watchdog: Watchdog,
 }
 
 impl Session {
@@ -451,6 +458,7 @@ impl Session {
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
+        let now = clock.now();
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -470,6 +478,7 @@ impl Session {
             gate: None,
             initialised: false,
             support_error: None,
+            watchdog: Watchdog::new(Instant::now(), now),
         }
     }
 
@@ -497,6 +506,7 @@ impl Session {
         let equalizer_unsupported = self.equalizer_unsupported();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
             make_all_stale(s, now);
@@ -734,12 +744,14 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            let silence_due = self.silence_deadline();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = until(silence_due) => self.watchdog_due().await?,
             }
         }
     }
@@ -829,7 +841,10 @@ impl Session {
         };
         for result in self.decoder.push(&bytes) {
             match result {
-                Ok(frame) => self.inbox.push_back(frame),
+                Ok(frame) => {
+                    self.heard();
+                    self.inbox.push_back(frame);
+                }
                 Err(error) => debug!(%error, "frame dropped"),
             }
         }
@@ -1349,6 +1364,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             update(&mut s.listening, time_out);
             update(&mut s.equalizer, time_out);
             update(&mut s.speak_to_chat, time_out);

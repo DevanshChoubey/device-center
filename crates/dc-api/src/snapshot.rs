@@ -68,6 +68,22 @@ pub enum SettingsSupport {
     NotSupported,
 }
 
+/// Whether a connected device has answered recently. The session sets it; see
+/// `session::watchdog` for the timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// The device sent a frame within the last 60 s, or has not been silent long enough to ask,
+    /// or answered the one status request that followed the silence.
+    Answering,
+    /// The device sent nothing for 60 s, was asked its normal status once, and did not answer
+    /// within 5 s. The link is still open, but nothing it showed is known to be current: front
+    /// ends draw "Reconnecting…" over the readings (rules A1, A2). Any frame clears it.
+    Silent {
+        /// When the last frame arrived. The readings are no newer than this.
+        last_frame: Timestamp,
+    },
+}
+
 /// Everything known about one device, as of the moment it was published.
 ///
 /// Every reading carries its freshness or a typed reason it has none (rules A1, A2). A setting
@@ -91,6 +107,9 @@ pub struct DeviceSnapshot {
     pub listening_modes: &'static [ListeningMode],
     /// Where the connection stands.
     pub link: LinkState,
+    /// Whether the open link is answering. Always [`Silence::Answering`] unless `link` is
+    /// connected. Front ends draw a silent link through [`DeviceSnapshot::shown`].
+    pub silence: Silence,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
@@ -159,6 +178,18 @@ impl DeviceSnapshot {
         }
     }
 
+    /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
+    /// reading is stale as of the last frame (so none shows as live or polled), and the link is
+    /// left as it is. An answering device is returned unchanged.
+    #[must_use]
+    pub fn shown(&self) -> Self {
+        let mut shown = self.clone();
+        if let Silence::Silent { last_frame } = shown.silence {
+            shown.make_stale(last_frame);
+        }
+        shown
+    }
+
     /// A device that is not connected and has never been read: no model parts known
     /// ([`DeviceSnapshot::parts`] empty; the device manager fills them from the model), no
     /// battery parts read yet, no brand or listening modes (the device manager fills them from
@@ -177,6 +208,7 @@ impl DeviceSnapshot {
             brand: None,
             listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
+            silence: Silence::Answering,
             parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),

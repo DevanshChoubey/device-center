@@ -232,9 +232,36 @@ HEADER = """# provenance: derived-upstream
 # note: times are milliseconds from the link's open; the init exchange ends at 260 ms. The rig clock starts at 14:28:00Z when the link opens, so t = 1000 ms is 14:28:01. Battery pushes are NTFY frames (opcode 0x13).
 """
 
+# The session asks the device its status once after 60 s with no frame (dc-api `session::watchdog`;
+# our addition, not upstream). The rig runs these recordings for minutes of virtual time, so each
+# recording holds the probes a session sends over PROBE_HORIZON_MS: our battery GET (10 00, the
+# request the init sends, sonySocketV1.js:_getCurrentState) and the device's ACK of it, and no
+# battery reply: an ACK is a frame (it clears the silence timer) and changes no reading, so the
+# screens these fixtures drive keep the freshness they were made to show. The probe's reply is
+# tested in the dc-api session tests (`tests/silence.rs`), not here.
+SILENCE_MS = 60000
+PROBE_HORIZON_MS = 900000
+GET_BATTERY = [0x10, 0x00]
+
+def with_probes(ls):
+    out, last = [], 0
+    def probe(t):
+        return [hout(t, GET_BATTERY), dack(t)]
+    for l in ls:
+        if l['dir'] == 'in':
+            while l['t'] - last > SILENCE_MS:
+                last += SILENCE_MS
+                out += probe(last)
+            last = l['t']
+        out.append(l)
+    while last + SILENCE_MS <= PROBE_HORIZON_MS:
+        last += SILENCE_MS
+        out += probe(last)
+    return out
+
 bad = False
 for name, (ls, what) in fixtures.items():
-    ls = renumber(ls)
+    ls = renumber(with_probes(ls))
     text = HEADER + f"# variant: {what}\n" + render(ls)
     path = f"{OUT}/xm4_mock_{name}_derived.txt"
     if CHECK:
