@@ -235,47 +235,59 @@ def writing(s, mid, payload, answer=None):
     return out
 
 
-# The session asks the device its status once after 60 s with no frame (dc-api `session::watchdog`;
-# our addition, not upstream). The rig runs these recordings for minutes of virtual time, so each
-# recording holds the probes a session sends over PROBE_HORIZON_MS: our 0x61 (the request the init
-# sends, galaxyBudsSocket.js:postConnectInitialization) and a device acknowledgement frame (0x42,
-# as the writes' acknowledgements) in place of the extended status: any frame clears the silence
-# timer, and this one changes no reading, so the screens these fixtures drive keep the freshness
-# they were made to show. The probe's real reply is tested in the dc-api session tests
-# (`galaxy/tests/silence.rs`), not here. A recording with no lines (no session) gets none.
+# SYNTHETIC test scaffolding, not upstream behaviour and not observed: the session asks the device
+# its status once after 60 s with no frame (dc-api `session::watchdog`; our addition, listed in
+# docs/upstream-sync.md). The rig runs these recordings for minutes of virtual time, so each
+# recording holds the probes a session sends over PROBE_HORIZON_MS. The request is upstream's 0x61
+# (galaxyBudsSocket.js:postConnectInitialization, c7d169b). The reply is invented: the most recent
+# extended status (0x61) of the recording itself, so the readings keep their values, the probe's
+# debt is paid as a real reply pays it, and the readings read "read at the probe" (Snapshot). A
+# recording with no extended status (no reply to ours) gets a 0x42 acknowledgement frame instead,
+# which clears the silence timer and changes no reading. The recordings `base` and `snapshot` also
+# get the acknowledgement: their screen tests state the freshness the mock prescribes at 14:30 and
+# 14:32 (live pushes, "last read 2 min ago"), which a real status read at 14:29 would change. A
+# recording with no lines (no session) gets no probes. The probe's behaviour is tested in the dc-api session tests
+# (`galaxy/tests/silence.rs`), not by these lines.
 SILENCE_MS = 60000
 PROBE_HORIZON_MS = 900000
 
 
-def with_probes(lines):
+def with_probes(lines, status_reply=True):
     if not lines:
         return lines
-    out, last = [], 0
+    out, last, status = [], 0, frame(0x42, [0x61])
+
+    def probe():
+        return [(last, 'out', REQ_STATUS), (last, 'in', status)]
+
     for line in lines:
         if line[1] == 'in':
             while line[0] - last > SILENCE_MS:
                 last += SILENCE_MS
-                out += [(last, 'out', REQ_STATUS), (last, 'in', frame(0x42, [0x61]))]
+                out += probe()
             last = line[0]
+            if status_reply and line[2][3] == 0x61:
+                status = line[2]
         out.append(line)
     while last + SILENCE_MS <= PROBE_HORIZON_MS:
         last += SILENCE_MS
-        out += [(last, 'out', REQ_STATUS), (last, 'in', frame(0x42, [0x61]))]
+        out += probe()
     return out
 
 
-def render(hdr, lines):
-    return '\n'.join(hdr) + '\n' + ''.join(f'{t} {d} {b.hex(" ")}\n' for t, d, b in with_probes(lines))
+def render(hdr, lines, status_reply=True):
+    return '\n'.join(hdr) + '\n' + ''.join(f'{t} {d} {b.hex(" ")}\n' for t, d, b in with_probes(lines, status_reply))
 
 
 def fixtures():
     out = {}
     b = BASE
 
-    def add(name, note, s=None, lines=None, model=PRO, extra=()):
+    def add(name, note, s=None, lines=None, model=PRO, extra=(), status_reply=None):
         s = s or b
         out[f'galaxy_mock_{name}_derived.txt'] = render(
-            header(model, NAME, note, extra), lines if lines is not None else session(s))
+            header(model, NAME, note, extra), lines if lines is not None else session(s),
+            name not in ('base', 'snapshot') if status_reply is None else status_reply)
 
     add('base', 'the mock default: Live, all read, both buds in the ear (mock :515-522)')
     add('snapshot', 'the reply to our 0x61 and the pushes; no status nobody asked for, so the settings are Snapshot',

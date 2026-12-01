@@ -23,7 +23,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser as _;
-use dc_api::{ApiError, DeviceSnapshot, NcAsmSetting, Setting, SpeakToChatConfig, WriteOutcome};
+use dc_api::{
+    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, WriteOutcome,
+};
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 
 use crate::app::App;
@@ -259,7 +261,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
                          voice setting cannot be kept. Give both --level and --voice, or try again \
                          once `dcx status` shows it.",
                         render::device(s),
-                        reason(&s.listening)
+                        reason(&s.listening, s.silence)
                     ),
                 )),
             }
@@ -291,7 +293,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
                          part you did not give cannot be kept. Give both --sensitivity and \
                          --duration, or try again once `dcx status` shows it.",
                         render::device(s),
-                        reason(&s.speak_to_chat_config)
+                        reason(&s.speak_to_chat_config, s.silence)
                     ),
                 )),
             }
@@ -323,9 +325,15 @@ fn current_listening(s: &DeviceSnapshot) -> Option<NcAsmSetting> {
     confirmed_now(&s.listening)
 }
 
-fn reason<T>(r: &Reading<T>) -> String {
+fn reason<T>(r: &Reading<T>, silence: Silence) -> String {
     match r {
         Reading::Value { freshness, .. } => match freshness {
+            // A device that stopped answering keeps its link: the value is from this connection.
+            Freshness::Stale { since } if matches!(silence, Silence::Silent { .. }) => format!(
+                "the last value was heard at {} on this connection, and the device has not \
+                 answered since",
+                render::clock_time(*since)
+            ),
             Freshness::Stale { .. } => "the last value is from an earlier connection".to_owned(),
             Freshness::Live { .. } | Freshness::Snapshot { .. } => "it has a value".to_owned(),
         },
@@ -472,6 +480,33 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Studio Cans (WH-1000XM4)"), "{text}");
+    }
+
+    // The reconnect check: a silent device keeps its link, so `dcx set` must not say its value
+    // is "from an earlier connection" (M3 of the review): it was heard on this one.
+    #[test]
+    fn a_partial_mode_on_a_silent_device_says_when_the_value_was_heard() {
+        let since = Timestamp::from_millis(1);
+        let mut s = with_listening(Freshness::Stale { since });
+        s.silence = Silence::Silent { last_frame: since };
+        let Err(failure) = setting(&s, &nc(Some(3), None)) else {
+            panic!("a stale value filled in the missing half");
+        };
+        let text = failure.message;
+        assert!(
+            text.contains(&format!(
+                "the last value was heard at {} on this connection",
+                render::clock_time(since)
+            )),
+            "{text}"
+        );
+        assert!(!text.contains("earlier connection"), "{text}");
+        // A value from an earlier link still says so.
+        s.silence = Silence::Answering;
+        let Err(failure) = setting(&s, &nc(Some(3), None)) else {
+            panic!("a stale value filled in the missing half");
+        };
+        assert!(failure.message.contains("earlier connection"));
     }
 
     #[test]

@@ -316,3 +316,137 @@ fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
         let _ = tokio::signal::ctrl_c().await;
     })
 }
+
+/// The reconnect check as `dcx` shows it, end to end: a replayed session on a paused clock whose
+/// device stops answering, read back through the same `App` calls the commands use. Each test
+/// fails if `App::devices` hands out the manager's snapshot unchanged (without
+/// `DeviceSnapshot::shown`): the device would read "connected" with its values live.
+#[cfg(all(test, feature = "replay"))]
+#[allow(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    reason = "test helpers outside #[test] functions: a rig that cannot start must stop the test; millisecond counters are bounded"
+)]
+mod tests {
+    use tokio::runtime::{Builder, Runtime};
+
+    use super::*;
+    use crate::render;
+
+    // derived-upstream: the init exchange of the XM4 (sonySocketV1.js, c7d169b); its last frame
+    // is at 260 ms, so the status request is due at 60 260 ms.
+    const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
+    // derived-upstream: our battery GET (the request the init sends, `_getCurrentState`) with our
+    // seq 1 after the 13 init commands, as the dc-api silence tests have it (seq 1, checksum 1f).
+    const PROBE_OUT: &str = "60260 out 3e 0c 01 00 00 00 02 10 00 1f 3c\n";
+    // derived-upstream: a battery notification (NTFY 55%, device seq 1) and our ACK of it, as
+    // `NTFY_55` of the dc-api session tests, delivered at 70 s.
+    const NTFY: &str = "70000 in 3e 0c 01 00 00 00 04 13 00 37 00 5b 3c\n\
+                        70000 out 3e 01 00 00 00 00 00 01 3c\n";
+
+    fn run(rt: &Runtime, ms: u64) {
+        let mut left = ms;
+        while left > 0 {
+            let step = left.min(100);
+            left -= step;
+            rt.block_on(async move {
+                tokio::time::sleep(Duration::from_millis(step)).await;
+                for _ in 0..32 {
+                    tokio::task::yield_now().await;
+                }
+            });
+        }
+    }
+
+    fn app(rt: &Runtime, text: &str) -> App {
+        let _guard = rt.enter();
+        let start = tokio::time::Instant::now();
+        let clock = Clock::from_source(Arc::new(move || {
+            dc_core::Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap_or(0))
+        }));
+        let wake = Arc::new(Wake::default());
+        let notify = Arc::clone(&wake);
+        let repaint: Repaint = Arc::new(move || notify.notify());
+        let transport = testing::recorded(text, ReplayOptions::default()).unwrap();
+        let manager = testing::start_on(
+            rt.handle(),
+            transport,
+            clock.clone(),
+            repaint,
+            ManagerConfig::new([7; 32]),
+        );
+        App {
+            manager,
+            wake,
+            clock,
+            frames: None,
+            dropped: Arc::new(AtomicUsize::new(0)),
+            recorded_from: RecordedFrom::Replay,
+        }
+    }
+
+    fn rt() -> Runtime {
+        Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap()
+    }
+
+    fn battery_text(s: &DeviceSnapshot) -> String {
+        render::status_lines(s)
+            .into_iter()
+            .find(|(label, _)| label.starts_with("Battery"))
+            .map(|(_, text)| text)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_device_that_stopped_answering_reads_reconnecting_with_stale_values() {
+        let rt = rt();
+        let app = app(&rt, &format!("{INIT}{PROBE_OUT}"));
+        run(&rt, 30_000);
+        let id = app.devices().first().unwrap().id;
+        let now = app.device(id).unwrap();
+        assert!(render::header(&now).contains("connected since"));
+        assert!(battery_text(&now).contains("72%"), "{}", battery_text(&now));
+        assert!(!battery_text(&now).contains("stale"));
+        // 65.26 s after the link opened: judged not answering since the last frame, at 260 ms.
+        run(&rt, 40_000);
+        for shown in [
+            app.device(id).unwrap(),
+            app.devices().into_iter().next().unwrap(),
+            app.wait_for(Duration::ZERO, |_| true).0.remove(0),
+            crate::find(&app, "Studio Cans").unwrap(),
+        ] {
+            let header = render::header(&shown);
+            assert!(header.contains("reconnecting (no reply since"), "{header}");
+            assert!(render::list_line(&shown).contains("reconnecting (no reply since"));
+            let battery = battery_text(&shown);
+            assert!(battery.contains("stale since"), "{battery}");
+            assert!(
+                !battery.contains("live") && !battery.contains("read "),
+                "{battery}"
+            );
+        }
+    }
+
+    // `dcx watch` prints a line when the header changes: Answering, Silent, Answering again.
+    #[test]
+    fn the_header_watch_prints_changes_when_the_device_goes_silent_and_answers_again() {
+        let rt = rt();
+        let app = app(&rt, &format!("{INIT}{PROBE_OUT}{NTFY}"));
+        run(&rt, 30_000);
+        let id = app.devices().first().unwrap().id;
+        let before = render::header(&app.device(id).unwrap());
+        run(&rt, 36_000);
+        let silent = render::header(&app.device(id).unwrap());
+        assert_ne!(before, silent);
+        assert!(silent.contains("reconnecting (no reply since"), "{silent}");
+        run(&rt, 5_000);
+        let answering = render::header(&app.device(id).unwrap());
+        assert!(answering.contains("connected since"), "{answering}");
+        assert!(!answering.contains("reconnecting"), "{answering}");
+        assert_eq!(app.device(id).unwrap().silence, dc_api::Silence::Answering);
+    }
+}

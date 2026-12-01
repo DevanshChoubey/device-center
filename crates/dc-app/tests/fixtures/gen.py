@@ -221,6 +221,17 @@ fixtures['write_auto_off'] = (base_lines() + write(1000, SET_APO_OFF, REPLY_APO_
 fixtures['write_speak_to_chat'] = (base_lines() + write(1000, SET_STC_ON, REPLY_STC_ON, 450, GET_STC),
     "write_speak_to_chat: speak-to-chat is turned on at t = 1000 ms and the device confirms in the read-back 450 ms later")
 
+GET_BATTERY = [0x10, 0x00]  # sonySocketV1.js:_getCurrentState, c7d169b
+# The silence check's own states (dc-api `session::watchdog`): the one probe goes out 60 s after
+# the last frame (the base's battery push at 360 ms) and nothing answers it, so the device is not
+# answering from 65.36 s (`silent`); or a battery push (as the base's, the same level) arrives at
+# 90.36 s and clears it (`silent_heard`). They hold no other probes: one probe per silence period.
+fixtures['silent'] = (base_lines() + [hout(60360, GET_BATTERY)],
+    "silent: the probe sent 60 s after the last frame (360 ms) is not answered; the device is judged not answering at 65.36 s")
+fixtures['silent_heard'] = (base_lines() + [hout(60360, GET_BATTERY), din(90360, [0x13, 0x00, 72, 0]), hack(90360)],
+    "silent_heard: as silent, and a battery push arrives at 90.36 s: the first frame after the silence")
+NO_PROBES = ('silent', 'silent_heard')
+
 HEADER = """# provenance: derived-upstream
 # upstream: BudsLink sonySocketV1.js (sendInit, _requestDeviceInfoSupportFunctions, _getCurrentState, _parseBatteryStatus, _parseEqualizer, _parseAmbientSoundControl, setAmbientSoundControl, handleMessageType1) and sonySocketBase.js (_encodeSonyMessage, _encodeAck, _sendAndWaitAck, _parseData, waitForResponse), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5; equalizer band order from sonySocketV1.js:_parseEqualizer (customBands[i] = payload[4 + i] - 10) and the band labels at src/preferences/devices/sony/configureWindow.js:257 (Bass, 400, 1k, 2.5k, 6.3k, 16k), same commit
 # model: WH-1000XM4
@@ -232,16 +243,17 @@ HEADER = """# provenance: derived-upstream
 # note: times are milliseconds from the link's open; the init exchange ends at 260 ms. The rig clock starts at 14:28:00Z when the link opens, so t = 1000 ms is 14:28:01. Battery pushes are NTFY frames (opcode 0x13).
 """
 
-# The session asks the device its status once after 60 s with no frame (dc-api `session::watchdog`;
-# our addition, not upstream). The rig runs these recordings for minutes of virtual time, so each
-# recording holds the probes a session sends over PROBE_HORIZON_MS: our battery GET (10 00, the
-# request the init sends, sonySocketV1.js:_getCurrentState) and the device's ACK of it, and no
-# battery reply: an ACK is a frame (it clears the silence timer) and changes no reading, so the
-# screens these fixtures drive keep the freshness they were made to show. The probe's reply is
-# tested in the dc-api session tests (`tests/silence.rs`), not here.
+# SYNTHETIC test scaffolding, not upstream behaviour and not observed: the session asks the device
+# its status once after 60 s with no frame (dc-api `session::watchdog`; our addition, listed in
+# docs/upstream-sync.md). The rig runs these recordings for minutes of virtual time, so each
+# recording holds the probes a session sends over PROBE_HORIZON_MS. The request is upstream's
+# battery GET (10 00, sonySocketV1.js:_getCurrentState, c7d169b). The reply is invented: the
+# device's ACK and no battery reply, because a Sony battery reply carries a level and the variants
+# differ in theirs (low, unknown, charging); an ACK is a frame (it clears the silence timer) and
+# changes no reading, so the screens these fixtures drive keep the freshness they were made to
+# show. The probe's real reply is tested in the dc-api session tests (`tests/silence.rs`).
 SILENCE_MS = 60000
 PROBE_HORIZON_MS = 900000
-GET_BATTERY = [0x10, 0x00]
 
 def with_probes(ls):
     out, last = [], 0
@@ -261,7 +273,7 @@ def with_probes(ls):
 
 bad = False
 for name, (ls, what) in fixtures.items():
-    ls = renumber(with_probes(ls))
+    ls = renumber(ls if name in NO_PROBES else with_probes(ls))
     text = HEADER + f"# variant: {what}\n" + render(ls)
     path = f"{OUT}/xm4_mock_{name}_derived.txt"
     if CHECK:

@@ -237,3 +237,28 @@ async fn a_link_that_drops_while_silent_clears_the_verdict() {
     assert_eq!(s.silence, Silence::Answering);
     assert!(matches!(s.link, LinkState::Lost { .. }));
 }
+
+// A frame already waiting when the 60 s are up is handled first: the device just spoke, so it is
+// not asked. The notification is delivered at the very instant of the deadline; the select can
+// pick the timer first, so it is repeated to make that order certain to occur. Provenance as the
+// test above (`NTFY_55`, times ours).
+#[tokio::test(start_paused = true)]
+async fn a_frame_waiting_at_the_deadline_is_heard_before_the_probe() {
+    for round in 0..30 {
+        // A device ACK at 1 s (a frame that needs no answer of ours) is the last frame; the
+        // notification follows at 61 s, the instant the probe is due.
+        let ntfy = NTFY_55.replace("2000", "61000");
+        let text = format!("{INIT}1000 in {PROBE_ACK_IN}\n{ntfy}");
+        let mut h = start(&text, xm4(), None).await;
+        h.init_done().await;
+        h.at(61_000).await;
+        h.answering_at(62_000).await;
+        // The probe is due 60 s after that frame (121 s), not at 61 s.
+        h.answering_at(100_000).await;
+        assert_eq!(
+            h.transport.mismatches(),
+            Vec::<String>::new(),
+            "round {round}"
+        );
+    }
+}

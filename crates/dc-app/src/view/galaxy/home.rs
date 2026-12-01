@@ -4,7 +4,7 @@
 //! Every text is the approved mock's (`design/mock/index.html`, commit ad7aa27) at the line each
 //! item names.
 
-use dc_api::{DeviceSnapshot, GalaxyReadings, NoiseControl};
+use dc_api::{DeviceSnapshot, GalaxyReadings, NoiseControl, Silence};
 use dc_core::{Freshness, LinkState, Part, ReadError, Reading};
 
 use super::{
@@ -13,7 +13,9 @@ use super::{
 };
 use crate::route::Route;
 use crate::view::device::{BatteryView, display_name, link_is_connected};
-use crate::view::home::{Alert, AlertKind, AlertSub, LOST_SUB, LOW_AT, RECONNECTING_SUB};
+use crate::view::home::{
+    Alert, AlertKind, AlertSub, LOST_SUB, LOW_AT, NOT_RESPONDING_SUB, RECONNECTING_SUB,
+};
 use crate::view::time::{Now, at_phrase};
 
 /// What the card and the sidebar say when the earbuds sent a mode the app does not know (mock
@@ -144,12 +146,27 @@ pub fn alerts(s: &DeviceSnapshot, now: &Now) -> Vec<Alert> {
             BUSY_SUB,
         ));
     }
+    let silent = match (s.silence, s.link) {
+        (Silence::Silent { last_frame }, LinkState::Reconnecting { .. }) => Some(last_frame),
+        (Silence::Answering | Silence::Silent { .. }, _) => None,
+    };
+    if let Some(last_frame) = silent {
+        // design/mock/index.html (the "Not responding" link state): not lost, nothing reconnects
+        out.push(row(
+            AlertKind::LinkLost,
+            format!("{name} stopped responding {}", at_phrase(last_frame, now)),
+            NOT_RESPONDING_SUB,
+        ));
+    }
     let lost = match s.link {
         LinkState::Lost { at } => Some((at, LOST_SUB)),
-        LinkState::Reconnecting { lost_at } => Some((lost_at, RECONNECTING_SUB)),
-        LinkState::Connecting | LinkState::Connected { .. } | LinkState::NotConnected { .. } => {
-            None
+        LinkState::Reconnecting { lost_at } if silent.is_none() => {
+            Some((lost_at, RECONNECTING_SUB))
         }
+        LinkState::Reconnecting { .. }
+        | LinkState::Connecting
+        | LinkState::Connected { .. }
+        | LinkState::NotConnected { .. } => None,
     };
     if let Some((at, sub)) = lost {
         // design/mock/index.html:991

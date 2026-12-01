@@ -465,7 +465,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
   <label>Headphones link (WH-1000XM4)</label>
-  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting (link dropped, or no reply after 60 s)</option></select>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option></select>
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
@@ -474,7 +474,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <select id="m-watch"><option value="synced">Synced</option><option value="syncing">Syncing</option><option value="notsupported">Feature not on model</option></select>
   <h4>Galaxy Buds Pro (proposed)</h4>
   <label>Link</label>
-  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting (link dropped, or no reply after 60 s)</option><option value="off">Not connected (nothing read this run)</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
+  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="off">Not connected (nothing read this run)</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
   <label>Wear and battery</label>
   <select id="m-gwear"><option value="normal">Both in ears, all known</option><option value="oneCase">Right bud in case</option><option value="bothClosed">Both in closed case</option><option value="budOff">Right bud not reported</option><option value="caseNR">Case not reported</option><option value="lowBud">Left bud low (12%)</option></select>
   <label>Readings</label>
@@ -608,7 +608,7 @@ function freshness(d, short) {
     case "snapshot": return `<span class="fresh"><i></i>${short ? "Read " + (d.id === "xm4" ? "2 min ago" : d.seen) : "Connected · last read " + (d.id === "xm4" ? "2 min ago" : d.seen)}</span>`;
     case "syncing": return `<span class="fresh live"><i></i>Syncing…</span>`;
     case "stale": return `<span class="fresh stale"><i></i>${short ? "Link lost 14:29" : "Link lost at 14:29 · showing values from then"}</span>`;
-    case "reconnecting": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
+    case "reconnecting": case "silent": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
     case "off": return d.unread ? `<span class="fresh off"><i></i>${short ? "Not connected" : "Not connected · nothing read yet"}</span>` : `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
     case "unsupported": return `<span class="fresh"><i></i>${(short ? d.freshShort : d.freshText) || "Connected · audio only"}</span>`;
   }
@@ -659,7 +659,8 @@ function pageHome() {
   const xm = view("xm4");
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
-  if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
+  if (xm.link === "silent") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans stopped responding at 14:29", sub: "Not responding. Waiting for the device.", link: true, go: "dev:xm4" }));
+  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
   galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
@@ -697,7 +698,7 @@ function hero(d) {
 }
 function linkBanner(d) {
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
-  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
+  if (d.link === "reconnecting" || d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
   if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then.</span><button class="btn small primary">Connect</button></div>`;
   return "";
 }
@@ -847,7 +848,7 @@ function navHtml() {
     const pct = known.length ? `<b>${Math.min(...known)}%</b>` : `<b>—</b>`;
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
-    const lost = d.link === "stale" || d.link === "reconnecting";
+    const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
     const sub = d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" style="--tone:${live ? d.tone : "#7d8293"}">
@@ -865,7 +866,7 @@ function homeAlertCount() {
   const xm = view("xm4");
   let n = 1 + galaxyAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
-  if (xm.link === "stale" || xm.link === "reconnecting") n++;
+  if (xm.link === "stale" || xm.link === "reconnecting" || xm.link === "silent") n++;
   if (S.pending && S.pending.state === "failed") n++;
   return n;
 }
@@ -992,7 +993,8 @@ function galaxyAlerts() {
   if (!gbpListed()) return [];
   const d = view("gbp"), a = [];
   if (d.gs === "busy") a.push({ icon: I.warn, color: "var(--red)", title: "Galaxy Buds Pro is in use by another app", sub: "Device Center keeps trying" });
-  if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
+  if (d.link === "silent") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro stopped responding at 14:29", sub: "Not responding. Waiting for the device." });
+  else if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
   const low = d.parts.slice(0, 2).filter(x => x.pct != null && x.pct <= 15);
   if (!d.gs && isLiveish(d) && low.length) a.push({ icon: I.battery, color: "var(--red)", title: `Galaxy Buds Pro ${low[0].label.toLowerCase()} earbud battery is low (${low[0].pct}%)`, sub: "Reported by the earbuds" });
   return a;
@@ -1045,7 +1047,7 @@ function pageGalaxy(d) {
   const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "busy" || d.gs === "connecting" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "connecting" || d.gs === "unread" ? "Not read yet" : "" })}</div>`;
   const forget = `<div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (d.gs) return `${hero(d)}${gBanner(d)}${about}${forget}`;
-  const old = d.link === "stale" || d.link === "reconnecting" ? " · as of 14:29" : d.link === "off" ? " · last known" : "";
+  const old = d.link === "stale" || d.link === "reconnecting" || d.link === "silent" ? " · as of 14:29" : d.link === "off" ? " · last known" : "";
   const wearVal = s => (WEAR[s] || s) + old;
   const wear = `<div class="group-title">Earbuds</div><div class="group">
       ${row({ title: "Left earbud", value: wearVal(d.wear.l) })}${row({ title: "Right earbud", value: wearVal(d.wear.r) })}</div>`;

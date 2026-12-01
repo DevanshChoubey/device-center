@@ -75,12 +75,15 @@ and a round Settings button.
   and Home lists it under Needs attention (rule A5).
 - Unknown battery shows "—" with "not reported", never 0% (rule A1).
 - Link dropped: orange freshness line, banner, grey battery, controls disabled (rule A2).
-- Reconnecting (also: a connected device that stopped answering): the mock's Reconnecting state,
-  drawn where the sync age shows ("Reconnecting… · values from 14:29", with the banner). After 60 s
-  with no frame from a connected device the app asks it its status once; with no reply within 5 s
-  the screen leaves "Connected · last read 14 min ago" and draws Reconnecting, the values dated
-  from the device's last frame, controls off. Any frame from the device clears it. No new state is
-  added: the "Reconnecting" choice of the Link control now says it covers both cases.
+- Not responding (a connected device that stopped answering; "Not responding" in the Link control):
+  after 60 s with no frame from a connected device the app asks it its status once; with no reply
+  within 5 s the screen leaves "Connected · last read 14 min ago" and draws what Reconnecting
+  draws (capsule "Reconnecting… · values from 14:29", the banner, values dated from the device's
+  last frame, controls off). Any frame from the device clears it. Only the Home alert differs,
+  because nothing reconnects and the link is not lost: "Studio Cans stopped responding at 14:29",
+  "Not responding. Waiting for the device." Approved under the owner's 2026-12-01 "Yes go ahead"
+  for the reconnect check, by controller ruling (alert copy, in place of "Reconnecting
+  automatically").
 
 ## Galaxy Buds Pro and in-app pairing (proposed, pending owner approval, 2026-11-30)
 

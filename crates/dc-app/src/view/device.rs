@@ -781,6 +781,25 @@ mod tests {
         );
     }
 
+    // The reconnect check only ever shows a link that is up as Reconnecting: a link that is
+    // Lost, connecting or not connected says what it says, whatever the silence field holds (the
+    // session clears it when a link drops; this is the front end's own guard).
+    #[test]
+    fn only_a_connected_link_is_drawn_reconnecting() {
+        let last = at("2026-11-25T14:29:00Z");
+        for link in [
+            LinkState::Lost { at: last },
+            LinkState::Connecting,
+            LinkState::NotConnected { last_seen: None },
+            LinkState::Reconnecting { lost_at: last },
+        ] {
+            let mut s = studio_cans(80);
+            s.link = link;
+            s.silence = dc_api::Silence::Silent { last_frame: last };
+            assert_eq!(crate::core::drawn(&s).link, link, "{link:?}");
+        }
+    }
+
     // derived-doc: design/mock/index.html:543 (`Reconnecting… · values from 14:29`, `.fresh.stale`),
     // commit 2428585; G41: a connection attempt over kept values draws it, the card's short form
     // included (the mock's capsule has no short form), styled as stale; with none kept, G8's

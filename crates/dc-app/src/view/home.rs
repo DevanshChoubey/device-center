@@ -1,7 +1,7 @@
 //! The Home screen: the head, Needs attention, and the cards of connected and not-connected
 //! devices (design/mock/index.html:583-602).
 
-use dc_api::DeviceSnapshot;
+use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
@@ -22,6 +22,11 @@ pub(super) const LOW_AT: u8 = 15;
 /// (design/mock/index.html:594).
 pub(super) const RECONNECTING_SUB: &str =
     "Values are from before then. Reconnecting automatically.";
+
+/// The line under the alert of a connected device that stopped answering (design/mock/index.html,
+/// Link control "Not responding"): the link is not lost and nothing reconnects, so neither claim
+/// is made.
+pub(super) const NOT_RESPONDING_SUB: &str = "Not responding. Waiting for the device.";
 
 /// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
 /// (design/mock/index.html:594). `LinkState::Lost` is "no reconnect is running" (dc-core
@@ -363,6 +368,19 @@ fn battery_low(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
 }
 
 fn link_lost(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
+    if let (Silence::Silent { last_frame }, LinkState::Reconnecting { .. }) = (d.silence, d.link) {
+        return Some(Alert {
+            kind: AlertKind::LinkLost,
+            // design/mock/index.html (the "Not responding" link state)
+            title: format!(
+                "{} stopped responding {}",
+                display_name(d),
+                at_phrase(last_frame, now)
+            ),
+            sub: AlertSub::Text(NOT_RESPONDING_SUB.to_owned()),
+            target: Some(Route::Device(d.id)),
+        });
+    }
     let (at, sub) = match d.link {
         LinkState::Lost { at } => (at, LOST_SUB),
         LinkState::Reconnecting { lost_at } => (lost_at, RECONNECTING_SUB),

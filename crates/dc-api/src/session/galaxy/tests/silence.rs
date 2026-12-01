@@ -133,3 +133,71 @@ async fn nothing_is_asked_of_a_device_that_is_not_connected() {
     assert_eq!(s.silence, Silence::Answering);
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_link_that_drops_while_silent_clears_the_verdict() {
+    // Silent at 66 s, the link then drops at 100 s: the existing drop handling applies and the
+    // snapshot says Lost, not silent (a front end must never draw Reconnecting over Lost).
+    let text = format!("{INIT}61000 out {OUT_STATUS}\n");
+    let mut h = start(&text, Some(100_000)).await;
+    h.init_done().await;
+    h.until("silent", |s| s.silence != Silence::Answering).await;
+    h.until("the drop", |s| {
+        matches!(s.link, dc_core::LinkState::Lost { .. })
+    })
+    .await;
+    let (s, _, _) = h.ended().await;
+    assert_eq!(s.silence, Silence::Answering);
+    assert!(matches!(s.link, dc_core::LinkState::Lost { .. }));
+}
+
+// One probe per silence period: a refresh whose 0x61 is in flight when the 60 s are up is the
+// probe (a second 0x61 would be a mismatch, and an extra owed reply behind the refresh).
+// derived-upstream bytes (OUT_STATUS, galaxyBudsSocket.js:220-222, c7d169b); times are ours.
+#[tokio::test(start_paused = true)]
+async fn a_status_request_in_flight_at_the_deadline_is_the_probe() {
+    let text = format!("{INIT}58000 out {OUT_STATUS}\n");
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(58_000).await;
+    h.refresh().await;
+    // The 0x61 went out at 58 s; the probe is due at 61 s, and this one counts: silent 5 s later.
+    h.answering_at(62_000).await;
+    h.answering_at(65_900).await;
+    h.at(66_100).await;
+    settle().await;
+    assert_eq!(
+        h.state.borrow().silence,
+        Silence::Silent {
+            last_frame: ms(1000)
+        }
+    );
+    h.at(300_000).await;
+    settle().await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A frame already waiting when the 60 s are up is handled first: the device just spoke, so it is
+// not asked. The frame is delivered at the very instant of the deadline; the select can pick the
+// timer first, so it is repeated to make that order certain to occur.
+#[tokio::test(start_paused = true)]
+async fn a_frame_waiting_at_the_deadline_is_heard_before_the_probe() {
+    for round in 0..30 {
+        let text = format!("{INIT}61000 in {NC_PUSH}\n");
+        let mut h = start(&text, None).await;
+        h.init_done().await;
+        h.at(61_000).await;
+        h.answering_at(62_000).await;
+        h.at(100_000).await;
+        settle().await;
+        assert_eq!(
+            h.transport.mismatches(),
+            Vec::<String>::new(),
+            "round {round}"
+        );
+        // The probe is due 60 s after the push (121 s), not at 61 s.
+        h.at(120_000).await;
+        settle().await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
