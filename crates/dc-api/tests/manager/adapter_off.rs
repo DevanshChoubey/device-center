@@ -73,3 +73,22 @@ async fn switching_the_adapter_off_reports_the_listing_error_again() {
         "stale Ok after the radio went off"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_listing_error_asks_for_a_repaint() {
+    // Review m12: a relist that changes only the listing error (no device is listed either way)
+    // wakes no device event, so a front end drawing the error would stay stale unless the
+    // manager asks for a repaint itself.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterOff);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    assert!(answer(&h.manager().listed()).await.is_err());
+    let before = h.repaints.load(std::sync::atomic::Ordering::SeqCst);
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterMissing);
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(1_000).await;
+    assert!(
+        h.repaints.load(std::sync::atomic::Ordering::SeqCst) > before,
+        "the listing error changed without a repaint"
+    );
+}

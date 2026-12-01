@@ -658,7 +658,17 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
             };
             listing_failed = listed.is_err();
             // The latest listing, so an error clears when a later one succeeds (rule A1).
-            shared.listed.send_replace(Some(listed));
+            let changed = shared.listed.send_if_modified(|current| {
+                let same = current.as_ref() == Some(&listed);
+                if !same {
+                    *current = Some(listed);
+                }
+                !same
+            });
+            if changed {
+                // A front end that draws the listing error learns of it; no device event may follow.
+                (shared.repaint)();
+            }
         }
     }
     .await;
