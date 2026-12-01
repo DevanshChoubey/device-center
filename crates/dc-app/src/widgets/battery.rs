@@ -18,7 +18,7 @@ use crate::theme::size::{
     BATT_BAR_HEIGHT, BATT_BAR_MARGIN_BOTTOM, BATT_BAR_MARGIN_TOP, BATT_BAR_RADIUS, BATT_BOLT,
     BATT_GAP, BATT_MARGIN_TOP, BATT_MAX_WIDTH, BATT_NUM_GAP, MB_BAR_BORDER, MB_BAR_HEIGHT,
     MB_BAR_PAD, MB_BAR_RADIUS, MB_BAR_WIDTH, MB_CAP_HEIGHT, MB_CAP_OVERHANG, MB_CAP_RADIUS,
-    MB_CAP_TOP, MB_CAP_WIDTH, MB_FILL_RADIUS, MB_GAP, MB_ITEM_GAP, MB_MARGIN_TOP,
+    MB_CAP_TOP, MB_CAP_WIDTH, MB_FILL_RADIUS, MB_GAP, MB_ITEM_GAP, MB_MARGIN_TOP, MB_ROW_GAP,
 };
 use crate::theme::text::{
     BATT_LABEL, BATT_NUM, BATT_NUM_UNIT, MINIBATT, MINIBATT_BOLD, MINIBATT_BOLD_STALE,
@@ -93,9 +93,24 @@ pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Pale
     if parts.is_empty() {
         return;
     }
-    let n = count(parts.len());
-    let width = ((ui.available_width() - BATT_GAP * (n - 1.0)) / n).clamp(0.0, BATT_MAX_WIDTH);
-    let columns: Vec<Column> = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+    let available = ui.available_width();
+    let mut per_row = parts.len();
+    let mut width = column_width(available, per_row);
+    let mut columns: Vec<Column> = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+    // The mock's row never wraps (its columns are 150 px or the share of a wide enough hero);
+    // when a column is too narrow for its numeral, the parts that do not fit start the next row.
+    let needed = parts
+        .iter()
+        .zip(&columns)
+        .map(|(part, column)| numeral_width(part, column))
+        .fold(0.0, f32::max);
+    while per_row > 1 && width < needed {
+        per_row = per_row.saturating_sub(1);
+        width = column_width(available, per_row);
+    }
+    if per_row < parts.len() {
+        columns = parts.iter().map(|p| measure(ui, p, width, pal)).collect();
+    }
     let number_height = columns
         .iter()
         .map(|c| c.number.size().y)
@@ -106,18 +121,47 @@ pub fn batteries(ui: &mut Ui, parts: &[BatteryView], svgs: &mut Svgs, pal: &Pale
         + BATT_BAR_HEIGHT
         + BATT_BAR_MARGIN_BOTTOM
         + label_height;
+    let rows = parts.len().div_ceil(per_row);
+    let across = count(per_row.min(parts.len()));
     let (area, _) = ui.allocate_exact_size(
-        vec2(width * n + BATT_GAP * (n - 1.0), height),
+        vec2(
+            width * across + BATT_GAP * (across - 1.0),
+            height * count(rows) + BATT_GAP * (count(rows) - 1.0),
+        ),
         Sense::hover(),
     );
-    let mut left = area.left();
     for (index, (part, column)) in parts.iter().zip(columns).enumerate() {
-        let rect = Rect::from_min_size(pos2(left, area.top()), vec2(width, height));
-        left += width + BATT_GAP;
+        let (line, slot) = (index.div_euclid(per_row), index.rem_euclid(per_row));
+        let rect = Rect::from_min_size(
+            pos2(
+                area.left() + (width + BATT_GAP) * count(slot),
+                area.top() + (height + BATT_GAP) * count(line),
+            ),
+            vec2(width, height),
+        );
         let response = ui.interact(rect, ui.id().with(("dc-battery", index)), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
         paint_column(ui, svgs, rect, number_height, (part, column), pal);
     }
+}
+
+/// The width of each of `per_row` columns in `available`: an equal share, at most 150 px.
+fn column_width(available: f32, per_row: usize) -> f32 {
+    let n = count(per_row);
+    ((available - BATT_GAP * (n - 1.0)) / n).clamp(0.0, BATT_MAX_WIDTH)
+}
+
+/// The width a part's numeral needs: the digits, the unit and the bolt, each 4 px from the one
+/// before.
+fn numeral_width(part: &BatteryView, column: &Column) -> f32 {
+    let mut width = column.number.size().x;
+    if let Some(unit) = &column.unit {
+        width += BATT_NUM_GAP + unit.size().x;
+    }
+    if part.charging {
+        width += BATT_NUM_GAP + BATT_BOLT;
+    }
+    width
 }
 
 /// One column: the numeral, the unit on its baseline (`align-items: baseline`), the bolt centred
@@ -206,13 +250,37 @@ pub fn mini_batteries(ui: &mut Ui, parts: &[BatteryView], stale: bool, pal: &Pal
         }
         widths.push(w);
     }
-    let total = widths.iter().sum::<f32>() + MB_GAP * (count(parts.len()) - 1.0).max(0.0);
-    let (area, _) = ui.allocate_exact_size(vec2(total, row_height), Sense::hover());
-    let mut x = area.left();
-    for (index, ((part, (letter, value)), width)) in parts.iter().zip(items).zip(widths).enumerate()
-    {
-        let rect = Rect::from_min_size(pos2(x, area.top()), vec2(width, row_height));
+    // `.minibatt` is a row; when the parts do not fit it (three 100% batteries in a card's text
+    // column), the one that does not fit starts the next row. Nothing is clipped or shrunk.
+    let available = ui.available_width();
+    let mut places: Vec<(f32, f32)> = Vec::with_capacity(widths.len());
+    let (mut x, mut row, mut in_row, mut widest) = (0.0_f32, 0.0_f32, 0_usize, 0.0_f32);
+    for width in &widths {
+        if in_row > 0 && x + width > available {
+            row += 1.0;
+            x = 0.0;
+            in_row = 0;
+        }
+        places.push((x, row));
+        widest = widest.max(x + width);
         x += width + MB_GAP;
+        in_row = in_row.saturating_add(1);
+    }
+    let height = (row + 1.0) * row_height + row * MB_ROW_GAP;
+    let (area, _) = ui.allocate_exact_size(vec2(widest, height), Sense::hover());
+    for (index, ((part, (letter, value)), (width, (dx, line)))) in parts
+        .iter()
+        .zip(items)
+        .zip(widths.into_iter().zip(places))
+        .enumerate()
+    {
+        let rect = Rect::from_min_size(
+            pos2(
+                area.left() + dx,
+                area.top() + line * (row_height + MB_ROW_GAP),
+            ),
+            vec2(width, row_height),
+        );
         let response = ui.interact(
             rect,
             ui.id().with(("dc-mini-battery", index)),

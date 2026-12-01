@@ -80,6 +80,29 @@ pub(crate) fn galley(
     ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
+/// One line of `text` in `spec` and `color`, cut with an ellipsis at `wrap_width`
+/// (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis`). Its `elided` is true
+/// when something was cut.
+pub(crate) fn galley_ellipsized(
+    ui: &Ui,
+    text: &str,
+    spec: TextSpec,
+    color: Color32,
+    wrap_width: f32,
+) -> Arc<Galley> {
+    // Text that fits is laid out as it always was.
+    let whole = galley(ui, text, spec, color, f32::INFINITY);
+    if whole.size().x <= wrap_width {
+        return whole;
+    }
+    let mut job = LayoutJob::single_section(text.to_owned(), text::format(spec, color));
+    job.wrap.max_width = wrap_width.max(0.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('\u{2026}');
+    ui.ctx().fonts_mut(|f| f.layout_job(job))
+}
+
 /// How far to draw `laid` (`text` in `spec`) above its line box's top to put the glyphs where
 /// CSS does: a line box shorter than the font's own `normal` one has negative half-leading, which
 /// puts the glyphs higher in it, and egui keeps them at the top. Zero for a style with no

@@ -8,8 +8,8 @@ use super::galley;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
-    FRESH_CAPSULE_HEIGHT, FRESH_CAPSULE_PAD_X, FRESH_DOT, FRESH_DOT_OFF_BORDER, FRESH_DOT_RING,
-    FRESH_GAP,
+    FRESH_CAPSULE_HEIGHT, FRESH_CAPSULE_PAD_X, FRESH_CAPSULE_WRAP_PAD_Y, FRESH_DOT,
+    FRESH_DOT_OFF_BORDER, FRESH_DOT_RING, FRESH_GAP,
 };
 use crate::theme::text::FRESH;
 use crate::theme::tokens::Palette;
@@ -23,13 +23,22 @@ pub fn fresh(ui: &mut Ui, line: &FreshLine, capsule: bool, pal: &Palette) -> Res
         (FreshKind::Live | FreshKind::Plain | FreshKind::Off, true) => pal.text,
         (FreshKind::Live | FreshKind::Plain | FreshKind::Off, false) => pal.text_2,
     };
-    let text = galley(ui, &line.text, FRESH, ink, f32::INFINITY);
+    // `.fresh` is `inline-flex` (design/mock/index.html:198): the text wraps inside the width the
+    // parent has, so a long line takes a second row and the time at its end stays in view. It
+    // never asks the parent for more than it has.
+    let pad = if capsule { FRESH_CAPSULE_PAD_X } else { 0.0 };
+    let wrap = (ui.available_width() - 2.0 * pad - FRESH_DOT - FRESH_GAP).max(0.0);
+    let text = galley(ui, &line.text, FRESH, ink, wrap);
     let content = vec2(
         FRESH_DOT + FRESH_GAP + text.size().x,
         text.size().y.max(FRESH_DOT),
     );
     let size = if capsule {
-        vec2(content.x + 2.0 * FRESH_CAPSULE_PAD_X, FRESH_CAPSULE_HEIGHT)
+        vec2(
+            content.x + 2.0 * FRESH_CAPSULE_PAD_X,
+            // One line sits in the 28 px capsule; more rows grow it, 6 px above and below.
+            FRESH_CAPSULE_HEIGHT.max(content.y + 2.0 * FRESH_CAPSULE_WRAP_PAD_Y),
+        )
     } else {
         content
     };
