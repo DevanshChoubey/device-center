@@ -204,8 +204,8 @@ frames are tested against a published capture of a real one):
 - `dcx status` shows battery left, right and case, firmware, noise control and its levels,
   transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
   auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
-  soundcore <setting>` changes everything but the volume limit, LDAC and the host list, which are
-  shown and never set (owner ruling). The app lists the device with its battery and says settings
+  soundcore <setting>` changes everything but the volume limit, LDAC, dual connection and the paired
+  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown. The app lists the device with its battery and says settings
   are in `dcx`.
 - Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
   state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
