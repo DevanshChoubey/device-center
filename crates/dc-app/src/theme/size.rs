@@ -465,6 +465,9 @@ pub const SEG_OUTLINE_OFFSET: f32 = -2.0;
 pub const SEG_WRAP_RADIUS: f32 = 18.0;
 /// `.status-line padding`, top (design/mock/index.html:385).
 pub const STATUS_LINE_PAD_TOP: f32 = 10.0;
+/// `.group .status-line padding-bottom`: inside a card the line keeps clear of its edge, as
+/// `.mode-status` does.
+pub const STATUS_LINE_PAD_BOTTOM: f32 = 14.0;
 /// `.status-line padding`, left and right (design/mock/index.html:385).
 pub const STATUS_LINE_PAD_X: f32 = 20.0;
 /// `.status-line gap` (design/mock/index.html:385).

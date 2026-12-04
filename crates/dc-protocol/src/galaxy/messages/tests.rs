@@ -236,7 +236,13 @@ fn pushes_decode() {
     assert_eq!(m(&one(0x84, 2)), Ok(Message::AmbientLevel(2)));
     assert_eq!(m(&one(0x9b, 0)), Ok(Message::NoiseReduction(false)));
     assert_eq!(m(&one(0x90, 1)), Ok(Message::TouchLock(true)));
-    assert_eq!(m(&one(0x42, 0x78)), Ok(Message::Ack { id: 0x78 }));
+    assert_eq!(
+        m(&one(0x42, 0x78)),
+        Ok(Message::Ack {
+            id: 0x78,
+            value: Vec::new()
+        })
+    );
     assert_eq!(
         m(&Frame {
             id: 0x92,
@@ -1053,4 +1059,30 @@ fn second_sources_never_name_a_denied_command() {
             sent.id
         );
     }
+}
+
+// observed: Galaxy Buds Pro, 2026-12-05 (`buds_pro_writes_observed.txt`): SET 78 02, answer 42 78 02.
+// The other layouts: GalaxyBudsClient AcknowledgementDecoder.cs, da9da2783f865b97c560e78c5153bc0228c72674
+// (custom ambient sound carries two more bytes; the stereo balance has no value there).
+#[test]
+fn an_acknowledgement_names_the_setting_and_its_value() {
+    let model = GALAXY_MODELS
+        .iter()
+        .find(|m| m.id == GalaxyModelId::BudsPro)
+        .unwrap();
+    let ambient = Request::SetNoiseControl(NoiseControl::Ambient);
+    assert!(ambient.acknowledged_by(model, 0x78, &[2]));
+    assert!(!ambient.acknowledged_by(model, 0x78, &[1]));
+    assert!(!ambient.acknowledged_by(model, 0x78, &[]));
+    assert!(!ambient.acknowledged_by(model, 0x84, &[2]));
+    let custom = Request::SetAmbientCustom(AmbientCustom {
+        enabled: true,
+        left: 1,
+        right: 2,
+        tone: 3,
+    });
+    assert!(custom.acknowledged_by(model, 0x82, &[1, 1, 2, 3, 0, 0]));
+    assert!(!custom.acknowledged_by(model, 0x82, &[1, 1, 2]));
+    assert!(!Request::SetStereoBalance(16).acknowledged_by(model, 0x8f, &[16]));
+    assert!(!Request::ExtendedStatus.acknowledged_by(model, 0x61, &[]));
 }

@@ -8,8 +8,8 @@ use super::button::{BtnKind, btn};
 use super::galley;
 use crate::paint::spinner::spinner;
 use crate::theme::size::{
-    BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, STATUS_LINE_GAP, STATUS_LINE_PAD_TOP, STATUS_LINE_PAD_X,
-    STATUS_LINE_SPIN,
+    BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, STATUS_LINE_GAP, STATUS_LINE_PAD_BOTTOM,
+    STATUS_LINE_PAD_TOP, STATUS_LINE_PAD_X, STATUS_LINE_SPIN,
 };
 use crate::theme::text::{BTN_SMALL, STATUS_LINE};
 use crate::theme::tokens::Palette;
@@ -55,6 +55,13 @@ impl Retry {
             Retry::On => true,
         }
     }
+}
+
+/// [`status_line`] inside a card, which keeps it clear of the card's edge.
+pub fn status_line_in_card(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
+    let clicked = status_line(ui, line, pal);
+    ui.add_space(STATUS_LINE_PAD_BOTTOM);
+    clicked
 }
 
 /// Draws the line and returns whether "Try again" was clicked. A disabled "Try again" is never

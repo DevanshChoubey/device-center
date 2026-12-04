@@ -244,8 +244,8 @@ async fn no_reply_is_not_confirmed_and_not_resent() {
     nothing_else_sent(&h, 20_000).await;
 }
 
-// plan call 1: the 0x42 ACK carries no value (processData :142-218 ignores it upstream), so it
-// settles nothing and changes nothing.
+// plan call 1: a 0x42 with no value says nothing about the setting, so it settles nothing and
+// changes nothing (one that names the value confirms the write: see `acks`).
 #[tokio::test(start_paused = true)]
 async fn ack_alone_is_not_confirmation() {
     let tail = format!(

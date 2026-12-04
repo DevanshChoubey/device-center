@@ -32,8 +32,13 @@
 //! - A field the firmware does not send is `Unsupported`; a byte outside its range is
 //!   `Error(InvalidValue)`, never clamped (plan calls 4 and 8).
 //! - A frame that does not decode is logged by id and changes nothing.
-//! - A write sends its SET once and then one 0x61, and counts only when the device reports the
-//!   value (plan call 1; see `write`). It is never re-sent, there is one at a time, and a setting
+//! - A write sends its SET once and then one 0x61, and counts only when the device acknowledges
+//!   (0x42) or reports the value (plan call 1; see `write`). The Buds Pro answer every SET with a
+//!   0x42 that names the value and never answer the 0x61 (observed 2026-12-05), so the 0x42 is what
+//!   confirms a write there; it names its setting, so no owed reply or ghost below applies to it.
+//!   After a connect they also send the same 0x61 five times in 4 s: a copy inside `RESENT` of the
+//!   first leaves alone every setting reported since ([`Self::newer`](Session::newer)).
+//!   It is never re-sent, there is one at a time, and a setting
 //!   asked for while the init still waits for the first status is held until it arrives.
 //! - Write ordering (rule A5): a write handles every frame already received (the channel and the
 //!   decoded frames), and only then builds the SET from the readings, marks it pending and sends
@@ -99,6 +104,9 @@ use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// How long after its window closed an owed 0x61 is forgotten (RFCOMM is ordered and reliable).
 const OWED_FORGET: Duration = Duration::from_secs(30);
+/// How long after an extended status the same one again is the earbuds resending it, not news
+/// (observed 2026-12-05 on a Galaxy Buds Pro: five copies in 4.0 s).
+const RESENT: Duration = Duration::from_secs(5);
 /// How long to wait for the extended status after asking (the wait Sony's session uses).
 const REPLY_WAIT: Duration = crate::REPLY_WAIT;
 
@@ -167,6 +175,13 @@ struct Session {
     initialised: bool,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// The last SET sent that no 0x42 answered.
+    unacknowledged: Option<Request>,
+    /// The last extended status that was news, and when it arrived.
+    last_status: Option<(ExtendedStatus, Instant)>,
+    /// The settings acknowledged or pushed since `last_status`, one request of each kind: a resent
+    /// copy of that status is older than they are.
+    newer: Vec<Request>,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
@@ -203,6 +218,9 @@ impl Session {
             manager_info_sent: false,
             initialised: false,
             write: None,
+            unacknowledged: None,
+            last_status: None,
+            newer: Vec::new(),
             deferred: VecDeque::new(),
             watchdog: Watchdog::new(Instant::now(), now),
         }
@@ -483,17 +501,14 @@ impl Session {
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
         let model = self.model;
-        let keep = self.pending_request().filter(|_| debt || old);
-        if old {
-            debug!("extended status pays no owed 0x61: applied except the write's own reading");
-        }
+        let keep = self.left_alone(status, debt, old);
         if debt {
             debug!("extended status pays an older 0x61: applied except the write's own reading");
             if let Some(write) = self.write.as_mut() {
                 write.paid = true;
             }
         }
-        self.modify(keep.as_ref(), |s| {
+        self.modify(&keep, |s| {
             apply_extended(s, model, status, freshness);
         });
         if !self.manager_info_sent {
@@ -501,6 +516,45 @@ impl Session {
             self.send(&Request::ManagerInfo).await?;
         }
         Ok(())
+    }
+
+    /// The settings an extended status does not change: the write in flight's when the status is
+    /// not its answer, and every one reported since when the status is a resent copy.
+    fn left_alone(&mut self, status: &ExtendedStatus, debt: bool, old: bool) -> Vec<Request> {
+        if old {
+            debug!("extended status pays no owed 0x61: applied except the write's own reading");
+        }
+        let mut keep: Vec<Request> = self
+            .pending_request()
+            .filter(|_| debt || old)
+            .into_iter()
+            .collect();
+        if self.is_resent(status) {
+            keep.extend(self.newer.iter().cloned());
+        }
+        keep
+    }
+
+    /// Whether `status` is a copy of the last one, resent by the earbuds. If it is news it becomes
+    /// the last one, and nothing is newer than it.
+    fn is_resent(&mut self, status: &ExtendedStatus) -> bool {
+        let now = Instant::now();
+        if let Some((last, at)) = &self.last_status
+            && last == status
+            && now.duration_since(*at) < RESENT
+        {
+            return true;
+        }
+        self.last_status = Some((*status, now));
+        self.newer.clear();
+        false
+    }
+
+    /// Notes that the device reported the setting `request` writes (only its kind matters).
+    fn note_newer(&mut self, request: Request) {
+        let kind = std::mem::discriminant(&request);
+        self.newer.retain(|r| std::mem::discriminant(r) != kind);
+        self.newer.push(request);
     }
 
     /// A status held back by a live ghost marks the write in flight (Ruling 3b-d).
@@ -537,16 +591,20 @@ impl Session {
         self.write.as_ref().map(PendingWrite::request)
     }
 
-    /// Changes the snapshot with `change`; with `keep` the reading that request writes is left
-    /// as it was, so a report that predates the write does not settle it.
-    fn modify(&self, keep: Option<&Request>, change: impl FnOnce(&mut DeviceSnapshot)) {
+    /// Changes the snapshot with `change`; the readings the requests in `keep` write are left as
+    /// they were, so a report that predates them does not settle or undo one.
+    fn modify(&self, keep: &[Request], change: impl FnOnce(&mut DeviceSnapshot)) {
         self.state.send_modify(|s| {
-            let before = keep.and(s.galaxy.clone());
+            let before = if keep.is_empty() {
+                None
+            } else {
+                s.galaxy.clone()
+            };
             change(s);
-            if let (Some(request), Some(before), Some(now)) =
-                (keep, before.as_ref(), s.galaxy.as_mut())
-            {
-                keep_slot(now, before, request);
+            if let (Some(before), Some(now)) = (before.as_ref(), s.galaxy.as_mut()) {
+                for request in keep {
+                    keep_slot(now, before, request);
+                }
             }
         });
     }
@@ -556,11 +614,14 @@ impl Session {
         let keep = self
             .pending_request()
             .filter(|_| self.holds_pushes() && is_held_push(&message));
-        self.apply_message(message, keep.as_ref());
+        if let Some(request) = pushed_setting(&message) {
+            self.note_newer(request);
+        }
+        self.apply_message(message, keep.as_slice());
     }
 
     /// Applies a message to the readings; with `keep` the reading of that write is left alone.
-    fn apply_message(&mut self, message: Message, keep: Option<&Request>) {
+    fn apply_message(&mut self, message: Message, keep: &[Request]) {
         let freshness = Freshness::Live {
             received_at: self.clock.now(),
         };
@@ -587,8 +648,11 @@ impl Session {
             Message::AmbientOn(_) | Message::NoiseReduction(_) => {
                 debug!("on/off push of a model without combined noise control ignored");
             }
-            // Carries no value and settles nothing; only the id is logged.
-            Message::Ack { id } => trace!(id, "acknowledgement"),
+            // Only the id is logged.
+            Message::Ack { id, value } => {
+                let taken = self.acknowledge(id, &value, freshness);
+                trace!(id, taken, "acknowledgement");
+            }
             Message::Unknown { id, len } => debug!(id, len, "message not handled"),
         }
     }
@@ -637,6 +701,23 @@ fn is_held_push(message: &Message) -> bool {
             | Message::TouchLock(_)
             | Message::Touch(_)
     )
+}
+
+/// The setting a push reports, as the request that writes it.
+fn pushed_setting(message: &Message) -> Option<Request> {
+    match message {
+        Message::NoiseControl(mode) => Some(Request::SetNoiseControl(*mode)),
+        Message::AmbientLevel(level) => Some(Request::SetAmbientLevel(*level)),
+        Message::TouchLock(locked) => Some(Request::SetTouchLock(*locked)),
+        Message::Touch(raw) => Some(Request::SetTouch(*raw)),
+        Message::ExtendedStatus(_)
+        | Message::Status(_)
+        | Message::AmbientOn(_)
+        | Message::NoiseReduction(_)
+        | Message::Firmware(_)
+        | Message::Ack { .. }
+        | Message::Unknown { .. } => None,
+    }
 }
 
 /// An owed 0x61: its number in the order sent, and when it is forgotten.
