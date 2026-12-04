@@ -39,6 +39,8 @@ been checked on real hardware yet (see `docs/devices.md`).
 - Galaxy Buds Pro: a change the earbuds took was reported as "did not confirm". The app now accepts
   the earbuds' own acknowledgement, which names the setting and its value (from a recording of real
   earbuds), and an old status they resend after connecting no longer undoes a newer one.
+- Galaxy Buds Pro: earbuds that had nothing to report for a minute were shown as "Not responding" with
+  their controls off. They now count as connected until the Bluetooth link drops.
 - A message about a change no longer touches the bottom edge of its card.
 
 ## 0.1.5

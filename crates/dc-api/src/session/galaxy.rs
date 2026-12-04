@@ -15,9 +15,9 @@
 //!   they are decoded and ignored.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
-//! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one status
-//!   request, and no frame within 5 s of it marks the snapshot `Silence::Silent`. Any frame clears
-//!   it.
+//! - No silence check, unlike the other sessions (see `watchdog`): the Buds Pro never answer a 0x61
+//!   (observed 2026-12-05) and say nothing while nothing changes, so a quiet link says nothing about
+//!   them. They are connected until the link drops.
 //! - Upstream also asks for the debug serial (0x29) after the first extended status. We never
 //!   do: it returns serial numbers (plan call 6).
 //! - 0x60 updates the batteries and the wear states; upstream parses it but only applies the
@@ -85,7 +85,6 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
-mod probe;
 mod values;
 mod write;
 
@@ -97,7 +96,6 @@ use self::values::{
 };
 use self::write::{PendingWrite, keep_slot};
 use super::sony_v1::SessionEnd;
-use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::{ApiError, DeviceSnapshot, Silence};
@@ -185,8 +183,6 @@ struct Session {
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
-    /// The silence timer: one 0x61 after 60 s with no frame (see [`Self::watchdog_due`]).
-    watchdog: Watchdog,
 }
 
 impl Session {
@@ -198,7 +194,6 @@ impl Session {
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
         let framing = Framing::of(&model.caps);
-        let now = clock.now();
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -222,7 +217,6 @@ impl Session {
             last_status: None,
             newer: Vec::new(),
             deferred: VecDeque::new(),
-            watchdog: Watchdog::new(Instant::now(), now),
         }
     }
 
@@ -336,14 +330,12 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
-            let silence_due = self.silence_deadline();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
-                () = until(silence_due) => self.watchdog_due().await?,
             }
         }
     }
@@ -428,10 +420,7 @@ impl Session {
         };
         for result in self.decoder.push(&bytes) {
             match result {
-                Ok(frame) => {
-                    self.heard();
-                    self.inbox.push_back(frame);
-                }
+                Ok(frame) => self.inbox.push_back(frame),
                 Err(error) => debug!(%error, "frame dropped"),
             }
         }
