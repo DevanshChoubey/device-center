@@ -8,7 +8,9 @@
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
 //!   prefix>` so that it matches that model. A Galaxy Buds model name such as `Galaxy Buds Pro`
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
-//!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   and no modalias. A Nothing or CMF model name such as `Nothing Ear` presents the device with
+//!   the Nothing vendor UUID alone (the device then reports its own model id; `name` is only what
+//!   the name says). Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
 //!   Absent means v1; any other value is refused.
@@ -35,6 +37,7 @@ use std::time::Duration;
 use dc_core::Clock;
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
+use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_transport::{
     BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
@@ -208,6 +211,8 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
+            } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
+                (vec![NOTHING_UUID], None)
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -469,6 +474,15 @@ mod tests {
             .unwrap()
             .remove(0)
             .uuids
+    }
+
+    // The `model` header of a Nothing or CMF model presents the vendor UUID (plan task 6).
+    #[test]
+    fn replay_header_presents_nothing_uuid() {
+        let text = "# model: Nothing Ear\n# address: 02:00:00:00:00:21\n";
+        assert_eq!(advertised(text), vec![NOTHING_UUID]);
+        let cmf = "# model: CMF Buds 2 Plus\n# address: 02:00:00:00:00:21\n";
+        assert_eq!(advertised(cmf), vec![NOTHING_UUID]);
     }
 
     #[test]

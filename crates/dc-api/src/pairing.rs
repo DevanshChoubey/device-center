@@ -917,5 +917,48 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        Kind::Nothing { by_name, .. } => Some(Recognition::Model {
+            name: by_name.map_or(NOTHING_DEVICE, |model| model.name),
+            brand: Brand::Nothing,
+            support: Support::CliOnly,
+        }),
+    }
+}
+
+/// What a Nothing or CMF device is called when its name points at no model.
+const NOTHING_DEVICE: &str = "device";
+
+#[cfg(test)]
+mod nothing_tests {
+    use super::*;
+    use dc_protocol::nothing::models::{NOTHING_UUID, model_by_name};
+
+    #[test]
+    fn pairing_recognises_nothing() {
+        let named = Kind::Nothing {
+            by_name: model_by_name("Nothing Ear (a)"),
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(named),
+            Some(Recognition::Model {
+                name: "Nothing Ear (a)",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
+        // a name that points at no model still pairs, called "device"
+        let unnamed = Kind::Nothing {
+            by_name: None,
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(unnamed),
+            Some(Recognition::Model {
+                name: "device",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
     }
 }

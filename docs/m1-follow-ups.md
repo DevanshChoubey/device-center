@@ -196,3 +196,19 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Nothing and CMF (plan `2026-11-30-brand-nothing`)
+
+- Not ported: the custom equalizer curve (fixed-point bands), gestures, LED colours, the
+  paired-device list for multipoint, the serial number, find my earbuds, the fit test and
+  firmware update. Ring and fit test need the A4 design (a confirmation naming device, part and
+  effect) before they can be added.
+- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
+- Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
+  direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
+- The Fast Pair and Nothing kind order is documented only: this branch has no Fast Pair, so
+  "Nothing wins over Fast Pair" is checked when the two branches meet.
+- A push of a different value while a write waits ends the write as `NotConfirmed`, the
+  conservative direction; a hardware run may show pushes that arrive late and need a tolerance.
+- `dcx status` on a Nothing device prints "Equalizer" where the plan's sketch said "EQ", for
+  consistency with the Sony and Galaxy lines.

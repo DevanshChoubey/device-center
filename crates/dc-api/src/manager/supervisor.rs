@@ -25,6 +25,7 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_protocol::nothing::models::NothingModel;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
@@ -32,7 +33,9 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::nothing::nothing_unreadable;
 use crate::session::galaxy::run_galaxy;
+use crate::session::nothing::run_nothing;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 
@@ -61,6 +64,14 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Nothing or CMF device, reached over RFCOMM on the vendor service. The session learns the
+    /// model from the device; `by_name` is the guess its name gives.
+    Nothing {
+        /// The model the device name points at, if any.
+        by_name: Option<&'static NothingModel>,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
 }
 
 impl SessionKind {
@@ -69,7 +80,8 @@ impl SessionKind {
         match self {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
-            | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            | Self::Galaxy { profile, .. }
+            | Self::Nothing { profile, .. } => LinkProfile::Rfcomm { service: *profile },
         }
     }
 
@@ -85,6 +97,9 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Nothing { by_name, .. } => {
+                run_nothing(link, *by_name, clock, state, commands).await
+            }
         }
     }
 
@@ -96,6 +111,7 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
         }
     }
 }
@@ -414,4 +430,26 @@ impl Supervisor {
 /// Resolves once the OS no longer reports the device connected (or the device was removed).
 async fn gone(os_connected: &mut watch::Receiver<bool>) {
     let _ = os_connected.wait_for(|c| !*c).await;
+}
+
+#[cfg(test)]
+mod nothing_tests {
+    use super::*;
+    use dc_protocol::nothing::models::NOTHING_UUID;
+
+    // derived-upstream: nothingBudsDevice.js:16-21 (the control channel is the vendor RFCOMM
+    // service), c7d169b.
+    #[test]
+    fn nothing_profile_is_vendor_rfcomm() {
+        let kind = SessionKind::Nothing {
+            by_name: None,
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            kind.profile(),
+            LinkProfile::Rfcomm {
+                service: NOTHING_UUID
+            }
+        );
+    }
 }

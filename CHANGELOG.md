@@ -3,6 +3,23 @@
 All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
 been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Nothing and CMF earbuds, headphones and neckband in `dcx` (19 models, not checked on a real
+  device): `dcx status` shows battery, firmware and settings, and `dcx set <device> nothing …`
+  changes noise control, the equalizer preset, enhanced bass, low latency, in-ear detection,
+  spatial audio, personalised noise cancelling and multipoint, waiting for the device to confirm.
+  The app shows such a device with its battery and connection and points at `dcx` for settings.
+
+### Safety
+
+- Nothing and CMF commands are sent only from a checked list, each confirmed by a source other than
+  BudsLink. Factory reset, firmware update, test modes, ringing and unpairing are refused. Where
+  sources disagree about a model, that feature is off or read-only there and `dcx` says why
+  (`docs/nothing-id-audit.md`).
+
 ## 0.1.5
 
 ### Safety

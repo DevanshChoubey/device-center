@@ -113,6 +113,13 @@ async fn model_check_not_reported_after_15_s() {
     );
 }
 
+// derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 and call 9: the label is
+// "Nothing", 2026-11-30.
+#[test]
+fn nothing_brand_label() {
+    assert_eq!(super::super::brand_label(Brand::Nothing), "Nothing");
+}
+
 #[test]
 fn recognised_lines_by_support() {
     // Ruling 6 (G51): a recognised model with no controls. mock :1169 and the copy table for the rest.
