@@ -70,7 +70,7 @@ pub struct SentCommand {
     pub sub: u8,
     /// BudsLink's name for it (first source).
     pub budslink: &'static str,
-    /// The second, independent source that agrees on the same value.
+    /// The second source that agrees on the same value.
     pub second: Source,
 }
 

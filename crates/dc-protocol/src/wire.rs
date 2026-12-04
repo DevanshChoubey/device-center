@@ -1,7 +1,7 @@
 //! Wire safety: the shape every brand's send-guard shares.
 //!
 //! Every protocol has a production allowlist of what it sends (each entry with its BudsLink name
-//! and a second, independent source) and a denylist of commands it must never send. This module
+//! and a second source) and a denylist of commands it must never send. This module
 //! holds the one type both brands use for that second source, so that each brand's guard test can
 //! check the same rule: **no id is sent on one source alone** (`docs/engineering-rules.md`, "Wire
 //! safety"). In v0.1.3 BudsLink was the only source for the Galaxy equalizer id, and it was Samsung's
@@ -16,7 +16,7 @@ pub const GADGETBRIDGE_COMMIT: &str = "e5507037086e5dd7388a47f731f8ed80f03a1823"
 /// (2026-12-01).
 pub const GALAXY_BUDS_CLIENT_COMMIT: &str = "da9da2783f865b97c560e78c5153bc0228c72674";
 
-/// The second, independent source of a sent id. BudsLink is the first (its name is on the entry);
+/// The second source of a sent id. BudsLink is the first (its name is on the entry);
 /// this is one that agrees with it on the same value, or a capture from a real device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {

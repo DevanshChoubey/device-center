@@ -28,7 +28,7 @@ values need provenance independent of the code).
 - v0.1.4 (#119): `Request::SetEq` returns `MessageError::Disabled` and encodes no frame; the
   `EQUALIZER` constant is gone. Reading the preset from the extended status stays.
 - Wire safety (this change): a production allowlist and denylist at the encode path for Galaxy
-  and Sony; a second independent source stored as data beside every id we send, with a test
+  and Sony; a second source besides BudsLink stored as data beside every id we send, with a test
   that fails if one is missing or disagrees; the rules in H.
 
 ## Recovery runbook

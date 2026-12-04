@@ -13,7 +13,7 @@ fn every_second_source_confirms_the_sub_id() {
     }
 }
 
-// Rule "every id we send needs two independent sources": each entry's second source is
+// Rule "every id we send needs a second source besides BudsLink": each entry's second source is
 // Gadgetbridge (or a capture) and gives the same opcode and, where it shows one, the same sub-id.
 #[test]
 fn every_sent_command_has_a_second_source_that_agrees() {

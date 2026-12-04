@@ -218,8 +218,8 @@ what we may send is data, checked in production.
    must never send, both enforced at the encode path. A command on neither list is refused (fail
    closed), with a typed error, never a panic. Galaxy: `galaxy/guard.rs`. Sony: `sony/guard.rs`.
    Each new brand adds its own before its first write.
-2. Every id we send needs two independent sources, or an observed capture from a real device
-   (rule G). BudsLink alone is one source. The second source (GalaxyBudsClient, Gadgetbridge,
+2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
+   device (rule G). The second source (GalaxyBudsClient, Gadgetbridge,
    mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
    a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
    `docs/sony-id-audit.md` list every id and its sources.

@@ -20,7 +20,7 @@ pub struct SentId {
     pub id: u8,
     /// BudsLink's name for it (`GalaxyBudsMsgIds`, `galaxyBudsConfig.js`, first source).
     pub budslink: &'static str,
-    /// The second, independent source.
+    /// The second source.
     pub second: Source,
 }
 
