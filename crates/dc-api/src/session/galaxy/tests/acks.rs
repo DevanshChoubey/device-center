@@ -60,7 +60,12 @@ async fn the_observed_writes_are_confirmed() {
         mode(&h),
         confirmed(NoiseControl::NoiseReduction, live_at(58_539))
     );
+    // Past the 5 s a write waits: the 0x61 sent after the SET stays unanswered and changes nothing.
     h.at(64_000).await;
+    assert_eq!(
+        mode(&h),
+        confirmed(NoiseControl::NoiseReduction, live_at(58_539))
+    );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
