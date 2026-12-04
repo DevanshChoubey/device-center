@@ -235,3 +235,8 @@ what we may send is data, checked in production.
    every change that worked was reported as failed. Each brand's session tests cover a device that
    only acknowledges, one that resends old messages, one that answers late and one that sends
    updates nobody asked for.
+6. A device is shown as not responding only after it left unanswered a request it is known to answer
+   at any time on a link, shown by a capture or a second source (named in the session's `probe.rs`).
+   Without one, the session has no silence check: a quiet device is connected until the link drops.
+   v0.1.5 asked the Galaxy Buds Pro for a status they never send on request and turned their controls
+   off. No test recording may invent the reply that such a check waits for.
