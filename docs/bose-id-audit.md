@@ -66,7 +66,7 @@ This exact set of blocks is in no capture.
 | What | Models | Why |
 | :--- | :--- | :--- |
 | Changing the noise cancelling level (`0x0105`); it is still shown | QC Ultra Earbuds | Their owner reports that it changes nothing in any mode (issue 36, same comment). bosectl notes that newer models refuse it without authentication |
-| Multipoint (`0x010A`) | QC35, QC35 II | A QC35 refuses the request with error 4 (bose-rfcomm, its own capture). bosectl found no such function on a QC35 II with firmware 4.8.1 |
+| Multipoint (`0x010A`) | QC35, QC35 II | A QC35 refuses the request with error 4 (bose-rfcomm, its own capture). bosectl lists it as not supported on the QC35 and QC35 II |
 | Charging (`0x0205`) | QC35, QC35 II | Both refuse it with error 4 (captures) |
 | Charging (`0x0205`) | the three earbuds | BudsLink shows it as the case charging. It follows both earbuds being in the case, and did not change when a charger was connected (bosectl, QC Ultra Earbuds 2nd Gen) |
 | The subscription (`0x0902`) | QC35, QC35 II | The QC35's list is two bytes, not four (bose-rfcomm, its own capture). A captured QC35 II reports its changes without it |
@@ -106,6 +106,7 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
 
 - No capture shows a write on the QC Ultra Earbuds. Their owner reports that modes, spatial audio, equalizer presets,
   auto answer, auto pause and auto transparency work with the same bytes from BudsLink.
+- No log asks a QC35 II for multipoint. That it has none rests on the QC35's refusal and bosectl's table.
 - The vendor's app does not support the QC35 family, so those ids rest on the captures.
 - Some models accept a connection on several serial channels and answer on one (`docs/devices.md`, the hardware
   checklist). A silent channel reads as "no reply".

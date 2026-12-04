@@ -26,11 +26,13 @@ const CHANGE: &[Operator] = &[Operator::SetGet];
 const READ_AND_CHANGE: &[Operator] = &[Operator::Get, Operator::SetGet];
 const READ_AND_START: &[Operator] = &[Operator::Get, Operator::Start];
 
+/// `theirs` is the vendor's block and function number, as printed in the table.
 const fn sent(
     function: u16,
     operators: &'static [Operator],
     budslink: &'static str,
     name: &'static str,
+    theirs: [u8; 2],
     url: &'static str,
 ) -> Sent {
     Sent {
@@ -39,7 +41,7 @@ const fn sent(
         budslink,
         second: Source::Command {
             name,
-            id: function,
+            id: u16::from_be_bytes(theirs),
             url,
             date: "2026-12-05",
         },
@@ -58,13 +60,21 @@ const fn never(first: u16, last: u16, name: &'static str, what: &'static str) ->
 /// Every function we send, with its operators. The plain `SET` operator is never used: the device
 /// answers `SETGET` with the value it now holds, which is what confirms a write.
 pub static SENT: &[Sent] = &[
-    sent(0x0001, READ, "INIT", "BmapVersion", earshot!(19)),
-    sent(0x0005, READ, "FIRMWARE", "FirmwareVersion", earshot!(23)),
+    sent(0x0001, READ, "INIT", "BmapVersion", [0, 1], earshot!(19)),
+    sent(
+        0x0005,
+        READ,
+        "FIRMWARE",
+        "FirmwareVersion",
+        [0, 5],
+        earshot!(23),
+    ),
     sent(
         0x0103,
         READ_AND_CHANGE,
         "VOICE_PROMPTS",
         "VoicePrompts",
+        [1, 3],
         earshot!(51),
     ),
     sent(
@@ -72,16 +82,25 @@ pub static SENT: &[Sent] = &[
         READ_AND_CHANGE,
         "AUTO_POWER_OFF_TIME",
         "StandbyTimer",
+        [1, 4],
         earshot!(52),
     ),
-    sent(0x0105, READ, "CNC", "Cnc", earshot!(53)),
-    sent(0x0106, READ_AND_CHANGE, "ANR", "Anr", earshot!(54)),
-    sent(0x0107, READ_AND_CHANGE, "EQ", "RangeControl", earshot!(55)),
+    sent(0x0105, READ, "CNC", "Cnc", [1, 5], earshot!(53)),
+    sent(0x0106, READ_AND_CHANGE, "ANR", "Anr", [1, 6], earshot!(54)),
+    sent(
+        0x0107,
+        READ_AND_CHANGE,
+        "EQ",
+        "RangeControl",
+        [1, 7],
+        earshot!(55),
+    ),
     sent(
         0x010A,
         READ_AND_CHANGE,
         "DUALCONNECTION",
         "Multipoint",
+        [1, 10],
         earshot!(58),
     ),
     sent(
@@ -89,6 +108,7 @@ pub static SENT: &[Sent] = &[
         READ_AND_CHANGE,
         "SIDETONE",
         "Sidetone",
+        [1, 11],
         earshot!(59),
     ),
     sent(
@@ -96,6 +116,7 @@ pub static SENT: &[Sent] = &[
         READ_AND_CHANGE,
         "AUTO_PAUSE",
         "AutoPlayPause",
+        [1, 24],
         earshot!(68),
     ),
     sent(
@@ -103,6 +124,7 @@ pub static SENT: &[Sent] = &[
         READ_AND_CHANGE,
         "AUTO_ANSWER",
         "AutoAnswer",
+        [1, 27],
         earshot!(70),
     ),
     sent(
@@ -110,22 +132,32 @@ pub static SENT: &[Sent] = &[
         READ_AND_CHANGE,
         "AUTO_TRANSP",
         "AutoAwareMode",
+        [1, 29],
         earshot!(72),
     ),
-    sent(0x0202, READ, "BATTERY", "BatteryLevel", earshot!(90)),
+    sent(
+        0x0202,
+        READ,
+        "BATTERY",
+        "BatteryLevel",
+        [2, 2],
+        earshot!(90),
+    ),
     sent(
         0x0205,
         READ,
         "CHARGING_STATE",
         "ChargerDetect",
+        [2, 5],
         earshot!(93),
     ),
-    sent(0x0209, READ, "INEAR_STATE", "InEar", earshot!(97)),
+    sent(0x0209, READ, "INEAR_STATE", "InEar", [2, 9], earshot!(97)),
     sent(
         0x050F,
         READ_AND_CHANGE,
         "SPATIAL_AUDIO",
         "SpatialAudioMode",
+        [5, 15],
         earshot!(178),
     ),
     sent(
@@ -133,6 +165,7 @@ pub static SENT: &[Sent] = &[
         CHANGE,
         "NOTIFICATION_BY_BLOCK",
         "ByFblock",
+        [9, 2],
         earshot!(221),
     ),
     sent(
@@ -140,6 +173,7 @@ pub static SENT: &[Sent] = &[
         READ_AND_START,
         "AUDIOMODE_CURRENT",
         "CurrentMode",
+        [31, 3],
         earshot!(424),
     ),
 ];
@@ -219,7 +253,7 @@ pub static OFF: &[Off] = &[
         models: &[BoseModelId::Qc35, BoseModelId::Qc35Ii],
         read_only: false,
         others: "BudsLink enables it. A QC35 refuses the request with error 4 (bose-rfcomm's own capture), and \
-                 bosectl found no multipoint function on a QC35 II with firmware 4.8.1.",
+                 bosectl lists it as not supported on the QC35 and QC35 II.",
         reason: "this model has no multipoint switch",
     },
     Off {

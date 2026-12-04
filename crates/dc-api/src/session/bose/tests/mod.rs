@@ -266,6 +266,7 @@ fn init_never_asks_serial_or_lists() {
 #[test]
 fn reply_times_follow_the_fixture_rule() {
     // request n at 21 n, reply at 21 n + 20; the QCUE fixture's last reply is step 14, 21 * 14 + 20 = 314
+    // (step 3, the charging request, is no longer sent; the others kept their times)
     let fixture = parse(QCUE).unwrap();
     let last = fixture
         .lines
