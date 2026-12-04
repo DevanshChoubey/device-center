@@ -1,4 +1,4 @@
-//! `dc set` subcommands for Galaxy Buds, and how they become dc-api settings.
+//! `dcx set` subcommands for Galaxy Buds, and how they become dc-api settings.
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::{
@@ -51,7 +51,9 @@ pub(crate) enum GalaxyChange {
         /// The wait.
         timeout: TimeoutArg,
     },
-    /// Select an equalizer preset.
+    /// Equalizer preset (turned off in this version while a safety fix is checked).
+    ///
+    /// The command is refused and nothing is sent.
     EqPreset {
         /// The preset.
         preset: GalaxyEqArg,
@@ -313,11 +315,11 @@ fn ambient_custom(
             format!(
                 "The current custom ambient sound of {} is not known ({}), so the part you did \
                  not give cannot be kept. Give --left, --right and --tone, or try again once \
-                 `dc status` shows it.",
+                 `dcx status` shows it.",
                 crate::render::device(s),
                 reading.map_or_else(
                     || "the device has no Galaxy Buds readings".to_owned(),
-                    crate::reason
+                    |r| crate::reason(r, s.silence)
                 )
             ),
         )),
@@ -332,7 +334,7 @@ mod tests {
     use crate::args::{Change, Cli, Command};
 
     fn galaxy(args: &[&str]) -> GalaxyChange {
-        let mut all = vec!["dc", "set", "x"];
+        let mut all = vec!["dcx", "set", "x"];
         all.extend_from_slice(args);
         let Command::Set {
             change: Change::Galaxy(change),
@@ -345,7 +347,7 @@ mod tests {
     }
 
     fn rejected(args: &[&str]) -> bool {
-        let mut all = vec!["dc", "set", "x"];
+        let mut all = vec!["dcx", "set", "x"];
         all.extend_from_slice(args);
         Cli::try_parse_from(all).is_err()
     }

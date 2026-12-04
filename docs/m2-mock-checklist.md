@@ -69,6 +69,38 @@ slider rows' flex-shrunk label and track (Ambient level and Clear Bass), the Cle
 the EQ bands' slider margins, the EQ band track length (it now fills its slot, 149 px as in Chrome 142) and the disabled slider thumb (the mock fades the whole input, `opacity: .4` at :196, so the thumb is a crisp pale disc that hides its own shadow and the track; checked in `sound.*.stale`; in `headphones.*.voice-pending` the mock keeps the ambient slider live while the app dims it, gap G67). G47 (a confirmed write shows polled, not live) is a true gap. G45 (the app keeps the stricter Waiting wording) is for the owner
 to accept or to change the mock.
 
+## Skeleton loading (PR #115, mock approved 2026-12-01, recorded at commit c447411)
+
+Built point to point from `design/mock/index.html` (helpers :660-690) and `design/mock/NOTES.md`
+"Skeleton loading": a rounded block in `--fill-2` with one diagonal `--glass-hi` highlight, one
+shared clock (1.7 s a cycle), repainting only while one is drawn.
+
+| Placement | Mock | App |
+| --- | --- | --- |
+| Hero batteries, Sony and Galaxy | :679, :772 | Match (`batteries_with`) |
+| Listening mode strip and status line | :662-666 | Match (`modes_loading`) |
+| More rows, Sony | :775-779 | Match except the Connection row (G4) |
+| Galaxy Connecting page (Earbuds, strip, More, About firmware) | :1117-1123 | Match |
+| Sidebar ring and charge, "· Connecting…" | :905-915 | Match |
+| Home card mode line and mini batteries | :717, :688 | Match |
+| Add device: placeholder row while scanning, model line while checking | :1232, :1269, :1253 | Match; scan-first G93 |
+| Tray popover | :945 | Gap (G94) |
+
+Shown only while the link is Connecting, or Connected with the value at `NotReadYet` and the link
+younger than `dc_api::REPLY_WAIT` (5 s, the session's reply deadline). Never for a stale value,
+`Unsupported`, an error, a busy control channel, a pending write, a device never read (static
+"Not connected · not read yet") or "Not responding…". The model check on Add device keeps its own
+existing 15 s watch (`MODEL_NOT_REPORTED_AFTER`). Reduced motion: G92.
+
+Also in this PR, owner-approved 2026-12-01 (mock first, `NOTES.md`): a Home card of a device that
+is not connected draws no battery bars. Tests per brand: Sony headphones, Galaxy earbuds, an
+unsupported Galaxy model. A `Lost` card (the mock's stale) keeps its bars.
+
+Snapshot images changed: `galaxy_device_connecting_*`, `galaxy_device_first_read_*`,
+`galaxy_home_connecting_*`, `add_scan_*`, `add_scan_unpaired_*`, `add_scan_all_*`,
+`add_cancelled_*`, `add_confirm_{audio,buds2,galaxy,xm5}_*`, `add_success_checking_*`
+(dark and light). New: `connecting_first_headphones_*`.
+
 ## Matrix
 
 Fixtures are the Task 9 names under `crates/dc-app/tests/fixtures/`. Link options are
@@ -93,8 +125,8 @@ on the rig clock (fixed 14:28:00Z at start, UTC).
 | `about.light` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > About. | `xm4_mock_base_derived.txt`; at 14:32:00; theme light. |  Gap (G4: Serial number and Support status omitted) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match | Gap (G4) | Match | Match (judged from the interaction tests, not the pair) |
 | `forget.dark` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > click "Forget This Device…" (dialog open). | `xm4_mock_base_derived.txt`; at 14:32:00; theme dark. | Gap (G28, G38) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match | Gap (G38: no part line) | Gap (G38) | Match (judged from the interaction tests, not the pair) |
 | `forget.light` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans > click "Forget This Device…" (dialog open). | `xm4_mock_base_derived.txt`; at 14:32:00; theme light. | Gap (G28, G38) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match | Gap (G38: no part line) | Gap (G38) | Match (judged from the interaction tests, not the pair) |
-| `settings.dark` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Settings (gear). | `xm4_mock_base_derived.txt`; at 14:32:00; theme dark. | Gap (G13: General omitted) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match (G13: no chevrons on Privacy rows) | Gap (G13) | Match | Match (judged from the interaction tests, not the pair) |
-| `settings.light` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Settings (gear). | `xm4_mock_base_derived.txt`; at 14:32:00; theme light. | Gap (G13: General omitted) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match (G13: no chevrons on Privacy rows) | Gap (G13) | Match | Match (judged from the interaction tests, not the pair) |
+| `settings.dark` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Settings (gear). | `xm4_mock_base_derived.txt`; at 14:32:00; theme dark. | Gap (G13: General shows Appearance only; its tray, login and low-battery rows are omitted. design/compare/settings.*.mock.png predates the Appearance row and is not regenerated: no script) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match (G13: no chevrons on Privacy rows) | Gap (G13: tray, login, low-battery rows omitted) | Match | Match (judged from the interaction tests, not the pair) |
+| `settings.light` | Theme: Light; Window material: Linux, no desktop blur; Headphones link: Live; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Settings (gear). | `xm4_mock_base_derived.txt`; at 14:32:00; theme light. | Gap (G13: General shows Appearance only; its tray, login and low-battery rows are omitted. design/compare/settings.*.mock.png predates the Appearance row and is not regenerated: no script) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Match (G32: no window shadow) | Match (G13: no chevrons on Privacy rows) | Gap (G13: tray, login, low-battery rows omitted) | Match | Match (judged from the interaction tests, not the pair) |
 | `headphones.dark.snapshot` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Snapshot (polled); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans in the sidebar. | `xm4_mock_snapshot_derived.txt` (base without the battery NTFY), no link drop; now = init + 2 min (14:30:00); theme dark. | Gap (G4, G39: no Connection row) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Gap (G32, G36: no blur under the capsule) | Match (G23: label wraps in the 6 px button padding) | Gap (G4, G5: rows the snapshot lacks; G43: freshness ages) | Match | Match (judged from the interaction tests, not the pair) |
 | `headphones.dark.stale` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Stale (link dropped); Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans in the sidebar. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` and `gone_at_ms` at 14:29 (+60 000 ms on the rig clock); at 14:32:00; theme dark. | Gap (G4, G39: no Connection row) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Gap (G32, G36: no blur under the capsule) | Match (G23: label wraps in the 6 px button padding) | Gap (G4, G5: rows the snapshot lacks; G43: freshness ages) | Gap (G6, G8: banner without buttons) | Match (judged from the interaction tests, not the pair) |
 | `headphones.dark.reconnecting` | Theme: Dark; Window material: Linux, no desktop blur; Headphones link: Reconnecting; Battery reading: Known; Device answer to writes: Confirms; Watch: Synced; Show tray popover: No. View: Studio Cans in the sidebar. | `xm4_mock_base_derived.txt`, `disconnect_at_ms` at 14:29, backoff `[600_000]`; at 14:32:00; theme dark. | Gap (G4, G39: no Connection row) | Match (G44: ~1 px text-box rounding) | Match (G14: proportional digits) | Gap (G32, G36: no blur under the capsule) | Match (G23: label wraps in the 6 px button padding) | Gap (G4, G5: rows the snapshot lacks; G43: freshness ages) | Gap (G6, G8: banner without buttons) | Match (judged from the interaction tests, not the pair) |

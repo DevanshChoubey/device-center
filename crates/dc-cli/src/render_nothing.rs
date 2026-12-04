@@ -1,4 +1,4 @@
-//! What `dc` prints for Nothing and CMF readings: every value with its freshness, or a dash and
+//! What `dcx` prints for Nothing and CMF readings: every value with its freshness, or a dash and
 //! the reason it has none (rules A1, A2). Battery and firmware are the generic lines.
 
 use dc_api::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings, NothingSetting};
@@ -56,7 +56,7 @@ fn shown<T>(r: &Reading<T>, show: impl Fn(&Reading<T>) -> String) -> Option<Stri
     }
 }
 
-/// The last value the device confirmed for the setting asked for, as `dc set` words it, with its
+/// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
 /// freshness, or why the reading has none.
 pub(crate) fn confirmed_value(
     n: &NothingReadings,
@@ -75,7 +75,7 @@ pub(crate) fn confirmed_value(
     }
 }
 
-/// A noise control mode as `dc set … nothing noise` spells it.
+/// A noise control mode as `dcx set … nothing noise` spells it.
 pub(crate) fn noise_word(m: NothingNoise) -> &'static str {
     match m {
         NothingNoise::Off => "off",
@@ -88,7 +88,7 @@ pub(crate) fn noise_word(m: NothingNoise) -> &'static str {
     }
 }
 
-/// An equalizer preset as `dc set … nothing eq` spells it.
+/// An equalizer preset as `dcx set … nothing eq` spells it.
 pub(crate) fn eq_word(p: NothingEq) -> &'static str {
     match p {
         NothingEq::Balanced => "balanced",

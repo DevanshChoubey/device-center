@@ -5,6 +5,7 @@
 use crate::DcApp;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::window::Chrome;
 
 impl DcApp {
     /// The app around a core the caller built, for tests that drive the manager's runtime and
@@ -15,7 +16,30 @@ impl DcApp {
             core,
             closing: false,
             svgs: Svgs::default(),
+            // The macOS traffic lights, whatever the OS the tests run on: they are where the
+            // sidebar's title bar always had its dots, so the committed pictures stay as they
+            // are. The tests of the other chrome set it with `with_chrome`.
+            chrome: Chrome::Mac,
+            fitted: true,
         }
+    }
+
+    /// The app with this chrome (the window buttons of another OS).
+    #[must_use]
+    pub fn with_chrome(mut self, chrome: Chrome) -> Self {
+        self.chrome = chrome;
+        self
+    }
+
+    /// Changes the chrome of a running app, as the rig does for the tests of the other OS's.
+    pub fn set_chrome(&mut self, chrome: Chrome) {
+        self.chrome = chrome;
+    }
+
+    /// Marks the window as fitted to its monitor or not, so a test can bring the monitor's size
+    /// in late.
+    pub fn set_fitted(&mut self, fitted: bool) {
+        self.fitted = fitted;
     }
 
     /// The core, to read the devices and the route.
@@ -30,6 +54,14 @@ impl DcApp {
 }
 
 impl AppCore {
+    /// Writes the preferences into `dir`, keeping the ones in use.
+    pub fn write_prefs_into(&mut self, dir: std::path::PathBuf) {
+        let prefs = crate::prefs::Prefs {
+            appearance: self.appearance(),
+        };
+        self.settings = crate::prefs::Settings::new(prefs, Some(dir));
+    }
+
     /// Makes the app ask for another frame after every frame, as an animation that never ends
     /// would (the rig must refuse to call such a page settled).
     pub fn set_repaint_forever(&mut self, on: bool) {
@@ -161,4 +193,25 @@ pub(crate) fn record_switch(ctx: &egui::Context, switch: DrawnSwitch) {
         d.get_temp_mut_or_default::<Vec<DrawnSwitch>>(egui::Id::new(SWITCHES))
             .push(switch);
     });
+}
+
+/// Where a test leaves the time the skeletons sweep by.
+const SKELETON_CLOCK: &str = "dc-skeleton-clock";
+
+/// Freezes the skeletons' sweep at `seconds` on the frame clock, so a snapshot does not depend on
+/// how many frames ran before it (the mock's `#skt=0.45`). A frozen sweep still asks for the
+/// next frame like a moving one; only its position stands still.
+pub fn freeze_skeleton(ctx: &egui::Context, seconds: f64) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SKELETON_CLOCK), seconds));
+}
+
+/// The frozen sweep time, when a test set one.
+pub(crate) fn skeleton_clock(ctx: &egui::Context) -> Option<f64> {
+    ctx.data(|d| d.get_temp(egui::Id::new(SKELETON_CLOCK)))
+}
+
+/// How many skeleton blocks the last finished frame painted (0: none on screen, so no frame was
+/// asked for).
+pub fn skeletons_painted(ctx: &egui::Context) -> u32 {
+    crate::paint::skeleton::painted_last_frame(ctx)
 }

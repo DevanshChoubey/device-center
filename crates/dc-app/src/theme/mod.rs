@@ -11,6 +11,7 @@
 pub mod color;
 pub mod effect;
 pub mod fonts;
+pub mod frame;
 pub mod size;
 pub mod text;
 pub mod tokens;

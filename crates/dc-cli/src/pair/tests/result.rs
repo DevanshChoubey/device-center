@@ -1,4 +1,4 @@
-//! `dc pair`: how it ends.
+//! `dcx pair`: how it ends.
 
 use dc_api::testing::{PairError, Uuid128};
 use dc_api::{PairDone, Recognition, Support};
@@ -64,7 +64,7 @@ async fn model_check_cli_only() {
     );
     assert!(
         t.out.contains(
-            "Matched by the model information it reported. Its settings are in the dc command-line tool for now."
+            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
         ),
         "{}",
         t.out
@@ -159,12 +159,12 @@ fn a_pairing_that_did_not_connect_or_list_says_so() {
     );
     assert_eq!(
         lines[2],
-        "Not listed yet. It appears in `dc list` when Bluetooth reports it."
+        "Not listed yet. It appears in `dcx list` when Bluetooth reports it."
     );
     assert_eq!(paired_lines(&done(true, true), "x").len(), 1);
 }
 
-/// N1: dc-api ends `Done(Ok{connected:false})` when the link fails after the bond; `dc pair`
+/// N1: dc-api ends `Done(Ok{connected:false})` when the link fails after the bond; `dcx pair`
 /// must say so (exit 0, the pairing is real) and not claim a connection.
 #[tokio::test(start_paused = true)]
 async fn bond_then_connect_failure_says_not_connected() {
@@ -232,7 +232,7 @@ async fn failure_sentences_and_exit_codes() {
         ),
         (
             PairError::AlreadyPaired,
-            "Galaxy Buds Pro is already paired with this computer. `dc list` shows it.",
+            "Galaxy Buds Pro is already paired with this computer. `dcx list` shows it.",
             2,
         ),
         (
@@ -254,7 +254,7 @@ async fn failure_sentences_and_exit_codes() {
     }
 }
 
-/// Rule D7: the typed code and the passkey are never logged. `dc pair` has no logging at all; this
+/// Rule D7: the typed code and the passkey are never logged. `dcx pair` has no logging at all; this
 /// keeps it that way.
 #[test]
 fn the_pair_modules_log_nothing() {

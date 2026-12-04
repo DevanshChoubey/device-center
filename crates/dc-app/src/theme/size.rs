@@ -35,6 +35,9 @@ pub const GEAR_BTN_SIZE: f32 = 38.0;
 pub const BACK_HEIGHT: f32 = 36.0;
 /// `.content-inner max-width` (design/mock/index.html:156).
 pub const CONTENT_MAX: f32 = 700.0;
+/// `.content-inner.home max-width` (design/mock/index.html:157): Home's column, wide enough for
+/// three battery pills in a card's text column.
+pub const HOME_CONTENT_MAX: f32 = 760.0;
 /// `.group border-radius` (design/mock/index.html:161).
 pub const GROUP_BORDER_RADIUS: f32 = 22.0;
 /// `.row min-height` (design/mock/index.html:162).
@@ -157,6 +160,9 @@ pub const FRESH_DOT_OFF_BORDER: f32 = 1.5;
 pub const FRESH_CAPSULE_HEIGHT: f32 = 28.0;
 /// `.hero .fresh padding`, left and right (design/mock/index.html:224).
 pub const FRESH_CAPSULE_PAD_X: f32 = 12.0;
+/// The capsule's space above and below its text once the text takes more than one row. The mock's
+/// capsule is one row of 28 px (`.hero .fresh`, design/mock/index.html:223); this is the app's own.
+pub const FRESH_CAPSULE_WRAP_PAD_Y: f32 = 6.0;
 /// `.banner gap` (design/mock/index.html:243).
 pub const BANNER_GAP: f32 = 12.0;
 /// `.banner padding`, top and bottom (design/mock/index.html:243).
@@ -195,6 +201,10 @@ pub const BATT_BAR_MARGIN_BOTTOM: f32 = 7.0;
 pub const BATT_BAR_RADIUS: f32 = 3.0;
 /// `.minibatt gap` (design/mock/index.html:298).
 pub const MB_GAP: f32 = 12.0;
+/// The space between two rows of small batteries when they do not fit one. The mock's
+/// `.minibatt` (design/mock/index.html:298) never wraps (its data fits one row); the gap is the
+/// app's own, half the 12 px between two batteries of a row.
+pub const MB_ROW_GAP: f32 = 6.0;
 /// `.minibatt margin-top` (design/mock/index.html:298).
 pub const MB_MARGIN_TOP: f32 = 9.0;
 /// `.mb gap` (design/mock/index.html:299).
@@ -225,6 +235,11 @@ pub const MODES_PAD: f32 = 5.0;
 pub const MODES_MARGIN: f32 = 14.0;
 /// `.mode gap` (design/mock/index.html:261).
 pub const MODE_GAP: f32 = 8.0;
+/// `.mode padding`, left and right (design/mock/index.html:301, P0-7).
+pub const MODE_PAD_X: f32 = 10.0;
+/// The group's content width at or under which the full strip drops its icons
+/// (`@container grp (max-width: 640px)`, design/mock/index.html:307, P0-7).
+pub const MODE_ICONS_MIN_GROUP: f32 = 640.0;
 /// `.mode svg width and height` (design/mock/index.html:264).
 pub const MODE_ICON: f32 = 20.0;
 /// `.mode.pending outline` width (design/mock/index.html:267).

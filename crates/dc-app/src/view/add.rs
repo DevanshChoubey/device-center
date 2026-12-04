@@ -392,7 +392,7 @@ pub const CONTROLS_NONE: &str = "None until it is recognised, normal audio devic
 pub const CONTROLS_IN_APP: &str =
     "Only if it is confirmed as that model once paired. Untested on hardware.";
 /// Controls of a command-line-only model (G52, ruling 16).
-pub const CONTROLS_CLI: &str = "In the dc command-line tool for now, once it is confirmed as that model. Untested on hardware.";
+pub const CONTROLS_CLI: &str = "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.";
 
 impl ConfirmFacts {
     /// The dialog's text for `target`.
@@ -807,6 +807,10 @@ pub struct HeroView {
     pub tone: Option<ToneKind>,
     /// The drawing.
     pub art: ArtKind,
+    /// The model is being checked: the line under the name is a block, not text (design/mock/
+    /// index.html:1253, commit c447411). Ends when the model watch times out and the page says
+    /// the model was not reported.
+    pub model_pending: bool,
 }
 
 /// The tone of a note under the hero.
@@ -910,6 +914,7 @@ fn hero_of(
         capsule_kind,
         tone: tone.then(|| target.tone()),
         art: target.art(),
+        model_pending: false,
     }
 }
 
@@ -920,7 +925,7 @@ fn recognised_sub(support: Support) -> &'static str {
             "Matched by the model information it reported. Controls are untested on hardware."
         }
         Support::CliOnly => {
-            "Matched by the model information it reported. Its settings are in the dc command-line tool for now."
+            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
         }
         Support::NotPorted => "Controls for this model are not ported yet.",
     }
@@ -1076,13 +1081,16 @@ fn success_page(
 /// The page while the model is not known yet.
 fn checking_page(target: &Target, listed: bool) -> FlowPage {
     FlowPage {
-        hero: hero_of(
-            target,
-            "Checking the model\u{2026}".to_owned(),
-            "Paired \u{b7} checking the model",
-            CapsuleKind::Plain,
-            true,
-        ),
+        hero: HeroView {
+            model_pending: true,
+            ..hero_of(
+                target,
+                "Checking the model\u{2026}".to_owned(),
+                "Paired \u{b7} checking the model",
+                CapsuleKind::Plain,
+                true,
+            )
+        },
         note: None,
         steps: vec![
             paired_step(listed, false),

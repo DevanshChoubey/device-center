@@ -13,7 +13,7 @@
 //!   a reading that holds a value keeps it, with the time it was read.
 //! - A request that got no reply in time makes a reading that was never read on this link
 //!   `Error(NoReply)`: one not read at all, or a stale value of an earlier link (a value that
-//!   stays stale for the whole link would refuse writes and hold `dc status` at its settle
+//!   stays stale for the whole link would refuse writes and hold `dcx status` at its settle
 //!   limit).
 //! - A bud or the case at 0 is `Error(NotReported)`; a part the reply leaves out is too. The one
 //!   battery of a headphone at 0 is 0%.
@@ -470,7 +470,7 @@ mod tests {
     }
 
     // Fix round 1 I1: a value kept from an earlier link whose re-read got no reply must not stay
-    // "Stale" forever (it would refuse writes and hold `dc status` for the whole link).
+    // "Stale" forever (it would refuse writes and hold `dcx status` for the whole link).
     #[test]
     fn a_stale_value_whose_re_read_is_unanswered_becomes_no_reply() {
         let (mut s, _) = ear();

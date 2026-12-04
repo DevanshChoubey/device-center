@@ -16,17 +16,21 @@ use egui::{
 use super::Intent;
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
+use crate::paint::skeleton::paint_block;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::Route;
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
-use crate::theme::text::{CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE};
+use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::device::art_for;
 use crate::view::home::{Alert, AlertKind, Card, Group, HomeView, home};
+use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::mini_batteries;
+use crate::widgets::battery::{mini_batteries_loading, mini_batteries_of};
+use crate::widgets::button::{BtnKind, btn, btn_sized};
+use crate::widgets::empty_state::centred;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
@@ -78,7 +82,18 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     // No manager means nothing was listed: while it starts and after it failed, "0 connected" would
     // be a guess (docs/m2-mock-gaps.md G8).
     let counted = !core.booting() && core.boot_error().is_none();
-    draw(ui, &view, core.devices(), counted, svgs, pal)
+    let settings = SettingsButton {
+        available: core.bluetooth_settings_available(),
+        error: core.bluetooth_settings_error(),
+    };
+    draw(ui, &view, core.devices(), counted, &settings, svgs, pal)
+}
+
+/// What Home needs to know about "Open Bluetooth settings" (P0-3): whether this system has a panel
+/// to open (a button that cannot act is never drawn, G56), and why the last attempt failed.
+struct SettingsButton {
+    available: bool,
+    error: Option<String>,
 }
 
 /// Draws `view`; `devices` gives each card its drawing, and `counted` says whether the count line
@@ -88,6 +103,7 @@ fn draw(
     view: &HomeView,
     devices: &[DeviceSnapshot],
     counted: bool,
+    settings: &SettingsButton,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -95,18 +111,150 @@ fn draw(
         // G8: the `ApiError` text is the banner's; the mock draws no error banner.
         banner(ui, BannerKind::Err, error, "", svgs, pal);
     }
-    head(ui, &view.head, counted, pal);
+    // P0-6: with no devices and a manager that has listed them (never while it starts or after it
+    // failed: zero would be a guess), the first-run state replaces everything under the title.
+    let first_run = counted && view.is_first_run();
+    head(ui, &view.head, counted && !first_run, pal);
+    if first_run {
+        return first_run_state(ui, svgs, pal);
+    }
+    if let Some(line) = &settings.error {
+        banner(ui, BannerKind::Err, line, "", svgs, pal);
+    }
     let mut intent = None;
     for group_kind in view.visible_groups() {
         group_title(ui, group_kind.title(), pal);
         let go = match group_kind {
             Group::NeedsAttention => alerts(ui, &view.alerts, svgs, pal),
-            Group::Connected => cards(ui, &view.connected, devices, svgs, pal),
-            Group::NotConnected => cards(ui, &view.not_connected, devices, svgs, pal),
+            Group::Connected => cards(ui, &view.connected, devices, settings, svgs, pal),
+            Group::NotConnected => cards(ui, &view.not_connected, devices, settings, svgs, pal),
         };
         intent = intent.or(go);
     }
     intent
+}
+
+/// `.first-run` margin-top as a share of the window's height (`12vh`, design/mock/index.html:470).
+const FIRST_RUN_TOP_SHARE: f32 = 0.12;
+/// `.first-run` padding-top (:470).
+const FIRST_RUN_PAD_TOP: f32 = 6.0;
+/// `.first-run` max-width (:470).
+const FIRST_RUN_MAX_WIDTH: f32 = 440.0;
+/// `.fr-art svg` size and the gap between the two drawings (:471-472).
+const FIRST_RUN_ART: f32 = 120.0;
+const FIRST_RUN_ART_GAP: f32 = 18.0;
+/// `.first-run h2`: 22 px, 650, `letter-spacing -0.01em`; margin 18 0 8 (:473).
+const FIRST_RUN_TITLE: TextSpec = TextSpec {
+    size: 22.0,
+    weight: 650,
+    letter_spacing_em: -0.01,
+    line_height: None,
+};
+const FIRST_RUN_TITLE_MARGIN: (f32, f32) = (18.0, 8.0);
+/// `.first-run p`: 13.5 px, line height 1.5, at most 420 px wide (:474).
+const FIRST_RUN_LINE: TextSpec = TextSpec {
+    size: 13.5,
+    weight: 400,
+    letter_spacing_em: 0.0,
+    line_height: Some(1.5),
+};
+const FIRST_RUN_LINE_MAX_WIDTH: f32 = 420.0;
+/// `.first-run .btn.primary`: 38 px tall, 26 px of padding, 22 px under the line (:475).
+const FIRST_RUN_BTN_HEIGHT: f32 = 38.0;
+const FIRST_RUN_BTN_PAD_X: f32 = 26.0;
+const FIRST_RUN_BTN_MARGIN_TOP: f32 = 22.0;
+/// `.first-run small`: 12 px, 14 px under the button (:476).
+const FIRST_RUN_SMALL: TextSpec = TextSpec {
+    size: 12.0,
+    weight: 400,
+    letter_spacing_em: 0.0,
+    line_height: None,
+};
+const FIRST_RUN_SMALL_MARGIN_TOP: f32 = 14.0;
+
+/// The words of the first-run state (design/mock/index.html:835-839, NOTES.md "P0-6 First run").
+pub(crate) const FIRST_RUN_HEADING: &str = "Add your headphones or earbuds";
+/// The one line under the heading.
+pub(crate) const FIRST_RUN_TEXT: &str =
+    "Device Center shows battery and changes settings on supported models, fully offline.";
+/// The honest line under the button: what works today.
+pub(crate) const FIRST_RUN_WORKS_WITH: &str = "Works with Galaxy Buds and Sony WH-1000XM4 today";
+/// The button's label.
+pub(crate) const FIRST_RUN_BUTTON: &str = "Add device";
+
+/// The first-run state (P0-6): the headphones and earbuds line art, a heading, one line, a primary
+/// "Add device" button that goes to the Add page, and the "Works with ..." line, centred under the
+/// title. No count line, no group headings.
+fn first_run_state(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let top = ui.ctx().content_rect().height() * FIRST_RUN_TOP_SHARE + FIRST_RUN_PAD_TOP;
+    ui.add_space(top);
+    let width = ui.available_width().min(FIRST_RUN_MAX_WIDTH);
+    let (strip, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), FIRST_RUN_ART), Sense::hover());
+    let art_width = 2.0 * FIRST_RUN_ART + FIRST_RUN_ART_GAP;
+    for (slot, art) in [Art::Headphones, Art::Earbuds].into_iter().enumerate() {
+        let x =
+            strip.center().x - art_width / 2.0 + count(slot) * (FIRST_RUN_ART + FIRST_RUN_ART_GAP);
+        let rect = Rect::from_min_size(pos2(x, strip.top()), vec2(FIRST_RUN_ART, FIRST_RUN_ART));
+        // `--card: transparent` and `color: var(--text-3)`: line art with no fill or shadow.
+        let style = ArtStyle::Card {
+            drop_shadow: (0.0, 0.0, 0.0),
+        };
+        let texture = svgs.art(
+            ui.ctx(),
+            art,
+            style,
+            pal.text_3,
+            Color32::TRANSPARENT,
+            rect.width(),
+        );
+        ui.painter().image(
+            texture.id(),
+            rect.expand(shadow_margin(style)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    ui.add_space(FIRST_RUN_TITLE_MARGIN.0);
+    centred(
+        ui,
+        FIRST_RUN_HEADING,
+        FIRST_RUN_TITLE,
+        pal.text,
+        width,
+        FIRST_RUN_TITLE_MARGIN.1,
+    );
+    centred(
+        ui,
+        FIRST_RUN_TEXT,
+        FIRST_RUN_LINE,
+        pal.text_2,
+        width.min(FIRST_RUN_LINE_MAX_WIDTH),
+        0.0,
+    );
+    ui.add_space(FIRST_RUN_BTN_MARGIN_TOP);
+    let label = galley(ui, FIRST_RUN_BUTTON, BTN, pal.text, f32::INFINITY);
+    let size = vec2(
+        label.size().x + 2.0 * FIRST_RUN_BTN_PAD_X,
+        FIRST_RUN_BTN_HEIGHT,
+    );
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
+    let button = ui
+        .scope_builder(
+            UiBuilder::new().max_rect(Rect::from_center_size(row.center(), size)),
+            |ui| btn_sized(ui, FIRST_RUN_BUTTON, BtnKind::Primary, size, true, pal),
+        )
+        .inner;
+    ui.add_space(FIRST_RUN_SMALL_MARGIN_TOP);
+    centred(
+        ui,
+        FIRST_RUN_WORKS_WITH,
+        FIRST_RUN_SMALL,
+        pal.text_2,
+        width,
+        0.0,
+    );
+    button.clicked().then_some(Intent::Go(Route::AddDevice))
 }
 
 /// A line of text of the head at its side padding, named for assistive tools. The title is the
@@ -139,7 +287,7 @@ fn head(ui: &mut Ui, counts: &str, counted: bool, pal: &Palette) {
     head_line(ui, "Your devices", HOME_TITLE, pal.text, true);
     if counted {
         ui.add_space(HEAD_SUB_MARGIN_TOP);
-        head_line(ui, counts, HOME_SUB, pal.text_2, false);
+        head_line(ui, counts, HOME_SUB, pal.text_2a, false);
     }
 }
 
@@ -191,6 +339,7 @@ fn cards(
     ui: &mut Ui,
     cards: &[Card],
     devices: &[DeviceSnapshot],
+    settings: &SettingsButton,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -218,13 +367,16 @@ fn cards(
                 .iter()
                 .find(|d| d.id == card.id)
                 .map_or_else(|| art_for(None), |d| art_for(d.class));
-            let (response, wanted) = draw_card(ui, rect, card, art, main, svgs, pal);
+            let (response, wanted, open) =
+                draw_card(ui, rect, card, art, (main, settings), svgs, pal);
             if (wanted - main).abs() > 0.5 {
                 let key = height_key(ui, card.id);
                 ui.data_mut(|d| d.insert_temp(key, wanted));
                 ui.ctx().request_discard("a card changed height");
             }
-            if response.clicked() {
+            if open {
+                intent = intent.or(Some(Intent::OpenBluetoothSettings));
+            } else if response.clicked() {
                 intent = intent.or(Some(Intent::Go(Route::Device(card.id))));
             }
         }
@@ -233,18 +385,20 @@ fn cards(
 }
 
 /// One card in `rect`. `main` is the height its text column took last frame (0 on the first),
-/// used to centre it; returns the card's response and the height the text column takes now.
+/// used to centre it; returns the card's response, the height the text column takes now, and
+/// whether its "Open Bluetooth settings" button was clicked.
 fn draw_card(
     ui: &mut Ui,
     rect: Rect,
     card: &Card,
     art: Art,
-    main: f32,
+    (main, settings): (f32, &SettingsButton),
     svgs: &mut Svgs,
     pal: &Palette,
-) -> (Response, f32) {
+) -> (Response, f32, bool) {
     let id = ui.id().with(("dc-card", card.id));
     let response = ui.interact(rect, id, Sense::click());
+    crate::widgets::focus::register(&response, CARD_BORDER_RADIUS);
     let name = if card.mode_line.is_empty() {
         format!("{} card", card.name)
     } else {
@@ -273,26 +427,59 @@ fn draw_card(
             .layout(Layout::top_down(Align::Min)),
     );
     text.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    card_text(&mut text, card, pal);
-    (response, text.min_rect().height())
+    let open = card_text(&mut text, card, settings.available, pal);
+    (response, text.min_rect().height(), open)
 }
 
-/// The card's text column: name, mode, batteries and freshness.
-fn card_text(ui: &mut Ui, card: &Card, pal: &Palette) {
+/// `.card-main .btn.small margin-top` (design/mock/index.html:479).
+const CARD_BTN_MARGIN_TOP: f32 = 10.0;
+/// The button's label (design/mock/index.html:826 `btBtn`).
+const OPEN_SETTINGS: &str = "Open Bluetooth settings";
+
+/// The card's text column: name, mode, batteries and freshness, then "Open Bluetooth settings"
+/// when the link is lost or the device is not connected and this system has a panel to open
+/// (P0-3). Returns whether that button was clicked.
+fn card_text(ui: &mut Ui, card: &Card, settings_available: bool, pal: &Palette) -> bool {
     let width = ui.available_width();
     let name = galley(ui, &card.name, CARD_NAME, pal.text, width);
     let (area, _) = ui.allocate_exact_size(name.size(), Sense::hover());
     ui.painter().galley(area.min, name, pal.text);
-    if !card.mode_line.is_empty() {
+    if card.loading {
+        // design/mock/index.html:717: the mode line is a block (`sk(120, 11, 5)`).
+        ui.add_space(CARD_MODE_MARGIN_TOP);
+        let (area, response) = ui.allocate_exact_size(vec2(120.0, 17.0), Sense::hover());
+        response.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Label, true, MODE_NOT_READ_YET.to_owned())
+        });
+        let block = Rect::from_center_size(area.center(), vec2(120.0, 11.0));
+        paint_block(ui.painter(), block, 5.0, pal);
+    } else if !card.mode_line.is_empty() {
         // G19: a card with no mode to show draws no line.
         ui.add_space(CARD_MODE_MARGIN_TOP);
-        let mode = galley(ui, &card.mode_line, CARD_MODE, pal.text_2, width);
+        let mode = galley(ui, &card.mode_line, CARD_MODE, pal.text_2a, width);
         let (area, _) = ui.allocate_exact_size(mode.size(), Sense::hover());
-        ui.painter().galley(area.min, mode, pal.text_2);
+        ui.painter().galley(area.min, mode, pal.text_2a);
     }
-    mini_batteries(ui, &card.batteries, card.off, pal);
+    if card.loading {
+        mini_batteries_loading(ui, &card.batteries, pal);
+    } else if !card.batteries.is_empty() {
+        mini_batteries_of(ui, &card.batteries, card.several_parts, card.off, pal);
+    }
     ui.add_space(CARD_FRESH_MARGIN_TOP);
     fresh(ui, &card.fresh, false, pal);
+    if !(settings_available && card.offers_bluetooth_settings()) {
+        return false;
+    }
+    ui.add_space(CARD_BTN_MARGIN_TOP);
+    let button = btn(ui, OPEN_SETTINGS, BtnKind::Plain, true, true, pal);
+    // Each card has one: the accessible name says which device it is for, and keeps the visible
+    // words (label in name).
+    let name = format!("{OPEN_SETTINGS} for {}", card.name);
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_label(name));
+    let clicked = button.clicked();
+    button.on_hover_text("Opens your system's Bluetooth settings");
+    clicked
 }
 
 /// The card's fill, glow and border (`.card`, `.card.off`, design/mock/index.html:283-289).
@@ -394,7 +581,21 @@ mod tests {
 
     /// Draws Home for `devices` in a 700 point column and keeps the intent the screen returns.
     fn harness(devices: Vec<DeviceSnapshot>) -> (Harness<'static>, Rc<Cell<Option<Intent>>>) {
+        harness_with(devices, false, true)
+    }
+
+    /// As [`harness`], with whether this system has a Bluetooth settings panel (the button is
+    /// drawn only then) and whether the manager has listed devices (`counted`).
+    fn harness_with(
+        devices: Vec<DeviceSnapshot>,
+        panel: bool,
+        counted: bool,
+    ) -> (Harness<'static>, Rc<Cell<Option<Intent>>>) {
         let view = home(&devices, &now());
+        let panel = SettingsButton {
+            available: panel,
+            error: None,
+        };
         let pal = palette(ThemeMode::Dark, Material::Solid);
         let intent = Rc::new(Cell::new(None));
         let out = Rc::clone(&intent);
@@ -408,7 +609,8 @@ mod tests {
                     UiBuilder::new().max_rect(Rect::from_min_size(origin, vec2(COLUMN, 3000.0))),
                     |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        if let Some(i) = draw(ui, &view, &devices, true, &mut svgs, &pal) {
+                        if let Some(i) = draw(ui, &view, &devices, counted, &panel, &mut svgs, &pal)
+                        {
                             out.set(Some(i));
                         }
                     },
@@ -479,5 +681,94 @@ mod tests {
         let off = h.get_by_label_contains("Gym Buds card").rect();
         assert_eq!(off.left(), first.left(), "the off card starts its own grid");
         assert!(off.top() > first.bottom());
+    }
+
+    #[test]
+    fn first_run_draws_the_mocks_words_and_the_button_goes_to_add() {
+        // derived-doc: design/mock/index.html:835-839 and NOTES.md "P0-6 First run", commit
+        // 49b3c2b: the heading, one line, a primary "Add device" button and the "Works with" line;
+        // no count line and no group headings.
+        let (mut h, intent) = harness_with(Vec::new(), false, true);
+        h.get_by_label("Your devices");
+        h.get_by_label(FIRST_RUN_HEADING);
+        h.get_by_label(FIRST_RUN_TEXT);
+        h.get_by_label("Works with Galaxy Buds and Sony WH-1000XM4 today");
+        assert!(
+            h.query_by_label_contains("connected").is_none(),
+            "no count line"
+        );
+        assert!(h.query_by_label("Connected").is_none());
+        assert!(h.query_by_label("Not connected").is_none());
+        let add = h.get_by_label("Add device");
+        assert_eq!(add.accesskit_node().role(), Role::Button);
+        add.click();
+        h.run();
+        assert_eq!(intent.take(), Some(Intent::Go(Route::AddDevice)));
+    }
+
+    #[test]
+    fn first_run_is_not_drawn_before_the_manager_has_listed_devices() {
+        // docs/m2-mock-gaps.md G8: while it starts, or after it failed, zero devices is a guess.
+        let (h, _) = harness_with(Vec::new(), false, false);
+        assert!(h.query_by_label("Add device").is_none());
+        assert!(h.query_by_label(FIRST_RUN_HEADING).is_none());
+        h.get_by_label("Your devices");
+    }
+
+    #[test]
+    fn a_not_connected_and_a_lost_card_open_the_bluetooth_settings_not_the_device() {
+        // derived-doc: design/mock/index.html:833, commit 49b3c2b (`btBtn` on `off` and `stale`
+        // cards); NOTES.md P0-3: a secondary button, no Connect.
+        let mut lost_cans = studio_cans(72);
+        lost_cans.link = dc_core::LinkState::Lost {
+            at: crate::view::fixtures::at("2026-11-25T14:29:00Z"),
+        };
+        lost_cans.make_stale(crate::view::fixtures::at("2026-11-25T14:29:00Z"));
+        let (mut h, intent) = harness_with(vec![lost_cans, gym_buds()], true, true);
+        let buttons = h.get_all_by_label_contains("Open Bluetooth settings for");
+        assert_eq!(buttons.count(), 2);
+        h.get_by_label("Open Bluetooth settings for Gym Buds")
+            .click();
+        h.run();
+        assert_eq!(intent.take(), Some(Intent::OpenBluetoothSettings));
+        assert!(
+            h.query_by_label("Connect").is_none(),
+            "no Connect button (G6)"
+        );
+    }
+
+    #[test]
+    fn no_panel_no_button_and_a_live_card_never_has_one() {
+        // docs/m2-mock-gaps.md G56: a button that cannot act is never drawn.
+        let (h, _) = harness_with(vec![gym_buds()], false, true);
+        assert!(
+            h.query_by_label_contains("Open Bluetooth settings")
+                .is_none()
+        );
+        // A connected card and a reconnecting one have none either (an attempt is running).
+        let mut reconnecting = studio_cans(72);
+        reconnecting.link = dc_core::LinkState::Reconnecting {
+            lost_at: crate::view::fixtures::at("2026-11-25T14:29:00Z"),
+        };
+        reconnecting.make_stale(crate::view::fixtures::at("2026-11-25T14:29:00Z"));
+        let (h, _) = harness_with(vec![commute_buds(), reconnecting], true, true);
+        assert!(
+            h.query_by_label_contains("Open Bluetooth settings")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_pills_are_named_and_an_unknown_case_has_none() {
+        // derived-doc: design/mock/index.html `mini()`, commit 49b3c2b, NOTES.md "Names": "Case
+        // 82%", "Right battery not reported"; the unknown case is left out.
+        let (h, _) = harness(vec![commute_buds()]);
+        h.get_by_label("Left 64%");
+        h.get_by_label("Right 61%");
+        assert!(h.query_by_label_contains("Case").is_none(), "no case pill");
+        let mut s = commute_buds();
+        s.battery[1].reading = Reading::Error(dc_core::ReadError::NotReported);
+        let (h, _) = harness(vec![s]);
+        h.get_by_label("Right battery not reported");
     }
 }

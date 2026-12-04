@@ -40,7 +40,7 @@ pub fn step_row(
     let width = ui.available_width();
     let text_width = width - 2.0 * ROW_PAD_X - STEP_ICON - ROW_GAP;
     let title_g = galley(ui, title, ROW_TITLE, faded(pal.text, opacity), text_width);
-    let sub_g = sub.map(|s| galley(ui, s, ROW_SUB, faded(pal.text_2, opacity), text_width));
+    let sub_g = sub.map(|s| galley(ui, s, ROW_SUB, faded(pal.text_2a, opacity), text_width));
     let text_height = title_g.size().y
         + sub_g
             .as_ref()
@@ -63,7 +63,7 @@ pub fn step_row(
         .galley(pos2(left, top), title_g, faded(pal.text, opacity));
     if let Some(sub_g) = sub_g {
         ui.painter()
-            .galley(pos2(left, sub_top), sub_g, faded(pal.text_2, opacity));
+            .galley(pos2(left, sub_top), sub_g, faded(pal.text_2a, opacity));
     }
     response
 }
@@ -80,15 +80,15 @@ fn mark(
     let (fill, ink, icon): (Color32, Color32, Option<Icon>) = match kind {
         StepKind::Done => (
             mix(pal.green, STEP_TINT.0, Mix::Transparent),
-            pal.green,
+            pal.green_text,
             Some(Icon::Check),
         ),
         StepKind::Bad => (
             mix(pal.red, STEP_TINT.1, Mix::Transparent),
-            pal.red,
+            pal.red_text,
             Some(Icon::Cross),
         ),
-        StepKind::Todo => (pal.fill, pal.text_3, Some(Icon::Dot)),
+        StepKind::Todo => (pal.fill, pal.text_3a, Some(Icon::Dot)),
         // `style="background:none"`: the spinner alone.
         StepKind::Busy => (Color32::TRANSPARENT, pal.accent, None),
     };

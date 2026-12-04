@@ -1,4 +1,4 @@
-//! `dc set <device> nothing …`: the Nothing and CMF settings on the command line, and how they
+//! `dcx set <device> nothing …`: the Nothing and CMF settings on the command line, and how they
 //! become dc-api settings. A value the model does not have is refused here, before anything is
 //! asked of the device, with the values it does have.
 

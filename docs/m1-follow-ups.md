@@ -7,13 +7,13 @@ settled.
 ## Owner checks (could not run in the build environment)
 
 - Hardware check, plan Task 10 Step 6. Stop sonyd first:
-  - `dc list`, `dc status`, `dc set … mode ambient --level 12` and `dc set … eq bass_boost` on a
+  - `dcx list`, `dcx status`, `dcx set … mode ambient --level 12` and `dcx set … eq bass_boost` on a
     WH-1000XM4.
-  - Switch the headphones off and on during `dc watch`.
+  - Switch the headphones off and on during `dcx watch`.
   - Watch for the NC write comparing level and voice it does not use; that can show up as
     "Not confirmed".
 - Observed fixtures, Step 7:
-  - Make the recording with `dc record`, then fill in firmware, OS and date.
+  - Make the recording with `dcx record`, then fill in firmware, OS and date.
   - Check the file for any real address or name, and reject any file whose provenance is
     `pending`.
   - Then mark the WH-1000XM4 Verified on Linux in `docs/devices.md`.
@@ -40,7 +40,7 @@ settled.
 ## Before M2 (app shell)
 
 - Done 2026-11-30 (6f0d286): add `ReadError::NotReadYet`. During init, readings are `Error(NotConnected)` under a Connected
-  link, so `dc watch` shows "not connected" for a moment. `select::settled` uses that state as its
+  link, so `dcx watch` shows "not connected" for a moment. `select::settled` uses that state as its
   waiting marker.
 - Done 2026-11-30 (6f0d286, `NotReadYet`): an `Error(NotReported)` from an earlier link carries over a link loss without its age. Map it
   the way busy readings are mapped.
@@ -52,9 +52,9 @@ settled.
   device's new supervisor can then see a real `ProfileBusy` from our own old link and show
   `ControlChannelBusy` until a backoff retry. Race the open and the session against removal.
 - Open (M3): `jiff` `TimeZone::system()` silently falls back to UTC without zoneinfo (Windows).
-- Open: `dc --replay` still creates the real device-id key file. The app is fixed (it does not
+- Open: `dcx --replay` still creates the real device-id key file. The app is fixed (it does not
   create the file under replay); the CLI is not.
-- Open: `dc watch` never prints a line for a value that disappears.
+- Open: `dcx watch` never prints a line for a value that disappears.
 - Open, owner's call: the WI-C100 / WI-SP600N device class (earbuds or neckband). The mock has no
   neckband, so M2 does not settle it.
 - Manager lifecycle:
@@ -111,7 +111,7 @@ settled.
   timed power off).
 - Connect, disconnect and unpair of paired hosts are sensitive actions and need their own plan.
 - The DSEE/codec indicator is not built.
-- Owner steps: the hardware check and the observed fixture (`dc record`), then narrow the DSEE
+- Owner steps: the hardware check and the observed fixture (`dcx record`), then narrow the DSEE
   type byte to the observed one (`docs/devices.md`, XM4 settings checklist).
 - Stale seq comments in `dc-cli` `tests/cli.rs`.
 - The REFRESH comment ("same values", `settings.rs`) is wrong for hosts.
@@ -158,7 +158,7 @@ Not in that plan, each still to do:
 - App screens.
 
 Owner: run the v2 hardware checklist in `docs/devices.md`, then observed v2 fixtures replace the
-derived ones (record with `dc record`, fill in firmware, OS and date, and swap the synthetic
+derived ones (record with `dcx record`, fill in firmware, OS and date, and swap the synthetic
 support lists in the tests for the observed ones, marked `// observed: …`). Until then the v2
 models stay Untested.
 
@@ -210,5 +210,5 @@ models stay Untested.
   "Nothing wins over Fast Pair" is checked when the two branches meet.
 - A push of a different value while a write waits ends the write as `NotConfirmed`, the
   conservative direction; a hardware run may show pushes that arrive late and need a tolerance.
-- `dc status` on a Nothing device prints "Equalizer" where the plan's sketch said "EQ", for
+- `dcx status` on a Nothing device prints "Equalizer" where the plan's sketch said "EQ", for
   consistency with the Sony and Galaxy lines.

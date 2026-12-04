@@ -1,7 +1,7 @@
 //! A Sony protocol v2 device (a WH-1000XM5) through the app's pages. dc-api reads, writes and
-//! confirms a v2 device's settings and the `dc` CLI shows the confirmation, but the approved mock
+//! confirms a v2 device's settings and the `dcx` CLI shows the confirmation, but the approved mock
 //! has no v2 screens or listening-mode list, so the app draws what the session read and no
-//! control (mock first, screen later). Every page says to use the `dc` CLI.
+//! control (mock first, screen later). Every page says to use the `dcx` CLI.
 //!
 //! The session is `fixtures/sony_v2_xm5_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/xm5_init_derived.txt` (derived-upstream, sonySocketV2.js,
@@ -15,7 +15,7 @@ use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a v2 page says in place of the settings.
-const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// Every control and group a Sony v1 device page draws.
 const SETTINGS_UI: [&str; 9] = [

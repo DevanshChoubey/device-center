@@ -5,7 +5,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking serial numbers, host addresses and names, and unknown payloads inside a recorded
-//! Nothing byte stream, for `dc record` fixtures (rule D7).
+//! Nothing byte stream, for `dcx record` fixtures (rule D7).
 //!
 //! A [`NothingScrubber`] takes one direction of one link, chunk by chunk. Complete frames are
 //! found with the frame codec; inside a frame only the payload is rewritten, in place and at the
