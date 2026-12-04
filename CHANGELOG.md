@@ -11,9 +11,9 @@ been checked on real hardware yet (see `docs/devices.md`).
   a source other than BudsLink. Anything else, including factory reset, power off and test modes,
   is refused before a byte reaches the device (`docs/sony-id-audit.md`, `docs/galaxy-id-audit.md`).
 - Turned off on newer Sony models (the WH-1000XM5 generation) until checked on real headphones:
-  voice notifications, the equalizer on models that use a less common equalizer type (such as the
-  WF-1000XM5), and noise control on models with only an ambient on/off setting. The app and
-  `dcx` say why instead of showing a value.
+  voice notifications, the equalizer on models that list a less common equalizer type, and noise
+  control on models with only an ambient on/off setting. The app and `dcx` say why instead of
+  showing a value.
 
 ### Changed
 
