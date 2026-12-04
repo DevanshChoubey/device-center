@@ -9,6 +9,10 @@
 //! All multi-byte fields are little-endian. The control word is `60 01` on frames we send; a
 //! frame carries its CRC-16/MODBUS (over every byte before it) iff bit `0x20` of the control
 //! word is set. The sequence number runs 1 to 250 and then starts again at 1.
+//!
+//! Not from upstream, which never checks a received CRC: real devices use two forms. The Ear (2)
+//! and Headphone (1) cover the whole frame, as we do; the CMF Buds Pro 2 covers the payload alone
+//! (captures named in the tests). A received frame may use either; we always send the first.
 
 use thiserror::Error;
 
@@ -152,8 +156,10 @@ fn parse(raw: &[u8], has_crc: bool) -> Result<Frame, FrameError> {
             [lo, hi] => u16::from_le_bytes([*lo, *hi]),
             _ => 0,
         };
+        let payload = body.get(HEADER_LEN..).unwrap_or(&[]);
         let expected = crc16(body);
-        if expected != found {
+        // Some buds cover the payload alone (see the module documentation).
+        if expected != found && crc16(payload) != found {
             return Err(FrameError::BadCrc {
                 kind,
                 expected,
@@ -174,12 +180,13 @@ fn parse(raw: &[u8], has_crc: bool) -> Result<Frame, FrameError> {
 }
 
 impl Frame {
-    /// The frame as bytes again: the same control word and sequence number, with a CRC iff the
-    /// control word says so. Re-encoding a decoded frame gives back the bytes it came from.
+    /// The frame as bytes again, for the recorder only (it is no way to a device): the same
+    /// control word and sequence number, with a CRC over the whole frame iff the control word says
+    /// there is one.
     ///
     /// # Errors
     /// [`FrameError::TooLong`] when the payload does not fit a frame.
-    pub fn to_wire(&self) -> Result<Vec<u8>, FrameError> {
+    pub(super) fn to_wire(&self) -> Result<Vec<u8>, FrameError> {
         let crc_len = if self.control & CONTROL_HAS_CRC != 0 {
             CRC_LEN
         } else {

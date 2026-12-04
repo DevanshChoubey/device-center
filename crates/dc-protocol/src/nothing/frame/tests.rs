@@ -135,6 +135,44 @@ fn bad_crc_is_rejected_and_resyncs() {
     assert_eq!(firmware.payload, b"2.0.9.98");
 }
 
+// observed, by others (no Nothing hardware here): replies of a CMF Buds Pro 2 (B172, firmware
+// 1.0.1.74), aneesh-pradhan/buddy `tests/test_protocol.cpp` L36-40, commit
+// 9a6aec9e9f6b0bd7f8311c94bbb36794d23e22eb (MIT), read 2026-12-05. These buds send the CRC of the
+// payload alone; arslanovngc/nada `VERIFIED.md` L31, commit 415eb84, found the same on 154 of 154
+// frames of its own capture.
+#[test]
+fn a_crc_over_the_payload_alone_is_accepted() {
+    let cases = [
+        (
+            "55 20 01 42 40 08 00 00 31 2e 30 2e 31 2e 37 34 d8 35",
+            0x4042,
+        ),
+        ("55 20 01 1e 40 06 00 00 02 01 00 01 01 00 6c 69", 0x401E),
+        ("55 20 01 4e 40 02 00 00 01 0a 80 27", 0x404E),
+        ("55 20 01 07 40 05 00 00 02 02 64 03 5f 5d 6f", 0x4007),
+    ];
+    for (wire, kind) in cases {
+        let frames = decode_all(&[&bytes(wire)]);
+        assert_eq!(frames.len(), 1, "{wire}");
+        assert_eq!(frames[0].as_ref().map(|f| f.kind), Ok(kind), "{wire}");
+    }
+    // An acknowledgement (no payload) and a push without a CRC, joined as captured.
+    let frames = decode_all(&[&bytes(
+        "55 20 01 0f 70 00 00 00 ff ff 55 00 01 03 e0 03 00 00 01 07 00",
+    )]);
+    let kinds: Vec<u16> = frames.into_iter().map(|f| f.unwrap().kind).collect();
+    assert_eq!(kinds, [0x700F, 0xE003]);
+}
+
+#[test]
+fn a_crc_that_matches_neither_form_is_rejected() {
+    let frames = decode_all(&[&bytes("55 20 01 4e 40 02 00 00 01 0a 80 28")]);
+    assert!(matches!(
+        frames[0],
+        Err(FrameError::BadCrc { kind: 0x404E, .. })
+    ));
+}
+
 #[test]
 fn split_and_joined_chunks() {
     let mut stream = bytes(BATTERY_REPLY);

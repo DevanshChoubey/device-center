@@ -478,6 +478,37 @@ fn latency(kind: u16, payload: &[u8]) -> Result<Message, MessageError> {
     }
 }
 
+/// The noise mode: the value of the group of type 1. The payload is `(type, value, 0)` groups in
+/// any order; type 2 is the last noise cancelling level, not the mode. Upstream reads byte 1,
+/// which is the level on a device that sends that group first.
+fn noise(kind: u16, payload: &[u8]) -> Result<Message, MessageError> {
+    byte_at(kind, payload, 1)?;
+    payload
+        .chunks(3)
+        .find_map(|group| match group {
+            [1, value, ..] => Some(Message::Anc(*value)),
+            _ => None,
+        })
+        .ok_or(MessageError::InvalidValue { kind })
+}
+
+/// In-ear detection: the value of the feature with id 1. The payload is `count, (id, value)`
+/// pairs. Upstream reads byte 2, the first pair's value whatever its id.
+fn in_ear(kind: u16, payload: &[u8]) -> Result<Message, MessageError> {
+    let count = usize::from(byte_at(kind, payload, 0)?);
+    let (pairs, _) = payload.get(1..).unwrap_or(&[]).as_chunks::<2>();
+    let Some(pairs) = pairs.get(..count) else {
+        return Err(MessageError::TooShort {
+            kind,
+            len: payload.len(),
+        });
+    };
+    match pairs.iter().find(|[id, _]| *id == 1) {
+        Some([_, value]) => Ok(Message::InEar(boolean(kind, Some(value))?)),
+        None => Err(MessageError::InvalidValue { kind }),
+    }
+}
+
 /// Reads the payload of a frame.
 ///
 /// # Errors
@@ -498,12 +529,12 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
                 Err(MessageError::InvalidValue { kind })
             }
         }
-        kind::ANC_RET | kind::ANC_PUSH => Ok(Message::Anc(byte_at(kind, p, 1)?)),
+        kind::ANC_RET | kind::ANC_PUSH => noise(kind, p),
         kind::PERSONALIZED_ANC_RET => Ok(Message::PersonalizedAnc(bool_at(kind, p, 0)?)),
         kind::EQ_RET | kind::LISTENING_MODE_RET => Ok(Message::Eq(byte_at(kind, p, 0)?)),
         kind::BASS_RET | kind::BASS_STATE => bass(kind, p),
         kind::LATENCY_RET | kind::LATENCY_STATE => latency(kind, p),
-        kind::IN_EAR_RET => Ok(Message::InEar(bool_at(kind, p, 2)?)),
+        kind::IN_EAR_RET => in_ear(kind, p),
         kind::SPATIAL_RET => Ok(Message::Spatial(bool_at(kind, p, 0)?)),
         kind::DUAL_RET | kind::DUAL_PUSH => Ok(Message::Dual(bool_at(kind, p, 0)?)),
         _ => Ok(Message::Unknown { kind, len: p.len() }),

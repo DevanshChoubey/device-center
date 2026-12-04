@@ -146,6 +146,69 @@ fn anc_reply_and_push() {
     );
 }
 
+// A noise reply is a list of `(type, value, 0)` groups: type 1 is the mode now, type 2 the last
+// noise cancelling level. The order is the device's.
+// observed, by others: CMF Buds Pro 2 (B172), aneesh-pradhan/buddy `tests/test_protocol.cpp` L37,
+// commit 9a6aec9e9f6b0bd7f8311c94bbb36794d23e22eb (MIT). The groups: marc-alexis-com/
+// nothing-toolbox `docs/PROTOCOL.md` L73-77, commit eaa27f1, confirmed there on a Headphone (1).
+// Both read 2026-12-05.
+#[test]
+fn the_noise_mode_is_the_group_of_type_one() {
+    let frame = |payload: &[u8]| Frame {
+        control: 0x0120,
+        kind: kind::ANC_RET,
+        seq: 1,
+        payload: payload.to_vec(),
+    };
+    // The capture, with the level group first. Both groups hold 1 here.
+    assert_eq!(decode(&frame(&[2, 1, 0, 1, 1, 0])), Ok(Message::Anc(1)));
+    // The same layout with the mode off (5) after a last level of 4: the mode is 5, not 4.
+    assert_eq!(decode(&frame(&[2, 4, 0, 1, 5, 0])), Ok(Message::Anc(5)));
+    assert_eq!(decode(&frame(&[1, 7, 0, 2, 4, 0])), Ok(Message::Anc(7)));
+    // Only a level: the mode was not reported.
+    assert_eq!(
+        decode(&frame(&[2, 4, 0])),
+        Err(MessageError::InvalidValue {
+            kind: kind::ANC_RET
+        })
+    );
+    assert_eq!(
+        decode(&frame(&[])),
+        Err(MessageError::TooShort {
+            kind: kind::ANC_RET,
+            len: 0
+        })
+    );
+}
+
+// An in-ear reply is `count, (id, value) * count`; id 1 is in-ear detection.
+// derived-doc: marc-alexis-com/nothing-toolbox `docs/PROTOCOL.md` L123, commit
+// eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180 (MIT, confirmed there on a Headphone (1)), 2026-12-05.
+#[test]
+fn in_ear_detection_is_the_feature_with_id_one() {
+    let frame = |payload: &[u8]| Frame {
+        control: 0x0160,
+        kind: kind::IN_EAR_RET,
+        seq: 1,
+        payload: payload.to_vec(),
+    };
+    assert_eq!(decode(&frame(&[2, 3, 1, 1, 0])), Ok(Message::InEar(false)));
+    assert_eq!(decode(&frame(&[2, 1, 1, 3, 0])), Ok(Message::InEar(true)));
+    assert_eq!(
+        decode(&frame(&[1, 3, 1])),
+        Err(MessageError::InvalidValue {
+            kind: kind::IN_EAR_RET
+        })
+    );
+    assert_eq!(
+        decode(&frame(&[2, 3, 1])),
+        Err(MessageError::TooShort {
+            kind: kind::IN_EAR_RET,
+            len: 3
+        })
+    );
+}
+
 #[test]
 fn eq_replies() {
     assert_eq!(read("55 60 01 1f 40 01 00 05 03 9e 46"), Ok(Message::Eq(3)));
