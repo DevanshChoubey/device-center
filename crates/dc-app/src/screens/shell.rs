@@ -319,35 +319,7 @@ fn content(
                 bottom: margin(CONTENT_PAD_BOTTOM),
             })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                let available = ui.available_width();
-                let max = if matches!(route, Route::Home) {
-                    HOME_CONTENT_MAX
-                } else {
-                    CONTENT_MAX
-                };
-                let column = available.min(max);
-                ui.horizontal_top(|ui| {
-                    ui.add_space((available - column) / 2.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(column);
-                        #[cfg(feature = "test-seams")]
-                        let given = ui.max_rect();
-                        // Each page has ids of its own, so no widget animates from another
-                        // page's state (a switch would slide from another device's value).
-                        ui.push_id(page_id(route), |ui| {
-                            #[cfg(feature = "test-seams")]
-                            crate::testing::record_screen_id(ui.ctx(), ui.id());
-                            intent = screen(ui, route, core, svgs, pal);
-                            #[cfg(feature = "test-seams")]
-                            {
-                                intent = intent.take().or(crate::testing::take_intent(ui.ctx()));
-                            }
-                        });
-                        #[cfg(feature = "test-seams")]
-                        crate::testing::record_screen(ui.ctx(), given, ui.min_rect());
-                    });
-                });
+                intent = page_column(ui, route, core, svgs, pal);
             });
     });
     // The device page names itself in the bar once scrolled past 150 px (design/mock/index.html:
@@ -357,6 +329,47 @@ fn content(
         core.set_scrolled(scrolled);
         ui.ctx().request_repaint();
     }
+    intent
+}
+
+/// The centred column of the page, and the screen in it. Returns what the screen asked for.
+fn page_column(
+    ui: &mut Ui,
+    route: Route,
+    core: &AppCore,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let mut intent = None;
+    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    let available = ui.available_width();
+    let max = if matches!(route, Route::Home) {
+        HOME_CONTENT_MAX
+    } else {
+        CONTENT_MAX
+    };
+    let column = available.min(max);
+    ui.horizontal_top(|ui| {
+        ui.add_space((available - column) / 2.0);
+        ui.vertical(|ui| {
+            ui.set_width(column);
+            #[cfg(feature = "test-seams")]
+            let given = ui.max_rect();
+            // Each page has ids of its own, so no widget animates from another
+            // page's state (a switch would slide from another device's value).
+            ui.push_id(page_id(route), |ui| {
+                #[cfg(feature = "test-seams")]
+                crate::testing::record_screen_id(ui.ctx(), ui.id());
+                intent = screen(ui, route, core, svgs, pal);
+                #[cfg(feature = "test-seams")]
+                {
+                    intent = intent.take().or(crate::testing::take_intent(ui.ctx()));
+                }
+            });
+            #[cfg(feature = "test-seams")]
+            crate::testing::record_screen(ui.ctx(), given, ui.min_rect());
+        });
+    });
     intent
 }
 
