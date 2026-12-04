@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
-been checked on real hardware yet (see `docs/devices.md`).
+All notable changes are listed here, newest first. This project is pre-alpha: almost
+nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ## Unreleased
 
@@ -11,6 +11,17 @@ been checked on real hardware yet (see `docs/devices.md`).
   `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
   `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
   device offers it, waiting for the device to confirm. The app shows the battery and points at `dcx`.
+
+### Safety
+
+- Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
+  switching and everything else are refused. When a device refuses a change, `dcx` says why
+  (`docs/gfps-id-audit.md`).
+
+## 0.1.6
+
+### Added
+
 - Seven Bose QuietComfort models (not checked on a real device): `dcx status` shows battery and firmware
   on all of them. On the QC Ultra Earbuds, QC35 and QC35 II, `dcx set <device> bose …` changes settings such
   as the mode or noise control, the equalizer, sidetone and voice prompts, waiting for the device to confirm.
@@ -27,9 +38,6 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
-- Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
-  switching and everything else are refused. When a device refuses a change, `dcx` says why
-  (`docs/gfps-id-audit.md`).
 - Bose functions are sent only from a checked list, each confirmed by a source other than BudsLink. Factory
   reset, power off, firmware update, ringing and unpairing are refused. What a model refuses or ignores is off
   or read-only there, and `dcx` says why (`docs/bose-id-audit.md`).
@@ -46,6 +54,8 @@ been checked on real hardware yet (see `docs/devices.md`).
 - Galaxy Buds Pro: a change the earbuds took was reported as "did not confirm". The app now accepts
   the earbuds' own acknowledgement, which names the setting and its value (from a recording of real
   earbuds), and an old status they resend after connecting no longer undoes a newer one.
+- Galaxy Buds Pro: earbuds that had nothing to report for a minute were shown as "Not responding" with
+  their controls off. They now count as connected until the Bluetooth link drops.
 - A message about a change no longer touches the bottom edge of its card.
 
 ## 0.1.5

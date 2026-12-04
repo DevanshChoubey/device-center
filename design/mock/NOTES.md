@@ -87,7 +87,8 @@ Home and tray all use them.
   and Home lists it under Needs attention (rule A5).
 - Unknown battery shows "—" with "not reported", never 0% (rule A1).
 - Link dropped: orange freshness line, banner with Open Bluetooth settings, grey battery, controls disabled (rule A2).
-- Not responding (a connected device that stopped answering; "Not responding" in the Link control):
+- Not responding (a connected device that stopped answering; "Not responding" in the Link control;
+  never for the Galaxy Buds Pro, which are quiet while nothing changes):
   after 60 s with no frame from a connected device the app asks it its status once; with no reply
   within 5 s the screen leaves "Connected · last read 14 min ago" and draws what Reconnecting
   draws, worded "Not responding…" (capsule "Not responding… · values from 14:29" on the device
