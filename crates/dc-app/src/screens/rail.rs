@@ -10,7 +10,7 @@ use egui::{
     pos2, vec2,
 };
 
-use super::shell::{add_button, gear_button};
+use super::sidebar::{add_button, gear_button};
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::Route;
 use crate::theme::frame::{
