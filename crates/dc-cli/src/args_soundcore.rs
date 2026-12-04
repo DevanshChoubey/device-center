@@ -54,12 +54,12 @@ pub(crate) enum SoundcoreChange {
         /// On or off.
         state: OnOff,
     },
-    /// Select an equalizer preset (turns HearID off).
+    /// Select an equalizer preset (turns the hearing profile off).
     EqPreset {
         /// The preset.
         preset: PresetArg,
     },
-    /// Set the eight custom equalizer bands in dB (turns HearID off), for example 3,2,1,0,-1,-2,-3,6.
+    /// Set the eight custom equalizer bands in dB (turns the hearing profile off), for example 3,2,1,0,-1,-2,-3,6.
     EqCustom {
         /// Eight gains in whole dB; the range is the model's.
         #[arg(
