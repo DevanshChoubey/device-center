@@ -55,6 +55,8 @@ pub(super) const HOLD_MAX: Duration = Duration::from_secs(5);
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when a Bose session is asked for a Galaxy setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when a Bose session is asked for a setting of any other brand.
+const FEATURE_OTHER: &str = "settings of another brand";
 
 /// Why a setting the device has no reading for cannot be written.
 const NOT_REPORTED: &str =
@@ -492,6 +494,10 @@ impl Session {
             }
             Setting::Galaxy(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_GALAXY)));
+                return;
+            }
+            Setting::Nothing(_) | Setting::Soundcore(_) => {
+                let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }
         };

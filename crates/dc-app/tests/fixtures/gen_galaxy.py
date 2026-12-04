@@ -31,7 +31,6 @@ What a write fixture settles (the targets are what the page tasks click or drag 
   tmo     click "15 s"                        -> 0x7b [02]
   custom  flip "Custom ambient sound" on      -> 0x82 [01 02 02 02]
   sidetone flip "Sidetone"                    -> 0x8b [01]
-  eq      click "Bass boost"                  -> 0x56 [01]
   bal     drag the slider to its end (32)     -> 0x8f [20]
   touch   click "Other (left action)"         -> 0x92 [05 02]
   cycle   tick the left earbud's "Off"        -> 0x79 [01 01 01 00 01 01]
@@ -235,8 +234,46 @@ def writing(s, mid, payload, answer=None):
     return out
 
 
+# SYNTHETIC test scaffolding, not upstream behaviour and not observed: the session asks the device
+# its status once after 60 s with no frame (dc-api `session::watchdog`; our addition, listed in
+# docs/upstream-sync.md). The rig runs these recordings for minutes of virtual time, so each
+# recording holds the probes a session sends over PROBE_HORIZON_MS. The request is upstream's 0x61
+# (galaxyBudsSocket.js:postConnectInitialization, c7d169b). The reply is invented: a device
+# acknowledgement frame (0x42, as the writes' acknowledgements), not an extended status. Any frame
+# clears the silence timer and this one changes no reading, so the screens these fixtures drive
+# keep the freshness the mock prescribes (live pushes, "last read 2 min ago"); a real 0x61 reply
+# would read every setting as "read at the probe" and change the approved snapshot images. The
+# price: the ack does not pay the owed 0x61, so a rig write placed 60 to 95 s after a probe would
+# end NotConfirmed behind that debt. No rig has one. A recording with no lines (no session) gets
+# no probes. The probe's behaviour, with real replies, is tested in the dc-api session tests
+# (`galaxy/tests/silence.rs`), not by these lines.
+SILENCE_MS = 60000
+PROBE_HORIZON_MS = 900000
+
+
+def with_probes(lines):
+    if not lines:
+        return lines
+    out, last = [], 0
+
+    def probe():
+        return [(last, 'out', REQ_STATUS), (last, 'in', frame(0x42, [0x61]))]
+
+    for line in lines:
+        if line[1] == 'in':
+            while line[0] - last > SILENCE_MS:
+                last += SILENCE_MS
+                out += probe()
+            last = line[0]
+        out.append(line)
+    while last + SILENCE_MS <= PROBE_HORIZON_MS:
+        last += SILENCE_MS
+        out += probe()
+    return out
+
+
 def render(hdr, lines):
-    return '\n'.join(hdr) + '\n' + ''.join(f'{t} {d} {b.hex(" ")}\n' for t, d, b in lines)
+    return '\n'.join(hdr) + '\n' + ''.join(f'{t} {d} {b.hex(" ")}\n' for t, d, b in with_probes(lines))
 
 
 def fixtures():
@@ -291,7 +328,8 @@ def fixtures():
         ('tmo', b, 0x7B, [2]),
         ('custom', b, 0x82, [1, 2, 2, 2]),
         ('sidetone', b, 0x8B, [1]),
-        ('eq', b, 0x56, [1]),
+        # No 'eq' write: equalizer writes are turned off (galaxy-rf-hotfix). 0x56 is Samsung's RF
+        # test command, not the equalizer.
         ('bal', b, 0x8F, [32]),
         ('touch', b, 0x92, [5, 2]),
         ('cycle', b, 0x79, [1, 1, 1, 0, 1, 1]),

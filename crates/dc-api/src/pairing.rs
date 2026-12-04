@@ -27,6 +27,7 @@ use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
 use dc_protocol::model::Family;
+use dc_protocol::soundcore::guard::model_off;
 
 pub use dc_transport::{Answer, CancelReason, CodeKind, Prompt};
 
@@ -248,7 +249,14 @@ pub(crate) fn start(
         shared: Arc::clone(shared),
         generation: Some(target.generation),
     };
-    let attempt = Attempt::new(shared, id, target, view_tx, answers, cancel, slot);
+    // The caller is a front end's thread, outside the runtime. `Instant::now` there reads the
+    // wall clock, not the runtime's: the deadline would start from a different clock than the one
+    // that runs it (on a paused test clock, seconds late on a loaded machine). Enter the runtime so
+    // the deadline is on the same clock as the task.
+    let attempt = {
+        let _runtime = shared.runtime().enter();
+        Attempt::new(shared, id, target, view_tx, answers, cancel, slot)
+    };
     shared.runtime().spawn(attempt.run());
     Ok(Pairing {
         view,
@@ -915,6 +923,57 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        Kind::Soundcore(model, _) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Soundcore,
+            support: match model_off(model) {
+                Some(_) => Support::NotPorted,
+                None => Support::CliOnly,
+            },
+        }),
+        Kind::Nothing { by_name, .. } => Some(Recognition::Model {
+            name: by_name.map_or(NOTHING_DEVICE, |model| model.name),
+            brand: Brand::Nothing,
+            support: Support::CliOnly,
+        }),
+    }
+}
+
+/// What a Nothing or CMF device is called when its name points at no model.
+const NOTHING_DEVICE: &str = "device";
+
+#[cfg(test)]
+mod nothing_tests {
+    use super::*;
+    use dc_protocol::nothing::models::{NOTHING_UUID, model_by_name};
+
+    #[test]
+    fn pairing_recognises_nothing() {
+        let named = Kind::Nothing {
+            by_name: model_by_name("Nothing Ear (a)"),
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(named),
+            Some(Recognition::Model {
+                name: "Nothing Ear (a)",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
+        // a name that points at no model still pairs, called "device"
+        let unnamed = Kind::Nothing {
+            by_name: None,
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(unnamed),
+            Some(Recognition::Model {
+                name: "device",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
     }
 }
 

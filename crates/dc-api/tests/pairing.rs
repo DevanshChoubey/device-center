@@ -657,6 +657,35 @@ async fn times_out_after_60_s() {
     assert_eq!(radio.cancels(), 1, "the transport session saw cancel");
 }
 
+// A front end calls `pair` from its own thread, outside the runtime, and real time passes before
+// it does. The 60 s deadline is measured on the runtime's clock all the same, so on a paused clock
+// it falls exactly 60 s of that clock after the call (not 60 s of the wall clock, which a loaded
+// machine stretches by seconds). Provenance: the 60 s is the task brief's ruling, mock :1183.
+#[tokio::test(start_paused = true)]
+async fn the_deadline_is_on_the_runtime_clock_when_pair_is_called_off_the_runtime() {
+    let radio = testing::radio(script(
+        vec![found(1, BUDS, AUDIO_VIDEO)],
+        vec![(addr(1), steps(vec![(0, confirm_prompt())]))],
+    ));
+    let h = start(radio.clone());
+    let (_scan, r) = row(&h, BUDS).await;
+    let mut p = std::thread::scope(|s| {
+        s.spawn(|| {
+            // Real time only: the paused clock does not see it.
+            std::thread::sleep(Duration::from_millis(300));
+            h.manager.pair(confirm(&r))
+        })
+        .join()
+        .unwrap()
+    })
+    .unwrap();
+    pair_until(&mut p, "a prompt", is_prompt).await;
+    run_for(Duration::from_millis(59_900)).await;
+    assert!(is_prompt(&p.view()), "{:?}", p.view());
+    run_for(Duration::from_millis(100)).await;
+    assert_eq!(p.view(), PairView::Done(Err(PairFailure::TimedOut)));
+}
+
 // Review Focus 5: a timeout during a prompt ends it and leaves no bond.
 #[tokio::test(start_paused = true)]
 async fn timeout_during_a_prompt_ends_it_and_leaves_no_bond() {

@@ -16,5 +16,6 @@
 pub mod glass;
 pub mod gradient;
 pub mod shadow;
+pub mod skeleton;
 pub mod spinner;
 pub mod svg;

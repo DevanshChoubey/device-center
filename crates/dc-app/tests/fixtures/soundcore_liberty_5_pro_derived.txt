@@ -1,0 +1,4 @@
+# provenance: derived-upstream (no frames: nothing is sent to this model)
+# address: 02:00:00:00:00:07
+# name: Pocket Pro
+# model: Liberty 5 Pro

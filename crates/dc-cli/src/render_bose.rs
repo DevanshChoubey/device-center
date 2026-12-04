@@ -62,7 +62,7 @@ fn not_on_model<T>(r: &Reading<T>) -> bool {
     matches!(r, Reading::Unsupported { reason } if reason.starts_with(NOT_ON_MODEL))
 }
 
-/// The last value the device confirmed for the setting asked for, as `dc set` words it, with its
+/// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
 /// freshness, or why the reading has none.
 pub(crate) fn confirmed_value(
     b: &BoseReadings,

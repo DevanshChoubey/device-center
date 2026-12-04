@@ -226,15 +226,13 @@ impl BoseReadings {
         }
     }
 
-    /// The link dropped at `since`: a pending write is not confirmed and every value is stale.
-    pub(crate) fn make_stale(&mut self, since: Timestamp) {
+    /// Every value becomes stale as of `since`. With `end_writes` (the link dropped) a pending
+    /// write is not confirmed; without it (the device is only silent) it stays pending.
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         fn reading<T>(r: &mut Reading<T>, since: Timestamp) {
             update(r, |old| old.make_stale(since));
         }
-        fn write<T>(r: &mut Reading<WriteState<T>>, since: Timestamp) {
-            update(r, time_out);
-            reading(r, since);
-        }
+        let write = StaleWrite { since, end_writes };
         // Every field is named, so a reading added to `BoseReadings` cannot be missed.
         let Self {
             in_ear,
@@ -254,18 +252,34 @@ impl BoseReadings {
         for part in in_ear {
             reading(&mut part.reading, since);
         }
-        write(anr, since);
-        write(noise_cancelling, since);
-        write(audio_mode, since);
-        write(eq, since);
-        write(spatial, since);
-        write(multipoint, since);
-        write(auto_answer, since);
-        write(auto_pause, since);
-        write(auto_transparency, since);
-        write(sidetone, since);
-        write(voice_prompts, since);
-        write(auto_power_off, since);
+        write.apply(anr);
+        write.apply(noise_cancelling);
+        write.apply(audio_mode);
+        write.apply(eq);
+        write.apply(spatial);
+        write.apply(multipoint);
+        write.apply(auto_answer);
+        write.apply(auto_pause);
+        write.apply(auto_transparency);
+        write.apply(sidetone);
+        write.apply(voice_prompts);
+        write.apply(auto_power_off);
+    }
+}
+
+/// Makes a setting stale, with its pending write ended or kept.
+#[derive(Clone, Copy)]
+struct StaleWrite {
+    since: Timestamp,
+    end_writes: bool,
+}
+
+impl StaleWrite {
+    fn apply<T>(self, reading: &mut Reading<WriteState<T>>) {
+        if self.end_writes {
+            update(reading, time_out);
+        }
+        update(reading, |old| old.make_stale(self.since));
     }
 }
 
@@ -414,7 +428,7 @@ mod tests {
             },
             freshness: live,
         };
-        b.make_stale(Timestamp::from_millis(2_000));
+        b.make_stale(Timestamp::from_millis(2_000), true);
         match &b.multipoint {
             Reading::Value { value, freshness } => {
                 assert_eq!(

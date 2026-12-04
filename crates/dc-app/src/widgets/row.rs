@@ -67,6 +67,35 @@ pub fn row_act(
     row_inner(ui, svgs, spec, pal, Some(enabled), |_| {})
 }
 
+/// What of a row is a skeleton while a read of it is in flight (mock `skRow`, `skValueRow`,
+/// design/mock/index.html:667-668).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RowLoading {
+    /// The line under the title is a block of this width (`.row.reading`): the icon is dimmed and
+    /// the row is not a link until it is read.
+    Sub(f32),
+    /// The value at the right is a block of this width.
+    Value(f32),
+}
+
+/// A row whose subtitle (or value) is a skeleton: `loading` says which and how wide. The row is
+/// never a link or a button (`spec.chevron` is ignored), whatever the spec says.
+pub fn row_loading(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    spec: &RowSpec<'_>,
+    loading: RowLoading,
+    pal: &Palette,
+) -> Response {
+    let spec = RowSpec {
+        chevron: false,
+        sub: None,
+        value: None,
+        ..*spec
+    };
+    row_core(ui, svgs, &spec, pal, None, Some(loading), |_| {})
+}
+
 /// The row, with `act` set for an action row: `Some(enabled)`.
 fn row_inner(
     ui: &mut Ui,
@@ -74,6 +103,31 @@ fn row_inner(
     spec: &RowSpec<'_>,
     pal: &Palette,
     act: Option<bool>,
+    right: impl FnOnce(&mut Ui),
+) -> Response {
+    row_core(ui, svgs, spec, pal, act, None, right)
+}
+
+/// The height of a loading row's subtitle line (`.row.reading .row-sub { height: 17px }`).
+const LOADING_SUB_HEIGHT: f32 = 17.0;
+/// The height and corner radius of a subtitle block (`sk(w, 10, 5)`).
+const SUB_BLOCK: (f32, f32) = (10.0, 5.0);
+/// The height and corner radius of a value block (`sk(w, 12, 6)`).
+const VALUE_BLOCK: (f32, f32) = (12.0, 6.0);
+/// `.row.reading .row-icon { opacity: .55 }`.
+const LOADING_ICON_OPACITY: f32 = 0.55;
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one painter for the plain row and the loading row: they share every measurement"
+)]
+fn row_core(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    spec: &RowSpec<'_>,
+    pal: &Palette,
+    act: Option<bool>,
+    loading: Option<RowLoading>,
     right: impl FnOnce(&mut Ui),
 ) -> Response {
     let width = ui.available_width();
@@ -89,6 +143,7 @@ fn row_inner(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    super::focus::register(&response, super::focus::ROW_RADIUS);
     let kind = if spec.chevron || act.is_some() {
         WidgetType::Button
     } else {
@@ -106,7 +161,17 @@ fn row_inner(
     group_decor(ui, rect, spec, response.hovered(), pal);
 
     let inner = rect.shrink2(vec2(ROW_PAD_X, ROW_PAD_Y));
-    let used = draw_right(ui, svgs, spec, pal, inner, right);
+    let used = if let Some(RowLoading::Value(width)) = loading {
+        let size = vec2(width, VALUE_BLOCK.0);
+        let block = Rect::from_min_size(
+            pos2(inner.right() - width, inner.center().y - size.y / 2.0),
+            size,
+        );
+        loading_block(ui, response.id, block, VALUE_BLOCK.1, pal);
+        Rect::from_min_size(block.min, vec2(width, inner.height()))
+    } else {
+        draw_right(ui, svgs, spec, pal, inner, right)
+    };
     let used_width = if used.width() > 0.0 {
         used.width() + ROW_GAP
     } else {
@@ -120,7 +185,7 @@ fn row_inner(
     };
     let text_left = inner.left() + icon_width;
     let text_width = (inner.right() - used_width - text_left).max(0.0);
-    let title_ink = if spec.danger { pal.red } else { pal.text };
+    let title_ink = if spec.danger { pal.red_text } else { pal.text };
     let title_ink = if act == Some(false) {
         faded(title_ink, DISABLED_OPACITY)
     } else {
@@ -129,11 +194,13 @@ fn row_inner(
     let title = galley(ui, spec.title, ROW_TITLE, title_ink, text_width);
     let sub = spec
         .sub
-        .map(|s| galley(ui, s, ROW_SUB, pal.text_2, text_width));
-    let text_height = title.size().y
-        + sub
-            .as_ref()
-            .map_or(0.0, |g| ROW_SUB_MARGIN_TOP + g.size().y);
+        .map(|s| galley(ui, s, ROW_SUB, pal.text_2a, text_width));
+    let sub_height = match (&sub, loading) {
+        (_, Some(RowLoading::Sub(_))) => Some(LOADING_SUB_HEIGHT),
+        (Some(g), _) => Some(g.size().y),
+        (None, _) => None,
+    };
+    let text_height = title.size().y + sub_height.map_or(0.0, |h| ROW_SUB_MARGIN_TOP + h);
 
     // The height this row wants; when it is not the one just allocated, draw again at it.
     let wanted = (text_height.max(used.height()) + 2.0 * ROW_PAD_Y).max(ROW_MIN_HEIGHT);
@@ -144,16 +211,42 @@ fn row_inner(
 
     let middle = rect.center().y;
     if let Some((icon, color)) = spec.icon {
+        let color = if matches!(loading, Some(RowLoading::Sub(_))) {
+            faded(color, LOADING_ICON_OPACITY)
+        } else {
+            color
+        };
         icon_chip(ui, svgs, icon, color, pos2(inner.left(), middle));
     }
     let top = middle - text_height / 2.0;
     let sub_top = top + title.size().y + ROW_SUB_MARGIN_TOP;
+    if let Some(RowLoading::Sub(width)) = loading {
+        let size = vec2(width, SUB_BLOCK.0);
+        let block = Rect::from_min_size(
+            pos2(text_left, sub_top + (LOADING_SUB_HEIGHT - size.y) / 2.0),
+            size,
+        );
+        loading_block(ui, response.id, block, SUB_BLOCK.1, pal);
+    }
     let painter = ui.painter();
     painter.galley(pos2(text_left, top), title, title_ink);
     if let Some(sub) = sub {
-        painter.galley(pos2(text_left, sub_top), sub, pal.text_2);
+        painter.galley(pos2(text_left, sub_top), sub, pal.text_2a);
     }
     response
+}
+
+/// A skeleton block inside a row, with its own accessible label (the mock's hidden "Not read yet").
+fn loading_block(ui: &Ui, row: egui::Id, block: Rect, r: f32, pal: &Palette) {
+    let response = ui.interact(block, row.with("dc-skeleton"), Sense::hover());
+    crate::paint::skeleton::paint_labelled(
+        ui,
+        &response,
+        block,
+        r,
+        crate::view::skeleton::NOT_READ_YET,
+        pal,
+    );
 }
 
 /// The row's round icon: its colour at 20% behind the glyph, the chip's left edge at `left_middle`.
@@ -190,7 +283,7 @@ fn draw_right(
     );
     right_ui.spacing_mut().item_spacing.x = ROW_GAP;
     if spec.chevron {
-        let tex = svgs.icon(ui.ctx(), Icon::Chev, pal.text_3, CHEV_SIZE);
+        let tex = svgs.icon(ui.ctx(), Icon::Chev, pal.text_3a, CHEV_SIZE);
         right_ui.add(egui::Image::new(egui::load::SizedTexture::new(
             tex.id(),
             square(CHEV_SIZE),
@@ -205,7 +298,7 @@ fn draw_right(
             egui::Label::new(egui::WidgetText::from(
                 egui::text::LayoutJob::single_section(
                     value.to_owned(),
-                    crate::theme::text::format(ROW_VALUE, pal.text_2),
+                    crate::theme::text::format(ROW_VALUE, pal.text_2a),
                 ),
             ))
             .selectable(false),

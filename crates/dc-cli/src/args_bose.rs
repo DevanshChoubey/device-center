@@ -1,4 +1,4 @@
-//! `dc set <device> bose …`: the Bose settings, and how they become dc-api settings.
+//! `dcx set <device> bose …`: the Bose settings, and how they become dc-api settings.
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;

@@ -38,7 +38,7 @@ impl Env {
     }
 
     fn run(&self, fixture: &Path, args: &[&str]) -> Output {
-        let output = Command::new(env!("CARGO_BIN_EXE_dc"))
+        let output = Command::new(env!("CARGO_BIN_EXE_dcx"))
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
             .env("HOME", self.dir.path())
             .env("TZ", "UTC")

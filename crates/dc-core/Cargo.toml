@@ -1,7 +1,7 @@
 [package]
 name = "dc-core"
 description = "Shared domain types for device-center: freshness, action risk, battery, device class, the clock."
-version = "0.1.0"
+version = "0.1.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

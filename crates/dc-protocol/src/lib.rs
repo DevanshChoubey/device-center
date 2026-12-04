@@ -7,4 +7,7 @@ pub mod bose;
 pub mod galaxy;
 pub mod hint;
 pub mod model;
+pub mod nothing;
 pub mod sony;
+pub mod soundcore;
+pub mod wire;

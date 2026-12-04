@@ -80,7 +80,7 @@ pub fn code_field(ui: &mut Ui, value: &mut String, pal: &Palette) -> Response {
                     .frame(egui::Frame::NONE)
                     .font(font)
                     .text_color(pal.text)
-                    .hint_text(egui::RichText::new("Code").color(pal.text_3))
+                    .hint_text(egui::RichText::new("Code").color(pal.text_2a))
                     .vertical_align(Align::Center)
                     .id_salt("dc-add-code"),
             )

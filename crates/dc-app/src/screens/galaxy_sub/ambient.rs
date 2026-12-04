@@ -68,9 +68,9 @@ fn slider_row(ui: &mut Ui, svgs: &mut Svgs, m: &SliderRow, pal: &Palette) -> Opt
     };
     let width = ui.available_width();
     let text = format!("{value} of {SLIDER_MAX}");
-    let value_galley = galley(ui, &text, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let value_galley = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let (label_w, track_w) = columns(width - 2.0 * SLIDER_ROW_PAD_X, value_galley.size().x);
-    let label = galley(ui, m.label, SLIDER_LABEL, pal.text_2, label_w);
+    let label = galley(ui, m.label, SLIDER_LABEL, pal.text_2a, label_w);
     let content = label.size().y.max(value_galley.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
@@ -86,7 +86,7 @@ fn slider_row(ui: &mut Ui, svgs: &mut Svgs, m: &SliderRow, pal: &Palette) -> Opt
         Rect::from_min_size(label_at, label.size()),
         m.label,
     );
-    ui.painter().galley(label_at, label, pal.text_2);
+    ui.painter().galley(label_at, label, pal.text_2a);
     let value_at = pos2(
         right - value_galley.size().x,
         middle - value_galley.size().y / 2.0,
@@ -97,7 +97,7 @@ fn slider_row(ui: &mut Ui, svgs: &mut Svgs, m: &SliderRow, pal: &Palette) -> Opt
         Rect::from_min_size(value_at, value_galley.size()),
         &text,
     );
-    ui.painter().galley(value_at, value_galley, pal.text_2);
+    ui.painter().galley(value_at, value_galley, pal.text_2a);
     let track_left = left + label_w + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
         pos2(track_left, middle - RANGE_THUMB / 2.0),

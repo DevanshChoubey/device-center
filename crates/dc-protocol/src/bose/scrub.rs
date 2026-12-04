@@ -5,7 +5,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking host addresses, host names, mode names and serial numbers inside a recorded Bose byte
-//! stream, for `dc record` fixtures (rule D7).
+//! stream, for `dcx record` fixtures (rule D7).
 //!
 //! A [`BoseScrubber`] takes one direction of one link, chunk by chunk, and walks frames with the
 //! length rule of [`super::frame`]. Header bytes are never changed, so the stream still frames.
