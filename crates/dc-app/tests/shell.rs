@@ -50,12 +50,16 @@ fn clicking_device_opens_its_page() {
 }
 
 #[test]
-fn nav_groups_are_always_listed_with_their_counts() {
-    // derived-doc: design/mock/index.html:796-797, commit 2428585 (both `.nav-label`s with
-    // `<small>` counts, also when a group is empty).
+fn nav_groups_are_listed_with_their_counts_and_an_empty_one_is_not_drawn() {
+    // derived-doc: design/mock/index.html:1056-1057, commit 49b3c2b (UX review P0-2): a group
+    // heading with no devices is not drawn, and its count follows the group.
     let rig = Rig::state("home.dark");
     assert!(rig.has("Connected 1"), "one device is connected");
-    assert!(rig.has("Not connected 0"));
+    assert!(!rig.has("Not connected"), "no empty Not connected group");
+    // A lost link is not connected (`linkUp`, :815): the device is under Not connected alone.
+    let rig = Rig::state("home.dark.stale");
+    assert!(rig.has("Not connected 1"));
+    assert!(!rig.has("Connected 1"), "no empty Connected group");
 }
 
 #[test]
@@ -368,10 +372,14 @@ fn sidebar_labels_follow_the_rows_above_them() {
     assert_eq!((home.top(), home.bottom()), (99.0, 139.0));
     let connected = rig.rect_of("Connected 1");
     assert_eq!(connected.top(), 139.0, "Connected starts where Home ends");
-    let not_connected = rig.rect_of("Not connected 0");
+    // derived-doc: design/mock/index.html:1057, commit 49b3c2b: an empty group is not drawn, so
+    // the Not connected heading of a device whose link was lost starts where Home ends.
+    assert!(!rig.has("Not connected"));
+    let stale = Rig::state("headphones.dark.stale");
+    let home = stale.rect_of("Home");
     assert_eq!(
-        not_connected.top(),
-        connected.bottom() + 52.0,
-        "Not connected follows the one 52 px device row"
+        stale.rect_of("Not connected 1").top(),
+        home.bottom(),
+        "the first group starts where Home ends"
     );
 }

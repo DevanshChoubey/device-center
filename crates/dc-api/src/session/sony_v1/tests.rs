@@ -29,12 +29,14 @@ use tokio::time::{Instant, sleep_until, timeout};
 use super::run_sony_v1;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{
-    ApiError, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, Setting,
+    ApiError, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, Setting, Silence,
     WriteOutcome,
 };
 
 mod buds;
+mod ordering;
 mod settings;
+mod silence;
 mod stale;
 mod v2;
 

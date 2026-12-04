@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Device Center</string>
+  <key>CFBundleDisplayName</key><string>Device Center</string>
+  <key>CFBundleIdentifier</key><string>io.github.devanshchoubey.device-center</string>
+  <key>CFBundleExecutable</key><string>device-center</string>
+  <key>CFBundleIconFile</key><string>device-center</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSHumanReadableCopyright</key><string>GPL-3.0-or-later. device-center contributors.</string>
+  <!-- Shown if macOS asks for Bluetooth access. This version has no macOS Bluetooth backend and
+       does not use Bluetooth, so the text says what it will be for, not that it works. -->
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Device Center will use Bluetooth to read and change the settings of your paired headphones. This version cannot reach Bluetooth devices on macOS yet.</string>
+</dict>
+</plist>

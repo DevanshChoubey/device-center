@@ -1,7 +1,7 @@
-//! `dc scan` and `dc pair`: list nearby devices and pair one, confirmed as the app confirms it.
+//! `dcx scan` and `dcx pair`: list nearby devices and pair one, confirmed as the app confirms it.
 //!
 //! The runners take an injected [`Terminal`] and an injected [`Interrupt`], so tests need no
-//! pseudo-terminal, no signal and no test flag. Pairing is a sensitive action (rule A4): `dc pair`
+//! pseudo-terminal, no signal and no test flag. Pairing is a sensitive action (rule A4): `dcx pair`
 //! names Device, Model, Controls, Part and Effect before it asks, and refuses without a terminal.
 //!
 //! Every wait, including every read of a typed answer, is raced against Ctrl-C and, while a
@@ -27,8 +27,8 @@ use crate::render::printable;
 
 pub(crate) use run::run_pair;
 
-/// What stderr says when `dc pair` has no terminal to confirm on.
-pub(crate) const NEEDS_TERMINAL: &str = "dc pair needs a terminal to confirm; nothing was paired";
+/// What stderr says when `dcx pair` has no terminal to confirm on.
+pub(crate) const NEEDS_TERMINAL: &str = "dcx pair needs a terminal to confirm; nothing was paired";
 
 /// The exit codes: paired (or scanned), failed, and refused by the command or the person.
 const DONE: u8 = 0;
@@ -38,7 +38,7 @@ const REFUSED: u8 = 2;
 /// Lines the stdin reader may hold before it waits for a question to read them.
 const LINES_QUEUE: usize = 8;
 
-/// The terminal `dc pair` talks to.
+/// The terminal `dcx pair` talks to.
 pub(crate) trait Terminal {
     /// Whether a person can answer.
     fn is_tty(&self) -> bool;
@@ -183,6 +183,7 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
     match brand {
         dc_core::Brand::Sony => "Sony",
         dc_core::Brand::Samsung => "Samsung",
+        dc_core::Brand::Nothing => "Nothing",
         dc_core::Brand::Soundcore => "Soundcore",
     }
 }
@@ -241,13 +242,13 @@ fn adapter_notice(adapter: &AdapterView) -> Option<String> {
         )),
         AdapterView::NotOnThisPlatform => Some(
             "Adding devices is not available on this system yet. Pair it in the system Bluetooth \
-             settings; it then appears in `dc list`."
+             settings; it then appears in `dcx list`."
                 .to_owned(),
         ),
     }
 }
 
-/// Runs `dc scan` on a small runtime of its own; the manager runs on its own threads.
+/// Runs `dcx scan` on a small runtime of its own; the manager runs on its own threads.
 pub(crate) fn scan(app: &App, seconds: u64, all: bool) -> Result<u8, Failure> {
     block_on(run_scan(
         &app.manager,
@@ -257,7 +258,7 @@ pub(crate) fn scan(app: &App, seconds: u64, all: bool) -> Result<u8, Failure> {
     ))
 }
 
-/// Runs `dc pair` on a small runtime of its own.
+/// Runs `dcx pair` on a small runtime of its own.
 pub(crate) fn pair(app: &App, target: &str) -> Result<u8, Failure> {
     block_on(run_pair(&app.manager, target, &mut StdTerminal::default()))
 }
@@ -270,7 +271,7 @@ fn block_on(f: impl Future<Output = u8>) -> Result<u8, Failure> {
     Ok(runtime.block_on(f))
 }
 
-/// `dc scan`: lists what is nearby for `seconds`, or until Ctrl-C. Returns the exit code.
+/// `dcx scan`: lists what is nearby for `seconds`, or until Ctrl-C. Returns the exit code.
 pub(crate) async fn run_scan(
     m: &DeviceManager,
     seconds: u64,
@@ -333,7 +334,7 @@ pub(crate) async fn run_scan_with(
         (true, 0) => outln(
             t,
             "No devices found. Check that the device is on and in pairing mode, and close to this \
-             computer. Devices already paired are listed by `dc list`.",
+             computer. Devices already paired are listed by `dcx list`.",
         ),
         (true, n) => outln(
             t,
@@ -377,7 +378,7 @@ fn facts(row: &NearbyRow) -> String {
                     "Only if it is confirmed as that model once paired. Untested on hardware."
                 }
                 Support::CliOnly => {
-                    "In the dc command-line tool for now, once it is confirmed as that model. \
+                    "In the dcx command-line tool for now, once it is confirmed as that model. \
                      Untested on hardware."
                 }
                 Support::NotPorted => "None until it is recognised, normal audio device",

@@ -1,4 +1,4 @@
-//! `dc watch` and `dc record`: print a line on every change until Ctrl-C, and for `record`
+//! `dcx watch` and `dcx record`: print a line on every change until Ctrl-C, and for `record`
 //! write the device's frames to a fixture file.
 
 use std::fs::File;
@@ -23,7 +23,7 @@ const TICK: Duration = Duration::from_millis(200);
 /// end byte is recorded when its link closes).
 const DRAIN: Duration = Duration::from_millis(500);
 
-/// The fixture being written by `dc record`.
+/// The fixture being written by `dcx record`.
 struct Recording {
     out: BufWriter<File>,
     /// The link being recorded: the first one seen for the device.
@@ -113,13 +113,13 @@ impl Recording {
     }
 }
 
-/// `dc watch`: prints the device's state, then a line for every change, until Ctrl-C.
+/// `dcx watch`: prints the device's state, then a line for every change, until Ctrl-C.
 pub(crate) fn watch(app: &App, query: &str) -> Result<u8, Failure> {
     follow(app, query, None)?;
     Ok(0)
 }
 
-/// `dc record`: like watch, writing the device's frames to `path`. Stops the manager (closing the
+/// `dcx record`: like watch, writing the device's frames to `path`. Stops the manager (closing the
 /// links flushes the last frames), then finishes the file.
 pub(crate) fn record(app: App, query: &str, path: &Path) -> Result<u8, Failure> {
     let followed = follow(&app, query, Some(path));

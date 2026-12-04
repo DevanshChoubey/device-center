@@ -9,7 +9,9 @@ use dc_api::{AutoPowerOff, DeviceSnapshot, EqPreset};
 use dc_core::{DeviceClass, Reading, WriteState};
 use egui::Color32;
 
-use super::device::{LinkView, Scope, busy_note, link_view, link_view_for, model_label};
+use super::device::{
+    LinkView, Scope, busy_note, display_name, link_view, link_view_for, model_label,
+};
 use super::galaxy::tone_family;
 use super::home::{is_live, recognised, tone};
 use super::time::{Now, at_phrase, day_time};
@@ -36,6 +38,25 @@ pub struct LinkBanner {
     pub bold: String,
     /// The rest of the text; empty when the lead says it all.
     pub rest: String,
+    /// The button at the banner's right end, if it has one (P0-3).
+    pub action: Option<BannerAction>,
+}
+
+/// What a banner's button does. dc-api has no connect call (gap G6), so the one action is the
+/// hand-off to the system's Bluetooth settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerAction {
+    /// Open the system's Bluetooth settings (design/mock/index.html:826 `btBtn`).
+    OpenBluetoothSettings,
+}
+
+impl BannerAction {
+    /// The button's label.
+    pub fn label(self) -> &'static str {
+        match self {
+            BannerAction::OpenBluetoothSettings => "Open Bluetooth settings",
+        }
+    }
 }
 
 /// The banner of `snapshot`'s link, if it has one.
@@ -45,46 +66,71 @@ pub struct LinkBanner {
 ///
 /// The times in its lines come from the readings `scope` draws (`drawn_since`).
 pub fn link_banner(snapshot: &DeviceSnapshot, now: &Now, scope: Scope) -> Option<LinkBanner> {
-    let banner = |tone, bold: String, rest: String| LinkBanner { tone, bold, rest };
+    let name = display_name(snapshot);
+    let banner = |tone, bold: String, rest: String| LinkBanner {
+        tone,
+        bold,
+        rest,
+        action: None,
+    };
+    let settings = |tone, bold: String, rest: String| LinkBanner {
+        action: Some(BannerAction::OpenBluetoothSettings),
+        ..banner(tone, bold, rest)
+    };
     match link_view_for(snapshot, scope) {
-        // design/mock/index.html:628, G37: with no reconnect running (`Lost`) the controls are
-        // off for as long as the link is down, not "until it reconnects".
-        LinkView::Lost { at } => Some(banner(
+        // design/mock/index.html:884 (commit 49b3c2b, UX review P0-3): the way forward is the
+        // system's Bluetooth settings; no Connect button until dc-api has one (G6).
+        LinkView::Lost { at } => Some(settings(
             BannerTone::Warn,
             format!("Connection lost {}.", at_phrase(at, now)),
-            "Battery and settings below are from then and may have changed. Controls are off."
-                .to_owned(),
+            format!(
+                "Values below are from then. Turn {name} on or bring them closer, then connect them in your Bluetooth settings."
+            ),
         )),
-        // design/mock/index.html:629
+        // design/mock/index.html:885: an attempt is running, so no button.
         LinkView::Reconnecting { values_from } => Some(banner(
             BannerTone::Warn,
             "Reconnecting…".to_owned(),
+            format!(
+                "Values below are from {}. Controls come back when {name} answers.",
+                day_time(values_from, now)
+            ),
+        )),
+        // design/mock/index.html:703: the link is up and nothing reconnects.
+        LinkView::NotResponding { values_from } => Some(banner(
+            BannerTone::Warn,
+            "Not responding…".to_owned(),
             format!("Values below are from {}.", day_time(values_from, now)),
         )),
-        // design/mock/index.html:629, G41: a connection attempt over values kept from an earlier
+        // design/mock/index.html:885, G41: a connection attempt over values kept from an earlier
         // link is the mock's Reconnecting: the values below are old.
         LinkView::Connecting {
             earlier: Some(from),
         } => Some(banner(
             BannerTone::Warn,
             "Reconnecting…".to_owned(),
-            format!("Values below are from {}.", day_time(from, now)),
+            format!(
+                "Values below are from {}. Controls come back when {name} answers.",
+                day_time(from, now)
+            ),
         )),
-        // design/mock/index.html:630; a device never seen has no values from "then" (G37).
+        // design/mock/index.html:887; a device never seen has no values from "then" (G37).
         LinkView::NotConnected {
             last_seen: Some(at),
-        } => Some(banner(
+        } => Some(settings(
             BannerTone::Info,
             "Not connected.".to_owned(),
             format!(
-                "Last seen {}. Values below are from then.",
+                "Last seen {}. Values below are from then. Connect {name} in your Bluetooth settings; this page fills in when it answers.",
                 day_time(at, now)
             ),
         )),
-        LinkView::NotConnected { last_seen: None } => Some(banner(
+        LinkView::NotConnected { last_seen: None } => Some(settings(
             BannerTone::Info,
             "Not connected.".to_owned(),
-            String::new(),
+            format!(
+                "Connect {name} in your Bluetooth settings; this page fills in when it answers."
+            ),
         )),
         // G8: another app holds the control channel; the `ReadError` message.
         LinkView::Busy => {
@@ -292,7 +338,8 @@ mod tests {
         s
     }
 
-    // derived-doc: design/mock/index.html:627-630, commit 2428585; the Lost words are G37.
+    // derived-doc: design/mock/index.html:884-887, commit 49b3c2b (UX review P0-3); replaces
+    // :627-630 of commit 2428585 and the Lost words of G37.
     #[test]
     fn the_link_banner_follows_the_mock() {
         assert_eq!(link_banner(&studio_cans(72), &now(), Scope::Device), None);
@@ -301,8 +348,9 @@ mod tests {
         assert_eq!(b.bold, "Connection lost at 14:29.");
         assert_eq!(
             b.rest,
-            "Battery and settings below are from then and may have changed. Controls are off."
+            "Values below are from then. Turn Studio Cans on or bring them closer, then connect them in your Bluetooth settings."
         );
+        assert_eq!(b.action, Some(BannerAction::OpenBluetoothSettings));
         let mut s = studio_cans(72);
         s.link = dc_core::LinkState::NotConnected {
             last_seen: Some(at("2026-11-25T14:29:00Z")),
@@ -310,9 +358,33 @@ mod tests {
         let b = link_banner(&s, &now(), Scope::Device).unwrap();
         assert_eq!(b.tone, BannerTone::Info);
         assert_eq!(b.bold, "Not connected.");
-        assert_eq!(b.rest, "Last seen 14:29. Values below are from then.");
+        assert_eq!(
+            b.rest,
+            "Last seen 14:29. Values below are from then. Connect Studio Cans in your Bluetooth settings; this page fills in when it answers."
+        );
+        assert_eq!(b.action, Some(BannerAction::OpenBluetoothSettings));
         s.link = dc_core::LinkState::NotConnected { last_seen: None };
-        assert_eq!(link_banner(&s, &now(), Scope::Device).unwrap().rest, "");
+        let b = link_banner(&s, &now(), Scope::Device).unwrap();
+        assert_eq!(
+            b.rest,
+            "Connect Studio Cans in your Bluetooth settings; this page fills in when it answers."
+        );
+        assert_eq!(b.action, Some(BannerAction::OpenBluetoothSettings));
+    }
+
+    // derived-doc: design/mock/index.html:703 (the `silent` banner, this commit; owner approval
+    // 2026-12-01 in design/mock/NOTES.md): a silent device's banner says "Not responding…".
+    #[test]
+    fn a_silent_device_draws_the_not_responding_banner() {
+        let mut s = studio_cans(72);
+        s.silence = dc_api::Silence::Silent {
+            last_frame: at("2026-11-25T14:29:00Z"),
+        };
+        let b = link_banner(&crate::core::drawn(&s), &now(), Scope::Device).unwrap();
+        assert_eq!(b.tone, BannerTone::Warn);
+        assert_eq!(b.bold, "Not responding…");
+        assert_eq!(b.rest, "Values below are from 14:29.");
+        assert_eq!(b.action, None, "the link is up: nothing to open");
     }
 
     // derived-doc: design/mock/index.html:629, commit 2428585 (the Reconnecting banner); G41: a
@@ -324,7 +396,12 @@ mod tests {
         let b = link_banner(&s, &now(), Scope::Device).unwrap();
         assert_eq!(b.tone, BannerTone::Warn);
         assert_eq!(b.bold, "Reconnecting…");
-        assert_eq!(b.rest, "Values below are from 14:29.");
+        // derived-doc: design/mock/index.html:885, commit 49b3c2b.
+        assert_eq!(
+            b.rest,
+            "Values below are from 14:29. Controls come back when Studio Cans answers."
+        );
+        assert_eq!(b.action, None, "an attempt is running: no button");
         // Nothing kept, nothing to date.
         let mut empty = DeviceSnapshot::not_connected(s.id, None, None, None);
         empty.link = dc_core::LinkState::Connecting;

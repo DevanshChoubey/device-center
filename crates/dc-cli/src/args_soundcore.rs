@@ -1,6 +1,6 @@
-//! `dc set <device> soundcore …`: the Anker Soundcore settings, and how they become dc-api
+//! `dcx set <device> soundcore …`: the Anker Soundcore settings, and how they become dc-api
 //! settings. They are nested under `soundcore` so that no brand's setting names share the flat
-//! `dc set` namespace. The volume limiter, LDAC and the host list are shown, never set (owner
+//! `dcx set` namespace. The volume limiter, LDAC and the host list are shown, never set (owner
 //! ruling), so there is no command for them.
 
 use clap::{Subcommand, ValueEnum};

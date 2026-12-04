@@ -29,6 +29,7 @@ use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
+use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
@@ -41,6 +42,7 @@ use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::nothing::nothing_unreadable;
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
@@ -77,7 +79,7 @@ pub struct ManagerConfig {
     /// below 100 ms is raised to 100 ms, so a reopen never runs in a busy loop.
     pub reconnect_backoff_ms: Vec<u64>,
     /// Where every raw chunk of every control-channel link goes, if anywhere (for
-    /// `dc --trace-frames` and `dc record`; see [`frames`](crate::frames)). `None` by default:
+    /// `dcx --trace-frames` and `dcx record`; see [`frames`](crate::frames)). `None` by default:
     /// raw frames are never logged unless asked for (rule D8).
     pub frames: Option<FrameSink>,
 }
@@ -138,6 +140,14 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Nothing or CMF device, recognised by its vendor UUID (never by name; the name only gives
+    /// a model to show until the device reports its own model id). A session always runs.
+    Nothing {
+        /// The model the device name points at, if any.
+        by_name: Option<&'static NothingModel>,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
     /// An Anker Soundcore model, recognised by its vendor UUID (never by name).
     Soundcore(&'static SoundcoreModel, Uuid128),
 }
@@ -150,6 +160,14 @@ impl Kind {
         // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
+        }
+        // The Nothing vendor service decides before the Sony table and so before Fast Pair
+        // (owner ruling 5); there is no Fast Pair kind on this branch to rank against.
+        if is_nothing(&device.uuids) {
+            return Self::Nothing {
+                by_name: device.name.as_deref().and_then(model_by_name),
+                profile: NOTHING_UUID,
+            };
         }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
@@ -191,6 +209,9 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Nothing { by_name, .. } => {
+                nothing_unreadable(s, by_name, &ReadError::NotConnected);
+            }
             Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
         }
     }
@@ -239,6 +260,18 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Nothing { by_name, .. } => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    by_name.map(|m| m.name),
+                    by_name.map(crate::nothing::class_of),
+                );
+                s.brand = Some(Brand::Nothing);
+                nothing_unreadable(&mut s, by_name, &ReadError::NotConnected);
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
@@ -571,6 +604,7 @@ impl DeviceManager {
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
+                | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
@@ -701,13 +735,15 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Soundcore(..) => {
-            match &entry.control {
-                Control::Session(sender) => Ok(sender),
-                Control::Busy => Err(ApiError::ControlChannelBusy),
-                Control::Idle => Err(ApiError::NotConnected),
-            }
-        }
+        Kind::SonyV1 { .. }
+        | Kind::SonyV2 { .. }
+        | Kind::Galaxy(..)
+        | Kind::Nothing { .. }
+        | Kind::Soundcore(..) => match &entry.control {
+            Control::Session(sender) => Ok(sender),
+            Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::Idle => Err(ApiError::NotConnected),
+        },
     }
 }
 
@@ -955,6 +991,10 @@ fn upsert(
                 None
             }
         }
+        Kind::Nothing { by_name, profile } => {
+            let kind = supervisor::SessionKind::Nothing { by_name, profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
         Kind::Soundcore(model, profile) => {
             let kind = supervisor::SessionKind::Soundcore { model, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -1034,6 +1074,8 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 
 #[cfg(test)]
 mod galaxy_tests;
+#[cfg(test)]
+mod nothing_tests;
 
 #[cfg(test)]
 mod tests;

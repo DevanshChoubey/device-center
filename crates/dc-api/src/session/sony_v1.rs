@@ -25,6 +25,9 @@
 //!   bug. See the deviations below.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
+//! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one status
+//!   request, and no frame within 5 s of it marks the snapshot `Silence::Silent`. Any frame clears
+//!   it.
 //! - After the state above, init reads voice notifications, DSEE, pause when taken off, auto
 //!   power off, speak-to-chat, its configuration and the paired hosts, in that order and only
 //!   those the model has. This differs from upstream in three ways: voice notifications come
@@ -35,8 +38,39 @@
 //! - Reads other than protocol info and support functions are asked once; a reading still
 //!   unanswered 5 s after the last request becomes `Error(NoReply)` (upstream re-queues them).
 //! - A write is sent once and never re-sent. It is confirmed by a read-back: after the SET's ACK
-//!   window we send the matching GET (unless a report already arrived) and wait 5 s for a reply or
-//!   notification. Upstream sets and forgets.
+//!   window we always send the matching GET and wait 5 s for a reply or notification that arrives
+//!   after it; a report received before the device sent its ACK of the SET does not decide the write.
+//!   Upstream sets and forgets.
+//! - Write ordering (rule A5): before a write is built, every chunk already received is handled;
+//!   the SET is then built from the readings and sent with nothing handled in between. Owed
+//!   replies never hold or refuse a write. The protocol has no request identity, so the write
+//!   counts the GETs of its setting owed before its own; each reply pays off one, oldest first,
+//!   never several, and an expired GET stays owed. Only the reply to the write's own read-back
+//!   GET, the first after every older one is paid, decides it; earlier replies and notifications
+//!   are held, not applied to that reading. A write not decided in its window ends
+//!   `NotConfirmed`, and its read-back stays owed for 5 s more when an older reply was paid. An
+//!   owed GET is forgotten 30 s after its window closed; when one is paid, the entry behind it
+//!   takes the earlier forget time (the debt clock does not roll forward under polling). A
+//!   garbled notification never counts as a reply. The read-back GET is asked, and waited for,
+//!   only after the first ACK that follows the SET (a device slow to ACK is still answering an
+//!   older request); without that ACK within 5 s the write ends `NotConfirmed`. An entry
+//!   forgotten before its natural time (expiry + 30 s), by the hand-over or by the early
+//!   forgetting of a write's own read-back, leaves a ghost of that setting until then (Amendment
+//!   3b): while one is live no reply confirms a write of it (the write ends `NotConfirmed`), as a
+//!   forgotten read's late reply, which may arrive in order after the read-back GET, cannot be
+//!   told from the write's own. Quarantined replies still pay off their entries (Ruling 3b-c).
+//!   Residual: one dropped reply costs spurious `NotConfirmed` for writes for up to about 80 s
+//!   after the drop (the heal bound the code gives; two drops are accepted at the same bound); a
+//!   notification the device sent after the read-back GET but before it handled our SET is not
+//!   told apart; owed counts start at 0 on every link. A write that ends unanswered after a reply
+//!   was quarantined for it leaves a short ghost until its window end + 5 s (Ruling 3b-d), so
+//!   its own slightly late reply cannot confirm the next write. Short ghosts never chain: a write
+//!   held only by another write's short ghost ends `NotConfirmed` and leaves none (Ruling 3b-e).
+//!   Residual (Ruling 3b-d): a write's own reply arriving later than its short ghost, behind a late
+//!   ghost reply (two late replies in a row), is not told apart; and a run where every reply is one
+//!   write slot late is indistinguishable from the honest run: after a single late ghost reply,
+//!   back-to-back writes whose replies each come one slot late are each decided by the previous
+//!   write's reply.
 //! - Out-of-range values become typed errors on that reading; nothing is clamped (rule A1).
 //! - When the session starts, readings that said another app holds the control channel go back
 //!   to "not read on this link yet" (rule A1): this session holds the channel now.
@@ -77,10 +111,12 @@ use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
 use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for};
 use dc_transport::Link;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod probe;
 mod protocol;
 mod reads;
 mod values;
@@ -94,13 +130,14 @@ use self::values::{
 };
 use self::write::PendingWrite;
 use super::reading::{observe, time_out, update};
+use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, WriteOutcome};
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
 const ACK_WAIT: Duration = Duration::from_millis(300);
 /// How long to wait for a reply (`sonySocketBase.js` `waitForResponse` default).
-const REPLY_WAIT: Duration = Duration::from_secs(5);
+const REPLY_WAIT: Duration = crate::REPLY_WAIT;
 /// Attempts for the init requests that are re-asked (`waitForResponse` default).
 const INIT_ATTEMPTS: u32 = 3;
 
@@ -349,6 +386,36 @@ enum Stop {
     Closed,
 }
 
+/// How far a write has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// The SET is out; the read-back GET is not asked yet, so no reply can be its answer.
+    Sent,
+    /// The read-back GET is on the wire (or about to be), so a reply can be its answer.
+    Armed,
+    /// The answer to the read-back GET arrived.
+    Decided,
+}
+
+/// What decides the write in flight. The protocol has no request ids, so the reply to the
+/// write's read-back GET is told by counting: `remaining` replies were owed when the SET went
+/// out, each reply of the setting pays one off (oldest first) and is not the answer; the reply
+/// after those is. Until then no report of the setting, pushed or not, changes its reading.
+#[derive(Debug)]
+struct WriteGate {
+    want: Want,
+    /// The number of the first GET owed from now on: owed GETs below it were sent before the
+    /// write, and the replies that pay them off are not its answer.
+    mark: u64,
+    /// How far the write has got: sent, read-back asked, answered.
+    stage: Stage,
+    /// A reply was paid off during the write.
+    paid: bool,
+    /// A reply was quarantined for this write (a ghost was live, Amendment 3b): if it times out
+    /// it leaves a short ghost of its own (Ruling 3b-d).
+    quarantined: bool,
+}
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -372,11 +439,15 @@ struct Session {
     asm_type: Option<u8>,
     replies: Replies,
     write: Option<PendingWrite>,
+    /// What decides the write in flight, see [`WriteGate`].
+    gate: Option<WriteGate>,
     /// The init exchange completed on this link at least once.
     initialised: bool,
     /// Set when a support list arrived that could not be read; init then ends with this error
     /// on every reading it would have read (rule A1: the device did reply).
     support_error: Option<ReadError>,
+    /// The silence timer: one status request after 60 s with no frame (see `probe`).
+    watchdog: Watchdog,
 }
 
 impl Session {
@@ -387,6 +458,7 @@ impl Session {
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
+        let now = clock.now();
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -403,8 +475,10 @@ impl Session {
             asm_type: None,
             replies: Replies::default(),
             write: None,
+            gate: None,
             initialised: false,
             support_error: None,
+            watchdog: Watchdog::new(Instant::now(), now),
         }
     }
 
@@ -432,6 +506,7 @@ impl Session {
         let equalizer_unsupported = self.equalizer_unsupported();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
             make_all_stale(s, now);
@@ -582,6 +657,7 @@ impl Session {
     async fn ask(&mut self, request: &Request, want: Want) -> Result<bool, Stop> {
         for attempt in 1..=INIT_ATTEMPTS {
             let before = self.replies.get(want);
+            self.replies.expect(want);
             let deadline = self.send_request(request).await?;
             if self
                 .pump_until(deadline, |s| s.replies.get(want) != before)
@@ -632,7 +708,14 @@ impl Session {
     ) -> Result<(), Stop> {
         let mut deadline = Instant::now();
         for (request, want) in requests {
+            if let Some(reason) = self.guard_off(&request) {
+                // Turned off by the wire guard: say so now, instead of waiting for a reply to a
+                // request that is never sent and showing a timeout.
+                self.mark_off(want, reason);
+                continue;
+            }
             wanted.push((want, self.replies.get(want)));
+            self.replies.expect(want);
             deadline = self.send_request(&request).await?;
         }
         self.pump_until(deadline, |s| {
@@ -647,6 +730,75 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Why the wire guard will not send `request`, if it will not (rule H, `dc-protocol`
+    /// `sony/guard.rs`).
+    fn guard_off(&self, request: &Request) -> Option<&'static str> {
+        match self.protocol.payload(request, &self.model.caps) {
+            Err(MessageError::Disabled { reason }) => Some(reason),
+            Err(MessageError::NeverSent { .. } | MessageError::NotSent) => {
+                Some("this command is never sent by this app")
+            }
+            Ok(_)
+            | Err(
+                MessageError::Empty
+                | MessageError::TooShort { .. }
+                | MessageError::OutOfRange { .. }
+                | MessageError::UnknownMode { .. }
+                | MessageError::BadUtf8
+                | MessageError::NotOnModel { .. }
+                | MessageError::NotListed { .. }
+                | MessageError::NotPorted { .. },
+            ) => None,
+        }
+    }
+
+    /// The reading `want` belongs to is `Unsupported` for `reason` (a command the guard turns off).
+    fn mark_off(&mut self, want: Want, reason: &'static str) {
+        fn off<T>(reading: &mut Reading<T>, reason: &'static str) {
+            *reading = Reading::Unsupported {
+                reason: reason.to_owned(),
+            };
+        }
+        match want {
+            Want::Protocol | Want::Support | Want::Support2 => {}
+            Want::Firmware => self.state.send_modify(|s| off(&mut s.firmware, reason)),
+            Want::Battery(kind) => {
+                for part in parts_of(kind) {
+                    if self.model.parts.contains(part) {
+                        self.set_part(
+                            *part,
+                            Reading::Unsupported {
+                                reason: reason.to_owned(),
+                            },
+                        );
+                    }
+                }
+            }
+            Want::Listening => self.state.send_modify(|s| off(&mut s.listening, reason)),
+            Want::Equalizer => self.state.send_modify(|s| off(&mut s.equalizer, reason)),
+            Want::SpeakToChat => self
+                .state
+                .send_modify(|s| off(&mut s.speak_to_chat, reason)),
+            Want::SpeakToChatConfig => {
+                self.state
+                    .send_modify(|s| off(&mut s.speak_to_chat_config, reason));
+            }
+            Want::Dsee => self.state.send_modify(|s| off(&mut s.dsee, reason)),
+            Want::PauseWhenTakenOff => {
+                self.state
+                    .send_modify(|s| off(&mut s.pause_when_taken_off, reason));
+            }
+            Want::AutoPowerOff => self
+                .state
+                .send_modify(|s| off(&mut s.auto_power_off, reason)),
+            Want::VoiceNotifications => {
+                self.state
+                    .send_modify(|s| off(&mut s.voice_notifications, reason));
+            }
+            Want::PairedHosts => self.state.send_modify(|s| off(&mut s.paired_hosts, reason)),
+        }
     }
 
     fn nc_asm_read(&self) -> Request {
@@ -667,12 +819,14 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            let silence_due = self.silence_deadline();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = until(silence_due) => self.watchdog_due().await?,
             }
         }
     }
@@ -684,6 +838,23 @@ impl Session {
             SessionCommand::Refresh => self.init().await,
             SessionCommand::Close => Err(Stop::Closed),
         }
+    }
+
+    /// Handles everything already received: every chunk waiting in the channel, then every
+    /// decoded frame, in arrival order. Nothing is waited for. A write calls this right before
+    /// it is built, so that no frame the device sent before our SET is read after it.
+    async fn drain(&mut self) -> Result<(), Stop> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(chunk) => self.receive(Some(chunk))?,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => self.receive(None)?,
+            }
+        }
+        while let Some(frame) = self.inbox.pop_front() {
+            self.handle_frame(frame).await?;
+        }
+        Ok(())
     }
 
     /// Handles incoming frames (and holds back commands) until `done` or `deadline`. Returns
@@ -745,7 +916,10 @@ impl Session {
         };
         for result in self.decoder.push(&bytes) {
             match result {
-                Ok(frame) => self.inbox.push_back(frame),
+                Ok(frame) => {
+                    self.heard();
+                    self.inbox.push_back(frame);
+                }
                 Err(error) => debug!(%error, "frame dropped"),
             }
         }
@@ -778,10 +952,19 @@ impl Session {
             seq: self.seq,
             payload,
         };
+        let bytes = match encode(self.protocol.dialect(), &frame) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // The guard refused the frame: nothing is sent, the sequence number is not used
+                // up, and no reply is waited for.
+                debug!(%error, "frame refused by the wire guard");
+                return Ok(Instant::now());
+            }
+        };
         self.seq = 1u8.wrapping_sub(self.seq);
         self.acked = false;
         let sent_at = Instant::now();
-        self.write(encode(&frame)).await?;
+        self.write(bytes).await?;
         let ack_by = sent_at.checked_add(ACK_WAIT).unwrap_or(sent_at);
         if !self.pump_until(ack_by, |s| s.acked).await? {
             debug!("no ACK within 300 ms; continuing without resending");
@@ -811,7 +994,13 @@ impl Session {
             seq: 1u8.wrapping_sub(seq),
             payload: Vec::new(),
         };
-        self.write(encode(&ack)).await
+        match encode(self.protocol.dialect(), &ack) {
+            Ok(bytes) => self.write(bytes).await,
+            Err(error) => {
+                debug!(%error, "ack refused by the wire guard");
+                Ok(())
+            }
+        }
     }
 
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
@@ -862,7 +1051,7 @@ impl Session {
                     };
                     self.set_part(part, reading);
                 }
-                self.replies.bump(Want::Battery(kind));
+                self.replies.report(Want::Battery(kind), pushed);
             }
             Message::NcAsm { setting, pushed } => self.apply_listening(setting, pushed, now),
             Message::Equalizer {
@@ -923,7 +1112,7 @@ impl Session {
                 }
                 Err(error) => {
                     debug!(%error, "auto power off did not decode");
-                    self.fail_setting(Want::AutoPowerOff, read_error(&error), |s| {
+                    self.fail_setting(Want::AutoPowerOff, pushed, read_error(&error), |s| {
                         &mut s.auto_power_off
                     });
                 }
@@ -951,7 +1140,7 @@ impl Session {
                 } else {
                     debug!("paired-host report from a model without them ignored");
                 }
-                self.replies.bump(Want::PairedHosts);
+                self.replies.report(Want::PairedHosts, pushed);
             }
             Message::ProtocolInfo { .. }
             | Message::Firmware(_)
@@ -964,14 +1153,49 @@ impl Session {
         }
     }
 
+    /// Whether a report of `want` must leave its reading alone: a write of it waits for the
+    /// answer to its read-back GET, and this report is not it. Called once per report.
+    fn hold_report(&mut self, want: Want, pushed: bool) -> bool {
+        let Some(gate) = self
+            .gate
+            .as_mut()
+            .filter(|g| g.want == want && g.stage != Stage::Decided)
+        else {
+            return false;
+        };
+        if pushed {
+            return true;
+        }
+        if self.replies.owed_before(want, gate.mark) > 0 {
+            gate.paid = true;
+            return true;
+        }
+        // Only the first reply to the write's own read-back decides, and none does while a ghost
+        // of the setting is live: it may be a forgotten read's late reply (Amendment 3b). A held
+        // reply still pays off its entry (Ruling 3b-c).
+        if gate.stage == Stage::Armed {
+            let (held, read_ghost) = self.replies.quarantined(want);
+            if held {
+                gate.quarantined |= read_ghost;
+            } else {
+                gate.stage = Stage::Decided;
+                return false;
+            }
+        }
+        true
+    }
+
     fn apply_listening(&mut self, setting: NcAsmSetting, pushed: bool, now: Timestamp) {
-        if self.listening_on() {
+        let held = self.hold_report(Want::Listening, pushed);
+        if held {
+            debug!("noise-control report held: a write waits for its read-back");
+        } else if self.listening_on() {
             self.state
                 .send_modify(|s| observe(&mut s.listening, setting, freshness(pushed, now)));
         } else {
             debug!("noise-control report from a model without it ignored");
         }
-        self.replies.bump(Want::Listening);
+        self.replies.report(Want::Listening, pushed);
     }
 
     /// The device reported `value` for a setting: it is the confirmed value now. A report for a
@@ -984,14 +1208,17 @@ impl Session {
         now: Timestamp,
         pick: fn(&mut DeviceSnapshot) -> &mut Reading<WriteState<T>>,
     ) {
-        if has_setting(self.model, want) {
+        let held = self.hold_report(want, pushed);
+        if held {
+            debug!("setting report held: a write waits for its read-back");
+        } else if has_setting(self.model, want) {
             let freshness = freshness(pushed, now);
             self.state
                 .send_modify(|s| observe(pick(s), value, freshness));
         } else {
             debug!("setting report from a model without it ignored");
         }
-        self.replies.bump(want);
+        self.replies.report(want, pushed);
     }
 
     /// A report for a setting did not decode: that reading becomes `error` (not on a model
@@ -999,13 +1226,16 @@ impl Session {
     fn fail_setting<T>(
         &mut self,
         want: Want,
+        pushed: bool,
         error: ReadError,
         pick: fn(&mut DeviceSnapshot) -> &mut Reading<T>,
     ) {
-        if has_setting(self.model, want) {
+        if self.hold_report(want, pushed) {
+            debug!("undecodable reply held: a write waits for its read-back");
+        } else if has_setting(self.model, want) {
             self.state.send_modify(|s| *pick(s) = Reading::Error(error));
         }
-        self.replies.bump(want);
+        self.replies.report(want, pushed);
     }
 
     /// The setting `want` could not be read: its reading becomes `Error(error)`.
@@ -1029,28 +1259,28 @@ impl Session {
     }
 
     /// A setting message that did not decode: the reading it belongs to becomes an error.
-    fn setting_failed(&mut self, want: Want, error: &MessageError) {
+    fn setting_failed(&mut self, want: Want, error: &MessageError, pushed: bool) {
         let reading_error = read_error(error);
         match want {
             Want::SpeakToChat => {
-                self.fail_setting(want, reading_error, |s| &mut s.speak_to_chat);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.speak_to_chat);
             }
             Want::SpeakToChatConfig => {
-                self.fail_setting(want, reading_error, |s| &mut s.speak_to_chat_config);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.speak_to_chat_config);
             }
-            Want::Dsee => self.fail_setting(want, reading_error, |s| &mut s.dsee),
+            Want::Dsee => self.fail_setting(want, pushed, reading_error, |s| &mut s.dsee),
             Want::PauseWhenTakenOff => {
-                self.fail_setting(want, reading_error, |s| &mut s.pause_when_taken_off);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.pause_when_taken_off);
             }
             Want::AutoPowerOff => {
-                self.fail_setting(want, reading_error, |s| &mut s.auto_power_off);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.auto_power_off);
             }
             Want::VoiceNotifications => {
-                self.fail_setting(want, reading_error, |s| &mut s.voice_notifications);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.voice_notifications);
             }
             Want::PairedHosts => {
                 let reading_error = text_read_error(error, "host name text");
-                self.fail_setting(want, reading_error, |s| &mut s.paired_hosts);
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.paired_hosts);
             }
             Want::Protocol
             | Want::Support
@@ -1063,19 +1293,23 @@ impl Session {
     }
 
     fn apply_equalizer(&mut self, equalizer: Equalizer, pushed: bool, now: Timestamp) {
-        if self.equalizer_on() {
+        if self.hold_report(Want::Equalizer, pushed) {
+            debug!("equalizer report held: a write waits for its read-back");
+        } else if self.equalizer_on() {
             self.state
                 .send_modify(|s| observe(&mut s.equalizer, equalizer, freshness(pushed, now)));
         } else {
             debug!("equalizer report from a model without it ignored");
         }
-        self.replies.bump(Want::Equalizer);
+        self.replies.report(Want::Equalizer, pushed);
     }
 
     /// A message that did not decode: the reading it belongs to becomes an error (rule A9: the
     /// session goes on).
     fn apply_error(&mut self, kind: MessageType, payload: &[u8], error: &MessageError) {
         debug!(%error, "message did not decode");
+        // A garbled notification is never a reply: it pays no owed GET and decides no write.
+        let pushed = self.protocol.is_notification(kind, payload);
         let Some(failed) = self.protocol.failed_reading(kind, payload) else {
             // Opcodes that belong to no reading. An undecodable protocol info is not an answer
             // either: the ask goes on (re-asked after 5 s, up to three times).
@@ -1087,7 +1321,7 @@ impl Session {
                 self.support_error = Some(support_read_error(error));
                 self.replies.bump(want);
             }
-            Failed::Setting(want) => self.setting_failed(want, error),
+            Failed::Setting(want) => self.setting_failed(want, error, pushed),
             Failed::Firmware => {
                 self.state
                     .send_modify(|s| s.firmware = Reading::Error(reading_error));
@@ -1104,24 +1338,34 @@ impl Session {
                             self.set_part(*part, Reading::Error(reading_error.clone()));
                         }
                     }
-                    self.replies.bump(Want::Battery(kind));
+                    self.replies.report(Want::Battery(kind), pushed);
                 }
             }
-            Failed::Listening => {
-                if self.listening_on() {
-                    self.state
-                        .send_modify(|s| s.listening = Reading::Error(reading_error));
-                }
-                self.replies.bump(Want::Listening);
-            }
-            Failed::Equalizer => {
-                if self.equalizer_on() {
-                    self.state
-                        .send_modify(|s| s.equalizer = Reading::Error(reading_error));
-                }
-                self.replies.bump(Want::Equalizer);
-            }
+            Failed::Listening => self.listening_undecodable(reading_error, pushed),
+            Failed::Equalizer => self.equalizer_undecodable(reading_error, pushed),
         }
+    }
+
+    /// An undecodable listening-mode reply: held while a write waits for its read-back.
+    fn listening_undecodable(&mut self, error: ReadError, pushed: bool) {
+        if self.hold_report(Want::Listening, pushed) {
+            debug!("undecodable reply held: a write waits for its read-back");
+        } else if self.listening_on() {
+            self.state
+                .send_modify(|s| s.listening = Reading::Error(error));
+        }
+        self.replies.report(Want::Listening, pushed);
+    }
+
+    /// An undecodable equalizer reply: held while a write waits for its read-back.
+    fn equalizer_undecodable(&mut self, error: ReadError, pushed: bool) {
+        if self.hold_report(Want::Equalizer, pushed) {
+            debug!("undecodable reply held: a write waits for its read-back");
+        } else if self.equalizer_on() {
+            self.state
+                .send_modify(|s| s.equalizer = Reading::Error(error));
+        }
+        self.replies.report(Want::Equalizer, pushed);
     }
 
     /// Sets the reading of one battery part, keeping the model's part order.
@@ -1142,6 +1386,34 @@ impl Session {
     }
 
     fn unread(&mut self, want: Want, error: &ReadError) {
+        // A reading whose request the wire guard turns off was never asked: it is `Unsupported`
+        // with the guard's reason, not an error about a device that was never questioned.
+        //
+        // Before a v2 device's support list is known, the battery, noise-control and equalizer
+        // requests have no id yet (the list picks it), so nothing is said to be turned off: the
+        // reading is the error that stopped the init.
+        let list_unknown = matches!(self.protocol, Protocol::V2 { context: None });
+        let request = match want {
+            Want::Battery(_) | Want::Listening | Want::Equalizer if list_unknown => None,
+            Want::Battery(kind) => Some(Request::Battery(kind)),
+            Want::Listening => Some(self.nc_asm_read()),
+            Want::Equalizer => Some(Request::Equalizer),
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::Firmware
+            | Want::SpeakToChat
+            | Want::SpeakToChatConfig
+            | Want::Dsee
+            | Want::PauseWhenTakenOff
+            | Want::AutoPowerOff
+            | Want::VoiceNotifications
+            | Want::PairedHosts => setting_request(want),
+        };
+        if let Some(reason) = request.and_then(|r| self.guard_off(&r)) {
+            self.mark_off(want, reason);
+            return;
+        }
         match want {
             Want::Protocol | Want::Support | Want::Support2 => {}
             Want::Firmware => self
@@ -1210,6 +1482,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             update(&mut s.listening, time_out);
             update(&mut s.equalizer, time_out);
             update(&mut s.speak_to_chat, time_out);

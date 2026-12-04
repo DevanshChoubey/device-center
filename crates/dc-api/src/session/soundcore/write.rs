@@ -473,6 +473,7 @@ impl Session {
             Setting::Soundcore(setting) => setting,
             // A Soundcore session has no settings of another brand.
             Setting::Galaxy(_)
+            | Setting::Nothing(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

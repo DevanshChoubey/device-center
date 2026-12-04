@@ -1,4 +1,4 @@
-//! `dc pair`: the questions the device asks.
+//! `dcx pair`: the questions the device asks.
 
 use dc_api::CodeKind;
 use dc_api::testing::Expect;

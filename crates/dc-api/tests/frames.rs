@@ -1,5 +1,5 @@
-//! Frame tap and recordings (`dc --trace-frames`, `dc record`), and the replay header that
-//! `dc --replay` reads, on tokio's paused clock.
+//! Frame tap and recordings (`dcx --trace-frames`, `dcx record`), and the replay header that
+//! `dcx --replay` reads, on tokio's paused clock.
 
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
 #![allow(
@@ -219,7 +219,7 @@ fn frame_sinks_compare_by_identity() {
 
 #[tokio::test(start_paused = true)]
 async fn replay_header_busy_makes_every_open_busy() {
-    // A header-only fixture: `dc --replay` cannot pass ReplayOptions, so the fixture says it.
+    // A header-only fixture: `dcx --replay` cannot pass ReplayOptions, so the fixture says it.
     let text = INIT.replace(
         "# model: WH-1000XM4\n",
         "# model: WH-1000XM4\n# replay: busy\n",

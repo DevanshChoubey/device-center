@@ -5,7 +5,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking serial numbers, Bluetooth addresses, host names and unknown bodies inside a recorded
-//! Soundcore byte stream, for `dc record` fixtures (rule D7).
+//! Soundcore byte stream, for `dcx record` fixtures (rule D7).
 //!
 //! A [`SoundcoreScrubber`] takes one direction of one link, chunk by chunk. Both frame headers
 //! are recognised (`08` for frames to the earbuds, `09` for frames from them). Complete frames are

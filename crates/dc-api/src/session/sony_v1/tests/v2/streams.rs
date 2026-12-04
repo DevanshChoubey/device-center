@@ -10,6 +10,7 @@
 // inquiry, :1421-1434 ASM type), c7d169b, computed by hand from the algorithm. The WF-1000XM5
 // stream with T1 `07 00 02 29 00 51 00`: dual THD and EBB only, so no case GET and no `66` GET.
 pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
+# wire-safety: removed the exchange for C1 56/01, C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py\n\
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
 10 in 3e 01 01 00 00 00 00 02 3c\n\
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
@@ -28,17 +29,9 @@ pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\
-90 out 3e 0c 01 00 00 00 02 56 01 66 3c\n\
 100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c\n\
 100 out 3e 01 01 00 00 00 00 02 3c\n\
-110 in 3e 01 00 00 00 00 00 01 3c\n\
-120 in 3e 0c 01 00 00 00 0a 57 01 00 06 0a 0a 0a 0a 0a 0a b1 3c\n\
-120 out 3e 01 00 00 00 00 00 01 3c\n\
-120 out 3e 0e 00 00 00 00 02 46 03 59 3c\n\
-130 in 3e 01 01 00 00 00 00 02 3c\n\
 130 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
-140 in 3e 0e 00 00 00 00 04 47 03 01 00 5d 3c\n\
-140 out 3e 01 01 00 00 00 00 02 3c\n\
 150 in 3e 01 00 00 00 00 00 01 3c\n\
 150 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
 160 in 3e 0c 01 00 00 00 03 e7 01 00 f8 3c\n\
@@ -67,6 +60,7 @@ pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
 // only. No `66` GET; with no EQ function listed the inquiry falls back to EBB (01, :1411-1412),
 // so the EQ GET is `56 01` and the reply `57 01 10 06 ...`.
 pub(super) const XM5_NO_ASM: &str = "# provenance: derived-upstream\n\
+# wire-safety: removed the exchange for C1 56/01, C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py\n\
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
 10 in 3e 01 01 00 00 00 00 02 3c\n\
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
@@ -85,17 +79,9 @@ pub(super) const XM5_NO_ASM: &str = "# provenance: derived-upstream\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 08 38 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\
-90 out 3e 0c 01 00 00 00 02 56 01 66 3c\n\
 100 in 3e 0c 00 00 00 00 04 23 08 50 00 8b 3c\n\
 100 out 3e 01 01 00 00 00 00 02 3c\n\
-110 in 3e 01 00 00 00 00 00 01 3c\n\
-120 in 3e 0c 01 00 00 00 0a 57 01 10 06 0a 0c 0d 0a 09 0b c6 3c\n\
-120 out 3e 01 00 00 00 00 00 01 3c\n\
-120 out 3e 0e 00 00 00 00 02 46 03 59 3c\n\
-130 in 3e 01 01 00 00 00 00 02 3c\n\
 130 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
-140 in 3e 0e 00 00 00 00 04 47 03 00 00 5c 3c\n\
-140 out 3e 01 01 00 00 00 00 02 3c\n\
 150 in 3e 01 00 00 00 00 00 01 3c\n\
 150 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
 160 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c\n\
@@ -168,6 +154,7 @@ pub(super) const T2_SILENT: &str = "# provenance: derived-upstream\n\
 // equalizer is not read; upstream _getCurrentState :1414-1415 reads it), c7d169b, computed by
 // hand from the algorithm.
 pub(super) const XM5_NO_EQ: &str = "# provenance: derived-upstream\n\
+# wire-safety: removed the exchange for C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py\n\
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
 10 in 3e 01 01 00 00 00 00 02 3c\n\
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
@@ -192,40 +179,37 @@ pub(super) const XM5_NO_EQ: &str = "# provenance: derived-upstream\n\
 110 in 3e 01 00 00 00 00 00 01 3c\n\
 120 in 3e 0c 01 00 00 00 07 67 17 01 01 01 01 0c a2 3c\n\
 120 out 3e 01 00 00 00 00 00 01 3c\n\
-120 out 3e 0e 00 00 00 00 02 46 03 59 3c\n\
-130 in 3e 01 01 00 00 00 00 02 3c\n\
-130 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
-140 in 3e 0e 00 00 00 00 04 47 03 00 00 5c 3c\n\
-140 out 3e 01 01 00 00 00 00 02 3c\n\
-150 in 3e 01 00 00 00 00 00 01 3c\n\
-150 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
-160 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c\n\
-160 out 3e 01 00 00 00 00 00 01 3c\n\
-170 in 3e 01 01 00 00 00 00 02 3c\n\
-170 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
-180 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c\n\
-180 out 3e 01 01 00 00 00 00 02 3c\n\
-190 in 3e 01 00 00 00 00 00 01 3c\n\
-190 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
-200 in 3e 0c 01 00 00 00 04 27 05 10 00 4d 3c\n\
-200 out 3e 01 00 00 00 00 00 01 3c\n\
-210 in 3e 01 01 00 00 00 00 02 3c\n\
-210 out 3e 0c 01 00 00 00 02 fa 0c 15 3c\n\
-220 in 3e 0c 00 00 00 00 04 f7 0c 01 01 15 3c\n\
-220 out 3e 01 01 00 00 00 00 02 3c\n\
-230 in 3e 01 00 00 00 00 00 01 3c\n\
-230 out 3e 0e 00 00 00 00 02 36 02 48 3c\n\
-240 in 3e 0c 01 00 00 00 04 fb 0c 01 02 1b 3c\n\
-240 out 3e 01 00 00 00 00 00 01 3c\n\
-250 in 3e 01 01 00 00 00 00 02 3c\n\
-260 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
-260 out 3e 01 01 00 00 00 00 02 3c\n";
+130 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
+150 in 3e 01 01 00 00 00 00 02 3c\n\
+150 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
+160 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c\n\
+160 out 3e 01 01 00 00 00 00 02 3c\n\
+170 in 3e 01 00 00 00 00 00 01 3c\n\
+170 out 3e 0c 00 00 00 00 02 26 05 39 3c\n\
+180 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c\n\
+180 out 3e 01 00 00 00 00 00 01 3c\n\
+190 in 3e 01 01 00 00 00 00 02 3c\n\
+190 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
+200 in 3e 0c 00 00 00 00 04 27 05 10 00 4c 3c\n\
+200 out 3e 01 01 00 00 00 00 02 3c\n\
+210 in 3e 01 00 00 00 00 00 01 3c\n\
+210 out 3e 0c 00 00 00 00 02 fa 0c 14 3c\n\
+220 in 3e 0c 01 00 00 00 04 f7 0c 01 01 16 3c\n\
+220 out 3e 01 00 00 00 00 00 01 3c\n\
+230 in 3e 01 01 00 00 00 00 02 3c\n\
+230 out 3e 0e 01 00 00 00 02 36 02 49 3c\n\
+240 in 3e 0c 00 00 00 00 04 fb 0c 01 02 1a 3c\n\
+240 out 3e 01 01 00 00 00 00 02 3c\n\
+250 in 3e 01 00 00 00 00 00 01 3c\n\
+260 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
+260 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: sonySocketV2.js:_getCurrentState (:1421-1434) and _parseAmbientSoundControl
 // (:343: the `19` type reply is nine bytes, `67 19 01 on amb voice level auto x`), c7d169b,
 // computed by hand from the algorithm. The WH-1000XM5 stream with the ASM id `6b` of the T1 list
 // replaced by `6d` (type `19`, adaptive ambient): the `66` GET and its reply carry `19`.
 pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
+# wire-safety: removed the exchange for C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py\n\
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
 10 in 3e 01 01 00 00 00 00 02 3c\n\
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
@@ -254,34 +238,30 @@ pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
 130 in 3e 01 01 00 00 00 00 02 3c\n\
 140 in 3e 0c 00 00 00 00 09 67 19 01 01 01 01 0c 00 00 a5 3c\n\
 140 out 3e 01 01 00 00 00 00 02 3c\n\
-140 out 3e 0e 01 00 00 00 02 46 03 5a 3c\n\
-150 in 3e 01 00 00 00 00 00 01 3c\n\
-150 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
-160 in 3e 0e 01 00 00 00 04 47 03 00 00 5d 3c\n\
-160 out 3e 01 00 00 00 00 00 01 3c\n\
-170 in 3e 01 01 00 00 00 00 02 3c\n\
-170 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-180 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c\n\
-180 out 3e 01 01 00 00 00 00 02 3c\n\
-190 in 3e 01 00 00 00 00 00 01 3c\n\
-190 out 3e 0c 00 00 00 00 02 26 05 39 3c\n\
-200 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c\n\
-200 out 3e 01 00 00 00 00 00 01 3c\n\
-210 in 3e 01 01 00 00 00 00 02 3c\n\
-210 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
-220 in 3e 0c 00 00 00 00 04 27 05 10 00 4c 3c\n\
-220 out 3e 01 01 00 00 00 00 02 3c\n\
-230 in 3e 01 00 00 00 00 00 01 3c\n\
-230 out 3e 0c 00 00 00 00 02 fa 0c 14 3c\n\
-240 in 3e 0c 01 00 00 00 04 f7 0c 01 01 16 3c\n\
-240 out 3e 01 00 00 00 00 00 01 3c\n\
-250 in 3e 01 01 00 00 00 00 02 3c\n\
-250 out 3e 0e 01 00 00 00 02 36 02 49 3c\n\
-260 in 3e 0c 00 00 00 00 04 fb 0c 01 02 1a 3c\n\
-260 out 3e 01 01 00 00 00 00 02 3c\n\
-270 in 3e 01 00 00 00 00 00 01 3c\n\
-280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
-280 out 3e 01 00 00 00 00 00 01 3c\n";
+150 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
+170 in 3e 01 00 00 00 00 00 01 3c\n\
+170 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+180 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c\n\
+180 out 3e 01 00 00 00 00 00 01 3c\n\
+190 in 3e 01 01 00 00 00 00 02 3c\n\
+190 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
+200 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c\n\
+200 out 3e 01 01 00 00 00 00 02 3c\n\
+210 in 3e 01 00 00 00 00 00 01 3c\n\
+210 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+220 in 3e 0c 01 00 00 00 04 27 05 10 00 4d 3c\n\
+220 out 3e 01 00 00 00 00 00 01 3c\n\
+230 in 3e 01 01 00 00 00 00 02 3c\n\
+230 out 3e 0c 01 00 00 00 02 fa 0c 15 3c\n\
+240 in 3e 0c 00 00 00 00 04 f7 0c 01 01 15 3c\n\
+240 out 3e 01 01 00 00 00 00 02 3c\n\
+250 in 3e 01 00 00 00 00 00 01 3c\n\
+250 out 3e 0e 00 00 00 00 02 36 02 48 3c\n\
+260 in 3e 0c 01 00 00 00 04 fb 0c 01 02 1b 3c\n\
+260 out 3e 01 00 00 00 00 00 01 3c\n\
+270 in 3e 01 01 00 00 00 00 02 3c\n\
+280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
+280 out 3e 01 01 00 00 00 00 02 3c\n";
 
 // derived-upstream: `xm5_init_derived.txt` (c7d169b) transformed by an independent script, not
 // committed: time +20000, seq bit flipped on device data frames and our ACKs, checksums
@@ -318,34 +298,30 @@ pub(super) const XM5_REINIT: &str = "\
 20130 in 3e 01 01 00 00 00 00 02 3c\n\
 20140 in 3e 0c 01 00 00 00 07 67 17 01 01 01 01 0c a2 3c\n\
 20140 out 3e 01 00 00 00 00 00 01 3c\n\
-20140 out 3e 0e 01 00 00 00 02 46 03 5a 3c\n\
-20150 in 3e 01 00 00 00 00 00 01 3c\n\
-20150 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
-20160 in 3e 0e 00 00 00 00 04 47 03 00 00 5c 3c\n\
-20160 out 3e 01 01 00 00 00 00 02 3c\n\
-20170 in 3e 01 01 00 00 00 00 02 3c\n\
-20170 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-20180 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c\n\
-20180 out 3e 01 00 00 00 00 00 01 3c\n\
-20190 in 3e 01 00 00 00 00 00 01 3c\n\
-20190 out 3e 0c 00 00 00 00 02 26 05 39 3c\n\
-20200 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c\n\
-20200 out 3e 01 01 00 00 00 00 02 3c\n\
-20210 in 3e 01 01 00 00 00 00 02 3c\n\
-20210 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
-20220 in 3e 0c 01 00 00 00 04 27 05 10 00 4d 3c\n\
-20220 out 3e 01 00 00 00 00 00 01 3c\n\
-20230 in 3e 01 00 00 00 00 00 01 3c\n\
-20230 out 3e 0c 00 00 00 00 02 fa 0c 14 3c\n\
-20240 in 3e 0c 00 00 00 00 04 f7 0c 01 01 15 3c\n\
-20240 out 3e 01 01 00 00 00 00 02 3c\n\
-20250 in 3e 01 01 00 00 00 00 02 3c\n\
-20250 out 3e 0e 01 00 00 00 02 36 02 49 3c\n\
-20260 in 3e 0c 01 00 00 00 04 fb 0c 01 02 1b 3c\n\
-20260 out 3e 01 00 00 00 00 00 01 3c\n\
-20270 in 3e 01 00 00 00 00 00 01 3c\n\
-20280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
-20280 out 3e 01 01 00 00 00 00 02 3c\n";
+20150 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
+20170 in 3e 01 00 00 00 00 00 01 3c\n\
+20170 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+20180 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c\n\
+20180 out 3e 01 01 00 00 00 00 02 3c\n\
+20190 in 3e 01 01 00 00 00 00 02 3c\n\
+20190 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
+20200 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c\n\
+20200 out 3e 01 00 00 00 00 00 01 3c\n\
+20210 in 3e 01 00 00 00 00 00 01 3c\n\
+20210 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+20220 in 3e 0c 00 00 00 00 04 27 05 10 00 4c 3c\n\
+20220 out 3e 01 01 00 00 00 00 02 3c\n\
+20230 in 3e 01 01 00 00 00 00 02 3c\n\
+20230 out 3e 0c 01 00 00 00 02 fa 0c 15 3c\n\
+20240 in 3e 0c 01 00 00 00 04 f7 0c 01 01 16 3c\n\
+20240 out 3e 01 00 00 00 00 00 01 3c\n\
+20250 in 3e 01 00 00 00 00 00 01 3c\n\
+20250 out 3e 0e 00 00 00 00 02 36 02 48 3c\n\
+20260 in 3e 0c 00 00 00 00 04 fb 0c 01 02 1a 3c\n\
+20260 out 3e 01 01 00 00 00 00 02 3c\n\
+20270 in 3e 01 01 00 00 00 00 02 3c\n\
+20280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n\
+20280 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: sonySocketV2.js:_parseSupportFunctionInfo (:151-164) reads `07 xx n (id
 // priority)*n`; this T1 list `07 00 01 28 00 00` carries one byte more than 3 + 2n (checksum

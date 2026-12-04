@@ -3,7 +3,7 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
-/// The shortest id prefix `dc` accepts.
+/// The shortest id prefix `dcx` accepts.
 pub(crate) const MIN_PREFIX: usize = 4;
 
 /// The devices `query` names: those whose id starts with it (when it is at least
@@ -88,6 +88,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && nothing_settled(s)
                 && soundcore_settled(s)
         }
     }
@@ -114,6 +115,23 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.one_earbud)
         || waiting(&g.outside_double_tap)
         || waiting(&g.ambient_custom))
+}
+
+/// Whether every Nothing reading has this link's answer (a device without them has none to
+/// wait for).
+fn nothing_settled(s: &DeviceSnapshot) -> bool {
+    let Some(n) = &s.nothing else {
+        return true;
+    };
+    !(waiting(&n.model_id)
+        || waiting(&n.noise_control)
+        || waiting(&n.personalized_anc)
+        || waiting(&n.eq_preset)
+        || waiting(&n.enhanced_bass)
+        || waiting(&n.low_latency)
+        || waiting(&n.in_ear_detection)
+        || waiting(&n.spatial_audio)
+        || waiting(&n.multipoint))
 }
 
 /// Whether every Soundcore reading has this link's answer (a device without them has none to
@@ -203,6 +221,15 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             || pending(&g.one_earbud)
             || pending(&g.outside_double_tap)
             || pending(&g.ambient_custom)
+    }) || s.nothing.as_ref().is_some_and(|n| {
+        pending(&n.noise_control)
+            || pending(&n.personalized_anc)
+            || pending(&n.eq_preset)
+            || pending(&n.enhanced_bass)
+            || pending(&n.low_latency)
+            || pending(&n.in_ear_detection)
+            || pending(&n.spatial_audio)
+            || pending(&n.multipoint)
     })
 }
 

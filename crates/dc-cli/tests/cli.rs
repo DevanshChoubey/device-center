@@ -1,4 +1,4 @@
-//! `dc` end to end, on replayed fixtures (`--replay`), in real time.
+//! `dcx` end to end, on replayed fixtures (`--replay`), in real time.
 //!
 //! The fixtures are built here from the Task 8 init exchange (`xm4_init_derived.txt`,
 //! derived-upstream) plus hand-computed frames, each with its provenance next to it. Device ids
@@ -6,7 +6,7 @@
 //! are checked for their shape only, never as literal values (rule A6).
 //!
 //! `assert_cmd` is not available offline here; the tests run the built binary with
-//! `std::process::Command` (`CARGO_BIN_EXE_dc`).
+//! `std::process::Command` (`CARGO_BIN_EXE_dcx`).
 // Every test drives `--replay`; the file is empty in a build without the `replay` feature.
 #![cfg(feature = "replay")]
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
@@ -70,7 +70,7 @@ impl Env {
     }
 
     fn dc(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_dc"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dcx"));
         // The id key goes to a temporary data directory, never the real one.
         command
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
@@ -83,7 +83,7 @@ impl Env {
     fn run(&self, args: &[&str]) -> Output {
         let output = self.dc().args(args).output().unwrap();
         eprintln!(
-            "dc {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
+            "dcx {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -304,7 +304,7 @@ fn unknown_device_says_what_to_do() {
     let fixture = env.fixture("init.txt", INIT);
     let out = env.run(&["--replay", path(&fixture), "status", "Nope"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("dc list"), "{}", stderr(&out));
+    assert!(stderr(&out).contains("dcx list"), "{}", stderr(&out));
     // Three hex characters are too short for an id prefix, and are no device's name.
     let out = env.run(&["--replay", path(&fixture), "status", "abc"]);
     assert_eq!(out.status.code(), Some(2));
@@ -338,7 +338,7 @@ fn trace_frames_says_so_and_never_prints_address_or_name() {
     );
 }
 
-/// Starts a long-running `dc` command with its output piped.
+/// Starts a long-running `dcx` command with its output piped.
 #[cfg(unix)]
 fn spawn(env: &Env, args: &[&str]) -> Child {
     env.dc()
@@ -909,7 +909,7 @@ fn last_line_for<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     text.lines().rfind(|l| without_stamp(l).starts_with(label))
 }
 
-// derived-doc: the stamp format is `dc watch`'s own: follow.rs prints `{time}` before
+// derived-doc: the stamp format is `dcx watch`'s own: follow.rs prints `{time}` before
 // `render::value_line` (render.rs:352, two spaces then the label), `time` being `HH:MM:SS`
 // (2026-11-30). The transcript is made up in that format.
 #[cfg(unix)]
@@ -1209,7 +1209,7 @@ fn mask_times(text: &str) -> String {
     out
 }
 
-// Expected `dc status` output for xm4_init_derived.txt, derived by hand (provenance:
+// Expected `dcx status` output for xm4_init_derived.txt, derived by hand (provenance:
 // derived-upstream, BudsLink c7d169b, src/lib/devices/sony/). Frame layout: `3e 0c seq len(4)
 // payload sum 3e`; payload[0] is the command id. Each value is the parse of one fixture frame
 // (line numbers of xm4_init_derived.txt):
@@ -1307,6 +1307,31 @@ fn a_sony_setting_on_a_galaxy_device_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
+// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command, so `dcx` refuses
+// the change and says why. The stream holds no SET frame: a refusal sends nothing.
+#[test]
+fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "eq-preset",
+        "bass-boost",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains(
+            "cannot change Pocket Buds (Galaxy Buds Pro): equalizer changes are turned off in this version while a safety fix is checked."
+        ),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
 #[test]
 fn set_on_an_unported_model_is_refused_with_its_reason() {
     let env = Env::new();
@@ -1335,12 +1360,12 @@ fn set_on_an_unported_model_is_refused_with_its_reason() {
 
 // derived-upstream: sonySocketV2.js setPauseWhenTakenOff (`F8 01 d`, 01 = off), GET `F6 01`, reply
 // of _parsePauseWhenTakenOff `F7 01 01`; c7d169b (frames as in the dc-api v2 write tests)
-const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 #[test]
 fn status_on_a_v2_replay() {
@@ -1447,7 +1472,7 @@ fn record_of_a_v2_replay_writes_protocol_v2() {
     assert_eq!(strip(stdout(&again)), strip(stdout(&direct)));
 }
 
-// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dc pair` stops before
+// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dcx pair` stops before
 // it starts a scan. Stdin is not a terminal here (`Stdio::null`). The message is the plan's Task 13
 // brief; no Bluetooth is touched, so the test needs no radio.
 #[test]
@@ -1457,9 +1482,232 @@ fn pair_refuses_without_a_terminal() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output).trim_end(),
-        "dc pair needs a terminal to confirm; nothing was paired"
+        "dcx pair needs a terminal to confirm; nothing was paired"
     );
     assert_eq!(stdout(&output), "");
+}
+
+// ---- Nothing and CMF ----------------------------------------------------------------------
+//
+// The fixtures are dc-api's Nothing exchanges (`nothing_ear_init_derived.txt`,
+// `nothing_ear_writes_derived.txt`; derived-upstream, nothingBudsSocket.js at c7d169b, device
+// bytes copied from the host encoder, not observed). The write tests drop the two push frames
+// (`400 in`, `500 in`) of the writes fixture: in real time a push that arrives after the SET was
+// built would end the write as not confirmed, which is the right answer but not what these
+// tests are about.
+
+const NOTHING_INIT: &str = include_str!("../../dc-api/tests/fixtures/nothing_ear_init_derived.txt");
+const NOTHING_WRITES: &str =
+    include_str!("../../dc-api/tests/fixtures/nothing_ear_writes_derived.txt");
+
+/// The writes fixture without its two pushes and without the bass exchange: init, then the
+/// noise control one (SET, GET, reply).
+fn nothing_noise_fixture() -> String {
+    let mut text = String::new();
+    for line in NOTHING_WRITES.lines() {
+        if line.starts_with("400 in ") || line.starts_with("500 in ") {
+            continue;
+        }
+        if line.starts_with("2000 ") || line.starts_with("2020 ") || line.starts_with("2040 ") {
+            break;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn status_shows_nothing_lines() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Pocket Buds (Nothing Ear)"), "{text}");
+    // the values are the ones the dc-api replay test reads from the same frames
+    for (label, value) in [
+        ("Battery, left", "72%  read "),
+        ("Battery, right", "65%  read "),
+        ("Battery, case", "40% (charging)  read "),
+        ("Noise control", "Transparency  read "),
+        // Preset 03: the sources disagree on its name on this model (`guard::OFF_PRESETS`).
+        (
+            "Equalizer",
+            "—  preset number 3 has no confirmed name on this model yet",
+        ),
+        ("Enhanced bass", "On, level 3  read "),
+        ("Low latency mode", "Off  read "),
+        ("In-ear detection", "On  read "),
+    ] {
+        let line = status_line(&text, label);
+        let shown = line
+            .trim_start()
+            .strip_prefix(label)
+            .unwrap_or(line)
+            .trim_start();
+        assert!(shown.starts_with(value), "{label}: {line}");
+    }
+    // none of the Sony lines is shown for a Nothing device
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+#[test]
+fn set_nothing_noise_confirmed() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", &nothing_noise_fixture());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc-high",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Pocket Buds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
+    let env = Env::new();
+    // the device takes the SET and the GET but never reports the new value
+    let mut text = nothing_noise_fixture();
+    text = text
+        .lines()
+        .filter(|l| !l.starts_with("1020 in "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.push('\n');
+    let fixture = env.fixture("ear.txt", &text);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc-high",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on Transparency (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+// Rule H3: a feature turned off on the model has a status line that says why, and setting it is
+// refused with the same reason. The row is `nothing/guard/lists.rs` (B171, personalised noise
+// cancelling); the stream holds no SET frame.
+#[test]
+fn a_turned_off_nothing_feature_says_why() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let why = "personalised noise cancelling is turned off for this model until it is checked on a \
+               real device";
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    let text = stdout(&out);
+    let line = status_line(&text, "Personalised ANC");
+    assert!(line.contains(why), "{line}");
+    // Spatial audio is simply not on this model: no line.
+    assert!(!text.contains("Spatial audio"), "{text}");
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "personalized-anc",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(stderr(&out).contains(why), "{}", stderr(&out));
+}
+
+#[test]
+fn set_unknown_value_lists_choices() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc",
+    ]);
+    // the Ear has the levels (derived-upstream: models.rs NC_LEVELS, NothingEar.js), not the
+    // single noise cancelling byte
+    assert_eq!(out.status.code(), Some(1));
+    let err = stderr(&out);
+    assert!(
+        err.contains("Pocket Buds (Nothing Ear) has no noise control \"anc\". It has: "),
+        "{err}"
+    );
+    assert!(err.contains("transparency"), "{err}");
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_nothing_bass_above_the_model_is_refused_before_sending() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "bass",
+        "9",
+    ]);
+    // clap's own range check (1 to 5): the usage exit code, nothing sent
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_nothing_on_sony_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "nothing",
+        "latency",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("WH-1000XM4"), "{}", stderr(&out));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
+}
+
+#[test]
+fn help_lists_nothing_subcommand() {
+    let env = Env::new();
+    let out = env.run(&["set", "x", "--help"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        stdout(&out)
+            .lines()
+            .any(|l| l.trim_start().starts_with("nothing")),
+        "{}",
+        stdout(&out)
+    );
 }
 
 // ---- Anker Soundcore -------------------------------------------------------------------------

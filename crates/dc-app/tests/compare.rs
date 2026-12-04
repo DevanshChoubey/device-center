@@ -9,7 +9,7 @@
 
 mod rig;
 
-use rig::{Rig, all_state_ids};
+use rig::{Rig, ThemeMode, all_state_ids};
 use std::path::Path;
 
 #[test]
@@ -25,4 +25,35 @@ fn the_app_side_of_every_pair_is_current() {
     }
     // Every state id has an app side. `about.*.earlier` has no mock side (G40(h)).
     assert_eq!(built, 52);
+}
+
+// UX review P0-3, P0-6 (design/mock/index.html:826 `btBtn`, :884, :887; `.first-run` :469-476):
+// the new UI of PR #124, drawn with a Bluetooth settings panel so the button is on the page.
+// The mock side of each pair is captured from the mock in a browser.
+#[test]
+fn the_bluetooth_and_first_run_states_are_current() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/compare");
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        // First run: no device listed, so Home says how to start (P0-6).
+        let mut rig = Rig::with_radio(rig::add::empty_script(), mode);
+        rig.snapshot_in(&dir, &format!("home.{theme}.first-run.app"));
+        results.extend(rig.take_snapshot_results());
+        // A link lost: the card on Home and the banner on the page offer the panel (P0-3).
+        let mut rig = Rig::state(&format!("home.{theme}.stale"));
+        rig.with_panel("gnome-control-center");
+        rig.snapshot_in(&dir, &format!("home.{theme}.stale.bt.app"));
+        results.extend(rig.take_snapshot_results());
+        let mut rig = Rig::state(&format!("headphones.{theme}.stale"));
+        rig.with_panel("gnome-control-center");
+        rig.snapshot_in(&dir, &format!("headphones.{theme}.stale.bt.app"));
+        results.extend(rig.take_snapshot_results());
+        // The panel did not open: an error banner says so and what to do instead.
+        let mut rig = Rig::state(&format!("headphones.{theme}.stale"));
+        rig.with_panel("dc-no-such-panel");
+        rig.click("Open Bluetooth settings");
+        rig.wait_until_shown("Bluetooth settings did not open");
+        rig.snapshot_in(&dir, &format!("headphones.{theme}.stale.bt-error.app"));
+        results.extend(rig.take_snapshot_results());
+    }
 }

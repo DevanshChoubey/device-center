@@ -10,8 +10,8 @@ How it relates to [devices.md](devices.md):
 
 **Rule:** every change that adds device support updates both files.
 
-Release 0.1.0 covers Sony (protocol v1 in the app and `dc`, protocol v2 in `dc` only) and Samsung
-Galaxy Buds (Buds Pro controls, other models recognised). Adding a device from the app and `dc
+Release 0.1.0 covers Sony (protocol v1 in the app and `dcx`, protocol v2 in `dcx` only) and Samsung
+Galaxy Buds (Buds Pro controls, other models recognised). Adding a device from the app and `dcx
 pair` are Linux only.
 
 Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below are under
@@ -34,10 +34,10 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
 | Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N; ten-band EQ and noise-adaptation noise-control writes are not ported |
-| Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dc`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
+| Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dcx`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
-| Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
-| Soundcore | Supported (Untested) | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | Liberty 4 NC, Liberty 5 Pro: controls in `dc`; app lists them (device page and battery, no controls: the mock has no Soundcore screens yet). Nothing is tested on Soundcore hardware, so nothing is Verified; the volume limiter, LDAC and the host list are shown, never set |
+| Nothing and CMF | Supported (Untested) | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models (22 ids), [devices.md](devices.md). **Settings in `dcx` only** (`dcx status`, `dcx set <device> nothing …`): noise control, equalizer preset, enhanced bass, low latency, in-ear detection, personalised noise cancelling, spatial audio, multipoint, and battery and firmware. The app lists the device with its battery and link and points at `dcx` (docs/m2-mock-gaps.md, G100). Some features are disabled on some models because sources disagree ([nothing-id-audit.md](nothing-id-audit.md)). No Nothing hardware here, so nothing is Verified |
+| Soundcore | Supported (Untested) | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | Liberty 4 NC, Liberty 5 Pro: controls in `dcx`; app lists them (device page and battery, no controls: the mock has no Soundcore screens yet). Nothing is tested on Soundcore hardware, so nothing is Verified; the volume limiter, LDAC and the host list are shown, never set |
 | Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
 | Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
 | Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |

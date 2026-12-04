@@ -15,6 +15,7 @@ mod events;
 pub mod frames;
 mod galaxy_snapshot;
 mod manager;
+pub mod nothing;
 mod pairing;
 mod scan;
 mod session;
@@ -24,9 +25,16 @@ pub mod soundcore;
 pub mod testing;
 mod ticket;
 
+use std::time::Duration;
+
+/// How long a session waits for the reply to a request (upstream `waitForResponse`'s 5 s). A
+/// front end uses it as the deadline of "the first read is in flight": past it on a young link, a
+/// reading still not read is no longer being waited for, so no placeholder may shimmer for it.
+pub const REPLY_WAIT: Duration = Duration::from_secs(5);
+
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
-pub use error::ApiError;
+pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
 pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
 pub use pairing::{
@@ -37,7 +45,7 @@ pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_mod
 pub use snapshot::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
-    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Speak2ChatSensitivity,
+    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Silence, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

@@ -86,7 +86,8 @@ fn draw(
 ) -> Response {
     let ink = ink_override.unwrap_or(match kind {
         BtnKind::Plain => pal.text,
-        BtnKind::Primary | BtnKind::Red => Color32::WHITE,
+        BtnKind::Primary => pal.on_accent,
+        BtnKind::Red => pal.on_status,
     });
     let opacity = if enabled { 1.0 } else { DISABLED_OPACITY };
     let galley = galley(ui, text, spec, faded(ink, opacity), f32::INFINITY);
@@ -98,11 +99,12 @@ fn draw(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
+    super::focus::register(&response, rect.height() / 2.0);
     let fill = match kind {
         BtnKind::Plain if enabled && response.hovered() => pal.fill_2,
         BtnKind::Plain => pal.fill,
         BtnKind::Primary => pal.accent,
-        BtnKind::Red => pal.red,
+        BtnKind::Red => pal.red_text,
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(u8::MAX), faded(fill, opacity));

@@ -77,6 +77,11 @@ pub fn likely_model_by_name(name: &str) -> Option<Hint> {
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        NameMatch::Nothing(model) => Some(Hint {
+            model: model.name,
+            brand: Brand::Nothing,
+            support: Support::CliOnly,
+        }),
         NameMatch::Sony(model) => Some(Hint {
             model: model.name,
             brand: Brand::Sony,
@@ -482,5 +487,18 @@ fn publish(
     });
     if changed {
         (shared.repaint())();
+    }
+}
+
+#[cfg(test)]
+mod nothing_tests {
+    use super::*;
+
+    #[test]
+    fn scan_hints_nothing_cli_only() {
+        let hint = likely_model_by_name("Nothing Ear (a)").expect("a hint");
+        assert_eq!(hint.model, "Nothing Ear (a)");
+        assert_eq!(hint.brand, Brand::Nothing);
+        assert_eq!(hint.support, Support::CliOnly);
     }
 }
