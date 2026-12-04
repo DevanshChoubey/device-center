@@ -13,6 +13,9 @@ use crate::sony::v1::{
 use crate::sony::v2::{self, Context};
 use crate::wire::Source;
 
+mod never_sent;
+mod tables;
+
 const DIALECTS: [Dialect; 2] = [Dialect::V1, Dialect::V2];
 const KINDS: [MessageType; 2] = [MessageType::Command1, MessageType::Command2];
 
@@ -22,109 +25,6 @@ fn key(c: &SentCommand) -> (u8, u8, u8, u8) {
 
 fn kind_byte(kind: MessageType) -> u8 {
     kind.to_byte()
-}
-
-// ---- the tables -------------------------------------------------------------------------------
-
-// The sent commands whose second source confirms the opcode but not the sub-id: the support-function
-// request in both dialects. They are listed in docs/sony-id-audit.md and in the PR; a third one
-// must not slip in unnoticed.
-#[test]
-fn only_the_support_requests_lack_a_confirmed_sub_id() {
-    let weak: Vec<_> = SENT_COMMANDS
-        .iter()
-        .filter(|c| matches!(c.second, Source::Gadgetbridge { sub: None, .. }))
-        .map(|c| (c.dialect, c.kind, c.opcode, c.sub))
-        .collect();
-    assert_eq!(
-        weak,
-        [
-            (Dialect::V1, MessageType::Command1, 0x06, 0x00),
-            (Dialect::V2, MessageType::Command1, 0x06, 0x00)
-        ]
-    );
-}
-
-// Rule "every id we send needs two independent sources": each entry's second source is
-// Gadgetbridge (or a capture) and gives the same opcode and, where it shows one, the same sub-id.
-#[test]
-fn every_sent_command_has_a_second_source_that_agrees() {
-    for c in SENT_COMMANDS {
-        let label = format!(
-            "{:?} {:?} {:#04x} {:#04x}",
-            c.dialect, c.kind, c.opcode, c.sub
-        );
-        assert!(!c.budslink.is_empty(), "{label} has no BudsLink name");
-        assert!(
-            matches!(
-                c.second,
-                Source::Gadgetbridge { .. } | Source::Observed { .. }
-            ),
-            "{label}: a Sony command's second source is Gadgetbridge or a capture"
-        );
-        assert!(
-            c.second.agrees(c.opcode, Some(c.sub)),
-            "{label} ({}): {} gives a different value",
-            c.budslink,
-            c.second.label()
-        );
-        if let Source::Gadgetbridge { sub, name, .. } = c.second {
-            assert!(!name.is_empty(), "{label}: second source has no name");
-            // A source that names only the opcode is allowed for the support-list request alone
-            // (Gadgetbridge defines `INIT_2_REQUEST` but never builds it); anything else needs a
-            // sub-id that matches.
-            match sub {
-                Some(theirs) => assert_eq!(theirs, c.sub, "{label}"),
-                None => assert_eq!(c.opcode, 0x06, "{label}: a source without a sub-id"),
-            }
-        }
-        if let Source::Observed { capture } = c.second {
-            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            assert!(
-                root.join(capture).is_file(),
-                "{label}: capture {capture} is not committed"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_lists_have_no_duplicates_and_do_not_overlap() {
-    let mut sent = BTreeSet::new();
-    for c in SENT_COMMANDS {
-        assert!(sent.insert(key(c)), "duplicate sent command {c:?}");
-    }
-    let mut disabled = BTreeSet::new();
-    for d in DISABLED_COMMANDS {
-        let k = (d.dialect as u8, kind_byte(d.kind), d.opcode, d.sub);
-        assert!(disabled.insert(k), "duplicate disabled command {d:?}");
-        assert!(!sent.contains(&k), "{d:?} is both sent and disabled");
-        assert!(!d.reason.is_empty() && !d.budslink.is_empty() && !d.gadgetbridge.is_empty());
-    }
-    for n in NEVER_SENT {
-        assert!(!n.name.is_empty() && !n.source.is_empty());
-        for dialect in DIALECTS {
-            if !n.scope.covers(dialect) {
-                continue;
-            }
-            for c in SENT_COMMANDS {
-                assert!(
-                    !(c.dialect == dialect && c.kind == n.kind && c.opcode == n.opcode),
-                    "{} ({:#04x}) is on the denylist and is also sent",
-                    n.name,
-                    n.opcode
-                );
-            }
-            for d in DISABLED_COMMANDS {
-                assert!(
-                    !(d.dialect == dialect && d.kind == n.kind && d.opcode == n.opcode),
-                    "{} ({:#04x}) is on the denylist and is also on the disabled list",
-                    n.name,
-                    n.opcode
-                );
-            }
-        }
-    }
 }
 
 // The same opcode means different things on v1 and v2: 0x22 is power off on v1 and the battery
@@ -182,12 +82,17 @@ fn every_listed_command_gets_its_verdict() {
             if !n.scope.covers(dialect) {
                 continue;
             }
-            // Whatever the sub-id, and even with no sub-id at all.
-            for payload in [
-                vec![n.opcode],
-                vec![n.opcode, 0x00],
-                vec![n.opcode, 0x7F, 0x01],
-            ] {
+            // An entry with no sub-id: whatever the sub-id, and even with none at all. An entry
+            // with one: that sub-id, whatever follows it.
+            let payloads = match n.sub {
+                None => vec![
+                    vec![n.opcode],
+                    vec![n.opcode, 0x00],
+                    vec![n.opcode, 0x7F, 0x01],
+                ],
+                Some(sub) => vec![vec![n.opcode, sub], vec![n.opcode, sub, 0x01, 0x02]],
+            };
+            for payload in payloads {
                 assert!(
                     matches!(
                         check(dialect, n.kind, &payload),
@@ -255,7 +160,7 @@ fn encode_refuses_what_the_guard_refuses_and_writes_what_it_allows() {
     assert_eq!(
         encode(Dialect::V2, &frame(MessageType::Command1, &[0x56, 0x31])),
         Err(FrameError::Disabled {
-            reason: "the equalizer of this kind is turned off until verified on hardware: Gadgetbridge asks only type 0x00"
+            reason: "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command"
         })
     );
     assert_eq!(
@@ -595,7 +500,7 @@ fn every_built_payload_is_on_a_list() {
 #[test]
 fn no_request_builds_a_denied_command() {
     for (dialect, kind, payload) in all_built() {
-        if let Some(name) = never_sent(dialect, kind, payload[0]) {
+        if let Some(name) = never_sent(dialect, kind, payload[0], payload.get(1).copied()) {
             panic!("{dialect:?} {kind:?} builds {payload:02x?} = {name}, which must never be sent");
         }
     }
@@ -609,11 +514,15 @@ fn the_payload_builders_return_only_sent_commands() {
     let mut disabled = 0usize;
     for request in every_request() {
         for caps in caps_variants() {
-            let mut results = vec![(Dialect::V1, request.payload(&caps))];
+            let mut results = vec![(Dialect::V1, None, request.payload(&caps))];
             for context in context_variants() {
-                results.push((Dialect::V2, v2::payload(&request, &caps, &context)));
+                results.push((
+                    Dialect::V2,
+                    context.asm_type,
+                    v2::payload(&request, &caps, &context),
+                ));
             }
-            for (dialect, result) in results {
+            for (dialect, context_asm, result) in results {
                 let kind = match dialect {
                     Dialect::V1 => request.message_type(),
                     Dialect::V2 => v2::message_type(&request),
@@ -630,8 +539,16 @@ fn the_payload_builders_return_only_sent_commands() {
                         seen.insert((dialect as u8, kind_byte(kind), payload[0], payload[1]));
                     }
                     Err(MessageError::Disabled { .. }) => disabled += 1,
-                    Err(MessageError::NeverSent { .. }) => {
-                        panic!("{request:?} built a command that must never be sent")
+                    // The v2 sweep tries every noise-control type byte, also 0x40, which no support
+                    // list gives: the noise-control test mode, refused. Nothing else is reached
+                    // (and reachable contexts reach none: `no_request_builds_a_denied_command`).
+                    Err(MessageError::NeverSent { opcode, .. }) => {
+                        assert!(
+                            dialect == Dialect::V2
+                                && context_asm == Some(0x40)
+                                && matches!(opcode, 0x66 | 0x68),
+                            "{request:?} built a command that must never be sent"
+                        );
                     }
                     // `NotSent`: an arbitrary context value (not one the support list gives) builds
                     // an id on no list: refused, which is the guard failing closed.
@@ -669,7 +586,6 @@ fn every_disabled_command_is_built_and_refused() {
         .collect();
     for d in DISABLED_COMMANDS {
         let k = (d.dialect as u8, kind_byte(d.kind), d.opcode, d.sub);
-        // `PTV2T2.CONNECT_GET_SUPPORT_FUNCTION` (Command 2) is built by `SupportFunctions2`.
         assert!(built.contains(&k), "no request builds disabled {d:?}");
     }
 }
@@ -740,7 +656,7 @@ fn only_the_codec_and_the_scrubber_skip_the_guard() {
     );
 }
 
-// A write is applied only when a read-back confirms it (rule A4). A SET that is sent while its
+// A write is applied only when a read-back confirms it (rule A5). A SET that is sent while its
 // read-back GET is turned off could never be confirmed, so every sent SET has its GET (opcode two
 // lower, same sub-id, same kind) on the sent list.
 #[test]

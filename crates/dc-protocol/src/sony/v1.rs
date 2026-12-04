@@ -2474,13 +2474,9 @@ mod tests {
     #[test]
     fn paired_hosts_two_hosts_one_playing() {
         assert_eq!(
-            Request::PairedHosts.build_unguarded(&caps(true)).unwrap(),
+            Request::PairedHosts.payload(&caps(true)).unwrap(),
             vec![0x36, 0x01]
         );
-        assert!(matches!(
-            Request::PairedHosts.payload(&caps(true)),
-            Err(MessageError::Disabled { .. })
-        ));
         let a = "02:00:00:00:00:0A";
         let b = "02:00:00:00:00:0B";
         let payload = host_list(

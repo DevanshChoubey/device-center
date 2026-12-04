@@ -1,21 +1,32 @@
 # Sony command id audit
 
-Every Sony command device-center sends, checked against a second open source client. Written
-2026-12-01 after the Galaxy equalizer incident (`docs/incidents/2026-12-01-galaxy-rf-test-mode.md`),
-mirroring `docs/galaxy-id-audit.md`. The tables are generated from the data in
-`crates/dc-protocol/src/sony/guard.rs` (`SENT_COMMANDS`, `DISABLED_COMMANDS`, `NEVER_SENT`); that
-file is the authority and a test per list keeps it honest.
+Every Sony command device-center sends, checked against a second source. Written 2026-12-01 after
+the Galaxy equalizer incident (`docs/incidents/2026-12-01-galaxy-rf-test-mode.md`), mirroring
+`docs/galaxy-id-audit.md`, and corrected the same day: the first version used the GitHub mirror of
+Gadgetbridge, which stopped in 2024, and read "Gadgetbridge does not implement this variant" as
+"Gadgetbridge disagrees". The tables are taken from
+`crates/dc-protocol/src/sony/guard/lists.rs` (`SENT_COMMANDS`, `DISABLED_COMMANDS`, `NEVER_SENT`);
+that file is the authority and a test per list keeps it honest.
 
 Provenance (`derived-doc`, read 2026-12-01):
 
 - Ours and BudsLink: `sonyConfig.js` (`PayloadTypeV1T1`, `PayloadTypeV1T2`, `PayloadTypeV2T1`,
   `PayloadTypeV2T2`, `BatteryType`, `ValueType`), `sonySocketV1.js`, `sonySocketV2.js`, commit
   `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5`.
-- Gadgetbridge (`Freeyourgadget/Gadgetbridge`, AGPL-3.0, so only names and values are taken, no
-  code): `PayloadTypeV1.java`, `PayloadTypeV2.java`, `SonyProtocolImplV1.java`,
+- Gadgetbridge (`Freeyourgadget/Gadgetbridge` on Codeberg, AGPL-3.0, so only names and values are
+  taken, no code): `PayloadTypeV1.java`, `PayloadTypeV2.java`, `SonyProtocolImplV1.java`,
   `SonyProtocolImplV2.java`, `SonyProtocolImplV2Test`, commit
-  `a0948ee1cbc2a870f91d313f8e37df5f524465f7`.
+  `e5507037086e5dd7388a47f731f8ed80f03a1823` (2026-11-29). Every row below was read again there.
+- mos9527/SonyHeadphonesClient `libmdr` (MIT), commit `40f6d291f6c746e25096fd2a8fbd03302966ac1c`.
+  Its tables are generated from definitions taken out of the vendor app.
+- Plutoberth/SonyHeadphonesClient `Client/Constants.h` (MIT, v1 only), commit
+  `5620e8ed5deccb957338b54e371b215146080819`.
 - No capture from a real Sony device exists yet, so no entry has an `Observed` source.
+
+**How independent the sources are.** BudsLink's `sonySocketV2.js` credits mos9527 and Gadgetbridge.
+Where BudsLink and mos9527 agree on v2, BudsLink has copied the vendor-derived table correctly; that
+is weaker than two separate implementations agreeing. A capture from a real device is still the
+final word on those rows.
 
 A Sony command is identified by dialect (v1 or v2), message kind (Command 1 or 2), opcode and the
 sub-id byte after it: the same opcode means different things, for example `0x22` is power off on
@@ -25,14 +36,14 @@ disabled, then not listed (refused, fail closed).
 
 ## Sent: two sources agree
 
-Every row has BudsLink and Gadgetbridge naming the same opcode (and the same sub-id where
-Gadgetbridge builds a request). A test fails if a row has no second source that agrees.
+56 commands. A test fails if a row has no second source that gives the same opcode and sub-id.
+
+### Second source: Gadgetbridge
 
 | dialect | kind | opcode | sub | BudsLink name | Gadgetbridge name / sub-id | Gadgetbridge builder |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | v1 | C1 | 0x00 | 0x00 | `PTV1T1.CONNECT_GET_PROTOCOL_INFO / ValueType.FIXED` | `PayloadTypeV1.INIT_REQUEST` / 0x00 | SonyHeadphonesProtocol.encodeInit |
 | v1 | C1 | 0x04 | 0x02 | `PTV1T1.CONNECT_GET_DEVICE_INFO / ValueType.FW_VERSION` | `PayloadTypeV1.FW_VERSION_REQUEST` / 0x02 | SonyProtocolImplV1.getFirmwareVersion |
-| v1 | C1 | 0x06 | 0x00 | `PTV1T1.CONNECT_GET_SUPPORT_FUNCTION / ValueType.FIXED` | `PayloadTypeV1.INIT_2_REQUEST` / - | none: the opcode is named in PayloadTypeV1 but no request is built |
 | v1 | C1 | 0x10 | 0x00 | `PTV1T1.COMMON_GET_BATTERY_LEVEL / BatteryType.SINGLE` | `PayloadTypeV1.BATTERY_LEVEL_REQUEST` / 0x00 | SonyProtocolImplV1.getBattery/encodeBatteryType |
 | v1 | C1 | 0x10 | 0x01 | `PTV1T1.COMMON_GET_BATTERY_LEVEL / BatteryType.DUAL` | `PayloadTypeV1.BATTERY_LEVEL_REQUEST` / 0x01 | SonyProtocolImplV1.getBattery/encodeBatteryType |
 | v1 | C1 | 0x10 | 0x02 | `PTV1T1.COMMON_GET_BATTERY_LEVEL / BatteryType.CASE` | `PayloadTypeV1.BATTERY_LEVEL_REQUEST` / 0x02 | SonyProtocolImplV1.getBattery/encodeBatteryType |
@@ -54,7 +65,6 @@ Gadgetbridge builds a request). A test fails if a row has no second source that 
 | v1 | C2 | 0x48 | 0x01 | `PTV1T1.VPT_SET_PARAM (sent as COMMAND_2) / voice notifications` | `PayloadTypeV1.VOICE_NOTIFICATIONS_SET` / 0x01 | SonyProtocolImplV1.getVoiceNotifications/setVoiceNotifications |
 | v2 | C1 | 0x00 | 0x00 | `PTV2T1.CONNECT_GET_PROTOCOL_INFO / ValueType.FIXED` | `PayloadTypeV1.INIT_REQUEST` / 0x00 | SonyHeadphonesProtocol.encodeInit |
 | v2 | C1 | 0x04 | 0x02 | `PTV2T1.CONNECT_GET_DEVICE_INFO / ValueType.FW_VERSION` | `PayloadTypeV1.FW_VERSION_REQUEST` / 0x02 | SonyProtocolImplV1.getFirmwareVersion |
-| v2 | C1 | 0x06 | 0x00 | `PTV2T1.CONNECT_GET_SUPPORT_FUNCTION / ValueType.FIXED` | `PayloadTypeV1.INIT_2_REQUEST` / - | none: the opcode is named in PayloadTypeV1 but no request is built |
 | v2 | C1 | 0x22 | 0x00 | `PTV2T1.POWER_GET_STATUS / BatteryType.SINGLE` | `PayloadTypeV2.BATTERY_LEVEL_REQUEST` / 0x00 | SonyProtocolImplV2.getBattery/encodeBatteryType, SonyProtocolImplV2Test |
 | v2 | C1 | 0x22 | 0x01 | `PTV2T1.POWER_GET_STATUS / BatteryType.DUAL` | `PayloadTypeV2.BATTERY_LEVEL_REQUEST` / 0x01 | SonyProtocolImplV2.getBattery/encodeBatteryType, SonyProtocolImplV2Test |
 | v2 | C1 | 0x22 | 0x09 | `PTV2T1.POWER_GET_STATUS / BatteryType.DUAL_THD` | `PayloadTypeV2.BATTERY_LEVEL_REQUEST` / 0x09 | SonyProtocolImplV2.getBattery/encodeBatteryType, SonyProtocolImplV2Test |
@@ -74,60 +84,83 @@ Gadgetbridge builds a request). A test fails if a row has no second source that 
 | v2 | C1 | 0xE6 | 0x01 | `PTV2T1.AUDIO_GET_PARAM / DSEE` | `PayloadTypeV1.AUDIO_UPSAMPLING_GET` / 0x01 | SonyProtocolImplV2.getAudioUpsampling/setAudioUpsampling |
 | v2 | C1 | 0xE8 | 0x01 | `PTV2T1.AUDIO_SET_PARAM / DSEE` | `PayloadTypeV1.AUDIO_UPSAMPLING_SET` / 0x01 | SonyProtocolImplV2.getAudioUpsampling/setAudioUpsampling |
 
-Weak rows: v1 and v2 C1 `0x06`/`0x00` (support-function request). Gadgetbridge names the opcode
-but builds no request, so the sub-id `0x00` rests on BudsLink alone. They stay sent because init
-cannot proceed without them; they are the first thing to check against a capture.
+### Second source: mos9527 (and others where named)
 
-## Disabled: BudsLink only, or Gadgetbridge disagrees
+A second client builds the same request. For the writes, the bytes after the sub-id match too.
 
-These are built by BudsLink but have no agreeing second source. They are refused before any byte
-is sent, with the reason below shown in the app and the CLI (a read shows `Unsupported` with the
-reason, not a timeout; a write returns `NotSupported` with it). Corrected values are not guessed:
-each stays off until a capture from a real device or a second source settles it.
-
-| dialect | kind | opcode | sub | BudsLink name | Gadgetbridge has | reason shown to the user |
+| dialect | kind | opcode | sub | BudsLink name | second source | lines read |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| v1 | C1 | 0x66 | 0x01 | `PTV1T1.NC_ASM_GET_PARAM / type 0x01 (noise cancelling only)` | AMBIENT_SOUND_CONTROL_GET with sub-id 0x02 only (getAmbientSoundControl) | noise-control reads of this flavour are turned off until verified on hardware: Gadgetbridge asks only type 0x02 |
-| v1 | C1 | 0x66 | 0x03 | `PTV1T1.NC_ASM_GET_PARAM / type 0x03 (ambient only)` | AMBIENT_SOUND_CONTROL_GET with sub-id 0x02 only (getAmbientSoundControl) | noise-control reads of this flavour are turned off until verified on hardware: Gadgetbridge asks only type 0x02 |
-| v1 | C2 | 0x36 | 0x01 | `PTV1T2.PERI_GET_PARAM / list` | none: no PERI_GET_PARAM in PayloadTypeV1 | the paired-hosts list is turned off until it is verified on hardware: Gadgetbridge has no such command |
-| v2 | C2 | 0x06 | 0x00 | `PTV2T2.CONNECT_GET_SUPPORT_FUNCTION (Command 2)` | INIT_2_REQUEST is Command 1 only | the Command-2 support list is turned off until it is verified on hardware: Gadgetbridge has it on Command 1 only |
-| v2 | C1 | 0x22 | 0x08 | `PTV2T1.POWER_GET_STATUS / BatteryType.SINGLE_THD` | BATTERY_LEVEL_REQUEST sub-ids 0x00, 0x01, 0x09, 0x0A only | turned off until it is verified on hardware: Gadgetbridge uses a different id |
-| v2 | C1 | 0x22 | 0x02 | `PTV2T1.POWER_GET_STATUS / BatteryType.CASE` | BATTERY_LEVEL_REQUEST sub-ids 0x00, 0x01, 0x09, 0x0A only | turned off until it is verified on hardware: Gadgetbridge uses a different id |
-| v2 | C1 | 0x56 | 0x01 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.EBB` | EQUALIZER_GET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge asks only type 0x00 |
-| v2 | C1 | 0x56 | 0x02 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | EQUALIZER_GET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge asks only type 0x00 |
-| v2 | C1 | 0x56 | 0x04 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | EQUALIZER_GET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge asks only type 0x00 |
-| v2 | C1 | 0x56 | 0x31 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.CUSTOM_EQ` | EQUALIZER_GET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge asks only type 0x00 |
-| v2 | C1 | 0x58 | 0x01 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.EBB` | EQUALIZER_SET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge writes only type 0x00 |
-| v2 | C1 | 0x58 | 0x02 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | EQUALIZER_SET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge writes only type 0x00 |
-| v2 | C1 | 0x58 | 0x04 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | EQUALIZER_SET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge writes only type 0x00 |
-| v2 | C1 | 0x58 | 0x31 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.CUSTOM_EQ` | EQUALIZER_SET sub-id 0x00 only | the equalizer of this kind is turned off until verified on hardware: Gadgetbridge writes only type 0x00 |
-| v2 | C1 | 0x66 | 0x19 | `PTV2T1.NCASM_GET_PARAM / type 0x19 (adaptive ambient)` | AMBIENT_SOUND_CONTROL_GET sub-ids 0x15 and 0x17 only | noise control of this type is turned off until verified on hardware: Gadgetbridge knows only types 0x15 and 0x17 |
-| v2 | C1 | 0x66 | 0x21 | `PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)` | AMBIENT_SOUND_CONTROL_GET sub-ids 0x15 and 0x17 only | noise control of this type is turned off until verified on hardware: Gadgetbridge knows only types 0x15 and 0x17 |
-| v2 | C1 | 0x66 | 0x22 | `PTV2T1.NCASM_GET_PARAM / type 0x22 (ambient seamless)` | AMBIENT_SOUND_CONTROL_GET sub-ids 0x15 and 0x17 only | noise control of this type is turned off until verified on hardware: Gadgetbridge knows only types 0x15 and 0x17 |
-| v2 | C1 | 0x68 | 0x21 | `PTV2T1.NCASM_SET_PARAM / type 0x21 (ambient on/off)` | AMBIENT_SOUND_CONTROL_SET sub-ids 0x15 and 0x17 only | noise control of this type is turned off until verified on hardware: Gadgetbridge knows only types 0x15 and 0x17 |
-| v2 | C1 | 0x68 | 0x22 | `PTV2T1.NCASM_SET_PARAM / type 0x22 (ambient seamless)` | AMBIENT_SOUND_CONTROL_SET sub-ids 0x15 and 0x17 only | noise control of this type is turned off until verified on hardware: Gadgetbridge knows only types 0x15 and 0x17 |
-| v2 | C1 | 0xF6 | 0x01 | `PTV2T1.SYSTEM_GET_PARAM / pause when taken off` | getPauseWhenTakenOff sends AUTOMATIC_POWER_OFF_GET (0x26) with sub-id 0x01 | pause when taken off is turned off until verified on hardware: Gadgetbridge reads it with a different command |
-| v2 | C1 | 0xF8 | 0x01 | `PTV2T1.SYSTEM_SET_PARAM / pause when taken off` | setPauseWhenTakenOff sends 0xF8 sub-id 0x01 (agrees), but its read is a different command | pause when taken off is turned off until verified on hardware: Gadgetbridge reads it with a different command, so a write cannot be confirmed |
-| v2 | C2 | 0x46 | 0x03 | `PTV2T2.VOICE_GUIDANCE_GET_PARAM / sub-id 0x03` | VOICE_NOTIFICATIONS_GET sub-id 0x01 | voice notifications are turned off until verified on hardware: Gadgetbridge uses a different id |
-| v2 | C2 | 0x48 | 0x03 | `PTV2T2.VOICE_GUIDANCE_SET_PARAM / sub-id 0x03` | VOICE_NOTIFICATIONS_SET sub-id 0x01 | voice notifications are turned off until verified on hardware: Gadgetbridge uses a different id |
-| v2 | C2 | 0x36 | 0x00 | `PTV2T2.PERI_GET_PARAM / classic Bluetooth` | none: no PERI_GET_PARAM in PayloadTypeV2 | the paired-hosts list is turned off until it is verified on hardware: Gadgetbridge has no such command |
-| v2 | C2 | 0x36 | 0x02 | `PTV2T2.PERI_GET_PARAM / class of device` | none: no PERI_GET_PARAM in PayloadTypeV2 | the paired-hosts list is turned off until it is verified on hardware: Gadgetbridge has no such command |
+| v1 | C1 | 0x06 | 0x00 | `PTV1T1.CONNECT_GET_SUPPORT_FUNCTION / ValueType.FIXED` | [`GetSupportFunction (06 00, CommonCapabilityInquiredType::FIXED_VALUE = 0x00)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV1T1.hpp#L1638) | mos9527 ProtocolV1T1.hpp L1638-1643, L350-354; HeadphonesV1.cpp L44 sends it |
+| v1 | C1 | 0x66 | 0x01 | `PTV1T1.NC_ASM_GET_PARAM / type 0x01 (noise cancelling only)` | [`NcAsmInquiredType::NOISE_CANCELLING = 0x01`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV1T1.hpp#L630) | mos9527 ProtocolV1T1.hpp L630; HeadphonesV1.cpp L283-284 sends GetNcAsmParam 0x01; Plutoberth/SonyHeadphonesClient Client/Constants.h NC_ASM_INQUIRED_TYPE::NOISE_CANCELLING = 1 (commit 5620e8ed5deccb957338b54e371b215146080819) |
+| v1 | C1 | 0x66 | 0x03 | `PTV1T1.NC_ASM_GET_PARAM / type 0x03 (ambient only)` | [`NcAsmInquiredType::AMBIENT_SOUND_MODE = 0x03`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV1T1.hpp#L632) | mos9527 ProtocolV1T1.hpp L632; HeadphonesV1.cpp L288-289; Plutoberth/SonyHeadphonesClient Client/Constants.h AMBIENT_SOUND_MODE = 3 (commit 5620e8ed5deccb957338b54e371b215146080819) |
+| v1 | C2 | 0x36 | 0x01 | `PTV1T2.PERI_GET_PARAM / list` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT = 0x01`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV1T2.hpp#L81) | mos9527 ProtocolV1T2.hpp L81; HeadphonesV1.cpp L234-235 sends GetPeripheralParam 0x01 |
+| v2 | C1 | 0x06 | 0x00 | `PTV2T1.CONNECT_GET_SUPPORT_FUNCTION / ValueType.FIXED` | [`ConnectGetSupportFunction (06 00, ConnectInquiredType::FIXED_VALUE = 0x00)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3654) | mos9527 ProtocolV2T1.hpp L3654-3659, L561-565; HeadphonesV2.cpp L33 sends it |
+| v2 | C1 | 0x22 | 0x08 | `PTV2T1.POWER_GET_STATUS / BatteryType.SINGLE_THD` | [`PowerInquiredType::BATTERY_WITH_THRESHOLD = 0x08`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1334) | mos9527 ProtocolV2T1.hpp L1334; HeadphonesV2.cpp L316-319 sends it when the device lists BATTERY_LEVEL_WITH_THRESHOLD; BudsLink sonySocketV2.js L235, L1383-1384 |
+| v2 | C1 | 0x22 | 0x02 | `PTV2T1.POWER_GET_STATUS / BatteryType.CASE` | [`PowerInquiredType::CRADLE_BATTERY = 0x02`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1328) | mos9527 ProtocolV2T1.hpp L1328; HeadphonesV2.cpp L332-335; BudsLink sonySocketV2.js L280, L1395-1396 |
+| v2 | C1 | 0x66 | 0x19 | `PTV2T1.NCASM_GET_PARAM / type 0x19 (adaptive ambient)` | [`NcAsmInquiredType::MODE_NC_ASM_DUAL_NC_MODE_SWITCH_AND_ASM_SEAMLESS_NA = 0x19`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1142) | mos9527 ProtocolV2T1.hpp L1142; HeadphonesV2.cpp L111-118 sends it; BudsLink sonySocketV2.js L1421-1422 |
+| v2 | C1 | 0x66 | 0x22 | `PTV2T1.NCASM_GET_PARAM / type 0x22 (ambient seamless)` | [`NcAsmInquiredType::ASM_SEAMLESS = 0x22`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1144) | mos9527 ProtocolV2T1.hpp L1144; HeadphonesV2.cpp L120-123 sends it; Gadgetbridge SonyProtocolImplV2.java L785 (e5507037, Codeberg) parses a reply of type 0x22; BudsLink sonySocketV2.js L1427-1428 |
+| v2 | C1 | 0x68 | 0x22 | `PTV2T1.NCASM_SET_PARAM / type 0x22 (ambient seamless)` | [`NcAsmSetParamAsmSeamless (68 22 type valueChange totalEffect ambientSoundMode level)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L5998) | mos9527 ProtocolV2T1.hpp L5998-6010; HeadphonesV2.cpp L430-439; byte layout matches BudsLink setAmbientSoundControl (sonySocketV2.js L431-446) |
+| v2 | C1 | 0xF6 | 0x01 | `PTV2T1.SYSTEM_GET_PARAM / pause when taken off` | [`SystemInquiredType::PLAYBACK_CONTROL_BY_WEARING = 0x01`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1589) | mos9527 ProtocolV2T1.hpp L1589; HeadphonesV2.cpp L273-274 sends F6 01; Gadgetbridge SonyProtocolImplV2.java L1192 parses the F7 01 reply; BudsLink sonySocketV2.js L857-860 |
+| v2 | C1 | 0xF8 | 0x01 | `PTV2T1.SYSTEM_SET_PARAM / pause when taken off` | [`SystemSetParamCommon (F8 01 on=0x00, off=0x01)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9813) | mos9527 ProtocolV2T1.hpp L9813-9820, ProtocolV2.hpp L54-57 (ON = 0x00, OFF = 0x01), HeadphonesV2.cpp L905-912; Gadgetbridge SonyProtocolImplV2.java L506-515 sends F8 01 (on?00:01); BudsLink sonySocketV2.js L877-883 |
+| v2 | C2 | 0x36 | 0x00 | `PTV2T2.PERI_GET_PARAM / classic Bluetooth` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT = 0x00`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L334) | mos9527 ProtocolV2T2.hpp L334, L43; HeadphonesV2.cpp L149-156 sends it; BudsLink sonySocketV2.js L1010-1016 |
+| v2 | C2 | 0x36 | 0x02 | `PTV2T2.PERI_GET_PARAM / class of device` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_WITH_BLUETOOTH_CLASS_OF_DEVICE = 0x02`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L336) | mos9527 ProtocolV2T2.hpp L336; HeadphonesV2.cpp L136-145 sends it; BudsLink sonySocketV2.js L1010-1016 |
+| v2 | C2 | 0x06 | 0x00 | `PTV2T2.CONNECT_GET_SUPPORT_FUNCTION (Command 2)` | [`ConnectGetSupportFunction on Command 2 (06 00, FIXED_VALUE = 0x00)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L689) | mos9527 ProtocolV2T2.hpp L25, struct L689-696, FIXED_VALUE L104-106; HeadphonesV2.cpp L35-38 sends it when the device has table 2; BudsLink sonySocketV2.js L191 |
 
-A write whose read-back is disabled cannot be confirmed (rule A4), so the pairs are disabled
-together.
+### Has a second source, not built
+
+v2 C1 `0x68`/`0x19` (noise-control write on models with adaptive ambient sound). mos9527
+`ProtocolV2T1.hpp` L6040-6058 and `HeadphonesV2.cpp` L414-427 match BudsLink's nine bytes
+(`sonySocketV2.js` L431-446). device-center does not build this write yet (it would have to send
+back the adaptive setting and its sensitivity), so it is on no list and is refused. It goes on the
+sent list in the change that builds it.
+
+## Disabled: no second source, or the sources disagree
+
+These are built by BudsLink but their bytes have no agreeing second source. They are refused before
+any byte is sent, with the reason below shown in the app and the CLI (a read shows `Unsupported`
+with the reason, not a timeout; a write returns `NotSupported` with it). Corrected values are not
+guessed: each stays off until a capture from a real device or a second source settles it.
+
+| dialect | kind | opcode | sub | BudsLink name | other sources | reason shown to the user |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| v2 | C1 | 0x56 | 0x01 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.EBB` | mos9527 ProtocolV2T1.hpp L4108: the reply is a bass level, not a preset; no second client sends this read (Gadgetbridge and mos9527 ask type 0x00) | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x56 | 0x02 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x56 | 0x04 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x56 | 0x31 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.CUSTOM_EQ` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x58 | 0x01 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.EBB` | mos9527 ProtocolV2T1.hpp L4239-4246: `58 01 level`; BudsLink writes `58 01 preset 00` | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x58 | 0x02 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x58 | 0x04 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x58 | 0x31 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.CUSTOM_EQ` | mos9527 ProtocolV2T1.hpp L10663-10669: the bands follow the type with no preset byte; BudsLink writes `58 31 preset count bands` | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x66 | 0x21 | `PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read | this kind of noise control is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x68 | 0x21 | `PTV2T1.NCASM_SET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L5977-5990: the last byte is on/off (0 or 1); BudsLink writes a level there | this kind of noise control is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C2 | 0x46 | 0x03 | `PTV2T2.VOICE_GUIDANCE_GET_PARAM / sub-id 0x03` | Gadgetbridge (SonyProtocolImplV2.java L633-641) and mos9527 (HeadphonesV2.cpp L285-287) send sub-id 0x01; mos9527 ProtocolV2T2.hpp L612 names 0x03 for devices with only an on/off setting | voice notifications are turned off until they are verified on hardware: the sources for the command disagree |
+| v2 | C2 | 0x48 | 0x03 | `PTV2T2.VOICE_GUIDANCE_SET_PARAM / sub-id 0x03` | Gadgetbridge (SonyProtocolImplV2.java L644-654) sends sub-id 0x01; mos9527 ProtocolV2T2.hpp L4650-4657 has `48 03 on/off` for devices with only an on/off setting | voice notifications are turned off until they are verified on hardware: the sources for the command disagree |
+
+A write whose read-back is disabled cannot be confirmed (rule A5), so the pairs are disabled
+together. Voice notifications on v2 need the sub-id chosen from the device's function list (`0x01`
+or `0x03`); that is an open decision and is not built.
 
 ## Never sent
 
-Dangerous commands, named in Gadgetbridge `PayloadTypeV1` / `PayloadTypeV2` (or BudsLink for the
-peripheral and pairing writes). Refused whatever the sub-id.
+Dangerous commands. An entry with a sub-id refuses that sub-id only, because the opcode also carries
+commands we send: factory reset is `F8 09` and speak-to-chat is `F8 0C`. An entry marked "every"
+refuses the whole opcode. Entries apply to the command table (kind) and dialect named, because the
+same bytes mean something else in another one.
 
-| scope | kind | opcode | name | what it does, source |
-| :--- | :--- | :--- | :--- | :--- |
-| V1 | C1 | 0x22 | `PayloadTypeV1.POWER_OFF` | powers the device off (powerOff builds [0x22, 0x00, 0x01]); Gadgetbridge |
-| V2 | C1 | 0x24 | `PayloadTypeV2.POWER_SET` | powers the device off (powerOff builds [0x24, 0x03, 0x01]); Gadgetbridge |
-| V1 | C1 | 0x84 | `PayloadTypeV1.NOISE_CANCELLING_OPTIMIZER_START` | starts the noise-cancelling optimiser calibration on the device; Gadgetbridge |
-| V1 | C1 | 0x90 | `PayloadTypeV1.SOMETHING_GET` | undocumented command Gadgetbridge notes the vendor app sends sometimes; Gadgetbridge |
-| V1 | C1 | 0xC4 | `PayloadTypeV1.JSON_GET` | undocumented device dump (Gadgetbridge: the headphones send a lot of JSON); Gadgetbridge |
-| Both | C2 | 0x34 | `PERI_SET_STATUS` | writes the multipoint (paired-device) status; BudsLink PayloadTypeV1T2/V2T2 |
-| Both | C2 | 0x38 | `PERI_SET_PARAM` | writes a paired-device parameter; BudsLink PayloadTypeV2T2 |
-| Both | C2 | 0x3C | `PERI_SET_EX_PARAM / PERI_SET_EXTENDED_PARAM` | connects, disconnects or unpairs a paired host by address (sub-id 0x02 is `unpairDevice`); BudsLink |
+| scope | kind | opcode | sub | name | what it does, source |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| v1 | C1 | 0x22 | every | `PayloadTypeV1.POWER_OFF` | powers the device off (powerOff builds [0x22, 0x00, 0x01]); Gadgetbridge |
+| v2 | C1 | 0x24 | every | `PayloadTypeV2.POWER_SET` | powers the device off (powerOff builds [0x24, 0x03, 0x01]); Gadgetbridge SonyProtocolImplV2.java L686-695, mos9527 ProtocolV2T1.hpp L398, L1329 |
+| v1 | C1 | 0x84 | every | `PayloadTypeV1.NOISE_CANCELLING_OPTIMIZER_START` | starts the noise-cancelling optimiser calibration on the device; Gadgetbridge |
+| v1 | C1 | 0x90 | every | `PayloadTypeV1.SOMETHING_GET` | undocumented command Gadgetbridge notes the vendor app sends sometimes; Gadgetbridge |
+| v1 | C1 | 0xC4 | every | `PayloadTypeV1.JSON_GET` | undocumented device dump (Gadgetbridge: the headphones send a lot of JSON); Gadgetbridge |
+| both | C2 | 0x34 | every | `PERI_SET_STATUS` | writes the multipoint (paired-device) status; BudsLink PayloadTypeV1T2/V2T2 |
+| both | C2 | 0x38 | every | `PERI_SET_PARAM` | writes a paired-device parameter; BudsLink PayloadTypeV2T2 |
+| both | C2 | 0x3C | every | `PERI_SET_EX_PARAM / PERI_SET_EXTENDED_PARAM` | connects, disconnects or unpairs a paired host by address (sub-id 0x02 is `unpairDevice`); BudsLink |
+| v2 | C1 | 0xF8 | 0x09 | `PayloadTypeV2.FACTORY_RESET_SET` | factory reset (factoryReset builds [0xF8, 0x09, 0x01]); Gadgetbridge SonyProtocolImplV2.java L711-720, PayloadTypeV2.java L47; mos9527 ProtocolV2T1.hpp L1597 RESET_SETTINGS = 0x09, ResetType L1431-1434 |
+| v2 | C1 | 0xF8 | 0x0B | `SystemInquiredType::FACE_TAP_TEST_MODE` | face-tap test mode; mos9527 ProtocolV2T1.hpp L1599 |
+| v2 | C1 | 0xF8 | 0x10 | `SystemInquiredType::HEAD_GESTURE_TRAINING` | head-gesture training mode; mos9527 ProtocolV2T1.hpp L1604 |
+| v2 | C1 | 0x66 | 0x40 | `NcAsmInquiredType::NC_TEST_MODE` | noise-cancelling test mode, read; mos9527 ProtocolV2T1.hpp L1146, BudsLink sonyConfig.js L106 |
+| v2 | C1 | 0x68 | 0x40 | `NcAsmInquiredType::NC_TEST_MODE` | noise-cancelling test mode, write; mos9527 ProtocolV2T1.hpp L1146, BudsLink sonyConfig.js L106 |
+| both | C1 | 0x98 | every | `PayloadTypeV2.SYSTEM_CONTROL_SET / ALERT_SET_PARAM` | reboots the device (reboot builds [0x98, 0x00, 0x16, 0x01] on v2, SonyProtocolImplV2.java L698-708, and [0x98, 0x01, 0x02, 0x01] on v1, SonyProtocolImplV1.java L668-678) and applies connect-two-devices ([0x98, 0x00, 0x06, 0x01], SonyProtocolImplV2.java L393-405); Gadgetbridge |
+| v2 | C1 | 0x0F | every | `GET_TEST` | device test-mode read; mos9527 ProtocolV2T1.hpp L386 |

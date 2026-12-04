@@ -8,8 +8,9 @@
 //! RF test-mode command.
 
 /// Commit of `Freeyourgadget/Gadgetbridge` the Sony second sources and denylist were read at
-/// (2026-12-01). Gadgetbridge is AGPL-3.0: only names and values are taken, no code.
-pub const GADGETBRIDGE_COMMIT: &str = "a0948ee1cbc2a870f91d313f8e37df5f524465f7";
+/// (Codeberg, 2026-11-29; the GitHub mirror stopped on 2024-12-23). Gadgetbridge is AGPL-3.0: only
+/// names and values are taken, no code.
+pub const GADGETBRIDGE_COMMIT: &str = "e5507037086e5dd7388a47f731f8ed80f03a1823";
 
 /// Commit of `timschneeb/GalaxyBudsClient` the Galaxy second sources and denylist were read at
 /// (2026-12-01).
@@ -40,6 +41,24 @@ pub enum Source {
         /// The Gadgetbridge request builder that shows the sub-id, if any.
         builder: &'static str,
     },
+    /// A document read on a date (`derived-doc`): a client's source file, named with the URL and
+    /// the lines where it shows the opcode and sub-id. Used where the second source is a vendor
+    /// derived table (mos9527/SonyHeadphonesClient `libmdr`) or a Gadgetbridge file at a given
+    /// line, not a request builder in the Gadgetbridge sense above.
+    DerivedDoc {
+        /// The identifier as written upstream (`BATTERY_WITH_THRESHOLD = 0x08`).
+        name: &'static str,
+        /// The opcode byte of that name.
+        opcode: u8,
+        /// The inquired type or sub-id byte it carries.
+        sub: u8,
+        /// The URL of the file at a pinned commit, with a line anchor.
+        url: &'static str,
+        /// The files and lines read, including any further client that agrees.
+        at: &'static str,
+        /// The date it was read.
+        date: &'static str,
+    },
     /// A capture from a real device (rule on `observed`): the committed file that holds it.
     Observed {
         /// Path of the committed capture, relative to the repository root.
@@ -59,6 +78,11 @@ impl Source {
                 sub: their_sub,
                 ..
             } => theirs == opcode && their_sub.is_none_or(|s| Some(s) == sub),
+            Source::DerivedDoc {
+                opcode: theirs,
+                sub: their_sub,
+                ..
+            } => theirs == opcode && Some(their_sub) == sub,
             Source::Observed { capture } => !capture.is_empty(),
         }
     }
@@ -67,7 +91,9 @@ impl Source {
     #[must_use]
     pub fn label(&self) -> &'static str {
         match *self {
-            Source::GalaxyBudsClient { name, .. } | Source::Gadgetbridge { name, .. } => name,
+            Source::GalaxyBudsClient { name, .. }
+            | Source::Gadgetbridge { name, .. }
+            | Source::DerivedDoc { name, .. } => name,
             Source::Observed { capture } => capture,
         }
     }
