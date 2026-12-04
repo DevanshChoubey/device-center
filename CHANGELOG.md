@@ -34,6 +34,13 @@ been checked on real hardware yet (see `docs/devices.md`).
   sources disagree about a model, that feature is off or read-only there and `dcx` says why
   (`docs/nothing-id-audit.md`).
 
+### Fixed
+
+- Galaxy Buds Pro: a change the earbuds took was reported as "did not confirm". The app now accepts
+  the earbuds' own acknowledgement, which names the setting and its value (from a recording of real
+  earbuds), and an old status they resend after connecting no longer undoes a newer one.
+- A message about a change no longer touches the bottom edge of its card.
+
 ## 0.1.5
 
 ### Safety
