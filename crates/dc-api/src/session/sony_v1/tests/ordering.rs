@@ -14,34 +14,22 @@ use super::*;
 
 // A device notification of the noise-control setting (ambient, level 12), device seq 1; our ACK
 // carries seq 0.
-const NTFY_AMBIENT_12: &str = "3e 0c 00 00 00 00 08 69 02 01 02 00 01 00 0c 8f 3c";
-const ACK_OUT_0: &str = "3e 01 01 00 00 00 00 02 3c";
-const ACK_OUT_1: &str = "3e 01 00 00 00 00 00 01 3c";
+const NTFY_AMBIENT_12: &str = "3e 0c 01 00 00 00 08 69 02 01 02 00 01 00 0c 90 3c";
+const ACK_OUT_0: &str = "3e 01 00 00 00 00 00 01 3c";
+const ACK_OUT_1: &str = "3e 01 01 00 00 00 00 02 3c";
 // The device's ACKs of our commands (seq not checked).
-const ACK_IN_0: &str = "3e 01 01 00 00 00 00 02 3c";
-const ACK_IN_1: &str = "3e 01 00 00 00 00 00 01 3c";
+const ACK_IN_0: &str = "3e 01 00 00 00 00 00 01 3c";
+const ACK_IN_1: &str = "3e 01 01 00 00 00 00 02 3c";
 // SET ambient level 10 (our seq 1), its read-back GET (seq 0), and the replies.
-const SET_AMBIENT_10: &str = "3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0a 9c 3c";
+const SET_AMBIENT_10: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0a 9d 3c";
 // The same frames without a time stamp, for fixtures that give their own.
-const SET_AMBIENT_10_BODY: &str = "3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0a 9c 3c";
-const SET_AMBIENT_12_BODY: &str = "3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c";
-const GET_AMBIENT: &str = "3e 0c 01 00 00 00 02 66 02 77 3c";
-const RET_AMBIENT_12_SEQ_0: &str = "3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c";
-const RET_AMBIENT_12_SEQ_1: &str = "3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c";
-const RET_AMBIENT_10_SEQ_0: &str = "3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0a 8c 3c";
-const RET_AMBIENT_10_SEQ_1: &str = "3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0a 8b 3c";
-
-// The `out` frames of `REFRESH` with the other seq parity: `REFRESH` asks an odd number of
-// requests, so a second refresh after it starts on the other side.
-const REFRESH_OUTS_B: &str = "3000 out 3e 0c 01 00 00 00 02 10 00 1f 3c\n\
-3010 out 3e 0c 00 00 00 00 02 56 01 65 3c\n\
-3030 out 3e 0c 01 00 00 00 02 66 02 77 3c\n\
-3060 out 3e 0e 00 00 00 00 03 46 01 01 59 3c\n\
-3070 out 3e 0c 01 00 00 00 02 e6 02 f7 3c\n\
-3090 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
-3110 out 3e 0c 01 00 00 00 02 f6 04 09 3c\n\
-3130 out 3e 0c 00 00 00 00 02 f6 05 09 3c\n\
-3150 out 3e 0c 01 00 00 00 02 fa 05 0e 3c\n";
+const SET_AMBIENT_10_BODY: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0a 9d 3c";
+const SET_AMBIENT_12_BODY: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c";
+const GET_AMBIENT: &str = "3e 0c 00 00 00 00 02 66 02 76 3c";
+const RET_AMBIENT_12_SEQ_0: &str = "3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0c 8d 3c";
+const RET_AMBIENT_12_SEQ_1: &str = "3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c";
+const RET_AMBIENT_10_SEQ_0: &str = "3e 0c 00 00 00 00 08 67 02 01 02 00 01 00 0a 8b 3c";
+const RET_AMBIENT_10_SEQ_1: &str = "3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0a 8c 3c";
 
 fn ambient(level: u8) -> NcAsmSetting {
     NcAsmSetting {
@@ -161,9 +149,9 @@ async fn a_dropped_reply_costs_one_not_confirmed_then_writes_work() {
 #[tokio::test(start_paused = true)]
 async fn a_report_before_the_ack_does_not_replace_the_read_back() {
     let text = format!(
-        "{INIT}1000 out 3e 0c 00 00 00 00 08 68 02 11 02 00 01 00 0c 9e 3c\n\
+        "{INIT}1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
          1005 in {NTFY_AMBIENT_12}\n1005 out {ACK_OUT_0}\n1010 in {ACK_IN_0}\n\
-         1310 out 3e 0c 01 00 00 00 02 66 02 77 3c\n1320 in {ACK_IN_1}\n\
+         1310 out 3e 0c 00 00 00 00 02 66 02 76 3c\n1320 in {ACK_IN_1}\n\
          1330 in {RET_AMBIENT_12_SEQ_0}\n1330 out {ACK_OUT_1}\n"
     );
     let mut h = start(&text, xm4(), None).await;
@@ -182,15 +170,15 @@ async fn a_report_before_the_ack_does_not_replace_the_read_back() {
 // write is taken. The SET carries a2, not the a1 of the init.
 #[tokio::test(start_paused = true)]
 async fn a_notification_unread_in_the_channel_is_applied_before_the_set_is_built() {
-    const NTFY_EQ_A2: &str = "3e 0c 00 00 00 00 0a 59 01 a2 06 0a 0c 0d 0a 09 0b 59 3c";
-    const SET_EQ_A2: &str = "3e 0c 00 00 00 00 0a 58 01 a2 06 0b 0b 0b 0b 0b 0b 59 3c";
-    const GET_EQ: &str = "3e 0c 01 00 00 00 02 56 01 66 3c";
-    const RET_EQ_A2: &str = "3e 0c 01 00 00 00 0a 57 01 a2 06 0b 0b 0b 0b 0b 0b 59 3c";
+    const NTFY_EQ_A2: &str = "3e 0c 01 00 00 00 0a 59 01 a2 06 0a 0c 0d 0a 09 0b 5a 3c";
+    const SET_EQ_A2: &str = "3e 0c 01 00 00 00 0a 58 01 a2 06 0b 0b 0b 0b 0b 0b 5a 3c";
+    const GET_EQ: &str = "3e 0c 00 00 00 00 02 56 01 65 3c";
+    const RET_EQ_A2: &str = "3e 0c 00 00 00 00 0a 57 01 a2 06 0b 0b 0b 0b 0b 0b 58 3c";
     // INIT ends with the ACK of its last reply; the notification is delivered with that reply.
     let (body, last) = INIT.trim_end().rsplit_once('\n').unwrap();
-    assert!(last.starts_with("240 out"));
+    assert!(last.starts_with("260 out"));
     let text = format!(
-        "{body}\n240 in {NTFY_EQ_A2}\n{last}\n240 out {ACK_OUT_0}\n\
+        "{body}\n260 in {NTFY_EQ_A2}\n{last}\n260 out {ACK_OUT_0}\n\
          400 out {SET_EQ_A2}\n410 in {ACK_IN_0}\n410 out {GET_EQ}\n420 in {ACK_IN_1}\n\
          430 in {RET_EQ_A2}\n430 out {ACK_OUT_1}\n"
     );
@@ -309,10 +297,10 @@ async fn a_late_reply_to_a_refresh_get_does_not_settle_a_write() {
         .lines()
         .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
         .collect();
-    assert_eq!(refresh_outs.len(), 9);
+    assert_eq!(refresh_outs.len(), 10);
     let refresh_outs = refresh_outs.join("\n") + "\n";
     let text = format!(
-        "{INIT}{refresh_outs}{REFRESH_OUTS_B}\
+        "{INIT}{refresh_outs}{refresh_outs}\
          30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
          30100 out {SET_AMBIENT_10_BODY}\n30110 in {ACK_IN_0}\n30110 out {GET_AMBIENT}\n\
          30120 in {ACK_IN_1}\n30200 in {RET_AMBIENT_12_SEQ_0}\n30200 out {ACK_OUT_1}\n\
@@ -369,7 +357,7 @@ async fn a_late_own_reply_after_forgiveness_does_not_settle_the_next_write() {
 #[tokio::test(start_paused = true)]
 async fn a_garbled_notification_is_not_a_reply() {
     // device seq 1 (ack carries 0); kind 0c, len 3, payload 69 02 01, checksum = 0c+01+00000003 + 69+02+01 sum
-    const GARBLED_NTFY: &str = "3e 0c 00 00 00 00 03 69 02 01 7b 3c";
+    const GARBLED_NTFY: &str = "3e 0c 01 00 00 00 03 69 02 01 7c 3c";
     let text = format!(
         "{INIT}{SET_AMBIENT_12}1030 in {GARBLED_NTFY}\n1030 out {ACK_OUT_0}\n\
          1500 in {RET_AMBIENT_12_SEQ_0}\n1500 out {ACK_OUT_1}\n\
@@ -397,16 +385,12 @@ async fn a_garbled_notification_is_not_a_reply() {
 // NotConfirmed, and so would every write while the app keeps refreshing.
 #[tokio::test(start_paused = true)]
 async fn polling_does_not_keep_a_dropped_reply_owed() {
-    // `REFRESH` asks nine requests (odd), so every frame after it carries the other parity of the
-    // frames above: our seq and the device's seq are both on the other side.
-    const SET_10_AFTER: &str = "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0a 9d 3c";
-    const GET_AFTER: &str = "3e 0c 00 00 00 00 02 66 02 76 3c";
     let text = format!(
         "{INIT}{SET_AMBIENT_12}{REFRESH}\
-         40000 out {SET_10_AFTER}\n40010 in {ACK_IN_1}\n40010 out {GET_AFTER}\n\
-         40020 in {ACK_IN_0}\n40100 in {RET_AMBIENT_10_SEQ_0}\n40100 out {ACK_OUT_1}\n\
-         57500 out {SET_10_AFTER}\n57510 in {ACK_IN_1}\n57510 out {GET_AFTER}\n\
-         57520 in {ACK_IN_0}\n57600 in {RET_AMBIENT_10_SEQ_1}\n57600 out {ACK_OUT_0}\n"
+         40000 out {SET_AMBIENT_10_BODY}\n40010 in {ACK_IN_0}\n40010 out {GET_AMBIENT}\n\
+         40020 in {ACK_IN_1}\n40100 in {RET_AMBIENT_10_SEQ_1}\n40100 out {ACK_OUT_0}\n\
+         57500 out {SET_AMBIENT_10_BODY}\n57510 in {ACK_IN_0}\n57510 out {GET_AMBIENT}\n\
+         57520 in {ACK_IN_1}\n57600 in {RET_AMBIENT_10_SEQ_0}\n57600 out {ACK_OUT_1}\n"
     );
     let mut h = start(&text, xm4(), None).await;
     h.init_done().await;
@@ -463,10 +447,10 @@ fn two_refreshes_and_a_late_reply() -> String {
         .lines()
         .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
         .collect();
-    assert_eq!(refresh_outs.len(), 9);
+    assert_eq!(refresh_outs.len(), 10);
     let refresh_outs = refresh_outs.join("\n") + "\n";
     format!(
-        "{INIT}{refresh_outs}{REFRESH_OUTS_B}\
+        "{INIT}{refresh_outs}{refresh_outs}\
          30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n"
     )
 }
@@ -885,10 +869,10 @@ async fn g4_a_forgotten_reads_late_reply_equal_to_the_target_does_not_confirm_a_
         .lines()
         .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
         .collect();
-    assert_eq!(refresh_outs.len(), 9);
+    assert_eq!(refresh_outs.len(), 10);
     let refresh_outs = refresh_outs.join("\n") + "\n";
     let text = format!(
-        "{INIT}{refresh_outs}{REFRESH_OUTS_B}\
+        "{INIT}{refresh_outs}{refresh_outs}\
          30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
          36500 out {SET_AMBIENT_10_BODY}\n36505 in {RET_AMBIENT_10_SEQ_0}\n36505 out {ACK_OUT_1}\n\
          36510 in {ACK_IN_0}\n36510 out {GET_AMBIENT}\n36520 in {ACK_IN_1}\n\
@@ -920,10 +904,10 @@ async fn g5_a_forgotten_reads_late_reply_that_differs_does_not_refuse_an_applied
         .lines()
         .filter(|l| l.contains(" out 3e 0c ") || l.contains(" out 3e 0e "))
         .collect();
-    assert_eq!(refresh_outs.len(), 9);
+    assert_eq!(refresh_outs.len(), 10);
     let refresh_outs = refresh_outs.join("\n") + "\n";
     let text = format!(
-        "{INIT}{refresh_outs}{REFRESH_OUTS_B}\
+        "{INIT}{refresh_outs}{refresh_outs}\
          30000 in {RET_AMBIENT_12_SEQ_1}\n30000 out {ACK_OUT_0}\n\
          36500 out {SET_AMBIENT_10_BODY}\n36505 in {RET_AMBIENT_12_SEQ_0}\n36505 out {ACK_OUT_1}\n\
          36510 in {ACK_IN_0}\n36510 out {GET_AMBIENT}\n36520 in {ACK_IN_1}\n\

@@ -21,22 +21,12 @@ impl Session {
     /// The request that probes this device and what its reply is, or `None` when the protocol
     /// cannot build it.
     fn probe_request(&self) -> Option<(Request, Want)> {
-        // The first battery request the wire guard lets through (a code turned off there is
-        // skipped), else the firmware request, which every model answers.
-        let battery = self.askable_kinds().into_iter().find_map(|kind| {
-            let request = Request::Battery(kind);
-            self.protocol
-                .payload(&request, &self.model.caps)
-                .ok()
-                .map(|_| (request, Want::Battery(kind)))
-        });
-        battery.or_else(|| {
-            let request = Request::Firmware;
-            self.protocol
-                .payload(&request, &self.model.caps)
-                .ok()
-                .map(|_| (request, Want::Firmware))
-        })
+        let (request, want) = match self.askable_kinds().first() {
+            Some(kind) => (Request::Battery(*kind), Want::Battery(*kind)),
+            None => (Request::Firmware, Want::Firmware),
+        };
+        self.protocol.payload(&request, &self.model.caps).ok()?;
+        Some((request, want))
     }
 
     /// When the idle loop next has to look at the silence timer; `None` when no probe can be

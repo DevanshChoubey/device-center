@@ -3,11 +3,9 @@
 
     python3 crates/dc-api/tests/fixtures/refit.py v1 xm4_init_derived.txt ...
     python3 crates/dc-api/tests/fixtures/refit.py v2 xm5_init_derived.txt ...
-    python3 crates/dc-api/tests/fixtures/refit.py --keep-replies v1 xm4_settings_hosts_derived.txt
+    python3 crates/dc-api/tests/fixtures/refit.py --rust v2 ../../src/session/sony_v1/tests/v2/streams.rs
 
-`--keep-replies` removes only our request and the device's ack of it; the device's reply and our
-ack of it stay, as a frame the device sends on its own. Used for the host-list fixture, whose
-reply is what the recording scrubber and the paired-host parser are tested on.
+`--rust` refits every recording that is a string constant of a Rust file (`"# provenance: ..."`).
 
 Why: `dc-protocol` `sony/guard.rs` refuses a command with no agreeing second source, so the
 session no longer sends it and the device is never asked. The disabled commands are read from the
@@ -66,9 +64,9 @@ def escape(raw):
     return bytes(out)
 
 
-def parse(path):
+def parse(text):
     hdr, lines = [], []
-    for raw in open(path).read().splitlines():
+    for raw in text.splitlines():
         if raw.startswith('#'):
             hdr.append(raw)
             continue
@@ -116,15 +114,15 @@ def render(lines):
     return ''.join(f"{l['t']} {l['dir']} {frame(l['typ'], l['seq'], l['payload']).hex(' ')}\n" for l in lines)
 
 
-def raw_lines(path):
-    return [r for r in open(path).read().splitlines() if r.strip() and not r.startswith('#')]
+def raw_lines(text):
+    return [r for r in text.splitlines() if r.strip() and not r.startswith('#')]
 
 
-def refit(path, dialect, keep_replies=False):
-    hdr, lines = parse(path)
+def refit(text, dialect, name):
+    hdr, lines = parse(text)
     again = render(renumber(lines))
-    orig = ''.join(f"{r.split()[0]} {r.split()[1]} {' '.join(r.split()[2:])}\n" for r in raw_lines(path))
-    assert again == orig, f"{path}: round trip failed"
+    orig = ''.join(f"{r.split()[0]} {r.split()[1]} {' '.join(r.split()[2:])}\n" for r in raw_lines(text))
+    assert again == orig, f"{name}: round trip failed"
     off = disabled(dialect)
     drop = set()
     host_cmds = [i for i, l in enumerate(lines) if l['dir'] == 'out' and not l['ack']]
@@ -141,8 +139,6 @@ def refit(path, dialect, keep_replies=False):
         drop.add(i)
         drop.add(dev_acks[n])  # FIFO: the n-th ack of ours is for our n-th command
         for m, j in enumerate(dev_cmds):
-            if keep_replies:
-                break
             d = lines[j]
             if j > i and d['payload'][0] == key[1] + 1 and d['payload'][1:2] == bytes([key[2]]):
                 drop.add(j)
@@ -172,26 +168,39 @@ def refit(path, dialect, keep_replies=False):
         kept.append(l)
         for j in move.get(k, []):
             kept.append(lines[j])
-    note = '# wire-safety: removed ' + ('our request for ' if keep_replies else 'the exchange for ') + ', '.join(
+    note = '# wire-safety: removed the exchange for ' + ', '.join(
         f"{'C1' if t == 0x0c else 'C2'} {o:02x}/{s:02x}" for t, o, s in removed
-    ) + ' (turned off by the wire guard, docs/sony-id-audit.md)' + ('; the device reply stays as a frame the device sends on its own' if keep_replies else '') + '; sequence numbers and checksums recomputed by refit.py'
-    return hdr, kept, removed, note
+    ) + ' (turned off by the wire guard, docs/sony-id-audit.md)' + '; sequence numbers and checksums recomputed by refit.py'
+    if not removed:
+        print(f'{name}: nothing to remove', file=sys.stderr)
+        return text
+    print(f'{name}: removed {len(removed)} exchange(s)', file=sys.stderr)
+    hdr = [h for h in hdr if not h.startswith('# wire-safety:')] + [note]
+    return '\n'.join(hdr) + '\n' + render(renumber(kept))
+
+
+# A recording in Rust source: `const NAME: &str = "# provenance...\n\` up to the closing `";`.
+RUST = re.compile(r'const (\w+): &str = "(# provenance[^"]*)"')
+
+
+def refit_rust(source, dialect):
+    def one(m):
+        text = refit(m[2].replace('\\n\\\n', '\n').replace('\\n', '\n'), dialect, m[1])
+        body = text.rstrip('\n').replace('\n', '\\n\\\n') + '\\n'
+        return f'const {m[1]}: &str = "{body}"'
+    return RUST.sub(one, source)
 
 
 def main():
     args = sys.argv[1:]
-    keep = '--keep-replies' in args
-    args = [a for a in args if a != '--keep-replies']
-    dialect = args[0]
-    for name in args[1:]:
+    rust = '--rust' in args
+    dialect, *names = [a for a in args if a != '--rust']
+    for name in names:
         path = name if os.path.isabs(name) else os.path.join(HERE, name)
-        hdr, kept, removed, note = refit(path, dialect, keep)
-        if not removed:
-            print(f'{name}: nothing to remove', file=sys.stderr)
-            continue
-        hdr = [h for h in hdr if not h.startswith('# wire-safety:')] + [note]
-        open(path, 'w').write('\n'.join(hdr) + '\n' + render(renumber(kept)))
-        print(f'{name}: removed {len(removed)} exchange(s)', file=sys.stderr)
+        text = open(path).read()
+        out = refit_rust(text, dialect) if rust else refit(text, dialect, name)
+        if out != text:
+            open(path, 'w').write(out)
 
 
 if __name__ == '__main__':

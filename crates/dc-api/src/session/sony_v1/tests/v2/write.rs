@@ -11,8 +11,8 @@
 //! only by reading it back; upstream does not read back), the reply laid out as the named parse
 //! function reads it. Frames are computed by hand from the upstream framing algorithm
 //! (`_encodeSonyMessage`) with a scratch encoder that is not committed. The host seq follows the
-//! end of `xm5_init_derived.txt` (its last command was seq 1, so the SET is seq 0, the GET seq 1),
-//! the device seq too (its last was 1, so the reply is seq 0). The XM5 values are synthetic, as
+//! end of `xm5_init_derived.txt` (its last command was seq 0, so the SET is seq 1, the GET seq 0),
+//! the device seq too (its last was 0, so the reply is seq 1). The XM5 values are synthetic, as
 //! in the init fixture.
 
 use super::*;
@@ -36,6 +36,15 @@ const NC: &str = "1000 out 3e 0c 01 00 00 00 07 68 17 01 01 00 00 01 96 3c\n\
 1010 out 3e 0c 00 00 00 00 02 66 17 8b 3c\n\
 1020 in 3e 01 01 00 00 00 00 02 3c\n\
 1030 in 3e 0c 01 00 00 00 07 67 17 01 01 00 00 01 95 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+// derived-upstream: setPauseWhenTakenOff (`F8 01 d`, d the inverted flag: 01 = off), GET `F6 01`,
+// reply of _parsePauseWhenTakenOff `F7 01 01`.
+const PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
 1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setAudioUpsampling (`E8 01 00`: off), our GET `E6 01` (the DSEE GET, as
@@ -94,16 +103,9 @@ const STC_ON: &str = "1000 out 3e 0c 01 00 00 00 04 f8 0c 00 01 16 3c\n\
 1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 /// The session after init, idle at 1000.
-fn disabled_reason(kind: MessageType, opcode: u8, sub: u8) -> &'static str {
-    DISABLED_COMMANDS
-        .iter()
-        .find(|c| c.dialect == Dialect::V2 && c.kind == kind && c.opcode == opcode && c.sub == sub)
-        .map_or("missing row", |c| c.reason)
-}
-
 async fn ready(exchange: &str) -> Harness {
     let mut h = start_v2(&format!("{XM5_INIT}{exchange}"), xm5(), None).await;
-    init_done_v2(&mut h).await;
+    hosts_done(&mut h).await;
     h.at(1000).await;
     h
 }
@@ -157,26 +159,17 @@ async fn v2_nc_write_sends_level_one() {
 
 #[tokio::test(start_paused = true)]
 async fn v2_pause_write_confirmed() {
-    // Turned off by the wire guard (rule H): Gadgetbridge reads it with another command, so the
-    // write cannot be confirmed and is refused before any byte goes out (the stream holds no
-    // exchange: lockstep would record a frame). It used to be confirmed by a `F8 01` SET and a `F6 01` GET.
-    let h = ready("").await;
+    let h = ready(PAUSE_OFF).await;
     let outcome = h.set(Setting::PauseWhenTakenOff(false)).await;
-    assert_eq!(
-        outcome.await.unwrap(),
-        Err(ApiError::NotSupported {
-            reason: disabled_reason(MessageType::Command1, 0xf8, 0x01)
-        })
-    );
-    assert_eq!(h.state.borrow().pause_when_taken_off, pause_off());
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().pause_when_taken_off, value(false, 1030));
     settled(&h).await;
 }
 
 #[tokio::test(start_paused = true)]
-async fn v2_voice_notifications_write_on_command_2() {
-    // Turned off by the wire guard (rule H): BudsLink's `48 03` has no agreeing second source
-    // (Gadgetbridge uses another id), so the write is refused before any byte goes out. It used
-    // to be confirmed by a Command 2 SET and GET.
+async fn v2_voice_notifications_write_is_refused() {
+    // Turned off by the wire guard (rule H): BudsLink writes `48 03`, the other sources `48 01`, so
+    // the write is refused before any byte goes out (lockstep holds no exchange).
     let h = ready("").await;
     let outcome = h.set(Setting::VoiceNotifications(false)).await;
     assert_eq!(
@@ -300,7 +293,7 @@ async fn v2_wind_refused_on_dual_type() {
 #[tokio::test(start_paused = true)]
 async fn v2_ten_band_eq_write_refused() {
     let mut h = start_v2(streams::XM5_NO_EQ, model("WH-1000XM6"), None).await;
-    init_done_v2(&mut h).await;
+    hosts_done(&mut h).await;
     let refused = Err(ApiError::NotSupported { reason: TEN_BANDS });
     let outcome = h.set(Setting::EqPreset(EqPreset::Bright)).await;
     assert_eq!(outcome.await.unwrap(), refused);
@@ -315,7 +308,7 @@ async fn v2_ten_band_eq_write_refused() {
 async fn v2_listening_refused_on_adaptive_ambient_type() {
     // type `19` is read but not ported to write (v2::set_nc_asm): NotSupported, no frame
     let mut h = start_v2(streams::XM5_ASM_NA, xm5(), None).await;
-    init_done_v2(&mut h).await;
+    hosts_done(&mut h).await;
     let outcome = h
         .set(Setting::Listening(NcAsmSetting {
             mode: ListeningMode::Ambient,
@@ -371,34 +364,33 @@ async fn v2_write_before_the_support_list_is_state_unknown() {
     );
 }
 
-// S1 of the write-ordering audit, v2. W1 turns speak-to-chat on; no report comes in its ACK
-// window, so its read-back GET goes out (1010). A notification (1030, `F9 0C 00 01`) is held: it
-// never decides a write, only the reply to the GET does (1500), which confirms W1. W2 (off again)
-// is asked for right after and goes out at once: the reply to W1's GET was paid off by W1 and is
-// not taken for W2's, so the reply to W2's own GET (1530) decides. Frames computed from the
-// framing algorithm (`_encodeSonyMessage`) with a scratch script, checked against `STC_ON`'s. The
-// audit's own scenario used pause when taken off, which the wire guard turned off.
+// S1 of the write-ordering audit, v2. W1 turns pause-when-taken-off off; no report comes in its
+// ACK window, so its read-back GET goes out (1010). A notification (1030, `F9 01 01`) is held: it
+// never decides a write, only the reply to the GET does (1500), which confirms W1. W2 (back on) is
+// asked for right after and goes out at once: the reply to W1's GET was paid off by W1 and is not
+// taken for W2's, so the reply to W2's own GET (1530) decides. Frames computed by hand from the framing
+// algorithm (`_encodeSonyMessage`) with a scratch script, checked against `PAUSE_OFF`'s.
 #[tokio::test(start_paused = true)]
 async fn v2_the_reply_to_the_previous_read_back_does_not_settle_the_next_write() {
-    let exchange = "1000 out 3e 0c 01 00 00 00 04 f8 0c 00 01 16 3c\n\
+    let exchange = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
 1010 in 3e 01 00 00 00 00 00 01 3c\n\
-1010 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
 1020 in 3e 01 01 00 00 00 00 02 3c\n\
-1030 in 3e 0c 01 00 00 00 04 f9 0c 00 01 17 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f9 01 01 0b 3c\n\
 1030 out 3e 01 00 00 00 00 00 01 3c\n\
-1500 in 3e 0c 00 00 00 00 04 f7 0c 00 01 14 3c\n\
+1500 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
 1500 out 3e 01 01 00 00 00 00 02 3c\n\
-1500 out 3e 0c 01 00 00 00 04 f8 0c 01 01 17 3c\n\
+1500 out 3e 0c 01 00 00 00 03 f8 01 00 09 3c\n\
 1510 in 3e 01 00 00 00 00 00 01 3c\n\
-1510 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+1510 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
 1520 in 3e 01 01 00 00 00 00 02 3c\n\
-1530 in 3e 0c 01 00 00 00 04 f7 0c 01 01 16 3c\n\
+1530 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c\n\
 1530 out 3e 01 00 00 00 00 00 01 3c\n";
     let h = ready(exchange).await;
-    let first = h.set(Setting::SpeakToChat(true)).await;
+    let first = h.set(Setting::PauseWhenTakenOff(false)).await;
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    let second = h.set(Setting::SpeakToChat(false)).await;
+    let second = h.set(Setting::PauseWhenTakenOff(true)).await;
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.state.borrow().speak_to_chat, value(false, 1530));
+    assert_eq!(h.state.borrow().pause_when_taken_off, value(true, 1530));
     settled(&h).await;
 }

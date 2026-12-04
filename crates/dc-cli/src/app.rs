@@ -334,16 +334,15 @@ mod tests {
     use crate::render;
 
     // derived-upstream: the init exchange of the XM4 (sonySocketV1.js, c7d169b); its last frame
-    // is at 240 ms, so the status request is due at 60 240 ms.
+    // is at 260 ms, so the status request is due at 60 260 ms.
     const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
     // derived-upstream: our battery GET (the request the init sends, `_getCurrentState`) with our
-    // seq 0 after the init commands the guard still allows, as the dc-api silence tests have it
-    // (seq 0, checksum 1e).
-    const PROBE_OUT: &str = "60240 out 3e 0c 00 00 00 00 02 10 00 1e 3c\n";
-    // derived-upstream: a battery notification (NTFY 55%, device seq 0) and our ACK of it, as
+    // seq 1 after the 13 init commands, as the dc-api silence tests have it (seq 1, checksum 1f).
+    const PROBE_OUT: &str = "60260 out 3e 0c 01 00 00 00 02 10 00 1f 3c\n";
+    // derived-upstream: a battery notification (NTFY 55%, device seq 1) and our ACK of it, as
     // `NTFY_55` of the dc-api session tests, delivered at 70 s.
-    const NTFY: &str = "70000 in 3e 0c 00 00 00 00 04 13 00 37 00 5a 3c\n\
-                        70000 out 3e 01 01 00 00 00 00 02 3c\n";
+    const NTFY: &str = "70000 in 3e 0c 01 00 00 00 04 13 00 37 00 5b 3c\n\
+                        70000 out 3e 01 00 00 00 00 00 01 3c\n";
 
     fn run(rt: &Runtime, ms: u64) {
         let mut left = ms;
@@ -412,7 +411,7 @@ mod tests {
         assert!(render::header(&now).contains("connected since"));
         assert!(battery_text(&now).contains("72%"), "{}", battery_text(&now));
         assert!(!battery_text(&now).contains("stale"));
-        // 65.24 s after the link opened: judged not answering since the last frame, at 240 ms.
+        // 65.26 s after the link opened: judged not answering since the last frame, at 260 ms.
         run(&rt, 40_000);
         for shown in [
             app.device(id).unwrap(),

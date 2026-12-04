@@ -221,8 +221,8 @@ what we may send is data, checked in production.
 2. Every id we send needs two independent sources, or an observed capture from a real device
    (rule G). BudsLink alone is one source. The second source (GalaxyBudsClient, Gadgetbridge,
    mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
-   a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and `docs/sony-id-audit.md`
-   list every id and its sources.
+   a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
+   `docs/sony-id-audit.md` list every id and its sources.
 3. A new write stays disabled (a typed `Disabled` with a reason shown in the app and CLI) until it
    is verified on hardware or dual-sourced. Where a second source disagrees or names something
    else, we do not guess a corrected value: the command stays disabled until a capture settles it.

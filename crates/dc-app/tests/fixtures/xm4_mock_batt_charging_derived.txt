@@ -6,7 +6,6 @@
 # values: values from design/mock/index.html:444-451 (the xm4 device): battery 72 (:447), mode Noise Cancelling with ambient level 12 and focus on voice on (:448), equalizer Custom with Clear Bass 2 and 400 Hz to 16 kHz bands 2 3 0 -1 1 (:449; Custom is preset code a1, Custom1), DSEE on, speak-to-chat off, auto power off when taken off, two connected hosts (:450; the second host's connected byte is changed from 00 to 01), firmware 2.5.0 (:451). Clear Bass is band index 0 (upstream pins it as the 'Bass' slider, configureWindow.js:257); the 400 Hz to 16 kHz bands are indices 1 to 5.
 # frames: frames computed by hand from the upstream framing algorithm (sonySocketBase.js _encodeSonyMessage: 3e, type, seq, length as 4 bytes, payload, checksum = sum of type to payload mod 256, 3c; _encodeAck: seq = 1 - seq) with a small independent script that does not use our encoder; every changed frame's checksum is recomputed; the script first reproduced all frames of xm4_settings_hosts_derived.txt exactly. Device and host sequence numbers alternate 0/1 over their data frames in line order; an ack carries 1 - the sequence of the frame it acks.
 # source: starts from crates/dc-api/tests/fixtures/xm4_settings_hosts_derived.txt (the init exchange; DSEE off there, auto power off when taken off, speak-to-chat off, two paired hosts with made-up addresses 02:00:00:aa:00:01 and :02), with the equalizer reply, the noise-control reply, the DSEE reply and the host list changed to the mock's values
-# wire-safety: the source no longer holds our host-list request (the wire guard turns C2 36/01 off, docs/sony-id-audit.md); the device's reply in it is a frame the device sends on its own, so these screens show the paired hosts as turned off, not as two connected hosts
 # note: times are milliseconds from the link's open; the init exchange ends at 260 ms. The rig clock starts at 14:28:00Z when the link opens, so t = 1000 ms is 14:28:01. Battery pushes are NTFY frames (opcode 0x13).
 # variant: batt_charging: battery 72, status byte 01 (charging), in the init reply and the NTFY
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
@@ -55,37 +54,39 @@
 220 in 3e 0c 00 00 00 00 04 f7 05 01 00 0d 3c
 220 out 3e 01 01 00 00 00 00 02 3c
 230 in 3e 01 00 00 00 00 00 01 3c
+230 out 3e 0e 00 00 00 00 02 36 01 47 3c
 240 in 3e 0c 01 00 00 00 06 fb 05 00 01 00 02 16 3c
 240 out 3e 01 00 00 00 00 00 01 3c
+250 in 3e 01 01 00 00 00 00 02 3c
 260 in 3e 0e 00 00 00 00 3f 37 01 02 30 32 3a 30 30 3a 30 30 3a 61 61 3a 30 30 3a 30 31 01 0b 54 65 73 74 20 4c 61 70 74 6f 70 30 32 3a 30 30 3a 30 30 3a 61 61 3a 30 30 3a 30 32 01 0a 54 65 73 74 20 50 68 6f 6e 65 01 18 3c
 260 out 3e 01 01 00 00 00 00 02 3c
 360 in 3e 0c 01 00 00 00 04 13 00 48 01 6d 3c
 360 out 3e 01 00 00 00 00 00 01 3c
-60360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-60360 in 3e 01 01 00 00 00 00 02 3c
-120360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-120360 in 3e 01 00 00 00 00 00 01 3c
-180360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-180360 in 3e 01 01 00 00 00 00 02 3c
-240360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-240360 in 3e 01 00 00 00 00 00 01 3c
-300360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-300360 in 3e 01 01 00 00 00 00 02 3c
-360360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-360360 in 3e 01 00 00 00 00 00 01 3c
-420360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-420360 in 3e 01 01 00 00 00 00 02 3c
-480360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-480360 in 3e 01 00 00 00 00 00 01 3c
-540360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-540360 in 3e 01 01 00 00 00 00 02 3c
-600360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-600360 in 3e 01 00 00 00 00 00 01 3c
-660360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-660360 in 3e 01 01 00 00 00 00 02 3c
-720360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-720360 in 3e 01 00 00 00 00 00 01 3c
-780360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
-780360 in 3e 01 01 00 00 00 00 02 3c
-840360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
-840360 in 3e 01 00 00 00 00 00 01 3c
+60360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+60360 in 3e 01 00 00 00 00 00 01 3c
+120360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+120360 in 3e 01 01 00 00 00 00 02 3c
+180360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+180360 in 3e 01 00 00 00 00 00 01 3c
+240360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+240360 in 3e 01 01 00 00 00 00 02 3c
+300360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+300360 in 3e 01 00 00 00 00 00 01 3c
+360360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+360360 in 3e 01 01 00 00 00 00 02 3c
+420360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+420360 in 3e 01 00 00 00 00 00 01 3c
+480360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+480360 in 3e 01 01 00 00 00 00 02 3c
+540360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+540360 in 3e 01 00 00 00 00 00 01 3c
+600360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+600360 in 3e 01 01 00 00 00 00 02 3c
+660360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+660360 in 3e 01 00 00 00 00 00 01 3c
+720360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+720360 in 3e 01 01 00 00 00 00 02 3c
+780360 out 3e 0c 01 00 00 00 02 10 00 1f 3c
+780360 in 3e 01 00 00 00 00 00 01 3c
+840360 out 3e 0c 00 00 00 00 02 10 00 1e 3c
+840360 in 3e 01 01 00 00 00 00 02 3c

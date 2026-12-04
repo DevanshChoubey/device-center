@@ -606,10 +606,7 @@ impl Session {
         if let Some(error) = self.unreadable_list("support functions") {
             return Ok(Some(error));
         }
-        // The T2 list feeds no reading, and its request is not dual-sourced: the wire guard turns
-        // it off (docs/sony-id-audit.md), so it is not asked.
         if self.protocol.asks_support2()
-            && self.guard_off(&Request::SupportFunctions2).is_none()
             && !self
                 .ask_for_init(
                     &Request::SupportFunctions2,
