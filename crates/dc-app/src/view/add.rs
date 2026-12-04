@@ -121,7 +121,7 @@ impl Target {
                 // Nothing's over-ear models say "Headphone" in their names; the neckband and the
                 // earbuds are drawn as earbuds.
                 Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
-                Brand::Samsung | Brand::Nothing => ArtKind::Earbuds,
+                Brand::Samsung | Brand::Nothing | Brand::Soundcore => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -137,8 +137,8 @@ impl Target {
             Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
-                // The mock has no Nothing tone.
-                Brand::Nothing => ToneKind::Neutral,
+                // The mock has no Nothing or Soundcore tone.
+                Brand::Nothing | Brand::Soundcore => ToneKind::Neutral,
                 Brand::Sony => ToneKind::Sony,
             },
             None => ToneKind::Neutral,
@@ -1324,6 +1324,24 @@ mod tests {
             nothing_target("CMF Buds 2").likely_line(),
             "Likely Nothing CMF Buds 2"
         );
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-soundcore.md Task 1: the mock has no
+    // Soundcore art or tone, so a Soundcore hint draws neutral earbuds.
+    #[test]
+    fn soundcore_hint_is_neutral_earbuds() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Trail Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Liberty 4 NC",
+                brand: Brand::Soundcore,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(target.art(), ArtKind::Earbuds);
+        assert_eq!(target.tone(), ToneKind::Neutral);
     }
 
     #[test]

@@ -37,7 +37,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dcx`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
 | Nothing and CMF | Supported (Untested) | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models (22 ids), [devices.md](devices.md). **Settings in `dcx` only** (`dcx status`, `dcx set <device> nothing …`): noise control, equalizer preset, enhanced bass, low latency, in-ear detection, personalised noise cancelling, spatial audio, multipoint, and battery and firmware. The app lists the device with its battery and link and points at `dcx` (docs/m2-mock-gaps.md, G100). Some features are disabled on some models because sources disagree ([nothing-id-audit.md](nothing-id-audit.md)). No Nothing hardware here, so nothing is Verified |
-| Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
+| Soundcore | Supported (Untested) | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | Liberty 4 NC: controls in `dcx`; the app lists it (device page and battery, no controls: the mock has no Soundcore screens yet). Liberty 5 Pro: recognised only, it uses a newer protocol. Nothing is tested on Soundcore hardware, so nothing is Verified; the volume limiter, LDAC and the host list are shown, never set |
 | Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
 | Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
 | Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
@@ -132,7 +132,7 @@ Three pairs of files differ only in letter case (`NothingEara`/`NothingEarA`,
 <summary>Soundcore (<code>soundcore/</code>, 2)</summary>
 
 - Soundcore Liberty 4 NC
-- Soundcore Liberty 5 Pro
+- Soundcore Liberty 5 Pro (recognised only)
 
 </details>
 

@@ -7,6 +7,10 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Soundcore Liberty 4 NC in `dcx` (not checked on a real device): `dcx status` shows battery, firmware
+  and settings, and `dcx set <device> soundcore …` changes noise control, the equalizer, touch controls
+  and other settings, waiting for the earbuds to confirm. The app shows the earbuds with their battery
+  and points at `dcx` for settings. The Liberty 5 Pro is recognised but not supported yet.
 - Nothing and CMF earbuds, headphones and neckband in `dcx` (19 models, not checked on a real
   device): `dcx status` shows battery, firmware and settings, and `dcx set <device> nothing …`
   changes noise control, the equalizer preset, enhanced bass, low latency, in-ear detection,
@@ -15,6 +19,9 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
+- Soundcore commands are sent only from a checked list, each confirmed by a source other than BudsLink.
+  Power off, deleting user data, ringing, unpairing and the volume limit are refused
+  (`docs/soundcore-id-audit.md`).
 - Nothing and CMF commands are sent only from a checked list, each confirmed by a source other than
   BudsLink. Factory reset, firmware update, test modes, ringing and unpairing are refused. Where
   sources disagree about a model, that feature is off or read-only there and `dcx` says why

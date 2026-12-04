@@ -17,6 +17,7 @@ pub(crate) mod galaxy;
 pub(crate) mod nothing;
 pub(crate) mod reading;
 pub(crate) mod sony_v1;
+pub(crate) mod soundcore;
 pub(crate) mod watchdog;
 
 /// Capacity of a session's command channel (bounded, rule D2).

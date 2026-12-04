@@ -54,6 +54,8 @@ const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when a Nothing session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when a Nothing session is asked for a Soundcore setting.
+const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -435,6 +437,7 @@ impl Session {
         let nothing = match setting {
             Setting::Nothing(nothing) => nothing,
             Setting::Galaxy(_) => return Err(self.not_on_model(FEATURE_GALAXY)),
+            Setting::Soundcore(_) => return Err(self.not_on_model(FEATURE_SOUNDCORE)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

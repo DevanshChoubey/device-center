@@ -26,6 +26,7 @@ use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{ModelEntry, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
+use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
@@ -37,7 +38,9 @@ use crate::nothing::nothing_unreadable;
 use crate::session::galaxy::run_galaxy;
 use crate::session::nothing::run_nothing;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
+use crate::session::soundcore::run_soundcore;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::soundcore::soundcore_unreadable;
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
 /// it. A new family adds one variant and one arm in each method below.
@@ -72,6 +75,13 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// An Anker Soundcore model, reached over RFCOMM on its vendor service.
+    Soundcore {
+        /// The model's table entry.
+        model: &'static SoundcoreModel,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
 }
 
 impl SessionKind {
@@ -81,7 +91,8 @@ impl SessionKind {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. }
-            | Self::Nothing { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            | Self::Nothing { profile, .. }
+            | Self::Soundcore { profile, .. } => LinkProfile::Rfcomm { service: *profile },
         }
     }
 
@@ -100,6 +111,9 @@ impl SessionKind {
             Self::Nothing { by_name, .. } => {
                 run_nothing(link, *by_name, clock, state, commands).await
             }
+            Self::Soundcore { model, .. } => {
+                run_soundcore(link, model, clock, state, commands).await
+            }
         }
     }
 
@@ -112,6 +126,7 @@ impl SessionKind {
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
+            Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
         }
     }
 }

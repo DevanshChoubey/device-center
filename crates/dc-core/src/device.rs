@@ -30,6 +30,8 @@ pub enum Brand {
     Samsung,
     /// Nothing (Nothing and CMF).
     Nothing,
+    /// Soundcore (Anker).
+    Soundcore,
 }
 
 /// A stable 16-byte device identifier.

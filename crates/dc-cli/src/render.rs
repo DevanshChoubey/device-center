@@ -277,6 +277,14 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(nothing) = &s.nothing {
         return crate::render_nothing::lines(nothing);
     }
+    if let Some(soundcore) = &s.soundcore {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Nothing is known of this model's settings: one line, not a list of guesses.
+            let why = reading(&soundcore.ambient, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_soundcore::lines(soundcore);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -353,9 +361,9 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy or Nothing device has none of the Sony noise control and equalizer lines: its own
-    // come with `settings_lines`.
-    if s.galaxy.is_none() && s.nothing.is_none() {
+    // A Galaxy, Nothing or Soundcore device has none of the Sony noise control and equalizer lines:
+    // its own come with `settings_lines`.
+    if s.galaxy.is_none() && s.nothing.is_none() && s.soundcore.is_none() {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -424,8 +432,13 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
 /// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
 /// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    match (&s.galaxy, &s.nothing) {
-        (Some(_), _) => {
+    let earbuds = s
+        .galaxy
+        .as_ref()
+        .map(drop)
+        .or(s.soundcore.as_ref().map(drop));
+    match (earbuds, &s.nothing) {
+        (Some(()), _) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
         }
         (None, Some(_)) => format!(

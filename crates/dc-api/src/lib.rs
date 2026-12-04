@@ -20,6 +20,7 @@ mod pairing;
 mod scan;
 mod session;
 mod snapshot;
+pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;

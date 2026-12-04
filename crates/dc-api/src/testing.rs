@@ -39,6 +39,7 @@ use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
+use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
 use dc_transport::{
     BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
     parse,
@@ -213,6 +214,8 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 (uuids, None)
             } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
                 (vec![NOTHING_UUID], None)
+            } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
+                (vec![SPP_UUID, vendor_uuid(m.code)], None)
             } else {
                 let prefix = SONY_MODELS
                     .iter()

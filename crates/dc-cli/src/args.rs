@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::args_galaxy::GalaxyChange;
 use crate::args_nothing::NothingChange;
+use crate::args_soundcore::SoundcoreChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -146,6 +147,12 @@ pub(crate) enum Change {
         /// The setting.
         #[command(subcommand)]
         change: NothingChange,
+    },
+    /// Anker Soundcore settings: `dcx set <device> soundcore <setting>`.
+    Soundcore {
+        /// The setting.
+        #[command(subcommand)]
+        change: SoundcoreChange,
     },
 }
 

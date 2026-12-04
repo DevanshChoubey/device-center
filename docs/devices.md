@@ -43,6 +43,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Soundcore | Liberty 4 NC | 🟡 | — | — | | | not tested on hardware; controls in `dcx`, the app lists the device |
+| Earbuds | Soundcore | Liberty 5 Pro | — | — | — | | | recognised only: it uses a newer Soundcore protocol ([soundcore-id-audit.md](soundcore-id-audit.md)) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -193,6 +195,50 @@ Nothing plan and has not been done.
    highest).
 9. Privacy check on the recording (address, name, serial) and commit the scrubbed recording as an
    observed fixture with `provenance: observed`, model, firmware, OS and date.
+
+Notes on the Soundcore rows (nothing in them has been checked on hardware yet, but the Liberty 4 NC's
+frames are tested against a published capture of a real one):
+
+- Both models are detected from the paired device's UUIDs: the SPP UUID and the model's vendor
+  UUID, never the name (`soundcoreDevice.js`). Soundcore wins over Fast Pair when both match.
+- `dcx status` shows battery left, right and case, firmware, noise control and its levels,
+  transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
+  auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
+  soundcore <setting>` changes everything but the volume limit, LDAC, dual connection and the paired
+  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown. The app
+  lists the device with its battery and says settings are in `dcx`.
+- Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
+  state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
+  shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
+- A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
+  case reports.
+- The Rock equalizer preset and touch lock are shown and not set, because their sources are
+  disputed. The low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
+- Windows and macOS have no Bluetooth transport yet, so both models are — there.
+
+## Hardware checklist: Soundcore Liberty 4 NC (Linux)
+
+Nothing here has been done: the owner has no Soundcore device, so whoever has the earbuds runs it.
+Record each result (model, firmware, OS, BlueZ version, date) in the table above.
+
+- [ ] 1. Run `dcx --trace-frames record <id> --out <scratch>/soundcore.txt`, then
+  `dcx set <id> soundcore touch-tone off`. Does the device answer a second `01 01`, the read-back
+  of a write (plan call 1)? A published log shows an empty reply with
+  the same id to every SET. If there is no second reply and
+  no `06 01` push, every such write shows `Not confirmed`, and a later plan picks another
+  confirmation.
+- [ ] 2. What battery level does a bud in its case report? Level 0 shows "not reported" until this
+  is known (plan call 2).
+- [ ] 3. Does the 100 ms connect delay suffice on firmware 08.61?
+- [ ] 4. Does a `06 01` sound-modes push arrive when you tap the earbuds?
+- [ ] 5. Is each written setting `Confirmed`, and do the earbuds behave to match? (noise mode,
+  anc type and level, transport, transparency, wind noise, environment detection, equalizer
+  preset and custom curve, each gesture, the noise cycle, each on/off setting, auto power off)
+- [ ] 6. Privacy grep on the recording: the serial, the host names and addresses in both byte
+  orders, the device name. `dcx record` reports `unmasked 0`.
+- [ ] 7. Commit the scrubbed recording as an observed fixture
+  (`provenance: observed`, model, firmware, OS and date) with one replay test, and mark the model
+  Verified on Linux in the table above.
 
 ## Pairing a device
 

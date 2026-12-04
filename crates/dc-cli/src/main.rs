@@ -12,11 +12,13 @@ mod app;
 mod args;
 mod args_galaxy;
 mod args_nothing;
+mod args_soundcore;
 mod follow;
 mod pair;
 mod render;
 mod render_galaxy;
 mod render_nothing;
+mod render_soundcore;
 mod select;
 
 use std::fmt::Write as _;
@@ -306,6 +308,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
         Change::Nothing { change } => change.setting(s),
+        Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -381,6 +384,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Nothing(nothing) => match &s.nothing {
             Some(readings) => render_nothing::confirmed_value(readings, nothing),
             None => Err("the device has no Nothing readings".to_owned()),
+        },
+        Setting::Soundcore(soundcore) => match &s.soundcore {
+            Some(readings) => render_soundcore::confirmed_value(readings, soundcore),
+            None => Err("the device has no Soundcore readings".to_owned()),
         },
     };
     match shown {

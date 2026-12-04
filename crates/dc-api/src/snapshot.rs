@@ -144,6 +144,10 @@ pub struct DeviceSnapshot {
     /// device the battery, parts and firmware are in the generic fields above and every Sony-only
     /// field is `Unsupported`.
     pub nothing: Option<crate::nothing::NothingReadings>,
+    /// The readings only Soundcore earbuds have; `None` on every other device. On a Soundcore
+    /// device the battery, parts and firmware are in the generic fields above and every
+    /// Sony-only field is `Unsupported`.
+    pub soundcore: Option<crate::soundcore::SoundcoreReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -189,6 +193,9 @@ impl DeviceSnapshot {
             } else {
                 visit_galaxy(g, &mut StaleKeepingWrites(since));
             }
+        }
+        if let Some(s) = self.soundcore.as_mut() {
+            s.make_stale(since, end_writes);
         }
         if let Some(n) = self.nothing.as_mut() {
             n.make_stale(since, end_writes);
@@ -241,6 +248,7 @@ impl DeviceSnapshot {
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
             nothing: None,
+            soundcore: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -288,6 +296,8 @@ pub enum Setting {
     Galaxy(GalaxySetting),
     /// A Nothing or CMF setting; only a Nothing session accepts it.
     Nothing(crate::nothing::NothingSetting),
+    /// A Soundcore setting; only a Soundcore session accepts it.
+    Soundcore(crate::soundcore::SoundcoreSetting),
 }
 
 /// How a write ended.

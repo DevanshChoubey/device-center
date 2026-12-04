@@ -28,6 +28,8 @@ use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_protocol::nothing::scrub::NothingScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
+use dc_protocol::soundcore::models::is_vendor_uuid;
+use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
     TransportError, TransportEvent, render,
@@ -348,11 +350,14 @@ impl Transport for Tap {
                 };
                 let galaxy = self.galaxy_framing(addr);
                 let LinkProfile::Rfcomm { service } = profile;
-                // The service UUID identifies a Nothing link (the vendor UUID is the family's
-                // own), so it decides before the Galaxy and Sony checks.
+                // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
+                // family's or the model's own), so it decides before the Galaxy and Sony checks.
                 match galaxy {
                     _ if service == NOTHING_UUID => {
                         TapScrubber::Nothing(NothingScrubber::new(rules))
+                    }
+                    _ if is_vendor_uuid(&service) => {
+                        TapScrubber::Soundcore(SoundcoreScrubber::new(rules))
                     }
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
@@ -402,6 +407,8 @@ enum TapScrubber {
     Galaxy(GalaxyScrubber),
     /// Nothing and CMF frames.
     Nothing(NothingScrubber),
+    /// Soundcore frames, both directions.
+    Soundcore(SoundcoreScrubber),
 }
 
 impl TapScrubber {
@@ -410,6 +417,7 @@ impl TapScrubber {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
             TapScrubber::Nothing(s) => s.push(bytes),
+            TapScrubber::Soundcore(s) => s.push(bytes),
         }
     }
 
@@ -418,6 +426,7 @@ impl TapScrubber {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
             TapScrubber::Nothing(s) => s.finish(),
+            TapScrubber::Soundcore(s) => s.finish(),
         }
     }
 }

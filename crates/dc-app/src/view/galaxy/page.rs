@@ -329,7 +329,8 @@ fn refusal_for<'a>(
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)
         | Setting::VoiceNotifications(_)
-        | Setting::Nothing(_) => None,
+        | Setting::Nothing(_)
+        | Setting::Soundcore(_) => None,
     }
 }
 
