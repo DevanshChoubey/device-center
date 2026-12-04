@@ -9,7 +9,8 @@
 #   line: direction (> to the earbuds, < from them), command, body.
 # Changed: the serial number is replaced by ASCII zeros; the HearID curves (a hearing test result) by
 #   0x78 and the test time by zeros. Left out: the paired devices, the equalizer writes made while
-#   HearID was on, and the commands this app never sends.
+#   HearID was on, and the other commands this app never sends. Touch lock (0486) is kept as evidence:
+#   the earbuds answer it, but nothing here shows the setting change, so the app does not send it.
 > 0101
 < 0101 01 01 05 05 01 01 30 38 2e 36 31 30 38 2e 36 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 2e 31 2e 36 fe fe 89 8a 86 7e 73 6f 71 77 78 3c ff ff ff ff ff ff ff ff ff ff 02 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 00 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 12 11 66 11 66 11 32 11 33 11 45 11 44 00 f1 00 f0 33 02 10 00 01 00 01 03 00 00 00 00 ff ff 05 31 00 00 00 01 00 00 01 01 00 4b 01 01 01 01 00 01 01 ff
 > 017f
