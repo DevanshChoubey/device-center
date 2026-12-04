@@ -239,7 +239,7 @@ fn error_text_names_no_payload() {
 }
 
 proptest! {
-    // Round trip: what encode builds, the decoder reads back, in any chunking.
+    // Round trip: what the encoder builds, the decoder reads back, in any chunking.
     #[test]
     fn encode_decode_round_trip(
         kind in any::<u16>(),
@@ -247,7 +247,7 @@ proptest! {
         payload in proptest::collection::vec(any::<u8>(), 0..=64),
         split in 1usize..16,
     ) {
-        let wire = encode(kind, seq, &payload).unwrap();
+        let wire = frame_bytes(kind, seq, &payload).unwrap();
         let chunks: Vec<&[u8]> = wire.chunks(split).collect();
         let frames = decode_all(&chunks);
         prop_assert_eq!(

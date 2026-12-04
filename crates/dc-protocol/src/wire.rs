@@ -59,6 +59,18 @@ pub enum Source {
         /// The date it was read.
         date: &'static str,
     },
+    /// Another client's source or notes, read on a date (`derived-doc`), for a protocol whose
+    /// commands are 16-bit ids with no sub-id (Nothing). Checked with [`Source::agrees_id`].
+    Command {
+        /// The identifier or row as written there.
+        name: &'static str,
+        /// The command id it names.
+        id: u16,
+        /// The URL of the file at a pinned commit, with a line anchor.
+        url: &'static str,
+        /// The date it was read.
+        date: &'static str,
+    },
     /// A capture from a real device (rule on `observed`): the committed file that holds it.
     Observed {
         /// Path of the committed capture, relative to the repository root.
@@ -83,7 +95,22 @@ impl Source {
                 sub: their_sub,
                 ..
             } => theirs == opcode && Some(their_sub) == sub,
+            // A 16-bit command id says nothing about an opcode byte: see `agrees_id`.
+            Source::Command { .. } => false,
             Source::Observed { capture } => !capture.is_empty(),
+        }
+    }
+
+    /// Whether this source names the same 16-bit command id. Only [`Source::Command`] and a
+    /// capture can.
+    #[must_use]
+    pub fn agrees_id(&self, id: u16) -> bool {
+        match *self {
+            Source::Command { id: theirs, .. } => theirs == id,
+            Source::Observed { capture } => !capture.is_empty(),
+            Source::GalaxyBudsClient { .. }
+            | Source::Gadgetbridge { .. }
+            | Source::DerivedDoc { .. } => false,
         }
     }
 
@@ -93,7 +120,8 @@ impl Source {
         match *self {
             Source::GalaxyBudsClient { name, .. }
             | Source::Gadgetbridge { name, .. }
-            | Source::DerivedDoc { name, .. } => name,
+            | Source::DerivedDoc { name, .. }
+            | Source::Command { name, .. } => name,
             Source::Observed { capture } => capture,
         }
     }

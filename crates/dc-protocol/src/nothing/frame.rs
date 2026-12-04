@@ -16,6 +16,8 @@
 
 use thiserror::Error;
 
+use super::guard::{self, Refusal};
+
 /// Start byte of every frame (`HEADER_MAGIC[0]`, `nothingBudsSocket.js:13`).
 const MAGIC: u8 = 0x55;
 /// The control word of the frames we send: `60 01` (`HEADER_MAGIC[1..]`), bit `0x20` set.
@@ -67,6 +69,9 @@ pub enum FrameError {
         /// The announced (or requested) total length in bytes.
         len: usize,
     },
+    /// The wire guard refused the command: it is never sent.
+    #[error("{0}")]
+    Refused(Refusal),
 }
 
 /// CRC-16/MODBUS: init `0xFFFF`, reflected polynomial `0xA001`, no final xor. The same function
@@ -93,11 +98,18 @@ pub fn next_seq(seq: u8) -> u8 {
     if seq >= 250 { 1 } else { seq.saturating_add(1) }
 }
 
-/// Encodes a frame for sending, with its CRC.
+/// Encodes a frame for sending, with its CRC. The wire guard checks the command id first.
 ///
 /// # Errors
-/// [`FrameError::TooLong`] when the payload is over [`MAX_PAYLOAD_BYTES`].
+/// - [`FrameError::Refused`] for a command id this app does not send ([`guard::check`]).
+/// - [`FrameError::TooLong`] when the payload is over [`MAX_PAYLOAD_BYTES`].
 pub fn encode(kind: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, FrameError> {
+    guard::check(kind).map_err(FrameError::Refused)?;
+    frame_bytes(kind, seq, payload)
+}
+
+/// The bytes of a frame, unchecked. Private: only [`encode`] and this codec's tests call it.
+fn frame_bytes(kind: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, FrameError> {
     let total = HEADER_LEN
         .saturating_add(payload.len())
         .saturating_add(CRC_LEN);

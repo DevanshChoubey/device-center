@@ -12,7 +12,9 @@
 
 use thiserror::Error;
 
-use super::frame::Frame;
+use super::frame::{Frame, FrameError, encode};
+use super::guard;
+use super::models::NothingModel;
 
 /// Message types (`PayloadType`, `nothingBudsConfig.js:51-135`). Requests are `0xC0xx`, setters
 /// `0xF0xx`, replies the request with bit 15 cleared, pushes `0xE0xx`.
@@ -294,6 +296,17 @@ impl Request {
                 vec![u8::from(*on)]
             }
         }
+    }
+
+    /// The frame to send to a device of this `model` (`None` while it is not known), checked by
+    /// the wire guard. This is how a request becomes bytes for a device.
+    ///
+    /// # Errors
+    /// [`FrameError::Refused`] when the guard refuses the command, or its feature is turned off on
+    /// the model.
+    pub fn frame(&self, model: Option<&NothingModel>, seq: u8) -> Result<Vec<u8>, FrameError> {
+        guard::check_request(*self, model).map_err(FrameError::Refused)?;
+        encode(self.kind(), seq, &self.payload())
     }
 
     /// The type of the reply to this request: the request with bit 15 cleared.
