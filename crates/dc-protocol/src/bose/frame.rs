@@ -17,6 +17,8 @@
 
 use thiserror::Error;
 
+use super::guard::{self, Refusal};
+
 /// What a frame asks or reports (`Operator`, `boseBudsConfig.js:21-30`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
@@ -99,16 +101,32 @@ pub enum FrameError {
     /// An operator that has no code of its own.
     #[error("operator {0:#04x} is not one we can send")]
     UnknownOperator(u8),
+    /// The wire guard refused the function or operator.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 const HEADER: usize = 4;
 
-/// Builds a frame (`_encodeBose`, :104-114). The flags nibble is sent as 0, as upstream does.
+/// Builds a frame to send (`_encodeBose`, :104-114). The flags nibble is sent as 0, as upstream
+/// does.
 ///
 /// # Errors
-/// [`FrameError::PayloadTooLong`] over 255 bytes, [`FrameError::UnknownOperator`] for an
-/// operator that is not one of the eight.
+/// [`FrameError::Refused`] for a frame that is not one we send ([`guard::check`]),
+/// [`FrameError::PayloadTooLong`] over 255 bytes, [`FrameError::UnknownOperator`] for an operator
+/// that is not one of the eight.
 pub fn encode(function: u16, operator: Operator, payload: &[u8]) -> Result<Vec<u8>, FrameError> {
+    let frame = layout(function, operator, payload)?;
+    guard::check(function, operator)?;
+    Ok(frame)
+}
+
+/// The bytes of a frame, in either direction.
+pub(super) fn layout(
+    function: u16,
+    operator: Operator,
+    payload: &[u8],
+) -> Result<Vec<u8>, FrameError> {
     if let Operator::Unknown(raw) = operator {
         return Err(FrameError::UnknownOperator(raw));
     }
@@ -201,7 +219,7 @@ mod tests {
             ),
         ];
         for (f, op, payload, want) in cases {
-            assert_eq!(encode(f, op, payload).as_deref(), Ok(want), "{f:#06x}");
+            assert_eq!(layout(f, op, payload).as_deref(), Ok(want), "{f:#06x}");
         }
     }
 
@@ -236,7 +254,7 @@ mod tests {
         let frames = Decoder::new().push(&[0x00, 0x05, 0x0a, 0x00]);
         assert_eq!(frames[0].operator, Operator::Unknown(0x0a));
         assert_eq!(
-            encode(5, Operator::Unknown(0x0a), &[]),
+            layout(5, Operator::Unknown(0x0a), &[]),
             Err(FrameError::UnknownOperator(0x0a))
         );
     }
@@ -271,10 +289,10 @@ mod tests {
     #[test]
     fn payload_too_long_is_an_error() {
         assert_eq!(
-            encode(1, Operator::Set, &[0; 256]),
+            layout(1, Operator::Set, &[0; 256]),
             Err(FrameError::PayloadTooLong { len: 256 })
         );
-        assert!(encode(1, Operator::Set, &[0; 255]).is_ok());
+        assert!(layout(1, Operator::Set, &[0; 255]).is_ok());
     }
 
     proptest! {
@@ -286,7 +304,7 @@ mod tests {
             cut in 0usize..300,
         ) {
             let operator = Operator::from_nibble(op);
-            let raw = encode(function, operator, &payload).unwrap();
+            let raw = layout(function, operator, &payload).unwrap();
             let want = Frame { function, operator, flags: 0, payload };
             let at = cut.min(raw.len());
             let mut d = Decoder::new();

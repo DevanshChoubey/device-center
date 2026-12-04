@@ -1,0 +1,26 @@
+# provenance: observed
+# model: QuietComfort 35 (400C)
+# firmware: 3.0.3
+# os: Linux, Fedora Bluefin 44 (BudsLink)
+# date: 2026-08-04
+# source: https://github.com/user-attachments/files/30722080/qc35.log
+#   (attached to https://github.com/maniacx/BudsLink/issues/70), read 2026-12-05
+# What this is: the frames of that log whose function this app sends or reads, one per line:
+#   milliseconds since the first one, direction (> to the device, < from it), the frame.
+# Left out: the serial number, names, Bluetooth addresses, paired devices and every other function.
+0 > 00 01 01 00
+24 < 00 01 03 05 31 2e 30 2e 34
+24 > 00 05 01 00
+46 < 00 05 03 05 33 2e 30 2e 33
+97 > 02 02 01 00
+118 < 02 02 03 01 46
+133 > 02 05 01 00
+147 < 02 05 04 01 04
+148 > 01 06 01 00
+167 < 01 06 03 02 01 0b
+168 > 01 0b 01 00
+178 < 01 0b 04 01 04
+179 > 01 03 01 00
+200 < 01 03 03 05 a1 00 04 c3 de
+201 > 01 04 01 00
+223 < 01 04 03 01 b4

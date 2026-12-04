@@ -4,7 +4,10 @@
 
 //! Bose BMAP protocol (ported from BudsLink).
 
+#[cfg(test)]
+mod captures;
 pub mod frame;
+pub mod guard;
 pub mod messages;
 pub mod models;
 pub mod scrub;

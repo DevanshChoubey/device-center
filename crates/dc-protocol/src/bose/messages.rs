@@ -12,6 +12,7 @@
 use thiserror::Error;
 
 use super::frame::{Frame, FrameError, Operator, encode};
+use super::guard::{Refusal, check_model};
 use super::models::{AnrValues, BoseCaps, BoseModel, SidetoneValues};
 
 /// Function ids (`CommandType`, `boseBudsConfig.js:38-77`).
@@ -575,6 +576,9 @@ pub enum MessageError {
     /// The frame could not be built.
     #[error(transparent)]
     Frame(#[from] FrameError),
+    /// The wire guard turns the request off on this model.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 fn bool_byte(b: bool) -> u8 {
@@ -588,15 +592,23 @@ fn out_of_range(what: &'static str, raw: impl Into<i32>) -> MessageError {
     }
 }
 
-/// The framed bytes of a request.
+/// The framed bytes of a request to `model`.
 ///
 /// # Errors
-/// [`MessageError::NotOnModel`] for a feature the caps lack, [`MessageError::OutOfRange`] for a
-/// value outside its set.
+/// [`MessageError::NotOnModel`] for a feature the model lacks, [`MessageError::OutOfRange`] for a
+/// value outside its set, [`MessageError::Refused`] for a request the wire guard turns off on this
+/// model.
+pub fn encode_request(request: &Request, model: &BoseModel) -> Result<Vec<u8>, MessageError> {
+    let (function, operator, payload) = parts(request, &model.caps)?;
+    check_model(function, operator, model)?;
+    Ok(encode(function, operator, &payload)?)
+}
+
+/// The function, operator and payload of a request.
 #[expect(clippy::too_many_lines, reason = "one arm per request")]
-pub fn encode_request(request: &Request, caps: &BoseCaps) -> Result<Vec<u8>, MessageError> {
+fn parts(request: &Request, caps: &BoseCaps) -> Result<(u16, Operator, Vec<u8>), MessageError> {
     use function as f;
-    let (func, op, payload) = match *request {
+    Ok(match *request {
         Request::Init => (f::INIT, Operator::Get, vec![]),
         Request::Notifications => {
             let mut p = vec![0x01];
@@ -731,8 +743,7 @@ pub fn encode_request(request: &Request, caps: &BoseCaps) -> Result<Vec<u8>, Mes
             }
             (f::AUTO_POWER_OFF, Operator::SetGet, vec![minutes])
         }
-    };
-    Ok(encode(func, op, &payload)?)
+    })
 }
 
 fn flag(on: bool, what: &'static str) -> Result<(), MessageError> {
@@ -784,13 +795,14 @@ pub fn request_function(request: &Request) -> u16 {
 }
 
 /// The notification blocks to subscribe (`_setNotificationByBlock` :433-455): blocks 0, 1, 5, 9,
-/// plus 31 with audio modes. Block b sets bit `b % 8` of byte `3 - b / 8`. Upstream's block 4
-/// (models with multipoint) is deliberately not subscribed (call 5): nothing ported reads it and
-/// its pushes carry other devices' identities.
+/// plus 31 with audio modes. Block b sets bit `b % 8` of byte `3 - b / 8`. Our deviations: block 2
+/// (battery and in-ear) is added, as the vendor's app subscribes it, and upstream's block 4
+/// (models with multipoint) is left out (call 5): nothing ported reads it and its pushes carry
+/// other devices' identities.
 #[must_use]
 pub fn notification_blocks(caps: &BoseCaps) -> [u8; 4] {
     let mut out = [0u8; 4];
-    let mut blocks = vec![0u8, 1, 5, 9];
+    let mut blocks = vec![0u8, 1, 2, 5, 9];
     if caps.audio_modes.is_some() {
         blocks.push(31);
     }
@@ -939,7 +951,16 @@ fn decode_payload(function: u16, p: &[u8], model: &BoseModel) -> Result<Message,
         f::AUTO_PAUSE => Message::AutoPause(strict_bool(first, "auto pause")?),
         f::AUTO_TRANSPARENCY => Message::AutoTransparency(strict_bool(first, "auto transparency")?),
         f::VOICE_PROMPTS => Message::VoicePrompts(decode_voice(p)?),
-        f::AUTO_POWER_OFF => Message::AutoPowerOff(first),
+        // The vendor's app reads a longer reply as a two-byte time; no model listed here sends one.
+        f::AUTO_POWER_OFF => match p {
+            [minutes] => Message::AutoPowerOff(*minutes),
+            _ => {
+                return Err(MessageError::BadLength {
+                    what: "auto power off",
+                    len,
+                });
+            }
+        },
         _ => {
             return Ok(Message::Unknown {
                 function,
@@ -1046,6 +1067,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::bose::frame::layout;
     use crate::bose::models::{BOSE_MODELS, BoseModelId, model_by_id};
 
     fn qcue() -> &'static BoseModel {
@@ -1076,14 +1098,16 @@ mod tests {
         decode(f, m)
     }
     fn req(r: Request, m: &BoseModel) -> Result<Vec<u8>, MessageError> {
-        encode_request(&r, &m.caps)
+        encode_request(&r, m)
     }
 
     // derived-upstream: boseBudsSocket.js _setNotificationByBlock (:433-455), c7d169b, computed
     // by hand: block b sets bit b%8 of byte 3-b/8; blocks 0,1,5,9 = 00 00 02 23, block 31 = 80.
+    // derived-doc: the vendor's app also subscribes block 2 (battery, in-ear): its mask is
+    // 80 04 22 B7 (earshot bmap-from-bose-app-13.3.4.md, 2da98aa, read 2026-12-05), so 23 is 27.
     #[test]
     fn notification_blocks_per_model() {
-        assert_eq!(notification_blocks(&qcue().caps), [0x80, 0x00, 0x02, 0x23]);
+        assert_eq!(notification_blocks(&qcue().caps), [0x80, 0x00, 0x02, 0x27]);
         for id in [
             BoseModelId::Qc35,
             BoseModelId::Qc35Ii,
@@ -1094,7 +1118,7 @@ mod tests {
         ] {
             assert_eq!(
                 notification_blocks(&model_by_id(id).caps),
-                [0, 0, 0x02, 0x23]
+                [0, 0, 0x02, 0x27]
             );
         }
     }
@@ -1132,11 +1156,13 @@ mod tests {
             (Request::GetAutoPowerOff, [0x01, 0x04, 0x01, 0]),
         ];
         for (r, want) in cases {
-            assert_eq!(
-                encode_request(&r, &qcue().caps).as_deref(),
-                Ok(&want[..]),
-                "{r:?}"
-            );
+            // Earbuds are not asked whether they charge (guard `OFF`); the bytes are the same.
+            let model = if r == Request::GetCharging {
+                qcuh()
+            } else {
+                qcue()
+            };
+            assert_eq!(encode_request(&r, model).as_deref(), Ok(&want[..]), "{r:?}");
             assert_eq!(
                 u16::from_be_bytes([want[0], want[1]]),
                 request_function(&r),
@@ -1145,7 +1171,7 @@ mod tests {
         }
         assert_eq!(
             req(Request::Notifications, qcue()).as_deref(),
-            Ok(&[0x09, 0x02, 0x02, 0x05, 0x01, 0x80, 0x00, 0x02, 0x23][..])
+            Ok(&[0x09, 0x02, 0x02, 0x05, 0x01, 0x80, 0x00, 0x02, 0x27][..])
         );
     }
 
@@ -1154,27 +1180,26 @@ mod tests {
     #[test]
     fn set_requests_match_upstream() {
         let b = |r, m| req(r, m).unwrap();
+        // The level is not written (guard `OFF`), so only its layout is checked here.
+        let unsent = |r: Request| {
+            let (function, operator, payload) = parts(&r, &qcue().caps).unwrap();
+            layout(function, operator, &payload).unwrap()
+        };
         assert_eq!(b(Request::SetAnr(AnrMode::High), qc35()), [1, 6, 2, 1, 1]);
         assert_eq!(b(Request::SetAnr(AnrMode::Low), qc35()), [1, 6, 2, 1, 3]);
         assert_eq!(b(Request::SetAnr(AnrMode::Off), qc35()), [1, 6, 2, 1, 0]);
         assert_eq!(
-            b(
-                Request::SetCnc {
-                    level: 7,
-                    enabled: true
-                },
-                qcue()
-            ),
+            unsent(Request::SetCnc {
+                level: 7,
+                enabled: true
+            }),
             [1, 5, 2, 2, 3, 1]
         );
         assert_eq!(
-            b(
-                Request::SetCnc {
-                    level: 10,
-                    enabled: false
-                },
-                qcue()
-            ),
+            unsent(Request::SetCnc {
+                level: 10,
+                enabled: false
+            }),
             [1, 5, 2, 2, 0, 0]
         );
         assert_eq!(
