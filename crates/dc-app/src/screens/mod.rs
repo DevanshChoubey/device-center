@@ -77,6 +77,7 @@
 
 pub mod add;
 pub mod add_dialogs;
+mod bar;
 mod chrome;
 pub mod confirm;
 pub mod galaxy;
@@ -86,6 +87,7 @@ pub mod home;
 mod rail;
 pub mod settings;
 pub mod shell;
+mod sidebar;
 pub mod sub;
 
 pub use shell::shell;
