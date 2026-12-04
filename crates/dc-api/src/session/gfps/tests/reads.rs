@@ -3,6 +3,7 @@
 use dc_core::{DeviceClass, LinkState};
 
 use super::*;
+use crate::SettingsSupport;
 
 const ALL_MODES: [AncState; 4] = [
     AncState::Off,
@@ -325,4 +326,53 @@ async fn unpushed_firmware_and_model_id_become_not_reported() {
         s.gfps.as_ref().unwrap().model_id,
         error(ReadError::NotReported)
     );
+}
+
+// observed: Redmi Buds 5 (dc-protocol gfps/captures/battery.txt). They are earbuds, and the one byte they
+// send is no level, so it must not make them headphones with one battery.
+#[tokio::test(start_paused = true)]
+async fn one_byte_that_is_no_level_does_not_name_the_parts() {
+    let text = format!(
+        "# provenance: observed\n10 in {}\n20 in {}\n21 out {OUT_GET}\n",
+        frame_hex(0x03, 0x03, &[0xfe]),
+        frame_hex(0x03, 0x03, &[0x57, 0x41, 0x7f])
+    );
+    let mut h = start(&text, None).await;
+    h.at(15).await;
+    let s = h.state.borrow().clone();
+    assert_eq!((s.class, s.parts.len(), s.battery.len()), (None, 0, 0));
+    let s = h.until("the battery", |s| !s.battery.is_empty()).await;
+    assert_eq!(s.class, Some(dc_core::DeviceClass::Earbuds));
+}
+
+// rule H6: no capture shows the GET answered on an idle link, and several devices never answer it
+// (docs/gfps-id-audit.md), so a quiet device is asked nothing and is never shown as not responding
+#[tokio::test(start_paused = true)]
+async fn a_quiet_device_is_not_asked_and_not_called_silent() {
+    for text in [BUDS, HEADPHONES] {
+        let mut h = start(text, None).await;
+        h.until("the battery", |s| !s.battery.is_empty()).await;
+        h.at(400_000).await;
+        let s = h.state.borrow().clone();
+        assert_eq!(s.silence, crate::Silence::Answering);
+        assert!(matches!(s.link, dc_core::LinkState::Connected { .. }));
+        h.close().await;
+        let (_, transport, _) = h.ended().await;
+        // a request would be a mismatch
+        assert_eq!(transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// rule A1: only a device that reports noise control has a setting `dcx` can change
+#[tokio::test(start_paused = true)]
+async fn only_a_device_with_noise_control_has_settings() {
+    for (text, settings) in [
+        (BUDS, SettingsSupport::CliOnly),
+        (HEADPHONES, SettingsSupport::ReadingsOnly),
+    ] {
+        let h = start(text, None).await;
+        h.at(10_000).await;
+        assert_eq!(h.state.borrow().settings, settings);
+        h.close().await;
+    }
 }

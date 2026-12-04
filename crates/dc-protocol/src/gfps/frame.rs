@@ -11,6 +11,8 @@
 
 use thiserror::Error;
 
+use super::guard::{self, Refusal};
+
 /// Bytes before the payload: group, code and the two length bytes.
 const HEADER_BYTES: usize = 4;
 
@@ -37,13 +39,26 @@ pub enum FrameError {
         /// The announced or given payload length.
         len: usize,
     },
+    /// The wire guard refuses to send this message.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 /// Encodes one frame for sending.
 ///
 /// # Errors
-/// [`FrameError::TooLong`] when the payload is longer than [`MAX_PAYLOAD_BYTES`].
+/// [`FrameError::Refused`] for a message this app does not send (see [`super::guard`]).
 pub fn encode(frame: &Frame) -> Result<Vec<u8>, FrameError> {
+    guard::check(frame)?;
+    assemble(frame)
+}
+
+/// The bytes of a frame, whatever its message. Never for sending: the scrubber rebuilds recorded
+/// frames with it, and a recording can hold messages this app does not send.
+///
+/// # Errors
+/// [`FrameError::TooLong`] when the payload is longer than [`MAX_PAYLOAD_BYTES`].
+pub(super) fn assemble(frame: &Frame) -> Result<Vec<u8>, FrameError> {
     let len = frame.payload.len();
     if len > MAX_PAYLOAD_BYTES {
         return Err(FrameError::TooLong { len });
@@ -182,7 +197,7 @@ mod tests {
             "0x0100 is 256, not 1"
         );
         assert_eq!(
-            encode(&frame(0x03, 0x09, &[0x41; 256])).map(|b| b.get(2..4).map(<[u8]>::to_vec)),
+            assemble(&frame(0x03, 0x09, &[0x41; 256])).map(|b| b.get(2..4).map(<[u8]>::to_vec)),
             Ok(Some(vec![0x01, 0x00]))
         );
     }
@@ -231,7 +246,7 @@ mod tests {
         );
         assert_eq!(d.dropped(), 14);
         assert_eq!(
-            encode(&frame(0x03, 0x09, &[0; 1025])),
+            assemble(&frame(0x03, 0x09, &[0; 1025])),
             Err(FrameError::TooLong { len: 1025 })
         );
     }
@@ -263,7 +278,7 @@ mod tests {
             cuts in proptest::collection::vec(any::<usize>(), 0..6),
         ) {
             let f = frame(group, code, &payload);
-            let bytes = encode(&f).unwrap();
+            let bytes = assemble(&f).unwrap();
             let mut points: Vec<usize> = cuts.iter().map(|c| c.checked_rem(bytes.len().saturating_add(1)).unwrap_or(0)).collect();
             points.sort_unstable();
             let mut d = Decoder::new();

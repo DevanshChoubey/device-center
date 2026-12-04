@@ -15,7 +15,7 @@ use dc_core::{
     Battery, Clock, DeviceId, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp,
     WriteState,
 };
-use dc_protocol::gfps::frame::{Frame, encode};
+use dc_protocol::gfps::frame::Frame;
 use dc_protocol::model::GFPS_UUID;
 use dc_transport::{BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -28,6 +28,7 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{AncState, ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod confirm;
 mod ordering;
 mod reads;
 mod writes;
@@ -69,6 +70,15 @@ pub(super) fn hex_of(bytes: &[u8]) -> String {
         .join(" ")
 }
 
+/// The bytes of a frame the device sends. The session's own encoder refuses those: they are not
+/// messages this app sends.
+pub(super) fn raw(frame: &Frame) -> Vec<u8> {
+    let len = u16::try_from(frame.payload.len()).unwrap().to_be_bytes();
+    let mut bytes = vec![frame.group, frame.code, len[0], len[1]];
+    bytes.extend_from_slice(&frame.payload);
+    bytes
+}
+
 /// A fixture frame line body: the `group`, `code` and `payload` as a message frame.
 pub(super) fn frame_hex(group: u8, code: u8, payload: &[u8]) -> String {
     let frame = Frame {
@@ -76,7 +86,7 @@ pub(super) fn frame_hex(group: u8, code: u8, payload: &[u8]) -> String {
         code,
         payload: payload.to_vec(),
     };
-    hex_of(&encode(&frame).unwrap())
+    hex_of(&raw(&frame))
 }
 
 pub(super) struct Harness {

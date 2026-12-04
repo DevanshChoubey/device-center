@@ -9,9 +9,10 @@ fn noise(state: AncState) -> Setting {
     Setting::Gfps(GfpsSetting::NoiseControl(state))
 }
 
-// derived-upstream: gfpsSocket.js:sendAncState :167-188 (the SET echoes the notification's version,
-// UI toggles and settable byte, and the target bit), c7d169b
-const OUT_SET_TRANSPARENCY: &str = "08 12 00 04 01 e8 e8 80";
+// observed: Pixel Buds Pro 2, dc-protocol gfps/captures/noise_control.txt (the notification's version,
+// UI toggles and settable byte, the target bit, then 16 zero bytes)
+const OUT_SET_TRANSPARENCY: &str =
+    "08 12 00 14 01 e8 e8 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
 
 fn buds_with(tail: &str) -> String {
     let base = BUDS
@@ -84,11 +85,12 @@ async fn write_before_notify_is_refused_and_sends_nothing() {
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: gfpsSocket.js:_parseData :129-149 (the settable byte lists the accepted
-// states), c7d169b; the refusal is our plan call 4
+// derived-doc: https://developers.google.com/nearby/fast-pair/specifications/extensions/hearablecontrols
+// (the "UI toggles" byte lists the states the device offers), read 2026-12-05; the refusal is our plan
+// call 4
 #[tokio::test(start_paused = true)]
 async fn write_to_unsettable_mode_is_refused() {
-    let notify = frame_hex(0x08, 0x13, &[0x01, 0xe8, 0x28, 0x08]);
+    let notify = frame_hex(0x08, 0x13, &[0x01, 0x28, 0x28, 0x08]);
     let text = format!(
         "# provenance: derived-upstream\n10 in {}\n11 out {OUT_GET}\n20 in {notify}\n",
         frame_hex(0x03, 0x03, &[0x57, 0x41, 0x7f])

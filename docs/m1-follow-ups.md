@@ -206,8 +206,6 @@ models stay Untested.
 - Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
 - Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
   direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
-- The Fast Pair and Nothing kind order is documented only: this branch has no Fast Pair, so
-  "Nothing wins over Fast Pair" is checked when the two branches meet.
 - A push of a different value while a write waits ends the write as `NotConfirmed`, the
   conservative direction; a hardware run may show pushes that arrive late and need a tolerance.
 - `dcx status` on a Nothing device prints "Equalizer" where the plan's sketch said "EQ", for
@@ -261,11 +259,9 @@ models stay Untested.
 
 ## Fast Pair (plan `2026-11-30-brand-gfps`)
 
-- Owner check: Task 12, the Fast Pair hardware checklist in `docs/devices.md`. It also decides
-  whether the device pushes a `0x13` after the SET (plan call 4) and which devices answer the GET.
-- Acknowledgement and negative acknowledgement frames (`ff 01`, `ff 02`) are decoded as `Unknown`
-  today and settle nothing (plan call 6); decode them from the Fast Pair specification
-  (derived-doc) once a capture shows what they carry.
+- Owner check: the Fast Pair hardware checklist in `docs/devices.md`. No device other than Pixel Buds has been
+  seen answering the noise control messages (`docs/gfps-id-audit.md`).
+- The battery is not asked for: a device that never sends it shows none, and its noise control is not read.
 - Remaining battery time and the active components (the other `03` messages the spec defines) are
   not read.
 - Ring and find my device behind a sensitive-action confirmation (rule A4: it names the device,
@@ -289,8 +285,6 @@ models stay Untested.
   no controls" though `dcx` reads and sets it. It needs a mock state, then a `Recognition` variant.
 - Battery count change mid-link: the owner check (Task 12) should note whether any device changes
   the count. Re-learning the parts would be a deviation decided on observed evidence.
-- A `0x13` that answers a refresh GET settles a pending write as not confirmed (truthful but
-  spurious); either skip refresh while a write is pending or test the race.
 - Plan hygiene: give `docs/superpowers/plans/2026-11-30-brand-gfps.md` an "Owner rulings" section
   naming the cross-brand rulings it is bound by (nested CLI, brand-first precedence, no owner
   device so Untested).

@@ -424,6 +424,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
              for it to finish and try again."
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
+        ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {

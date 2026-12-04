@@ -13,44 +13,47 @@ use super::*;
 use crate::GfpsSetting;
 use crate::session::gfps::{Session, Stop};
 
-fn noise(state: AncState) -> Setting {
+pub(super) fn noise(state: AncState) -> Setting {
     Setting::Gfps(GfpsSetting::NoiseControl(state))
 }
 
 /// `08 13` with version 1, toggles `toggles`, settable `e8` and the state bit `bit`.
-fn notify(toggles: u8, bit: u8) -> Vec<u8> {
+pub(super) fn notify(toggles: u8, bit: u8) -> Vec<u8> {
     let frame = Frame {
         group: 0x08,
         code: 0x13,
         payload: vec![0x01, toggles, 0xe8, bit],
     };
-    encode(&frame).unwrap()
+    raw(&frame)
 }
 
 /// The `08 12` SET the session echoes: toggles from the last `08 13`, the target bit.
-fn set_frame(toggles: u8, bit: u8) -> Vec<u8> {
+/// The 16 reserved bytes are observed (`dc-protocol` `gfps/captures/noise_control.txt`).
+pub(super) fn set_frame(toggles: u8, bit: u8) -> Vec<u8> {
+    let mut payload = vec![0x01, toggles, 0xe8, bit];
+    payload.resize(20, 0);
     let frame = Frame {
         group: 0x08,
         code: 0x12,
-        payload: vec![0x01, toggles, 0xe8, bit],
+        payload,
     };
-    encode(&frame).unwrap()
+    raw(&frame)
 }
 
-fn get_frame() -> Vec<u8> {
+pub(super) fn get_frame() -> Vec<u8> {
     let frame = Frame {
         group: 0x08,
         code: 0x11,
         payload: Vec::new(),
     };
-    encode(&frame).unwrap()
+    raw(&frame)
 }
 
-const NC: u8 = 0x08;
-const TRANSPARENCY: u8 = 0x80;
-const OFF: u8 = 0x20;
+pub(super) const NC: u8 = 0x08;
+pub(super) const TRANSPARENCY: u8 = 0x80;
+pub(super) const OFF: u8 = 0x20;
 
-struct Rig {
+pub(super) struct Rig {
     session: Session,
     device: mpsc::Sender<Vec<u8>>,
     wire: mpsc::Receiver<Vec<u8>>,
@@ -59,7 +62,7 @@ struct Rig {
 
 /// A session past its init: the first battery arrived, its GET went out and the answer
 /// (noise cancelling, toggles `e8`) was read.
-async fn rig() -> Rig {
+pub(super) async fn rig() -> Rig {
     let (device, rx) = mpsc::channel(16);
     let (tx, wire) = mpsc::channel(16);
     let start = Instant::now();
@@ -78,12 +81,11 @@ async fn rig() -> Rig {
         state,
     };
     // a single-battery headphone message, then the answer to the GET it releases
-    let battery = encode(&Frame {
+    let battery = raw(&Frame {
         group: 0x03,
         code: 0x03,
         payload: vec![0x52],
-    })
-    .unwrap();
+    });
     rig.session.receive(Some(battery)).await.unwrap();
     assert_eq!(rig.wire.try_recv().unwrap(), get_frame());
     rig.session.receive(Some(notify(0xe8, NC))).await.unwrap();
@@ -91,7 +93,10 @@ async fn rig() -> Rig {
 }
 
 impl Rig {
-    async fn set(&mut self, target: AncState) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
+    pub(super) async fn set(
+        &mut self,
+        target: AncState,
+    ) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
         let (tx, rx) = oneshot::channel();
         self.session
             .command(SessionCommand::Set(noise(target), tx))
@@ -100,23 +105,23 @@ impl Rig {
         rx
     }
 
-    async fn receive(&mut self, bytes: Vec<u8>) {
+    pub(super) async fn receive(&mut self, bytes: Vec<u8>) {
         self.session.receive(Some(bytes)).await.unwrap();
         self.session.release_held().await.unwrap();
     }
 
     /// Time passes and the session's own timer handles what ran out.
-    async fn wait(&mut self, ms: u64) {
+    pub(super) async fn wait(&mut self, ms: u64) {
         advance(Duration::from_millis(ms)).await;
         self.session.timer();
         self.session.release_held().await.unwrap();
     }
 
-    fn sent(&mut self) -> Option<Vec<u8>> {
+    pub(super) fn sent(&mut self) -> Option<Vec<u8>> {
         self.wire.try_recv().ok()
     }
 
-    fn noise_control(&self) -> Reading<WriteState<AncState>> {
+    pub(super) fn noise_control(&self) -> Reading<WriteState<AncState>> {
         self.state
             .borrow()
             .gfps
@@ -129,7 +134,7 @@ impl Rig {
 
 /// The outcome if the write is already settled; never waits (a test that never settles fails
 /// at once instead of hanging to the nextest kill).
-fn settled(
+pub(super) fn settled(
     mut rx: oneshot::Receiver<Result<WriteOutcome, ApiError>>,
 ) -> Option<Result<WriteOutcome, ApiError>> {
     rx.try_recv().ok()
@@ -690,12 +695,11 @@ fn next_link(r: Rig) -> Rig {
 }
 
 fn battery_frame(levels: &[u8]) -> Vec<u8> {
-    encode(&Frame {
+    raw(&Frame {
         group: 0x03,
         code: 0x03,
         payload: levels.to_vec(),
     })
-    .unwrap()
 }
 
 // review m3 (recurring-defect rule): firmware and model ID of the last link are not shown as
@@ -704,18 +708,16 @@ fn battery_frame(levels: &[u8]) -> Vec<u8> {
 #[tokio::test(start_paused = true)]
 async fn firmware_and_model_id_of_the_last_link_do_not_stay_stale() {
     let mut r = rig().await;
-    let firmware = encode(&Frame {
+    let firmware = raw(&Frame {
         group: 0x03,
         code: 0x09,
         payload: b"1.2.3".to_vec(),
-    })
-    .unwrap();
-    let model = encode(&Frame {
+    });
+    let model = raw(&Frame {
         group: 0x03,
         code: 0x01,
         payload: vec![0xaa, 0xbb, 0xcc],
-    })
-    .unwrap();
+    });
     r.receive(firmware).await;
     r.receive(model).await;
     assert!(r.state.borrow().firmware.value().is_some());

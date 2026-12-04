@@ -7,9 +7,10 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
-- Google Fast Pair message stream in `dcx`: battery, noise control (`dcx set <device> fast-pair
-  noise-control off|transparency|adaptive|anc`, confirmed writes), firmware and model ID for
-  devices no brand module claims. Untested on hardware.
+- Headphones and earbuds of any other maker that support Google Fast Pair (not checked on a real device):
+  `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
+  `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
+  device offers it, waiting for the device to confirm. The app shows the battery and points at `dcx`.
 - Seven Bose QuietComfort models (not checked on a real device): `dcx status` shows battery and firmware
   on all of them. On the QC Ultra Earbuds, QC35 and QC35 II, `dcx set <device> bose …` changes settings such
   as the mode or noise control, the equalizer, sidetone and voice prompts, waiting for the device to confirm.
@@ -26,6 +27,9 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
+- Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
+  switching and everything else are refused. When a device refuses a change, `dcx` says why
+  (`docs/gfps-id-audit.md`).
 - Bose functions are sent only from a checked list, each confirmed by a source other than BudsLink. Factory
   reset, power off, firmware update, ringing and unpairing are refused. What a model refuses or ignores is off
   or read-only there, and `dcx` says why (`docs/bose-id-audit.md`).

@@ -2,7 +2,8 @@
 //! module always wins over Fast Pair (plan "Recognition and precedence").
 
 use dc_protocol::model::{
-    GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
+    BOSE_UUID, GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, SONY_V1_UUID, SONY_V2_UUID,
+    SPP_UUID,
 };
 
 use super::*;
@@ -117,10 +118,29 @@ fn gfps_snapshot_lists_without_session() {
     let s = Kind::Gfps(GFPS_UUID).snapshot(id, None, None);
     assert_eq!(s.model, Some("Fast Pair device"));
     assert_eq!(s.brand, None);
-    assert_eq!(s.settings, SettingsSupport::CliOnly);
+    assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
     assert_eq!(
         s.gfps.as_ref().map(|g| g.noise_control.clone()),
         Some(Reading::Error(ReadError::NotConnected))
     );
     assert!(matches!(&s.listening, Reading::Unsupported { .. }));
+}
+
+// our plan call 1 (a brand module always wins), for the brands that were merged before Fast Pair; and
+// a device their modules do not claim is still found by its Fast Pair service
+#[test]
+fn nothing_soundcore_and_bose_win_over_fast_pair() {
+    use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
+    let soundcore = vendor_uuid(SOUNDCORE_MODELS.first().unwrap().code);
+    let d = device(vec![NOTHING_UUID, GFPS_UUID], None, None);
+    assert!(matches!(Kind::of(&d), Kind::Nothing { .. }));
+    let d = device(vec![SPP_UUID, soundcore, GFPS_UUID], None, None);
+    assert!(matches!(Kind::of(&d), Kind::Soundcore(..)));
+    let bose = Some("bluetooth:v009Ep4072d0100");
+    let d = device(vec![BOSE_UUID, SPP_UUID, GFPS_UUID], None, bose);
+    assert!(matches!(Kind::of(&d), Kind::Bose(_)));
+
+    for uuids in [vec![SPP_UUID, GFPS_UUID], vec![soundcore, GFPS_UUID]] {
+        assert_eq!(Kind::of(&device(uuids, None, None)), Kind::Gfps(GFPS_UUID));
+    }
 }

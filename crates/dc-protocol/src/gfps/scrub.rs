@@ -13,8 +13,10 @@
 //!
 //! - kept, with the same pattern masking as the Sony scrubber (the device's own address in binary
 //!   in either byte order, ASCII addresses, known device names): battery `03 03`, firmware
-//!   `03 09`, model ID `03 01`, and the noise control messages `08 11`, `08 12`, `08 13`;
-//! - zeroed: the BLE address `03 02`, the FHN ephemeral identifier `03 0B`, and every other
+//!   `03 09`, model ID `03 01`, the first four bytes of the noise control messages `08 11`, `08 12`
+//!   and `08 13`, and the answers to a SET that we can read (`ff 01`, `ff 02`);
+//! - zeroed: the rest of a noise control message (a phone's SET ends with a nonce and an
+//!   authentication code), the BLE address `03 02`, the FHN ephemeral identifier `03 0B`, and every other
 //!   group and code (we cannot read it, so it may hold anything).
 //!
 //! Every payload changed counts once in [`Scrubbed::masked`]. A frame is held back until it is
@@ -25,7 +27,8 @@
 
 use std::fmt;
 
-use super::frame::{Decoder, Frame, FrameError, encode};
+use super::frame::{Decoder, Frame, FrameError, assemble};
+use super::messages::answer_to_set;
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
 /// Group of device information messages.
@@ -33,12 +36,18 @@ const GROUP_DEVICE_INFO: u8 = 0x03;
 /// Group of hearable control messages.
 const GROUP_HEARABLE_CONTROL: u8 = 0x08;
 
-/// Whether the payload of this message holds no personal data and passes.
-fn kept(group: u8, code: u8) -> bool {
-    matches!(
-        (group, code),
-        (GROUP_DEVICE_INFO, 0x01 | 0x03 | 0x09) | (GROUP_HEARABLE_CONTROL, 0x11..=0x13)
-    )
+/// The version, the two mode bytes and the state of a noise control message.
+const NOISE_CONTROL_BYTES: usize = 4;
+
+/// How many leading payload bytes hold no personal data and pass.
+fn kept(frame: &Frame) -> usize {
+    let len = frame.payload.len();
+    match (frame.group, frame.code) {
+        (GROUP_DEVICE_INFO, 0x01 | 0x03 | 0x09) => len,
+        (GROUP_HEARABLE_CONTROL, 0x11..=0x13) => len.min(NOISE_CONTROL_BYTES),
+        _ if answer_to_set(frame).is_some() => len,
+        _ => 0,
+    }
 }
 
 /// Masks one direction of one Fast Pair message stream link. See the module documentation.
@@ -71,7 +80,7 @@ impl GfpsScrubber {
         for result in self.decoder.push(bytes) {
             match result {
                 Ok(frame) => self.frame(frame, &mut out),
-                Err(FrameError::TooLong { .. }) => {
+                Err(FrameError::TooLong { .. } | FrameError::Refused(_)) => {
                     out.unmasked = out.unmasked.saturating_add(1);
                 }
             }
@@ -89,16 +98,18 @@ impl GfpsScrubber {
     }
 
     fn frame(&mut self, mut frame: Frame, out: &mut Scrubbed) {
-        let masked = if kept(frame.group, frame.code) {
-            self.mask_patterns(&mut frame.payload)
-        } else {
-            let changed = frame.payload.iter().any(|&b| b != 0);
-            frame.payload.fill(0);
-            u32::from(changed)
-        };
+        let kept = kept(&frame);
+        let mut masked = 0u32;
+        if let Some(rest) = frame.payload.get_mut(kept..)
+            && rest.iter().any(|&b| b != 0)
+        {
+            rest.fill(0);
+            masked = 1;
+        }
+        masked = masked.saturating_add(self.mask_patterns(&mut frame.payload));
         out.masked = out.masked.saturating_add(masked);
         // A decoded frame always fits the limit, so it encodes.
-        if let Ok(bytes) = encode(&frame) {
+        if let Ok(bytes) = assemble(&frame) {
             out.bytes.extend_from_slice(&bytes);
         }
     }
@@ -192,6 +203,35 @@ mod tests {
     fn unknown_payload_is_masked() {
         let out = scrubber().push(&[0xff, 0x01, 0x00, 0x02, 0x08, 0x12]);
         assert_eq!(out.bytes, [0xff, 0x01, 0x00, 0x02, 0x00, 0x00]);
+        assert_eq!(out.masked, 1);
+    }
+
+    // observed: docs/gfps-id-audit.md (a Pixel Buds Pro 2 accepts and refuses a SET), read 2026-12-05
+    #[test]
+    fn the_answer_to_a_set_passes() {
+        let frames: [&[u8]; 2] = [
+            &[0xff, 0x01, 0x00, 0x06, 0x08, 0x12, 0x01, 0xe8, 0xe8, 0x80],
+            &[0xff, 0x02, 0x00, 0x03, 0x02, 0x08, 0x12],
+        ];
+        for frame in frames {
+            let out = scrubber().push(frame);
+            assert_eq!(out.bytes, frame);
+            assert_eq!(out.masked, 0);
+        }
+        // the same answer to another message is not one we read
+        let out = scrubber().push(&[0xff, 0x02, 0x00, 0x03, 0x02, 0x04, 0x01]);
+        assert_eq!(out.bytes, [0xff, 0x02, 0x00, 0x03, 0, 0, 0]);
+    }
+
+    // derived-doc: https://developers.google.com/nearby/fast-pair/specifications/extensions/mac
+    // (a message ends with an 8-byte nonce and an 8-byte code), read 2026-12-05
+    #[test]
+    fn the_end_of_a_phones_set_is_masked() {
+        let mut set = vec![0x08, 0x12, 0x00, 0x14, 0x01, 0xe8, 0xe8, 0x80];
+        set.extend_from_slice(&[0x5a; 16]);
+        let out = scrubber().push(&set);
+        assert_eq!(out.bytes.get(..8), set.get(..8));
+        assert_eq!(out.bytes.get(8..), Some(&[0u8; 16][..]));
         assert_eq!(out.masked, 1);
     }
 

@@ -58,8 +58,8 @@ fn unsupported<T>() -> Reading<T> {
 }
 
 /// The snapshot of a Fast Pair device that no session is reading: the fixed model label, no
-/// brand, no class and no parts (all learned from the first battery message on a link), the
-/// settings the CLI reads and writes, and every reading `NotConnected`.
+/// brand, no class and no parts (all learned from the first battery message on a link), no
+/// settings until the device reports noise control, and every reading `NotConnected`.
 pub(crate) fn gfps_snapshot(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, Some(MODEL_LABEL), None);
     s.listening = unsupported();
@@ -71,7 +71,7 @@ pub(crate) fn gfps_snapshot(id: DeviceId, name: Option<String>) -> DeviceSnapsho
     s.auto_power_off = unsupported();
     s.voice_notifications = unsupported();
     s.paired_hosts = unsupported();
-    s.settings = SettingsSupport::CliOnly;
+    s.settings = SettingsSupport::ReadingsOnly;
     s.gfps = Some(GfpsReadings::all(&ReadError::NotConnected));
     s
 }
@@ -102,7 +102,7 @@ mod tests {
         gfps_snapshot(DeviceId::from_bytes([1; 16]), None)
     }
 
-    // plan call 9 and Task 5: fixed label, no brand, CLI-only, nothing read
+    // plan call 9 and Task 5: fixed label, no brand, no setting known yet, nothing read
     #[test]
     fn a_fast_pair_snapshot_lists_without_a_session() {
         let s = snapshot();
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(s.brand, None);
         assert_eq!(s.class, None);
         assert_eq!(s.parts.len(), 0);
-        assert_eq!(s.settings, SettingsSupport::CliOnly);
+        assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
         assert_eq!(s.link, LinkState::NotConnected { last_seen: None });
         assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
         assert_eq!(s.gfps, Some(GfpsReadings::all(&ReadError::NotConnected)));

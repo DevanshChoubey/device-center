@@ -7,13 +7,15 @@
 //!
 //! The one setting is the noise control state. The SET (`08 12`) is built from the last `08 13`
 //! of this link, which supplies the protocol version, the UI toggles and the settable modes it
-//! echoes; with no `08 13` on this link nothing is sent (`StateUnknown`). A write is `Confirmed`
-//! by an `08 13` within 5 s that reports the requested state. Another state is `NotConfirmed`
-//! and the reported one is shown; so is silence. The SET is never re-sent.
+//! echoes; with no `08 13` on this link nothing is sent (`StateUnknown`). A write is `Confirmed` by
+//! the device's acceptance of the SET or by an `08 13`, within 5 s, that holds the requested state.
+//! Another state decides nothing: it can be older than the SET. After 5 s the write is `NotConfirmed`
+//! and the last reported state is shown. A refusal ends it at once (see [`super::answer`]). The SET is
+//! never re-sent.
 //!
 //! Every refusal happens before a byte is sent.
 
-use dc_core::{Freshness, Reading, WriteState};
+use dc_core::Reading;
 use dc_protocol::gfps::frame::Frame;
 use dc_protocol::gfps::messages::{AncState, MessageError, Request, request_frame};
 use dc_protocol::gfps::recognise::MODEL_LABEL;
@@ -21,9 +23,10 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::answer::NOT_NOW;
 use super::{Ghost, OWED_FORGET, REPLY_TIMEOUT, Session, Stop};
 use crate::gfps_snapshot::GfpsReadings;
-use crate::session::reading::time_out;
+use crate::session::reading::{time_out, update};
 use crate::{ApiError, GfpsSetting, Setting, WriteOutcome};
 
 /// The feature named when a Fast Pair session is asked for a Sony setting.
@@ -48,6 +51,8 @@ pub(super) struct PendingWrite {
     pub(super) seen: Seen,
     /// Sent while an owed reply could not be recorded: no reply may confirm it.
     pub(super) undecidable: bool,
+    /// The device accepted or refused a SET while this write waited.
+    pub(super) answered: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -160,6 +165,7 @@ impl Session {
             paid: false,
             seen: Seen::Nothing,
             undecidable: self.owed_untracked(),
+            answered: false,
             reply,
         });
         permit.send(bytes);
@@ -243,10 +249,11 @@ impl Session {
             feature: NOISE_CONTROL,
         })?;
         let frame = request_frame(&Request::SetAnc { last, target }).map_err(|e| match e {
-            MessageError::NotSettable(state) => ApiError::FeatureNotOnModel {
+            MessageError::NotOffered(state) => ApiError::FeatureNotOnModel {
                 feature: feature_of(state),
                 model: MODEL_LABEL,
             },
+            MessageError::NotSettable(_) => ApiError::Refused { reason: NOT_NOW },
             MessageError::UnknownTarget(_)
             | MessageError::BadLength { .. }
             | MessageError::NotUtf8 => ApiError::InvalidValue {
@@ -259,17 +266,14 @@ impl Session {
         Ok((target, frame))
     }
 
-    /// An `08 13` arrived: it settles the write in flight, if any. The readings were already
-    /// updated by the caller with `requested` (see [`unconfirmed`]).
-    pub(super) fn conclude_write(&mut self, confirmed: bool) {
+    /// The write in flight, if any, ends with `outcome`. The readings were already updated.
+    pub(super) fn conclude_write(&mut self, outcome: Result<WriteOutcome, ApiError>) {
         if let Some(write) = self.write.take() {
-            let outcome = if confirmed {
-                WriteOutcome::Confirmed
-            } else {
-                WriteOutcome::NotConfirmed
-            };
             debug!(?outcome, "write finished");
-            let _ = write.reply.send(Ok(outcome));
+            if !write.answered {
+                self.left_unanswered(write.requested);
+            }
+            let _ = write.reply.send(outcome);
         }
     }
 
@@ -306,19 +310,15 @@ impl Session {
         }
         self.state.send_modify(|s| {
             if let Some(g) = s.gfps.as_mut() {
-                let old = std::mem::replace(
-                    &mut g.noise_control,
-                    Reading::Error(dc_core::ReadError::LinkDropped),
-                );
-                g.noise_control = time_out(old);
+                update(&mut g.noise_control, time_out);
             }
         });
-        self.conclude_write(false);
+        self.conclude_write(Ok(WriteOutcome::NotConfirmed));
     }
 
     /// The link ended: a write in flight is not confirmed.
     pub(super) fn abandon_write(&mut self) {
-        self.conclude_write(false);
+        self.conclude_write(Ok(WriteOutcome::NotConfirmed));
     }
 }
 
@@ -336,24 +336,4 @@ fn mark_pending(g: &mut GfpsReadings, target: AncState, now: dc_core::Timestamp)
         }
         Reading::Unsupported { .. } | Reading::Error(_) => false,
     }
-}
-
-/// The device reported `reported` while `requested` was pending and they differ: the reading is
-/// not confirmed, and shows what the device holds.
-pub(super) fn unconfirmed(
-    g: &mut GfpsReadings,
-    requested: AncState,
-    reported: AncState,
-    freshness: Freshness,
-) {
-    if matches!(reported, AncState::Unknown(_)) || reported == requested {
-        return;
-    }
-    g.noise_control = Reading::Value {
-        value: WriteState::NotConfirmed {
-            requested,
-            last_confirmed: reported,
-        },
-        freshness,
-    };
 }

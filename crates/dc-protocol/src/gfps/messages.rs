@@ -39,6 +39,15 @@ const CODE_GET_ANC: u8 = 0x11;
 const CODE_SET_ANC: u8 = 0x12;
 /// Hearable control: noise control state notification (`gfpsConfig.js:21`).
 const CODE_NOTIFY_ANC: u8 = 0x13;
+/// Message group of acknowledgements (spec `acknowledgement`).
+const GROUP_ACK: u8 = 0xFF;
+/// The device accepted a message (spec `ff 01`).
+const CODE_ACK: u8 = 0x01;
+/// The device refused a message (spec `ff 02`).
+const CODE_NAK: u8 = 0x02;
+/// How many reserved bytes end a SET. They are sent as zero, which a Pixel Buds Pro 2 accepts. Older
+/// firmware may expect a message authentication code there and refuse: we have no key and never make one.
+const SET_RESERVED_BYTES: usize = 16;
 
 /// Battery byte: the unknown level (`0bS1111111`).
 const LEVEL_UNKNOWN: u8 = 0x7F;
@@ -86,7 +95,7 @@ impl AncState {
     }
 }
 
-/// The set of states a device lists as settable (a flag byte).
+/// A set of states (a flag byte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AncModes(pub u8);
 
@@ -122,12 +131,42 @@ impl AncModes {
 pub struct AncStatus {
     /// The device's noise control protocol version, echoed back in a SET.
     pub version: u8,
-    /// The UI toggles byte, echoed back in a SET and shown nowhere.
-    pub ui_toggles: u8,
-    /// The states the device accepts.
+    /// The states the device offers (the specification's "UI toggles"), echoed back in a SET.
+    pub ui_toggles: AncModes,
+    /// The states it accepts at this moment. None, for example, while earbuds are not worn.
     pub settable: AncModes,
     /// The current state.
     pub state: AncState,
+}
+
+/// Why a device refused a message (spec `acknowledgement`, read 2026-12-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusedBecause {
+    /// It does not know the message in this form.
+    NotSupported,
+    /// It is busy.
+    Busy,
+    /// Not allowed in its current state, for example because nobody wears it.
+    NotAllowedNow,
+    /// It wants a message authentication code, which needs a key only the phone has.
+    Unauthenticated,
+    /// It is in the requested state already.
+    Redundant,
+    /// A reason the specification does not name.
+    Unknown(u8),
+}
+
+impl RefusedBecause {
+    fn of(byte: u8) -> Self {
+        match byte {
+            0x00 => Self::NotSupported,
+            0x01 => Self::Busy,
+            0x02 => Self::NotAllowedNow,
+            0x03 => Self::Unauthenticated,
+            0x04 => Self::Redundant,
+            other => Self::Unknown(other),
+        }
+    }
 }
 
 /// One battery component's level.
@@ -200,8 +239,12 @@ pub enum Message {
     BleAddressUpdated,
     /// `03 0B`: an ephemeral identifier. Its bytes are dropped.
     EphemeralId,
-    /// Anything else, including acknowledgements (`ff`, plan call 6): group, code and payload
-    /// length only.
+    /// `ff 01` for our SET: accepted, and the state the device repeats.
+    SetAccepted(AncState),
+    /// `ff 02` for our SET: refused.
+    SetRefused(RefusedBecause),
+    /// Anything else, including an acknowledgement that repeats no state (plan call 6): group, code
+    /// and payload length only.
     Unknown {
         /// Message group.
         group: u8,
@@ -226,8 +269,11 @@ pub enum MessageError {
     /// The firmware text is not UTF-8.
     #[error("firmware text is not UTF-8")]
     NotUtf8,
-    /// The target state is not one the device lists as settable.
-    #[error("noise control state {0:?} is not settable")]
+    /// The target state is not one the device offers.
+    #[error("noise control state {0:?} is not one the device offers")]
+    NotOffered(AncState),
+    /// The device offers the target state, but does not accept it at this moment.
+    #[error("noise control state {0:?} is not settable now")]
     NotSettable(AncState),
     /// The target state is not a known state.
     #[error("noise control state {0:#04x} is not a known state")]
@@ -258,7 +304,7 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
         (GROUP_HEARABLE_CONTROL, CODE_NOTIFY_ANC) => match payload {
             [version, ui_toggles, settable, state, ..] => Ok(Message::Anc(AncStatus {
                 version: *version,
-                ui_toggles: *ui_toggles,
+                ui_toggles: AncModes(*ui_toggles),
                 settable: AncModes(*settable),
                 state: AncState::from_byte(*state),
             })),
@@ -267,11 +313,33 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
                 len: payload.len(),
             }),
         },
-        (group, code) => Ok(Message::Unknown {
+        (group, code) => Ok(answer_to_set(frame).unwrap_or(Message::Unknown {
             group,
             code,
             len: payload.len(),
-        }),
+        })),
+    }
+}
+
+/// The answer to our SET, if `frame` is one. Both name the message they answer.
+pub(super) fn answer_to_set(frame: &Frame) -> Option<Message> {
+    match (frame.group, frame.code, frame.payload.as_slice()) {
+        (
+            GROUP_ACK,
+            CODE_ACK,
+            [
+                GROUP_HEARABLE_CONTROL,
+                CODE_SET_ANC,
+                _version,
+                _ui,
+                _settable,
+                state,
+            ],
+        ) => Some(Message::SetAccepted(AncState::from_byte(*state))),
+        (GROUP_ACK, CODE_NAK, [reason, GROUP_HEARABLE_CONTROL, CODE_SET_ANC]) => {
+            Some(Message::SetRefused(RefusedBecause::of(*reason)))
+        }
+        _ => None,
     }
 }
 
@@ -307,8 +375,8 @@ pub enum Request {
 /// The frame for a request.
 ///
 /// # Errors
-/// [`MessageError::UnknownTarget`] for an unknown target state, [`MessageError::NotSettable`]
-/// when the last notification does not list it.
+/// [`MessageError::UnknownTarget`] for an unknown target state, [`MessageError::NotOffered`] or
+/// [`MessageError::NotSettable`] when the last notification does not list it.
 pub fn request_frame(request: &Request) -> Result<Frame, MessageError> {
     match request {
         Request::GetAnc => Ok(Frame {
@@ -320,13 +388,23 @@ pub fn request_frame(request: &Request) -> Result<Frame, MessageError> {
             if let AncState::Unknown(raw) = target {
                 return Err(MessageError::UnknownTarget(*raw));
             }
+            if !last.ui_toggles.contains(*target) {
+                return Err(MessageError::NotOffered(*target));
+            }
             if !last.settable.contains(*target) {
                 return Err(MessageError::NotSettable(*target));
             }
+            let mut payload = vec![
+                last.version,
+                last.ui_toggles.0,
+                last.settable.0,
+                target.bit(),
+            ];
+            payload.resize(payload.len().saturating_add(SET_RESERVED_BYTES), 0);
             Ok(Frame {
                 group: GROUP_HEARABLE_CONTROL,
                 code: CODE_SET_ANC,
-                payload: vec![last.version, last.ui_toggles, last.settable.0, target.bit()],
+                payload,
             })
         }
     }
@@ -424,7 +502,7 @@ mod tests {
     fn anc(version: u8, ui: u8, settable: u8, state: AncState) -> Message {
         Message::Anc(AncStatus {
             version,
-            ui_toggles: ui,
+            ui_toggles: AncModes(ui),
             settable: AncModes(settable),
             state,
         })
@@ -547,7 +625,7 @@ mod tests {
     fn status(version: u8, ui: u8, settable: u8, state: AncState) -> AncStatus {
         AncStatus {
             version,
-            ui_toggles: ui,
+            ui_toggles: AncModes(ui),
             settable: AncModes(settable),
             state,
         }
@@ -559,7 +637,16 @@ mod tests {
         assert_eq!(bytes_of(Request::GetAnc), Ok(vec![0x08, 0x11, 0x00, 0x00]));
     }
 
-    // derived-upstream: gfpsSocket.js sendAncState :167-188, c7d169b, computed by hand
+    /// A SET as the captures show it: 20 bytes, the last 16 of them zero.
+    fn set(first_four: [u8; 4]) -> Vec<u8> {
+        let mut bytes = vec![0x08, 0x12, 0x00, 0x14];
+        bytes.extend_from_slice(&first_four);
+        bytes.extend_from_slice(&[0; 16]);
+        bytes
+    }
+
+    // derived-upstream: gfpsSocket.js sendAncState :167-188, c7d169b, computed by hand; the 16 reserved
+    // bytes are observed (captures.rs)
     #[test]
     fn set_anc_echoes_last() {
         let last = status(1, 0xe8, 0xe8, AncState::NoiseCancelling);
@@ -568,12 +655,12 @@ mod tests {
                 last,
                 target: AncState::Transparency
             }),
-            Ok(vec![0x08, 0x12, 0x00, 0x04, 0x01, 0xe8, 0xe8, 0x80])
+            Ok(set([0x01, 0xe8, 0xe8, 0x80]))
         );
     }
 
     // derived-upstream: gfpsSocket.js sendAncState :168-174 (version and toggles are echoed),
-    // c7d169b, computed by hand
+    // c7d169b, computed by hand; the 16 reserved bytes are observed (captures.rs)
     #[test]
     fn set_anc_echoes_version_2() {
         let last = status(2, 0xc8, 0xa8, AncState::Off);
@@ -582,7 +669,7 @@ mod tests {
                 last,
                 target: AncState::NoiseCancelling
             }),
-            Ok(vec![0x08, 0x12, 0x00, 0x04, 0x02, 0xc8, 0xa8, 0x08])
+            Ok(set([0x02, 0xc8, 0xa8, 0x08]))
         );
     }
 

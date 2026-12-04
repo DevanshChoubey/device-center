@@ -353,9 +353,10 @@ version and date in the table above.
    listed. With it listed, `dcx list` must still show the XM4 as Sony.
 2. A device no brand module claims. Run `dcx --trace-frames record <id> --out <scratch>/gfps.txt`.
    Note whether a battery arrives on connect, how many bytes it has, whether a `0x13` answers the
-   GET, and whether ACK frames (`ff 01`) appear.
+   GET, and whether ACK or NAK frames (`ff 01`, `ff 02`) appear.
 3. Write. `dcx set <id> fast-pair noise-control transparency` prints `Confirmed`, and the device audibly
-   changes mode. Note whether the device pushes a `0x13` after the SET (plan call 4 risk).
+   changes mode. Note whether it answers with `ff 01`, `0x13` or both. Try it with the device off the ears too:
+   `dcx` must say the change is not allowed right now.
 4. Privacy. Grep the recording for the address (text and both byte orders) and the device name;
    `dcx record` reports `unmasked 0`.
 5. Observed fixture. Commit it as `crates/dc-api/tests/fixtures/gfps_<model>_observed.txt` with

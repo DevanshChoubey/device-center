@@ -1,0 +1,28 @@
+# provenance: observed
+# Frames of real devices, quoted from the notes of other projects (read 2026-12-05). Only frames of the
+# noise control messages are here. Each line: direction (> to the device, < from it), the frame.
+# Left out: every other message (they carry a Bluetooth address, identifiers and nonces) and the times.
+#
+# model: Google Pixel Buds Pro 2
+# firmware: release_5.203
+# os: Android 17
+# date: 2026-09-04 (get), 2026-09-20 (accepted), 2026-09-25 (refused)
+# source: https://github.com/tedsluis/opencontrolpixelbudspro2/tree/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/captures
+#   get: CAP-036-FINDINGS.md, frames 1169 and 1182 (both earbuds in the case)
+> 08 11 00 00
+< 08 13 00 04 01 e8 00 20
+#   accepted: CAP-059-FINDINGS.md section 6 and PROTOCOL.md 4.1, frames 2768, 2779 and 2782
+> 08 12 00 14 01 e8 e8 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+< ff 01 00 06 08 12 01 e8 e8 08
+< 08 13 00 04 01 e8 e8 08
+#   accepted: CAP-062-FINDINGS.md section 2, frames 8694 and 8705 (worn)
+> 08 12 00 14 01 e8 e8 40 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+< ff 01 00 06 08 12 01 e8 e8 40
+#   refused: the same section, the answer in frame 5998 (nobody wears them)
+< ff 02 00 03 02 08 12
+#
+# model: Google Pixel Buds Pro
+# date: 2026-11
+# source: https://github.com/nikhil-prabhu/BarBuds/tree/680c6cb, the Fast Pair tests. This is the
+#   refusal of the four-byte SET that BudsLink sends, while the earbuds were worn.
+< ff 02 00 03 00 08 12

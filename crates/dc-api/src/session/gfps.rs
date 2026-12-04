@@ -25,11 +25,13 @@
 //!   listens on either way, and a late message is read as any other.
 //! - Firmware and model ID are `Live` when pushed, `Error(NotReadYet)` before, and `Error(NotReported)` once init settles (the first GET answered or expired, or no battery in 5 s) without a push; a later push replaces that (plan call 8, rule 3).
 //!   A noise control state we do not name is `Error(InvalidValue)`.
-//! - Acknowledgements and anything else we do not decode are logged by group, code and length
-//!   and change nothing. A message that does not decode changes nothing either.
+//! - The device's answer to a SET is read (`answer`). Anything else we do not decode is logged by
+//!   group, code and length and changes nothing. A message that does not decode changes nothing either.
+//! - No silence check (rule H6): the GET is known to be answered only right after connecting, and many
+//!   devices never answer it. A quiet device is connected until the link drops.
 //! - A refresh sends one GET (never while one is in flight, never before the first battery).
-//! - Settings are handled in `write`: one noise control write at a time, confirmed only by an
-//!   `08 13` that reports the requested state (plan call 4). A write first waits for any GET in
+//! - Settings are handled in `write`: one noise control write at a time, confirmed only by
+//!   the device's acceptance or an `08 13`, with the requested state (plan call 4). A write first waits for any GET in
 //!   flight, then drains what was already received, then builds the SET from the latest
 //!   notification and sends it with nothing in between. The answer to a GET, or a late answer
 //!   to a request whose wait ran out, never settles a write (`owed`).
@@ -38,10 +40,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::time::Duration;
 
-use dc_core::{
-    Battery as CoreBattery, Clock, DeviceClass, Freshness, LinkState, Part, PartReading, Percent,
-    ReadError, Reading, WriteState,
-};
+use dc_core::{Clock, DeviceClass, Freshness, LinkState, Part, PartReading, ReadError, Reading};
 use dc_protocol::gfps::frame::{Decoder, Frame, encode};
 use dc_protocol::gfps::messages::{
     AncStatus, Battery, Level, Message, Request, decode, request_frame,
@@ -51,14 +50,19 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod answer;
+mod values;
 mod write;
 
+use self::answer::Unanswered;
+use self::values::{
+    apply_anc, apply_anc_keep_pending, no_reply, not_read_yet, not_reported_push_only,
+    push_only_not_read_yet, readings_of,
+};
 use self::write::{HeldWrite, PendingWrite, Seen};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
-use crate::gfps_snapshot::{GfpsReadings, gfps_unreadable};
-use crate::session::reading::observe;
-use crate::{ApiError, DeviceSnapshot};
+use crate::{ApiError, DeviceSnapshot, SettingsSupport, WriteOutcome};
 
 /// How long to wait for the first battery after the open, and for the noise control state after
 /// our GET.
@@ -140,6 +144,8 @@ struct Session {
     /// (the hand-over's inherited deadline, a timed-out write that added no debt), the time its
     /// reply may still arrive until. While one is live no frame confirms a write.
     ghosts: Vec<Ghost>,
+    /// SETs that ended with neither an acceptance nor a refusal from the device (see [`answer`]).
+    unanswered: Vec<Unanswered>,
 }
 
 impl Session {
@@ -167,6 +173,7 @@ impl Session {
             owed: Vec::new(),
             blind_until: None,
             ghosts: Vec::new(),
+            unanswered: Vec::new(),
         }
     }
 
@@ -377,6 +384,8 @@ impl Session {
             Ok(Message::Anc(status)) => self.apply_anc(status),
             Ok(Message::Firmware(text)) => self.apply_firmware(text),
             Ok(Message::ModelId(id)) => self.apply_model_id(id),
+            Ok(Message::SetAccepted(state)) => self.set_accepted(state),
+            Ok(Message::SetRefused(because)) => self.set_refused(because),
             Ok(other) => log_ignored(&other),
             // Only group, code and length: nothing from the payload goes to a log.
             Err(_) => log_undecoded(frame),
@@ -427,6 +436,10 @@ impl Session {
             }
         };
         match self.parts {
+            // A Redmi Buds 5 sends one byte that is no level, and it is not headphones.
+            None if matches!(battery, Battery::Single(Level::Invalid { .. })) => {
+                debug!("a single battery that is no level; the parts are not known yet");
+            }
             None => {
                 self.parts = Some(parts);
                 self.battery_due = None;
@@ -510,22 +523,24 @@ impl Session {
         }
         let late = late || self.write.as_ref().is_some_and(|w| w.undecidable) || ghost;
         let requested = self.write.as_ref().map(PendingWrite::requested);
+        // Only the requested state decides a write. Any other report can be older than the SET, or
+        // the device's own (a button press), so the write keeps waiting for its answer.
+        let confirmed = !late && requested == Some(status.state);
         self.state.send_modify(|s| {
+            if !status.ui_toggles.listed().is_empty() {
+                // There is something to set, and only `dcx` can.
+                s.settings = SettingsSupport::CliOnly;
+            }
             if let Some(g) = s.gfps.as_mut() {
-                match requested {
-                    Some(_) if late => {
-                        apply_anc_keep_pending(g, status, freshness);
-                    }
-                    Some(requested) => {
-                        apply_anc(g, status, freshness);
-                        write::unconfirmed(g, requested, status.state, freshness);
-                    }
-                    None => apply_anc(g, status, freshness),
+                if requested.is_some() && !confirmed {
+                    apply_anc_keep_pending(g, status, freshness);
+                } else {
+                    apply_anc(g, status, freshness);
                 }
             }
         });
-        if let Some(requested) = requested.filter(|_| !late) {
-            self.conclude_write(status.state == requested);
+        if confirmed {
+            self.conclude_write(Ok(WriteOutcome::Confirmed));
         }
     }
 
@@ -566,7 +581,12 @@ fn log_ignored(message: &Message) {
         Message::BleAddressUpdated => debug!("BLE address update ignored"),
         Message::EphemeralId => debug!("ephemeral ID message ignored"),
         Message::Unknown { group, code, len } => debug!(group, code, len, "message not handled"),
-        Message::Battery(_) | Message::Anc(_) | Message::Firmware(_) | Message::ModelId(_) => {}
+        Message::Battery(_)
+        | Message::Anc(_)
+        | Message::SetAccepted(_)
+        | Message::SetRefused(_)
+        | Message::Firmware(_)
+        | Message::ModelId(_) => {}
     }
 }
 
@@ -585,161 +605,6 @@ async fn wait_for(due: Option<Instant>) {
     match due {
         Some(due) => sleep_until(due).await,
         None => pending().await,
-    }
-}
-
-/// The battery readings of `parts` from `levels`, all `Live` at `freshness`.
-fn readings_of(
-    parts: &[Part],
-    levels: &[Level],
-    freshness: Freshness,
-) -> Vec<PartReading<CoreBattery>> {
-    parts
-        .iter()
-        .zip(levels)
-        .map(|(part, level)| PartReading {
-            part: *part,
-            reading: level_reading(*level, freshness),
-        })
-        .collect()
-}
-
-fn level_reading(level: Level, freshness: Freshness) -> Reading<CoreBattery> {
-    match level {
-        Level::Percent { percent, charging } => match Percent::new(percent) {
-            Some(percent) => Reading::Value {
-                value: CoreBattery {
-                    percent,
-                    charging: Some(charging),
-                },
-                freshness,
-            },
-            None => Reading::Error(ReadError::InvalidValue {
-                what: "battery level",
-                raw: u32::from(percent),
-            }),
-        },
-        Level::Unknown { .. } => Reading::Error(ReadError::NotReported),
-        Level::Invalid { raw } => Reading::Error(ReadError::InvalidValue {
-            what: "battery level",
-            raw: u32::from(raw),
-        }),
-    }
-}
-
-/// The noise control notification into the readings.
-fn apply_anc(g: &mut GfpsReadings, status: AncStatus, freshness: Freshness) {
-    use dc_protocol::gfps::messages::AncState;
-    match status.state {
-        AncState::Unknown(raw) => {
-            g.noise_control = Reading::Error(ReadError::InvalidValue {
-                what: "noise control state",
-                raw: u32::from(raw),
-            });
-        }
-        AncState::Off | AncState::Transparency | AncState::Adaptive | AncState::NoiseCancelling => {
-            observe(&mut g.noise_control, status.state, freshness);
-        }
-    }
-    g.noise_modes = Reading::Value {
-        value: status.settable.listed(),
-        freshness,
-    };
-}
-
-/// A late reply while a write is pending: the noise control reading keeps showing the write as
-/// pending, with what the device reports as the last confirmed value.
-fn apply_anc_keep_pending(g: &mut GfpsReadings, status: AncStatus, freshness: Freshness) {
-    use dc_protocol::gfps::messages::AncState;
-    let pending = match &g.noise_control {
-        Reading::Value {
-            value: WriteState::Pending {
-                requested, since, ..
-            },
-            ..
-        } if !matches!(status.state, AncState::Unknown(_)) => Some((*requested, *since)),
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
-    };
-    apply_anc(g, status, freshness);
-    if let Some((requested, since)) = pending {
-        g.noise_control = Reading::Value {
-            value: WriteState::Pending {
-                requested,
-                last_confirmed: status.state,
-                since,
-            },
-            freshness,
-        };
-    }
-}
-
-/// Firmware and model ID are only ever pushed: once init has settled without them they are
-/// `NotReported` for this link (a later push still replaces that).
-fn not_reported_push_only(s: &mut DeviceSnapshot) {
-    fn fix<T>(reading: &mut Reading<T>) {
-        if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
-            *reading = Reading::Error(ReadError::NotReported);
-        }
-    }
-    fix(&mut s.firmware);
-    if let Some(g) = s.gfps.as_mut() {
-        fix(&mut g.model_id);
-    }
-}
-
-/// Firmware and model ID are only ever pushed, so the last link's values are not this link's:
-/// they are "not read yet" until a push arrives or init settles without one.
-fn push_only_not_read_yet(s: &mut DeviceSnapshot) {
-    s.firmware = Reading::Error(ReadError::NotReadYet);
-    if let Some(g) = s.gfps.as_mut() {
-        g.model_id = Reading::Error(ReadError::NotReadYet);
-    }
-}
-
-/// A reading that said the device was not connected, that another app held the channel or that
-/// it did not reply is "not read yet" on a fresh link.
-fn not_read_yet(s: &mut DeviceSnapshot) {
-    fn fix<T>(reading: &mut Reading<T>) {
-        if matches!(
-            reading,
-            Reading::Error(
-                ReadError::NotConnected
-                    | ReadError::ControlChannelBusy
-                    | ReadError::NoReply
-                    | ReadError::NotReported
-            )
-        ) {
-            *reading = Reading::Error(ReadError::NotReadYet);
-        }
-    }
-    for part in &mut s.battery {
-        fix(&mut part.reading);
-    }
-    fix(&mut s.firmware);
-    if s.gfps.is_none() {
-        gfps_unreadable(s, &ReadError::NotReadYet);
-        return;
-    }
-    if let Some(g) = s.gfps.as_mut() {
-        fix(&mut g.noise_control);
-        fix(&mut g.noise_modes);
-        fix(&mut g.model_id);
-    }
-}
-
-/// The readings nothing has filled say the device did not reply.
-fn no_reply(s: &mut DeviceSnapshot) {
-    fn fix<T>(reading: &mut Reading<T>) {
-        if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
-            *reading = Reading::Error(ReadError::NoReply);
-        }
-    }
-    for part in &mut s.battery {
-        fix(&mut part.reading);
-    }
-    if let Some(g) = s.gfps.as_mut() {
-        fix(&mut g.noise_control);
-        fix(&mut g.noise_modes);
     }
 }
 

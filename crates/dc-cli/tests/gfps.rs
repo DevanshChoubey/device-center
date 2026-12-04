@@ -74,9 +74,10 @@ fn status_line<'a>(text: &'a str, label: &str) -> &'a str {
 const GFPS_BUDS: &str = include_str!("../../dc-api/tests/fixtures/gfps_buds_init_derived.txt");
 const GFPS_HEADPHONES: &str =
     include_str!("../../dc-api/tests/fixtures/gfps_headphones_init_derived.txt");
-// derived-upstream: gfpsSocket.js:sendAncState :167-188 (08 12 with the notification's version,
-// UI toggles and settable byte, then the target bit 0x80 for transparency), c7d169b
-const GFPS_SET_TRANSPARENCY: &str = "08 12 00 04 01 e8 e8 80";
+// observed: Pixel Buds Pro 2, dc-protocol gfps/captures/noise_control.txt (08 12 with the notification's
+// version, UI toggles and settable byte, the target bit, then 16 zero bytes)
+const GFPS_SET_TRANSPARENCY: &str =
+    "08 12 00 14 01 e8 e8 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
 // derived-upstream: gfpsSocket.js:_parseData :129-149 (08 13 reports the state), c7d169b
 const GFPS_NOTIFY_TRANSPARENCY: &str = "08 13 00 04 01 e8 e8 80";
 
@@ -160,9 +161,9 @@ fn gfps_set_noise_confirmed() {
 #[test]
 fn gfps_set_unsettable_exits_1() {
     let env = Env::new();
-    // the settable byte 0x28 lists off and noise cancelling only; the stream holds no
-    // SET frame, so a refusal sends nothing
-    let text = GFPS_BUDS.replace("08 13 00 04 01 e8 e8 08", "08 13 00 04 01 e8 28 08");
+    // the device offers off and noise cancelling only (0x28); the stream holds no SET frame, so a
+    // refusal sends nothing
+    let text = GFPS_BUDS.replace("08 13 00 04 01 e8 e8 08", "08 13 00 04 01 28 28 08");
     let fixture = env.fixture("buds.txt", &text);
     let out = env.run(&[
         "--replay",
@@ -176,6 +177,61 @@ fn gfps_set_unsettable_exits_1() {
     assert_eq!(out.status.code(), Some(1));
     assert!(
         stderr(&out).contains("Adaptive noise control is not available on Fast Pair device."),
+        "{}",
+        stderr(&out)
+    );
+}
+
+// observed: Pixel Buds Pro 2, dc-protocol gfps/captures/noise_control.txt (the modes stay listed and
+// none is settable while nobody wears them, and a SET is then refused)
+#[test]
+fn gfps_set_while_not_worn_says_so_and_sends_nothing() {
+    let env = Env::new();
+    let text = GFPS_BUDS.replace("08 13 00 04 01 e8 e8 08", "08 13 00 04 01 e8 00 20");
+    let fixture = env.fixture("buds.txt", &text);
+    let args = ["--replay", path(&fixture)];
+    let out = env.run(&[&args[..], &["status", "Trail Buds"]].concat());
+    assert!(
+        status_line(&stdout(&out), "Noise control modes")
+            .starts_with("Off, Transparency, Adaptive, Noise Cancelling  read "),
+    );
+    let set = [
+        "set",
+        "Trail Buds",
+        "fast-pair",
+        "noise-control",
+        "adaptive",
+    ];
+    let out = env.run(&[&args[..], &set].concat());
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains(
+            "was not changed: the device does not allow this change right now; it may have to be worn."
+        ),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn gfps_set_refused_by_the_device_exits_1() {
+    let env = Env::new();
+    // observed: a Pixel Buds Pro refuses a SET with reason 0 (the same file)
+    let tail = format!("1000 out {GFPS_SET_TRANSPARENCY}\n1100 in ff 02 00 03 00 08 12\n");
+    let fixture = env.fixture("buds.txt", &format!("{GFPS_BUDS}{tail}"));
+    let set = [
+        "--replay",
+        path(&fixture),
+        "set",
+        "Trail Buds",
+        "fast-pair",
+        "noise-control",
+        "transparency",
+    ];
+    let out = env.run(&set);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("was not changed: the device refused the change"),
         "{}",
         stderr(&out)
     );

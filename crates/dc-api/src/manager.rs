@@ -178,7 +178,7 @@ impl Kind {
             None => {}
         }
         // The Nothing vendor service decides before the Sony table and so before Fast Pair
-        // (owner ruling 5); there is no Fast Pair kind on this branch to rank against.
+        // (owner ruling 5).
         if is_nothing(&device.uuids) {
             return Self::Nothing {
                 by_name: device.name.as_deref().and_then(model_by_name),

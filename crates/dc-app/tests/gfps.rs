@@ -55,6 +55,22 @@ fn a_fast_pair_device_page_shows_the_notice_and_no_controls() {
     assert_eq!(rig.sliders().len(), 0, "no slider");
 }
 
+// our rule A1: a device that never reports noise control has nothing to set in `dcx` either, so the page
+// does not send the user there (fixtures/gfps_headphones_init_derived.txt, the same copy rule)
+#[test]
+fn a_device_without_noise_control_does_not_point_at_the_cli() {
+    let mut rig = Rig::new(
+        "gfps_headphones_init_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:02");
+    rig.show(Screen::Device);
+    assert!(rig.has("Desk Cans") && rig.has("82%"));
+    assert!(!rig.has(NOTICE));
+    assert!(rig.has(dc_app::view::device::NO_SETTINGS_YET));
+}
+
 // our rule A1: what the session read is shown: the batteries the init exchange delivered, and the
 // case whose level the device does not know is not 0%
 #[test]
