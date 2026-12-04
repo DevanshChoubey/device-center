@@ -14,8 +14,8 @@ use crate::helpers::*;
 
 use std::sync::Arc;
 
-use dc_api::DeviceSnapshot;
-use dc_api::nothing::{EnhancedBass, NothingEq, NothingNoise};
+use dc_api::nothing::{EnhancedBass, NothingEq, NothingFeature, NothingNoise};
+use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{Battery, Freshness, Part, Percent, ReadError, Reading, WriteState};
 use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
@@ -96,8 +96,7 @@ async fn init_sends_upstream_order_without_private_requests() {
     assert_eq!(
         kinds,
         [
-            "c001", "f001", "c01c", "c007", "c01f", "c042", "c00e", "c041", "c020", "c01e", "c04e",
-            "c027"
+            "c001", "f001", "c01c", "c007", "c01f", "c042", "c00e", "c041", "c01e", "c04e", "c027"
         ]
     );
     for private in ["c006", "f00a", "c018", "c01d", "c028"] {
@@ -133,7 +132,16 @@ async fn init_reads() {
     assert_eq!(n.eq_preset, ok(NothingEq::MoreBass, snapshot_at(60)));
     assert_eq!(n.in_ear_detection, ok(true, snapshot_at(100)));
     assert_eq!(n.low_latency, ok(false, snapshot_at(120)));
-    assert_eq!(n.personalized_anc, ok(false, snapshot_at(140)));
+    // Turned off on this model (`guard::OFF_ON_MODEL`): never asked for, and it says why.
+    assert_eq!(
+        n.personalized_anc,
+        Reading::Unsupported {
+            reason: n
+                .off_reason(NothingFeature::PersonalizedAnc)
+                .unwrap()
+                .to_owned()
+        }
+    );
     assert_eq!(
         n.noise_control,
         ok(NothingNoise::Transparency, snapshot_at(160))
@@ -241,7 +249,7 @@ async fn no_reply_is_no_reply() {
     assert_eq!(transport.mismatches(), Vec::<String>::new());
     let n = s.nothing.unwrap();
     assert_eq!(n.low_latency, Reading::Error(ReadError::NoReply));
-    assert!(n.personalized_anc.value().is_some());
+    assert!(n.noise_control.value().is_some());
     assert!(n.multipoint.value().is_some());
 }
 
@@ -270,5 +278,49 @@ async fn link_drop_makes_nothing_stale() {
             value: "2.0.9.98".to_owned(),
             freshness: stale
         }
+    );
+}
+
+/// The battery request after the init's 11 requests (sequence number 12), CRC from an independent
+/// script over nothingBudsSocket.js:104-121's layout, c7d169b.
+const PROBE: &str = "55 60 01 07 c0 00 00 0c 6d 1a";
+
+// The 60 s and 5 s are the owner's approved behaviour on every brand (`session/watchdog.rs`). The
+// fixture's last frame is the push at 500 ms, so the probe is due at 60 500 ms.
+#[tokio::test(start_paused = true)]
+async fn a_silent_device_is_asked_once_and_then_shown_as_not_answering() {
+    let text = format!("{INIT}60500 out {PROBE}\n");
+    let (h, transport, s) = run(&text, "Pocket Buds", 65_400).await;
+    assert_eq!(s.silence, Silence::Answering);
+    h.at(65_700).await;
+    let s = h.devices().remove(0);
+    assert!(matches!(s.link, dc_core::LinkState::Connected { .. }));
+    assert_eq!(
+        s.silence,
+        Silence::Silent {
+            last_frame: ms(500)
+        }
+    );
+    // Drawn as old, never as live (rule A2).
+    assert_eq!(
+        s.shown().nothing.unwrap().noise_control,
+        ok(NothingNoise::AncLow, Freshness::Stale { since: ms(500) })
+    );
+    h.at(300_000).await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn any_frame_lifts_the_silence() {
+    let push = "55 60 01 03 e0 03 00 22 01 03 00 e2 a7";
+    let text = format!("{INIT}60500 out {PROBE}\n70000 in {push}\n");
+    let (h, _t, s) = run(&text, "Pocket Buds", 66_000).await;
+    assert!(matches!(s.silence, Silence::Silent { .. }));
+    h.at(70_100).await;
+    let s = h.devices().remove(0);
+    assert_eq!(s.silence, Silence::Answering);
+    assert_eq!(
+        s.nothing.unwrap().noise_control,
+        ok(NothingNoise::AncLow, live_at(70_000))
     );
 }

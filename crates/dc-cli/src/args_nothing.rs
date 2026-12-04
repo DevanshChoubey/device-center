@@ -181,6 +181,8 @@ impl NothingChange {
                 if let Some(c) = choices
                     && !c.eq.is_empty()
                     && !c.eq.contains(&preset)
+                    // Turned off, not missing: the device API refuses it and says why.
+                    && !c.eq_off.contains(&preset)
                 {
                     let have: Vec<&str> = c.eq.iter().map(|p| eq_word(*p)).collect();
                     return Err(not_on_model(s, "equalizer preset", eq_word(preset), &have));

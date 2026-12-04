@@ -19,6 +19,7 @@
 //!   battery of a headphone at 0 is 0%.
 
 use dc_core::{Battery, Freshness, Part, Percent, ReadError, Reading, WriteState};
+use dc_protocol::nothing::guard;
 use dc_protocol::nothing::message::{self, BatteryLevel, Message, MessageError, kind};
 use dc_protocol::nothing::models::NothingModel;
 
@@ -58,9 +59,32 @@ impl Feature {
         Feature::Dual,
     ];
 
-    /// The request that reads this, when the model has the feature.
+    /// The wire guard's name for this; `None` for what every model answers alike.
+    pub(super) fn guarded(self) -> Option<guard::Feature> {
+        match self {
+            Self::Battery | Self::Firmware => None,
+            Self::Eq => Some(guard::Feature::Eq),
+            Self::InEar => Some(guard::Feature::InEar),
+            Self::Latency => Some(guard::Feature::Latency),
+            Self::PersonalizedAnc => Some(guard::Feature::PersonalizedAnc),
+            Self::Noise => Some(guard::Feature::Noise),
+            Self::Bass => Some(guard::Feature::Bass),
+            Self::Spatial => Some(guard::Feature::Spatial),
+            Self::Dual => Some(guard::Feature::Multipoint),
+        }
+    }
+
+    /// Why this is turned off on the model, if it is.
+    pub(super) fn off(self, model: &NothingModel) -> Option<&'static str> {
+        self.guarded().and_then(|f| guard::off(model, f))
+    }
+
+    /// The request that reads this, when the model has the feature and it is not turned off there.
     pub(super) fn request(self, model: &NothingModel) -> Option<message::Request> {
         use message::Request;
+        if self.off(model).is_some() {
+            return None;
+        }
         let caps = model.caps;
         match self {
             Self::Battery => Some(Request::Battery),
@@ -202,6 +226,11 @@ pub(super) fn bad_reply(s: &mut DeviceSnapshot, kind_: u16, payload: &[u8], erro
     let Some(feature) = Feature::of_kind(kind_) else {
         return;
     };
+    // A device answers a read it does not support with an empty payload: it reported nothing.
+    if payload.is_empty() {
+        fill_feature(s, feature, When::NoValue, &ReadError::NotReported);
+        return;
+    }
     let raw = match error {
         MessageError::TooShort { len, .. } => u32::try_from(len).unwrap_or(u32::MAX),
         MessageError::UnknownPart { id } => u32::from(id),
@@ -432,6 +461,23 @@ mod tests {
             s.battery
                 .iter()
                 .all(|p| p.reading == Reading::Error(ReadError::NotReported))
+        );
+    }
+
+    // derived-doc: Zyrecx/noctalia-plugins `nothing-ear/PROTOCOL.md` L304, commit 3018710 (a read
+    // the model does not support is answered with an empty payload), read 2026-12-05.
+    #[test]
+    fn an_empty_reply_is_not_reported() {
+        let (mut s, _) = ear();
+        let kind_ = kind::IN_EAR_RET;
+        let short = MessageError::TooShort {
+            kind: kind_,
+            len: 0,
+        };
+        bad_reply(&mut s, kind_, &[], short);
+        assert_eq!(
+            s.nothing.as_ref().unwrap().in_ear_detection,
+            Reading::Error(ReadError::NotReported)
         );
     }
 

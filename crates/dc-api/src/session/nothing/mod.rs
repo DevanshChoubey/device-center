@@ -34,6 +34,9 @@
 //!   device drops a request that arrives while it is busy, the read-back GET is lost: that write
 //!   ends `NotConfirmed` after 5 s and the next one is unaffected (hardware check in
 //!   `docs/devices.md`).
+//! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one battery
+//!   request, and no frame within 5 s of it marks the snapshot `Silence::Silent`. Any frame clears
+//!   it.
 //! - A frame that does not decode is logged by type and changes only a reading that has no value.
 
 use std::collections::VecDeque;
@@ -41,7 +44,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading};
-use dc_protocol::nothing::frame::{Decoder, Frame, encode, next_seq};
+use dc_protocol::nothing::frame::{Decoder, Frame, next_seq};
 use dc_protocol::nothing::message::{Message, MessageError, Request, decode, kind};
 use dc_protocol::nothing::models::{NothingModel, model_by_id};
 use dc_transport::Link;
@@ -49,15 +52,17 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod probe;
 mod read;
 mod write;
 
 use self::read::Feature;
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
+use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::nothing::{apply as unreadable, link_up, set_identity};
-use crate::{ApiError, DeviceSnapshot};
+use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// The most reads remembered as unanswered (the oldest is forgotten first).
 const MAX_OWED: usize = 32;
@@ -136,6 +141,8 @@ struct Session {
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
+    /// The silence timer: one battery request after 60 s with no frame (see [`probe`]).
+    watchdog: Watchdog,
 }
 
 impl Session {
@@ -146,6 +153,7 @@ impl Session {
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
+        let now = clock.now();
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -164,6 +172,7 @@ impl Session {
             reported: None,
             write: None,
             deferred: VecDeque::new(),
+            watchdog: Watchdog::new(Instant::now(), now),
         }
     }
 
@@ -190,6 +199,7 @@ impl Session {
         let by_name = self.by_name;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             link_up(s, by_name, now);
         });
     }
@@ -296,12 +306,14 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            let silence_due = self.watchdog.deadline();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = until(silence_due) => self.watchdog_due().await?,
             }
         }
     }
@@ -378,7 +390,7 @@ impl Session {
     /// echoes its sequence number.
     async fn send(&mut self, request: &Request) -> Result<Option<u8>, Stop> {
         let seq = self.seq;
-        let bytes = match encode(request.kind(), seq, &request.payload()) {
+        let bytes = match request.frame(self.model, seq) {
             Ok(bytes) => bytes,
             Err(error) => {
                 debug!(%error, "request not sent");
@@ -434,6 +446,7 @@ impl Session {
 
     fn handle_frame(&mut self, frame: &Frame) {
         self.initialised = true;
+        self.heard();
         let is_reply = frame.kind & 0xF000 == 0x4000;
         if is_reply && let Some(at) = self.owed.iter().position(|seq| *seq == frame.seq) {
             self.owed.remove(at);
@@ -522,6 +535,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             s.make_stale(now);
         });
         self.abandon_write();

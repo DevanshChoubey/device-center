@@ -28,12 +28,13 @@
 //! refuse a write: a device that dropped a reply costs one `NotConfirmed`, then works again.
 //!
 //! Refusals happen before a byte is sent, on the readings the device last reported on this link.
-//! They are: a feature the model lacks, a value outside the model's table or range, multipoint on
+//! They are: a feature or preset the wire guard turned off on this model, a feature the model lacks, a value outside the model's table or range, multipoint on
 //! a model that restarts when it changes, a write already in flight, and a reading that is stale,
 //! unread or being read.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::nothing::frame::Frame;
+use dc_protocol::nothing::guard::{self, Refusal};
 use dc_protocol::nothing::message::{Request, kind};
 use dc_protocol::nothing::models::{EqPreset, NothingModel};
 use tokio::sync::oneshot;
@@ -216,7 +217,8 @@ fn ready(n: &NothingReadings, setting: NothingSetting) -> Result<(), ApiError> {
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a value the model's table does not list (a noise mode, an
 ///   equalizer preset, never `Advanced`) or a bass level outside `1..=min(5, the model's cap)`.
-/// - [`ApiError::NotSupported`] for multipoint on a model that restarts when it changes.
+/// - [`ApiError::NotSupported`] for multipoint on a model that restarts when it changes, and, with
+///   the guard's reason, for a feature or preset turned off on this model.
 /// - [`ApiError::StateUnknown`] when the reading is stale or unread.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
 pub(super) fn request_for(
@@ -225,12 +227,30 @@ pub(super) fn request_for(
     n: &NothingReadings,
 ) -> Result<(NothingSetting, Request, Request), ApiError> {
     let feature = feature_name(setting);
+    if let Some(reason) = feature_of(setting).off(model) {
+        return Err(ApiError::NotSupported { reason });
+    }
     let (setting, set) = set_request(setting, model, n)?;
+    // Asked here too, not only when the frame is built: a refusal there would leave the write
+    // waiting for a reply to a command that never left.
+    guard::check_request(set, Some(model)).map_err(refused)?;
     ready(n, setting)?;
     let get = feature_of(setting)
         .request(model)
         .ok_or_else(|| lacks(feature, model))?;
     Ok((setting, set, get))
+}
+
+/// The wire guard's refusal, as the user reads it.
+fn refused(refusal: Refusal) -> ApiError {
+    match refusal {
+        Refusal::Disabled { reason } => ApiError::NotSupported { reason },
+        Refusal::NeverSent { .. } | Refusal::ModelNotKnown { .. } | Refusal::NotListed { .. } => {
+            ApiError::NotSupported {
+                reason: "this is not a command the app sends",
+            }
+        }
+    }
 }
 
 /// The SET request of `setting`, checked against the model's features, tables and ranges.
@@ -693,11 +713,12 @@ mod tests {
                 level,
             })
         };
+        // (enhanced bass is turned off on this model, so its range check is asked directly)
         assert_eq!(
-            wire(headphone, bass(4)),
-            Err(ApiError::InvalidValue {
+            set_request(bass(4), headphone, &readings(headphone)).unwrap_err(),
+            ApiError::InvalidValue {
                 what: "enhanced bass level"
-            })
+            }
         );
         assert_eq!(
             wire(ear, bass(0)),
@@ -719,6 +740,33 @@ mod tests {
                 what: "equalizer preset"
             })
         );
+    }
+
+    // Rule H3: a feature or preset that is turned off on the model is refused with its reason, before
+    // a byte is sent and whatever the reading says. The rows are `guard::OFF_ON_MODEL`.
+    #[test]
+    fn a_turned_off_feature_is_refused_with_its_reason() {
+        let off = |id: u16, setting| {
+            let model = model_by_id(id).unwrap();
+            match wire(model, setting) {
+                Err(ApiError::NotSupported { reason }) => reason,
+                other => panic!("{}: {other:?}", model.name),
+            }
+        };
+        let bass_off = NothingSetting::EnhancedBass(EnhancedBass {
+            enabled: false,
+            level: 0,
+        });
+        assert!(off(0xB186, bass_off).contains("enhanced bass is turned off for this model"));
+        let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
+        assert!(off(0xB185, anc).contains("noise control is turned off for this model"));
+        let personal = NothingSetting::PersonalizedAnc(true);
+        assert!(off(0xB171, personal).contains("personalised noise cancelling is turned off"));
+        let dirac = NothingSetting::EqPreset(EqPreset::Dirac);
+        assert!(off(0xB179, dirac).contains("the Dirac preset is turned off"));
+        // and it is written where the sources agree
+        assert!(wire(model_by_id(0xB155).unwrap(), personal).is_ok());
+        assert!(wire(model_by_id(0xB172).unwrap(), dirac).is_ok());
     }
 
     // A reading that is stale, unread or pending cannot be written on.

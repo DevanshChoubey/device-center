@@ -1601,6 +1601,34 @@ fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
     );
 }
 
+// Rule H3: a feature turned off on the model has a status line that says why, and setting it is
+// refused with the same reason. The row is `nothing/guard/lists.rs` (B171, personalised noise
+// cancelling); the stream holds no SET frame.
+#[test]
+fn a_turned_off_nothing_feature_says_why() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let why = "personalised noise cancelling is turned off for this model until it is checked on a \
+               real device";
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    let text = stdout(&out);
+    let line = status_line(&text, "Personalised ANC");
+    assert!(line.contains(why), "{line}");
+    // Spatial audio is simply not on this model: no line.
+    assert!(!text.contains("Spatial audio"), "{text}");
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "personalized-anc",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(stderr(&out).contains(why), "{}", stderr(&out));
+}
+
 #[test]
 fn set_unknown_value_lists_choices() {
     let env = Env::new();

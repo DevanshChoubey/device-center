@@ -3,7 +3,7 @@
 # model: Nothing Ear
 # address: 02:00:00:00:00:21
 # name: Pocket Buds
-# note: device control bytes copied from the host encoder; not observed. After the init: multipoint off is asked at 1000 (SET seq 13, GET seq 14) and never answered; a refresh at 6000 asks every reading again (seq 15-23); the reply to seq 14 comes late (6180); multipoint on is asked (SET seq 24, GET seq 25) after the refresh ends at 8160; the reply to seq 23 comes at 8300, the reply to seq 25 at 8320
+# note: device control bytes copied from the host encoder; not observed. After the init: multipoint off is asked at 1000 (SET seq 12, GET seq 13) and never answered; a refresh at 6000 asks every reading again (seq 14-21); the reply to seq 13 comes late (6180); multipoint on is asked (SET seq 22, GET seq 23) after the refresh ends at 8160; the reply to seq 21 comes at 8300, the reply to seq 23 at 8320
 0 out 55 60 01 01 c0 00 00 01 24 df
 0 out 55 60 01 01 f0 00 00 02 6b de
 0 out 55 60 01 1c c0 00 00 03 49 1c
@@ -18,37 +18,33 @@
 100 in 55 60 01 0e 40 03 00 07 01 01 01 48 98
 100 out 55 60 01 41 c0 00 00 08 e5 16
 120 in 55 60 01 41 40 01 00 08 02 56 68
-120 out 55 60 01 20 c0 00 00 09 99 1e
-140 in 55 60 01 20 40 01 00 09 00 de 48
-140 out 55 60 01 1e c0 00 00 0a f0 da
-160 in 55 60 01 1e 40 03 00 0a 01 07 00 89 58
-160 out 55 60 01 4e c0 00 00 0b f1 16
-180 in 55 60 01 4e 40 02 00 0b 01 06 23 cc
-180 out 55 60 01 27 c0 00 00 0c ec dd
-200 in 55 60 01 27 40 01 00 0c 01 1d 6f
+120 out 55 60 01 1e c0 00 00 09 b0 db
+160 in 55 60 01 1e 40 03 00 09 01 07 00 89 1c
+160 out 55 60 01 4e c0 00 00 0a 30 d6
+180 in 55 60 01 4e 40 02 00 0a 01 06 72 0c
+180 out 55 60 01 27 c0 00 00 0b ad 1f
+200 in 55 60 01 27 40 01 00 0b 01 1f 5f
 400 in 55 60 01 01 e0 05 00 21 02 02 47 03 41 1d e0
 500 in 55 60 01 03 e0 03 00 22 01 03 00 e2 a7
-1000 out 55 60 01 1a f0 01 00 0d 00 98 08
-1000 out 55 60 01 27 c0 00 00 0e 6d 1c
-6000 out 55 60 01 07 c0 00 00 0f 2d 1b
-6020 in 55 60 01 07 40 07 00 0f 03 02 48 03 41 04 a8 67 33
-6020 out 55 60 01 1f c0 00 00 10 4c d1
-6040 in 55 60 01 1f 40 01 00 10 03 90 d6
-6040 out 55 60 01 42 c0 00 00 11 60 dc
-6060 in 55 60 01 42 40 08 00 11 32 2e 30 2e 39 2e 39 38 ed d5
-6060 out 55 60 01 0e c0 00 00 12 31 13
-6080 in 55 60 01 0e 40 03 00 12 01 01 01 4c 94
-6080 out 55 60 01 41 c0 00 00 13 a5 1d
-6100 in 55 60 01 41 40 01 00 13 02 5c 98
-6100 out 55 60 01 20 c0 00 00 14 59 17
-6120 in 55 60 01 20 40 01 00 14 00 d7 18
-6120 out 55 60 01 1e c0 00 00 15 b1 12
-6140 in 55 60 01 1e 40 03 00 15 01 07 00 8e 8c
-6140 out 55 60 01 4e c0 00 00 16 31 1f
-6160 in 55 60 01 4e 40 02 00 16 01 06 b3 ca
-6160 out 55 60 01 27 c0 00 00 17 ac d6
-6180 in 55 60 01 27 40 01 00 0e 00 dd cf
-8160 out 55 60 01 1a f0 01 00 18 01 57 58
-8160 out 55 60 01 27 c0 00 00 19 2d 12
-8300 in 55 60 01 27 40 01 00 17 00 d6 5f
-8320 in 55 60 01 27 40 01 00 19 01 13 ff
+1000 out 55 60 01 1a f0 01 00 0c 00 99 98
+1000 out 55 60 01 27 c0 00 00 0d 2d 1d
+6000 out 55 60 01 07 c0 00 00 0e ec db
+6020 in 55 60 01 07 40 07 00 0e 03 02 48 03 41 04 a8 a6 ff
+6020 out 55 60 01 1f c0 00 00 0f 0d 19
+6040 in 55 60 01 1f 40 01 00 0f 03 98 e6
+6040 out 55 60 01 42 c0 00 00 10 a1 1c
+6060 in 55 60 01 42 40 08 00 10 32 2e 30 2e 39 2e 39 38 e0 45
+6060 out 55 60 01 0e c0 00 00 11 71 12
+6080 in 55 60 01 0e 40 03 00 11 01 01 01 4c d0
+6080 out 55 60 01 41 c0 00 00 12 64 dd
+6100 in 55 60 01 41 40 01 00 12 02 5d 08
+6100 out 55 60 01 1e c0 00 00 13 31 10
+6140 in 55 60 01 1e 40 03 00 13 01 07 00 8e 04
+6140 out 55 60 01 4e c0 00 00 14 b0 de
+6160 in 55 60 01 4e 40 02 00 14 01 06 12 0a
+6160 out 55 60 01 27 c0 00 00 15 2d 17
+6180 in 55 60 01 27 40 01 00 0d 00 dd 3f
+8160 out 55 60 01 1a f0 01 00 16 01 53 38
+8160 out 55 60 01 27 c0 00 00 17 ac d6
+8300 in 55 60 01 27 40 01 00 15 00 d7 3f
+8320 in 55 60 01 27 40 01 00 17 01 17 9f

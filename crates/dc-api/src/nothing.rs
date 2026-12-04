@@ -10,8 +10,10 @@
 //! This module is the only place a front end imports Nothing types from (`dc_api::nothing`).
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::nothing::guard;
 use dc_protocol::nothing::models::{BatteryLayout, NothingModel};
 
+pub use dc_protocol::nothing::guard::Feature as NothingFeature;
 pub use dc_protocol::nothing::models::{EqPreset as NothingEq, NoiseMode as NothingNoise};
 
 use crate::DeviceSnapshot;
@@ -32,8 +34,11 @@ pub struct EnhancedBass {
 pub struct NothingChoices {
     /// The noise control modes the model has.
     pub noise: Vec<NothingNoise>,
-    /// The equalizer presets that can be chosen (not `Advanced`, which the device sets itself).
+    /// The equalizer presets that can be chosen (not `Advanced`, which the device sets itself, and
+    /// none in `eq_off`).
     pub eq: Vec<NothingEq>,
+    /// The presets the model has that are turned off: asking for one is refused with the reason.
+    pub eq_off: Vec<NothingEq>,
     /// The highest enhanced bass level that can be asked for; `None` without enhanced bass.
     pub bass_max: Option<u8>,
     /// Whether multipoint can be changed from here: not on a model that restarts when it changes.
@@ -68,6 +73,9 @@ pub struct NothingReadings {
     pub multipoint: Reading<WriteState<bool>>,
     /// What the model offers.
     pub choices: NothingChoices,
+    /// The features turned off on this model, with the reason to show. Their readings are
+    /// `Unsupported` with the same reason; a feature the model simply lacks is not here.
+    pub turned_off: Vec<(NothingFeature, &'static str)>,
 }
 
 /// A Nothing setting a front end can ask the device to change. One variant per writable reading.
@@ -144,6 +152,20 @@ impl Visitor for Stale {
     }
 }
 
+/// The device went silent at `.0` with the link still up: every value is stale, a pending write
+/// stays pending (its own window decides it).
+pub(crate) struct StaleKeepingWrites(pub(crate) Timestamp);
+
+impl Visitor for StaleKeepingWrites {
+    fn plain<T>(&mut self, reading: &mut Reading<T>) {
+        let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        *reading = old.make_stale(self.0);
+    }
+    fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
+        self.plain(reading);
+    }
+}
+
 /// A link came up: what a value of an earlier link says is stale, and an error of an earlier
 /// link ("not connected", "no reply", "not reported", ...) no longer holds: nothing has been read
 /// on this link yet (rule A2).
@@ -170,17 +192,11 @@ impl Visitor for LinkUp {
     }
 }
 
-fn unsupported<T>(model: &NothingModel, feature: &str) -> Reading<T> {
-    Reading::Unsupported {
-        reason: format!("{} has no {feature}", model.name),
-    }
-}
-
-/// `reading` follows whether the model has the feature: `Unsupported` when it has not, and not
-/// `Unsupported` when it has (an earlier model guess may have said otherwise).
-fn shape<T>(reading: &mut Reading<T>, model: &NothingModel, has: bool, feature: &str) {
-    if !has {
-        *reading = unsupported(model, feature);
+/// `reading` follows the model: `Unsupported` with `why` when the feature is missing or turned off,
+/// and not `Unsupported` otherwise (an earlier model guess may have said so).
+fn shape<T>(reading: &mut Reading<T>, why: Option<String>) {
+    if let Some(reason) = why {
+        *reading = Reading::Unsupported { reason };
     } else if matches!(reading, Reading::Unsupported { .. }) {
         *reading = Reading::Error(ReadError::NotReadYet);
     }
@@ -203,7 +219,18 @@ impl NothingReadings {
             spatial_audio: e(why),
             multipoint: e(why),
             choices: NothingChoices::default(),
+            turned_off: Vec::new(),
         }
+    }
+
+    /// Why `feature` is turned off on this model; `None` when it is not (the model has it, lacks
+    /// it, or is not known).
+    #[must_use]
+    pub fn off_reason(&self, feature: NothingFeature) -> Option<&'static str> {
+        self.turned_off
+            .iter()
+            .find(|(f, _)| *f == feature)
+            .map(|(_, reason)| *reason)
     }
 
     /// The readings of a device whose model is `model` (if known) and that nothing has read:
@@ -219,67 +246,79 @@ impl NothingReadings {
     /// The model is known now: features it lacks become `Unsupported`, and a front end's choices
     /// are filled from its tables.
     pub(crate) fn set_model(&mut self, model: &NothingModel) {
+        self.turned_off.clear();
+        for (feature, has) in features(model) {
+            if has && let Some(reason) = guard::off(model, feature) {
+                self.turned_off.push((feature, reason));
+            }
+            let why = if has {
+                guard::off(model, feature).map(str::to_owned)
+            } else {
+                Some(format!("{} has no {}", model.name, feature_name(feature)))
+            };
+            match feature {
+                NothingFeature::Noise => shape(&mut self.noise_control, why),
+                NothingFeature::PersonalizedAnc => shape(&mut self.personalized_anc, why),
+                NothingFeature::Eq => shape(&mut self.eq_preset, why),
+                NothingFeature::Bass => shape(&mut self.enhanced_bass, why),
+                NothingFeature::Latency => shape(&mut self.low_latency, why),
+                NothingFeature::InEar => shape(&mut self.in_ear_detection, why),
+                NothingFeature::Spatial => shape(&mut self.spatial_audio, why),
+                NothingFeature::Multipoint => shape(&mut self.multipoint, why),
+            }
+        }
+        self.choices = self.choices_for(model);
+    }
+
+    /// What can be asked for: nothing of a feature that is turned off.
+    fn choices_for(&self, model: &NothingModel) -> NothingChoices {
         let caps = model.caps;
-        shape(
-            &mut self.noise_control,
-            model,
-            !model.noise.is_empty(),
-            "noise control",
-        );
-        shape(
-            &mut self.personalized_anc,
-            model,
-            caps.personalized_anc,
-            "personalised noise cancelling",
-        );
-        shape(
-            &mut self.eq_preset,
-            model,
-            !model.eq.0.is_empty(),
-            "equalizer",
-        );
-        shape(
-            &mut self.enhanced_bass,
-            model,
-            caps.enhanced_bass.is_some(),
-            "enhanced bass",
-        );
-        shape(
-            &mut self.low_latency,
-            model,
-            caps.low_latency,
-            "low latency mode",
-        );
-        shape(
-            &mut self.in_ear_detection,
-            model,
-            caps.in_ear_detection,
-            "in-ear detection",
-        );
-        shape(
-            &mut self.spatial_audio,
-            model,
-            caps.spatial_audio,
-            "spatial audio",
-        );
-        shape(
-            &mut self.multipoint,
-            model,
-            caps.dual_connection,
-            "multipoint",
-        );
-        self.choices = NothingChoices {
-            noise: model.noise.0.iter().map(|(_, mode)| *mode).collect(),
-            eq: model
-                .eq
-                .0
-                .iter()
-                .map(|(_, preset)| *preset)
+        let on = |feature| self.off_reason(feature).is_none();
+        let mut choices = NothingChoices::default();
+        if on(NothingFeature::Noise) {
+            choices.noise = model.noise.0.iter().map(|(_, mode)| *mode).collect();
+        }
+        if on(NothingFeature::Eq) {
+            let presets = model.eq.0.iter().map(|(_, preset)| *preset);
+            (choices.eq_off, choices.eq) = presets
                 .filter(|preset| *preset != NothingEq::Advanced)
-                .collect(),
-            bass_max: caps.enhanced_bass.map(bass_max),
-            multipoint_settable: caps.dual_connection && !caps.dual_connection_reboot,
-        };
+                .partition(|preset| guard::preset_off(model, *preset).is_some());
+        }
+        if on(NothingFeature::Bass) {
+            choices.bass_max = caps.enhanced_bass.map(bass_max);
+        }
+        choices.multipoint_settable =
+            on(NothingFeature::Multipoint) && caps.dual_connection && !caps.dual_connection_reboot;
+        choices
+    }
+}
+
+/// Every feature, and whether the model's table lists it.
+fn features(model: &NothingModel) -> [(NothingFeature, bool); 8] {
+    let caps = model.caps;
+    [
+        (NothingFeature::Noise, !model.noise.is_empty()),
+        (NothingFeature::PersonalizedAnc, caps.personalized_anc),
+        (NothingFeature::Eq, !model.eq.0.is_empty()),
+        (NothingFeature::Bass, caps.enhanced_bass.is_some()),
+        (NothingFeature::Latency, caps.low_latency),
+        (NothingFeature::InEar, caps.in_ear_detection),
+        (NothingFeature::Spatial, caps.spatial_audio),
+        (NothingFeature::Multipoint, caps.dual_connection),
+    ]
+}
+
+/// What a front end calls the feature, as it sits in a sentence.
+pub(crate) fn feature_name(feature: NothingFeature) -> &'static str {
+    match feature {
+        NothingFeature::Noise => "noise control",
+        NothingFeature::PersonalizedAnc => "personalised noise cancelling",
+        NothingFeature::Eq => "equalizer",
+        NothingFeature::Bass => "enhanced bass",
+        NothingFeature::Latency => "low latency mode",
+        NothingFeature::InEar => "in-ear detection",
+        NothingFeature::Spatial => "spatial audio",
+        NothingFeature::Multipoint => "multipoint",
     }
 }
 
@@ -368,9 +407,14 @@ pub(crate) fn link_up(s: &mut DeviceSnapshot, model: Option<&NothingModel>, now:
 }
 
 impl NothingReadings {
-    /// Every value turns stale as of `since`; a pending write is not confirmed first (rule A5).
-    pub(crate) fn make_stale(&mut self, since: Timestamp) {
-        visit(self, &mut Stale(since));
+    /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed
+    /// first (the link ended, rule A5); without, it stays pending (the link is up).
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
+        if end_writes {
+            visit(self, &mut Stale(since));
+        } else {
+            visit(self, &mut StaleKeepingWrites(since));
+        }
     }
 }
 
@@ -392,6 +436,52 @@ mod tests {
                 received_at: ms(at),
             },
         }
+    }
+
+    // A silent device with the link up: the values are old, but a write that waits keeps waiting
+    // (`DeviceSnapshot::shown`, as for Galaxy).
+    #[test]
+    fn silence_makes_values_stale_and_keeps_a_pending_write() {
+        let mut n = NothingReadings::for_model(model_by_id(0xB171), &ReadError::NotReadYet);
+        let pending = WriteState::Pending {
+            requested: true,
+            last_confirmed: false,
+            since: ms(20),
+        };
+        n.low_latency = Reading::Value {
+            value: pending.clone(),
+            freshness: Freshness::Live {
+                received_at: ms(20),
+            },
+        };
+        n.make_stale(ms(100), false);
+        assert_eq!(
+            n.low_latency,
+            Reading::Value {
+                value: pending,
+                freshness: Freshness::Stale { since: ms(100) },
+            }
+        );
+    }
+
+    // Rule H3: a turned-off feature is `Unsupported` with its reason and offers nothing to choose; a
+    // feature the model lacks is not in the list. Rows: `guard::OFF_ON_MODEL`.
+    #[test]
+    fn turned_off_features_say_so_and_offer_nothing() {
+        let n = NothingReadings::for_model(model_by_id(0xB185), &ReadError::NotReadYet);
+        let reason = n.off_reason(NothingFeature::Noise).unwrap();
+        assert_eq!(
+            n.noise_control,
+            Reading::Unsupported {
+                reason: reason.to_owned()
+            }
+        );
+        assert_eq!(n.choices.noise, []);
+        assert_eq!(n.off_reason(NothingFeature::Spatial), None);
+        assert!(matches!(n.spatial_audio, Reading::Unsupported { .. }));
+        let buds_2 = NothingReadings::for_model(model_by_id(0xB179), &ReadError::NotReadYet);
+        assert_eq!(buds_2.choices.eq_off, [NothingEq::Dirac]);
+        assert!(!buds_2.choices.eq.contains(&NothingEq::Dirac));
     }
 
     #[test]

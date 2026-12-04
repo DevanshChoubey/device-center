@@ -3,7 +3,7 @@
 //! Provenance of every frame: derived-upstream, nothingBudsSocket.js (the setters and parsers for
 //! noise control, enhanced bass and multipoint), c7d169b; CRCs from an independent script; control
 //! bytes copied from the host encoder, not observed on a device. The init exchange is
-//! `fixtures/nothing_ear_init_derived.txt`; the sequence numbers continue from its 12 requests.
+//! `fixtures/nothing_ear_init_derived.txt`; the sequence numbers continue from its 11 requests.
 
 #![allow(
     clippy::unwrap_used,
@@ -25,13 +25,13 @@ const INIT: &str = include_str!("../fixtures/nothing_ear_init_derived.txt");
 const WRITES: &str = include_str!("../fixtures/nothing_ear_writes_derived.txt");
 const STALE_REPLIES: &str = include_str!("../fixtures/nothing_ear_stale_replies_derived.txt");
 
-const ANC_SET_HIGH: &str = "55 60 01 0f f0 03 00 0d 01 01 00 fa 87";
-const ANC_GET: &str = "55 60 01 1e c0 00 00 0e f1 19";
-const ANC_RET_HIGH: &str = "55 60 01 1e 40 03 00 0e 01 01 00 8b c8";
-const ANC_RET_OLD: &str = "55 60 01 1e 40 03 00 0e 01 07 00 88 68";
-const BASS_SET_4: &str = "55 60 01 51 f0 02 00 0d 01 08 b6 f8";
-const BASS_GET: &str = "55 60 01 4e c0 00 00 0e 31 15";
-const BASS_STATE_4: &str = "55 60 01 51 70 02 00 0d 01 08 a9 38";
+const ANC_SET_HIGH: &str = "55 60 01 0f f0 03 00 0c 01 01 00 fb 7b";
+const ANC_GET: &str = "55 60 01 1e c0 00 00 0d b1 18";
+const ANC_RET_HIGH: &str = "55 60 01 1e 40 03 00 0d 01 01 00 8b 8c";
+const ANC_RET_OLD: &str = "55 60 01 1e 40 03 00 0d 01 07 00 88 2c";
+const BASS_SET_4: &str = "55 60 01 51 f0 02 00 0c 01 08 e7 38";
+const BASS_GET: &str = "55 60 01 4e c0 00 00 0d 71 14";
+const BASS_STATE_4: &str = "55 60 01 51 70 02 00 0c 01 08 f8 f8";
 
 fn transport(text: &str) -> RecordedTransport {
     let device = PairedDevice {
@@ -124,10 +124,10 @@ async fn anc_write_confirmed_by_reply() {
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: `0x404E` is the reply to the read-back GET (seq 14); the bass state `0x7051`
-// that echoes the SET's seq (13) is the SET's own reply and settles nothing (controller ruling,
+// derived-upstream: `0x404E` is the reply to the read-back GET (seq 13); the bass state `0x7051`
+// that echoes the SET's seq (12) is the SET's own reply and settles nothing (controller ruling,
 // 2026-12-01). Frames from the independent script.
-const BASS_RET_4: &str = "55 60 01 4e 40 02 00 0e 01 08 b2 09";
+const BASS_RET_4: &str = "55 60 01 4e 40 02 00 0d 01 08 42 09";
 
 #[tokio::test(start_paused = true)]
 async fn bass_write_confirmed_by_the_read_back_reply() {
@@ -214,7 +214,7 @@ const BASS_4: NothingSetting = NothingSetting::EnhancedBass(EnhancedBass {
     level: 4,
 });
 
-// The recorded file holds both exchanges in a row (sequence numbers 13-16).
+// The recorded file holds both exchanges in a row (sequence numbers 12-15).
 #[tokio::test(start_paused = true)]
 async fn recorded_writes_in_sequence() {
     let (rig, s) = rig(WRITES).await;
@@ -302,9 +302,9 @@ async fn no_reply_is_not_confirmed_and_not_resent() {
 // derived-upstream: replies carry the sequence number of their request
 // (nothingBudsSocket.js:89-102,132). The review's repro: a multipoint write times out, a refresh
 // asks again, and the retry is asked while the refresh runs. The late reply to the first GET
-// (seq 14) must not stand in for the refresh's read (seq 23), and the reply to seq 23, which
+// (seq 13) must not stand in for the refresh's read (seq 21), and the reply to seq 21, which
 // arrives after the retry's SET, is a read that was asked before it and must not decide it. Only
-// the reply to the retry's own GET (seq 25) does.
+// the reply to the retry's own GET (seq 23) does.
 #[tokio::test(start_paused = true)]
 async fn late_replies_never_decide_a_later_write() {
     let (rig, s) = rig(STALE_REPLIES).await;
@@ -382,7 +382,7 @@ async fn waiting_frames_are_handled_before_the_set_is_built() {
     let after = lines.iter().position(|l| l.starts_with("200 in ")).unwrap() + 1;
     let write = [
         "200 in 55 60 01 51 70 02 00 30 01 04 38 f1".to_owned(),
-        "200 out 55 60 01 51 f0 02 00 0d 00 04 b7 6d".to_owned(),
+        "200 out 55 60 01 51 f0 02 00 0c 00 04 e6 ad".to_owned(),
         format!("200 out {BASS_GET}"),
         "220 in 55 60 01 51 70 02 00 31 00 04 68 a1".to_owned(),
     ];
@@ -401,7 +401,7 @@ async fn waiting_frames_are_handled_before_the_set_is_built() {
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
-// Fix round 2, N1 (re-review probe P1). An echo of an EARLIER write's SET (seq 13) arriving during
+// Fix round 2, N1 (re-review probe P1). An echo of an EARLIER write's SET (seq 12) arriving during
 // a retry (SET 15, GET 16) must not decide it: the retry ends NotConfirmed because only its own
 // read-back could confirm it, and the echo is no proof about the device.
 // Frames: derived-upstream, nothingBudsSocket.js setters/parsers, c7d169b; CRCs from an
@@ -411,8 +411,8 @@ async fn an_earlier_sets_echo_never_decides_a_later_write() {
     let text = with(&[
         &format!("1000 out {BASS_SET_4}"),
         &format!("1000 out {BASS_GET}"),
-        "6000 out 55 60 01 51 f0 02 00 0f 01 08 17 38",
-        "6000 out 55 60 01 4e c0 00 00 10 b1 1d",
+        "6000 out 55 60 01 51 f0 02 00 0e 01 08 46 f8",
+        "6000 out 55 60 01 4e c0 00 00 0f f0 d5",
         &format!("6020 in {BASS_STATE_4}"),
     ]);
     let (rig, s) = rig(&text).await;
@@ -445,7 +445,7 @@ async fn a_late_set_echo_is_not_shown_as_live_state() {
 #[tokio::test(start_paused = true)]
 async fn reconnect_with_an_unanswered_re_read_ends_no_reply() {
     let mut text = String::new();
-    for line in INIT.lines().filter(|l| !l.contains("01 27 40 01 00 0c")) {
+    for line in INIT.lines().filter(|l| !l.contains("01 27 40 01 00 0b")) {
         text.push_str(line);
         text.push('\n');
     }

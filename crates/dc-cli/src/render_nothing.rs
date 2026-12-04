@@ -1,7 +1,9 @@
 //! What `dcx` prints for Nothing and CMF readings: every value with its freshness, or a dash and
 //! the reason it has none (rules A1, A2). Battery and firmware are the generic lines.
 
-use dc_api::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings, NothingSetting};
+use dc_api::nothing::{
+    EnhancedBass, NothingEq, NothingFeature, NothingNoise, NothingReadings, NothingSetting,
+};
 use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{reading, switch, write_state};
@@ -14,27 +16,46 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
         ("Model id", Some(reading(&n.model_id, String::clone))),
         (
             "Noise control",
-            shown(&n.noise_control, |w| {
+            shown(n, NothingFeature::Noise, &n.noise_control, |w| {
                 reading(w, |w| write_state(w, |v| noise(*v)))
             }),
         ),
-        ("Personalised ANC", shown(&n.personalized_anc, switch_line)),
+        (
+            "Personalised ANC",
+            shown(
+                n,
+                NothingFeature::PersonalizedAnc,
+                &n.personalized_anc,
+                switch_line,
+            ),
+        ),
         (
             "Equalizer",
-            shown(&n.eq_preset, |w| reading(w, |w| write_state(w, |v| eq(*v)))),
+            shown(n, NothingFeature::Eq, &n.eq_preset, |w| {
+                reading(w, |w| write_state(w, |v| eq(*v)))
+            }),
         ),
         (
             "Enhanced bass",
-            shown(&n.enhanced_bass, |w| {
+            shown(n, NothingFeature::Bass, &n.enhanced_bass, |w| {
                 reading(w, |w| write_state(w, |v| bass(*v)))
             }),
         ),
-        ("Low latency mode", shown(&n.low_latency, switch_line)),
-        ("In-ear detection", shown(&n.in_ear_detection, switch_line)),
-        ("Spatial audio", shown(&n.spatial_audio, switch_line)),
+        (
+            "Low latency mode",
+            shown(n, NothingFeature::Latency, &n.low_latency, switch_line),
+        ),
+        (
+            "In-ear detection",
+            shown(n, NothingFeature::InEar, &n.in_ear_detection, switch_line),
+        ),
+        (
+            "Spatial audio",
+            shown(n, NothingFeature::Spatial, &n.spatial_audio, switch_line),
+        ),
         (
             "Multipoint",
-            shown(&n.multipoint, switch_line).map(|text| {
+            shown(n, NothingFeature::Multipoint, &n.multipoint, switch_line).map(|text| {
                 if n.choices.multipoint_settable || !matches!(n.multipoint, Reading::Value { .. }) {
                     text
                 } else {
@@ -48,12 +69,16 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The line of a reading, or `None` when the model does not have it (it is `Unsupported`).
-fn shown<T>(r: &Reading<T>, show: impl Fn(&Reading<T>) -> String) -> Option<String> {
-    match r {
-        Reading::Unsupported { .. } => None,
-        Reading::Value { .. } | Reading::Error(_) => Some(show(r)),
-    }
+/// The line of a reading, or `None` when the model does not have it (it is `Unsupported`). One that
+/// is turned off on this model has a line: it says why.
+fn shown<T>(
+    n: &NothingReadings,
+    feature: NothingFeature,
+    r: &Reading<T>,
+    show: impl Fn(&Reading<T>) -> String,
+) -> Option<String> {
+    let missing = matches!(r, Reading::Unsupported { .. }) && n.off_reason(feature).is_none();
+    (!missing).then(|| show(r))
 }
 
 /// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its

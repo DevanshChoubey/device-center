@@ -191,7 +191,7 @@ impl DeviceSnapshot {
             }
         }
         if let Some(n) = self.nothing.as_mut() {
-            n.make_stale(since);
+            n.make_stale(since, end_writes);
         }
     }
 
