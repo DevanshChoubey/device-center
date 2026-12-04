@@ -39,7 +39,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
-use crate::bose_snapshot::bose_unreadable;
+use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
@@ -292,7 +292,11 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Bose);
                 bose_unreadable(&mut s, model, &ReadError::NotConnected);
-                s.settings = SettingsSupport::CliOnly;
+                s.settings = if has_settings(model) {
+                    SettingsSupport::CliOnly
+                } else {
+                    SettingsSupport::ReadingsOnly
+                };
                 s
             }
             Self::Galaxy(model, _) => {

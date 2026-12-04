@@ -201,6 +201,12 @@ impl Has {
     }
 }
 
+/// Whether the model has any setting the CLI can change.
+pub(crate) fn has_settings(model: &BoseModel) -> bool {
+    let has = Has::of(model);
+    has.anr || has.audio_mode || has.eq || has.voice_prompts
+}
+
 impl BoseReadings {
     /// Every reading is `error`, except those the model lacks (rule A1).
     fn for_model(model: &BoseModel, error: &ReadError) -> Self {

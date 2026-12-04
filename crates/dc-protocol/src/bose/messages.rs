@@ -1327,7 +1327,7 @@ mod tests {
     // derived-upstream: _parseBatteryStatus (:557-571) with plan call 2, c7d169b.
     #[test]
     fn charging_bytes() {
-        let c = |b| dec(&status(0x0205, &[b]), qcue());
+        let c = |b| dec(&status(0x0205, &[b]), qcuh());
         assert_eq!(c(1), Ok(Message::Charging(ChargeState::Charging)));
         assert_eq!(c(0), Ok(Message::Charging(ChargeState::NotCharging)));
         assert_eq!(c(2), Ok(Message::Charging(ChargeState::Unknown(2))));

@@ -636,13 +636,20 @@ pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet;
 /// CLI can read or set it, so the page does not point at the CLI.
 pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported yet";
 
+/// What a device page says for a model whose session only reads (four of the Bose models): the CLI
+/// has no setting for it either.
+pub const NO_SETTINGS_YET: &str =
+    "Settings for this model aren't supported yet; what it reports is shown";
+
 /// Whether the app draws the device's settings: only for a model with an approved mock (Sony
 /// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
 /// [`settings_notice`] and no control.
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,
-        SettingsSupport::CliOnly | SettingsSupport::NotSupported => false,
+        SettingsSupport::CliOnly
+        | SettingsSupport::ReadingsOnly
+        | SettingsSupport::NotSupported => false,
     }
 }
 
@@ -651,6 +658,7 @@ pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
     match snapshot.settings {
         SettingsSupport::Full => None,
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
+        SettingsSupport::ReadingsOnly => Some(NO_SETTINGS_YET),
         SettingsSupport::NotSupported => Some(NOT_SUPPORTED_YET),
     }
 }

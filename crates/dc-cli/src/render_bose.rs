@@ -1,4 +1,4 @@
-//! What `dc` prints for Bose readings: every value with its freshness, or a dash and the reason
+//! What `dcx` prints for Bose readings: every value with its freshness, or a dash and the reason
 //! it has none (rules A1, A2). Labels are stable so `watch` can print only what changed. A
 //! reading the model does not have is left out, as the model's own page would.
 
@@ -25,7 +25,10 @@ pub(crate) fn lines(b: &BoseReadings) -> Vec<(String, String)> {
     add("Noise cancelling", setting(&b.anr, |v| anr(*v)));
     add(
         "Noise cancelling level",
-        setting(&b.noise_cancelling, |v| cnc(*v)),
+        // Only read on every model listed (the wire guard says why).
+        setting(&b.noise_cancelling, |v| {
+            format!("{}, set by the mode", cnc(*v))
+        }),
     );
     add("Mode", setting(&b.audio_mode, |v| audio_mode(*v)));
     add("Equalizer", setting(&b.eq, |v| eq(v)));

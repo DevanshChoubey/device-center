@@ -23,6 +23,7 @@ use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
 use crate::ApiError;
+use crate::bose_snapshot::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
@@ -916,7 +917,11 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Bose(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Bose,
-            support: Support::CliOnly,
+            support: if has_settings(model) {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
         }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
@@ -998,5 +1003,20 @@ mod recognise_tests {
         assert_eq!(name, "QuietComfort Ultra Earbuds");
         assert_eq!(brand, Brand::Bose);
         assert_eq!(support, Support::CliOnly);
+    }
+
+    // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
+    #[test]
+    fn pairing_promises_no_settings_for_a_bose_model_without_any() {
+        let model = dc_protocol::bose::models::model_by_id(
+            dc_protocol::bose::models::BoseModelId::QcUltraHeadphones,
+        );
+        assert!(matches!(
+            recognise(Kind::Bose(model)),
+            Some(Recognition::Model {
+                support: Support::NotPorted,
+                ..
+            })
+        ));
     }
 }

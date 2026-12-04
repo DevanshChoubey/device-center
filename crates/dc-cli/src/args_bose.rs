@@ -19,8 +19,7 @@ pub(crate) enum BoseChange {
         /// The level.
         level: AnrArg,
     },
-    /// Noise cancelling level and switch (`QuietComfort` Ultra Earbuds). A part not given keeps
-    /// the value the device last reported.
+    /// Noise cancelling level and switch. No model listed so far can change it: the mode sets it.
     #[command(group = clap::ArgGroup::new("part").required(true).multiple(true))]
     NoiseCancelling {
         /// The level, 0 to 10.

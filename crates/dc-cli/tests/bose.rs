@@ -1,4 +1,4 @@
-//! `dc` on a Bose device, end to end, on replayed fixtures (`--replay`), in real time.
+//! `dcx` on a Bose device, end to end, on replayed fixtures (`--replay`), in real time.
 //!
 //! The fixtures are the dc-api Bose init exchanges (derived-upstream layouts, synthetic values,
 //! see their headers) plus the write lines of each test, with their provenance beside them.
@@ -49,7 +49,7 @@ impl Env {
             .output()
             .unwrap();
         eprintln!(
-            "dc {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
+            "dcx {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -90,9 +90,9 @@ fn bose_status_shows_every_reading_with_freshness() {
     for (label, value) in [
         ("Battery, left", "70%"),
         ("Battery, right", "65%"),
-        ("Battery, case", "50% (charging)"),
+        ("Battery, case", "50%"),
         ("In ear", "Left in ear, right in ear"),
-        ("Noise cancelling level", "10 (on)"),
+        ("Noise cancelling level", "10 (on), set by the mode"),
         ("Spatial audio", "Off"),
         ("Sidetone", "Low"),
         ("Auto answer", "Off"),
@@ -137,6 +137,11 @@ fn qc35_ii_status() {
         "{text}"
     );
     assert!(line(&text, "Battery").contains("80%"), "{text}");
+    // Turned off with its reason (docs/bose-id-audit.md), never shown as off.
+    assert!(
+        line(&text, "Multipoint").contains("this model has no multipoint switch"),
+        "{text}"
+    );
     // Features the model lacks are left out, never shown as off.
     assert!(!text.contains("Spatial audio"), "{text}");
     assert!(!text.contains("Equalizer"), "{text}");
@@ -155,25 +160,15 @@ fn headphones_without_features_show_battery_and_firmware_only() {
     assert!(!text.contains("not available on"), "{text}");
 }
 
-// derived-upstream: boseBudsSocket.js setCnc :851-855 (SETGET `01 05`, payload [cncMax - level, on]: level
-// 7 of 10 is 3) and the STATUS layout of _parseCnc, c7d169b; the confirmation is ours.
-const SET_CNC_7: &str = "1000 out 01 05 02 02 03 01\n1020 in 01 05 03 03 0a 03 01\n";
+// derived-upstream: boseBudsSocket.js setSidetone (SETGET `01 0b`, payload [1, code]: high is 1)
+// and the STATUS layout of _parseSidetone, c7d169b; the confirmation is ours.
+const SET_SIDETONE_HIGH: &str = "1000 out 01 0b 02 02 01 01\n1020 in 01 0b 03 02 01 01\n";
 
 #[test]
-fn set_cnc_confirmed() {
+fn set_sidetone_confirmed() {
     let env = Env::new();
-    let f = env.fixture(&format!("{QCUE}{SET_CNC_7}"));
-    let out = env.run(
-        &f,
-        &[
-            "set",
-            "Pocket Buds",
-            "bose",
-            "noise-cancelling",
-            "--level",
-            "7",
-        ],
-    );
+    let f = env.fixture(&format!("{QCUE}{SET_SIDETONE_HIGH}"));
+    let out = env.run(&f, &["set", "Pocket Buds", "bose", "sidetone", "high"]);
     let text = stdout(&out);
     assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
     assert_eq!(out.status.code(), Some(0));
@@ -182,24 +177,36 @@ fn set_cnc_confirmed() {
 #[test]
 fn set_not_confirmed_exits_3() {
     let env = Env::new();
-    // The device reports the old value (level 7 of 10 would be 3; it still says 0).
+    // The device reports the old value (3, low).
     let f = env.fixture(&format!(
-        "{QCUE}1000 out 01 05 02 02 03 01\n1020 in 01 05 03 03 0a 00 01\n"
+        "{QCUE}1000 out 01 0b 02 02 01 01\n1020 in 01 0b 03 02 01 03\n"
     ));
-    let out = env.run(
-        &f,
-        &[
-            "set",
-            "Pocket Buds",
-            "bose",
-            "noise-cancelling",
-            "--level",
-            "7",
-        ],
-    );
+    let out = env.run(&f, &["set", "Pocket Buds", "bose", "sidetone", "high"]);
     let text = stdout(&out);
-    assert!(text.contains("Not confirmed: still on"), "{text}");
+    assert!(text.contains("Not confirmed: still on Low"), "{text}");
     assert_eq!(out.status.code(), Some(3));
+}
+
+// derived-doc: docs/bose-id-audit.md, "Turned off": refused with the reason, nothing sent.
+#[test]
+fn set_noise_cancelling_level_says_why_it_is_off() {
+    let env = Env::new();
+    let f = env.fixture(QCUE);
+    let args = [
+        "set",
+        "Pocket Buds",
+        "bose",
+        "noise-cancelling",
+        "--level",
+        "7",
+    ];
+    let out = env.run(&f, &args);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("the mode sets the noise cancelling level on this model"),
+        "{}",
+        stderr(&out)
+    );
 }
 
 #[test]
