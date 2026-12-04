@@ -112,34 +112,38 @@ BudsLink's `nothingBuds/` lists 19 model names with 22 model ids (`dc-protocol`
 `nothing/models.rs`). Every model is **Untested**: ported from upstream, replayed in tests on
 frames computed from upstream's algorithm, never run against a device. Linux is 🟡, Windows and
 macOS have no Bluetooth transport yet (—). The app lists a Nothing device with its battery and
-link and says its settings are in `dcx` (docs/m2-mock-gaps.md, GN1); `dcx status <device>` shows
+link and says its settings are in `dcx` (docs/m2-mock-gaps.md, G100); `dcx status <device>` shows
 every reading below and `dcx set <device> nothing <setting> <value>` changes it, waiting for the
 device to confirm.
 
 | Class | Model | Ids | Noise control | Equalizer | Enhanced bass | In-ear | Low latency | Personalised ANC | Spatial audio | Multipoint |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | Earbuds | CMF Buds 2 Plus | 0xB184 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | to 5 | yes | yes | — | yes | yes |
-| Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | yes | read only (restarts) |
-| Earbuds | CMF Buds 2a | 0xB185 | on, transparency, off | 7 presets | to 5 | — | yes | — | — | yes |
+| Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | disabled | read only (restarts) |
+| Earbuds | CMF Buds 2a | 0xB185 | disabled | 7 presets | to 5 | — | yes | — | — | yes |
 | Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
 | Earbuds | Buds Pro | 0xB163 | high, mid, low, transparency, off | 5 presets | — | yes | yes | — | — | — |
-| Earbuds | CMF Buds | 0xB168 | on, transparency, off | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
-| Earbuds | CMF Buds Neo | 0xB193 | on, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
-| Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | yes | yes | — | — | yes |
-| Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | yes | read only (restarts) |
+| Earbuds | CMF Buds | 0xB168 | disabled | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
+| Earbuds | CMF Buds Neo | 0xB193 | disabled | disabled | disabled | — | yes | — | disabled | disabled |
+| Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | disabled | disabled | disabled | yes | — | — | yes |
+| Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | disabled | read only (restarts) |
 | Headphones | Nothing Headphone (1) | 0xB170 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | — | — | yes |
 | Earbuds | Nothing Ear (a) | 0xB162, 0xB183 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | yes | yes | — | — | yes |
 | Earbuds | Nothing Ear (open) | 0xB174 | none | 5 presets | — | — | yes | — | — | — |
-| Earbuds | Nothing Ear (3a) | 0xB190 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | — | yes | read only (restarts) |
-| Earbuds | Nothing Ear (3) | 0xB173 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | yes | yes | yes |
+| Earbuds | Nothing Ear (3a) | 0xB190 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | — | disabled | read only (restarts) |
+| Earbuds | Nothing Ear (3) | 0xB173 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | disabled | disabled | yes |
 | Earbuds | Ear (2) | 0xB155 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | yes | — | read only (restarts) |
 | Earbuds | Nothing Ear (1) | 0xB181 | high, low, transparency, off | 4 presets | — | — | yes | — | — | — |
-| Earbuds | Ear (Stick) | 0xB157 | on, off | 5 presets, Advanced shown | — | yes | yes | — | — | — |
-| Earbuds | Nothing Ear | 0xB171 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | yes | — | yes |
-| Headphones | Nothing Headphone (a) | 0xB198, 0xB186 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 3 | — | yes | — | — | yes |
+| Earbuds | Ear (Stick) | 0xB157 | disabled | 5 presets, Advanced shown | — | yes | yes | — | — | — |
+| Earbuds | Nothing Ear | 0xB171 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | disabled | — | yes |
+| Headphones | Nothing Headphone (a) | 0xB198, 0xB186 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | disabled | — | yes | — | — | yes |
 
 Notes on the Nothing rows:
 
+- **disabled**: BudsLink lists the feature, but the sources we have disagree on its bytes or on whether the
+  model has it. It is neither read nor written until a real device settles it, and `dcx` says why
+  ([nothing-id-audit.md](nothing-id-audit.md)).
+- CMF Buds 2: the Dirac preset is shown but cannot be chosen, for the same reason.
 - A feature a model lacks reads `Unsupported` and a write is refused before a byte is sent. The
   battery of a Buds layout is left, right and case; a headphone or neckband has one level. A part
   at 0 is "not reported", never 0%.
@@ -148,7 +152,7 @@ Notes on the Nothing rows:
 - Equalizer: Dirac and the CMF presets are the "listening mode" kind (`eq_listening_mode_type`).
   `Advanced` is shown when the device reports it but is never written. The custom curve's bands
   are not read or written.
-- Enhanced bass: levels 1 to the number shown (at most 5); Nothing Headphone (a) stops at 3.
+- Enhanced bass: levels 1 to the number shown (at most 5).
 - Multipoint on a model that restarts when it changes is shown and cannot be changed from here.
 - Not ported: the custom equalizer curve, gestures, LED colours, the paired-device list, the
   serial number, find my earbuds and the fit test, firmware update, and setting the device clock
@@ -163,8 +167,8 @@ Nothing plan and has not been done.
 1. EQ read direction first (plan call 1): `dcx --trace-frames record <id> --out <scratch>/nothing.txt`.
    Does our equalizer GET get a reply? If not, try upstream's GET in a test build and note which one
    the device answers.
-2. Framing: do received frames carry the control bit `0x20` and pass our CRC check? Does a reply
-   echo our sequence number? Is a length above 255 ever seen?
+2. Framing: do received frames carry the control bit `0x20`, and is the CRC over the whole frame or
+   the payload alone (both are accepted)? Does a reply echo our sequence number? Is a length above 255 ever seen?
 3. Reads: `dcx status` shows battery, firmware and every Nothing line, each marked `read …`. Take a
    bud out and put it in the case and watch (`dcx watch`): which pushes arrive, and what does the
    battery push carry for a bud in the case?
@@ -179,9 +183,10 @@ Nothing plan and has not been done.
 7. Pacing (M4): upstream sends one packet at a time and waits up to 100 ms for each reply. We send
    a write's SET and read-back GET back to back. Does any device drop the GET when it is busy
    applying the SET (a write that ends `Not confirmed` while the device did change)?
-8. Headphone (a) bass cap (M7): `bassEnhanceLevel: 3` is read as the highest level, so a reported
-   level 4 or 5 shows as an invalid value. Set the bass level on a Headphone (a) and note whether a
-   level above 3 is ever reported or accepted.
+8. The disabled features in the table: for each, record what the vendor app sends on that model and
+   what the device answers, then follow [nothing-id-audit.md](nothing-id-audit.md). On a Headphone
+   (a), also whether a bass level above 3 is ever reported (`bassEnhanceLevel: 3` is read as the
+   highest).
 9. Privacy check on the recording (address, name, serial) and commit the scrubbed recording as an
    observed fixture with `provenance: observed`, model, firmware, OS and date.
 

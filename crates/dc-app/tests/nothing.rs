@@ -1,7 +1,7 @@
 //! A Nothing device (a Nothing Ear) through the app's pages. dc-api reads, writes and confirms a
 //! Nothing device's settings and the `dcx` CLI shows them, but the approved mock has no Nothing
 //! screens, so the app draws what the session read (battery, link) and no control (mock first,
-//! screen later). The page says to use the `dcx` CLI (docs/m2-mock-gaps.md, GN1).
+//! screen later). The page says to use the `dcx` CLI (docs/m2-mock-gaps.md, G100).
 //!
 //! The session is `fixtures/nothing_ear_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/nothing_ear_init_derived.txt` (derived-upstream,

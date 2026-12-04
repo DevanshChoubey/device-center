@@ -203,7 +203,7 @@ models stay Untested.
   paired-device list for multipoint, the serial number, find my earbuds, the fit test and
   firmware update. Ring and fit test need the A4 design (a confirmation naming device, part and
   effect) before they can be added.
-- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, GN1).
+- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
 - Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
   direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
 - The Fast Pair and Nothing kind order is documented only: this branch has no Fast Pair, so
