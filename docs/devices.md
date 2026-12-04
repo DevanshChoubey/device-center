@@ -143,7 +143,11 @@ Notes on the Nothing rows:
 - **disabled**: BudsLink lists the feature, but the sources we have disagree on its bytes or on whether the
   model has it. It is neither read nor written until a real device settles it, and `dcx` says why
   ([nothing-id-audit.md](nothing-id-audit.md)).
-- CMF Buds 2: the Dirac preset is shown but cannot be chosen, for the same reason.
+- CMF Buds, CMF Buds 2 and one CMF Buds Pro 2 (0xB187): the Dirac preset cannot be chosen and is not
+  named as the current one, for the same reason. So too the Voice and More bass presets on the models
+  with those presets, except the Ear (2) and Headphone (1).
+- Low latency mode can be changed only on the Ear (2) and Nothing Ear; other models show it. The
+  same goes for the equalizer, except on models with the CMF presets, where it can be changed.
 - A feature a model lacks reads `Unsupported` and a write is refused before a byte is sent. The
   battery of a Buds layout is left, right and case; a headphone or neckband has one level. A part
   at 0 is "not reported", never 0%.

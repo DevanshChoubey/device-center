@@ -197,7 +197,15 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     assert!(off(0xB171, personal).contains("personalised noise cancelling is turned off"));
     let dirac = NothingSetting::EqPreset(EqPreset::Dirac);
     assert!(off(0xB179, dirac).contains("the Dirac preset is turned off"));
+    let latency = NothingSetting::LowLatency(true);
+    assert!(off(0xB170, latency).contains("low latency mode can only be read on this model"));
+    let balanced = NothingSetting::EqPreset(EqPreset::Balanced);
+    assert!(off(0xB170, balanced).contains("the equalizer can only be read on this model"));
+    let voice = NothingSetting::EqPreset(EqPreset::Voice);
+    assert!(off(0xB171, voice).contains("this preset is turned off"));
     // and it is written where the sources agree
+    assert!(wire(model_by_id(0xB155).unwrap(), voice).is_ok());
+    assert!(wire(model_by_id(0xB171).unwrap(), balanced).is_ok());
     assert!(wire(model_by_id(0xB155).unwrap(), personal).is_ok());
     assert!(wire(model_by_id(0xB172).unwrap(), dirac).is_ok());
 }

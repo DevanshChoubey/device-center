@@ -5,7 +5,7 @@
 
 //! The Nothing guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSentRange, OffOnModel, OffPreset, SentId};
+use super::{Feature, NeverSentRange, OffOnModel, OffPreset, SentId, WriteByModel};
 use crate::nothing::message::kind;
 use crate::nothing::models::EqPreset;
 use crate::wire::Source;
@@ -287,6 +287,13 @@ const MULTIPOINT_OFF: &str = "multipoint is turned off for this model until it i
 const DIRAC_OFF: &str = "the Dirac preset is turned off for this model until it is checked on a real \
     device: the sources we have disagree on its number";
 
+const PRESET_OFF: &str = "this preset is turned off for this model until it is checked on a real \
+    device: the sources we have disagree on its number";
+const EQ_READ_ONLY: &str = "the equalizer can only be read on this model until it is checked on a \
+    real device: the sources we have disagree on its command";
+const LATENCY_READ_ONLY: &str = "low latency mode can only be read on this model until it is \
+    checked on a real device: the sources we have disagree on its command";
+
 const fn off(
     model: u16,
     feature: Feature,
@@ -427,10 +434,50 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
     ),
 ];
 
-/// Equalizer presets that are read but never written on a model.
-pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
-    model: 0xB179,
-    preset: EqPreset::Dirac,
-    others: "BudsLink and ear-web: 00. Gadgetbridge: 07",
-    reason: DIRAC_OFF,
-}];
+/// Equalizer presets whose number is disputed. Sources: docs/nothing-id-audit.md.
+pub const OFF_PRESETS: &[OffPreset] = &[
+    OffPreset {
+        models: &[0xB179, 0xB187],
+        presets: &[EqPreset::Dirac],
+        others: "BudsLink and ear-web: 00. Gadgetbridge: 07. A capture settles 00 for B172 only",
+        reason: DIRAC_OFF,
+    },
+    OffPreset {
+        models: &[0xB168],
+        presets: &[EqPreset::Dirac],
+        others: "BudsLink: 00 is Dirac. something-x: 00 is Balanced",
+        reason: DIRAC_OFF,
+    },
+    OffPreset {
+        models: &[
+            0xB157, 0xB162, 0xB163, 0xB164, 0xB171, 0xB173, 0xB174, 0xB181, 0xB183, 0xB186, 0xB190,
+            0xB198,
+        ],
+        presets: &[EqPreset::Voice, EqPreset::MoreBass],
+        others: "BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): \
+            01 more bass, 03 voice. Real devices settle BudsLink's order for B155 and B170 only",
+        reason: PRESET_OFF,
+    },
+];
+
+/// Writes that go only to the models where a second source uses the two bytes we send.
+pub const WRITES_BY_MODEL: &[WriteByModel] = &[
+    WriteByModel {
+        id: kind::EQ_SET,
+        // derived-doc: noctalia-plugins PROTOCOL.md L168 (B155); nothing-ear-linux
+        // equalizer.rs `encode` (B171).
+        models: &[0xB155, 0xB171],
+        others: "We send two bytes, as on B155 and B171. nothing-toolbox (a real B170), the vendor \
+            app: one",
+        reason: EQ_READ_ONLY,
+    },
+    WriteByModel {
+        id: kind::LATENCY_SET,
+        // derived-doc: noctalia-plugins PROTOCOL.md L242 (B155); nothing-ear-linux switches.rs
+        // L67-69 (B171).
+        models: &[0xB155, 0xB171],
+        others: "We send two bytes, as on B155 and B171. nothing-toolbox (a real B170), \
+            Gadgetbridge, the vendor app: one",
+        reason: LATENCY_READ_ONLY,
+    },
+];

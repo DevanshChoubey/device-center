@@ -17,7 +17,7 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 - Nothing and CMF commands are sent only from a checked list, each confirmed by a source other than
   BudsLink. Factory reset, firmware update, test modes, ringing and unpairing are refused. Where
-  sources disagree about a model, that feature is off there and `dcx` says why
+  sources disagree about a model, that feature is off or read-only there and `dcx` says why
   (`docs/nothing-id-audit.md`).
 
 ## 0.1.5

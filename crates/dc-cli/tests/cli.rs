@@ -1531,7 +1531,11 @@ fn status_shows_nothing_lines() {
         ("Battery, right", "65%  read "),
         ("Battery, case", "40% (charging)  read "),
         ("Noise control", "Transparency  read "),
-        ("Equalizer", "More bass  read "),
+        // Preset 03: the sources disagree on its name on this model (`guard::OFF_PRESETS`).
+        (
+            "Equalizer",
+            "—  preset number 3 has no confirmed name on this model yet",
+        ),
         ("Enhanced bass", "On, level 3  read "),
         ("Low latency mode", "Off  read "),
         ("In-ear detection", "On  read "),

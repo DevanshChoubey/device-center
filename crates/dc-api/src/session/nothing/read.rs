@@ -338,7 +338,12 @@ pub(super) fn apply(
                 &invalid(Feature::Noise, u32::from(raw)),
             ),
         },
-        Message::Eq(raw) => match model.eq.mode(raw) {
+        // A number whose preset is disputed on this model is not named (rule A: never a guess).
+        Message::Eq(raw) => match model
+            .eq
+            .mode(raw)
+            .filter(|preset| guard::preset_off(model, *preset).is_none())
+        {
             Some(preset) => on_nothing(s, |n| put(&mut n.eq_preset, preset, freshness)),
             None => fill_feature(
                 s,
@@ -381,7 +386,7 @@ mod tests {
     use dc_protocol::nothing::models::model_by_id;
 
     use super::*;
-    use crate::nothing::{NothingNoise, set_identity};
+    use crate::nothing::{NothingEq, NothingNoise, set_identity};
 
     fn ear() -> (DeviceSnapshot, &'static NothingModel) {
         // derived-upstream: deviceConfigs/NothingEar.js (B171), c7d169b, via the model table.
@@ -403,6 +408,25 @@ mod tests {
             Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(*raw),
             Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
         }
+    }
+
+    // derived-doc: preset 03 is "more bass" on a real Ear (2) (Zyrecx/noctalia-plugins PROTOCOL.md
+    // L176, 3018710). On the Nothing Ear the sources disagree (`guard::OFF_PRESETS`): not named.
+    #[test]
+    fn a_preset_is_named_only_where_its_number_is_settled() {
+        let ear_2 = model_by_id(0xB155).unwrap();
+        let (mut s, ear) = ear();
+        apply(&mut s, ear, Message::Eq(3), live());
+        assert_eq!(raw_of(&s.nothing.as_ref().unwrap().eq_preset), Some(3));
+        set_identity(&mut s, ear_2);
+        apply(&mut s, ear_2, Message::Eq(3), live());
+        assert_eq!(
+            s.nothing.as_ref().unwrap().eq_preset,
+            Reading::Value {
+                value: WriteState::Confirmed(NothingEq::MoreBass),
+                freshness: live()
+            }
+        );
     }
 
     // Cross-brand ruling 2026-12-01: an unknown byte is InvalidValue with the raw kept, never

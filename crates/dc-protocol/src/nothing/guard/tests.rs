@@ -142,18 +142,39 @@ fn the_per_model_lists_are_sound() {
         );
     }
     for o in OFF_PRESETS {
-        let model = model_by_id(o.model).unwrap();
-        assert!(model.eq.raw(o.preset).is_some(), "{o:?}");
+        for id in o.models {
+            let model = model_by_id(*id).unwrap();
+            for preset in o.presets {
+                assert!(model.eq.raw(*preset).is_some(), "{id:#06x} {preset:?}");
+            }
+        }
         assert!(!o.others.is_empty() && !o.reason.is_empty(), "{o:?}");
+    }
+    for w in WRITES_BY_MODEL {
+        assert!(SENT_IDS.iter().any(|s| s.id == w.id), "{w:?}");
+        assert!(
+            w.models.iter().all(|id| model_by_id(*id).is_some()),
+            "{w:?}"
+        );
+        assert!(!w.others.is_empty() && !w.reason.is_empty(), "{w:?}");
     }
 }
 
-// Every request, on every model: refused exactly where its feature is turned off.
+// Every request, on every model: refused exactly where its feature, its write or its preset is
+// turned off.
 #[test]
 fn a_feature_turned_off_on_a_model_is_refused_there_only() {
     for model in &NOTHING_MODELS {
         for request in EVERY_REQUEST {
-            let expected = feature(request).and_then(|f| off(model, f));
+            let preset = if let Request::SetEq { raw, .. } = request {
+                model.eq.mode(raw)
+            } else {
+                None
+            };
+            let expected = feature(request)
+                .and_then(|f| off(model, f))
+                .or_else(|| write_off(model, request.kind()))
+                .or_else(|| preset.and_then(|p| preset_off(model, p)));
             match request.frame(Some(model), 1) {
                 Ok(_) => assert_eq!(expected, None, "{} {request:?}", model.name),
                 Err(FrameError::Refused(Refusal::Disabled { reason })) => {
@@ -198,6 +219,31 @@ fn a_disputed_preset_is_refused_there_only() {
         raw: 1,
     };
     assert!(rock.frame(model_by_id(0xB179), 1).is_ok());
+}
+
+// derived-doc: the two-byte form of these writes is seen on the Ear (2) (B155,
+// Zyrecx/noctalia-plugins `PROTOCOL.md` L168, L242, 3018710) and the Nothing Ear (B171,
+// SebastienDuruz/nothing-ear-linux `switches.rs` L67-69, `equalizer.rs`, 613c0c4). A Headphone (1)
+// (B170) takes one byte (marc-alexis-com/nothing-toolbox `PROTOCOL.md` L115, L121, eaa27f1).
+#[test]
+fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
+    let eq = Request::SetEq {
+        listening_mode: false,
+        raw: 0,
+    };
+    for write in [eq, Request::SetLatency(true)] {
+        for model in &NOTHING_MODELS {
+            assert_eq!(
+                write.frame(Some(model), 1).is_ok(),
+                [0xB155, 0xB171].contains(&model.id),
+                "{} {write:?}",
+                model.name
+            );
+        }
+    }
+    // Reading is not affected.
+    let headphone_1 = model_by_id(0xB170);
+    assert!(Request::Latency.frame(headphone_1, 1).is_ok());
 }
 
 // Before the model is known only the requests every model answers alike go out.

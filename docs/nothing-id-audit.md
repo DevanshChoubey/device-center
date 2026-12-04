@@ -6,8 +6,9 @@ Every command the Nothing and CMF port sends, checked against a second source, l
 `NEVER_SENT`); that file is the authority and `nothing/guard/tests.rs` checks it.
 
 **Result.** 23 command ids are sent, all with a second source. No id is off everywhere.
-20 feature and model pairs and one equalizer preset are off, because the bytes or the presence of
-the feature are disputed for that model. 17 ids and two ranges of 256 are never sent. No
+20 feature and model pairs are off, because the bytes or the presence of the feature are disputed for
+that model. Two writes go only to the two models where our bytes are checked, and some equalizer
+presets are off where their number is disputed. 17 ids and two ranges of 256 are never sent. No
 device of ours has answered any of this: the owner has no Nothing hardware.
 
 A Nothing command is one 16-bit id. The bytes after it, and whether a model has the feature at all,
@@ -62,9 +63,28 @@ earctl, ear-native, OtoControl and two smaller clients follow ear-web or BudsLin
 | `0xF052` | `SPATIAL_AUDIO_SET` | SET_SPATIAL_AUDIO | [LikelyLucid/nothing-headphone-cli L166](https://github.com/LikelyLucid/nothing-headphone-cli/blob/e72aa20ddf476fb48a46984a0a52b2d113ab002d/src/nothing_cli/commands.py#L166) |
 | `0xF01A` | `DUAL_CONNECTION_SET` | Multipoint F01A | [marc-alexis-com/nothing-toolbox L122](https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L122) |
 
-Three of these (`0xC050`, `0xC04F`, `0xF052`) rest on the vendor app's own table, not on a device
-seen answering them in the cited row. Two (`0xC001`, `0xF001`) are the connection handshake, which
-something-x performs the same way: `0xF001` with no payload.
+Three of these (`0xC050`, `0xC04F`, `0xF052`) rest on the vendor app's own table in the cited row.
+Devices were also seen answering them: a B172 (`0xC050`, `0xC04F`; arslanovngc/nada `VERIFIED.md`)
+and a B170 (`0xF052`; nothing-toolbox). Two (`0xC001`, `0xF001`) are the connection handshake;
+something-x lists `0xF001` with no payload, as we send it.
+
+## The bytes after the id
+
+The table above is about the id. The payload was compared separately.
+
+| Id | We send | Other sources | Decision |
+| :--- | :--- | :--- | :--- |
+| `0xC01E` | nothing | Gadgetbridge (`Ear1Support.java` L378): nothing. nothing-toolbox, arslanovngc/nada, the vendor app: `03` | Kept: a read, and one independent source sends the same |
+| `0xF010` | `preset 00` | noctalia-plugins (a real B155, L168), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), the vendor app: one byte | Written on B155 and B171 only; read elsewhere |
+| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte | Written on B155 and B171 only; read elsewhere |
+| `0xF00F` | `01 mode 00` | the same everywhere | Sent |
+| `0xF01D` | `preset 00` | arslanovngc/nada (captured), Gadgetbridge: the same | Sent |
+| `0xF051` | `on`, twice the level | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
+| `0xF004` | `01 01 on` | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
+| `0xF01A`, `0xF011` | `on` | nothing-toolbox, noctalia-plugins: the same | Sent, except where listed below |
+| `0xF052` | `on` | Gadgetbridge: the same. ear-web: two bytes | Sent on B179 and B184 only |
+
+All other reads have an empty payload.
 
 ## Off on some models
 
@@ -93,14 +113,17 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | Nothing Ear (3a) | `B190` | spatial audio | BudsLink: one byte. ear-web: two |
 | CMF Buds Neo | `B193` | spatial audio | No second source for this model |
 | CMF Buds Neo | `B193` | multipoint | No second source says whether changing it restarts this model |
-| CMF Buds 2 | `B179` | the Dirac preset (write only) | BudsLink and ear-web: 00. Gadgetbridge: 07 |
+| CMF Buds 2, CMF Buds Pro 2 | `B179`, `B187` | the Dirac preset | BudsLink and ear-web: 00. Gadgetbridge: 07. A capture settles 00 for B172 only |
+| CMF Buds | `B168` | the Dirac preset | BudsLink: 00 is Dirac. something-x: 00 is Balanced |
+| All models on `0xC01F` except B155, B170 and B175 | 12 ids | the Voice and More bass presets | BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): the other way round. Real devices settle BudsLink's order for B155 and B170 only |
 
 Two of these are known to be real mistakes in BudsLink, not just disagreements: an owner of a CMF
 Headphone Pro reported that the equalizer and bass commands BudsLink lists do nothing on it
 (noctalia-plugins, "Hardware feedback", B175).
 
 Spatial audio stays on for the CMF Buds 2 and 2 Plus, where Gadgetbridge sends the same single byte
-as BudsLink; ear-web sends two there too, and a B184 was seen to take both forms.
+as BudsLink; ear-web sends two there too. chukfinley/nada reports the one-byte form working on a
+B184. A preset that is off is not shown as the current one either: `dcx` gives its number.
 
 ## Never sent
 
@@ -139,7 +162,3 @@ Each was fixed here with a failing test first (`nothing/frame/tests.rs`, `nothin
 - The noise mode is the reply group of type 1. BudsLink reads a fixed byte, which is the last level
   on a device that sends that group first.
 - In-ear detection is the pair with id 1, not the first pair.
-
-Not errors in the port, but noted: something-x and chukfinley/nada have equalizer presets 1 (voice)
-and 3 (more bass) the other way round. The Ear (2) and Headphone (1) notes, both from real devices,
-agree with BudsLink.

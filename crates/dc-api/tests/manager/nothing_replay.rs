@@ -14,7 +14,7 @@ use crate::helpers::*;
 
 use std::sync::Arc;
 
-use dc_api::nothing::{EnhancedBass, NothingEq, NothingFeature, NothingNoise};
+use dc_api::nothing::{EnhancedBass, NothingFeature, NothingNoise};
 use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{Battery, Freshness, Part, Percent, ReadError, Reading, WriteState};
 use dc_protocol::nothing::models::NOTHING_UUID;
@@ -129,7 +129,16 @@ async fn init_reads() {
             freshness: snapshot_at(20)
         }
     );
-    assert_eq!(n.eq_preset, ok(NothingEq::MoreBass, snapshot_at(60)));
+    // The device reports preset 03. The sources disagree on what that is on this model
+    // (`guard::OFF_PRESETS`), so it is not named.
+    assert!(
+        matches!(
+            n.eq_preset,
+            Reading::Error(ReadError::InvalidValue { raw: 3, .. })
+        ),
+        "{:?}",
+        n.eq_preset
+    );
     assert_eq!(n.in_ear_detection, ok(true, snapshot_at(100)));
     assert_eq!(n.low_latency, ok(false, snapshot_at(120)));
     // Turned off on this model (`guard::OFF_ON_MODEL`): never asked for, and it says why.

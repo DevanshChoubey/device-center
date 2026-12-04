@@ -7,7 +7,8 @@
 //! The lists are checked in production, not only in tests, at two places on the way out:
 //! - [`super::frame::encode`] refuses a command id that is on [`NEVER_SENT`] or not on [`SENT_IDS`].
 //! - [`super::message::Request::frame`], the only way the session builds a frame, also refuses a
-//!   feature that is turned off on the connected model ([`OFF_ON_MODEL`], [`OFF_PRESETS`]).
+//!   feature that is turned off on the connected model ([`OFF_ON_MODEL`], [`OFF_PRESETS`]), and a
+//!   write whose bytes are not checked there ([`WRITES_BY_MODEL`]).
 //!
 //! Both fail closed. A Nothing command is one 16-bit id, but the bytes after it differ by model,
 //! so an id two sources agree on can still be wrong for a model: that is what the per-model lists
@@ -21,7 +22,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, SENT_IDS};
+pub use lists::{NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, SENT_IDS, WRITES_BY_MODEL};
 
 /// One command id we deliberately send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,16 +82,31 @@ pub struct OffOnModel {
     pub reason: &'static str,
 }
 
-/// An equalizer preset that is not written on one model.
+/// Equalizer presets whose number is disputed on some models: not written there, and not shown as
+/// the current preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OffPreset {
-    /// The model id.
-    pub model: u16,
-    /// The preset.
-    pub preset: EqPreset,
+    /// The model ids.
+    pub models: &'static [u16],
+    /// The presets.
+    pub presets: &'static [EqPreset],
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// A write whose payload layout is disputed: it goes only to the models where a second source
+/// uses the bytes we send. The setting is still read on the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteByModel {
+    /// The command id.
+    pub id: u16,
+    /// The model ids it may be sent to.
+    pub models: &'static [u16],
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user on every other model.
     pub reason: &'static str,
 }
 
@@ -152,13 +168,40 @@ pub fn off(model: &NothingModel, feature: Feature) -> Option<&'static str> {
         .map(|o| o.reason)
 }
 
-/// Why `preset` is not written on `model`, if it is not.
+/// Why `preset` is neither written nor shown on `model`, if it is not.
 #[must_use]
 pub fn preset_off(model: &NothingModel, preset: EqPreset) -> Option<&'static str> {
     OFF_PRESETS
         .iter()
-        .find(|o| o.model == model.id && o.preset == preset)
+        .find(|o| o.models.contains(&model.id) && o.presets.contains(&preset))
         .map(|o| o.reason)
+}
+
+/// Why the command `id` is not written on `model`, if it is not.
+fn write_off(model: &NothingModel, id: u16) -> Option<&'static str> {
+    WRITES_BY_MODEL
+        .iter()
+        .find(|w| w.id == id && !w.models.contains(&model.id))
+        .map(|w| w.reason)
+}
+
+/// Why `feature` can be read but not changed on `model`, if its write is not checked there.
+#[must_use]
+pub fn read_only(model: &NothingModel, feature: Feature) -> Option<&'static str> {
+    let write = match feature {
+        Feature::Eq => Request::SetEq {
+            listening_mode: model.caps.eq_listening_mode_type,
+            raw: 0,
+        },
+        Feature::Latency => Request::SetLatency(true),
+        Feature::Noise
+        | Feature::PersonalizedAnc
+        | Feature::Bass
+        | Feature::InEar
+        | Feature::Spatial
+        | Feature::Multipoint => return None,
+    };
+    write_off(model, write.kind())
 }
 
 /// The feature a request reads or writes; `None` for one every model answers alike.
@@ -197,7 +240,10 @@ pub fn check_request(request: Request, model: Option<&NothingModel>) -> Result<(
     } else {
         None
     };
-    match off(model, feature).or_else(|| preset.and_then(|p| preset_off(model, p))) {
+    match off(model, feature)
+        .or_else(|| write_off(model, id))
+        .or_else(|| preset.and_then(|p| preset_off(model, p)))
+    {
         Some(reason) => Err(Refusal::Disabled { reason }),
         None => Ok(()),
     }

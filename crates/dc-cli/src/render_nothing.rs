@@ -4,7 +4,7 @@
 use dc_api::nothing::{
     EnhancedBass, NothingEq, NothingFeature, NothingNoise, NothingReadings, NothingSetting,
 };
-use dc_core::{Freshness, Reading, WriteState};
+use dc_core::{Freshness, ReadError, Reading, WriteState};
 
 use crate::render::{reading, switch, write_state};
 
@@ -31,8 +31,16 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
         ),
         (
             "Equalizer",
-            shown(n, NothingFeature::Eq, &n.eq_preset, |w| {
-                reading(w, |w| write_state(w, |v| eq(*v)))
+            shown(n, NothingFeature::Eq, &n.eq_preset, |w| match w {
+                // Not the device's mistake: some preset numbers have no settled name here.
+                Reading::Error(ReadError::InvalidValue { raw, .. })
+                    if !n.choices.eq_off.is_empty() =>
+                {
+                    format!("—  preset number {raw} has no confirmed name on this model yet")
+                }
+                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
+                    reading(w, |w| write_state(w, |v| eq(*v)))
+                }
             }),
         ),
         (
@@ -78,7 +86,10 @@ fn shown<T>(
     show: impl Fn(&Reading<T>) -> String,
 ) -> Option<String> {
     let missing = matches!(r, Reading::Unsupported { .. }) && n.off_reason(feature).is_none();
-    (!missing).then(|| show(r))
+    (!missing).then(|| match (r, n.read_only_reason(feature)) {
+        (Reading::Value { .. }, Some(why)) => format!("{}  (read only: {why})", show(r)),
+        (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_), _) => show(r),
+    })
 }
 
 /// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its

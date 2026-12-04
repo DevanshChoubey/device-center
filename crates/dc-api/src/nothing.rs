@@ -76,6 +76,8 @@ pub struct NothingReadings {
     /// The features turned off on this model, with the reason to show. Their readings are
     /// `Unsupported` with the same reason; a feature the model simply lacks is not here.
     pub turned_off: Vec<(NothingFeature, &'static str)>,
+    /// The features that are read on this model but not changed, with the reason to show.
+    pub read_only: Vec<(NothingFeature, &'static str)>,
 }
 
 /// A Nothing setting a front end can ask the device to change. One variant per writable reading.
@@ -220,6 +222,7 @@ impl NothingReadings {
             multipoint: e(why),
             choices: NothingChoices::default(),
             turned_off: Vec::new(),
+            read_only: Vec::new(),
         }
     }
 
@@ -228,6 +231,16 @@ impl NothingReadings {
     #[must_use]
     pub fn off_reason(&self, feature: NothingFeature) -> Option<&'static str> {
         self.turned_off
+            .iter()
+            .find(|(f, _)| *f == feature)
+            .map(|(_, reason)| *reason)
+    }
+
+    /// Why `feature` can be read but not changed on this model; `None` when it can be changed, is
+    /// turned off, or is not on it.
+    #[must_use]
+    pub fn read_only_reason(&self, feature: NothingFeature) -> Option<&'static str> {
+        self.read_only
             .iter()
             .find(|(f, _)| *f == feature)
             .map(|(_, reason)| *reason)
@@ -247,9 +260,16 @@ impl NothingReadings {
     /// are filled from its tables.
     pub(crate) fn set_model(&mut self, model: &NothingModel) {
         self.turned_off.clear();
+        self.read_only.clear();
         for (feature, has) in features(model) {
             if has && let Some(reason) = guard::off(model, feature) {
                 self.turned_off.push((feature, reason));
+            }
+            if has
+                && guard::off(model, feature).is_none()
+                && let Some(reason) = guard::read_only(model, feature)
+            {
+                self.read_only.push((feature, reason));
             }
             let why = if has {
                 guard::off(model, feature).map(str::to_owned)
@@ -278,7 +298,7 @@ impl NothingReadings {
         if on(NothingFeature::Noise) {
             choices.noise = model.noise.0.iter().map(|(_, mode)| *mode).collect();
         }
-        if on(NothingFeature::Eq) {
+        if on(NothingFeature::Eq) && self.read_only_reason(NothingFeature::Eq).is_none() {
             let presets = model.eq.0.iter().map(|(_, preset)| *preset);
             (choices.eq_off, choices.eq) = presets
                 .filter(|preset| *preset != NothingEq::Advanced)
