@@ -44,7 +44,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Soundcore | Liberty 4 NC | 🟡 | — | — | | | not tested on hardware; controls in `dcx`, the app lists the device |
-| Earbuds | Soundcore | Liberty 5 Pro | 🟡 | — | — | | | not tested on hardware; controls in `dcx`, the app lists the device |
+| Earbuds | Soundcore | Liberty 5 Pro | — | — | — | | | recognised only: it uses a newer Soundcore protocol ([soundcore-id-audit.md](soundcore-id-audit.md)) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -196,7 +196,8 @@ Nothing plan and has not been done.
 9. Privacy check on the recording (address, name, serial) and commit the scrubbed recording as an
    observed fixture with `provenance: observed`, model, firmware, OS and date.
 
-Notes on the Soundcore rows (nothing in them has been checked on hardware yet):
+Notes on the Soundcore rows (nothing in them has been checked on hardware yet, but the Liberty 4 NC's
+frames are tested against a published capture of a real one):
 
 - Both models are detected from the paired device's UUIDs: the SPP UUID and the model's vendor
   UUID, never the name (`soundcoreDevice.js`). Soundcore wins over Fast Pair when both match.
@@ -211,16 +212,19 @@ Notes on the Soundcore rows (nothing in them has been checked on hardware yet):
   shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
 - A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
   case reports.
+- The Rock equalizer preset is shown and not set, because sources disagree on its curve. The low battery
+  prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
 - Windows and macOS have no Bluetooth transport yet, so both models are — there.
 
-## Hardware checklist: Soundcore Liberty 4 NC and Liberty 5 Pro (Linux)
+## Hardware checklist: Soundcore Liberty 4 NC (Linux)
 
 Nothing here has been done: the owner has no Soundcore device, so whoever has the earbuds runs it.
 Record each result (model, firmware, OS, BlueZ version, date) in the table above.
 
 - [ ] 1. Run `dcx --trace-frames record <id> --out <scratch>/soundcore.txt`, then
   `dcx set <id> soundcore touch-tone off`. Does the device answer a second `01 01`, the read-back
-  of a write (plan call 1)? Does it send anything back for a SET? If there is no second reply and
+  of a write (plan call 1)? A published log shows an empty reply with
+  the same id to every SET. If there is no second reply and
   no `06 01` push, every such write shows `Not confirmed`, and a later plan picks another
   confirmation.
 - [ ] 2. What battery level does a bud in its case report? Level 0 shows "not reported" until this
