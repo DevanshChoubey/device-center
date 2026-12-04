@@ -14,8 +14,9 @@
 //!   `QuietComfort 35 II` presents the device with the Bose and SPP UUIDs and the modalias
 //!   `bluetooth:v009Ep<product id>d0000`. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
-//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
-//!   Absent means v1; any other value is refused.
+//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
+//!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
+//!   is then refused). Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dcx --replay` can replay it from a file).
@@ -39,7 +40,7 @@ use std::time::Duration;
 use dc_core::Clock;
 use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{BOSE_UUID, DeviceFacts, SONY_V1_UUID};
+use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
@@ -51,7 +52,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
-use crate::frames::{FrameSink, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -205,6 +206,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
     let service = match fixture.header_value(PROTOCOL_HEADER) {
         None => SONY_V1_UUID,
         Some(PROTOCOL_V2) => SONY_V2_UUID,
+        Some(PROTOCOL_GFPS) => GFPS_UUID,
         Some(_) => {
             return Err(ReplayError::Fixture(
                 "protocol must be v2 when present".to_owned(),
@@ -212,6 +214,13 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         }
     };
     let (uuids, mut modalias) = match fixture.header_value("model") {
+        // A Fast Pair device has no model of ours: it advertises the message stream UUID only.
+        None if service == GFPS_UUID => (vec![GFPS_UUID], None),
+        Some(_) if service == GFPS_UUID => {
+            return Err(ReplayError::Fixture(
+                "protocol gfps takes no model header".to_owned(),
+            ));
+        }
         Some(model) => {
             if let Some(uuids) = galaxy_uuids(model) {
                 (uuids, None)
@@ -508,6 +517,22 @@ mod tests {
         assert_eq!(advertised(text), vec![NOTHING_UUID]);
         let cmf = "# model: CMF Buds 2 Plus\n# address: 02:00:00:00:00:21\n";
         assert_eq!(advertised(cmf), vec![NOTHING_UUID]);
+    }
+
+    // plan Task 5 (ours): `protocol: gfps` with no model advertises the Fast Pair UUID only
+    #[test]
+    fn gfps_protocol_header_gives_the_fast_pair_uuid() {
+        let text = "# protocol: gfps\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(text), vec![GFPS_UUID]);
+        let with_model = "# protocol: gfps\n# model: WH-1000XM4\n# address: 02:00:00:00:00:01\n";
+        assert!(replayed_device(with_model, ReplayOptions::default()).is_err());
+        let other = "# protocol: v3\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(
+            replayed_device(other, ReplayOptions::default()).err(),
+            Some(ReplayError::Fixture(
+                "protocol must be v2 when present".to_owned()
+            ))
+        );
     }
 
     #[test]

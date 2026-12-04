@@ -29,6 +29,8 @@ const FEATURE_NOTHING: &str = "Nothing settings";
 /// The feature named when a Sony session is asked for a Soundcore setting.
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 const FEATURE_BOSE: &str = "Bose settings";
+/// The feature named when a Sony session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -55,6 +57,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Nothing(_) => FEATURE_NOTHING,
         Setting::Soundcore(_) => FEATURE_SOUNDCORE,
         Setting::Bose(_) => FEATURE_BOSE,
+        Setting::Gfps(_) => FEATURE_GFPS,
     }
 }
 
@@ -257,6 +260,8 @@ impl Session {
             Setting::Soundcore(_) => Err(self.not_on_model(FEATURE_SOUNDCORE)),
             // Likewise for Bose.
             Setting::Bose(_) => Err(self.not_on_model(FEATURE_BOSE)),
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => Err(self.not_on_model(FEATURE_GFPS)),
         }
     }
 

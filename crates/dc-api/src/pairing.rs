@@ -903,7 +903,10 @@ async fn wait_until(at: Option<Instant>) {
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
         Kind::NeedsModalias => None,
-        Kind::NotRecognised => Some(Recognition::NoMatch),
+        // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
+        // approved Add device mock has no state for it, so the flow says "no match" and the
+        // device is listed with its Fast Pair readings afterwards.
+        Kind::NotRecognised | Kind::Gfps(_) => Some(Recognition::NoMatch),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Sony,

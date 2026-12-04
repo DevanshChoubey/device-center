@@ -12,6 +12,7 @@ mod app;
 mod args;
 mod args_bose;
 mod args_galaxy;
+mod args_gfps;
 mod args_nothing;
 mod args_soundcore;
 mod follow;
@@ -19,6 +20,7 @@ mod pair;
 mod render;
 mod render_bose;
 mod render_galaxy;
+mod render_gfps;
 mod render_nothing;
 mod render_soundcore;
 mod select;
@@ -312,6 +314,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Nothing { change } => change.setting(s),
         Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Bose(change) => change.setting(),
+        Change::FastPair { change } => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -384,6 +387,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
+        Setting::Gfps(gfps) => match &s.gfps {
+            Some(readings) => render_gfps::confirmed_value(readings, gfps),
+            None => Err("the device has no Fast Pair readings".to_owned()),
+        },
         Setting::Bose(bose) => match &s.bose {
             Some(readings) => render_bose::confirmed_value(readings, bose),
             None => Err("the device has no Bose readings".to_owned()),
@@ -417,6 +424,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
              for it to finish and try again."
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
+        ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {

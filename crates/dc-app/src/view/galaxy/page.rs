@@ -331,7 +331,8 @@ fn refusal_for<'a>(
         | Setting::VoiceNotifications(_)
         | Setting::Bose(_)
         | Setting::Nothing(_)
-        | Setting::Soundcore(_) => None,
+        | Setting::Soundcore(_)
+        | Setting::Gfps(_) => None,
     }
 }
 

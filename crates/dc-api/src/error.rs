@@ -36,6 +36,12 @@ pub enum ApiError {
         /// Which value.
         what: &'static str,
     },
+    /// The device refused the change, or last said that it would.
+    #[error("{reason}")]
+    Refused {
+        /// Why, as a sentence fragment ("the device is busy; try again").
+        reason: &'static str,
+    },
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]
     ControlChannelBusy,

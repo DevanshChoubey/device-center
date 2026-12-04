@@ -15,6 +15,7 @@ use crate::{ApiError, Setting, WriteOutcome};
 
 pub(crate) mod bose;
 pub(crate) mod galaxy;
+pub(crate) mod gfps;
 pub(crate) mod nothing;
 pub(crate) mod reading;
 pub(crate) mod sony_v1;

@@ -554,3 +554,23 @@ async fn timed_power_off_refused_on_xm4() {
         value(AutoPowerOff::WhenTakenOff, 200)
     );
 }
+
+// our rule A3: a Sony session has no Fast Pair settings; refused with nothing sent
+#[tokio::test(start_paused = true)]
+async fn gfps_setting_is_not_on_sony() {
+    let mut h = start(INIT, xm4(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h
+        .set(Setting::Gfps(crate::GfpsSetting::NoiseControl(
+            crate::AncState::Off,
+        )))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Fast Pair settings",
+            model: "WH-1000XM4",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

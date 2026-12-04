@@ -24,6 +24,7 @@ mod error;
 mod events;
 pub mod frames;
 mod galaxy_snapshot;
+mod gfps_snapshot;
 mod manager;
 pub mod nothing;
 mod pairing;
@@ -53,9 +54,10 @@ pub use pairing::{
 };
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
-    AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
-    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
-    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Silence, Speak2ChatSensitivity,
-    Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
+    AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
+    NcAsmSetting, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport,
+    Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold,
+    WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

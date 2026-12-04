@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::args_bose::BoseChange;
 use crate::args_galaxy::GalaxyChange;
+use crate::args_gfps::GfpsChange;
 use crate::args_nothing::NothingChange;
 use crate::args_soundcore::SoundcoreChange;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -158,6 +159,12 @@ pub(crate) enum Change {
     /// Bose settings.
     #[command(subcommand)]
     Bose(BoseChange),
+    /// Google Fast Pair settings.
+    FastPair {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: GfpsChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.

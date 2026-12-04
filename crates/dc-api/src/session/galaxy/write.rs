@@ -41,6 +41,8 @@ const FEATURE_SONY: &str = "Sony headphone settings";
 const FEATURE_NOTHING: &str = "Nothing settings";
 /// The feature named when a Galaxy session is asked for a Soundcore setting.
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
+/// The feature named when a Galaxy session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -447,6 +449,13 @@ impl Session {
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
         let galaxy = match setting {
             Setting::Galaxy(galaxy) => galaxy,
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_GFPS,
+                    model: self.model.name,
+                });
+            }
             // A Galaxy session has no Soundcore settings.
             Setting::Soundcore(_) => {
                 return Err(ApiError::FeatureNotOnModel {

@@ -5,6 +5,7 @@
 
 pub mod bose;
 pub mod galaxy;
+pub mod gfps;
 pub mod hint;
 pub mod model;
 pub mod nothing;

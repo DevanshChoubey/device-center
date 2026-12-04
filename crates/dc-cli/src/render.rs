@@ -274,6 +274,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(gfps) = &s.gfps {
+        return crate::render_gfps::lines(gfps);
+    }
     if let Some(bose) = &s.bose {
         return crate::render_bose::lines(bose);
     }
@@ -364,9 +367,14 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing, Soundcore or Bose device has none of the Sony noise control and equalizer lines:
-    // its own come with `settings_lines`.
-    if s.galaxy.is_none() && s.nothing.is_none() && s.soundcore.is_none() && s.bose.is_none() {
+    // A Galaxy, Nothing, Soundcore, Bose or Fast Pair device has none of the Sony noise control and
+    // equalizer lines: its own come with `settings_lines`.
+    if s.galaxy.is_none()
+        && s.nothing.is_none()
+        && s.soundcore.is_none()
+        && s.bose.is_none()
+        && s.gfps.is_none()
+    {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -448,6 +456,10 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
             "Another app is using the control channel of {}. Close it and try again.",
             device(s)
         ),
+        // provenance: plan wording for Fast Pair (same shape as Galaxy's, no `sonyd`)
+        (None, None) if s.gfps.is_some() => {
+            "Another app is using the device's control channel; close it and try again".to_owned()
+        }
         (None, None) => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
              --user stop sonyd) and try again.",

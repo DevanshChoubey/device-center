@@ -36,9 +36,11 @@ use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::bose_snapshot::bose_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::session::bose::run_bose;
 use crate::session::galaxy::run_galaxy;
+use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
@@ -68,6 +70,11 @@ pub(crate) enum SessionKind {
         /// The model's table entry.
         model: &'static GalaxyModel,
         /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// A Google Fast Pair device, reached over the Fast Pair RFCOMM service.
+    Gfps {
+        /// The RFCOMM service the message stream is on.
         profile: Uuid128,
     },
     /// A Bose model, reached over RFCOMM on the SPP service.
@@ -100,7 +107,8 @@ impl SessionKind {
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. }
             | Self::Nothing { profile, .. }
-            | Self::Soundcore { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            | Self::Soundcore { profile, .. }
+            | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
             Self::Bose { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
         }
     }
@@ -124,6 +132,7 @@ impl SessionKind {
                 run_soundcore(link, model, clock, state, commands).await
             }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
+            Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
         }
     }
 
@@ -138,6 +147,7 @@ impl SessionKind {
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
             Self::Bose { model } => bose_unreadable(s, model, error),
+            Self::Gfps { .. } => gfps_unreadable(s, error),
         }
     }
 }

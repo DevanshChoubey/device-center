@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. This project is pre-alpha: almost
 nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Headphones and earbuds of any other maker that support Google Fast Pair (not checked on a real device):
+  `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
+  `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
+  device offers it, waiting for the device to confirm. The app shows the battery and points at `dcx`.
+
+### Safety
+
+- Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
+  switching and everything else are refused. When a device refuses a change, `dcx` says why
+  (`docs/gfps-id-audit.md`).
+
 ## 0.1.6
 
 ### Added

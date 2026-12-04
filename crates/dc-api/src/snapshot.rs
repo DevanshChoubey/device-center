@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+pub use crate::gfps_snapshot::{AncState, GfpsReadings, GfpsSetting};
 use crate::session::galaxy::{Stale, StaleKeepingWrites, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
@@ -66,7 +67,7 @@ pub enum SettingsSupport {
     /// has no v2 screens or mode list). A front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
-    /// app or the CLI (four of the Bose models).
+    /// app or the CLI (four of the Bose models, and a Fast Pair device that has not reported noise control).
     ReadingsOnly,
     /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
     NotSupported,
@@ -156,6 +157,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub bose: Option<BoseReadings>,
+    /// The readings only Google Fast Pair devices have; `None` on every other device. On a Fast
+    /// Pair device the battery, parts, class and firmware are in the generic fields above and
+    /// every Sony-only field is `Unsupported`.
+    pub gfps: Option<GfpsReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -211,6 +216,11 @@ impl DeviceSnapshot {
         if let Some(n) = self.nothing.as_mut() {
             n.make_stale(since, end_writes);
         }
+        if let Some(g) = self.gfps.as_mut() {
+            stale_write(&mut g.noise_control, since, end_writes);
+            stale(&mut g.noise_modes, since);
+            stale(&mut g.model_id, since);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -261,6 +271,7 @@ impl DeviceSnapshot {
             nothing: None,
             soundcore: None,
             bose: None,
+            gfps: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -312,6 +323,8 @@ pub enum Setting {
     Soundcore(crate::soundcore::SoundcoreSetting),
     /// A Bose setting; only a Bose session accepts it.
     Bose(BoseSetting),
+    /// A Google Fast Pair setting; only a Fast Pair session accepts it.
+    Gfps(GfpsSetting),
 }
 
 /// How a write ended.
@@ -582,5 +595,62 @@ mod tests {
         let s = DeviceSnapshot::not_connected(DeviceId::from_bytes([1; 16]), None, None, None);
         assert_eq!(s.brand, None);
         assert_eq!(s.listening_modes, []);
+    }
+
+    // our rule A2: a Fast Pair device's readings turn stale with its link (a pending noise
+    // control write is covered by `make_stale_times_out_a_pending_gfps_write`)
+    #[test]
+    fn make_stale_stales_gfps() {
+        let live = Freshness::Live { received_at: t(5) };
+        let mut s = crate::gfps_snapshot::gfps_snapshot(DeviceId::from_bytes([4; 16]), None);
+        let mut g = s.gfps.take().unwrap();
+        g.noise_control = Reading::Value {
+            value: WriteState::Confirmed(crate::AncState::Off),
+            freshness: live,
+        };
+        g.noise_modes = Reading::Value {
+            value: vec![crate::AncState::Off],
+            freshness: live,
+        };
+        g.model_id = Reading::Value {
+            value: 7,
+            freshness: live,
+        };
+        s.gfps = Some(g);
+        s.make_stale(t(9));
+        let g = s.gfps.unwrap();
+        let stale = Freshness::Stale { since: t(9) };
+        assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
+    }
+
+    // our rule A5: a pending Fast Pair noise control write is never left pending on a dropped
+    // link; it ends as not confirmed (swapping `stale_write` for `stale` would leave it pending)
+    #[test]
+    fn make_stale_times_out_a_pending_gfps_write() {
+        use crate::AncState;
+        let mut s = crate::gfps_snapshot::gfps_snapshot(DeviceId::from_bytes([4; 16]), None);
+        let mut g = s.gfps.take().unwrap();
+        g.noise_control = Reading::Value {
+            value: WriteState::Pending {
+                requested: AncState::Transparency,
+                last_confirmed: AncState::Off,
+                since: t(4),
+            },
+            freshness: Freshness::Live { received_at: t(5) },
+        };
+        s.gfps = Some(g);
+        s.make_stale(t(9));
+        assert_eq!(
+            s.gfps.unwrap().noise_control,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: AncState::Transparency,
+                    last_confirmed: AncState::Off,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
     }
 }

@@ -73,6 +73,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
     match s.link {
         LinkState::Connecting | LinkState::Reconnecting { .. } => false,
         LinkState::Lost { .. } | LinkState::NotConnected { .. } => true,
+        LinkState::Connected { .. } if s.gfps.is_some() => gfps_settled(s),
         LinkState::Connected { .. } => {
             // Every part of the model needs an answer ("not reported" is one). A recognised
             // model has battery parts; none listed means none read yet.
@@ -93,6 +94,19 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && bose_settled(s)
         }
     }
+}
+
+/// Whether a connected Fast Pair device has said what it will say: the battery parts it has
+/// learned and the noise control readings have this link's answer (a value, or no reply within
+/// the session's 5 s). The firmware and the model ID are only ever pushed, never asked for, so
+/// they are not waited for.
+fn gfps_settled(s: &DeviceSnapshot) -> bool {
+    let Some(g) = &s.gfps else {
+        return true;
+    };
+    !(s.battery.iter().any(|p| waiting(&p.reading))
+        || waiting(&g.noise_control)
+        || waiting(&g.noise_modes))
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -255,7 +269,8 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications)
         || soundcore_pending(s)
-        || bose_pending(s);
+        || bose_pending(s)
+        || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)
