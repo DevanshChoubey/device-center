@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::soundcore::frame::Frame;
+use crate::soundcore::frame::encode;
 use crate::soundcore::messages::Request;
 
 const OWN: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x07];
@@ -176,4 +177,19 @@ fn state_of_an_unknown_length_is_zeroed() {
     let got = decode_frame(Direction::DeviceToHost, &out.bytes).unwrap();
     assert!(got.body.iter().all(|b| *b == 0));
     assert_eq!(out.masked, 1);
+}
+
+// our rule D7: the wire guard refuses to send this command, and a recording that holds it (made by
+// another app) must still be masked, not passed through.
+#[test]
+fn a_recorded_command_we_never_send_is_masked() {
+    let frame = Frame {
+        command: 0x0B83,
+        body: OWN.to_vec(),
+    };
+    assert!(encode(Direction::HostToDevice, &frame).is_err());
+    let raw = assemble(Direction::HostToDevice, &frame).unwrap();
+    let out = scrubber().push(&raw);
+    assert!(!contains(&out.bytes, &OWN));
+    assert_eq!(out.bytes.len(), raw.len());
 }

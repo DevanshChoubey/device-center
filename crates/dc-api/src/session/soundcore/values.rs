@@ -17,7 +17,7 @@ use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading
 use dc_protocol::soundcore::messages::{
     CycleSet, FieldError, RefreshRate, SoundModes, SoundcoreHost, State, VolumeLimit,
 };
-use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::soundcore::models::{Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
@@ -108,6 +108,27 @@ fn firmware(
     }
 }
 
+/// Whether the firmware has the low battery prompt: 03.81 to 03.99, and 04.81 or newer, on every
+/// earbud that reports one.
+///
+/// derived-doc: the vendor's app 5.0.35, as read by `PairFree` (`docs/soundcore/PROTOCOL.md`, "Liberty
+/// 4 NC (A3947)", 46e760b, read 2026-12-05). A version that is not two numbers is not a match.
+fn has_low_battery_prompt(state: &State) -> bool {
+    let mut versions = [&state.firmware_left, &state.firmware_right]
+        .into_iter()
+        .filter_map(|v| v.as_deref().ok())
+        .peekable();
+    versions.peek().is_some()
+        && versions.all(|text| {
+            let parts = text.split_once('.');
+            parts
+                .and_then(|(major, minor)| {
+                    Some((major.parse::<u8>().ok()?, minor.parse::<u8>().ok()?))
+                })
+                .is_some_and(|v| ((3, 81)..=(3, 99)).contains(&v) || v >= (4, 81))
+        })
+}
+
 /// The highest manual noise-cancelling level the earbuds report (`configureWindow.js:171` offers
 /// 1 to 5; a reported 0 is carried back as it is, see `SoundModes::encode`).
 const MAX_LEVEL: u8 = 5;
@@ -146,6 +167,22 @@ pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, fres
         "environment detection",
         freshness,
     );
+}
+
+/// Applies the one-byte settings of a state.
+fn apply_flags(readings: &mut SoundcoreReadings, state: &State, freshness: Freshness) {
+    let prompt = has_low_battery_prompt(state);
+    for (flag, raw) in state.flags {
+        if let Some(slot) = readings.flags.iter_mut().find(|r| r.flag == flag) {
+            if flag == Flag::LowBatteryPrompt && !prompt {
+                slot.reading = Reading::Unsupported {
+                    reason: "this firmware has no low battery prompt setting".to_owned(),
+                };
+                continue;
+            }
+            setting_bool(&mut slot.reading, raw, "setting", freshness);
+        }
+    }
 }
 
 /// Applies a decoded state.
@@ -188,11 +225,7 @@ pub(super) fn apply_state(
         Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
         Err(_) => readings.equalizer = invalid("equalizer", 0),
     }
-    for (flag, raw) in state.flags {
-        if let Some(slot) = readings.flags.iter_mut().find(|r| r.flag == flag) {
-            setting_bool(&mut slot.reading, raw, "setting", freshness);
-        }
-    }
+    apply_flags(readings, state, freshness);
     for (button, gesture) in state.gestures {
         if let Some(slot) = readings.gestures.iter_mut().find(|r| r.button == button) {
             observe(&mut slot.reading, gesture, freshness);

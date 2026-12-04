@@ -60,9 +60,10 @@ fn sony_reasons(s: &DeviceSnapshot) -> Vec<Option<&str>> {
 #[tokio::test(start_paused = true)]
 async fn soundcore_is_recognised_by_uuid() {
     // derived-upstream: soundcoreConfig.js:6-9 (model codes 3947 and 3956), c7d169b
-    for (code, model) in [
-        ([0x39, 0x47], "Liberty 4 NC"),
-        ([0x39, 0x56], "Liberty 5 Pro"),
+    for (code, model, settings) in [
+        ([0x39, 0x47], "Liberty 4 NC", SettingsSupport::CliOnly),
+        // turned off: see `the_liberty_5_pro_is_listed_with_its_reason_and_sent_nothing`
+        ([0x39, 0x56], "Liberty 5 Pro", SettingsSupport::NotSupported),
     ] {
         let mut h = start(transport(soundcore_device(code)));
         let s = h.first("listing", |_| true).await;
@@ -70,7 +71,7 @@ async fn soundcore_is_recognised_by_uuid() {
         assert_eq!(s.brand, Some(Brand::Soundcore));
         assert_eq!(s.class, Some(DeviceClass::Earbuds));
         // our rule A1: only the CLI reaches it until the owner has run it on hardware
-        assert_eq!(s.settings, SettingsSupport::CliOnly);
+        assert_eq!(s.settings, settings);
         // derived-upstream: deviceConfigs/SoundcoreLiberty4NC.js (case battery), c7d169b
         assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
         let soundcore = s.soundcore.as_ref().expect("Soundcore readings");
@@ -83,6 +84,32 @@ async fn soundcore_is_recognised_by_uuid() {
         assert_eq!(soundcore.gestures.len(), 8);
         assert_eq!(s.galaxy, None);
     }
+}
+
+// derived-doc: the Liberty 5 Pro's protocol is not the ported one (docs/soundcore-id-audit.md). It
+// is listed as connected, every reading says why it has no value, and no link is opened.
+#[tokio::test(start_paused = true)]
+async fn the_liberty_5_pro_is_listed_with_its_reason_and_sent_nothing() {
+    const REASON: &str =
+        "this model uses a newer Soundcore protocol that this app does not have yet";
+    let transport = transport(soundcore_device([0x39, 0x56]));
+    let mut h = start(transport.clone());
+    let s = h.first("listing", |_| true).await;
+    h.at(70_000).await;
+    assert!(matches!(s.link, LinkState::Connected { .. }));
+    assert!(s.battery.iter().all(|b| why(&b.reading) == Some(REASON)));
+    assert_eq!(why(&s.firmware), Some(REASON));
+    let r = s.soundcore.as_ref().expect("Soundcore readings");
+    assert_eq!(why(&r.ambient), Some(REASON));
+    assert_eq!(why(&r.hosts), Some(REASON));
+    let setting = Setting::Soundcore(SoundcoreSetting::Flag(Flag::TouchLock, true));
+    let ticket = h.manager().set(&s.id, setting);
+    assert_eq!(
+        answer(&ticket).await,
+        Err(ApiError::NotSupported { reason: REASON })
+    );
+    // the fixture is empty, so any frame sent would be a mismatch
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]

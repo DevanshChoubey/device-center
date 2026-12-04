@@ -12,6 +12,8 @@
 
 use thiserror::Error;
 
+use super::guard::{self, Refusal};
+
 /// Bytes before the body: direction header, command and length.
 const HEADER_LEN: usize = 9;
 /// Smallest frame: the header and the checksum.
@@ -86,6 +88,9 @@ pub enum FrameError {
     /// The body does not fit in a frame of at most [`MAX_FRAME_BYTES`].
     #[error("body too long for a frame")]
     BodyTooLong,
+    /// The wire guard refused the command.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 /// The checksum of `bytes`: their sum modulo 256 (`soundcoreConfig.js:73-75`).
@@ -94,11 +99,26 @@ pub fn checksum(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0u8, |sum, b| sum.wrapping_add(*b))
 }
 
-/// Encodes one frame for sending.
+/// Encodes one frame for sending. A frame to the earbuds must be one this app sends
+/// ([`super::guard`]).
+///
+/// # Errors
+/// [`FrameError::Refused`] when the guard refuses the command, and [`FrameError::BodyTooLong`]
+/// when the frame would be longer than [`MAX_FRAME_BYTES`].
+pub fn encode(dir: Direction, frame: &Frame) -> Result<Vec<u8>, FrameError> {
+    match dir {
+        Direction::HostToDevice => guard::check(frame.command)?,
+        Direction::DeviceToHost => {}
+    }
+    assemble(dir, frame)
+}
+
+/// The bytes of a frame, whatever its command. Never for sending: the scrubber rebuilds recorded
+/// frames with it, and a recording can hold commands this app does not send.
 ///
 /// # Errors
 /// [`FrameError::BodyTooLong`] when the frame would be longer than [`MAX_FRAME_BYTES`].
-pub fn encode(dir: Direction, frame: &Frame) -> Result<Vec<u8>, FrameError> {
+pub(super) fn assemble(dir: Direction, frame: &Frame) -> Result<Vec<u8>, FrameError> {
     let total = frame.body.len().saturating_add(MIN_FRAME);
     if total > MAX_FRAME_BYTES {
         return Err(FrameError::BodyTooLong);
@@ -430,7 +450,7 @@ mod tests {
         ) {
             let dir = if to_device { Direction::HostToDevice } else { Direction::DeviceToHost };
             let frame = Frame { command, body };
-            let bytes = encode(dir, &frame).unwrap();
+            let bytes = assemble(dir, &frame).unwrap();
             prop_assert_eq!(decode_frame(dir, &bytes), Ok(frame.clone()));
             let mut decoder = Decoder::new(dir);
             prop_assert_eq!(decoder.push(&bytes), vec![Ok(frame)]);

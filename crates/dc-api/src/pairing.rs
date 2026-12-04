@@ -27,6 +27,7 @@ use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
 use dc_protocol::model::Family;
+use dc_protocol::soundcore::guard::model_off;
 
 pub use dc_transport::{Answer, CancelReason, CodeKind, Prompt};
 
@@ -920,7 +921,10 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Soundcore(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Soundcore,
-            support: Support::CliOnly,
+            support: match model_off(model) {
+                Some(_) => Support::NotPorted,
+                None => Support::CliOnly,
+            },
         }),
         Kind::Nothing { by_name, .. } => Some(Recognition::Model {
             name: by_name.map_or(NOTHING_DEVICE, |model| model.name),

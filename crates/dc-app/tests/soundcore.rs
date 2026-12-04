@@ -87,3 +87,22 @@ fn soundcore_card_shows_battery_parts() {
     assert!(rig.has("60%"), "right");
     assert!(rig.has("100%"), "case");
 }
+
+// our rule A1: the Liberty 5 Pro is sent nothing (docs/soundcore-id-audit.md), so its page has no
+// value and no control, and says it is not supported.
+#[test]
+fn a_model_that_is_turned_off_shows_no_value() {
+    let mut rig = Rig::new(
+        "soundcore_liberty_5_pro_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:02");
+    rig.show(Screen::Device);
+    assert!(rig.has("Soundcore Liberty 5 Pro"), "the hero's model line");
+    assert!(rig.has(dc_app::view::device::NOT_SUPPORTED_YET));
+    assert!(!rig.has(NOTICE), "the CLI cannot change it either");
+    let painted = rig.painted_texts();
+    assert!(painted.iter().all(|(text, ..)| !text.contains('%')));
+    assert!(rig.drawn_switches().is_empty(), "no switch");
+}

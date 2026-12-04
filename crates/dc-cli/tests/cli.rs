@@ -1778,6 +1778,42 @@ fn soundcore_status_shows_every_reading_with_freshness() {
     }
 }
 
+// A model that is recognised and sent nothing (docs/soundcore-id-audit.md): its settings are one
+// line with the reason, and a change is refused with the same reason.
+#[test]
+fn a_soundcore_model_that_is_turned_off_says_why() {
+    const REASON: &str =
+        "this model uses a newer Soundcore protocol that this app does not have yet";
+    let env = Env::new();
+    let text = "# provenance: derived-upstream\n# address: 02:00:00:00:00:07\n\
+                # name: Pocket Pro\n# model: Liberty 5 Pro\n";
+    let fixture = env.fixture("pro.txt", text);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Pro"]);
+    let text = stdout(&out);
+    assert_eq!(soundcore_line(&text, "Settings"), format!("—  {REASON}"));
+    assert_eq!(text.matches(REASON).count(), 5, "{text}");
+    let set = ["set", "Pocket Pro", "soundcore", "touch-tone", "on"];
+    let out = env.run(&[&["--replay", path(&fixture)][..], &set[..]].concat());
+    assert_ne!(out.status.code(), Some(0));
+    assert!(stderr(&out).contains(REASON), "{}", stderr(&out));
+}
+
+// docs/soundcore-id-audit.md: the Rock curve is disputed. Nothing is sent (the fixture has no more
+// frames) and the reason is shown.
+#[test]
+fn the_disputed_soundcore_preset_is_refused_with_its_reason() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let set = ["set", "Pocket Earbuds", "soundcore", "eq-preset", "rock"];
+    let out = env.run(&[&["--replay", path(&fixture)][..], &set[..]].concat());
+    assert_ne!(out.status.code(), Some(0));
+    let text = stderr(&out);
+    assert!(
+        text.contains("sources disagree on this preset's curve"),
+        "{text}"
+    );
+}
+
 #[test]
 fn soundcore_set_is_confirmed_by_the_state_it_asks_for() {
     let env = Env::new();

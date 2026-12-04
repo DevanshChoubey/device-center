@@ -18,6 +18,7 @@ use thiserror::Error;
 
 use super::eq::{EQ_BLOCK_LENGTH, EqBlock, EqError, encode_set};
 use super::frame::Frame;
+use super::guard::{self, Refusal};
 use super::models::{Button, Flag, SoundcoreModel};
 
 mod values;
@@ -76,6 +77,9 @@ pub enum MessageError {
     /// The equalizer change cannot be built.
     #[error(transparent)]
     Equalizer(#[from] EqError),
+    /// The wire guard refused the request on this model.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 /// A text field of the state that cannot be shown.
@@ -359,8 +363,10 @@ impl Request {
     /// # Errors
     /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a manual
     /// level outside 1 to 5 or a cycle with fewer than two modes (call 7),
-    /// [`MessageError::NotOnModel`] for a flag or duration the model lacks.
+    /// [`MessageError::NotOnModel`] for a flag or duration the model lacks,
+    /// [`MessageError::Refused`] when the wire guard turns the request off on this model.
     pub fn frame(&self, model: &SoundcoreModel) -> Result<Frame, MessageError> {
+        guard::check_request(self, model)?;
         match self {
             Request::GetState => Ok(frame(cmd::STATE, Vec::new())),
             Request::GetLdac => Ok(frame(cmd::LDAC, Vec::new())),

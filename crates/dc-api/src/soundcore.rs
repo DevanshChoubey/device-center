@@ -10,6 +10,7 @@
 //! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::SoundcoreModel;
 
 pub use dc_protocol::soundcore::eq::{EqPreset, EqState, HearIdKind};
@@ -133,8 +134,14 @@ fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
     }
 }
 
-fn error<T>(why: &ReadError) -> Reading<T> {
-    Reading::Error(why.clone())
+/// A reading with no value: `why`, or the reason nothing is sent to a model that is turned off.
+fn blank<T>(model: &SoundcoreModel, why: &ReadError) -> Reading<T> {
+    match model_off(model) {
+        Some(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+        None => Reading::Error(why.clone()),
+    }
 }
 
 impl SoundcoreReadings {
@@ -146,7 +153,7 @@ impl SoundcoreReadings {
             .iter()
             .map(|slot| FlagReading {
                 flag: slot.flag,
-                reading: error(why),
+                reading: blank(model, why),
             })
             .collect();
         let gestures = model
@@ -154,73 +161,88 @@ impl SoundcoreReadings {
             .iter()
             .map(|button| GestureReading {
                 button: *button,
-                reading: error(why),
+                reading: blank(model, why),
             })
             .collect();
         Self {
-            ambient: error(why),
-            nc_mode: error(why),
-            manual_level: error(why),
-            adaptive_level: error(why),
-            transparency: error(why),
-            transport: error(why),
-            wind_noise: error(why),
-            environment_detection: error(why),
-            equalizer: error(why),
+            ambient: blank(model, why),
+            nc_mode: blank(model, why),
+            manual_level: blank(model, why),
+            adaptive_level: blank(model, why),
+            transparency: blank(model, why),
+            transport: blank(model, why),
+            wind_noise: blank(model, why),
+            environment_detection: blank(model, why),
+            equalizer: blank(model, why),
             gestures,
-            cycle: error(why),
+            cycle: blank(model, why),
             flags,
-            auto_power_off: error(why),
-            volume_limit: error(why),
+            auto_power_off: blank(model, why),
+            volume_limit: blank(model, why),
             ldac: if model.ldac {
-                error(why)
+                blank(model, why)
             } else {
                 unsupported(model)
             },
             multipoint: if model.dual_connection {
-                error(why)
+                blank(model, why)
             } else {
                 unsupported(model)
             },
             hosts: if model.dual_connection {
-                error(why)
+                blank(model, why)
             } else {
                 unsupported(model)
             },
         }
     }
 
-    /// Every value turns stale as of `since`; a pending write is not confirmed first (rule A5).
-    pub(crate) fn make_stale(&mut self, since: Timestamp) {
+    /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed
+    /// first (the link ended, rule A5); without, it stays pending (the link is up).
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
             *reading = old.make_stale(since);
         }
-        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
-            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = time_out(old).make_stale(since);
-        }
-        stale_write(&mut self.ambient, since);
-        stale_write(&mut self.nc_mode, since);
-        stale_write(&mut self.manual_level, since);
-        stale_write(&mut self.adaptive_level, since);
-        stale_write(&mut self.transparency, since);
-        stale_write(&mut self.transport, since);
-        stale_write(&mut self.wind_noise, since);
-        stale_write(&mut self.environment_detection, since);
-        stale_write(&mut self.equalizer, since);
+        let stale_write = StaleWrite { since, end_writes };
+        stale_write.apply(&mut self.ambient);
+        stale_write.apply(&mut self.nc_mode);
+        stale_write.apply(&mut self.manual_level);
+        stale_write.apply(&mut self.adaptive_level);
+        stale_write.apply(&mut self.transparency);
+        stale_write.apply(&mut self.transport);
+        stale_write.apply(&mut self.wind_noise);
+        stale_write.apply(&mut self.environment_detection);
+        stale_write.apply(&mut self.equalizer);
         for gesture in &mut self.gestures {
-            stale_write(&mut gesture.reading, since);
+            stale_write.apply(&mut gesture.reading);
         }
-        stale_write(&mut self.cycle, since);
+        stale_write.apply(&mut self.cycle);
         for flag in &mut self.flags {
-            stale_write(&mut flag.reading, since);
+            stale_write.apply(&mut flag.reading);
         }
-        stale_write(&mut self.auto_power_off, since);
+        stale_write.apply(&mut self.auto_power_off);
         stale(&mut self.volume_limit, since);
         stale(&mut self.ldac, since);
         stale(&mut self.multipoint, since);
         stale(&mut self.hosts, since);
+    }
+}
+
+/// Makes a setting stale, with its pending write ended or kept.
+#[derive(Clone, Copy)]
+struct StaleWrite {
+    since: Timestamp,
+    end_writes: bool,
+}
+
+impl StaleWrite {
+    fn apply<T>(self, reading: &mut Reading<WriteState<T>>) {
+        let mut old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        if self.end_writes {
+            old = time_out(old);
+        }
+        *reading = old.make_stale(self.since);
     }
 }
 
@@ -242,10 +264,10 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadEr
         .iter()
         .map(|part| PartReading {
             part: *part,
-            reading: error(why),
+            reading: blank(model, why),
         })
         .collect();
-    s.firmware = error(why);
+    s.firmware = blank(model, why);
     s.soundcore = Some(SoundcoreReadings::for_model(model, why));
 }
 

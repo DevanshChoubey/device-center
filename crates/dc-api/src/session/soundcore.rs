@@ -38,6 +38,8 @@
 //!   (an entry the hand-over forgot early, until its natural forget time) is live no state
 //!   confirms a write (brief amendment 3b). It ends
 //!   `NotConfirmed` when its window closes first. Owed replies never hold or refuse a write.
+//! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one host
+//!   list request.
 //! - Once the device reports a state layout that is not ported, a sound modes push does not make
 //!   its readings writable again.
 
@@ -55,6 +57,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod probe;
 mod values;
 mod write;
 
@@ -65,9 +68,10 @@ use self::values::{
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
+use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
-use crate::{ApiError, DeviceSnapshot};
+use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// Drives one Soundcore device over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped).
@@ -185,6 +189,8 @@ struct Session {
     equalizer: Option<EqBlock>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// The silence timer: one host list request after 60 s with no frame (see [`probe`]).
+    watchdog: Watchdog,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
@@ -198,6 +204,7 @@ impl Session {
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
+        let now = clock.now();
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -224,6 +231,7 @@ impl Session {
             layout_not_ported: false,
             equalizer: None,
             write: None,
+            watchdog: Watchdog::new(Instant::now(), now),
             deferred: VecDeque::new(),
         }
     }
@@ -258,6 +266,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             if s.soundcore.is_none() {
                 soundcore_unreadable(s, model, &ReadError::NotReadYet);
             } else {
@@ -350,12 +359,14 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            let silence_due = self.watchdog.deadline();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = until(silence_due) => self.watchdog_due().await?,
             }
         }
     }
@@ -569,6 +580,7 @@ impl Session {
     }
 
     fn handle_frame(&mut self, frame: &Frame) {
+        self.heard();
         let model = self.model;
         match decode(frame, model) {
             Ok(Message::State(state)) => {
@@ -703,6 +715,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             s.make_stale(now);
         });
         self.abandon_write();

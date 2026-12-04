@@ -33,7 +33,7 @@
 
 use std::fmt;
 
-use super::frame::{Direction, Frame, decode_frame, encode, frame_len};
+use super::frame::{Direction, Frame, assemble, decode_frame, frame_len};
 use super::models::SOUNDCORE_MODELS;
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
@@ -229,7 +229,7 @@ impl SoundcoreScrubber {
         self.tail.clear();
         self.in_run = false;
         let rebuilt = (frame.body != before)
-            .then(|| encode(dir, &frame).ok())
+            .then(|| assemble(dir, &frame).ok())
             .flatten();
         match rebuilt {
             Some(bytes) => {

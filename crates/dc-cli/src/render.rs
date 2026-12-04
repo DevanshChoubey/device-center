@@ -278,6 +278,11 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_nothing::lines(nothing);
     }
     if let Some(soundcore) = &s.soundcore {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Nothing is known of this model's settings: one line, not a list of guesses.
+            let why = reading(&soundcore.ambient, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
         return crate::render_soundcore::lines(soundcore);
     }
     let mut lines = Vec::new();

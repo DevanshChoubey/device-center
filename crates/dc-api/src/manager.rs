@@ -30,6 +30,7 @@ use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
+use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
@@ -275,18 +276,7 @@ impl Kind {
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
-            Self::Soundcore(model, _) => {
-                let mut s = DeviceSnapshot::not_connected(
-                    id,
-                    name,
-                    Some(model.name),
-                    Some(DeviceClass::Earbuds),
-                );
-                s.brand = Some(Brand::Soundcore);
-                soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
-                s.settings = SettingsSupport::CliOnly;
-                s
-            }
+            Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -309,6 +299,27 @@ impl Kind {
             }
         }
     }
+}
+
+/// The snapshot of a Soundcore device when it is first listed.
+fn soundcore_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &SoundcoreModel,
+    link: LinkState,
+) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::Soundcore);
+    soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = if model_off(model).is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+        SettingsSupport::NotSupported
+    } else {
+        SettingsSupport::CliOnly
+    };
+    s
 }
 
 /// A transport error for logs: its kind only. `Os` text can carry OS device paths, which hold
@@ -735,6 +746,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
+        Kind::Soundcore(model, _) if let Some(reason) = model_off(model) => {
+            Err(ApiError::NotSupported { reason })
+        }
         Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
@@ -966,12 +980,7 @@ fn upsert(
         renamed
     });
     match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias => {
-            entry
-                .state
-                .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-            None
-        }
+        Kind::NotRecognised | Kind::NeedsModalias => follow_os_link(entry, device.connected, now),
         Kind::Galaxy(model, profile) => {
             if !has_session(model) {
                 entry
@@ -995,6 +1004,9 @@ fn upsert(
             let kind = supervisor::SessionKind::Nothing { by_name, profile };
             start_when_connected(id, entry, device.connected, kind)
         }
+        Kind::Soundcore(model, _) if model_off(model).is_some() => {
+            follow_os_link(entry, device.connected, now)
+        }
         Kind::Soundcore(model, profile) => {
             let kind = supervisor::SessionKind::Soundcore { model, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -1008,6 +1020,14 @@ fn upsert(
             start_when_connected(id, entry, device.connected, kind)
         }
     }
+}
+
+/// A device no session reads: only its link is shown, as the system reports it.
+fn follow_os_link(entry: &Entry, connected: bool, now: Timestamp) -> Option<Start> {
+    entry
+        .state
+        .send_if_modified(|s| os_link(&mut s.link, connected, now));
+    None
 }
 
 /// What a new supervisor needs, if the device is connected and has none yet.

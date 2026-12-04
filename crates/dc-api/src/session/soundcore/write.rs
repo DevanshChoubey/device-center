@@ -36,6 +36,7 @@
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqState, apply};
+use dc_protocol::soundcore::guard::Refusal;
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, MessageError, NcMode, Request, SoundModes,
     SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
@@ -274,6 +275,12 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Equalizer(EqError::Unknown) => ApiError::InvalidValue {
             what: "equalizer preset",
         },
+        MessageError::Refused(Refusal::Disabled { reason }) => ApiError::NotSupported { reason },
+        MessageError::Refused(Refusal::NeverSent { .. } | Refusal::NotListed { .. }) => {
+            ApiError::NotSupported {
+                reason: "this app does not send this command",
+            }
+        }
         // Decoding errors never come from a request this module builds.
         MessageError::TooShort { .. } => ApiError::InvalidValue {
             what: "setting (message too short)",

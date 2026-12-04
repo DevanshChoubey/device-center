@@ -30,6 +30,7 @@ use crate::soundcore::soundcore_unreadable;
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod silence;
 mod writes;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 7]);

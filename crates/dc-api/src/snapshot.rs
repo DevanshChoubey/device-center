@@ -195,7 +195,7 @@ impl DeviceSnapshot {
             }
         }
         if let Some(s) = self.soundcore.as_mut() {
-            s.make_stale(since);
+            s.make_stale(since, end_writes);
         }
         if let Some(n) = self.nothing.as_mut() {
             n.make_stale(since, end_writes);

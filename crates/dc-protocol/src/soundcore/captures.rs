@@ -1,0 +1,205 @@
+//! Tests against a capture of a real Liberty 4 NC (`captures/liberty_4_nc_08.61.txt`, which says
+//! where it comes from and what was masked): our encoders must build the bytes the earbuds
+//! accepted, and our decoder must read the states they sent.
+
+use super::eq::{Channel, EqBlock, EqChange, EqPreset, EqState, apply, encode_set};
+use super::frame::Frame;
+use super::messages::{
+    AmbientMode, CycleSet, GestureAction, Message, NcMode, Request, SoundModes,
+    SoundcoreAutoPowerOff, State, TransportMode, decode,
+};
+use super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
+
+const CAPTURE: &str = include_str!("captures/liberty_4_nc_08.61.txt");
+
+fn model() -> &'static SoundcoreModel {
+    SOUNDCORE_MODELS.first().unwrap()
+}
+
+/// The frames in one direction (`>` to the earbuds, `<` from them), in order.
+fn frames(dir: &str) -> Vec<Frame> {
+    CAPTURE
+        .lines()
+        .filter_map(|line| line.strip_prefix(dir))
+        .map(|line| {
+            let mut parts = line.split_whitespace();
+            Frame {
+                command: u16::from_str_radix(parts.next().unwrap(), 16).unwrap(),
+                body: parts.map(|b| u8::from_str_radix(b, 16).unwrap()).collect(),
+            }
+        })
+        .collect()
+}
+
+fn bodies(command: u16) -> Vec<Vec<u8>> {
+    frames(">")
+        .into_iter()
+        .filter(|f| f.command == command)
+        .map(|f| f.body)
+        .collect()
+}
+
+fn states() -> Vec<State> {
+    frames("<")
+        .iter()
+        .filter(|f| f.command == 0x0101)
+        .map(|f| {
+            let Message::State(state) = decode(f, model()).unwrap() else {
+                panic!("not a state");
+            };
+            *state
+        })
+        .collect()
+}
+
+// observed: Liberty 4 NC, firmware 08.61, Linux, 2026-10-13.
+#[test]
+fn every_write_in_the_capture_was_answered() {
+    let sent = frames(">");
+    let received = frames("<");
+    for write in sent.iter().filter(|f| f.command & 0x80 != 0) {
+        assert!(
+            received.iter().any(|f| f.command == write.command),
+            "{:#06x}",
+            write.command
+        );
+    }
+}
+
+// observed: the same capture. The first and the last state, with the settings made in between.
+#[test]
+fn states_decode() {
+    let states = states();
+    assert_eq!(states.len(), 4);
+    let first = states.first().unwrap();
+    let last = states.last().unwrap();
+    assert_eq!((first.left, first.right, first.case), (5, 5, 5));
+    assert_eq!(first.firmware_left.as_deref(), Ok("08.61"));
+    assert_eq!(first.firmware_right.as_deref(), Ok("08.61"));
+    assert_eq!(first.sound_modes.ambient, AmbientMode::Normal);
+    assert_eq!(first.sound_modes.manual_level, 1);
+    assert_eq!(last.sound_modes.ambient, AmbientMode::Normal);
+    assert_eq!(last.sound_modes.manual_level, 5);
+    assert_eq!(last.sound_modes.nc_mode, NcMode::Transportation);
+    assert_eq!(last.sound_modes.transport, TransportMode::Car);
+    assert!(last.sound_modes.wind_noise && last.sound_modes.environment_detection);
+    // the last `06 82` was 33
+    assert_eq!(CycleSet::from_byte(last.cycle).mask(), 3);
+    // the last `04 81` for a left triple tap was f1
+    let triple = last
+        .gestures
+        .iter()
+        .find(|(b, _)| (b.press, b.side) == (Press::Triple, Side::Left))
+        .unwrap();
+    assert_eq!(triple.1.action, GestureAction::VolumeDown);
+    // the last `03 87` was a custom curve, whose first band is 0x89
+    let Ok(EqState::Custom(bands)) = last.equalizer.state() else {
+        panic!("not a custom curve");
+    };
+    assert_eq!(bands.first(), Some(&17));
+}
+
+// observed: the same capture.
+#[test]
+fn sound_mode_writes_are_built_the_same() {
+    let captured = bodies(0x0681);
+    assert_eq!(captured.len(), 15);
+    for body in captured {
+        let modes = SoundModes::decode(&body).unwrap();
+        // without the reported bytes, so every field comes from its typed value
+        let typed = SoundModes {
+            raw: [0; 7],
+            ..modes
+        };
+        assert_eq!(typed.encode().unwrap().to_vec(), body);
+    }
+}
+
+// observed: the same capture. The curve compression (DRC) and the layout of the 93 bytes.
+#[test]
+fn equalizer_writes_are_built_the_same() {
+    let reported = states().swap_remove(0).equalizer;
+    let captured = bodies(0x0387);
+    assert_eq!(captured.len(), 7);
+    let mut presets = 0;
+    for body in captured {
+        let channel: Channel = body.get(4..14).unwrap().try_into().unwrap();
+        let id = u16::from_le_bytes([body[0], body[1]]);
+        let base = EqBlock {
+            music: body[2],
+            hear_type: body[51],
+            ..reported.clone()
+        };
+        let block = EqBlock {
+            preset_id: id,
+            eq: [Some(channel), None],
+            ..base.clone()
+        };
+        assert_eq!(encode_set(&block), body, "{id:#06x}");
+        if let preset
+        @ (EqPreset::SoundcoreSignature | EqPreset::Acoustic | EqPreset::BassBooster) =
+            EqPreset::from_id(id)
+        {
+            presets += 1;
+            let next = apply(&base, EqChange::Preset(preset)).unwrap();
+            assert_eq!(encode_set(&next), body, "{preset:?}");
+        }
+    }
+    assert_eq!(presets, 4);
+}
+
+// observed: the same capture.
+#[test]
+fn the_other_writes_are_built_the_same() {
+    let built = |request: Request| request.frame(model()).unwrap().body;
+    for body in bodies(0x0481) {
+        let [side, press, raw] = body[..] else {
+            panic!("{body:?}");
+        };
+        let button = Button {
+            side: [Side::Left, Side::Right]
+                .into_iter()
+                .find(|s| s.wire() == side)
+                .unwrap(),
+            press: [Press::Single, Press::Double, Press::Long, Press::Triple]
+                .into_iter()
+                .find(|p| p.wire() == press)
+                .unwrap(),
+        };
+        let request = Request::SetGesture {
+            button,
+            action: GestureAction::from_byte(raw),
+            current_raw: raw & 0xF0,
+        };
+        assert_eq!(built(request), body);
+    }
+    // one mode alone is not offered by us, so 11 and 22 are not built
+    for body in bodies(0x0682) {
+        let set = CycleSet::from_byte(body[0]);
+        if set.count() >= 2 {
+            assert_eq!(built(Request::SetCycle(set)), body);
+        }
+    }
+    let half_hour = SoundcoreAutoPowerOff::Minutes(30);
+    assert_eq!(
+        vec![built(Request::SetAutoPowerOff(half_hour))],
+        bodies(0x0186)
+    );
+    for (flag, command) in [
+        (Flag::SoundLeakCompensation, 0x1086),
+        (Flag::GamingMode, 0x1085),
+        (Flag::TouchTone, 0x0183),
+        (Flag::SurroundSound, 0x0286),
+        (Flag::AutoPlayPause, 0x0181),
+        (Flag::WearingTone, 0x018C),
+        (Flag::TouchLock, 0x0486),
+        (Flag::LowBatteryPrompt, 0x1082),
+    ] {
+        let captured = bodies(command);
+        assert!(!captured.is_empty(), "{flag:?}");
+        for body in captured {
+            let frame = Request::SetFlag(flag, body == [1]).frame(model()).unwrap();
+            assert_eq!((frame.command, frame.body), (command, body));
+        }
+    }
+}
