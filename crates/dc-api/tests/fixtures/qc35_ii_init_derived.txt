@@ -3,21 +3,15 @@
 # model: QuietComfort 35 II
 # address: 02:00:00:00:00:01
 # name: Studio Cans
-# note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, and does not subscribe notification block 4 (plan call 5)
+# note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, does not subscribe to notifications, and does not ask for charging or multipoint (docs/bose-id-audit.md)
 0 out 00 01 01 00
 20 in 00 01 03 00
-21 out 09 02 02 05 01 00 00 02 23
-41 in 09 02 03 04 00 00 02 23
 42 out 00 05 01 00
 62 in 00 05 03 05 34 2e 35 2e 36
 63 out 02 02 01 00
 83 in 02 02 03 01 50
-84 out 02 05 01 00
-104 in 02 05 03 01 00
 105 out 01 06 01 00
 125 in 01 06 03 02 01 0b
-126 out 01 0a 01 00
-146 in 01 0a 03 01 00
 147 out 01 0b 01 00
 167 in 01 0b 03 02 01 02
 168 out 01 03 01 00

@@ -35,8 +35,8 @@ async fn qc_ultra_earbuds_init_reads_every_value() {
         }
     );
     // derived-upstream: boseBudsSocket.js _parseBatteryLevel :510-550 (records level, 0, 0, id; ids
-    // 2 left, 1 right, 3 case: 0x46 = 70, 0x41 = 65, 0x32 = 50), c7d169b; charging goes to the
-    // case (boseBudsSocket.js _parseBatteryStatus :557-571) and arrives at 83, so the case carries that time
+    // 2 left, 1 right, 3 case: 0x46 = 70, 0x41 = 65, 0x32 = 50), c7d169b. Ours: earbuds are
+    // not asked whether they charge (docs/bose-id-audit.md), so no part claims to know
     assert_eq!(
         part_battery(&s, Part::Left),
         Some(&Reading::Value {
@@ -54,8 +54,8 @@ async fn qc_ultra_earbuds_init_reads_every_value() {
     assert_eq!(
         part_battery(&s, Part::Case),
         Some(&Reading::Value {
-            value: battery(50, Some(true)),
-            freshness: snapshot_at(83)
+            value: battery(50, None),
+            freshness: snapshot_at(62)
         })
     );
     // derived-upstream: _parseInEar (`02 09` reply 0x03: both buds in), c7d169b; reply at 104
@@ -162,21 +162,27 @@ async fn qc35_ii_init_reads_every_value() {
             freshness: snapshot_at(62)
         }
     );
-    // derived-upstream: _parseBattery (single record 0x50 = 80), charging byte 0 = not charging
-    // (boseBudsDevice.js :776-784), c7d169b; charging arrives at 104
+    // derived-upstream: _parseBattery (single record 0x50 = 80), c7d169b. observed: a QC35 II
+    // refuses the charging request (captures/qc35_ii_4.8.1.txt), so it is not asked and not known
     assert_eq!(
         s.battery,
         vec![PartReading {
             part: Part::Single,
             reading: Reading::Value {
-                value: battery(80, Some(false)),
-                freshness: snapshot_at(104)
+                value: battery(80, None),
+                freshness: snapshot_at(83)
             }
         }]
     );
     // derived-upstream: _parseAnr (`01 0b`: 0x01 is High on the QC35 table), c7d169b
     assert_eq!(b.anr, confirmed(AnrMode::High, snapshot_at(125)));
-    assert_eq!(b.multipoint, confirmed(false, snapshot_at(146)));
+    // derived-doc: these headphones have no multipoint function (docs/bose-id-audit.md)
+    assert_eq!(
+        b.multipoint,
+        Reading::Unsupported {
+            reason: "this model has no multipoint switch".to_owned()
+        }
+    );
     assert_eq!(b.sidetone, confirmed(Sidetone::Medium, snapshot_at(167)));
     assert_eq!(
         b.voice_prompts,
@@ -352,45 +358,46 @@ async fn battery_edge_values() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// ours (plan call 9): a charging report before the level is held, and attached when the case's
-// level arrives. The battery reply is left out of the fixture (its GET goes unanswered) and the
-// battery arrives as a push at 700, after the charging reply (83).
+// ours (plan call 9): a charging report before the level is held, and attached when the level
+// arrives. The battery reply is left out of the fixture (its GET goes unanswered) and the battery
+// arrives as a push at 700, after the charging reply. Headphones: earbuds are not asked.
 #[tokio::test(start_paused = true)]
 async fn charging_before_level_is_held() {
     let text = format!(
-        "{}700 in 02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03\n",
-        QCUE.replace(
-            "62 in 02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03\n",
-            ""
-        )
+        "{}700 in 02 02 03 04 3c 00 00 00\n",
+        QCUH.replace("62 in 02 02 03 04 3c 00 00 00\n", "")
     );
-    let (mut h, s) = qcue_init(&text).await;
-    // no level yet: no part has a value, and the case does not claim to be charging
-    assert!(s.battery.iter().all(|p| p.reading.value().is_none()));
+    let mut h = start(&text, BoseModelId::QcUltraHeadphones, None).await;
+    h.at(600).await;
+    let s = h.state.borrow().clone();
+    // no level yet: no part has a value, so nothing claims to be charging
     assert_eq!(
-        part_battery(&s, Part::Case),
+        part_battery(&s, Part::Single),
         Some(&Reading::Error(ReadError::NoReply))
     );
     let s = h
         .until("the battery", |s| {
-            part_battery(s, Part::Case).is_some_and(|r| r.value().is_some())
+            part_battery(s, Part::Single).is_some_and(|r| r.value().is_some())
         })
         .await;
     assert_eq!(
-        part_battery(&s, Part::Case),
+        part_battery(&s, Part::Single),
         Some(&Reading::Value {
-            value: battery(50, Some(true)),
+            value: battery(60, Some(true)),
             freshness: live_at(700)
         })
     );
-    // the buds carry no charging state
-    assert_eq!(
-        part_battery(&s, Part::Left),
-        Some(&Reading::Value {
-            value: battery(70, None),
-            freshness: live_at(700)
-        })
-    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-doc: on earbuds the charging report follows the earbuds being in the case, not the case
+// charging (docs/bose-id-audit.md), so a push of it changes nothing.
+#[tokio::test(start_paused = true)]
+async fn a_charging_push_from_earbuds_changes_no_part() {
+    let text = format!("{QCUE}400 in 02 05 03 01 01\n");
+    let (h, before) = qcue_init(&text).await;
+    h.at(1_000).await;
+    assert_eq!(h.state.borrow().battery, before.battery);
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -477,7 +484,7 @@ async fn disconnect_makes_values_stale() {
     assert_eq!(
         part_battery(&s, Part::Case),
         Some(&Reading::Value {
-            value: battery(50, Some(true)),
+            value: battery(50, None),
             freshness: stale
         })
     );

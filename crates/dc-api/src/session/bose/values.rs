@@ -9,8 +9,9 @@
 //! Rules (plan calls 2, 4, 9, 10):
 //! - A battery of 0 is `Error(NotReported)`, above 100 `Error(InvalidValue)`.
 //! - A record for a part the model lacks, or with an unknown bud id, is ignored.
-//! - Charging goes to the single battery or the case; one that arrives before the level is held
-//!   and attached when the level arrives. The buds' charging stays unknown.
+//! - Charging goes to the single battery of headphones; one that arrives before the level is held
+//!   and attached when the level arrives. On earbuds it is unknown: what upstream shows as the case
+//!   charging follows the earbuds being in the case (`docs/bose-id-audit.md`).
 //! - Every setting is observed as the confirmed value with the frame's freshness.
 
 use dc_core::{
@@ -269,15 +270,6 @@ impl Visitor for NotRead {
     }
 }
 
-/// Which part carries the charging state: the single battery, or the case.
-fn charge_part(model: &BoseModel) -> Part {
-    if model.parts.len() == 1 {
-        Part::Single
-    } else {
-        Part::Case
-    }
-}
-
 fn part_of(model: &BoseModel, bud: BudId) -> Option<Part> {
     let part = match bud {
         BudId::Single => Part::Single,
@@ -333,11 +325,7 @@ fn apply_record(
         );
         return;
     };
-    let held = if part == charge_part(model) {
-        charging
-    } else {
-        None
-    };
+    let held = if part == Part::Single { charging } else { None };
     set_part(
         &mut s.battery,
         model.parts,
@@ -365,15 +353,9 @@ pub(crate) fn battery_unnamed(
     }
 }
 
-/// Attaches a charging report to the single battery or the case, if it has a level.
-fn attach_charging(
-    s: &mut DeviceSnapshot,
-    model: &BoseModel,
-    charging: Option<bool>,
-    freshness: Freshness,
-) {
-    let part = charge_part(model);
-    if let Some(entry) = s.battery.iter_mut().find(|p| p.part == part)
+/// Attaches a charging report to the single battery, if it has a level.
+fn attach_charging(s: &mut DeviceSnapshot, charging: Option<bool>, freshness: Freshness) {
+    if let Some(entry) = s.battery.iter_mut().find(|p| p.part == Part::Single)
         && let Reading::Value {
             value,
             freshness: kept,
@@ -411,7 +393,7 @@ pub(crate) fn apply(
                 ChargeState::NotCharging => Some(false),
                 ChargeState::Unknown(_) => None,
             };
-            attach_charging(s, model, *charging, freshness);
+            attach_charging(s, *charging, freshness);
         }
         Message::InEar { .. }
         | Message::Eq(_)

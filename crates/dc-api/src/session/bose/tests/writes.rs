@@ -49,15 +49,12 @@ fn bands(gains: [i8; 3]) -> Vec<EqBand> {
         .collect()
 }
 
-// derived-upstream: boseBudsSocket.js setCnc :851-855 (SETGET `01 05`, payload [cncMax - level, on]: level
-// 7 of 10 is 3) and the STATUS layout of _parseCnc, c7d169b; the confirmation is ours.
+// derived-doc: the owner of a pair reports that writing the level changes nothing in any mode
+// (docs/bose-id-audit.md, "Turned off"), so it is refused with its reason and nothing is sent. The
+// level itself is still read.
 #[tokio::test(start_paused = true)]
-async fn cnc_write_confirmed() {
-    let text = with(
-        QCUE,
-        "1000 out 01 05 02 02 03 01\n1020 in 01 05 03 03 0a 03 01\n",
-    );
-    let (h, _) = qcue_init(&text).await;
+async fn cnc_write_is_refused_with_its_reason() {
+    let (h, _) = qcue_init(QCUE).await;
     h.at(1000).await;
     let rx = h
         .set(bose(BoseSetting::NoiseCancelling {
@@ -65,16 +62,21 @@ async fn cnc_write_confirmed() {
             enabled: None,
         }))
         .await;
-    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::NotSupported {
+            reason: "the mode sets the noise cancelling level on this model; choose a mode instead",
+        })
+    );
     let s = h.state.borrow().clone();
     assert_eq!(
         s.bose.unwrap().noise_cancelling,
         confirmed(
             Cnc {
-                level: 7,
+                level: 10,
                 enabled: true
             },
-            snapshot_at(1020)
+            snapshot_at(167)
         )
     );
     h.at(10_000).await;
@@ -417,15 +419,16 @@ async fn refusals_send_nothing() {
     stale.make_stale(ms(900), true);
     assert_eq!(
         plan_write(
-            BoseSetting::NoiseCancelling {
-                level: None,
-                enabled: Some(false)
+            BoseSetting::VoicePrompts {
+                enabled: Some(false),
+                language: None,
+                battery_announce: None
             },
             &stale,
             crate::session::bose::tests::model(BoseModelId::QcUltraEarbuds),
         ),
         Err(ApiError::StateUnknown {
-            feature: "noise cancelling"
+            feature: "voice prompts"
         })
     );
     // other families' settings
@@ -538,67 +541,58 @@ async fn a_dropped_get_then_two_writes() {
 // ours (plan call 8): a reading the device never answered cannot be built on.
 #[tokio::test(start_paused = true)]
 async fn an_unanswered_reading_cannot_be_written() {
-    let text = QCUE.replace("167 in 01 05 03 03 0a 00 01\n", "");
+    let text = QCUE.replace(
+        "125 in 01 07 03 0c f8 08 00 00 f8 08 02 01 f8 08 fe 02\n",
+        "",
+    );
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
-    let rx = h
-        .set(bose(BoseSetting::NoiseCancelling {
-            level: None,
-            enabled: Some(false),
-        }))
-        .await;
+    let rx = h.set(bose(BoseSetting::Eq([Some(3), None, None]))).await;
     assert_eq!(
         outcome(rx).await,
         Err(ApiError::StateUnknown {
-            feature: "noise cancelling"
+            feature: "equalizer"
         })
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// Audit B1 (cnc_push_while_the_write_waits_behind_init_gets): the user sets the CNC level while
-// init GETs are still queued, and presses the button on the headphones (CNC off) before the SET can
-// go out. The SET is built after that push, so it carries enabled = false and the on-device
-// change is not reverted. derived-upstream: setCnc :851-855 (SETGET `01 05`, [10 - level, on]) and
-// the STATUS layout of _parseCnc, c7d169b; the push byte layout is the same STATUS (observed: no).
-#[tokio::test(start_paused = true)]
-async fn cnc_push_while_the_write_waits_behind_init_gets() {
-    let text = QCUE.replace(
-        "168 out 05 0f 01 00\n",
-        "180 in 01 05 03 03 0a 00 00\n168 out 05 0f 01 00\n",
-    );
-    let text = with(
-        &text,
-        "400 out 01 05 02 02 03 00\n420 in 01 05 03 03 0a 03 00\n",
-    );
-    let mut h = start(&text, BoseModelId::QcUltraEarbuds, None).await;
-    h.until("the cnc", |s| {
-        s.bose
-            .as_ref()
-            .is_some_and(|b| b.noise_cancelling.value().is_some())
+// Audit B1 (eq_push_while_the_write_waits_behind_init_gets): the user sets bass to 3 and mid to 2,
+// which mid already is, while init GETs are still queued; mid then moves to 5 on the device before
+// the SET can go out. The write is built after that push, so it also sends mid. (It was a noise
+// cancelling level write until that was turned off.) derived-upstream: setEq (SETGET `01 07`, [gain,
+// band]) and the STATUS layout of _parseEq, c7d169b; the push is the same STATUS (observed: no).
+const EQ_PUSH: &str = "in 01 07 03 0c f8 08 00 00 f8 08 05 01 f8 08 fe 02";
+const EQ_AFTER_PUSH: &str = "400 out 01 07 02 02 03 00\n\
+    420 in 01 07 03 0c f8 08 03 00 f8 08 05 01 f8 08 fe 02\n\
+    421 out 01 07 02 02 02 01\n\
+    440 in 01 07 03 0c f8 08 03 00 f8 08 02 01 f8 08 fe 02\n";
+
+async fn eq_write_at(text: &str, at: u64) {
+    let mut h = start(text, BoseModelId::QcUltraEarbuds, None).await;
+    h.until("the equalizer", |s| {
+        s.bose.as_ref().is_some_and(|b| b.eq.value().is_some())
     })
     .await;
-    h.at(170).await;
-    let rx = h
-        .set(bose(BoseSetting::NoiseCancelling {
-            level: Some(7),
-            enabled: None,
-        }))
-        .await;
+    h.at(at).await;
+    let rx = h.set(bose(BoseSetting::Eq([Some(3), Some(2), None]))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
     let s = h.state.borrow().clone();
     assert_eq!(
-        s.bose.unwrap().noise_cancelling,
-        confirmed(
-            Cnc {
-                level: 7,
-                enabled: false
-            },
-            snapshot_at(420)
-        )
+        s.bose.unwrap().eq,
+        confirmed(bands([3, 2, -2]), snapshot_at(440))
     );
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn eq_push_while_the_write_waits_behind_init_gets() {
+    let text = QCUE.replace(
+        "168 out 05 0f 01 00\n",
+        &format!("180 {EQ_PUSH}\n168 out 05 0f 01 00\n"),
+    );
+    eq_write_at(&with(&text, EQ_AFTER_PUSH), 170).await;
 }
 
 // Audit B2 (late_status_of_a_timed_out_set_cannot_decide_the_next_write): W1 gets no STATUS
@@ -629,47 +623,15 @@ async fn late_status_of_a_timed_out_set_cannot_decide_the_next_write() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// Audit R (cnc_push_waiting_in_rx_when_the_write_starts): the write waits behind the last init
-// GET. The GET's reply and a CNC push (button: CNC off) arrive in two chunks at the same instant,
-// so the push is still in `rx` (not the inbox) when the reply frees the queue and the write
-// starts. The SET must be built after that push: it carries enabled = false. Deterministic: the
-// replay delivers both chunks before the session runs, and only the `rx` branch is ready.
-// derived-upstream: setCnc :851-855 (SETGET `01 05`, [10 - level, on]) and the STATUS layout of
-// _parseCnc, c7d169b; the push byte layout is the same STATUS (observed: no).
+// Audit R (eq_push_waiting_in_rx_when_the_write_starts): the write waits behind the last init
+// GET. The GET's reply and an equalizer push arrive in two chunks at the same instant, so the push
+// is still in `rx` (not the inbox) when the reply frees the queue and the write starts. The SETs
+// must be built after that push. Deterministic: the replay delivers both chunks before the session
+// runs, and only the `rx` branch is ready.
 #[tokio::test(start_paused = true)]
-async fn cnc_push_waiting_in_rx_when_the_write_starts() {
-    let text = with(
-        QCUE,
-        "314 in 01 05 03 03 0a 00 00\n400 out 01 05 02 02 03 00\n420 in 01 05 03 03 0a 03 00\n",
-    );
-    let mut h = start(&text, BoseModelId::QcUltraEarbuds, None).await;
-    h.until("the cnc", |s| {
-        s.bose
-            .as_ref()
-            .is_some_and(|b| b.noise_cancelling.value().is_some())
-    })
-    .await;
-    h.at(300).await;
-    let rx = h
-        .set(bose(BoseSetting::NoiseCancelling {
-            level: Some(7),
-            enabled: None,
-        }))
-        .await;
-    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
-    let s = h.state.borrow().clone();
-    assert_eq!(
-        s.bose.unwrap().noise_cancelling,
-        confirmed(
-            Cnc {
-                level: 7,
-                enabled: false
-            },
-            snapshot_at(420)
-        )
-    );
-    h.at(10_000).await;
-    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+async fn eq_push_waiting_in_rx_when_the_write_starts() {
+    let text = with(QCUE, &format!("314 {EQ_PUSH}\n{EQ_AFTER_PUSH}"));
+    eq_write_at(&text, 300).await;
 }
 
 // Audit M1 (a_timed_out_write_that_paid_no_debt_owes_its_reply_for_30_s): a refresh's spatial GET
@@ -795,12 +757,7 @@ async fn a_write_held_behind_queued_gets_ends_after_the_hold_limit() {
     })
     .await;
     h.at(170).await;
-    let rx = h
-        .set(bose(BoseSetting::NoiseCancelling {
-            level: Some(7),
-            enabled: None,
-        }))
-        .await;
+    let rx = h.set(bose(BoseSetting::Eq([Some(3), None, None]))).await;
     h.at(1100).await;
     assert_eq!(
         outcome(rx).await,
@@ -809,14 +766,8 @@ async fn a_write_held_behind_queued_gets_ends_after_the_hold_limit() {
     );
     let s = h.state.borrow().clone();
     assert_eq!(
-        s.bose.unwrap().noise_cancelling,
-        confirmed(
-            Cnc {
-                level: 10,
-                enabled: true
-            },
-            snapshot_at(167)
-        )
+        s.bose.unwrap().eq,
+        confirmed(bands([0, 2, -2]), snapshot_at(125))
     );
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -832,14 +783,14 @@ fn freshness_of<T>(reading: &Reading<T>) -> Option<Freshness> {
     }
 }
 
-// Refresh 1's spatial GET (out 1147, expires 1397, owed until 31_397) gets no reply in time;
-// its reply arrives at 20_160, while refresh 2's spatial GET (out 20_147) is in flight, so it pays
-// the debt and caps that GET at 31_397 (a ghost lives until 50_397). Refresh 2's own reply is late
+// Refresh 1's spatial GET (out 1126, expires 1376, owed until 31_376) gets no reply in time;
+// its reply arrives at 20_160, while refresh 2's spatial GET (out 20_126) is in flight, so it pays
+// the debt and caps that GET at 31_376 (a ghost lives until 50_376). Refresh 2's own reply is late
 // too. The write goes out at `write_at`; `tail` are the frames after it.
 fn ghost_queue_text(write_at: u64, tail: &str) -> String {
     let r2 = refresh_lines(20_000, true).replace(
-        "20147 out 05 0f 01 00\n",
-        "20147 out 05 0f 01 00\n20160 in 05 0f 03 01 01\n",
+        "20126 out 05 0f 01 00\n",
+        "20126 out 05 0f 01 00\n20160 in 05 0f 03 01 01\n",
     );
     format!(
         "{QCUE}{}{r2}{write_at} out 05 0f 02 01 01\n{tail}",
@@ -901,7 +852,7 @@ async fn ghost_g5_inside_a_live_ghost_is_not_confirmed() {
     );
 }
 
-// G5 after the ghost lapsed (50_397): no stray reply is left, the device applies the write and
+// G5 after the ghost lapsed (50_376): no stray reply is left, the device applies the write and
 // answers at once: Confirmed. (A stray late reply that differs would itself decide the write; a
 // reply more than 30 s late is Amendment 2's accepted residual.)
 #[tokio::test(start_paused = true)]
@@ -911,8 +862,8 @@ async fn ghost_g5_after_the_ghost_lapsed_is_confirmed() {
     assert_eq!(shown, confirmed(SpatialMode::Still, snapshot_at(52_020)));
 }
 
-// G4 on the write path: W1 (Still) at 28_000 takes the debt (owed until 31_397), the debt's late
-// reply pays it at 28_010, W1 times out at 33_000 and its own owed reply inherits 31_397 (a ghost
+// G4 on the write path: W1 (Still) at 28_000 takes the debt (owed until 31_376), the debt's late
+// reply pays it at 28_010, W1 times out at 33_000 and its own owed reply inherits 31_376 (a ghost
 // lives until 63_000). W2 (Still) goes out at 33_500; W1's own reply arrives at 33_510; the device
 // then answers `device`.
 async fn ghost_write_run(
@@ -975,8 +926,8 @@ async fn ghost_heal_after_polling_and_the_ghosts_lapse() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// M-1 (queue path): spatial replies dropped at 1 s and 10 s (owed until 31_397 and 40_397). The
-// refresh at 20 s is answered and pays the first, so the second is forgotten with it at 31_397
+// M-1 (queue path): spatial replies dropped at 1 s and 10 s (owed until 31_376 and 40_376). The
+// refresh at 20 s is answered and pays the first, so the second is forgotten with it at 31_376
 // (amendment 3). The refresh at 36 s is therefore answered as a plain reply (Snapshot); with the
 // hand-over removed the second debt would still be owed and the reply would be a late one (Live).
 #[tokio::test(start_paused = true)]
@@ -997,15 +948,15 @@ async fn two_drops_the_queue_hand_over_forgets_the_second_debt_with_the_first() 
     let spatial = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
     assert_eq!(
         freshness_of(&spatial),
-        Some(snapshot_at(36_000 + 21 * 7 + 20)),
+        Some(snapshot_at(36_000 + 21 * 6 + 20)),
         "{spatial:?}"
     );
 }
 
 // M-1 (write path): drops at 1 s and 10 s; W1 at 25 s takes both, its first reply pays the first,
-// so the second is forgotten with it (31_397). W1 times out at 30 s and returns the second debt.
+// so the second is forgotten with it (31_376). W1 times out at 30 s and returns the second debt.
 // The refresh at 36 s is answered as a plain reply (Snapshot); with the write-side hand-over
-// removed the second debt (40_397) would still be owed and the reply would be Live.
+// removed the second debt (40_376) would still be owed and the reply would be Live.
 #[tokio::test(start_paused = true)]
 async fn two_drops_the_write_hand_over_forgets_the_second_debt_with_the_first() {
     let text = format!(
@@ -1028,7 +979,7 @@ async fn two_drops_the_write_hand_over_forgets_the_second_debt_with_the_first() 
     let spatial = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
     assert_eq!(
         freshness_of(&spatial),
-        Some(snapshot_at(36_000 + 21 * 7 + 20)),
+        Some(snapshot_at(36_000 + 21 * 6 + 20)),
         "{spatial:?}"
     );
 }
@@ -1092,9 +1043,9 @@ async fn ghost_retries_every_30_s_heal_after_the_ghost_lapses() {
     assert_eq!(results, vec![nc, ok.clone(), ok.clone(), ok]);
 }
 
-// M-3 (the ghost at the next-entry min of `Queue::pay`): drops at 1 s and 10 s (owed until 31_397
-// and 40_397). The first reply arrives late at 15 s with nothing in flight: it pays the first debt
-// and the second is forgotten at 31_397, covered only by a ghost until 40_397 (no flight cap
+// M-3 (the ghost at the next-entry min of `Queue::pay`): drops at 1 s and 10 s (owed until 31_376
+// and 40_376). The first reply arrives late at 15 s with nothing in flight: it pays the first debt
+// and the second is forgotten at 31_376, covered only by a ghost until 40_376 (no flight cap
 // applies). Write Still at 33 s; the second debt's late reply (Still) arrives at 33_010 and the
 // device then refuses (Off) at 33_020: the late reply must not confirm the write.
 #[tokio::test(start_paused = true)]

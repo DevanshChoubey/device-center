@@ -6,9 +6,10 @@
 //! Nothing here talks to the device; [`super::write`] sends the plan and judges the reports.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::bose::guard::{Refusal, write_off};
 use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, Language, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
-    encode_request,
+    encode_request, function as f,
 };
 use dc_protocol::bose::models::BoseModel;
 
@@ -77,7 +78,9 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::BadUtf8 { .. } => ApiError::InvalidValue {
             what: "setting (text is not valid UTF-8)",
         },
-        MessageError::Frame(_) => ApiError::InvalidValue {
+        MessageError::Refused(Refusal::Disabled { reason }) => ApiError::NotSupported { reason },
+        MessageError::Refused(Refusal::NeverSent { .. } | Refusal::NotListed { .. })
+        | MessageError::Frame(_) => ApiError::InvalidValue {
             what: "setting (does not fit a frame)",
         },
     }
@@ -123,6 +126,7 @@ fn lacks(model: &BoseModel, has: bool, feature: &'static str) -> Result<(), ApiE
 ///
 /// # Errors
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
+/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model.
 /// - [`ApiError::NotSupported`] when the device errored its GET for this setting.
 /// - [`ApiError::StateUnknown`] when the reading is stale or has no value.
 /// - [`ApiError::InvalidValue`] for a value outside its range, a language the device does not
@@ -134,6 +138,9 @@ pub(super) fn plan_write(
     current: &BoseReadings,
     model: &'static BoseModel,
 ) -> Result<Plan, ApiError> {
+    if let Some(reason) = write_off(model, function_of(setting)) {
+        return Err(ApiError::NotSupported { reason });
+    }
     let has = Has::of(model);
     let (requests, target) = match setting {
         BoseSetting::Anr(mode) => {
@@ -273,9 +280,27 @@ pub(super) fn plan_write(
     };
     // The model's table and ranges are the protocol's to judge; the frames are not kept.
     for request in &requests {
-        encode_request(request, &model.caps).map_err(|error| refusal(&error, model.name))?;
+        encode_request(request, model).map_err(|error| refusal(&error, model.name))?;
     }
     Ok(Plan { requests, target })
+}
+
+/// The function that changes a setting.
+fn function_of(setting: BoseSetting) -> u16 {
+    match setting {
+        BoseSetting::Anr(_) => f::ANR,
+        BoseSetting::NoiseCancelling { .. } => f::CNC,
+        BoseSetting::AudioMode(_) => f::AUDIO_MODE_CURRENT,
+        BoseSetting::Eq(_) => f::EQ,
+        BoseSetting::Spatial(_) => f::SPATIAL,
+        BoseSetting::Multipoint(_) => f::DUAL_CONNECTION,
+        BoseSetting::Sidetone(_) => f::SIDETONE,
+        BoseSetting::AutoAnswer(_) => f::AUTO_ANSWER,
+        BoseSetting::AutoPause(_) => f::AUTO_PAUSE,
+        BoseSetting::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
+        BoseSetting::VoicePrompts { .. } => f::VOICE_PROMPTS,
+        BoseSetting::AutoPowerOff(_) => f::AUTO_POWER_OFF,
+    }
 }
 
 /// Whether the device's list of languages (bit n for language code n) has `language`.

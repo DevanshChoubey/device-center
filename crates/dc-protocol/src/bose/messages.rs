@@ -12,7 +12,7 @@
 use thiserror::Error;
 
 use super::frame::{Frame, FrameError, Operator, encode};
-use super::guard::{Refusal, check_model};
+use super::guard::{Refusal, check_model, read_off};
 use super::models::{AnrValues, BoseCaps, BoseModel, SidetoneValues};
 
 /// Function ids (`CommandType`, `boseBudsConfig.js:38-77`).
@@ -599,16 +599,16 @@ fn out_of_range(what: &'static str, raw: impl Into<i32>) -> MessageError {
 /// value outside its set, [`MessageError::Refused`] for a request the wire guard turns off on this
 /// model.
 pub fn encode_request(request: &Request, model: &BoseModel) -> Result<Vec<u8>, MessageError> {
-    let (function, operator, payload) = parts(request, &model.caps)?;
+    let (function, operator, payload) = parts(*request, &model.caps)?;
     check_model(function, operator, model)?;
     Ok(encode(function, operator, &payload)?)
 }
 
 /// The function, operator and payload of a request.
 #[expect(clippy::too_many_lines, reason = "one arm per request")]
-fn parts(request: &Request, caps: &BoseCaps) -> Result<(u16, Operator, Vec<u8>), MessageError> {
+fn parts(request: Request, caps: &BoseCaps) -> Result<(u16, Operator, Vec<u8>), MessageError> {
     use function as f;
-    Ok(match *request {
+    Ok(match request {
         Request::Init => (f::INIT, Operator::Get, vec![]),
         Request::Notifications => {
             let mut p = vec![0x01];
@@ -828,8 +828,9 @@ fn gate(function: u16, model: &BoseModel) -> Gate {
     let c = &model.caps;
     let single = model.parts.len() == 1;
     let audio = c.audio_modes;
+    // A function turned off on this model is not read from a push either (guard `OFF`).
     let on = |enabled| Gate::Table {
-        enabled,
+        enabled: enabled && read_off(model, function).is_none(),
         result_too: false,
     };
     match function {
@@ -1182,7 +1183,7 @@ mod tests {
         let b = |r, m| req(r, m).unwrap();
         // The level is not written (guard `OFF`), so only its layout is checked here.
         let unsent = |r: Request| {
-            let (function, operator, payload) = parts(&r, &qcue().caps).unwrap();
+            let (function, operator, payload) = parts(r, &qcue().caps).unwrap();
             layout(function, operator, &payload).unwrap()
         };
         assert_eq!(b(Request::SetAnr(AnrMode::High), qc35()), [1, 6, 2, 1, 1]);

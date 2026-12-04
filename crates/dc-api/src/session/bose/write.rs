@@ -57,9 +57,9 @@ const FEATURE_OTHER: &str = "settings of another brand";
 /// The write in flight.
 #[derive(Debug)]
 pub(super) struct PendingWrite {
-    target: Target,
+    pub(super) target: Target,
     /// The request being sent or waiting for its report.
-    current: Request,
+    pub(super) current: Request,
     /// The requests after it (equalizer bands).
     rest: VecDeque<Request>,
     /// `current` has not gone out yet.
@@ -185,7 +185,7 @@ impl Session {
     }
 
     /// Reads every chunk already received and handles its frames. Err when the link is gone.
-    fn drain_rx(&mut self) -> Result<(), Stop> {
+    pub(super) fn drain_rx(&mut self) -> Result<(), Stop> {
         let mut lost = false;
         loop {
             match self.rx.try_recv() {
@@ -229,6 +229,7 @@ impl Session {
             result = slot(b, &plan.target).start(now);
             result.is_ok()
         });
+        self.expect_answer_to(&plan.target);
         debug!(ok = result.is_ok(), "write started");
         if let Err(error) = result {
             let _ = reply.send(Err(error));
@@ -319,9 +320,13 @@ impl Session {
             Report::Other => self.apply_reading(message, freshness),
             Report::Final => {
                 self.apply_reading(message, freshness);
+                self.settled_by(message);
                 self.conclude(true);
             }
-            Report::Step => self.next_band(message, freshness),
+            Report::Step => {
+                self.settled_by(message);
+                self.next_band(message, freshness);
+            }
         }
     }
 

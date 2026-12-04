@@ -7,6 +7,8 @@
 //! ([`DeviceSnapshot::bose`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::bose::guard::read_off;
+use dc_protocol::bose::messages::function as f;
 use dc_protocol::bose::models::{BoseModel, BoseModelId, model_by_id};
 
 pub use dc_protocol::bose::models::EqPreset as BoseEqPreset;
@@ -141,12 +143,16 @@ fn unsupported<T>(model: &BoseModel) -> Reading<T> {
     }
 }
 
-/// `Error(error)`, unless the model lacks the feature.
-fn gated<T>(has: bool, model: &BoseModel, error: &ReadError) -> Reading<T> {
-    if has {
-        Reading::Error(error.clone())
-    } else {
-        unsupported(model)
+/// `Error(error)`, unless the model lacks the feature or the wire guard turns it off there.
+fn gated<T>(has: bool, model: &BoseModel, function: u16, error: &ReadError) -> Reading<T> {
+    if !has {
+        return unsupported(model);
+    }
+    match read_off(model, function) {
+        Some(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+        None => Reading::Error(error.clone()),
     }
 }
 
@@ -211,18 +217,18 @@ impl BoseReadings {
             } else {
                 Vec::new()
             },
-            anr: gated(has.anr, model, error),
-            noise_cancelling: gated(has.noise_cancelling, model, error),
-            audio_mode: gated(has.audio_mode, model, error),
-            eq: gated(has.eq, model, error),
-            spatial: gated(has.spatial, model, error),
-            multipoint: gated(has.multipoint, model, error),
-            auto_answer: gated(has.auto_answer, model, error),
-            auto_pause: gated(has.auto_pause, model, error),
-            auto_transparency: gated(has.auto_transparency, model, error),
-            sidetone: gated(has.sidetone, model, error),
-            voice_prompts: gated(has.voice_prompts, model, error),
-            auto_power_off: gated(has.auto_power_off, model, error),
+            anr: gated(has.anr, model, f::ANR, error),
+            noise_cancelling: gated(has.noise_cancelling, model, f::CNC, error),
+            audio_mode: gated(has.audio_mode, model, f::AUDIO_MODE_CURRENT, error),
+            eq: gated(has.eq, model, f::EQ, error),
+            spatial: gated(has.spatial, model, f::SPATIAL, error),
+            multipoint: gated(has.multipoint, model, f::DUAL_CONNECTION, error),
+            auto_answer: gated(has.auto_answer, model, f::AUTO_ANSWER, error),
+            auto_pause: gated(has.auto_pause, model, f::AUTO_PAUSE, error),
+            auto_transparency: gated(has.auto_transparency, model, f::AUTO_TRANSPARENCY, error),
+            sidetone: gated(has.sidetone, model, f::SIDETONE, error),
+            voice_prompts: gated(has.voice_prompts, model, f::VOICE_PROMPTS, error),
+            auto_power_off: gated(has.auto_power_off, model, f::AUTO_POWER_OFF, error),
         }
     }
 

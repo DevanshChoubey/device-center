@@ -21,6 +21,10 @@
 //! - We never ask for the serial, audio-mode lists, buttons, routing or pairing mode, and we do
 //!   not subscribe notification block 4.
 //! - A frame that does not decode is logged by function id and changes nothing.
+//! - A PROCESSING frame answers nothing, and a report that only repeats the one that settled the
+//!   last write does not decide the next ([`echo`]).
+//! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one battery
+//!   request.
 //! - A refresh re-sends the GET list (not INIT, not the notifications), and never while
 //!   requests are still queued.
 
@@ -31,18 +35,24 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::bose::frame::{Decoder, Frame, Operator};
-use dc_protocol::bose::messages::{Message, MessageError, Request, decode, encode_request};
+use dc_protocol::bose::guard::{read_off, write_off};
+use dc_protocol::bose::messages::{
+    Message, MessageError, Request, decode, encode_request, request_function,
+};
 use dc_protocol::bose::models::BoseModel;
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
+mod echo;
 mod plan;
+mod probe;
 mod queue;
 mod values;
 mod write;
 
+use self::echo::Settled;
 use self::queue::Queue;
 use self::values::{
     Invalid, NoReply, NotBusy, NotRead, Stale, Unavailable, apply, battery_unnamed, field_of,
@@ -51,8 +61,9 @@ use self::values::{
 use self::write::{HOLD_MAX, PendingWrite, QueuedWrite};
 use super::SessionCommand;
 use super::sony_v1::SessionEnd;
+use super::watchdog::Watchdog;
 use crate::bose_snapshot::{Has, bose_unreadable};
-use crate::{ApiError, DeviceSnapshot};
+use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// Runs a Bose session over `link` until it ends.
 ///
@@ -127,6 +138,8 @@ fn reads(model: &BoseModel) -> Vec<Request> {
         (has.auto_power_off, Request::GetAutoPowerOff),
     ];
     out.extend(optional.into_iter().filter(|(on, _)| *on).map(|(_, r)| r));
+    // What the wire guard turns off on this model is not asked for (its reading says why).
+    out.retain(|r| read_off(model, request_function(r)).is_none());
     out
 }
 
@@ -150,6 +163,10 @@ struct Session {
     queued: Option<QueuedWrite>,
     /// How long a write may be held behind queued requests.
     hold_max: Duration,
+    /// The report that settled the last write (see [`echo`]).
+    settled: Option<Settled>,
+    /// The silence timer: one battery request after 60 s with no frame (see [`probe`]).
+    watchdog: Watchdog,
     /// A reading arrived on this link.
     initialised: bool,
 }
@@ -163,6 +180,7 @@ impl Session {
         commands: mpsc::Receiver<SessionCommand>,
         hold_max: Duration,
     ) -> Self {
+        let watchdog = Watchdog::new(Instant::now(), clock.now());
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -177,6 +195,8 @@ impl Session {
             write: None,
             queued: None,
             hold_max,
+            settled: None,
+            watchdog,
             initialised: false,
         }
     }
@@ -200,6 +220,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             if s.bose.is_none() {
                 bose_unreadable(s, model, &ReadError::NotReadYet);
             } else {
@@ -214,7 +235,9 @@ impl Session {
         if self.model.caps.legacy {
             self.queue.push(Request::Init);
         }
-        self.queue.push(Request::Notifications);
+        if write_off(self.model, request_function(&Request::Notifications)).is_none() {
+            self.queue.push(Request::Notifications);
+        }
         for request in reads(self.model) {
             self.queue.push(request);
         }
@@ -235,6 +258,7 @@ impl Session {
                 self.queue.deadline(),
                 self.write.as_ref().and_then(PendingWrite::due),
                 self.queued.as_ref().map(|q| q.deadline),
+                self.silence_due(),
             ]
             .into_iter()
             .flatten()
@@ -250,7 +274,10 @@ impl Session {
                         Some(at) => sleep_until(at).await,
                         None => pending().await,
                     }
-                } => self.expire(),
+                } => {
+                    self.expire();
+                    self.watchdog_due()?;
+                }
             }
         }
     }
@@ -259,7 +286,7 @@ impl Session {
     /// logged and skipped.
     async fn flush(&mut self) -> Result<(), Stop> {
         while let Some(request) = self.queue.next() {
-            match encode_request(&request, &self.model.caps) {
+            match encode_request(&request, self.model) {
                 Ok(bytes) => {
                     self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
                     let now = Instant::now();
@@ -320,6 +347,15 @@ impl Session {
     /// One frame: it releases the request in flight if it answers it, then it is applied
     /// whether or not anything waited for it.
     fn handle_frame(&mut self, frame: &Frame) {
+        self.heard();
+        // "Working on it": the answer is still to come (`captures/qc_headphones_1.0.6.txt`).
+        if frame.operator == Operator::Processing {
+            return;
+        }
+        let decoded = decode(frame, self.model);
+        if decoded.as_ref().is_ok_and(|m| self.is_repeat(m)) {
+            return;
+        }
         // A reply still owed for an expired request is paid off first, oldest first; such a frame
         // is applied as a `Live` reading and decides nothing (no request id to tell it apart).
         let at = Instant::now();
@@ -337,7 +373,7 @@ impl Session {
             Freshness::Live { received_at: now }
         };
         let was_get = flight.is_some_and(|f| f.is_get);
-        let message = match decode(frame, self.model) {
+        let message = match decoded {
             Ok(message) => message,
             Err(error) => {
                 // Only the function: nothing from the payload goes to a log.
@@ -433,7 +469,9 @@ impl Session {
             }
             MessageError::OutOfRange { what, raw } => (what, raw.unsigned_abs()),
             MessageError::BadUtf8 { what } => (what, 0),
-            MessageError::NotOnModel { .. } | MessageError::Frame(_) => return,
+            MessageError::NotOnModel { .. } | MessageError::Frame(_) | MessageError::Refused(_) => {
+                return;
+            }
         };
         if let Some(field) = field_of(function) {
             self.state
@@ -473,6 +511,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             visit(s, &mut Stale(now));
         });
         self.abandon_write();
