@@ -12,7 +12,7 @@ use dc_api::testing::ReplayOptions;
 use dc_api::{ListeningMode, Setting};
 use dc_app::theme::tokens::{Material, ThemeMode as Mode, palette};
 use dc_app::view::headphones::more_rows;
-use dc_app::view::labels::{ModeStatus, mode_block};
+use dc_app::view::labels::{EarlierWhy, ModeStatus, mode_block};
 use dc_app::widgets::switch::{SwitchState, switch};
 use dc_core::LinkState;
 use dc_core::Timestamp;
@@ -112,7 +112,7 @@ fn mode_click_shows_pending_then_confirmed() {
     );
     // The requested segment is drawn as waiting: no click, not marked as the mode.
     assert_eq!(rig.selected("Ambient Sound"), Some(false));
-    let block = mode_block(rig.device(), None)
+    let block = mode_block(rig.device(), &now_of(&rig), None)
         .into_block()
         .expect("the XM4 has listening modes");
     let ambient = block
@@ -275,7 +275,14 @@ fn link_drop_during_pending_mode() {
     assert!(rig.has("Reconnecting"));
     assert!(rig.has("Changes are off while not connected."));
     // What was confirmed stays shown, as the last known value, and nothing is outstanding.
-    assert_eq!(status(&rig), ModeStatus::LastKnown);
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b: the mode line of a reconnect.
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Earlier {
+            from: "14:28".to_owned(),
+            why: EarlierWhy::Reconnecting
+        }
+    );
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
     assert!(!rig.core().write_pending(rig.device().id));
     // Home says the link was lost, from the same snapshot.
@@ -304,12 +311,22 @@ fn link_drop_during_pending_mode() {
 #[test]
 fn stale_disables_controls() {
     let rig = Rig::state("headphones.dark.stale");
-    assert_eq!(status(&rig), ModeStatus::LastKnown);
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b: the mode is dated, never current.
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Earlier {
+            from: "14:29".to_owned(),
+            why: EarlierWhy::Disconnected
+        }
+    );
     for mode in ["Noise Cancelling", "Ambient Sound", "Off"] {
         assert!(rig.disabled(mode), "{mode} takes clicks on a lost link");
     }
     assert!(rig.has("Connection lost at 14:29."));
-    assert!(rig.has("Controls are off."));
+    // design/mock/index.html:884 (commit 49b3c2b): the way forward is the Bluetooth settings.
+    assert!(rig.has(
+        "Turn Studio Cans on or bring them closer, then connect them in your Bluetooth settings."
+    ));
     assert!(rig.has("Changes are off while not connected."));
     // The last known mode is still marked, as the last known one.
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
@@ -335,7 +352,14 @@ fn a_request_refused_while_not_connected_leaves_the_mode_line_last_known() {
     rig.inject_intent(dc_app::screens::Intent::Write(id, setting));
     assert!(rig.core().write_refusal(id).is_some());
     assert!(!rig.core().write_pending(id));
-    assert!(matches!(refusal_status(&rig), ModeStatus::LastKnown));
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b.
+    assert!(matches!(
+        refusal_status(&rig),
+        ModeStatus::Earlier {
+            why: EarlierWhy::Disconnected,
+            ..
+        }
+    ));
 }
 
 // derived-doc: docs/m2-mock-gaps.md G8 (a refusal shows on the mode line of the setting it was
@@ -430,7 +454,7 @@ fn ambient_slider_sends_on_release_only() {
     );
     rig.advance_ms(100);
     assert_eq!(confirmed(&rig), Some(12), "still the confirmed level");
-    let block = mode_block(rig.device(), None)
+    let block = mode_block(rig.device(), &now_of(&rig), None)
         .into_block()
         .expect("the XM4 has listening modes");
     assert_eq!(block.ambient.map(|a| a.level), Some(12));
@@ -781,7 +805,7 @@ fn connecting_over_old_values_draws_the_reconnecting_marks() {
     let painted = paint_device(&rig, &device);
     for want in [
         "Reconnecting… · values from 14:29",
-        "Reconnecting… Values below are from 14:29.",
+        "Reconnecting… Values below are from 14:29. Controls come back when Studio Cans answers.",
     ] {
         assert!(painted.has(want), "{want:?} in {:?}", painted.texts);
     }
@@ -832,14 +856,18 @@ fn the_device_page_dates_its_marks_by_the_readings_it_draws() {
         (
             LinkState::Connecting,
             "Reconnecting… · values from 14:20",
-            Some("Reconnecting… Values below are from 14:20."),
+            Some(
+                "Reconnecting… Values below are from 14:20. Controls come back when Studio Cans answers.",
+            ),
         ),
         (
             LinkState::Reconnecting {
                 lost_at: t("2026-11-25T14:29:00Z"),
             },
             "Reconnecting… · values from 14:20",
-            Some("Reconnecting… Values below are from 14:20."),
+            Some(
+                "Reconnecting… Values below are from 14:20. Controls come back when Studio Cans answers.",
+            ),
         ),
         (
             LinkState::Connected {
@@ -883,4 +911,30 @@ mod connecting_snapshots {
             dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
         });
     }
+}
+
+/// The rig's clock as the views take it.
+fn now_of(rig: &Rig) -> dc_app::view::time::Now {
+    let (at, tz) = rig.core().now();
+    dc_app::view::time::Now { at, tz }
+}
+
+// Review of PR #124 (the snapshot of the button): the banner's button is drawn inside the banner
+// and must not move what follows it. The error banner under it starts after the banner's bottom
+// edge, with the banner's own top margin between.
+#[test]
+fn the_banner_button_does_not_move_the_page_below_it() {
+    let plain = Rig::state("headphones.dark.stale");
+    let mut with = Rig::state("headphones.dark.stale");
+    with.with_panel("dc-no-such-panel");
+    let below = |rig: &Rig| rig.rect_of("Listening mode").top();
+    assert_eq!(below(&with), below(&plain));
+    with.click("Open Bluetooth settings");
+    with.wait_until_shown("Bluetooth settings did not open");
+    let banner = with.rect_containing("Connection lost at 14:29.");
+    let error = with.rect_containing("Bluetooth settings did not open");
+    assert!(
+        error.top() >= banner.bottom(),
+        "the error banner ({error:?}) overlaps the banner ({banner:?})"
+    );
 }

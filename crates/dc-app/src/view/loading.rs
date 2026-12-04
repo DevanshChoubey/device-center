@@ -111,6 +111,7 @@ pub fn connecting_banner(snapshot: &DeviceSnapshot) -> Option<LinkBanner> {
         tone: BannerTone::Info,
         bold: "Connecting\u{2026}".to_owned(),
         rest: "Battery and settings appear when the headphones answer.".to_owned(),
+        action: None,
     })
 }
 

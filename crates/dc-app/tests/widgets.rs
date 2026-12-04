@@ -1183,7 +1183,7 @@ mod snapshots {
 
     #[test]
     fn batteries_and_mini_batteries() {
-        shot("batteries", vec2(420.0, 420.0), |ui, svgs, pal| {
+        shot("batteries", vec2(420.0, 560.0), |ui, svgs, pal| {
             let two = [
                 part("Left", Some(72), false, Level::Ok),
                 part("Right", Some(12), false, Level::Low),
@@ -2676,6 +2676,30 @@ fn mini_batteries_bar_cap_and_text() {
     }
 }
 
+// derived-doc: design/mock/index.html:790-795 `mini()`, commit 49b3c2b and NOTES "Unknown parts":
+// with several parts an unknown bud is a muted "R —" with no empty outline and the name "Right
+// battery not reported"; the unknown case is left out; every pill has an accessible name.
+#[test]
+fn mini_battery_unknown_bud_is_a_muted_letter_and_a_dash() {
+    let pal = dark();
+    let parts = vec![
+        part("Left", Some(64), false, Level::Ok),
+        part("Right", None, false, Level::Ok),
+    ];
+    let h = mini_harness(parts, false, pal);
+    assert!(text_named(&h, "R —").is_some());
+    assert_eq!(
+        rect_shapes(&h)
+            .iter()
+            .filter(|r| r.rect.size() == vec2(24.0, 11.0))
+            .count(),
+        1,
+        "only the known bud has a bar"
+    );
+    assert!(h.query_by_label("Left 64%").is_some());
+    assert!(h.query_by_label("Right battery not reported").is_some());
+}
+
 #[test]
 fn mini_battery_of_one_part_has_no_letter() {
     let h = mini_harness(
@@ -2687,20 +2711,23 @@ fn mini_battery_of_one_part_has_no_letter() {
     assert!(text_named(&h, "72%").is_some());
 }
 
-// derived-doc: design/mock/index.html:564, commit 2428585 (unknown: an empty bar and "—"), :306 (`b.old`
-// is --text-3), :307 (`.minibatt.stale .mb strong` is --text-2, 500).
+// derived-doc: design/mock/index.html:792, commit 49b3c2b and NOTES "Unknown parts" (an unknown
+// part is a muted "Battery —" for a single part, no empty outline), :306 (`b.old` is --text-3),
+// :307 (`.minibatt.stale .mb strong` is --text-2, 500).
 #[test]
 fn mini_battery_unknown_and_stale() {
     let pal = dark();
     let h = mini_harness(vec![part("Case", None, false, Level::Ok)], false, pal);
-    assert!(text_named(&h, "—").is_some());
+    assert!(text_named(&h, "Battery —").is_some());
     assert_eq!(
         rect_shapes(&h)
             .iter()
-            .filter(|r| r.fill == pal.green)
+            .filter(|r| r.rect.size() == vec2(24.0, 11.0))
             .count(),
-        0
+        0,
+        "no empty outline"
     );
+    assert!(h.query_by_label("Battery not reported").is_some());
     let h = mini_harness(vec![part("Left", Some(64), false, Level::Ok)], true, pal);
     let (ink, weight, _) = text_named(&h, "64%").unwrap();
     assert_eq!((ink, weight), (pal.text_2a, 500.0));

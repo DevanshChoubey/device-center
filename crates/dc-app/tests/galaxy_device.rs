@@ -564,7 +564,7 @@ fn galaxy_unread_banner_and_about() {
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
-        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer."
     );
     assert_eq!(
         about_firmware_sub(&device, GalaxyStatus::Unread).as_deref(),
@@ -765,7 +765,7 @@ fn gs_banner_of_a_device_never_read() {
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
-        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer."
     );
 }
 
