@@ -30,7 +30,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
-| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dcx` |
+| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -92,8 +92,8 @@ columns are empty):
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dcx list`, `dcx status`, `dcx set`,
   `dcx watch` on a WH-1000XM4).
 
-Notes on the Samsung rows (nothing in them has been checked on hardware yet; the "What was
-checked" column says "not tested on hardware" for each):
+Notes on the Samsung rows (only the noise control of the Galaxy Buds Pro has been checked on
+hardware; the "What was checked" column says "not tested on hardware" for the rest):
 
 - Release 0.1.0 gives controls to the Galaxy Buds Pro only. The app shows its device page (battery
   of each earbud and the case, wear, noise control) and the Noise Control, Ambient Sound, Sound,
