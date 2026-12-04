@@ -7,6 +7,10 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Seven Bose QuietComfort models (not checked on a real device): `dcx status` shows battery and firmware
+  on all of them. On the QC Ultra Earbuds, QC35 and QC35 II, `dcx set <device> bose …` changes settings such
+  as the mode or noise control, the equalizer, sidetone and voice prompts, waiting for the device to confirm.
+  The app shows the battery and points at `dcx` for settings where there are any.
 - Soundcore Liberty 4 NC in `dcx` (not checked on a real device): `dcx status` shows battery, firmware
   and settings, and `dcx set <device> soundcore …` changes noise control, the equalizer, touch controls
   and other settings, waiting for the earbuds to confirm. The app shows the earbuds with their battery
@@ -19,6 +23,9 @@ been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
+- Bose functions are sent only from a checked list, each confirmed by a source other than BudsLink. Factory
+  reset, power off, firmware update, ringing and unpairing are refused. What a model refuses or ignores is off
+  or read-only there, and `dcx` says why (`docs/bose-id-audit.md`).
 - Soundcore commands are sent only from a checked list, each confirmed by a source other than BudsLink.
   Power off, deleting user data, ringing, unpairing and the volume limit are refused
   (`docs/soundcore-id-audit.md`).

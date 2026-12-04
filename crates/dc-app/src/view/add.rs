@@ -121,7 +121,10 @@ impl Target {
                 // Nothing's over-ear models say "Headphone" in their names; the neckband and the
                 // earbuds are drawn as earbuds.
                 Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
-                Brand::Samsung | Brand::Nothing | Brand::Soundcore => ArtKind::Earbuds,
+                Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
+                Brand::Bose | Brand::Samsung | Brand::Nothing | Brand::Soundcore => {
+                    ArtKind::Earbuds
+                }
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -138,7 +141,7 @@ impl Target {
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
                 // The mock has no Nothing or Soundcore tone.
-                Brand::Nothing | Brand::Soundcore => ToneKind::Neutral,
+                Brand::Nothing | Brand::Soundcore | Brand::Bose => ToneKind::Neutral,
                 Brand::Sony => ToneKind::Sony,
             },
             None => ToneKind::Neutral,

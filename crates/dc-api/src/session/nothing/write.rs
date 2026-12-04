@@ -56,6 +56,8 @@ const FEATURE_SONY: &str = "Sony headphone settings";
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 /// The feature named when a Nothing session is asked for a Soundcore setting.
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
+/// The feature named when a Nothing session is asked for a Bose setting.
+const FEATURE_BOSE: &str = "Bose settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -438,6 +440,7 @@ impl Session {
             Setting::Nothing(nothing) => nothing,
             Setting::Galaxy(_) => return Err(self.not_on_model(FEATURE_GALAXY)),
             Setting::Soundcore(_) => return Err(self.not_on_model(FEATURE_SOUNDCORE)),
+            Setting::Bose(_) => return Err(self.not_on_model(FEATURE_BOSE)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

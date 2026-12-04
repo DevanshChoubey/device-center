@@ -469,6 +469,13 @@ impl Session {
                     model: self.model.name,
                 });
             }
+            // Nor Bose settings.
+            Setting::Bose(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: "Bose settings",
+                    model: self.model.name,
+                });
+            }
             // Nor Nothing settings.
             Setting::Nothing(_) => {
                 return Err(ApiError::FeatureNotOnModel {

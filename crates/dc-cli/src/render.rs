@@ -274,6 +274,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(bose) = &s.bose {
+        return crate::render_bose::lines(bose);
+    }
     if let Some(nothing) = &s.nothing {
         return crate::render_nothing::lines(nothing);
     }
@@ -361,9 +364,9 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing or Soundcore device has none of the Sony noise control and equalizer lines:
+    // A Galaxy, Nothing, Soundcore or Bose device has none of the Sony noise control and equalizer lines:
     // its own come with `settings_lines`.
-    if s.galaxy.is_none() && s.nothing.is_none() && s.soundcore.is_none() {
+    if s.galaxy.is_none() && s.nothing.is_none() && s.soundcore.is_none() && s.bose.is_none() {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));

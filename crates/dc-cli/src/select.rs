@@ -90,6 +90,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && galaxy_settled(s)
                 && nothing_settled(s)
                 && soundcore_settled(s)
+                && bose_settled(s)
         }
     }
 }
@@ -115,6 +116,54 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.one_earbud)
         || waiting(&g.outside_double_tap)
         || waiting(&g.ambient_custom))
+}
+
+/// Whether every Bose reading has this link's answer (a device without them has none to wait
+/// for).
+fn bose_settled(s: &DeviceSnapshot) -> bool {
+    let Some(b) = &s.bose else {
+        return true;
+    };
+    !(b.in_ear.iter().any(|p| waiting(&p.reading))
+        || waiting(&b.anr)
+        || waiting(&b.noise_cancelling)
+        || waiting(&b.audio_mode)
+        || waiting(&b.eq)
+        || waiting(&b.spatial)
+        || waiting(&b.multipoint)
+        || waiting(&b.auto_answer)
+        || waiting(&b.auto_pause)
+        || waiting(&b.auto_transparency)
+        || waiting(&b.sidetone)
+        || waiting(&b.voice_prompts)
+        || waiting(&b.auto_power_off))
+}
+
+/// Whether a write to a Bose setting waits for the device.
+fn bose_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.bose.as_ref().is_some_and(|b| {
+        pending(&b.anr)
+            || pending(&b.noise_cancelling)
+            || pending(&b.audio_mode)
+            || pending(&b.eq)
+            || pending(&b.spatial)
+            || pending(&b.multipoint)
+            || pending(&b.auto_answer)
+            || pending(&b.auto_pause)
+            || pending(&b.auto_transparency)
+            || pending(&b.sidetone)
+            || pending(&b.voice_prompts)
+            || pending(&b.auto_power_off)
+    })
 }
 
 /// Whether every Nothing reading has this link's answer (a device without them has none to
@@ -205,7 +254,8 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications)
-        || soundcore_pending(s);
+        || soundcore_pending(s)
+        || bose_pending(s);
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)

@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
@@ -38,10 +39,11 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_V2, Tap, bose_of, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::nothing::nothing_unreadable;
 use crate::pairing::{self, Pairing};
@@ -151,6 +153,8 @@ pub(crate) enum Kind {
     },
     /// An Anker Soundcore model, recognised by its vendor UUID (never by name).
     Soundcore(&'static SoundcoreModel, Uuid128),
+    /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
+    Bose(&'static BoseModel),
 }
 
 impl Kind {
@@ -161,6 +165,11 @@ impl Kind {
         // warning (each unframed run counts as unmasked >= 1).
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
+        }
+        match bose_of(device) {
+            Some(BoseMatch::Model(model)) => return Self::Bose(model),
+            Some(BoseMatch::NeedsModalias) => return Self::NeedsModalias,
+            None => {}
         }
         // The Nothing vendor service decides before the Sony table and so before Fast Pair
         // (owner ruling 5); there is no Fast Pair kind on this branch to rank against.
@@ -214,6 +223,7 @@ impl Kind {
                 nothing_unreadable(s, by_name, &ReadError::NotConnected);
             }
             Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
+            Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -277,6 +287,18 @@ impl Kind {
                 s
             }
             Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
+            Self::Bose(model) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Bose);
+                bose_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = if has_settings(model) {
+                    SettingsSupport::CliOnly
+                } else {
+                    SettingsSupport::ReadingsOnly
+                };
+                s
+            }
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -617,6 +639,7 @@ impl DeviceManager {
                 | Kind::Galaxy(..)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
+                | Kind::Bose(_)
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -753,7 +776,8 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
         | Kind::Nothing { .. }
-        | Kind::Soundcore(..) => match &entry.control {
+        | Kind::Soundcore(..)
+        | Kind::Bose(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::Idle => Err(ApiError::NotConnected),
@@ -1000,6 +1024,10 @@ fn upsert(
                 None
             }
         }
+        Kind::Bose(model) => {
+            let kind = supervisor::SessionKind::Bose { model };
+            start_when_connected(id, entry, device.connected, kind)
+        }
         Kind::Nothing { by_name, profile } => {
             let kind = supervisor::SessionKind::Nothing { by_name, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -1099,3 +1127,6 @@ mod nothing_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bose_tests;

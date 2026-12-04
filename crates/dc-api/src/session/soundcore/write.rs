@@ -486,6 +486,7 @@ impl Session {
             // A Soundcore session has no settings of another brand.
             Setting::Galaxy(_)
             | Setting::Nothing(_)
+            | Setting::Bose(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

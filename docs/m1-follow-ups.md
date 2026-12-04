@@ -235,3 +235,26 @@ models stay Untested.
 - A fuzz target for `soundcore::messages::decode` (the host list walk and the state offsets) and
   `SoundcoreScrubber::push`; `fuzz_targets/soundcore_frame.rs` covers only the frame decoder, as
   the Sony and Galaxy targets do (review M5).
+
+## Bose (plan `2026-11-30-brand-bose`)
+
+- Owner/contributor check: the Bose hardware checklist in `docs/devices.md`. Every Bose model
+  stays 🟡 Untested until an observed fixture exists; observed fixtures replace the derived ones.
+- Audio-mode editing and lists: get-all (`1F01`), mode config (`1F06`: names, per-mode CNC, wind,
+  ANC), favourites (`1F08`), restore (`1F05`), capability (`1F02`). Current-mode read and select
+  are in. Mode configs carry user-typed names (personal data in recordings).
+- Buttons and gestures (`0109`, QC35 II and QC Ultra Earbuds): per-model action tables; no CLI
+  design yet.
+- Device management (`0401`-`040C`: list, info, connect, disconnect, remove, routing, pairing
+  mode). Remove is an unpair (sensitive, rule A4) and has no confirmation design; the list and
+  info replies carry host addresses and names.
+- Serial number (`0007`): never asked (privacy). Product name (`0102`): upstream never asks it.
+- In-ear settings (`0110`): commented out in every upstream config; auto answer, pause and
+  transparency use their own functions.
+- The four models whose settings are commented out upstream (QC Earbuds II, QC Ultra Earbuds 2nd
+  Gen, QC Ultra Headphones and 2nd Gen) get their settings when upstream enables them.
+- App screens for Bose (mock first), and Windows and macOS transports.
+- QuietComfort Headphones (4075): added upstream after our port (`95b88ee`), with captures in BudsLink issue 163.
+- Noise cancelling level on the QC Ultra Earbuds: it can be changed only by editing a mode (`1F06`, above).
+- Notification block 4 is not subscribed (see `docs/upstream-sync.md`): add it back with a test
+  if the buds need it.

@@ -10,12 +10,14 @@
 
 mod app;
 mod args;
+mod args_bose;
 mod args_galaxy;
 mod args_nothing;
 mod args_soundcore;
 mod follow;
 mod pair;
 mod render;
+mod render_bose;
 mod render_galaxy;
 mod render_nothing;
 mod render_soundcore;
@@ -309,6 +311,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Galaxy(change) => change.setting(s),
         Change::Nothing { change } => change.setting(s),
         Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
+        Change::Bose(change) => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -380,6 +383,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Galaxy(galaxy) => match &s.galaxy {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
+        },
+        Setting::Bose(bose) => match &s.bose {
+            Some(readings) => render_bose::confirmed_value(readings, bose),
+            None => Err("the device has no Bose readings".to_owned()),
         },
         Setting::Nothing(nothing) => match &s.nothing {
             Some(readings) => render_nothing::confirmed_value(readings, nothing),

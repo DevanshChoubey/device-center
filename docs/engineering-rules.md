@@ -217,7 +217,7 @@ what we may send is data, checked in production.
 1. Every protocol has a production allowlist of the commands it sends and a denylist of commands it
    must never send, both enforced at the encode path. A command on neither list is refused (fail
    closed), with a typed error, never a panic. Galaxy: `galaxy/guard.rs`. Sony: `sony/guard.rs`.
-   Nothing: `nothing/guard.rs`. Soundcore: `soundcore/guard.rs`.
+   Nothing: `nothing/guard.rs`. Soundcore: `soundcore/guard.rs`. Bose: `bose/guard.rs`.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
    device (rule G). The second source (GalaxyBudsClient, Gadgetbridge,

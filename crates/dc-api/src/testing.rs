@@ -10,7 +10,9 @@
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
 //!   and no modalias. A Nothing or CMF model name such as `Nothing Ear` presents the device with
 //!   the Nothing vendor UUID alone (the device then reports its own model id; `name` is only what
-//!   the name says). Without `model` it advertises no Sony UUID and is listed as not
+//!   the name says). A Bose model name such as
+//!   `QuietComfort 35 II` presents the device with the Bose and SPP UUIDs and the modalias
+//!   `bluetooth:v009Ep<product id>d0000`. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
 //!   Absent means v1; any other value is refused.
@@ -35,8 +37,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dc_core::Clock;
+use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
+use dc_protocol::model::{BOSE_UUID, DeviceFacts, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
@@ -216,6 +219,11 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 (vec![NOTHING_UUID], None)
             } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
                 (vec![SPP_UUID, vendor_uuid(m.code)], None)
+            } else if let Some(m) = BOSE_MODELS.iter().find(|m| m.name == model) {
+                (
+                    vec![BOSE_UUID, SPP_UUID],
+                    Some(format!("bluetooth:v009Ep{:04x}d0000", m.product_id)),
+                )
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -477,6 +485,20 @@ mod tests {
             .unwrap()
             .remove(0)
             .uuids
+    }
+
+    // derived-upstream: boseBudsConfig.js BoseBudsModelList (`QC35SE.js` id 4020, the QuietComfort
+    // 35 II), c7d169b; the modalias form is `v009Ep<id>d` (boseBudsDevice.js).
+    #[test]
+    fn replay_model_header_resolves_bose() {
+        let text = "# model: QuietComfort 35 II\n# address: 02:00:00:00:00:01\n";
+        let device = replayed_device(text, ReplayOptions::default()).unwrap();
+        let listed = futures_ready(device.paired_devices()).unwrap().remove(0);
+        assert_eq!(listed.uuids, vec![dc_protocol::model::BOSE_UUID, SPP_UUID]);
+        assert_eq!(
+            listed.modalias.as_deref(),
+            Some("bluetooth:v009Ep4020d0000")
+        );
     }
 
     // The `model` header of a Nothing or CMF model presents the vendor UUID (plan task 6).

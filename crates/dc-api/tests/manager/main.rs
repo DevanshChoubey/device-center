@@ -14,6 +14,7 @@
 
 mod adapter_off;
 mod basic;
+mod bose;
 mod forget;
 mod galaxy;
 mod helpers;

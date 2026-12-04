@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::args_bose::BoseChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_nothing::NothingChange;
 use crate::args_soundcore::SoundcoreChange;
@@ -154,6 +155,9 @@ pub(crate) enum Change {
         #[command(subcommand)]
         change: SoundcoreChange,
     },
+    /// Bose settings.
+    #[command(subcommand)]
+    Bose(BoseChange),
 }
 
 /// A speak-to-chat sensitivity on the command line.

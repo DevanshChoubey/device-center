@@ -23,8 +23,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::bose::models::BoseModel;
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_protocol::model::{ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
@@ -33,8 +34,10 @@ use tracing::{Instrument as _, Span, debug, info};
 
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
+use crate::bose_snapshot::bose_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::nothing::nothing_unreadable;
+use crate::session::bose::run_bose;
 use crate::session::galaxy::run_galaxy;
 use crate::session::nothing::run_nothing;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
@@ -67,6 +70,11 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Bose model, reached over RFCOMM on the SPP service.
+    Bose {
+        /// The model's table entry.
+        model: &'static BoseModel,
+    },
     /// A Nothing or CMF device, reached over RFCOMM on the vendor service. The session learns the
     /// model from the device; `by_name` is the guess its name gives.
     Nothing {
@@ -86,13 +94,14 @@ pub(crate) enum SessionKind {
 
 impl SessionKind {
     /// How to open this device's control channel.
-    fn profile(&self) -> LinkProfile {
+    pub(super) fn profile(&self) -> LinkProfile {
         match self {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. }
             | Self::Nothing { profile, .. }
             | Self::Soundcore { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            Self::Bose { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
         }
     }
 
@@ -114,6 +123,7 @@ impl SessionKind {
             Self::Soundcore { model, .. } => {
                 run_soundcore(link, model, clock, state, commands).await
             }
+            Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
         }
     }
 
@@ -127,6 +137,7 @@ impl SessionKind {
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
+            Self::Bose { model } => bose_unreadable(s, model, error),
         }
     }
 }

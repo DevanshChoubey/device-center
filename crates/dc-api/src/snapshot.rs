@@ -8,6 +8,7 @@ use dc_core::{
     Timestamp, WriteState,
 };
 
+use crate::bose_snapshot::{BoseReadings, BoseSetting};
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
@@ -64,6 +65,9 @@ pub enum SettingsSupport {
     /// the app has no screens for yet (a Galaxy Buds Pro, and Sony protocol v2: the approved mock
     /// has no v2 screens or mode list). A front end draws the readings and no control.
     CliOnly,
+    /// A model whose session reads its battery and firmware and has no setting to change yet, in the
+    /// app or the CLI (four of the Bose models).
+    ReadingsOnly,
     /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
     NotSupported,
 }
@@ -148,6 +152,10 @@ pub struct DeviceSnapshot {
     /// device the battery, parts and firmware are in the generic fields above and every
     /// Sony-only field is `Unsupported`.
     pub soundcore: Option<crate::soundcore::SoundcoreReadings>,
+    /// The readings only Bose devices have; `None` on every other device. On a Bose device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub bose: Option<BoseReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -193,6 +201,9 @@ impl DeviceSnapshot {
             } else {
                 visit_galaxy(g, &mut StaleKeepingWrites(since));
             }
+        }
+        if let Some(b) = self.bose.as_mut() {
+            b.make_stale(since, end_writes);
         }
         if let Some(s) = self.soundcore.as_mut() {
             s.make_stale(since, end_writes);
@@ -249,6 +260,7 @@ impl DeviceSnapshot {
             galaxy: None,
             nothing: None,
             soundcore: None,
+            bose: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -298,6 +310,8 @@ pub enum Setting {
     Nothing(crate::nothing::NothingSetting),
     /// A Soundcore setting; only a Soundcore session accepts it.
     Soundcore(crate::soundcore::SoundcoreSetting),
+    /// A Bose setting; only a Bose session accepts it.
+    Bose(BoseSetting),
 }
 
 /// How a write ended.

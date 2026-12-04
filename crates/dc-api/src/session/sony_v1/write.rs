@@ -28,6 +28,7 @@ const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 const FEATURE_NOTHING: &str = "Nothing settings";
 /// The feature named when a Sony session is asked for a Soundcore setting.
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
+const FEATURE_BOSE: &str = "Bose settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -53,6 +54,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Galaxy(_) => FEATURE_GALAXY,
         Setting::Nothing(_) => FEATURE_NOTHING,
         Setting::Soundcore(_) => FEATURE_SOUNDCORE,
+        Setting::Bose(_) => FEATURE_BOSE,
     }
 }
 
@@ -253,6 +255,8 @@ impl Session {
             Setting::Galaxy(_) => Err(self.not_on_model(FEATURE_GALAXY)),
             Setting::Nothing(_) => Err(self.not_on_model(FEATURE_NOTHING)),
             Setting::Soundcore(_) => Err(self.not_on_model(FEATURE_SOUNDCORE)),
+            // Likewise for Bose.
+            Setting::Bose(_) => Err(self.not_on_model(FEATURE_BOSE)),
         }
     }
 
