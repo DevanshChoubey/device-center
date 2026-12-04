@@ -205,15 +205,15 @@ frames are tested against a published capture of a real one):
   transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
   auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
   soundcore <setting>` changes everything but the volume limit, LDAC, dual connection and the paired
-  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown. The app lists the device with its battery and says settings
-  are in `dcx`.
+  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown. The app
+  lists the device with its battery and says settings are in `dcx`.
 - Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
   state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
   shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
 - A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
   case reports.
-- The Rock equalizer preset and touch lock are shown and not set, because their sources are disputed. The low battery
-  prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
+- The Rock equalizer preset and touch lock are shown and not set, because their sources are
+  disputed. The low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
 - Windows and macOS have no Bluetooth transport yet, so both models are — there.
 
 ## Hardware checklist: Soundcore Liberty 4 NC (Linux)
