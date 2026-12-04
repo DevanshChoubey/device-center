@@ -1,0 +1,113 @@
+# Bose function id audit
+
+Every function the Bose port sends, checked against a second source: the id, the operator and the bytes
+after it. Written 2026-12-05. The lists are in `crates/dc-protocol/src/bose/guard/lists.rs` (`SENT`,
+`NEVER_SENT`, `OFF`); that file is the authority and `bose/guard/tests.rs` checks it.
+
+**Result.** 18 functions are sent, all with a second source. Four are off or read-only on some models. 15
+functions or ranges are never sent, and any function or operator that is on no list is refused. No device of
+ours has answered any of this: the owner has no Bose hardware.
+
+The guard works in two steps: the function and operator lists for every frame (`frame::encode`), then the
+list for the connected model (`messages::encode_request`, which the session uses for every frame). The plain
+`SET` operator is never used: `SETGET` is answered with the value the device now holds, which is what confirms a
+write.
+
+## Sources
+
+BudsLink is the first source: `boseBuds/`, commit `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5`. All the others were
+read on 2026-12-05. Only names, values and captured frames were taken, no code.
+
+| Source | Commit | Licence | Independent of BudsLink? |
+| :--- | :--- | :--- | :--- |
+| HellzYeahh/earshot `docs/bmap-from-bose-app-13.3.4.md`, `docs/bmap-tables/` | `2da98aa` | MIT | Yes: read from the vendor's app 13.3.4. That app does not support the QC35 family |
+| kaledcorona/bose-rfcomm `docs/PROTOCOL.md` | `bb97860` | docs CC BY 4.0 | Yes: the author's own captures of a QC35, Sport Earbuds, QC Earbuds II and QC Ultra Headphones |
+| Omega-Destroyer/PairFree `docs/bose/` | `46e760b` | GPL-3.0 | Yes: the vendor's app too |
+| Published logs of a QC35, QC35 II, QC Ultra Earbuds and QuietComfort Headphones (4075), attached to BudsLink issues [36](https://github.com/maniacx/BudsLink/issues/36), [70](https://github.com/maniacx/BudsLink/issues/70) and [163](https://github.com/maniacx/BudsLink/issues/163) | | | Real devices' answers. BudsLink sent the requests, so they show what the devices accept, not what else they might |
+| aaronsb/bosectl, Denton-L/based-connect, myNameArnav/libreqc | `d712d95`, `ef66145`, `df25b2d` | MIT, GPL-3.0, MIT | **No:** BudsLink credits all three. Used only to find contradictions |
+
+Excerpts of the logs are committed in `crates/dc-protocol/src/bose/captures/`, limited to the functions this app
+sends or reads. Each header says where it comes from and what was left out. `bose/captures.rs` reads them and
+rebuilds the writes the QC35 II accepted.
+
+## Sent
+
+"Where" is the line in earshot's copy of the vendor's function table.
+
+| Id | BudsLink name | Vendor's name | Where | Operators | Bytes after the header |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `0x0001` | `INIT` | BmapVersion | [L19](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L19) | GET | empty: captures. The QC35 family only, as upstream |
+| `0x0005` | `FIRMWARE` | FirmwareVersion | [L23](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L23) | GET | empty: captures |
+| `0x0103` | `VOICE_PROMPTS` | VoicePrompts | [L51](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L51) | GET, SETGET | on and language in one byte, then the battery announcement if the device reports one: captures of 23 languages (QC35 II), and the vendor's layout |
+| `0x0104` | `AUTO_POWER_OFF_TIME` | StandbyTimer | [L52](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L52) | GET, SETGET | minutes, one byte: captures, all six values (QC35 II) |
+| `0x0105` | `CNC` | Cnc | [L53](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L53) | GET | empty. Not written, see "Off" |
+| `0x0106` | `ANR` | Anr | [L54](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L54) | GET, SETGET | one code, 0, 1 or 3: captures (QC35 II) |
+| `0x0107` | `EQ` | RangeControl | [L55](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L55) | GET, SETGET | gain, band: bose-rfcomm's own capture (QC Ultra Headphones), and the vendor's layout |
+| `0x010A` | `DUALCONNECTION` | Multipoint | [L58](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L58) | GET, SETGET | one byte, 0 or 1: the vendor's layout, and bose-rfcomm's capture |
+| `0x010B` | `SIDETONE` | Sidetone | [L59](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L59) | GET, SETGET | 1, level: captures (QC35 II) |
+| `0x0118` | `AUTO_PAUSE` | AutoPlayPause | [L68](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L68) | GET, SETGET | one byte, 0 or 1: the vendor's layout, and bose-rfcomm's capture |
+| `0x011B` | `AUTO_ANSWER` | AutoAnswer | [L70](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L70) | GET, SETGET | one byte, 0 or 1: the vendor's layout, and bose-rfcomm's capture |
+| `0x011D` | `AUTO_TRANSP` | AutoAwareMode | [L72](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L72) | GET, SETGET | one byte, 0 or 1: BudsLink, and the owner of a pair who reports that it works |
+| `0x0202` | `BATTERY` | BatteryLevel | [L90](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L90) | GET | empty: captures |
+| `0x0205` | `CHARGING_STATE` | ChargerDetect | [L93](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L93) | GET | empty: captures |
+| `0x0209` | `INEAR_STATE` | InEar | [L97](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L97) | GET | empty: captures |
+| `0x050F` | `SPATIAL_AUDIO` | SpatialAudioMode | [L178](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L178) | GET, SETGET | one byte, 0 to 2: BudsLink, and the owner of a pair who reports that it works |
+| `0x0902` | `NOTIFICATION_BY_BLOCK` | ByFblock | [L221](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L221) | SETGET | 1, then the four-byte list of blocks: captures (4075), and the vendor's layout |
+| `0x1F03` | `AUDIOMODE_CURRENT` | CurrentMode | [L424](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L424) | GET, START | mode, 0: capture (4075), and the vendor's layout |
+
+The subscription (`0x0902`) asks for blocks 0, 1, 2, 5 and 9, and 31 on models with modes. BudsLink leaves block 2
+out, which carries the battery, and an owner reports that its battery level then never updates
+([issue 36](https://github.com/maniacx/BudsLink/issues/36#issuecomment-5281877525)). The vendor's app asks for blocks
+0, 1, 2, 4, 5, 7, 9, 13, 18 and 31. We leave out block 4: it carries the other paired devices' names and addresses.
+This exact set of blocks is in no capture.
+
+## Off
+
+| What | Models | Why |
+| :--- | :--- | :--- |
+| Changing the noise cancelling level (`0x0105`); it is still shown | QC Ultra Earbuds | Their owner reports that it changes nothing in any mode (issue 36, same comment). bosectl notes that newer models refuse it without authentication |
+| Multipoint (`0x010A`) | QC35, QC35 II | A QC35 refuses the request with error 4 (bose-rfcomm, its own capture). bosectl found no such function on a QC35 II with firmware 4.8.1 |
+| Charging (`0x0205`) | QC35, QC35 II | Both refuse it with error 4 (captures) |
+| Charging (`0x0205`) | the three earbuds | BudsLink shows it as the case charging. It follows both earbuds being in the case, and did not change when a charger was connected (bosectl, QC Ultra Earbuds 2nd Gen) |
+| The subscription (`0x0902`) | QC35, QC35 II | The QC35's list is two bytes, not four (bose-rfcomm, its own capture). A captured QC35 II reports its changes without it |
+
+## Never sent
+
+| Id | Name | What it does |
+| :--- | :--- | :--- |
+| `0x0007` | SerialNumber | reads the serial number |
+| `0x0102` | ProductName | renames the device |
+| `0x0300` to `0x03FF` | FirmwareUpdate | updates or resets the firmware |
+| `0x0400` to `0x04FF` | DeviceManagement | connects, disconnects or forgets the paired devices, starts pairing, and reads their addresses |
+| `0x0700` to `0x07FF` | Control | turns it off, plays a sound to find it, factory resets it, or puts it in shipping mode |
+| `0x0800` to `0x08FF` | Debug | vendor debugging |
+| `0x0901` | Notification Reset | drops what other apps subscribed to |
+| `0x0C00` to `0x0CFF` | HearingAssistance | hearing aid settings, a safety feature |
+| `0x0D00` to `0x0DFF` | DataCollection | reads or deletes usage records and crash logs |
+| `0x0E00` to `0x0EFF` | HeartRate | heart rate and workout data |
+| `0x1100` to `0x11FF` | Wifi | Wi-Fi networks and their passwords |
+| `0x1200` to `0x12FF` | Authentication | keys and activation |
+| `0x1400` to `0x14FF` | Cloud | activation and cloud updates |
+| `0x1600` to `0x1BFF` | Print and other diagnostics | vendor diagnostics |
+| `0x1F05` to `0x1F0A` | AudioModes Persistence to SettingsConfig | changes, reorders or resets the saved modes |
+
+The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`, which it does not name.
+
+## Found in the captures
+
+- A QC35 II answers each noise control write twice, 50 to 80 ms apart. The second answer could end the next write
+  as not confirmed, so one exact repeat is ignored (`session/bose/echo.rs`).
+- A mode switch is answered by `PROCESSING` and then the result. `PROCESSING` is not an answer.
+- The QC Ultra Earbuds report a battery record with id 4 and none with id 3 (the case). bosectl reads id 4 as both
+  earbuds together. It is not shown, and the case says "not reported".
+- They refuse the in-ear request with error 4, so in-ear shows as not supported.
+
+## Not settled
+
+- No capture shows a write on the QC Ultra Earbuds. Their owner reports that modes, spatial audio, equalizer presets,
+  auto answer, auto pause and auto transparency work with the same bytes from BudsLink.
+- The vendor's app does not support the QC35 family, so those ids rest on the captures.
+- Some models accept a connection on several serial channels and answer on one (`docs/devices.md`, the hardware
+  checklist). A silent channel reads as "no reply".
+- BudsLink has since added the QuietComfort Headphones (4075) and changed how it edits modes (`95b88ee`, `25f9013`).
+  Neither is ported.

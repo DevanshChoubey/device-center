@@ -48,8 +48,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 | Headphones | Bose | QuietComfort 35 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 | Headphones | Bose | QuietComfort 35 II | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | — | — | | | not tested on hardware; battery, charging, in-ear and firmware only (settings are off upstream) |
-| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging, in-ear and firmware only (settings are off upstream) |
+| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
+| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 
@@ -204,15 +204,18 @@ Nothing plan and has not been done.
    observed fixture with `provenance: observed`, model, firmware, OS and date.
 
 Notes on the Bose rows (nothing in them has been checked on hardware yet, so the last three
-columns are empty; ported from BudsLink `boseBuds/` at `c7d169b` and run against derived fixtures):
+columns are empty; ported from BudsLink `boseBuds/` at `c7d169b`, run against derived fixtures, and checked
+against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [bose-id-audit.md](bose-id-audit.md)):
 
 - Seven models are detected (the Bose service UUID, the serial service and a modalias
-  `v009Ep<id>d` naming one of them). Battery, charging, in-ear (earbuds) and firmware are read on
-  all seven.
+  `v009Ep<id>d` naming one of them). Battery and firmware are read on all seven, in-ear on the
+  earbuds that report it, and charging on the QC Ultra Headphones (both generations).
 - Settings are read and written, in `dcx` only (`dcx set <device> bose …`, not in the app), on the
   QuietComfort Ultra Earbuds, QuietComfort 35 and QuietComfort 35 II. The other four have every
-  setting commented out in their upstream config, so they show battery, charging, in-ear and
-  firmware only until upstream enables them. `QC35SE.js` upstream is the QuietComfort 35 II.
+  setting commented out in their upstream config, so they show what they report
+  and no setting until upstream enables them. `QC35SE.js` upstream is the QuietComfort 35 II.
+- Read only or off, with the reason shown in `dcx`: the noise cancelling level on the QC Ultra Earbuds (choose
+  a mode instead), and multipoint on the QC35 and QC35 II.
 - Not ported: audio-mode lists, names and editing, buttons and gestures, device management
   (connect, disconnect, remove, routing, pairing mode), serial number. See
   [m1-follow-ups.md](m1-follow-ups.md).
@@ -228,6 +231,7 @@ columns are empty; ported from BudsLink `boseBuds/` at `c7d169b` and run against
     answered within 250 ms? The real payload lengths (battery record bytes 1-2, CNC byte 0, ANR
     trailing bytes, voice-prompt length), what the notification reply holds, what INIT returns on
     a QC35, and whether a lost byte ever desyncs the stream.
+  - Leave it connected for a few minutes of listening: does the battery level update on its own?
   - Toggle each setting with `dcx set <id> bose …` and see `Confirmed`. Does every write come back
     as a report carrying the value? Does a refused write come back as an error frame?
   - Grep the recording for the device and phone addresses (text and both byte orders) and names:

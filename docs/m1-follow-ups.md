@@ -254,5 +254,7 @@ models stay Untested.
 - The four models whose settings are commented out upstream (QC Earbuds II, QC Ultra Earbuds 2nd
   Gen, QC Ultra Headphones and 2nd Gen) get their settings when upstream enables them.
 - App screens for Bose (mock first), and Windows and macOS transports.
+- QuietComfort Headphones (4075): added upstream after our port (`95b88ee`), with captures in BudsLink issue 163.
+- Noise cancelling level on the QC Ultra Earbuds: it can be changed only by editing a mode (`1F06`, above).
 - Notification block 4 is not subscribed (see `docs/upstream-sync.md`): add it back with a test
   if the buds need it.

@@ -210,7 +210,7 @@ pub static OFF: &[Off] = &[
         models: &[BoseModelId::QcUltraEarbuds],
         read_only: true,
         others: "BudsLink writes it. The owner of these earbuds reports that it changes nothing in any mode \
-                 (BudsLink issue 36), and bosectl notes that models with audio modes refuse it without \
+                 (BudsLink issue 36), and bosectl notes that newer models refuse it without \
                  authentication.",
         reason: "the mode sets the noise cancelling level on this model; choose a mode instead",
     },
