@@ -16,7 +16,7 @@ use super::*;
 use crate::GalaxySetting;
 use crate::bose_snapshot::BoseSetting;
 use crate::bose_snapshot::{AudioMode, BoseReadings};
-use crate::session::bose::write::plan_write;
+use crate::session::bose::plan::plan_write;
 
 const NAME: &str = "QuietComfort Ultra Earbuds";
 

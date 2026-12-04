@@ -38,6 +38,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
+mod plan;
 mod queue;
 mod values;
 mod write;
