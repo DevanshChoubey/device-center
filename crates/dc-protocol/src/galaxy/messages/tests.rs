@@ -928,10 +928,12 @@ fn every_request() -> Vec<Request> {
 
 #[test]
 fn guard_lists_do_not_overlap() {
-    for (id, name) in SENT_IDS {
+    for sent in SENT_IDS {
         assert!(
-            !NEVER_SENT_IDS.iter().any(|(d, _)| *d == id),
-            "{name} ({id:#04x}) is in both lists"
+            !NEVER_SENT_IDS.iter().any(|(d, _)| *d == sent.id),
+            "{} ({:#04x}) is in both lists",
+            sent.budslink,
+            sent.id
         );
     }
 }
@@ -944,7 +946,7 @@ fn every_encoded_request_uses_an_allowed_id() {
         for r in every_request() {
             if let Ok(frame) = r.frame(m) {
                 assert!(
-                    SENT_IDS.iter().any(|(id, _)| *id == frame.id),
+                    SENT_IDS.iter().any(|sent| sent.id == frame.id),
                     "{r:?} on {} encodes id {:#04x}, which is not in the allowlist",
                     m.name,
                     frame.id
@@ -953,18 +955,18 @@ fn every_encoded_request_uses_an_allowed_id() {
             }
         }
     }
-    let listed: std::collections::BTreeSet<u8> = SENT_IDS.iter().map(|(id, _)| *id).collect();
+    let listed: std::collections::BTreeSet<u8> = SENT_IDS.iter().map(|sent| sent.id).collect();
     assert_eq!(seen, listed, "the allowlist and the ids encoded differ");
 }
 
 // The guard is in production code too: an id that is not listed cannot leave `frame()`.
 #[test]
 fn an_id_that_is_not_listed_is_refused() {
-    for (id, name) in SENT_IDS {
-        assert_eq!(check_sent(id), Ok(()), "{name}");
+    for sent in SENT_IDS {
+        assert_eq!(check_sent(sent.id), Ok(()), "{}", sent.budslink);
     }
     for id in 0..=u8::MAX {
-        if SENT_IDS.iter().all(|(listed, _)| *listed != id) {
+        if SENT_IDS.iter().all(|sent| sent.id != id) {
             assert_eq!(check_sent(id), Err(MessageError::NotSent { id }));
         }
     }
@@ -999,5 +1001,56 @@ fn equalizer_requests_are_refused() {
                 );
             }
         }
+    }
+}
+
+// Wire safety, rule "every id we send needs two independent sources": every allowlisted id names a
+// second source that agrees with BudsLink on the value. The sources are data in `SENT_IDS`, so
+// this fails for an entry added on BudsLink's word alone (which is how 0x56 got through).
+#[test]
+fn every_sent_id_has_a_second_source_that_agrees() {
+    use crate::wire::Source;
+    for sent in SENT_IDS {
+        assert!(
+            matches!(
+                sent.second,
+                Source::GalaxyBudsClient { .. } | Source::Observed { .. }
+            ),
+            "{} ({:#04x}): a Galaxy id's second source is GalaxyBudsClient or a capture",
+            sent.budslink,
+            sent.id
+        );
+        assert!(
+            sent.second.agrees(sent.id, None),
+            "{} ({:#04x}): {} does not give the same value",
+            sent.budslink,
+            sent.id,
+            sent.second.label()
+        );
+        assert!(
+            !sent.budslink.is_empty(),
+            "{:#04x} has no BudsLink name",
+            sent.id
+        );
+    }
+    // Ids are listed once.
+    let mut ids: Vec<u8> = SENT_IDS.iter().map(|s| s.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), SENT_IDS.len());
+}
+
+// The second source's own value is not on the denylist under a different name: a source that
+// calls the id a test, reset or power command would be a disagreement, not a second source.
+#[test]
+fn second_sources_never_name_a_denied_command() {
+    for sent in SENT_IDS {
+        let denied = NEVER_SENT_IDS.iter().find(|(id, _)| *id == sent.id);
+        assert!(
+            denied.is_none(),
+            "{} ({:#04x}) is denied",
+            sent.budslink,
+            sent.id
+        );
     }
 }

@@ -3,8 +3,8 @@
 //!
 //! Provenance: derived-upstream. The probe is the battery GET the v2 init sends
 //! (`sonySocketV2.js:_getCurrentState`, `22 08`, the `80 out` line of `xm5_init_derived.txt`);
-//! 14 commands were sent, so our seq is 0 and the device's ACK of it carries 1; the reply is the
-//! init's (`23 08 50 00`, 80%, device seq 0, the `100 in` line) and our ACK of it carries 1;
+//! 13 commands were sent, so our seq is 1 and the device's ACK of it carries 0; the reply is the
+//! init's (`23 08 50 00`, 80%, the `100 in` line) with device seq 1 and our ACK of it carries 0;
 //! c7d169b. The last frame of the init arrives at 280 ms, so the probe is due at 60 280 ms.
 
 use super::super::silence::{battery_freshness, settle};
@@ -13,10 +13,10 @@ use super::*;
 #[tokio::test(start_paused = true)]
 async fn the_probe_is_the_v2_battery_request() {
     let text = format!(
-        "{XM5_INIT}60280 out 3e 0c 00 00 00 00 02 22 08 38 3c\n\
-         60280 in 3e 01 01 00 00 00 00 02 3c\n\
-         60280 in 3e 0c 00 00 00 00 04 23 08 50 00 8b 3c\n\
-         60280 out 3e 01 01 00 00 00 00 02 3c\n"
+        "{XM5_INIT}60280 out 3e 0c 01 00 00 00 02 22 08 39 3c\n\
+         60280 in 3e 01 00 00 00 00 00 01 3c\n\
+         60280 in 3e 0c 01 00 00 00 04 23 08 50 00 8c 3c\n\
+         60280 out 3e 01 00 00 00 00 00 01 3c\n"
     );
     let mut h = start_v2(&text, xm5(), None).await;
     h.init_done().await;
@@ -29,7 +29,7 @@ async fn the_probe_is_the_v2_battery_request() {
 
 #[tokio::test(start_paused = true)]
 async fn no_reply_from_a_v2_device_shows_silent() {
-    let text = format!("{XM5_INIT}60280 out 3e 0c 00 00 00 00 02 22 08 38 3c\n");
+    let text = format!("{XM5_INIT}60280 out 3e 0c 01 00 00 00 02 22 08 39 3c\n");
     let mut h = start_v2(&text, xm5(), None).await;
     h.init_done().await;
     h.answering_at(65_000).await;

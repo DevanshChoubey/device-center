@@ -339,10 +339,12 @@ mod tests {
 
     #[test]
     fn encode_still_encodes_the_ids_we_send() {
-        for (id, name) in crate::galaxy::guard::SENT_IDS {
+        for sent in crate::galaxy::guard::SENT_IDS {
             assert!(
-                encode(Framing::Standard, &frame(id, &[0])).is_ok(),
-                "{name} ({id:#04x})"
+                encode(Framing::Standard, &frame(sent.id, &[0])).is_ok(),
+                "{} ({:#04x})",
+                sent.budslink,
+                sent.id
             );
         }
     }

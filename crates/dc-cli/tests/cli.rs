@@ -1360,12 +1360,12 @@ fn set_on_an_unported_model_is_refused_with_its_reason() {
 
 // derived-upstream: sonySocketV2.js setPauseWhenTakenOff (`F8 01 d`, 01 = off), GET `F6 01`, reply
 // of _parsePauseWhenTakenOff `F7 01 01`; c7d169b (frames as in the dc-api v2 write tests)
-const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 #[test]
 fn status_on_a_v2_replay() {

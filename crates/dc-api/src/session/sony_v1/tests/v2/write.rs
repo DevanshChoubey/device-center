@@ -11,8 +11,8 @@
 //! only by reading it back; upstream does not read back), the reply laid out as the named parse
 //! function reads it. Frames are computed by hand from the upstream framing algorithm
 //! (`_encodeSonyMessage`) with a scratch encoder that is not committed. The host seq follows the
-//! end of `xm5_init_derived.txt` (its last command was seq 1, so the SET is seq 0, the GET seq 1),
-//! the device seq too (its last was 1, so the reply is seq 0). The XM5 values are synthetic, as
+//! end of `xm5_init_derived.txt` (its last command was seq 0, so the SET is seq 1, the GET seq 0),
+//! the device seq too (its last was 0, so the reply is seq 1). The XM5 values are synthetic, as
 //! in the init fixture.
 
 use super::*;
@@ -22,94 +22,85 @@ use crate::session::sony_v1::{Protocol, Session};
 /// reply and its ACK at 1030.
 // derived-upstream: sonySocketV2.js:setAmbientSoundControl :413-450 (`68 17 01 on amb voice
 // max(1, level)`), our GET `66 17` and the reply of _parseAmbientSoundControl (:343).
-const AMBIENT: &str = "1000 out 3e 0c 00 00 00 00 07 68 17 01 01 01 00 05 9a 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 66 17 8c 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 07 67 17 01 01 01 00 05 99 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const AMBIENT: &str = "1000 out 3e 0c 01 00 00 00 07 68 17 01 01 01 00 05 9b 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 17 8b 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 07 67 17 01 01 01 00 05 9a 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setAmbientSoundControl :413-450, noise cancelling is `on 1, amb 0`, the
 // level 0 is sent as max(1, 0) = 1 (:443); reply `67 17 01 01 00 00 01`.
-const NC: &str = "1000 out 3e 0c 00 00 00 00 07 68 17 01 01 00 00 01 95 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 66 17 8c 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 07 67 17 01 01 00 00 01 94 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const NC: &str = "1000 out 3e 0c 01 00 00 00 07 68 17 01 01 00 00 01 96 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 17 8b 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 07 67 17 01 01 00 00 01 95 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setPauseWhenTakenOff (`F8 01 d`, d the inverted flag: 01 = off), GET `F6 01`,
 // reply of _parsePauseWhenTakenOff `F7 01 01`.
-const PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
-
-// derived-upstream: setVoiceNotifications (:811, `48 03 d`, 01 = off) on Command 2 (frame kind
-// 0e), GET `46 03`, reply of _parseVoiceNotifications (:798) `47 03 01 00`.
-const VOICE_OFF: &str = "1000 out 3e 0e 00 00 00 00 03 48 03 01 5d 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0e 01 00 00 00 02 46 03 5a 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0e 00 00 00 00 04 47 03 01 00 5d 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setAudioUpsampling (`E8 01 00`: off), our GET `E6 01` (the DSEE GET, as
 // _getCurrentState sends it; never `12 03`, the indicator), reply of _parseAudioUpsampling
 // `E7 01 00`.
-const DSEE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 e8 01 00 f8 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 e7 01 00 f7 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const DSEE_OFF: &str = "1000 out 3e 0c 01 00 00 00 03 e8 01 00 f9 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 e7 01 00 f8 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 // as DSEE_OFF, the device answering `E7 01 01` (still on).
-const DSEE_OFF_REPLY_ON: &str = "1000 out 3e 0c 00 00 00 00 03 e8 01 00 f8 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const DSEE_OFF_REPLY_ON: &str = "1000 out 3e 0c 01 00 00 00 03 e8 01 00 f9 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 e6 01 f5 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setEqualizerPreset (`58 inquiry preset 00`, the inquiry byte 00 of the T1 id
 // 50 and Bright = 10), GET `56 00` (the XM5 init's), reply of _parseEqualizer (:595) as the init's.
-const EQ_BRIGHT: &str = "1000 out 3e 0c 00 00 00 00 04 58 00 10 00 78 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 56 00 65 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c4 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const EQ_BRIGHT: &str = "1000 out 3e 0c 01 00 00 00 04 58 00 10 00 79 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 56 00 64 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c5 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setEqualizerPreset (:620-631, `58 inquiry preset 00`, the inquiry byte 00 of
 // the T1 id 50 and Vocal = 14 of sonyConfig.js `EqualizerPreset`), GET `56 00`, and a reply of
 // _parseEqualizer (:595) that still holds the init's Bright (`57 00 10 06 0a 0c 0d 0a 09 0b`):
 // the device did not change preset. Frames computed by hand (framing: _encodeSonyMessage).
-const EQ_VOCAL_REPLY_BRIGHT: &str = "1000 out 3e 0c 00 00 00 00 04 58 00 14 00 7c 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 56 00 65 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c4 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const EQ_VOCAL_REPLY_BRIGHT: &str = "1000 out 3e 0c 01 00 00 00 04 58 00 14 00 7d 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 56 00 64 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c5 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setAutomaticPowerOff (:920, `28 05 state time`, state 11 = disabled), GET
 // `26 05`, reply of _parseAutomaticPowerOff `27 05 11 00`.
-const APO_OFF: &str = "1000 out 3e 0c 00 00 00 00 04 28 05 11 00 4e 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 04 27 05 11 00 4d 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const APO_OFF: &str = "1000 out 3e 0c 01 00 00 00 04 28 05 11 00 4f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 26 05 39 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 04 27 05 11 00 4e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: setSpeakToChatEnabled (:475, `F8 0C d 01`, d the inverted flag: 00 = on), GET
 // `F6 0C`, reply of _parseSpeakToChatEnable `F7 0C 00 01`.
-const STC_ON: &str = "1000 out 3e 0c 00 00 00 00 04 f8 0c 00 01 15 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 0c 11 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 04 f7 0c 00 01 14 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const STC_ON: &str = "1000 out 3e 0c 01 00 00 00 04 f8 0c 00 01 16 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 04 f7 0c 00 01 15 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 /// The session after init, idle at 1000.
 async fn ready(exchange: &str) -> Harness {
@@ -176,12 +167,18 @@ async fn v2_pause_write_confirmed() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn v2_voice_notifications_write_on_command_2() {
-    // the SET and the GET are kind `0e` in the stream; a Command 1 frame would be a mismatch
-    let h = ready(VOICE_OFF).await;
+async fn v2_voice_notifications_write_is_refused() {
+    // Turned off by the wire guard (rule H): BudsLink writes `48 03`, the other sources `48 01`, so
+    // the write is refused before any byte goes out (lockstep holds no exchange).
+    let h = ready("").await;
     let outcome = h.set(Setting::VoiceNotifications(false)).await;
-    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.state.borrow().voice_notifications, value(false, 1030));
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: disabled_reason(MessageType::Command2, 0x48, 0x03)
+        })
+    );
+    assert_eq!(h.state.borrow().voice_notifications, voice_off());
     settled(&h).await;
 }
 
@@ -375,20 +372,20 @@ async fn v2_write_before_the_support_list_is_state_unknown() {
 // algorithm (`_encodeSonyMessage`) with a scratch script, checked against `PAUSE_OFF`'s.
 #[tokio::test(start_paused = true)]
 async fn v2_the_reply_to_the_previous_read_back_does_not_settle_the_next_write() {
-    let exchange = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 f9 01 01 0a 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n\
-1500 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
-1500 out 3e 01 00 00 00 00 00 01 3c\n\
-1500 out 3e 0c 00 00 00 00 03 f8 01 00 08 3c\n\
-1510 in 3e 01 01 00 00 00 00 02 3c\n\
-1510 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1520 in 3e 01 00 00 00 00 00 01 3c\n\
-1530 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c\n\
-1530 out 3e 01 01 00 00 00 00 02 3c\n";
+    let exchange = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f9 01 01 0b 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n\
+1500 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
+1500 out 3e 01 01 00 00 00 00 02 3c\n\
+1500 out 3e 0c 01 00 00 00 03 f8 01 00 09 3c\n\
+1510 in 3e 01 00 00 00 00 00 01 3c\n\
+1510 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1520 in 3e 01 01 00 00 00 00 02 3c\n\
+1530 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c\n\
+1530 out 3e 01 00 00 00 00 00 01 3c\n";
     let h = ready(exchange).await;
     let first = h.set(Setting::PauseWhenTakenOff(false)).await;
     assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));

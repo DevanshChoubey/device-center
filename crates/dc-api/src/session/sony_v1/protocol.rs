@@ -7,6 +7,7 @@
 
 use dc_protocol::model::SonyCaps;
 use dc_protocol::sony::frame::MessageType;
+use dc_protocol::sony::guard::Dialect;
 use dc_protocol::sony::v1::{
     self, AutoPowerOff, BatteryKind, ListeningMode, Message, MessageError, NcAsmSetting, Request,
 };
@@ -109,6 +110,14 @@ pub(super) enum Failed {
 }
 
 impl Protocol {
+    /// The guard's name for this dialect, so every frame is checked against the right lists.
+    pub(super) fn dialect(&self) -> Dialect {
+        match self {
+            Self::V1 => Dialect::V1,
+            Self::V2 { .. } => Dialect::V2,
+        }
+    }
+
     /// Whether init asks the command-2 support list after the command-1 one
     /// (`_requestDeviceInfoSupportFunctionsV2`, v2 only).
     pub(super) fn asks_support2(&self) -> bool {

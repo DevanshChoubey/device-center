@@ -10,25 +10,84 @@
 //! [`NEVER_SENT_IDS`]. In v0.1.3 an id taken from BudsLink for the equalizer (0x56) was Samsung's
 //! RF test command and renamed and disconnected real earbuds.
 
+use crate::wire::Source;
+
+/// One message id we deliberately send: its BudsLink name and the second source that agrees on
+/// the same value (rule "Wire safety": no id is sent on one source alone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentId {
+    /// The id.
+    pub id: u8,
+    /// BudsLink's name for it (`GalaxyBudsMsgIds`, `galaxyBudsConfig.js`, first source).
+    pub budslink: &'static str,
+    /// The second source.
+    pub second: Source,
+}
+
+const fn gbc(id: u8, budslink: &'static str, name: &'static str, value: u16) -> SentId {
+    SentId {
+        id,
+        budslink,
+        second: Source::GalaxyBudsClient { name, value },
+    }
+}
+
 /// Message ids we deliberately send, each with its BudsLink name (`GalaxyBudsMsgIds`,
-/// `galaxyBudsConfig.js:82-112`). Adding an id here is a safety decision: check it against
-/// `GalaxyBudsClient` `MsgIds` and a real device first (`docs/galaxy-id-audit.md`).
-pub const SENT_IDS: [(u8, &str); 15] = [
-    (0x61, "EXTENDED_STATUS_UPDATED"),
-    (0x88, "MANAGER_INFO"),
-    (0x78, "NOISE_CONTROLS"),
-    (0x84, "AMBIENT_VOLUME"),
-    (0x83, "NOISE_REDUCTION_LEVEL"),
-    (0x90, "LOCK_TOUCHPAD"),
-    (0x92, "SET_TOUCHPAD_OPTION"),
-    (0x79, "SET_TOUCH_AND_HOLD_NOISE_CONTROLS"),
-    (0x7A, "SET_DETECT_CONVERSATIONS"),
-    (0x7B, "SET_DETECT_CONVERSATIONS_DURATION"),
-    (0x8F, "SET_HEARING_ENHANCEMENTS (stereo balance)"),
-    (0x8B, "SET_SIDETONE"),
-    (0x6F, "SET_ANC_WITH_ONE_EARBUD"),
-    (0x95, "OUTSIDE_DOUBLE_TAP"),
-    (0x82, "CUSTOMIZE_AMBIENT_SOUND"),
+/// `galaxyBudsConfig.js:82-112`) and its `GalaxyBudsClient` name and value (`MsgIds`,
+/// `SppMessageEnums.cs`, commit da9da27, read 2026-12-01, decimal values). Adding an id here is a
+/// safety decision: it needs a second source or a hardware capture (`docs/galaxy-id-audit.md`).
+pub const SENT_IDS: [SentId; 15] = [
+    gbc(
+        0x61,
+        "EXTENDED_STATUS_UPDATED",
+        "EXTENDED_STATUS_UPDATED",
+        97,
+    ),
+    gbc(0x88, "MANAGER_INFO", "MANAGER_INFO", 136),
+    gbc(0x78, "NOISE_CONTROLS", "NOISE_CONTROLS", 120),
+    gbc(0x84, "AMBIENT_VOLUME", "AMBIENT_VOLUME", 132),
+    gbc(0x83, "NOISE_REDUCTION_LEVEL", "NOISE_REDUCTION_LEVEL", 131),
+    gbc(0x90, "LOCK_TOUCHPAD", "LOCK_TOUCHPAD", 144),
+    gbc(0x92, "SET_TOUCHPAD_OPTION", "SET_TOUCHPAD_OPTION", 146),
+    gbc(
+        0x79,
+        "SET_TOUCH_AND_HOLD_NOISE_CONTROLS",
+        "SET_TOUCH_AND_HOLD_NOISE_CONTROLS",
+        121,
+    ),
+    gbc(
+        0x7A,
+        "SET_DETECT_CONVERSATIONS",
+        "SET_DETECT_CONVERSATIONS",
+        122,
+    ),
+    gbc(
+        0x7B,
+        "SET_DETECT_CONVERSATIONS_DURATION",
+        "SET_DETECT_CONVERSATIONS_DURATION",
+        123,
+    ),
+    // Stereo balance: BudsLink's use of the id; both upstreams name it SET_HEARING_ENHANCEMENTS.
+    gbc(
+        0x8F,
+        "SET_HEARING_ENHANCEMENTS",
+        "SET_HEARING_ENHANCEMENTS",
+        143,
+    ),
+    gbc(0x8B, "SET_SIDETONE", "SET_SIDETONE", 139),
+    gbc(
+        0x6F,
+        "SET_ANC_WITH_ONE_EARBUD",
+        "SET_ANC_WITH_ONE_EARBUD",
+        111,
+    ),
+    gbc(0x95, "OUTSIDE_DOUBLE_TAP", "OUTSIDE_DOUBLE_TAP", 149),
+    gbc(
+        0x82,
+        "CUSTOMIZE_AMBIENT_SOUND",
+        "CUSTOMIZE_AMBIENT_SOUND",
+        130,
+    ),
 ];
 
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
@@ -132,5 +191,5 @@ pub fn never_sent(id: u8) -> Option<&'static str> {
 /// Whether `id` is one we deliberately send.
 #[must_use]
 pub fn is_sent(id: u8) -> bool {
-    SENT_IDS.iter().any(|(listed, _)| *listed == id)
+    SENT_IDS.iter().any(|sent| sent.id == id)
 }

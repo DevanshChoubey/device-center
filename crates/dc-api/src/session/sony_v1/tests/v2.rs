@@ -8,6 +8,8 @@
 
 use dc_core::WriteState;
 use dc_protocol::model::SONY_V2_UUID;
+use dc_protocol::sony::frame::MessageType;
+use dc_protocol::sony::guard::{DISABLED_COMMANDS, Dialect};
 use dc_transport::{Dir, parse, render};
 
 use super::*;
@@ -29,12 +31,12 @@ const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this
 const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
 const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
 
-/// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 1.
-const XM5_HOSTS_NONE: &str = "280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c\n";
+/// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 0.
+const XM5_HOSTS_NONE: &str = "280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n";
 // derived-upstream: sonySocketV2.js:_parseDeviceList (:1019-1064: `37 02 n {addr17 conn b b b
 // nameLen name}*n pb`), the Task 4 two-host list (dc-protocol scrub.rs `v2_device_list`), device
-// seq 1 as the line it replaces; c7d169b, computed by hand from the algorithm.
-const XM5_HOSTS_TWO: &str = "280 in 3e 0e 01 00 00 00 47 37 02 02 30 32 3a 30 30 3a 30 30 3a 41 41 3a 30 30 3a 30 31 01 00 00 00 0b 44 65 73 6b 20 4c 61 70 74 6f 70 30 32 3a 30 30 3a 30 30 3a 41 41 3a 30 30 3a 30 32 00 00 00 00 0c 50 6f 63 6b 65 74 20 50 68 6f 6e 65 01 50 3c\n";
+// seq 0 as the line it replaces; c7d169b, computed by hand from the algorithm.
+const XM5_HOSTS_TWO: &str = "280 in 3e 0e 00 00 00 00 47 37 02 02 30 32 3a 30 30 3a 30 30 3a 41 41 3a 30 30 3a 30 31 01 00 00 00 0b 44 65 73 6b 20 4c 61 70 74 6f 70 30 32 3a 30 30 3a 30 30 3a 41 41 3a 30 30 3a 30 32 00 00 00 00 0c 50 6f 63 6b 65 74 20 50 68 6f 6e 65 01 4f 3c\n";
 const HOST_ADDRESSES: [&str; 2] = ["02:00:00:AA:00:01", "02:00:00:AA:00:02"];
 const HOST_NAMES: [&str; 2] = ["Desk Laptop", "Pocket Phone"];
 
@@ -45,10 +47,10 @@ const RET_BATTERY_80: &str = "100 in 3e 0c 00 00 00 00 04 23 08 50 00 8b 3c\n";
 const RET_BATTERY_101: &str = "100 in 3e 0c 00 00 00 00 04 23 08 65 00 a0 3c\n";
 
 // derived-upstream: sonySocketV2.js:handleMessageType1 (POWER_NTFY_STATUS 0x25) and
-// _parseBatteryStatus (08 = SINGLE_THD, 3c = 60% escaped as 3d 2c, 01 charging), device seq 0
-// (14 commands came before), acknowledged with seq 1 (_encodeAck); c7d169b, computed by hand.
-const NTFY_60: &str = "2000 in 3e 0c 00 00 00 00 04 25 08 3d 2c 01 7a 3c\n\
-2000 out 3e 01 01 00 00 00 00 02 3c\n";
+// _parseBatteryStatus (08 = SINGLE_THD, 3c = 60% escaped as 3d 2c, 01 charging), device seq 1
+// (13 replies came before), acknowledged with seq 0 (_encodeAck); c7d169b, computed by hand.
+const NTFY_60: &str = "2000 in 3e 0c 01 00 00 00 04 25 08 3d 2c 01 7b 3c\n\
+2000 out 3e 01 00 00 00 00 00 01 3c\n";
 
 fn model(name: &str) -> &'static ModelEntry {
     SONY_MODELS.iter().find(|m| m.name == name).unwrap()
@@ -65,6 +67,30 @@ fn unsupported<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {
         reason: reason.to_owned(),
     }
+}
+
+/// What a reading is when the wire guard turns its request off (`docs/sony-id-audit.md`): the
+/// guard's own reason for that command.
+fn turned_off<T>(kind: MessageType, opcode: u8, sub: u8) -> Reading<T> {
+    unsupported(disabled_reason(kind, opcode, sub))
+}
+
+fn disabled_reason(kind: MessageType, opcode: u8, sub: u8) -> &'static str {
+    DISABLED_COMMANDS
+        .iter()
+        .find(|c| c.dialect == Dialect::V2 && c.kind == kind && c.opcode == opcode && c.sub == sub)
+        .unwrap()
+        .reason
+}
+
+/// Voice notifications (`46 03`) are turned off on every v2 model: never asked, never written.
+fn voice_off() -> Reading<WriteState<bool>> {
+    turned_off(MessageType::Command2, 0x46, 0x03)
+}
+
+/// The EBB equalizer (`56 01`) is turned off: never asked, never written.
+fn ebb_off() -> Reading<WriteState<Equalizer>> {
+    turned_off(MessageType::Command1, 0x56, 0x01)
 }
 
 fn part(part: Part, reading: Reading<Battery>) -> PartReading<Battery> {
@@ -173,8 +199,8 @@ fn assert_xm5_rest(s: &DeviceSnapshot) {
             120
         )
     );
-    // derived-upstream: sonySocketV2.js:_parseVoiceNotifications (:798, 47 03 00: disable 00)
-    assert_eq!(s.voice_notifications, value(true, 160));
+    // wire safety: turned off, so never asked (docs/sony-id-audit.md)
+    assert_eq!(s.voice_notifications, voice_off());
     // derived-upstream: sonySocketV2.js:_parseAudioUpsampling (:666, e7 01 01)
     assert_eq!(s.dsee, value(true, 180));
     // derived-upstream: sonySocketV2.js:_parsePauseWhenTakenOff (:864, f7 01 00: disabled 00)
@@ -285,17 +311,8 @@ async fn wf_xm5_init_reads_every_value() {
             160
         )
     );
-    // derived-upstream: sonySocketV2.js:_parseEqualizer (:595, 57 01 00 06 0a..: OFF, flat), 140
-    assert_eq!(
-        s.equalizer,
-        value(
-            Equalizer {
-                preset: EqPreset::Off,
-                bands: [0; 6],
-            },
-            140
-        )
-    );
+    // wire safety: this device lists the EBB equalizer (51), whose GET `56 01` is turned off
+    assert_eq!(s.equalizer, ebb_off());
     // derived-upstream: sonySocketV2.js:_parseDeviceInfoFirmware (:128, "2.0.1"), at 40
     assert_eq!(
         s.firmware,
@@ -304,8 +321,8 @@ async fn wf_xm5_init_reads_every_value() {
             freshness: snapshot_at(40),
         }
     );
-    // derived-upstream: _parseVoiceNotifications (:798, 47 03 01: disable 01)
-    assert_eq!(s.voice_notifications, value(false, 180));
+    // wire safety: turned off, so never asked (docs/sony-id-audit.md)
+    assert_eq!(s.voice_notifications, voice_off());
     // derived-upstream: _parseAudioUpsampling (:666, e7 01 00)
     assert_eq!(s.dsee, value(false, 200));
     // derived-upstream: _parsePauseWhenTakenOff (:864, f7 01 01: disabled 01)
@@ -371,18 +388,9 @@ async fn v2_no_asm_listed_is_unsupported() {
     // derived-upstream: _getCurrentState (:1421-1435), the reason is ours (rule A1)
     assert_eq!(s.listening, unsupported(NO_NC_FUNCTION));
     assert_eq!(s.battery, xm5_battery());
-    // derived-upstream: _getCurrentState (:1401-1412) falls back to EBB (01): `56 01`, reply
-    // `57 01 10 06 ...` read by _parseEqualizer (:595) as Bright, at 120
-    assert_eq!(
-        s.equalizer,
-        value(
-            Equalizer {
-                preset: EqPreset::Bright,
-                bands: [0, 2, 3, 0, -1, 1],
-            },
-            120
-        )
-    );
+    // derived-upstream: _getCurrentState (:1401-1412) falls back to EBB (01), whose GET `56 01` is
+    // turned off by the wire guard
+    assert_eq!(s.equalizer, ebb_off());
     // our deviation (rule A5): `set mode` is refused before any byte is sent (v2::payload has no
     // ASM type to put in the SET); lockstep would record any write
     let outcome = h
@@ -465,7 +473,8 @@ async fn v2_support2_unanswered_fails_init() {
     assert_eq!(s.battery, single(no_reply.clone()));
     assert_eq!(s.listening, Reading::Error(ReadError::NoReply));
     assert_eq!(s.equalizer, Reading::Error(ReadError::NoReply));
-    assert_eq!(s.voice_notifications, Reading::Error(ReadError::NoReply));
+    // wire safety: turned off, so it would not have been asked
+    assert_eq!(s.voice_notifications, voice_off());
     assert_eq!(s.dsee, Reading::Error(ReadError::NoReply));
     assert_eq!(s.pause_when_taken_off, Reading::Error(ReadError::NoReply));
     assert_eq!(s.auto_power_off, Reading::Error(ReadError::NoReply));
@@ -503,7 +512,8 @@ async fn v2_t1_list_with_a_trailing_byte_is_a_typed_error() {
     assert_eq!(s.battery, single(Reading::Error(support_list_error())));
     assert_eq!(s.listening, Reading::Error(support_list_error()));
     assert_eq!(s.equalizer, Reading::Error(support_list_error()));
-    assert_eq!(s.voice_notifications, Reading::Error(support_list_error()));
+    // wire safety: turned off, so it would not have been asked
+    assert_eq!(s.voice_notifications, voice_off());
     assert_eq!(s.dsee, Reading::Error(support_list_error()));
     assert_eq!(s.pause_when_taken_off, Reading::Error(support_list_error()));
     assert_eq!(s.auto_power_off, Reading::Error(support_list_error()));
@@ -809,9 +819,8 @@ async fn v2_link_drop_makes_values_stale() {
     assert!(
         matches!(&s.speak_to_chat_config, Reading::Value { freshness, .. } if is_stale(freshness))
     );
-    assert!(
-        matches!(&s.voice_notifications, Reading::Value { freshness, .. } if is_stale(freshness))
-    );
+    // never read (turned off), so there is nothing to turn stale
+    assert_eq!(s.voice_notifications, voice_off());
     assert!(matches!(&s.paired_hosts, Reading::Value { freshness, .. } if is_stale(freshness)));
     // the value is kept, only its freshness changed
     assert_eq!(
