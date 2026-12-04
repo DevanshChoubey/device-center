@@ -61,6 +61,28 @@ out, which carries the battery, and an owner reports that its battery level then
 0, 1, 2, 4, 5, 7, 9, 13, 18 and 31. We leave out block 4: it carries the other paired devices' names and addresses.
 This exact set of blocks is in no capture.
 
+## What confirms a write
+
+The device answers a SETGET with a STATUS that holds the value it now has, and that answer decides the write. The
+vendor's app expects the same ("SET_GET replies with the same STATUS", earshot, section 3). The wait is 5 s.
+
+| Settings | Models | Evidence that the answer is really sent |
+| :--- | :--- | :--- |
+| Noise control, sidetone, voice prompts, auto power off | QC35 II | Captures: answered 10 to 60 ms after each write, with no subscription |
+| The same | QC35 | based-connect (`based.c`, `ef66145`) waits for that STATUS after noise control, language and auto power off. No capture of a write |
+| Mode | QC Ultra Earbuds | Capture of a 4075: PROCESSING, then a RESULT with the new mode. None on these earbuds |
+| Equalizer, spatial audio, sidetone, voice prompts, multipoint, auto answer, pause and transparency | QC Ultra Earbuds | bose-rfcomm, from captures of a QC Ultra Headphones: every accepted write is echoed back with a STATUS. **No capture on these earbuds, and not checked on a real device** |
+
+A Noise Cancelling Headphones 700 applies a write but answers it only once it accepted the notification
+subscription (bosectl `NOTES.md`, `d712d95`). We subscribe the earbuds, but with a set of blocks that is in no
+capture. If they do not accept the block of a setting, its write is followed by one GET, and the answer to that
+decides it (`session/bose/read_back.rs`). Every capture shows a GET answered after connecting.
+
+`session/bose/tests/confirm.rs` covers a device that only acknowledges, one that resends an old report, one that
+answers late, one that sends reports nobody asked for, and one that is not subscribed. An old report that arrives
+before the answer ends the write as not confirmed, because a refusal looks the same; the answer behind it then
+corrects the value shown.
+
 ## Off
 
 | What | Models | Why |

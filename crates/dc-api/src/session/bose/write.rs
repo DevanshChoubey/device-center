@@ -252,6 +252,7 @@ impl Session {
             .queue
             .take_owed(request_function(&current), Instant::now());
         self.queue.push(current);
+        self.read_back(current);
         self.write = Some(PendingWrite {
             debts,
             paid_forget: None,
@@ -354,7 +355,9 @@ impl Session {
             write.current = next;
             write.awaiting = true;
             write.due = None;
+            self.queue.drop_waiting();
             self.queue.push(next);
+            self.read_back(next);
         }
     }
 
@@ -458,6 +461,7 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        self.queue.drop_waiting();
         let mut confirmed = false;
         self.state.send_modify(|s| {
             if let Some(b) = s.bose.as_mut() {

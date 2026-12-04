@@ -49,6 +49,7 @@ mod echo;
 mod plan;
 mod probe;
 mod queue;
+mod read_back;
 mod values;
 mod write;
 
@@ -167,6 +168,8 @@ struct Session {
     settled: Option<Settled>,
     /// The silence timer: one battery request after 60 s with no frame (see [`probe`]).
     watchdog: Watchdog,
+    /// The notification blocks the device accepted on this link (see [`read_back`]).
+    subscribed: [u8; 4],
     /// A reading arrived on this link.
     initialised: bool,
 }
@@ -197,6 +200,7 @@ impl Session {
             hold_max,
             settled: None,
             watchdog,
+            subscribed: [0; 4],
             initialised: false,
         }
     }
@@ -292,6 +296,8 @@ impl Session {
                     let now = Instant::now();
                     self.queue.sent(request, now);
                     if let Some(write) = self.write.as_mut() {
+                        // A GET now is the write's read-back: its answer decides the write.
+                        self.queue.flight_is_the_writes();
                         write.sent(request, now);
                     }
                     return Ok(());
@@ -408,7 +414,10 @@ impl Session {
             Message::DeviceError { function, code } => {
                 self.device_error(*function, *code, was_get, late);
             }
-            Message::Notifications(blocks) => debug!(?blocks, "notification blocks"),
+            Message::Notifications(blocks) => {
+                debug!(?blocks, "notification blocks");
+                self.subscribed = *blocks;
+            }
             Message::Ignored {
                 function,
                 operator,

@@ -137,6 +137,19 @@ impl Queue {
         });
     }
 
+    /// The request in flight belongs to the write in flight: if it expires no reply is owed for it
+    /// here and no reading is touched, as the write's own wait covers both.
+    pub(crate) fn flight_is_the_writes(&mut self) {
+        if let Some(flight) = self.flight.as_mut() {
+            flight.is_get = false;
+        }
+    }
+
+    /// Drops the read-back still waiting behind a write that was answered.
+    pub(crate) fn drop_waiting(&mut self) {
+        self.waiting.clear();
+    }
+
     /// A frame for `function` arrived: if it is the request in flight's, that request is
     /// released and returned.
     pub(crate) fn release(&mut self, function: u16) -> Option<Flight> {
