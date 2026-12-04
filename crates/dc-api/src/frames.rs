@@ -1,4 +1,4 @@
-//! Raw frames for debugging and recording (`dc --trace-frames`, `dc record`).
+//! Raw frames for debugging and recording (`dcx --trace-frames`, `dcx record`).
 //!
 //! When [`ManagerConfig::frames`](crate::ManagerConfig::frames) holds a [`FrameSink`], every chunk
 //! of every control-channel link, in both directions, is passed to it as a [`FrameRecord`]. The
@@ -7,26 +7,33 @@
 //! the user asked for it (rule D8).
 //!
 //! [`recording_header`] and [`recording_line`] write the fixture text format that
-//! `dc --replay` reads, with the header's address and name replaced by fixture values. A sink
+//! `dcx --replay` reads, with the header's address and name replaced by fixture values. A sink
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
-//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`), and addresses, identifiers and
-//! unknown payloads inside Fast Pair frames (`dc_protocol::gfps::scrub`); what could not be confirmed fully
+//! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`) and Nothing frames
+//! (`dc_protocol::nothing::scrub`), and addresses, identifiers and unknown payloads inside Fast Pair
+//! frames (`dc_protocol::gfps::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
+use dc_protocol::bose::models::{BoseMatch, match_bose};
+use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
 use dc_protocol::model::{DeviceFacts, GFPS_UUID, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::nothing::models::NOTHING_UUID;
+use dc_protocol::nothing::scrub::NothingScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
+use dc_protocol::soundcore::models::is_vendor_uuid;
+use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
     TransportError, TransportEvent, render,
@@ -137,7 +144,7 @@ impl Eq for FrameSink {}
 pub enum RecordedFrom {
     /// A device over the system's Bluetooth stack: `provenance: observed`.
     Device,
-    /// A replayed fixture (`dc --replay`): the exchange is our own session's output played
+    /// A replayed fixture (`dcx --replay`): the exchange is our own session's output played
     /// against a fixture, not a capture from a device, so it is `provenance: pending`, with a
     /// `recorded-from` line saying why.
     Replay,
@@ -164,7 +171,7 @@ pub fn recording_header_with(
             ("provenance".to_owned(), "pending".to_owned()),
             (
                 "recorded-from".to_owned(),
-                "replay (dc --replay): our own session played against a fixture, not captured \
+                "replay (dcx --replay): our own session played against a fixture, not captured \
                  from a device; give it real provenance before using it as an expected value"
                     .to_owned(),
             ),
@@ -184,7 +191,7 @@ pub fn recording_header_with(
         ("date".to_owned(), FILL_IN.to_owned()),
         (
             "note".to_owned(),
-            "recorded with dc record; header address and name replaced; Bluetooth addresses and \
+            "recorded with dcx record; header address and name replaced; Bluetooth addresses and \
              paired-device names found inside decoded Sony and Galaxy frames masked in place \
              (02:00:00:00:00:NN, *); other personal data is not masked: check every line before \
              committing"
@@ -250,6 +257,9 @@ pub(crate) struct Tap {
     /// at that address is recorded with a not-masked warning (each unframed run counts as
     /// unmasked >= 1).
     galaxy: Arc<Mutex<HashMap<BtAddr, Framing>>>,
+    /// The address of every paired device that matches a Bose model, never removed (same
+    /// reasoning as the Galaxy map): Bose connects on the generic SPP UUID too.
+    bose: Arc<Mutex<HashSet<BtAddr>>>,
 }
 
 impl Tap {
@@ -261,7 +271,17 @@ impl Tap {
             links: Mutex::new(BTreeMap::new()),
             names: Arc::new(Mutex::new(Vec::new())),
             galaxy: Arc::new(Mutex::new(HashMap::new())),
+            bose: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// Whether a link to `addr` would be recorded with the Bose scrubber.
+    #[cfg(test)]
+    pub(crate) fn chooses_bose(&self, addr: BtAddr) -> bool {
+        self.bose
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&addr)
     }
 
     /// The framing of the Galaxy model `addr` was matched to when it was last listed, if any.
@@ -292,6 +312,16 @@ impl Tap {
 /// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
 /// is opened as Galaxy is not recorded with another scrubber. The reverse is not guaranteed: a
 /// stale tap entry can outlive a listing that stops matching (see `Tap::galaxy`).
+/// The Bose decision for a paired device (Task 7 uses it for the tap too): the one place the
+/// facts become the Bose match.
+pub(crate) fn bose_of(device: &PairedDevice) -> Option<BoseMatch> {
+    match_bose(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
     match_galaxy(&DeviceFacts {
         name: device.name.as_deref(),
@@ -304,6 +334,7 @@ impl Transport for Tap {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         let names = Arc::clone(&self.names);
         let galaxy = Arc::clone(&self.galaxy);
+        let bose = Arc::clone(&self.bose);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -326,6 +357,13 @@ impl Transport for Tap {
                 }
             }
             drop(matches);
+            let mut bose_addrs = bose.lock().unwrap_or_else(PoisonError::into_inner);
+            for device in &devices {
+                if matches!(bose_of(device), Some(BoseMatch::Model(_))) {
+                    bose_addrs.insert(device.addr);
+                }
+            }
+            drop(bose_addrs);
             Ok(devices)
         })
     }
@@ -349,8 +387,22 @@ impl Transport for Tap {
                         .clone(),
                 };
                 let galaxy = self.galaxy_framing(addr);
+                let is_bose = self
+                    .bose
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&addr);
                 let LinkProfile::Rfcomm { service } = profile;
+                // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
+                // family's or the model's own), so it decides before the Galaxy and Sony checks.
                 match galaxy {
+                    _ if service == NOTHING_UUID => {
+                        TapScrubber::Nothing(NothingScrubber::new(rules))
+                    }
+                    _ if is_vendor_uuid(&service) => {
+                        TapScrubber::Soundcore(SoundcoreScrubber::new(rules))
+                    }
+                    None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
                     None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
@@ -398,6 +450,12 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Nothing and CMF frames.
+    Nothing(NothingScrubber),
+    /// Soundcore frames, both directions.
+    Soundcore(SoundcoreScrubber),
+    /// Bose BMAP frames.
+    Bose(BoseScrubber),
     /// Google Fast Pair message stream frames.
     Gfps(GfpsScrubber),
 }
@@ -407,6 +465,9 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Nothing(s) => s.push(bytes),
+            TapScrubber::Soundcore(s) => s.push(bytes),
+            TapScrubber::Bose(s) => s.push(bytes),
             TapScrubber::Gfps(s) => s.push(bytes),
         }
     }
@@ -415,6 +476,9 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Nothing(s) => s.finish(),
+            TapScrubber::Soundcore(s) => s.finish(),
+            TapScrubber::Bose(s) => s.finish(),
             TapScrubber::Gfps(s) => s.finish(),
         }
     }
@@ -627,5 +691,25 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].bytes, [0x03, 0x02, 0x00, 0x06, 0, 0, 0, 0, 0, 0]);
         assert_eq!((seen[0].masked, seen[0].unmasked), (1, 0));
+    }
+
+    // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121
+    // (_encode) and nothingBudsConfig.js:137-178 (CRC), c7d169b; the serial frame is computed by an
+    // independent script (fictional serial "SH10ABCDEF").
+    #[tokio::test(start_paused = true)]
+    async fn nothing_service_picks_nothing_scrubber() {
+        let serial = [
+            0x55, 0x60, 0x01, 0x06, 0x40, 0x0f, 0x00, 0x30, 0x01, 0x31, 0x2c, 0x34, 0x2c, 0x53,
+            0x48, 0x31, 0x30, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0xfc, 0xc7,
+        ];
+        let masked = [
+            0x55, 0x60, 0x01, 0x06, 0x40, 0x0f, 0x00, 0x30, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a,
+            0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x2a, 0x13, 0x33,
+        ];
+        let seen = recorded_on(NOTHING_UUID, &serial).await;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, masked);
+        assert_eq!(seen[0].masked, 1);
+        assert_eq!(seen[0].unmasked, 0);
     }
 }

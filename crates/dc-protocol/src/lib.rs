@@ -3,8 +3,12 @@
 //! This crate does no I/O, has no async code, reads no clock and uses no OS crates. The
 //! transport that moves the bytes lives elsewhere (rule on `Transport`, `docs/engineering-rules.md`).
 
+pub mod bose;
 pub mod galaxy;
 pub mod gfps;
 pub mod hint;
 pub mod model;
+pub mod nothing;
 pub mod sony;
+pub mod soundcore;
+pub mod wire;

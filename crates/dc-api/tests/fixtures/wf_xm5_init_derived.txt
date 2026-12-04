@@ -6,6 +6,7 @@
 # name: Studio Cans
 # note: hand-written init exchange; frames computed by hand from the upstream framing algorithm; values and support lists are synthetic inputs, not observed (protocol 2.0, firmware 2.0.1, T1 list 29 22 51 68, T2 list 30, left 70 percent not charging, right not reported, case 50 percent charging, Wind, Off flat); 30 is in the T2 list on purpose: upstream tests it against the T1 list (_getCurrentState :1461), so the host GET stays 36 02; device ACKs carry 1 - seq by symmetry with _encodeAck (not observed)
 # settings-reads: after the noise-control reply the session reads, in our order, voice notifications, DSEE, pause when taken off, auto power off, speak-to-chat, speak-to-chat configuration, paired hosts; upstream `_getCurrentState` (sonySocketV2.js :1383-1474) reads auto power off before the equalizer, DSEE before noise control, then pause, speak-to-chat, the ambient-sound button, the speak-to-chat configuration, voice notifications, the pairing mode and the paired hosts; we do not read the ambient-sound button or the pairing mode (not ported); replies are laid out as sonySocketV2.js reads them (_parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList), frames computed by hand from the framing algorithm; values are synthetic: voice off, DSEE off, pause off, auto power off off, speak-to-chat on, configuration Auto/Standard, an empty paired-host list (37 02 00 00)
+# wire-safety: removed the exchange for C1 56/01, C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
@@ -28,21 +29,13 @@
 100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c
 100 out 3e 01 01 00 00 00 00 02 3c
 110 in 3e 01 00 00 00 00 00 01 3c
-110 out 3e 0c 00 00 00 00 02 56 01 65 3c
+130 out 3e 0c 00 00 00 00 02 66 15 89 3c
 120 in 3e 0c 01 00 00 00 04 23 02 32 01 69 3c
 120 out 3e 01 00 00 00 00 00 01 3c
-130 in 3e 01 01 00 00 00 00 02 3c
-130 out 3e 0c 01 00 00 00 02 66 15 8a 3c
-140 in 3e 0c 00 00 00 00 0a 57 01 00 06 0a 0a 0a 0a 0a 0a b0 3c
-140 out 3e 01 01 00 00 00 00 02 3c
-150 in 3e 01 00 00 00 00 00 01 3c
-160 in 3e 0c 01 00 00 00 08 67 15 01 01 00 03 00 00 96 3c
-160 out 3e 01 00 00 00 00 00 01 3c
-160 out 3e 0e 00 00 00 00 02 46 03 59 3c
-170 in 3e 01 01 00 00 00 00 02 3c
+150 in 3e 01 01 00 00 00 00 02 3c
+160 in 3e 0c 00 00 00 00 08 67 15 01 01 00 03 00 00 95 3c
+160 out 3e 01 01 00 00 00 00 02 3c
 170 out 3e 0c 01 00 00 00 02 e6 01 f6 3c
-180 in 3e 0e 00 00 00 00 04 47 03 01 00 5d 3c
-180 out 3e 01 01 00 00 00 00 02 3c
 190 in 3e 01 00 00 00 00 00 01 3c
 190 out 3e 0c 00 00 00 00 02 f6 01 05 3c
 200 in 3e 0c 01 00 00 00 03 e7 01 00 f8 3c

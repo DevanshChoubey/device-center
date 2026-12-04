@@ -61,6 +61,11 @@ pub enum DialogOutcome {
 
 /// The 1 px line of the frame, in points.
 const BORDER: f32 = 1.0;
+/// The space a dialog keeps between its card and the window's top and bottom edges when the
+/// window is shorter than the card (the app's own; the mock's window is never that short).
+const DIALOG_SCREEN_MARGIN: f32 = 16.0;
+/// The least height the scrolling body keeps, in a window too short for anything better.
+const DIALOG_MIN_BODY: f32 = 60.0;
 
 /// A CSS shadow with a colour and a spread, as egui's.
 fn shadow_of(spec: RgbaShadow) -> Shadow {
@@ -112,7 +117,7 @@ pub fn dialog_with(
         .fixed_pos(screen.min)
         .interactable(true)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::CLICK | Sense::DRAG);
             ui.painter().rect_filled(rect, 0.0, scrim);
         });
     let mut outcome = DialogOutcome::Open;
@@ -170,60 +175,76 @@ fn contents(
 ) -> DialogOutcome {
     let width = DIALOG_WIDTH - 2.0 * (BORDER + DIALOG_PAD_X);
     ui.set_width(width);
-    // The icon, centred.
-    let (area, _) = ui.allocate_exact_size(
-        vec2(width, DIALOG_ICON_SIZE + DIALOG_ICON_MARGIN_BOTTOM),
-        Sense::hover(),
-    );
-    let icon = Rect::from_center_size(
-        pos2(area.center().x, area.top() + DIALOG_ICON_SIZE / 2.0),
-        square(DIALOG_ICON_SIZE),
-    );
-    paint_icon(ui, svgs, spec.icon, spec.icon_color, icon);
-    // The title.
-    // Centred per line, like the body: `halign: Center` puts the galley's rect around its anchor.
-    let mut job =
-        LayoutJob::single_section(spec.title.to_owned(), text::format(DIALOG_TITLE, pal.text));
-    job.halign = egui::Align::Center;
-    job.wrap.max_width = width;
-    let title = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let (area, response) = ui.allocate_exact_size(
-        vec2(width, title.size().y + DIALOG_TITLE_MARGIN_BOTTOM),
-        Sense::hover(),
-    );
-    // The dialog's words are read aloud too: a confirmation names the device and the effect
-    // (rule A4) for everyone.
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, title.text()));
-    ui.painter()
-        .galley(pos2(area.center().x, area.top()), title, pal.text);
-    // The paragraph, centred, its runs in one text; the margin below it collapses into the
-    // facts' own (the larger of 10 and 14).
-    let mut job = LayoutJob::default();
-    for (run, bold) in spec.body {
-        let which = if *bold { DIALOG_BODY_BOLD } else { DIALOG_BODY };
-        job.append(run, 0.0, text::format(which, pal.text_2));
-    }
-    job.halign = egui::Align::Center;
-    job.wrap.max_width = width;
-    let body = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    // Without facts the body's own margin meets the paragraph's (they collapse).
-    let gap = if spec.facts.is_empty() {
-        DIALOG_BODY_MARGIN_BOTTOM
-    } else {
-        DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP)
-    };
-    let (area, response) = ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, body.text()));
-    ui.painter().galley(
-        // `halign: Center` already puts the galley's rect around its anchor x.
-        pos2(area.center().x, area.top()),
-        body,
-        pal.text_2,
-    );
-    if !spec.facts.is_empty() {
-        facts(ui, spec, width, pal);
-    }
-    custom(ui);
+    // Everything above the buttons scrolls when the window is shorter than the card; the buttons
+    // are always in view (a confirmation can always be answered, rule A4). A window tall enough
+    // for the card sees no scroll area at all.
+    let furniture = DIALOG_PAD_TOP + DIALOG_PAD_BOTTOM + 2.0 * BORDER + DIALOG_BTN_HEIGHT;
+    let room = ui.ctx().content_rect().height() - 2.0 * DIALOG_SCREEN_MARGIN - furniture;
+    egui::ScrollArea::vertical()
+        .max_height(room.max(DIALOG_MIN_BODY))
+        .auto_shrink([true, true])
+        .show(ui, |ui| {
+            // The icon, centred.
+            let (area, _) = ui.allocate_exact_size(
+                vec2(width, DIALOG_ICON_SIZE + DIALOG_ICON_MARGIN_BOTTOM),
+                Sense::hover(),
+            );
+            let icon = Rect::from_center_size(
+                pos2(area.center().x, area.top() + DIALOG_ICON_SIZE / 2.0),
+                square(DIALOG_ICON_SIZE),
+            );
+            paint_icon(ui, svgs, spec.icon, spec.icon_color, icon);
+            // The title.
+            // Centred per line, like the body: `halign: Center` puts the galley's rect around its anchor.
+            let mut job = LayoutJob::single_section(
+                spec.title.to_owned(),
+                text::format(DIALOG_TITLE, pal.text),
+            );
+            job.halign = egui::Align::Center;
+            job.wrap.max_width = width;
+            let title = ui.ctx().fonts_mut(|f| f.layout_job(job));
+            let (area, response) = ui.allocate_exact_size(
+                vec2(width, title.size().y + DIALOG_TITLE_MARGIN_BOTTOM),
+                Sense::hover(),
+            );
+            // The dialog's words are read aloud too: a confirmation names the device and the effect
+            // (rule A4) for everyone.
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, title.text()));
+            ui.painter()
+                .galley(pos2(area.center().x, area.top()), title, pal.text);
+            // The paragraph, centred, its runs in one text; the margin below it collapses into the
+            // facts' own (the larger of 10 and 14).
+            let mut job = LayoutJob::default();
+            for (run, bold) in spec.body {
+                let which = if *bold { DIALOG_BODY_BOLD } else { DIALOG_BODY };
+                job.append(run, 0.0, text::format(which, pal.text_2a));
+            }
+            job.halign = egui::Align::Center;
+            job.wrap.max_width = width;
+            let body = ui.ctx().fonts_mut(|f| f.layout_job(job));
+            // Without facts the body's own margin meets the paragraph's (they collapse).
+            let gap = if spec.facts.is_empty() {
+                DIALOG_BODY_MARGIN_BOTTOM
+            } else {
+                DIALOG_BODY_MARGIN_BOTTOM.max(FACTS_MARGIN_TOP)
+            };
+            let (area, response) =
+                ui.allocate_exact_size(vec2(width, body.size().y + gap), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, body.text()));
+            ui.painter().galley(
+                // `halign: Center` already puts the galley's rect around its anchor x.
+                pos2(area.center().x, area.top()),
+                body,
+                pal.text_2a,
+            );
+            if !spec.facts.is_empty() {
+                facts(ui, spec, width, pal);
+            }
+            custom(ui);
+            // The space after the last row (an `add_space` moves the cursor, not the rect the
+            // scroll area measures) belongs to the body.
+            ui.expand_to_include_y(ui.cursor().top());
+        });
     actions(ui, spec, width, confirm_enabled, pal)
 }
 
@@ -237,7 +258,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         .facts
         .iter()
         .map(|(name, value)| {
-            let name = galley(ui, name, FACTS_ROW, pal.text_2, inner - FACTS_GAP);
+            let name = galley(ui, name, FACTS_ROW, pal.text_2a, inner - FACTS_GAP);
             let avail = inner - FACTS_GAP - name.size().x;
             let one_line = galley(ui, value, FACTS_VALUE, pal.text, f32::INFINITY);
             let (value, value_width) = if one_line.size().x <= avail {
@@ -293,7 +314,7 @@ fn facts(ui: &mut Ui, spec: &DialogSpec<'_>, width: f32, pal: &Palette) {
         let left = rect.left() + BORDER + FACTS_PAD_X;
         let right = rect.right() - BORDER - FACTS_PAD_X;
         ui.painter()
-            .galley(pos2(left, middle - name.size().y / 2.0), name, pal.text_2);
+            .galley(pos2(left, middle - name.size().y / 2.0), name, pal.text_2a);
         ui.painter().galley(
             pos2(right - value_width, middle - value.size().y / 2.0),
             value,

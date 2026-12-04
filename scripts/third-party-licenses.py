@@ -22,7 +22,12 @@ A crate that ships no licence text may be used under Apache-2.0 only if it is na
 below and its SPDX expression is a plain `A OR B` list (or just `Apache-2.0`) with Apache-2.0 as
 one alternative; `AND`, `WITH`, parentheses and `/` are refused. The one Apache-2.0 text shipped for them is
 <out-dir>/licenses/Apache-2.0.txt, copied verbatim from a crate's own file (never retyped).
-A crate with no licence text and no recorded election fails the run. The Rust standard library
+A crate that ships no licence text and offers no Apache-2.0 alternative (MIT-only crates on macOS,
+for example) may instead have its upstream licence text recorded in
+packaging/third-party/<name>-<version>/: the upstream files, unchanged, plus PROVENANCE.txt naming
+where each came from (URL at a commit). The recording is per version, so a dependency update
+fails the run until the new version is recorded.
+A crate with no licence text, no recorded election and no recorded text fails the run. The Rust standard library
 (std, core and alloc, not seen by cargo) gets its own row and the toolchain's
 COPYRIGHT-library.html under licenses/rust-std/; the run fails when the sysroot lacks that file.
 """
@@ -42,12 +47,19 @@ ELECTED = {
     "accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_unix",
     "accesskit_winit", "custom_debug", "ecolor", "eframe", "egui", "egui-wgpu", "egui-winit",
     "egui_extras", "emath", "epaint", "profiling", "spirv",
+    # Windows and macOS builds only.
+    "accesskit_windows", "accesskit_macos", "objc2-app-kit", "objc2-core-foundation",
+    "objc2-core-graphics", "objc2-metal", "objc2-quartz-core",
 }
 APACHE_NAMES = ("Apache-2.0.txt", "LICENSE-APACHE", "LICENSE-APACHE.txt")
 # Only these count as licence text (AUTHORS, COPYRIGHT and NOTICE are collected but do not).
 TEXT_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
 APACHE_PREFERRED = "enum-map"
 SPDX_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
+RECORDED_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "packaging",
+                             "third-party")
+PROVENANCE = "PROVENANCE.txt"
+WINDOWS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 
 
 def run(cmd: list[str]) -> str:
@@ -87,6 +99,38 @@ def has_licence_text(files: list[str], lic_file: str | None) -> bool:
         if f == declared or len(parts) > 1 or parts[0].upper().startswith(TEXT_PREFIXES):
             return True  # a file in LICENSES/ (the only subdirectories collected) also counts
     return False
+
+
+def is_path_dependency(where: str | None) -> bool:
+    """True when `cargo tree` printed a filesystem path after the version (a workspace crate),
+    on Unix (`/...`) and on Windows (`C:\\...`, `C:/...`, `\\\\server\\...`)."""
+    return bool(where) and (where.startswith("/") or bool(WINDOWS_PATH.match(where)))
+
+
+def recorded_files(root: str, label: str) -> list[str]:
+    """The files recorded from upstream for crate `label` (`<name>-<version>`), or [] if none.
+
+    Exits when a recording exists but has no PROVENANCE.txt or no licence text.
+    """
+    src = os.path.join(root, label)
+    if not os.path.isdir(src):
+        return []
+    files = sorted(f for f in os.listdir(src) if os.path.isfile(os.path.join(src, f)))
+    if PROVENANCE not in files:
+        raise SystemExit(f"{src} has no {PROVENANCE}: a recorded licence must say where it came from")
+    if not has_licence_text([f for f in files if f != PROVENANCE], None):
+        raise SystemExit(f"{src} holds no licence text (LICENSE*, LICENCE*, COPYING*, UNLICENSE*)")
+    return files
+
+
+def footer(triple: str) -> str:
+    """The closing line of THIRD-PARTY-LICENSES.md; libdbus is linked only into Linux builds."""
+    if "-linux-" in triple:
+        return ("The licences of this project and of the vendored libdbus C code are in "
+                "`LICENSE`, `LICENSING.md` and `NOTICE`; the Inter font's is in "
+                "`licenses/Inter-OFL-1.1.txt`.\n")
+    return ("The licences of this project are in `LICENSE`, `LICENSING.md` and `NOTICE`;"
+            " the Inter font's is in `licenses/Inter-OFL-1.1.txt`.\n")
 
 
 def offers_apache(spdx: str) -> bool:
@@ -131,7 +175,7 @@ def main() -> int:
         if not m:
             continue
         name, version, where = m.groups()
-        if where and where.startswith("/"):  # a path dependency: this workspace
+        if is_path_dependency(where):  # a path dependency: this workspace
             continue
         linked.add((name, version))
     if not linked:
@@ -150,7 +194,7 @@ def main() -> int:
 
     dest_root = os.path.join(out, "licenses", "third-party")
     shutil.rmtree(dest_root, ignore_errors=True)
-    rows, failures, elected = [], [], []
+    rows, failures, elected, recorded = [], [], [], []
     apache_sources = []
     for name, version in sorted(linked):
         p = pkgs[(name, version)]
@@ -172,6 +216,14 @@ def main() -> int:
             rows.append((name, version, spdx,
                          f"none in the crate; used under Apache-2.0 (elected from `{spdx}`): "
                          "`licenses/Apache-2.0.txt`"))
+        elif rec := recorded_files(RECORDED_ROOT, label):
+            recorded.append(label)
+            for f in rec:
+                dst = os.path.join(dest_root, label, f)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(RECORDED_ROOT, label, f), dst)
+            rows.append((name, version, spdx, "none in the crate; recorded from upstream: " + ", ".join(
+                f"`licenses/third-party/{label}/{f}`" for f in rec)))
         else:
             failures.append(f"{label} (SPDX: {spdx or 'none'}; files: {', '.join(files) or 'none'})")
     if failures:
@@ -208,11 +260,10 @@ def main() -> int:
                  "in the licence column |\n")
         for name, ver, spdx, text in rows:
             md.write(f"| {name} | {ver} | {spdx.replace('|', '/')} | {text} |\n")
-        md.write("\nThe licences of this project and of the vendored libdbus C code are in "
-                 "`LICENSE`, `LICENSING.md` and `NOTICE`; the Inter font's is in "
-                 "`licenses/Inter-OFL-1.1.txt`.\n")
+        md.write("\n" + footer(triple))
     print(f"third-party crates linked: {len(rows)}; with licence files: "
-          f"{len(rows) - len(elected)}; used under an elected Apache-2.0: {len(elected)}; "
+          f"{len(rows) - len(elected) - len(recorded)}; recorded from upstream: {len(recorded)}; "
+          f"used under an elected Apache-2.0: {len(elected)}; "
           "rust std notice file: yes")
     for e in elected:
         print(f"  elected Apache-2.0, no file in crate: {e}", file=sys.stderr)

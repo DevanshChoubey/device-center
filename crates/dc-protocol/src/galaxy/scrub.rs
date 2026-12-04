@@ -7,7 +7,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking serial numbers, Bluetooth addresses and unknown payloads inside a recorded Galaxy Buds
-//! byte stream, for `dc record` fixtures (rule D7).
+//! byte stream, for `dcx record` fixtures (rule D7).
 //!
 //! A [`GalaxyScrubber`] takes one direction of one link, chunk by chunk. Complete frames are
 //! found with [`frame_len`] and checked with [`decode_frame`]; inside a frame only the payload is
@@ -41,10 +41,11 @@ use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, 
 /// Message ids whose payload holds no personal data and passes: the ids `messages.rs` decodes
 /// (0x60, 0x61, 0x68, 0x77, 0x81, 0x84, 0x90, 0x92, 0x9B, 0x42) and every id a `Request` sends
 /// (`GalaxyBudsMsgIds`, `galaxyBudsConfig.js:82-112`).
-const KNOWN_IDS: [u8; 22] = [
-    0x42, 0x56, 0x60, 0x61, 0x68, 0x6F, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0x81, 0x82, 0x83, 0x84, 0x88,
-    0x8B, 0x8F, 0x90, 0x92, 0x95, 0x9B,
+const KNOWN_IDS: [u8; 21] = [
+    0x42, 0x60, 0x61, 0x68, 0x6F, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0x81, 0x82, 0x83, 0x84, 0x88, 0x8B,
+    0x8F, 0x90, 0x92, 0x95, 0x9B,
 ];
+// 0x56 is not listed: it is Samsung's RF test command, not the equalizer, and is never sent.
 /// The debug serial number message.
 const DEBUG_SERIAL: u8 = 0x29;
 /// The cradle (case) serial number message.

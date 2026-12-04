@@ -53,6 +53,11 @@ pub const SONY_V2_UUID: Uuid128 = Uuid128([
 pub const SPP_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
 ]);
+/// Bose BMAP service UUID (`boseBudsDevice.js:20` `BoseBudsUUID`,
+/// `00000000-deca-fade-deca-deafdecacaff`).
+pub const BOSE_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x00, 0x00, 0xde, 0xca, 0xfa, 0xde, 0xde, 0xca, 0xde, 0xaf, 0xde, 0xca, 0xca, 0xff,
+]);
 /// Samsung MEP service UUID (`galaxyBudsConfig.js:78` `SamsungMepSppUUID`,
 /// `f8620674-a1ed-41ab-a8b9-de9ad655729d`).
 pub const GALAXY_MEP_UUID: Uuid128 = Uuid128([

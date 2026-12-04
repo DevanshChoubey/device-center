@@ -1,4 +1,4 @@
-//! `dc set` subcommands for Google Fast Pair devices, and how they become dc-api settings.
+//! `dcx set` subcommands for Google Fast Pair devices, and how they become dc-api settings.
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::{AncState, GfpsSetting, Setting};
@@ -7,11 +7,11 @@ use crate::Failure;
 
 /// A Fast Pair setting to change.
 ///
-/// Nested under `dc set <device> fast-pair`, like every brand ported after Galaxy.
+/// Nested under `dcx set <device> fast-pair`, like every brand ported after Galaxy.
 #[derive(Debug, Subcommand)]
 pub(crate) enum GfpsChange {
     /// Fast Pair noise control: off, transparency, adaptive or anc. The device accepts only the
-    /// modes it lists in `dc status`.
+    /// modes it lists in `dcx status`.
     NoiseControl {
         /// The mode.
         mode: NoiseControlArg,

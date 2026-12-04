@@ -28,6 +28,12 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Nothing (Nothing and CMF).
+    Nothing,
+    /// Soundcore (Anker).
+    Soundcore,
+    /// Bose.
+    Bose,
 }
 
 /// A stable 16-byte device identifier.
@@ -69,6 +75,14 @@ impl fmt::Display for DeviceId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1 (the derive order;
+    // new brands append).
+    #[test]
+    fn brand_order_is_stable() {
+        assert!(Brand::Sony < Brand::Samsung);
+        assert!(Brand::Samsung < Brand::Bose);
+    }
 
     #[test]
     fn device_id_short_is_8_hex() {

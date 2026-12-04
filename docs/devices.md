@@ -30,8 +30,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
-| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dc` only (the app lists battery and link) |
-| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dc` |
+| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dcx` only (the app lists battery and link) |
+| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | | | not tested on hardware; controls in the app and `dcx` |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -44,6 +44,15 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Soundcore | Liberty 4 NC | 🟡 | — | — | | | not tested on hardware; controls in `dcx`, the app lists the device |
+| Earbuds | Soundcore | Liberty 5 Pro | — | — | — | | | recognised only: it uses a newer Soundcore protocol ([soundcore-id-audit.md](soundcore-id-audit.md)) |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Headphones | Bose | QuietComfort 35 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
+| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
+| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -66,7 +75,7 @@ columns are empty):
   - On a device with the `0x19` type, noise control is read but writes are refused.
 - 🟡 on Linux, protocol v1: WH-1000XM3 and WH-1000XM4 advertise v1 upstream. For the other 11
   the upstream config names no protocol; they run v1 or v2, by the service the device advertises.
-- Hardware checklist for the first v2 owner (record firmware, OS and date; then `dc record` a
+- Hardware checklist for the first v2 owner (record firmware, OS and date; then `dcx record` a
   session and commit it as an observed fixture):
   - Which T1/T2 functions are listed?
   - Are the T1 and T2 support lists exactly `3 + 2n` bytes? We refuse a list with trailing bytes
@@ -79,10 +88,10 @@ columns are empty):
   - What does the WF-C700N report for auto power off (call 7)?
   - Is the battery status `03` seen while charging?
   - What follows the voice-notification sub-type?
-  - `dc status` shows every line marked `read …`; toggle each setting and see `Confirmed`.
+  - `dcx status` shows every line marked `read …`; toggle each setting and see `Confirmed`.
 - Windows and macOS have no Bluetooth transport yet, so every model is — there.
-- The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dc list`, `dc status`, `dc set`,
-  `dc watch` on a WH-1000XM4).
+- The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dcx list`, `dcx status`, `dcx set`,
+  `dcx watch` on a WH-1000XM4).
 
 Notes on the Samsung rows (nothing in them has been checked on hardware yet; the "What was
 checked" column says "not tested on hardware" for each):
@@ -97,22 +106,190 @@ checked" column says "not tested on hardware" for each):
   `galaxyBudsDetector.js`), and each has its capability table. Only the Galaxy Buds Pro layout is
   read and written (battery of each bud and the case, wear, noise control and its levels and
   cycle, voice detection, equalizer, stereo balance, touch lock, touch and hold, sidetone,
-  one-earbud noise control, double tap volume, custom ambient sound). For the other 12 `dc status`
+  one-earbud noise control, double tap volume, custom ambient sound). For the other 12 `dcx status`
   shows the model and "<model> support is not ported yet" for every reading, and no link is opened.
 - 🟡 means the code exists and nothing has been run against a real device. For the 12 others only
   detection exists; readings and writes come with their layout (`docs/m1-follow-ups.md`, Galaxy
   Buds).
 - Windows and macOS have no Bluetooth transport yet, so every model is — there.
-- Writes are confirmed by the device or not at all (plan call 1): `dc set` sends the setting once,
+- Writes are confirmed by the device or not at all (plan call 1): `dcx set` sends the setting once,
   asks for the extended status once, and prints `Confirmed` only when the device reports the
   value. Whether the Buds Pro answers that second request is the first hardware check below.
+
+## Nothing and CMF
+
+BudsLink's `nothingBuds/` lists 19 model names with 22 model ids (`dc-protocol`
+`nothing/models.rs`). Every model is **Untested**: ported from upstream, replayed in tests on
+frames computed from upstream's algorithm, never run against a device. Linux is 🟡, Windows and
+macOS have no Bluetooth transport yet (—). The app lists a Nothing device with its battery and
+link and says its settings are in `dcx` (docs/m2-mock-gaps.md, G100); `dcx status <device>` shows
+every reading below and `dcx set <device> nothing <setting> <value>` changes it, waiting for the
+device to confirm.
+
+| Class | Model | Ids | Noise control | Equalizer | Enhanced bass | In-ear | Low latency | Personalised ANC | Spatial audio | Multipoint |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| Earbuds | CMF Buds 2 Plus | 0xB184 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | to 5 | yes | yes | — | yes | yes |
+| Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | disabled | read only (restarts) |
+| Earbuds | CMF Buds 2a | 0xB185 | disabled | 7 presets | to 5 | — | yes | — | — | yes |
+| Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
+| Earbuds | Buds Pro | 0xB163 | high, mid, low, transparency, off | 5 presets | — | yes | yes | — | — | — |
+| Earbuds | CMF Buds | 0xB168 | disabled | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
+| Earbuds | CMF Buds Neo | 0xB193 | disabled | disabled | disabled | — | yes | — | disabled | disabled |
+| Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | disabled | disabled | disabled | yes | — | — | yes |
+| Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | disabled | read only (restarts) |
+| Headphones | Nothing Headphone (1) | 0xB170 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | — | — | yes |
+| Earbuds | Nothing Ear (a) | 0xB162, 0xB183 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | yes | yes | — | — | yes |
+| Earbuds | Nothing Ear (open) | 0xB174 | none | 5 presets | — | — | yes | — | — | — |
+| Earbuds | Nothing Ear (3a) | 0xB190 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | — | disabled | read only (restarts) |
+| Earbuds | Nothing Ear (3) | 0xB173 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | disabled | disabled | yes |
+| Earbuds | Ear (2) | 0xB155 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | yes | — | read only (restarts) |
+| Earbuds | Nothing Ear (1) | 0xB181 | high, low, transparency, off | 4 presets | — | — | yes | — | — | — |
+| Earbuds | Ear (Stick) | 0xB157 | disabled | 5 presets, Advanced shown | — | yes | yes | — | — | — |
+| Earbuds | Nothing Ear | 0xB171 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | disabled | — | yes |
+| Headphones | Nothing Headphone (a) | 0xB198, 0xB186 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | disabled | — | yes | — | — | yes |
+
+Notes on the Nothing rows:
+
+- **disabled**: BudsLink lists the feature, but the sources we have disagree on its bytes or on whether the
+  model has it. It is neither read nor written until a real device settles it, and `dcx` says why
+  ([nothing-id-audit.md](nothing-id-audit.md)).
+- CMF Buds, CMF Buds 2 and one CMF Buds Pro 2 (0xB187): the Dirac preset cannot be chosen and is not
+  named as the current one, for the same reason. So too the Voice and More bass presets on the models
+  with those presets, except the Ear (2) and Headphone (1).
+- Low latency mode can be changed only on the Ear (2) and Nothing Ear; other models show it. The
+  same goes for the equalizer, except on models with the CMF presets, where it can be changed.
+- A feature a model lacks reads `Unsupported` and a write is refused before a byte is sent. The
+  battery of a Buds layout is left, right and case; a headphone or neckband has one level. A part
+  at 0 is "not reported", never 0%.
+- The model is the id the device reports (`0xC01C`); the name decides only before that. Models
+  that share a name (Nothing Ear (a), CMF Buds Pro 2, Nothing Headphone (a)) differ by id only.
+- Equalizer: Dirac and the CMF presets are the "listening mode" kind (`eq_listening_mode_type`).
+  `Advanced` is shown when the device reports it but is never written. The custom curve's bands
+  are not read or written.
+- Enhanced bass: levels 1 to the number shown (at most 5).
+- Multipoint on a model that restarts when it changes is shown and cannot be changed from here.
+- Not ported: the custom equalizer curve, gestures, LED colours, the paired-device list, the
+  serial number, find my earbuds and the fit test, firmware update, and setting the device clock
+  (see [upstream-sync.md](upstream-sync.md) and [m1-follow-ups.md](m1-follow-ups.md)).
+
+## Hardware checklist: Nothing and CMF (Linux)
+
+Owner or contributor, with any listed model paired. Record model, firmware, OS, BlueZ version and
+date in a new row of the table above; every model stays Untested until then. This is Task 12 of the
+Nothing plan and has not been done.
+
+1. EQ read direction first (plan call 1): `dcx --trace-frames record <id> --out <scratch>/nothing.txt`.
+   Does our equalizer GET get a reply? If not, try upstream's GET in a test build and note which one
+   the device answers.
+2. Framing: do received frames carry the control bit `0x20`, and is the CRC over the whole frame or
+   the payload alone (both are accepted)? Does a reply echo our sequence number? Is a length above 255 ever seen?
+3. Reads: `dcx status` shows battery, firmware and every Nothing line, each marked `read …`. Take a
+   bud out and put it in the case and watch (`dcx watch`): which pushes arrive, and what does the
+   battery push carry for a bud in the case?
+4. Writes: toggle every setting with `dcx set <id> nothing …` and see `Confirmed`, and check the
+   device does what was asked. A refusal prints its reason and exits 1; a setting the device does
+   not confirm prints `Not confirmed` and exits 3.
+5. Does the device need the clock set (`UTC_TIME_SET`) for anything we read? We never send it.
+6. State replies to our own SET (fix round 1, I2): after `dcx set <id> nothing bass …` and
+   `… latency …`, does the `0x7051` / `0x7040` frame carry the state the device applied, or just
+   echo the request (it echoes the SET's sequence number)? We never confirm from it; if it does
+   carry the real state, a later plan may use it.
+7. Pacing (M4): upstream sends one packet at a time and waits up to 100 ms for each reply. We send
+   a write's SET and read-back GET back to back. Does any device drop the GET when it is busy
+   applying the SET (a write that ends `Not confirmed` while the device did change)?
+8. The disabled features in the table: for each, record what the vendor app sends on that model and
+   what the device answers, then follow [nothing-id-audit.md](nothing-id-audit.md). On a Headphone
+   (a), also whether a bass level above 3 is ever reported (`bassEnhanceLevel: 3` is read as the
+   highest).
+9. Privacy check on the recording (address, name, serial) and commit the scrubbed recording as an
+   observed fixture with `provenance: observed`, model, firmware, OS and date.
+
+Notes on the Bose rows (nothing in them has been checked on hardware yet, so the last three
+columns are empty; ported from BudsLink `boseBuds/` at `c7d169b`, run against derived fixtures, and checked
+against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [bose-id-audit.md](bose-id-audit.md)):
+
+- Seven models are detected (the Bose service UUID, the serial service and a modalias
+  `v009Ep<id>d` naming one of them). Battery and firmware are read on all seven, in-ear on the
+  earbuds that report it, and charging on the QC Ultra Headphones (both generations).
+- Settings are read and written, in `dcx` only (`dcx set <device> bose …`, not in the app), on the
+  QuietComfort Ultra Earbuds, QuietComfort 35 and QuietComfort 35 II. The other four have every
+  setting commented out in their upstream config, so they show what they report
+  and no setting until upstream enables them. `QC35SE.js` upstream is the QuietComfort 35 II.
+- Read only or off, with the reason shown in `dcx`: the noise cancelling level on the QC Ultra Earbuds (choose
+  a mode instead), and multipoint on the QC35 and QC35 II.
+- Not ported: audio-mode lists, names and editing, buttons and gestures, device management
+  (connect, disconnect, remove, routing, pairing mode), serial number. See
+  [m1-follow-ups.md](m1-follow-ups.md).
+- Windows and macOS have no Bluetooth transport yet, so every model is — there.
+- Writes are confirmed by the device or not at all (plan call 6): `dcx set` prints `Confirmed`
+  only when the device reports the requested value within 5 s.
+- Hardware checklist for the first Bose owner (record model, firmware, OS and date; then commit a
+  scrubbed `dcx record` as an observed fixture; Linux, the device paired):
+  - `dcx list` shows the model. Note the modalias BlueZ reports and whether the Bose UUID is listed
+    before or only after the first connect.
+  - The serial channel opens while a phone is connected; note what a busy channel looks like.
+  - `dcx --trace-frames record <id> --out bose.txt`, then `dcx status`. For each read: is it
+    answered within 250 ms? The real payload lengths (battery record bytes 1-2, CNC byte 0, ANR
+    trailing bytes, voice-prompt length), what the notification reply holds, what INIT returns on
+    a QC35, and whether a lost byte ever desyncs the stream.
+  - Leave it connected for a few minutes of listening: does the battery level update on its own?
+  - Toggle each setting with `dcx set <id> bose …` and see `Confirmed`. Does every write come back
+    as a report carrying the value? Does a refused write come back as an error frame?
+  - Grep the recording for the device and phone addresses (text and both byte orders) and names:
+    nothing is found and `dcx record` reports `unmasked 0`.
+  - Add `<model>_observed.txt` under `crates/dc-api/tests/fixtures/` with `provenance: observed`,
+    one replay test, and mark the model ✅ in this table.
+
+Notes on the Soundcore rows (nothing in them has been checked on hardware yet, but the Liberty 4 NC's
+frames are tested against a published capture of a real one):
+
+- Both models are detected from the paired device's UUIDs: the SPP UUID and the model's vendor
+  UUID, never the name (`soundcoreDevice.js`). Soundcore wins over Fast Pair when both match.
+- `dcx status` shows battery left, right and case, firmware, noise control and its levels,
+  transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
+  auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
+  soundcore <setting>` changes everything but the volume limit, LDAC, dual connection and the paired
+  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown. The app
+  lists the device with its battery and says settings are in `dcx`.
+- Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
+  state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
+  shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
+- A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
+  case reports.
+- The Rock equalizer preset and touch lock are shown and not set, because their sources are
+  disputed. The low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
+- Windows and macOS have no Bluetooth transport yet, so both models are — there.
+
+## Hardware checklist: Soundcore Liberty 4 NC (Linux)
+
+Nothing here has been done: the owner has no Soundcore device, so whoever has the earbuds runs it.
+Record each result (model, firmware, OS, BlueZ version, date) in the table above.
+
+- [ ] 1. Run `dcx --trace-frames record <id> --out <scratch>/soundcore.txt`, then
+  `dcx set <id> soundcore touch-tone off`. Does the device answer a second `01 01`, the read-back
+  of a write (plan call 1)? A published log shows an empty reply with
+  the same id to every SET. If there is no second reply and
+  no `06 01` push, every such write shows `Not confirmed`, and a later plan picks another
+  confirmation.
+- [ ] 2. What battery level does a bud in its case report? Level 0 shows "not reported" until this
+  is known (plan call 2).
+- [ ] 3. Does the 100 ms connect delay suffice on firmware 08.61?
+- [ ] 4. Does a `06 01` sound-modes push arrive when you tap the earbuds?
+- [ ] 5. Is each written setting `Confirmed`, and do the earbuds behave to match? (noise mode,
+  anc type and level, transport, transparency, wind noise, environment detection, equalizer
+  preset and custom curve, each gesture, the noise cycle, each on/off setting, auto power off)
+- [ ] 6. Privacy grep on the recording: the serial, the host names and addresses in both byte
+  orders, the device name. `dcx record` reports `unmasked 0`.
+- [ ] 7. Commit the scrubbed recording as an observed fixture
+  (`provenance: observed`, model, firmware, OS and date) with one replay test, and mark the model
+  Verified on Linux in the table above.
 
 ## Pairing a device
 
 Linux only in 0.1.0; Windows and macOS have no Bluetooth backend yet, so the Add device page says
 adding devices is not available on this system yet.
 
-- The app's Add device page and `dc pair` scan for nearby devices and guess the model from the
+- The app's Add device page and `dcx pair` scan for nearby devices and guess the model from the
   advertised name ("Likely Galaxy Buds Pro"). A guess is never treated as the model: the model is
   confirmed from what the device reports after pairing, within 15 seconds, or the page says the
   model was not reported or matches no supported model.
@@ -124,7 +301,7 @@ adding devices is not available on this system yet.
   - Galaxy Buds Pro: paired, then recognised, then its controls apply (untested on hardware).
   - The other 12 Galaxy models: paired as normal audio devices; recognised, no controls.
   - Sony protocol v1 models: paired, then the app's pages apply (untested on hardware).
-  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; settings in `dc` only.
+  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; settings in `dcx` only.
   - Any other device: listed as "Not recognised" and paired as a normal audio device.
 - Pairing itself has only been run against a scripted radio, not on real hardware for these
   models.
@@ -136,7 +313,7 @@ result (model, firmware, OS, BlueZ version, date) in the table above. This is Ta
 Galaxy Buds plan, and the owner does it.
 
 1. Confirmation path first (plan call 1). Run
-   `dc --trace-frames record <id> --out <scratch>/buds-pro.txt`, then `dc set <id> ambient-level 1`.
+   `dcx --trace-frames record <id> --out <scratch>/buds-pro.txt`, then `dcx set <id> ambient-level 1`.
    Note three things:
    - Does the Pro answer the second 0x61?
    - Does a 0x42 ACK arrive, and for which id?
@@ -147,19 +324,19 @@ Galaxy Buds plan, and the owner does it.
 2. Transport. Does BlueZ connect the Profile1 client on the generic SPP UUID while the phone is
    also connected? What does a busy channel look like?
 3. Reads.
-   - `dc status` shows battery left, right and case, wear and every Galaxy line, each marked
+   - `dcx status` shows battery left, right and case, wear and every Galaxy line, each marked
      `read ...`.
-   - Take a bud out and watch the wear line change (`dc watch`, `live`).
+   - Take a bud out and watch the wear line change (`dcx watch`, `live`).
    - Does a firmware version ever arrive (plan call 7)? Until a 0x68 push does, the firmware line
      says the device did not report it.
-4. Writes. Toggle each setting with `dc set` and see `Confirmed`, and check the buds do what was
+4. Writes. Toggle each setting with `dcx set` and see `Confirmed`, and check the buds do what was
    asked: ambient sound audible, touch lock stops taps, and so on. A refusal prints its reason and
    exits 1; a setting the device does not confirm prints `Not confirmed` and exits 3.
 5. Privacy check on the recording:
    - Grep for the buds' address in text form (`:` and `_`) and in binary in both byte orders.
    - Grep for the device name, both serial numbers (from the case label or the Galaxy Wearable
      app) and the phone's name.
-   - Nothing is found, and `dc record` reports `unmasked 0`.
+   - Nothing is found, and `dcx record` reports `unmasked 0`.
 6. Observed fixture.
    - Commit the scrubbed recording as `crates/dc-api/tests/fixtures/buds_pro_observed.txt`, with
      `provenance: observed`, model, firmware, OS and date.
@@ -173,14 +350,14 @@ Manual checks on a device that speaks the Fast Pair message stream and that no b
 version and date in the table above.
 
 1. Precedence. On the WH-1000XM4, run `bluetoothctl info` and note whether `df21fe2c-…` is
-   listed. With it listed, `dc list` must still show the XM4 as Sony.
-2. A device no brand module claims. Run `dc --trace-frames record <id> --out <scratch>/gfps.txt`.
+   listed. With it listed, `dcx list` must still show the XM4 as Sony.
+2. A device no brand module claims. Run `dcx --trace-frames record <id> --out <scratch>/gfps.txt`.
    Note whether a battery arrives on connect, how many bytes it has, whether a `0x13` answers the
    GET, and whether ACK frames (`ff 01`) appear.
-3. Write. `dc set <id> fast-pair noise-control transparency` prints `Confirmed`, and the device audibly
+3. Write. `dcx set <id> fast-pair noise-control transparency` prints `Confirmed`, and the device audibly
    changes mode. Note whether the device pushes a `0x13` after the SET (plan call 4 risk).
 4. Privacy. Grep the recording for the address (text and both byte orders) and the device name;
-   `dc record` reports `unmasked 0`.
+   `dcx record` reports `unmasked 0`.
 5. Observed fixture. Commit it as `crates/dc-api/tests/fixtures/gfps_<model>_observed.txt` with
    `provenance: observed`, model, firmware, OS and date; add one replay test; mark the row
    Verified (Linux) in the table above.
@@ -190,7 +367,7 @@ version and date in the table above.
 Manual checks for the BlueZ backend (`dc-transport` `bluez.rs`), on any supported model. Record
 the result (model, firmware, OS, BlueZ version, date) in the table above.
 
-- With sonyd (or another app holding the same profile UUID) running, `dc status` must say another
+- With sonyd (or another app holding the same profile UUID) running, `dcx status` must say another
   app is using the control channel (`ProfileBusy`), not `Timeout`.
 - Close a link and reopen it at once: the reopen must succeed, not report `ProfileBusy` (we close
   the socket and unregister the profile; upstream also calls `DisconnectProfile`).
@@ -201,22 +378,22 @@ the result (model, firmware, OS, BlueZ version, date) in the table above.
 
 Manual checks for speak-to-chat, DSEE, pause when taken off, auto power off, voice notifications
 and the paired hosts, on a WH-1000XM4. Stop sonyd first. Record each as an `observed` capture
-(`dc record`: model, firmware, OS, date).
+(`dcx record`: model, firmware, OS, date).
 
 - Which DSEE reply type byte arrives (01 or 02)? The codec accepts both until a capture shows it.
 - Does `36 01` get a host list?
 - Does auto power off read back?
-- Does every new setting confirm by read-back (`dc set` prints `Confirmed`)?
+- Does every new setting confirm by read-back (`dcx set` prints `Confirmed`)?
 - Does the speak-to-chat duration "Off" behave as upstream labels it?
 
 ## Hardware checklist: Sony earbuds (protocol v1)
 
 Manual checks for the earbud battery parts (left, right, case), on a v1 earbud model such as the
-WF-SP800N. Record each as an `observed` capture (`dc record`: model, firmware, OS, date).
+WF-SP800N. Record each as an `observed` capture (`dcx record`: model, firmware, OS, date).
 
 - Take one bud out of the case and put the other away (or let it go out of range): confirm with a
   capture what the battery reply carries for the absent bud. device-center reads a bud level of
-  0 as "the device did not report this part" (upstream skips it); `dc status` must list that bud
+  0 as "the device did not report this part" (upstream skips it); `dcx status` must list that bud
   as not reported, never 0% and never its earlier value.
 - Close the case lid with the buds out, and open it again: confirm with a capture whether a case
   level of 0 means "not reported" (as device-center reads it; upstream shows 0%) or a really empty

@@ -695,7 +695,7 @@ fn controls_page_has_no_interim_notice() {
     assert_eq!(
         painted(
             &rig,
-            "Settings for this model aren't in the app yet; use the `dc` CLI"
+            "Settings for this model aren't in the app yet; use the `dcx` CLI"
         ),
         0
     );
@@ -707,8 +707,19 @@ fn refused_toggle_writes_no_bytes_and_a_valid_one_writes() {
     let mut refused = Rig::state_before_ui("galaxy-controls.dark.cycle-refused");
     let before = refused.written_chunks().len();
     refused.click("Right earbud: Noise Cancelling");
-    refused.advance_ms(10_000);
+    // Nothing is sent for the refused toggle. The state stands at 14:32:00 (240 000 ms of the
+    // fixture); the fixture's last frame is at 960 ms, so the session's own 60 s status request
+    // (one 0x61, `with_probes` in `gen_galaxy.py`, synthetic scaffolding; the bytes are
+    // upstream's, galaxyBudsSocket.js:postConnectInitialization, c7d169b) is due at 240 960 ms,
+    // not before.
+    refused.advance_ms(900);
     assert_eq!(refused.written_chunks().len(), before, "nothing was sent");
+    refused.advance_ms(9_100);
+    assert_eq!(
+        refused.written_chunks().get(before..),
+        Some(&[vec![0xfd, 0x03, 0x00, 0x61, 0x87, 0x7c, 0xdd]][..]),
+        "only the silence check's status request, once"
+    );
 
     let mut valid = Rig::state_before_ui("galaxy-controls.dark.cycle-pending");
     let before = valid.written_chunks().len();

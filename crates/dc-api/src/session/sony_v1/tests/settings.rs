@@ -60,7 +60,7 @@ fn settings_streams_parse_and_render_canonically() {
 
 #[test]
 fn the_hosts_in_the_tail_use_made_up_addresses() {
-    // The scrubber (dc record) takes the host list as it does a real one: it masks both
+    // The scrubber (dcx record) takes the host list as it does a real one: it masks both
     // addresses and both names and leaves nothing unmasked.
     let fixture = parse(HOSTS_INIT).unwrap();
     let reply = fixture

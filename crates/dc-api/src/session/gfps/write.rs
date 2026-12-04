@@ -30,6 +30,8 @@ use crate::{ApiError, GfpsSetting, Setting, WriteOutcome};
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when a Fast Pair session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when a Fast Pair session is asked for a setting of any other brand.
+const FEATURE_OTHER: &str = "settings of another brand";
 /// The feature in [`ApiError::StateUnknown`] (it sits inside a sentence).
 const NOISE_CONTROL: &str = "noise control";
 
@@ -227,6 +229,12 @@ impl Session {
             Setting::Galaxy(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_GALAXY,
+                    model: MODEL_LABEL,
+                });
+            }
+            Setting::Nothing(_) | Setting::Soundcore(_) | Setting::Bose(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_OTHER,
                     model: MODEL_LABEL,
                 });
             }

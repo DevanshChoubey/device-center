@@ -1,7 +1,7 @@
-//! A Google Fast Pair device through the app's pages. dc-api reads it and the `dc` CLI sets its
+//! A Google Fast Pair device through the app's pages. dc-api reads it and the `dcx` CLI sets its
 //! noise control, but the approved mock has no Fast Pair screens, so the app lists the device,
 //! draws what the session read and no control (mock first, screen later, rule F6). The page says
-//! to use the `dc` CLI.
+//! to use the `dcx` CLI.
 //!
 //! The session is `fixtures/gfps_buds_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/gfps_buds_init_derived.txt` (derived-upstream, gfpsSocket.js,
@@ -14,7 +14,7 @@ use dc_api::testing::ReplayOptions;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only device page says in place of the settings.
-const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// Every control and group a Sony v1 device page draws.
 const SETTINGS_UI: [&str; 9] = [

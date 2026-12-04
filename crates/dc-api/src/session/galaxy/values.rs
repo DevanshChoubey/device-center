@@ -515,6 +515,16 @@ impl Visitor for Stale {
     }
 }
 
+/// The device went silent at `.0` with the link still up: every value is stale, a pending write
+/// stays pending (its own window decides it).
+pub(crate) struct StaleKeepingWrites(pub(crate) Timestamp);
+
+impl Visitor for StaleKeepingWrites {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        update(reading, |r| r.make_stale(self.0));
+    }
+}
+
 /// The link is up and this session has not been answered yet, so a reading that says the device
 /// is not connected, or that another app holds the control channel, is about an earlier state
 /// and is false now: it goes back to "not read on this link yet" (rule A1). Any other reading is

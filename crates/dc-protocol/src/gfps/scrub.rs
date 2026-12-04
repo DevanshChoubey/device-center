@@ -5,7 +5,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking addresses, identifiers and unknown payloads inside a recorded Fast Pair message stream,
-//! for `dc record` fixtures (rule D7).
+//! for `dcx record` fixtures (rule D7).
 //!
 //! A [`GfpsScrubber`] takes one direction of one link, chunk by chunk. Complete frames are found
 //! with the frame [`Decoder`], and each is encoded again after its payload is rewritten in place

@@ -50,7 +50,7 @@ fn paint_chip(
     } else {
         DISABLED_OPACITY
     };
-    let ink = if spec.on { pal.text } else { pal.text_2 };
+    let ink = if spec.on { pal.text } else { pal.text_2a };
     let text = galley(ui, spec.label, CHIP, faded(ink, opacity), f32::INFINITY);
     let check = spec
         .on
@@ -67,6 +67,7 @@ fn paint_chip(
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
+    super::focus::register(&response, CHIP_HEIGHT / 2.0);
     response.widget_info(|| {
         WidgetInfo::selected(WidgetType::Checkbox, spec.enabled, spec.on, spec.label)
     });

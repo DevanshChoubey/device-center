@@ -1,0 +1,181 @@
+//! What captures of real devices show that upstream's code does not: repeated reports, PROCESSING
+//! frames, and the silence probe (ours).
+//!
+//! Provenance. The order and timing of the repeated report and of PROCESSING are observed (see
+//! each test). The 60 s and 5 s of the silence probe are the owner's approved behaviour. The last
+//! frame of the QCUE fixture is at 314 ms, so its probe is due at 60 314 ms.
+
+use dc_core::LinkState;
+use dc_protocol::bose::frame::{Frame, Operator};
+use dc_protocol::bose::messages::{AnrMode, Request};
+
+use super::*;
+use crate::Silence;
+use crate::bose_snapshot::BoseSetting;
+
+const OUT_BATTERY: &str = "out 02 02 01 00";
+const BATTERY: &str = "in 02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03";
+
+async fn write(h: &Harness, at: u64, setting: BoseSetting) -> Result<WriteOutcome, ApiError> {
+    h.at(at).await;
+    let rx = h.set(Setting::Bose(setting)).await;
+    timeout(Duration::from_secs(20), rx).await.unwrap().unwrap()
+}
+
+// observed: QuietComfort 35 II, firmware 4.8.1, Linux, 2026-07-28
+// (crates/dc-protocol/src/bose/captures/qc35_ii_4.8.1.txt): each noise control report comes twice,
+// the second 50 to 80 ms after the first. The second report of one write must not decide the next.
+#[tokio::test(start_paused = true)]
+async fn a_repeated_report_does_not_decide_the_next_write() {
+    let text = format!(
+        "{QC35II}1000 out 01 06 02 01 03\n1010 in 01 06 03 02 03 0b\n\
+         1030 out 01 06 02 01 00\n1070 in 01 06 03 02 03 0b\n\
+         1080 in 01 06 03 02 00 0b\n1140 in 01 06 03 02 00 0b\n"
+    );
+    let (h, _) = qc35_init(&text).await;
+    let first = write(&h, 1000, BoseSetting::Anr(AnrMode::Low)).await;
+    assert_eq!(first, Ok(WriteOutcome::Confirmed));
+    let second = write(&h, 1030, BoseSetting::Anr(AnrMode::Off)).await;
+    assert_eq!(second, Ok(WriteOutcome::Confirmed));
+    h.at(2000).await;
+    let s = h.state.borrow().clone();
+    let anr = s.bose.unwrap().anr;
+    assert_eq!(anr, confirmed(AnrMode::Off, live_at(1140)));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The same between two equalizer bands, which go out as soon as the one before is reported. That
+// these earbuds repeat a report is not observed; the rule is the same for every function.
+#[tokio::test(start_paused = true)]
+async fn a_repeated_report_does_not_decide_the_next_equalizer_band() {
+    let first = "in 01 07 03 0c f8 08 03 00 f8 08 02 01 f8 08 fe 02";
+    let text = format!(
+        "{QCUE}1000 out 01 07 02 02 03 00\n1020 {first}\n1021 out 01 07 02 02 04 02\n\
+         1070 {first}\n1080 in 01 07 03 0c f8 08 03 00 f8 08 02 01 f8 08 04 02\n"
+    );
+    let (h, _) = qcue_init(&text).await;
+    let result = write(&h, 1000, BoseSetting::Eq([Some(3), None, Some(4)])).await;
+    assert_eq!(result, Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// observed: QuietComfort Headphones (4075), firmware 1.0.6, Linux, 2026-11-23
+// (captures/qc_headphones_1.0.6.txt): a mode switch is answered by PROCESSING (`1f 03 07 00`) and
+// 30 ms later by the RESULT. PROCESSING is not an answer: it leaves the request in flight, and a
+// reply owed from before is still owed.
+#[tokio::test(start_paused = true)]
+async fn processing_releases_and_pays_nothing() {
+    let mut session = bare_session(HOLD_MAX).await;
+    let frame = |operator, payload: &[u8]| Frame {
+        function: 0x1F03,
+        operator,
+        flags: 0,
+        payload: payload.to_vec(),
+    };
+    session.queue.push(Request::GetAudioMode);
+    let get = session.queue.next().unwrap();
+    session.queue.sent(get, Instant::now());
+    session.handle_frame(&frame(Operator::Processing, &[]));
+    assert!(session.queue.release(0x1F03).is_some(), "still in flight");
+    session.queue.sent(get, Instant::now());
+    sleep_until(session.queue.deadline().unwrap()).await;
+    assert!(session.queue.expire(Instant::now()).is_some());
+    session.handle_frame(&frame(Operator::Processing, &[]));
+    assert!(session.queue.pay(0x1F03, Instant::now()), "still owed");
+}
+
+fn silent() -> Silence {
+    Silence::Silent {
+        last_frame: ms(314),
+    }
+}
+
+impl Harness {
+    /// The silence verdict at `t` ms, with the link up and nothing mismatched.
+    async fn silence_at(&self, t: u64) -> Silence {
+        self.at(t).await;
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        let s = self.state.borrow().clone();
+        assert!(matches!(s.link, LinkState::Connected { .. }), "at {t}");
+        assert_eq!(self.transport.mismatches(), Vec::<String>::new(), "at {t}");
+        s.silence
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_probe_at_60_seconds_and_a_reply_keeps_it_answering() {
+    let text = format!("{QCUE}60314 {OUT_BATTERY}\n60330 {BATTERY}\n");
+    let (h, _) = qcue_init(&text).await;
+    assert_eq!(h.silence_at(61_000).await, Silence::Answering);
+    let s = h.state.borrow().clone();
+    let left = part_battery(&s, Part::Left).unwrap();
+    assert!(matches!(
+        left,
+        Reading::Value { freshness, .. } if *freshness == snapshot_at(60_330)
+    ));
+    assert_eq!(h.silence_at(120_000).await, Silence::Answering);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_reply_shows_silent_and_nothing_is_asked_again() {
+    let text = format!("{QCUE}60314 {OUT_BATTERY}\n");
+    let (h, _) = qcue_init(&text).await;
+    assert_eq!(h.silence_at(65_200).await, Silence::Answering);
+    assert_eq!(h.silence_at(65_400).await, silent());
+    let shown = h.state.borrow().shown();
+    let stale = Freshness::Stale { since: ms(314) };
+    assert_eq!(
+        part_battery(&shown, Part::Left),
+        Some(&Reading::Value {
+            value: battery(70, None),
+            freshness: stale
+        })
+    );
+    assert_eq!(shown.bose.unwrap().multipoint, confirmed(true, stale));
+    assert_eq!(h.silence_at(400_000).await, silent());
+}
+
+#[tokio::test(start_paused = true)]
+async fn any_frame_lifts_the_silence() {
+    let text = format!("{QCUE}60314 {OUT_BATTERY}\n70000 in 01 18 03 01 00\n");
+    let (h, _) = qcue_init(&text).await;
+    assert_eq!(h.silence_at(69_000).await, silent());
+    assert_eq!(h.silence_at(70_100).await, Silence::Answering);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_that_drops_while_silent_clears_the_verdict() {
+    let text = format!("{QCUE}60314 {OUT_BATTERY}\n");
+    let mut h = start(&text, BoseModelId::QcUltraEarbuds, Some(100_000)).await;
+    h.until("silent", |s| s.silence != Silence::Answering).await;
+    let (s, _, _) = h.ended().await;
+    assert_eq!(s.silence, Silence::Answering);
+    assert!(matches!(s.link, LinkState::Lost { .. }));
+}
+
+// A write that waits while the device is judged silent stays pending in what the app draws: the
+// link is up, and its own window decides it.
+#[tokio::test(start_paused = true)]
+async fn a_pending_write_stays_pending_while_silent() {
+    let (_h, mut s) = qcue_init(QCUE).await;
+    let pending = WriteState::Pending {
+        requested: false,
+        last_confirmed: true,
+        since: ms(400),
+    };
+    let b = s.bose.as_mut().unwrap();
+    b.multipoint = Reading::Value {
+        value: pending.clone(),
+        freshness: live_at(400),
+    };
+    s.silence = silent();
+    assert_eq!(
+        s.shown().bose.unwrap().multipoint,
+        Reading::Value {
+            value: pending,
+            freshness: Freshness::Stale { since: ms(314) }
+        }
+    );
+}

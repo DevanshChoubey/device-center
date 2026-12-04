@@ -26,14 +26,14 @@ const TAG_LIKELY_PERCENT: u8 = 16;
 /// Draws a tag of `kind` with `text`.
 pub fn tag(ui: &mut Ui, text: &str, kind: TagKind, pal: &Palette) -> Response {
     let (fill, ink) = match kind {
-        TagKind::Plain => (pal.fill, pal.text_2),
+        TagKind::Plain => (pal.fill, pal.text_2a),
         TagKind::Ok => (
             mix(pal.green, TAG_FILL_PERCENT, Mix::Transparent),
-            pal.green,
+            pal.green_text,
         ),
         TagKind::Warn => (
             mix(pal.orange, TAG_FILL_PERCENT, Mix::Transparent),
-            pal.orange,
+            pal.orange_text,
         ),
         TagKind::Likely => (
             mix(pal.accent, TAG_LIKELY_PERCENT, Mix::Transparent),
