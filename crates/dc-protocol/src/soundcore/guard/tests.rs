@@ -3,10 +3,10 @@
 use super::*;
 use crate::soundcore::eq::{EqBlock, EqChange, PRESETS, apply};
 use crate::soundcore::frame::{Direction, Frame, FrameError, encode};
-use crate::soundcore::messages::MessageError;
+use crate::soundcore::messages::{
+    CycleSet, GestureAction, MessageError, SoundModes, SoundcoreAutoPowerOff,
+};
 use crate::soundcore::models::SOUNDCORE_MODELS;
-
-const CAPTURE: &str = include_str!("../captures/liberty_4_nc_08.61.txt");
 
 fn frame(command: u16) -> Frame {
     Frame {
@@ -16,31 +16,23 @@ fn frame(command: u16) -> Frame {
 }
 
 // Rule H2: every id we send has a second source besides BudsLink that gives the same id: a pinned
-// file and line with the date it was read, or a capture in which the earbuds answered that id.
+// file and line with the date it was read.
 #[test]
 fn every_sent_id_has_a_second_source_that_agrees() {
     for s in SENT_IDS {
         let label = format!("{:#06x} {}", s.id, s.budslink);
         assert!(!s.budslink.is_empty(), "{label}");
         assert!(s.second.agrees_id(s.id), "{label}");
-        match s.second {
-            Source::Command {
-                name, url, date, ..
-            } => {
-                assert!(!name.is_empty(), "{label}");
-                assert!(url.starts_with("https://") && url.contains("/blob/"));
-                assert!(url.contains("#L") && !url.contains("BudsLink"), "{label}");
-                assert_eq!(date, "2026-12-05", "{label}");
-            }
-            Source::Observed { capture } => {
-                assert!(capture.ends_with("captures/liberty_4_nc_08.61.txt"));
-                let answered = format!("\n< {:04x}", s.id);
-                assert!(CAPTURE.contains(&answered), "{label}: not in the capture");
-            }
-            Source::GalaxyBudsClient { .. }
-            | Source::Gadgetbridge { .. }
-            | Source::DerivedDoc { .. } => panic!("{label}: not a Soundcore source"),
-        }
+        let Source::Command {
+            name, url, date, ..
+        } = s.second
+        else {
+            panic!("{label}: no second source with a pinned line");
+        };
+        assert!(!name.is_empty(), "{label}");
+        assert!(url.starts_with("https://") && url.contains("/blob/"));
+        assert!(url.contains("#L") && !url.contains("BudsLink"), "{label}");
+        assert_eq!(date, "2026-12-05", "{label}");
     }
 }
 
@@ -114,5 +106,44 @@ fn only_the_disputed_preset_is_refused() {
         let next = apply(&block, EqChange::Preset(preset)).unwrap();
         let result = Request::SetEqualizer(Box::new(next)).frame(model);
         assert_eq!(result.is_err(), preset == EqPreset::Rock, "{preset:?}");
+    }
+}
+
+// A request is refused when its frame is built, before a write is marked pending, or not at all.
+#[test]
+fn every_request_is_refused_early_or_encodes() {
+    let model = SOUNDCORE_MODELS.first().unwrap();
+    let sound = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0]).unwrap();
+    let mut requests = vec![
+        Request::GetState,
+        Request::GetLdac,
+        Request::GetHosts,
+        Request::SetSoundModes(sound),
+        Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
+        Request::SetGesture {
+            button: model.button_order[0],
+            action: GestureAction::PlayPause,
+            current_raw: 0,
+        },
+        Request::SetCycle {
+            set: CycleSet::from_byte(3),
+            current_raw: 0x77,
+        },
+        Request::SetEqualizer(Box::new(EqBlock::decode(&[0; 71]).unwrap())),
+    ];
+    requests.extend(
+        model
+            .layout
+            .flags
+            .iter()
+            .map(|f| Request::SetFlag(f.flag, true)),
+    );
+    for request in requests {
+        match request.frame(model) {
+            Ok(frame) => assert!(encode(Direction::HostToDevice, &frame).is_ok()),
+            Err(error) => {
+                assert_eq!(request, Request::SetFlag(Flag::TouchLock, true), "{error}");
+            }
+        }
     }
 }

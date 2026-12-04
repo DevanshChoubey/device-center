@@ -226,7 +226,8 @@ models stay Untested.
   so the Add device page draws neutral earbuds).
 - The Liberty 5 Pro's protocol (tagged state): port it once BudsLink pull request 153 is merged or a
   capture exists.
-- The Rock preset's curve: settle it with a capture of the vendor's app, then turn it on.
+- The Rock preset's curve and the touch lock command (`04 86`): settle them with a capture of the vendor's
+  app, then turn them on.
 - Soundcore screens in the app (mock first, screen later): the app lists the device and says
   settings are in `dcx` (docs/m2-mock-gaps.md, G101).
 - Windows and macOS transport (neither has a Bluetooth backend yet).

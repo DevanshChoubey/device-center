@@ -286,10 +286,6 @@ fn encodes_flags_and_power_off() {
             "08 ee 00 00 00 01 8c 0b 00 01 8f",
         ),
         (
-            Request::SetFlag(Flag::TouchLock, true),
-            "08 ee 00 00 00 04 86 0b 00 01 8c",
-        ),
-        (
             Request::SetFlag(Flag::LowBatteryPrompt, false),
             "08 ee 00 00 00 10 82 0b 00 00 93",
         ),
@@ -342,19 +338,25 @@ fn encodes_gestures_cycle_and_gets() {
             "08 ee 00 00 00 04 81 0d 00 00 01 05 8e",
         ),
         (
-            Request::SetCycle(CycleSet {
-                noise_cancelling: true,
-                transparency: false,
-                normal: true,
-            }),
+            Request::SetCycle {
+                set: CycleSet {
+                    noise_cancelling: true,
+                    transparency: false,
+                    normal: true,
+                },
+                current_raw: 0x50,
+            },
             "08 ee 00 00 00 06 82 0b 00 55 de",
         ),
         (
-            Request::SetCycle(CycleSet {
-                noise_cancelling: true,
-                transparency: true,
-                normal: true,
-            }),
+            Request::SetCycle {
+                set: CycleSet {
+                    noise_cancelling: true,
+                    transparency: true,
+                    normal: true,
+                },
+                current_raw: 0x70,
+            },
             "08 ee 00 00 00 06 82 0b 00 77 00",
         ),
         (Request::GetState, "08 ee 00 00 00 01 01 0a 00 02"),
@@ -368,11 +370,14 @@ fn ranges_are_checked() {
     let refused = |request: Request| request.frame(model()).is_err();
     assert!(refused(modes(|m| m.manual_level = 0)));
     assert!(refused(modes(|m| m.manual_level = 6)));
-    assert!(refused(Request::SetCycle(CycleSet {
-        noise_cancelling: true,
-        transparency: false,
-        normal: false
-    })));
+    assert!(refused(Request::SetCycle {
+        set: CycleSet {
+            noise_cancelling: true,
+            transparency: false,
+            normal: false
+        },
+        current_raw: 0x00,
+    }));
     assert_eq!(
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(45)).frame(model()),
         Err(MessageError::NotOnModel {
@@ -401,18 +406,21 @@ fn no_sensitive_request_exists() {
         Request::GetLdac,
         Request::GetHosts,
         Request::SetSoundModes(state().sound_modes),
-        Request::SetFlag(Flag::TouchLock, true),
+        Request::SetFlag(Flag::TouchTone, true),
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
         Request::SetGesture {
             button: button(Press::Single, Side::Left),
             action: GestureAction::Next,
             current_raw: 0,
         },
-        Request::SetCycle(CycleSet {
-            noise_cancelling: true,
-            transparency: true,
-            normal: false,
-        }),
+        Request::SetCycle {
+            set: CycleSet {
+                noise_cancelling: true,
+                transparency: true,
+                normal: false,
+            },
+            current_raw: 0x00,
+        },
         Request::SetEqualizer(Box::new(state().equalizer)),
     ];
     // An exhaustive match: a new variant must be added here to compile.
@@ -425,7 +433,7 @@ fn no_sensitive_request_exists() {
             | Request::SetFlag(..)
             | Request::SetAutoPowerOff(_)
             | Request::SetGesture { .. }
-            | Request::SetCycle(_)
+            | Request::SetCycle { .. }
             | Request::SetEqualizer(_) => {}
         }
         let frame = request.frame(model()).expect("frame");
@@ -460,4 +468,25 @@ fn reported_bytes_are_carried_back_and_only_new_values_are_checked() {
     let mut on = modes;
     on.wind_noise = true;
     assert_eq!(on.encode(), Ok([0, 0x02, 0, 0, 1, 0, 0]));
+}
+
+// derived-doc: the high nibble is the cycle for one earbud alone (`OpenSCQ30`
+// `ambient_sound_mode_cycle.rs`, c395747), and a Liberty 4 NC reported different halves (`PairFree`
+// `A3947_04.88.txt`, 46e760b: 37). A change to the one must not change the other.
+#[test]
+fn the_cycle_for_one_earbud_is_kept() {
+    let request = Request::SetCycle {
+        set: CycleSet::from_byte(5),
+        current_raw: 0x37,
+    };
+    assert_eq!(request.frame(model()).unwrap().body, [0x35]);
+}
+
+// derived-doc: docs/soundcore-id-audit.md: only BudsLink's line has `04 86`.
+#[test]
+fn touch_lock_is_not_written() {
+    assert!(matches!(
+        Request::SetFlag(Flag::TouchLock, true).frame(model()),
+        Err(MessageError::Refused(Refusal::Disabled { .. }))
+    ));
 }

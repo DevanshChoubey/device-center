@@ -6,9 +6,9 @@
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
-use super::{NeverSentRange, OffModel, OffPreset, SentId};
+use super::{NeverSentRange, OffFlag, OffModel, OffPreset, SentId};
 use crate::soundcore::eq::EqPreset;
-use crate::soundcore::models::SoundcoreModelId;
+use crate::soundcore::models::{Flag, SoundcoreModelId};
 use crate::wire::Source;
 
 const fn sent(
@@ -148,14 +148,6 @@ pub const SENT_IDS: &[SentId] = &[
         0x1082,
         "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L112",
     ),
-    // Not in the vendor table (its app is older): the earbuds answered it in a published log.
-    SentId {
-        id: 0x0486,
-        budslink: "touch-lock",
-        second: Source::Observed {
-            capture: "crates/dc-protocol/src/soundcore/captures/liberty_4_nc_08.61.txt",
-        },
-    },
 ];
 
 /// Commands that must never be sent. Every one is in the vendor's command table except `0x0189`,
@@ -259,4 +251,13 @@ pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
     others: "the last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and \
              +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md)",
     reason: "sources disagree on this preset's curve, so this app does not set it",
+}];
+
+/// On/off settings that are shown but not written.
+pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
+    flag: Flag::TouchLock,
+    others: "04 86 is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's \
+             command table; Gadgetbridge sets a touch lock with 04 83. A captured Liberty 4 NC answers \
+             04 86, but no capture shows the setting change",
+    reason: "only one source has the command for touch lock, so this app does not change it",
 }];

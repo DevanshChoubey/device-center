@@ -97,6 +97,8 @@ pub(super) struct PendingWrite {
 pub(super) struct Carry<'a> {
     /// The equalizer block as the state reported it.
     pub(super) equalizer: Option<&'a EqBlock>,
+    /// The noise control cycle byte as the state reported it.
+    pub(super) cycle: Option<u8>,
 }
 
 /// Checks `setting` against the model and the readings and builds its request and the value the
@@ -168,7 +170,10 @@ pub(super) fn request_for(
         }
         SoundcoreSetting::NoiseCycle(set) => {
             usable(&readings.cycle, CYCLE)?;
-            (Request::SetCycle(set), Want::Cycle(set))
+            let current_raw = carry
+                .cycle
+                .ok_or(ApiError::StateUnknown { feature: CYCLE })?;
+            (Request::SetCycle { set, current_raw }, Want::Cycle(set))
         }
         SoundcoreSetting::Flag(flag, on) => {
             let slot = readings.flags.iter().find(|f| f.flag == flag).ok_or(
@@ -500,6 +505,7 @@ impl Session {
         let model = self.model;
         let carry = Carry {
             equalizer: self.equalizer.as_ref(),
+            cycle: self.cycle,
         };
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",

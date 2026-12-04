@@ -177,7 +177,11 @@ fn the_other_writes_are_built_the_same() {
     for body in bodies(0x0682) {
         let set = CycleSet::from_byte(body[0]);
         if set.count() >= 2 {
-            assert_eq!(built(Request::SetCycle(set)), body);
+            let request = Request::SetCycle {
+                set,
+                current_raw: body[0],
+            };
+            assert_eq!(built(request), body);
         }
     }
     let half_hour = SoundcoreAutoPowerOff::Minutes(30);
@@ -192,7 +196,6 @@ fn the_other_writes_are_built_the_same() {
         (Flag::SurroundSound, 0x0286),
         (Flag::AutoPlayPause, 0x0181),
         (Flag::WearingTone, 0x018C),
-        (Flag::TouchLock, 0x0486),
         (Flag::LowBatteryPrompt, 0x1082),
     ] {
         let captured = bodies(command);

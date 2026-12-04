@@ -212,7 +212,7 @@ frames are tested against a published capture of a real one):
   shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
 - A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
   case reports.
-- The Rock equalizer preset is shown and not set, because sources disagree on its curve. The low battery
+- The Rock equalizer preset and touch lock are shown and not set, because their sources are disputed. The low battery
   prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
 - Windows and macOS have no Bluetooth transport yet, so both models are — there.
 

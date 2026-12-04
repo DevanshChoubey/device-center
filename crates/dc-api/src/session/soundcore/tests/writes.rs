@@ -22,8 +22,9 @@ const SET_POWER_OFF_10: &str = "08 ee 00 00 00 01 86 0c 00 01 00 8a";
 // derived-upstream: soundcoreSocket.js setGesture :291-306 (single press, left, next), c7d169b,
 // from upstream's buildPacket under node (the protocol crate's `encodes_gestures_cycle_and_gets`).
 const SET_GESTURE_NEXT: &str = "08 ee 00 00 00 04 81 0d 00 00 02 03 8d";
-// the same, setAmbientCycle :308-310 with all three modes (mask 0x77)
-const SET_CYCLE_ALL: &str = "08 ee 00 00 00 06 82 0b 00 77 00";
+// the same, setAmbientCycle :308-310 with all three modes; the half for one earbud alone stays as the
+// fixture state reported it (0x33), see the protocol crate's `the_cycle_for_one_earbud_is_kept`
+const SET_CYCLE_ALL: &str = "08 ee 00 00 00 06 82 0b 00 37 c0";
 // derived-upstream: soundcoreConfig.js encodeSoundModes :102-113, c7d169b: the state's modes with
 // the ambient mode set to transparency (the protocol crate's `encodes_sound_modes`).
 const SET_TRANSPARENCY: &str = "08 ee 00 00 00 06 81 11 00 01 32 00 01 00 01 00 c3";
@@ -191,7 +192,7 @@ async fn a_gesture_is_confirmed_by_the_report() {
 
 #[tokio::test(start_paused = true)]
 async fn a_noise_cycle_is_confirmed_by_the_report() {
-    let report = state_with(body_write(125, 0x77));
+    let report = state_with(body_write(125, 0x37));
     let mut h = start(&write_fixture(SET_CYCLE_ALL, Some(&report)), None).await;
     h.init_done().await;
     h.at(1_000).await;

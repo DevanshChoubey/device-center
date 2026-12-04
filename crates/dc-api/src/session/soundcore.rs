@@ -187,6 +187,8 @@ struct Session {
     layout_not_ported: bool,
     /// The equalizer block of the last state that decoded, which an equalizer write is built on.
     equalizer: Option<EqBlock>,
+    /// The noise control cycle byte of that state, for the half a write keeps as reported.
+    cycle: Option<u8>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
     /// The silence timer: one host list request after 60 s with no frame (see [`probe`]).
@@ -230,6 +232,7 @@ impl Session {
             initialised: false,
             layout_not_ported: false,
             equalizer: None,
+            cycle: None,
             write: None,
             watchdog: Watchdog::new(Instant::now(), now),
             deferred: VecDeque::new(),
@@ -593,6 +596,7 @@ impl Session {
                 self.state
                     .send_modify(|s| apply_state(s, model, &state, freshness));
                 // an equalizer that does not decode is not a base for a write
+                self.cycle = Some(state.cycle);
                 self.equalizer = state.equalizer.state().ok().map(|_| state.equalizer);
             }
             Ok(Message::StateLayoutNotPorted { len }) => {
@@ -602,6 +606,7 @@ impl Session {
                 self.initialised = true;
                 self.layout_not_ported = true;
                 self.equalizer = None;
+                self.cycle = None;
                 self.state
                     .send_modify(|s| apply_layout_not_ported(s, model, len));
             }
@@ -665,6 +670,7 @@ impl Session {
                 self.state_count = self.state_count.wrapping_add(1);
                 self.pay_off();
                 self.equalizer = None;
+                self.cycle = None;
             }
             0x017F => self.ldac_due = None,
             0x0B01 => {

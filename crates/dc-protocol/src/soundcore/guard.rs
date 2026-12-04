@@ -9,7 +9,8 @@
 //!   not on [`SENT_IDS`].
 //! - [`super::messages::Request::frame`], the only way the session builds a frame, also refuses
 //!   every request to a model that is turned off ([`OFF_MODELS`]) and an equalizer preset whose
-//!   curve is disputed ([`OFF_PRESETS`]).
+//!   curve is disputed ([`OFF_PRESETS`]), and a switch whose command has no second source
+//!   ([`OFF_FLAGS`]).
 //!
 //! Both fail closed, for reads as for writes.
 
@@ -17,12 +18,12 @@ use thiserror::Error;
 
 use super::eq::EqPreset;
 use super::messages::Request;
-use super::models::{SoundcoreModel, SoundcoreModelId};
+use super::models::{Flag, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF_MODELS, OFF_PRESETS, SENT_IDS};
+pub use lists::{NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_PRESETS, SENT_IDS};
 
 /// One command id we deliberately send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +71,17 @@ pub struct OffPreset {
     pub reason: &'static str,
 }
 
+/// An on/off setting that is shown but not written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffFlag {
+    /// The setting.
+    pub flag: Flag,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
 /// Why the guard refused a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum Refusal {
@@ -81,7 +93,7 @@ pub enum Refusal {
         /// The vendor's name for it.
         name: &'static str,
     },
-    /// The model or the preset is turned off.
+    /// The model, the preset or the setting is turned off.
     #[error("{reason}")]
     Disabled {
         /// The reason shown to the user.
@@ -131,18 +143,30 @@ pub fn preset_off(preset: EqPreset) -> Option<&'static str> {
         .map(|o| o.reason)
 }
 
-/// Checks a request for the connected model: that the model, and an equalizer preset, is not
-/// turned off. The command id is checked when the frame is encoded.
+/// Why `flag` is not written, if it is not.
+#[must_use]
+pub fn flag_off(flag: Flag) -> Option<&'static str> {
+    OFF_FLAGS.iter().find(|o| o.flag == flag).map(|o| o.reason)
+}
+
+/// Checks a request for the connected model: that the model, an equalizer preset or an on/off
+/// setting is not turned off. The command id is checked by [`check`].
 ///
 /// # Errors
 /// [`Refusal::Disabled`] when the request must not be sent.
 pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Refusal> {
-    let preset = if let Request::SetEqualizer(block) = request {
-        Some(EqPreset::from_id(block.preset_id))
-    } else {
-        None
+    let off = match request {
+        Request::SetEqualizer(block) => preset_off(EqPreset::from_id(block.preset_id)),
+        Request::SetFlag(flag, _) => flag_off(*flag),
+        Request::GetState
+        | Request::GetLdac
+        | Request::GetHosts
+        | Request::SetSoundModes(_)
+        | Request::SetAutoPowerOff(_)
+        | Request::SetGesture { .. }
+        | Request::SetCycle { .. } => None,
     };
-    match model_off(model).or_else(|| preset.and_then(preset_off)) {
+    match model_off(model).or(off) {
         Some(reason) => Err(Refusal::Disabled { reason }),
         None => Ok(()),
     }

@@ -347,8 +347,14 @@ pub enum Request {
         /// The gesture byte as reported.
         current_raw: u8,
     },
-    /// Set the ambient cycle (`06 82`).
-    SetCycle(CycleSet),
+    /// Set the ambient cycle used while both earbuds are worn (`06 82`). `current_raw` is the byte
+    /// as reported: its high nibble is the cycle for one earbud alone, and is kept.
+    SetCycle {
+        /// The modes to cycle through.
+        set: CycleSet,
+        /// The cycle byte as reported.
+        current_raw: u8,
+    },
     /// Set the equalizer (`03 87`), from a block built by [`super::eq::apply`].
     SetEqualizer(Box<EqBlock>),
 }
@@ -367,6 +373,12 @@ impl Request {
     /// [`MessageError::Refused`] when the wire guard turns the request off on this model.
     pub fn frame(&self, model: &SoundcoreModel) -> Result<Frame, MessageError> {
         guard::check_request(self, model)?;
+        let frame = self.build(model)?;
+        guard::check(frame.command)?;
+        Ok(frame)
+    }
+
+    fn build(&self, model: &SoundcoreModel) -> Result<Frame, MessageError> {
         match self {
             Request::GetState => Ok(frame(cmd::STATE, Vec::new())),
             Request::GetLdac => Ok(frame(cmd::LDAC, Vec::new())),
@@ -419,15 +431,15 @@ impl Request {
                     ],
                 ))
             }
-            Request::SetCycle(set) => {
+            Request::SetCycle { set, current_raw } => {
                 if set.count() < 2 {
                     return Err(MessageError::OutOfRange {
                         what: "ambient cycle (needs two modes)",
                         raw: set.mask(),
                     });
                 }
-                let mask = set.mask();
-                Ok(frame(cmd::SET_AMBIENT_CYCLE, vec![(mask << 4) | mask]))
+                let body = vec![(current_raw & 0xF0) | set.mask()];
+                Ok(frame(cmd::SET_AMBIENT_CYCLE, body))
             }
             Request::SetEqualizer(block) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
         }

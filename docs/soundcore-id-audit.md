@@ -2,16 +2,16 @@
 
 Every command the Soundcore port sends, checked against a second source: the id, and the bytes after
 it. Written 2026-12-05. The lists are in `crates/dc-protocol/src/soundcore/guard/lists.rs` (`SENT_IDS`,
-`NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`); that file is the authority and `soundcore/guard/tests.rs`
+`NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
-**Result.** 16 command ids are sent, to the Liberty 4 NC only, all with a second source. The Liberty 5
-Pro is recognised and sent nothing. One equalizer preset (Rock) is shown but not set. The low battery
-prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on
+**Result.** 15 command ids are sent, to the Liberty 4 NC only, all with a second source. The Liberty 5
+Pro is recognised and sent nothing. Touch lock (`0x0486`) and one equalizer preset (Rock) are shown but
+not set. The low battery prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on
 no list is refused. No device of ours has answered any of this: the owner has no Soundcore hardware.
 
 The guard works in two steps: the id lists for every frame to the earbuds (`frame::encode`), then the
-model and preset lists (`Request::frame`, which the session uses for every frame). Only the recording
+model, preset and setting lists (`Request::frame`, which the session uses for every frame). Only the recording
 scrubber builds frames without the id lists (`frame::assemble`): it must be able to mask a recorded
 command that we never send.
 
@@ -46,7 +46,7 @@ after the id were checked.
 | `0x0681` | `SET_SOUND_MODES` | setAncDetailsCallback | [L75](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L75) | 7 bytes: capture, and the vendor's A3947 builder field by field |
 | `0x0186` | `SET_AUTO_POWER_OFF` | setMoreAutoPowerOffCallback | [L24](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L24) | on, time index: capture (`01 02` is 30 minutes) |
 | `0x0481` | `SET_BUTTON_ACTION` | setCustomBtnDetailsCallback | [L64](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L64) | side, press, action: capture, all four presses and both sides |
-| `0x0682` | `SET_AMBIENT_CYCLE` | setCustomBtnAncSelectedCallback | [L76](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L76) | the modes in both nibbles: capture |
+| `0x0682` | `SET_AMBIENT_CYCLE` | setCustomBtnAncSelectedCallback | [L76](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L76) | the modes in the low half, the high half as reported: capture, and see below |
 | `0x0387` | `SET_EQUALIZER` | N0, o() | [L61](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L61) | 93 bytes with the compressed curve: capture, 7 frames rebuilt byte for byte |
 | `0x1086` | `sound-leak-compensation` | setLeakySwitchCallback | [L116](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L116) | one byte, 0 or 1: capture |
 | `0x1085` | `gaming-mode` | setMediaModeSwitchCallback | [L115](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L115) | one byte, 0 or 1: capture |
@@ -55,16 +55,32 @@ after the id were checked.
 | `0x0181` | `auto-play-pause` | setMoreWearDetectionCallback | [L21](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L21) | one byte, 0 or 1: capture |
 | `0x018C` | `wearing-tone` | setInEarToneCallback | [L26](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L26) | one byte, 0 or 1: capture |
 | `0x1082` | `low-battery-prompt` | setLowBatteryAlertSwitchCallback | [L112](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L112) | one byte, 0 or 1: capture |
-| `0x0486` | `touch-lock` | not in the 3.3.0 table | the capture | one byte, 0 or 1: capture |
+
+The high half of the `0x0682` byte is the noise cycle for one earbud alone (OpenSCQ30), and a Liberty 4 NC
+reported different halves (`37`, PairFree). BudsLink overwrites both with the same modes; we keep the high
+half as reported, so a change does not touch what the user did not ask for.
 
 An equalizer write turns HearID off, as upstream and OpenSCQ30 do. The hearing profile is sent back as
 the earbuds reported it. `dcx set … soundcore --help` says so.
+
+## The state (`0x0101`, 159 bytes)
+
+Two captured Liberty 4 NC states (firmware 04.88 and 08.61) are 159 bytes and decode sensibly. How each
+offset is known:
+
+- **Seen changing in the log after a write of that setting:** the equalizer block, the sound modes, dual
+  connection (147), the volume limit (150).
+- **Checked by PairFree against the vendor's parser for this model:** the rest, up to the touch lock byte
+  (156) in app 3.3.0 and the low battery prompt (157) in 5.0.35.
+- **Never seen changing:** the eight on/off bytes and the touch controls. In the log each was set back before
+  the next state. If an offset were wrong, the write would show `Not confirmed`.
 
 ## Off
 
 | What | Why |
 | :--- | :--- |
 | Everything on the Liberty 5 Pro (A3956) | BudsLink gives it the Liberty 4 NC's 159-byte state. BudsLink's own [pull request 153](https://github.com/maniacx/BudsLink/pull/153) (tested on firmware 03.52), PairFree, DeskHub and soundcore-easychat-pause all have a tagged state of another length, and other sound mode bytes |
+| Changing touch lock (`0x0486`) | The id is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's table; Gadgetbridge uses `0x0483`. The captured earbuds answer `0x0486`, but no capture shows the setting change. BudsLink's independence of OpenSCQ30 is not shown for it |
 | Setting the Rock preset (17) | The last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and +3 dB in the vendor's app 3.3.0. The name is shown. The other 21 presets agree |
 | The low battery prompt, except on firmware 03.81 to 03.99 and 04.81 or newer | The vendor's app has it only there |
 | Volume limit, LDAC, dual connection and paired devices | Read only (owner ruling, 2026-11-30) |
