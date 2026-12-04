@@ -393,6 +393,17 @@ impl Session {
         }
     }
 
+    /// The device is working on `function`: if that is the write in flight, it is not read back.
+    pub(super) fn answer_is_coming(&mut self, function: u16) {
+        if self
+            .write
+            .as_ref()
+            .is_some_and(|w| !w.awaiting && request_function(&w.current) == function)
+        {
+            self.queue.drop_waiting();
+        }
+    }
+
     /// The device answered the write's function with an error: not confirmed.
     pub(super) fn write_error(&mut self, function: u16) {
         let waits = self

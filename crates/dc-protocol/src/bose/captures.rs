@@ -205,3 +205,27 @@ fn a_longer_auto_power_off_reply_is_not_read_as_minutes() {
     frame.payload = vec![0x3C, 0x00, 0x01];
     assert!(decode(&frame, model).is_err());
 }
+
+// observed: QuietComfort Headphones (4075), firmware 1.0.6, Linux, 2026-11-23: it accepts the
+// subscription with a five-byte list. The list is big-endian, so the blocks we know are its last four
+// bytes, the same ones that were asked for.
+#[test]
+fn a_five_byte_list_of_notification_blocks_keeps_its_last_four() {
+    let model = model_by_id(BoseModelId::QcUltraEarbuds);
+    let all = frames(QC_HEADPHONES);
+    let reply = all
+        .iter()
+        .find(|c| !c.sent && c.frame.function == f::NOTIFICATIONS)
+        .unwrap();
+    assert_eq!(reply.frame.payload.len(), 5);
+    let asked = [0x80, 0x00, 0x02, 0x33];
+    assert_eq!(
+        decode(&reply.frame, model),
+        Ok(Message::Notifications(asked))
+    );
+    let mut other = reply.frame.clone();
+    other.payload = vec![0x00, 0x3E];
+    assert!(decode(&other, model).is_err(), "no guess for other lengths");
+    other.payload = vec![0; 6];
+    assert!(decode(&other, model).is_err(), "no guess for other lengths");
+}

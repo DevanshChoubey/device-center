@@ -76,7 +76,10 @@ vendor's app expects the same ("SET_GET replies with the same STATUS", earshot, 
 A Noise Cancelling Headphones 700 applies a write but answers it only once it accepted the notification
 subscription (bosectl `NOTES.md`, `d712d95`). We subscribe the earbuds, but with a set of blocks that is in no
 capture. If they do not accept the block of a setting, its write is followed by one GET, and the answer to that
-decides it (`session/bose/read_back.rs`). Every capture shows a GET answered after connecting.
+decides it (`session/bose/read_back.rs`). Every capture shows GETs answered after connecting. What the earbuds
+accepted is read from their reply, a big-endian list of blocks: five bytes in the capture of a 4075, four on a QC
+Ultra Headphones (bose-rfcomm). The reply of the QC Ultra Earbuds is in no capture; a list of another length counts
+as not accepted.
 
 `session/bose/tests/confirm.rs` covers a device that only acknowledges, one that resends an old report, one that
 answers late, one that sends reports nobody asked for, and one that is not subscribed. An old report that arrives

@@ -356,6 +356,7 @@ impl Session {
         self.heard();
         // "Working on it": the answer is still to come (`captures/qc_headphones_1.0.6.txt`).
         if frame.operator == Operator::Processing {
+            self.answer_is_coming(frame.function);
             return;
         }
         let decoded = decode(frame, self.model);

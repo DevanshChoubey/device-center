@@ -145,7 +145,8 @@ impl Queue {
         }
     }
 
-    /// Drops the read-back still waiting behind a write that was answered.
+    /// Drops the read-back still waiting behind a write that was answered. Nothing else can wait
+    /// here: a write starts on an idle queue, and reads and the silence probe hold off until it ends.
     pub(crate) fn drop_waiting(&mut self) {
         self.waiting.clear();
     }

@@ -156,3 +156,28 @@ async fn equalizer_bands_are_read_back_one_by_one() {
     assert_eq!(result, Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// observed for the order START, PROCESSING, RESULT: QuietComfort Headphones (4075), firmware 1.0.6,
+// Linux, 2026-11-23. The answer is on its way after PROCESSING, so nothing is read mid-switch. That
+// the RESULT can take longer than the queue time is not observed.
+#[tokio::test(start_paused = true)]
+async fn a_switch_in_progress_is_not_read_back() {
+    let tail = "1000 out 1f 03 05 02 01 00\n1008 in 1f 03 07 00\n1400 in 1f 03 06 01 01\n";
+    let h = earbuds("20 in 09 02 04 01 06", tail).await;
+    let result = write(&h, 1000, BoseSetting::AudioMode(1)).await;
+    assert_eq!(result, Ok(WriteOutcome::Confirmed));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// observed: the same device accepts the subscription with a five-byte list. It is subscribed, so a
+// write that is answered late is not read back.
+#[tokio::test(start_paused = true)]
+async fn a_five_byte_subscription_reply_counts() {
+    let tail = "1000 out 05 0f 02 01 01\n1600 in 05 0f 03 01 01\n";
+    let h = earbuds("20 in 09 02 03 05 00 80 00 02 27", tail).await;
+    let result = write(&h, 1000, BoseSetting::Spatial(SpatialMode::Still)).await;
+    assert_eq!(result, Ok(WriteOutcome::Confirmed));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

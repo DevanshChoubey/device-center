@@ -904,9 +904,11 @@ fn decode_payload(function: u16, p: &[u8], model: &BoseModel) -> Result<Message,
     let flag0 = first & 1 == 1;
     Ok(match function {
         f::NOTIFICATIONS => match p {
-            [a, b, c2, d, ..] => Message::Notifications([*a, *b, *c2, *d]),
+            // A big-endian list, five bytes on some models (`captures/qc_headphones_1.0.6.txt`):
+            // blocks 0 to 31 are its last four.
+            [a, b, c2, d] | [_, a, b, c2, d] => Message::Notifications([*a, *b, *c2, *d]),
             _ => {
-                return Err(MessageError::TooShort {
+                return Err(MessageError::BadLength {
                     what: "notifications",
                     len,
                 });
