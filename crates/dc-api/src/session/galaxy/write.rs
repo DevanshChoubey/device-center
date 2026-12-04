@@ -7,10 +7,11 @@
 //! reports.
 //!
 //! Galaxy has no per-setting GET (plan call 1). A write sends the SET once and then one 0x61. It
-//! is `Confirmed` by the first report of that setting, an extended status or its update push
-//! (0x77, 0x84, 0x90, 0x92), when the report equals the request. A report that differs ends it
-//! as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same way.
-//! The SET is never re-sent. The 0x42 ACK carries no value and settles nothing.
+//! is `Confirmed` by the earbuds' acknowledgement (0x42) of exactly that setting and value, or by
+//! the first report of that setting, an extended status or its update push (0x77, 0x84, 0x90,
+//! 0x92), when the report equals the request. A report that differs ends it as `NotConfirmed` and
+//! the reported value is shown; 5 s without either ends it the same way. The SET is never
+//! re-sent. An acknowledgement with no value, or another one, settles nothing.
 //!
 //! A write of the value a reading already shows is still sent: any report that follows shows
 //! the device's value, so `Confirmed` says the device holds it now, which is what the user
@@ -31,7 +32,7 @@ use tracing::debug;
 use super::values::touch_hold;
 use super::{Session, Stop};
 use crate::galaxy_snapshot::GalaxyReadings;
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
@@ -301,6 +302,8 @@ trait Slot {
     fn is_confirmed(&self) -> bool;
     /// No report came in time: a pending write becomes not confirmed.
     fn time_out(&mut self);
+    /// The device acknowledged the requested value: it is the confirmed one now.
+    fn acknowledge(&mut self, freshness: Freshness);
 }
 
 struct Target<'a, T> {
@@ -346,6 +349,10 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
 
     fn time_out(&mut self) {
         update(self.reading, time_out);
+    }
+
+    fn acknowledge(&mut self, freshness: Freshness) {
+        observe(self.reading, self.want.clone(), freshness);
     }
 }
 
@@ -428,6 +435,7 @@ impl Session {
             quarantined: false,
             reply,
         });
+        self.unacknowledged = Some(request.clone());
         self.send(&request).await?;
         let deadline = self.request_status().await?;
         let reported = self.pump_until(deadline, Self::settled).await?;
@@ -488,6 +496,26 @@ impl Session {
         });
         debug!(ok = result.is_ok(), "write requested");
         result
+    }
+
+    /// An acknowledgement (0x42) of `id` with `value`. When it names the last SET and its value the
+    /// reading shows that value as confirmed, which settles the write in flight (or corrects the
+    /// reading of one a resent status just ended). Returns whether it did.
+    pub(super) fn acknowledge(&mut self, id: u8, value: &[u8], freshness: Freshness) -> bool {
+        let model = self.model;
+        let Some(request) = self
+            .unacknowledged
+            .take_if(|r| r.acknowledged_by(model, id, value))
+        else {
+            return false;
+        };
+        self.state.send_modify(|s| {
+            if let Some(mut slot) = s.galaxy.as_mut().and_then(|g| slot(g, model, &request)) {
+                slot.acknowledge(freshness);
+            }
+        });
+        self.note_newer(request);
+        true
     }
 
     /// Whether the write in flight no longer waits: the device reported on its reading.

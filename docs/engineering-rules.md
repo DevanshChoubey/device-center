@@ -229,4 +229,9 @@ what we may send is data, checked in production.
    else, we do not guess a corrected value: the command stays disabled until a capture settles it.
 4. The guard tests are never loosened, skipped or deleted to get green. Adding a command to an
    allowlist is a reviewed safety decision in its own change, with the second source named.
-
+5. A write is confirmed only by a message the device is known to send: an observed capture, or a
+   second source, must show that it answers the read-back on demand after connecting, or which
+   acknowledgement carries the value. v0.1.5 waited for a status the Galaxy Buds Pro never send, so
+   every change that worked was reported as failed. Each brand's session tests cover a device that
+   only acknowledges, one that resends old messages, one that answers late and one that sends
+   updates nobody asked for.

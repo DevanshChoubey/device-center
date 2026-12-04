@@ -22,12 +22,13 @@ use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
     GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS, RANGE_MARGIN, RANGE_THUMB,
     SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
+    STATUS_LINE_PAD_BOTTOM,
 };
 use crate::theme::text::{HERO_MODEL, HERO_NAME, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::{GALAXY_TONE, Palette};
 use crate::view::device::{art_for, display_name, model_label};
-use crate::view::galaxy::GalaxyStatus;
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
+use crate::view::galaxy::{GalaxyStatus, WriteLine};
 use crate::view::headphones::{hero_is_off, hero_tone};
 use crate::view::loading::more_row_width;
 use crate::view::time::Now;
@@ -306,11 +307,14 @@ fn listening(
                 AmbView::Missing(why) => missing_row(ui, "Ambient level", why, svgs, pal),
             }
         }
-        if (mode.anc.is_some() || mode.amb.is_some())
-            && write_line(ui, &mode.line, mode.line_enabled, pal)
-            && let Some(retry) = mode.line_retry
-        {
-            ask(retry);
+        if mode.anc.is_some() || mode.amb.is_some() {
+            let again = write_line(ui, &mode.line, mode.line_enabled, pal);
+            if !matches!(mode.line, WriteLine::None) {
+                ui.add_space(STATUS_LINE_PAD_BOTTOM);
+            }
+            if let (true, Some(retry)) = (again, mode.line_retry) {
+                ask(retry);
+            }
         }
     });
     intent

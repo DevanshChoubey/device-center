@@ -248,11 +248,13 @@ pub enum Message {
     Touch(TouchAndHold),
     /// The firmware version (0x68).
     Firmware(String),
-    /// An acknowledgement (0x42). `id` is the first payload byte, which upstream does not read;
-    /// it is not verified to be the acknowledged id, so it never confirms a write on its own.
+    /// An acknowledgement (0x42): the id of the message the earbuds took, then the value they took
+    /// (see [`Request::acknowledged_by`]). Upstream ignores it.
     Ack {
-        /// First payload byte.
+        /// The acknowledged message id.
         id: u8,
+        /// What follows it: the value, in the layout of the request. Empty when there is none.
+        value: Vec<u8>,
     },
     /// A message we do not decode; only the id and length are kept (rule A9).
     Unknown {
@@ -460,6 +462,7 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
         id::FIRMWARE => Message::Firmware(firmware(frame)?),
         id::ACK => Message::Ack {
             id: require(frame, 0)?,
+            value: frame.payload.get(1..).unwrap_or_default().to_vec(),
         },
         other => Message::Unknown {
             id: other,
@@ -649,6 +652,37 @@ impl Request {
         };
         check_sent(id)?;
         Ok(Frame { id, payload })
+    }
+
+    /// Whether an acknowledgement (0x42) of `id` with `value` says the earbuds took this setting.
+    ///
+    /// It must name this request's id and start with every byte this request sent; some carry
+    /// more after them. Observed on a Galaxy Buds Pro for noise control (2026-12-05). For the
+    /// other settings the value's place is `GalaxyBudsClient`'s `AcknowledgementDecoder`, commit
+    /// da9da2783f865b97c560e78c5153bc0228c72674, which reads none for the stereo balance, so an
+    /// acknowledgement does not confirm that one.
+    #[must_use]
+    pub fn acknowledged_by(&self, model: &GalaxyModel, id: u8, value: &[u8]) -> bool {
+        match self {
+            Request::SetNoiseControl(_)
+            | Request::SetAmbientLevel(_)
+            | Request::SetAncLevel(_)
+            | Request::SetTouchLock(_)
+            | Request::SetTouch(_)
+            | Request::SetNoiseCycle(_)
+            | Request::SetDetectConversations(_)
+            | Request::SetConversationTimeout(_)
+            | Request::SetSidetone(_)
+            | Request::SetOneEarbud(_)
+            | Request::SetOutsideDoubleTap(_)
+            | Request::SetAmbientCustom(_) => self.frame(model).is_ok_and(|sent| {
+                sent.id == id && !sent.payload.is_empty() && value.starts_with(&sent.payload)
+            }),
+            Request::ExtendedStatus
+            | Request::ManagerInfo
+            | Request::SetEq(_)
+            | Request::SetStereoBalance(_) => false,
+        }
     }
 }
 
