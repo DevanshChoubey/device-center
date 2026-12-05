@@ -411,10 +411,16 @@ async fn airpods_readings() {
             "battery_left": { "percent": 99, "charging": true },
             "battery_right": { "percent": 100, "charging": false },
             "battery_case": { "percent": 17, "charging": false },
-            "noise_control": "noise-cancelling", "conversational_awareness": true,
+            "noise_control": "noise-cancelling",
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");
+    // Reported once at connect and never on a change (librepods `docs/AAP Definitions.md` L138).
+    assert_eq!(r["conversational_awareness"]["state"], "unsupported");
+    assert_eq!(
+        r["conversational_awareness"]["reason"],
+        "the earbuds report it only when they connect, not when it changes"
+    );
 }
 
 // derived-upstream: the values are those of the dcx test

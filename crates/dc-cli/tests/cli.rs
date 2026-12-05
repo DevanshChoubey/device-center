@@ -1766,7 +1766,11 @@ fn airpods_pro_2_status_and_noise_control_report() {
         ("Battery, right", "100%"),
         ("Battery, case", "17%"),
         ("Noise control", "Noise cancelling"),
-        ("Conversational awareness", "On"),
+        // Reported once at connect, never on a change (librepods L138): not shown as a value.
+        (
+            "Conversational awareness",
+            "—  the earbuds report it only when they connect, not when it changes",
+        ),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");

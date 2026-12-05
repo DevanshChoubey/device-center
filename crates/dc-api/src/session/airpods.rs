@@ -167,7 +167,6 @@ impl Session {
             }
             if let Some(a) = s.airpods.as_mut() {
                 not_read_yet(&mut a.noise_control);
-                not_read_yet(&mut a.conversational_awareness);
             }
         });
     }
@@ -211,7 +210,6 @@ impl Session {
                 }
                 if let Some(a) = s.airpods.as_mut() {
                     no_reply(&mut a.noise_control);
-                    no_reply(&mut a.conversational_awareness);
                 }
             });
         }
@@ -239,20 +237,9 @@ impl Session {
                     self.noise_control(mode, freshness);
                 }
             }
-            Message::ConversationalAwareness(on) => {
-                self.initialised = true;
-                if self.model.conversational_awareness {
-                    self.readings(|a| {
-                        a.conversational_awareness = match on {
-                            Ok(value) => Reading::Value { value, freshness },
-                            Err(raw) => Reading::Error(ReadError::InvalidValue {
-                                what: "conversational awareness setting",
-                                raw: u32::from(raw),
-                            }),
-                        };
-                    });
-                }
-            }
+            // Reported once, when reports are asked for, and never on a change (librepods
+            // `docs/AAP Definitions.md` L138), so it is not shown: the reading stays `Unsupported`.
+            Message::ConversationalAwareness(_) => self.initialised = true,
         }
     }
 

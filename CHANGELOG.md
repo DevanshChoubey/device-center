@@ -13,7 +13,7 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   gestures, waiting for the earbuds to read the new value back. The app shows the battery and points at `dcx`.
 
 - Apple AirPods and Beats, 30 models (not checked on a real device): `dcx status` shows the batteries and charging,
-  and noise control and conversational awareness on the models that have them. `dcx set <device> airpods
+  and noise control on the models that have it. `dcx set <device> airpods
   noise-control …` sets off, noise cancelling or transparency, waiting for the device to report the new mode. The
   app shows the batteries and points at `dcx`. The link is a new kind for this app: an L2CAP channel (Linux).
 

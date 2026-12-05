@@ -34,6 +34,7 @@ const BATTERY_MAX: &str = "in 04 00 04 00 04 00 01 01 01 50 01 01";
 const NC: &str = "in 04 00 04 00 09 00 0d 02 00 00 00";
 const TRANSPARENCY: &str = "in 04 00 04 00 09 00 0d 03 00 00 00";
 const ADAPTIVE: &str = "in 04 00 04 00 09 00 0d 04 00 00 00";
+const CA_REASON: &str = "the earbuds report it only when they connect, not when it changes";
 const UNKNOWN_MODE: &str = "in 04 00 04 00 09 00 0d 09 00 00 00";
 const CA_ON: &str = "in 04 00 04 00 09 00 28 01 00 00 00";
 const TO_TRANSPARENCY: &str = "out 04 00 04 00 09 00 0d 03 00 00 00";
@@ -181,11 +182,12 @@ async fn an_airpods_pro_2_is_read_from_its_reports() {
             freshness: live
         }
     );
+    // librepods L138: conversational awareness is reported once, after the request for reports,
+    // and never when it changes, so a value read at connect cannot be shown as current (rule A1).
     assert_eq!(
         r.conversational_awareness,
-        Reading::Value {
-            value: true,
-            freshness: live
+        Reading::Unsupported {
+            reason: CA_REASON.to_owned()
         }
     );
     e.check();
@@ -229,7 +231,9 @@ async fn a_silent_device_is_no_reply_and_stays_connected() {
     assert_eq!(r.noise_control, Reading::Error(ReadError::NoReply));
     assert_eq!(
         r.conversational_awareness,
-        Reading::Error(ReadError::NoReply)
+        Reading::Unsupported {
+            reason: CA_REASON.to_owned()
+        }
     );
     e.check();
 }

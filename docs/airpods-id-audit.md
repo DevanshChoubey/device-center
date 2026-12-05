@@ -6,8 +6,8 @@ tests check it.
 
 **Result.** Three packets are sent: the handshake, the request for reports and the noise control change (off, noise
 cancelling, transparency). 30 models are recognised from the Apple product id in the modalias. The batteries and
-charging are read on every model; noise control and conversational awareness are read on the models BudsLink gives
-them. Noise control is changed in `dcx`. The link is an L2CAP channel, a new kind of link for this app. The owner has
+charging are read on every model, and noise control on the models BudsLink gives it; noise control is changed in
+`dcx`. Conversational awareness is not shown: the device reports it only once, at connect. The link is an L2CAP channel, a new kind of link for this app. The owner has
 no AirPods or Beats, and nothing here has been tried on a real device.
 
 ## Sources
@@ -72,7 +72,7 @@ sources send or say works. Mode `04` (adaptive) is refused by the guard.
 | Handshake answer | Starts `01 00 04 00`; nothing waits for it, and a recording keeps it whole only at exactly 4 bytes | BudsLink `airpodsConfig.js:146-147` only |
 | Battery (`04`) | Count (1 to 3), then per part `component 01 level status 01`. Component `01` single, `02` right, `04` left, `08` case. Status `00` unknown, `01` charging, `02` not charging, `04` disconnected | librepods L50-L72; MagicPodsCore `AapBatteryType.h:12-13` |
 | Noise control (`09`, setting `0D`) | `01` off, `02` noise cancelling, `03` transparency, `04` adaptive | librepods L98-L106; MagicPodsCore `AapAncMode.h:14-17` |
-| Conversational awareness (`09`, setting `28`) | `01` on, `02` off; sent once after the request for reports, not on a change | librepods L138-L156 |
+| Conversational awareness (`09`, setting `28`) | `01` on, `02` off; sent once after the request for reports, not on a change. Decoded, and not shown (below) | librepods L138-L156 |
 
 A level of `FF` is "not reported", a level above 100 is invalid (unknown is never 0%). A part a report leaves out
 keeps its value; a cell for a part the model does not have (a case on headphones) is ignored. librepods' own example
@@ -91,8 +91,8 @@ second source lists features per model.
 | Models | Batteries | Noise control | Conversational awareness |
 | :--- | :--- | :--- | :--- |
 | AirPods Pro (`200E`), Beats Fit Pro (`2012`), Beats Studio Buds Plus (`2016`), Powerbeats Fit (`202F`) | left, right, case | off, noise cancelling, transparency | no |
-| AirPods 4th Gen with ANC (`201B`) | left, right, case | off, noise cancelling, transparency | read |
-| AirPods Pro 2nd Gen (`2014`), Pro 2nd Gen USB-C (`2024`), Pro 3rd Gen (`2027`), AirPods 5th Gen (`2036`), 5th Gen with Wireless Charging Case (`2030`) | left, right, case | noise cancelling, transparency (off is read, not set) | read |
+| AirPods 4th Gen with ANC (`201B`) | left, right, case | off, noise cancelling, transparency | has it; not shown |
+| AirPods Pro 2nd Gen (`2014`), Pro 2nd Gen USB-C (`2024`), Pro 3rd Gen (`2027`), AirPods 5th Gen (`2036`), 5th Gen with Wireless Charging Case (`2030`) | left, right, case | noise cancelling, transparency (off is read, not set) | has it; not shown |
 | AirPods Max (`200A`), Max USB-C (`201F`), Max 2 (`202D`), Beats Studio Pro (`2017`) | one | off, noise cancelling, transparency | no |
 | AirPods 1st, 2nd, 3rd, 4th Gen, Beats Solo Buds, Studio Buds, Powerbeats Pro, Pro 2 | left, right, case | none | no |
 | Beats Solo 3, Solo 4, Solo Pro, Studio 3 | one | none | no |
@@ -118,6 +118,10 @@ report late and report a change nobody asked for.
 
 ## Left out
 
+- **Conversational awareness.** librepods (L138) says the device reports it once, after the request for reports,
+  and not when it changes (on the phone, say). A value read at connect could then be shown as current after it
+  changed (rule A1), so the reading is `Unsupported` with the reason "the earbuds report it only when they connect,
+  not when it changes", as Cambridge Audio's noise control. No source shows a report on a change. It is never set.
 - **Ear detection.** The sources name the earbuds primary and secondary, not left and right, so it cannot be shown
   per earbud.
 - **Silence check.** None (rule H6): an idle device sends nothing.
@@ -130,8 +134,6 @@ report late and report a change nobody asked for.
   value both have.
 - **Hardware.** Nothing has been tried on a real device. The first test is whether BlueZ lets `dcx` open PSM `0x1001`
   while the audio profile is connected.
-- **Owner decisions.**
-  1. Whether to send the specific features packet (`4D`), whose bytes differ between the sources, so that adaptive
-     can be set.
-  2. Whether to offer off on the five models above, where BudsLink makes it depend on a setting the device does not
-     report.
+- **Rulings (2026-12-05).** The specific features packet (`4D`) stays out, as its bytes differ between the sources
+  (rule H2), so adaptive is read only. Off stays out on the five models above. Conversational awareness is
+  `Unsupported` (Left out).

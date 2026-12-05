@@ -486,7 +486,9 @@ check that no address or serial is left).
   `74ec2172-0bad-4d01-8f77-997b2be0722a` and the product id in the modalias (`bluetoothctl info`).
 - Does the link open (L2CAP PSM `0x1001`) while the audio plays? If `dcx status` says it cannot connect, report the
   error.
-- Does `dcx status` show both earbuds, the case, charging, noise control and conversational awareness within 5 s?
+- Does `dcx status` show both earbuds, the case, charging and noise control within 5 s?
+- Change conversational awareness on a phone while `dcx record` runs: does any `09 00 28` packet come? If so,
+  it can be shown (today it is unsupported, `docs/airpods-id-audit.md`).
 - Does `dcx set <id> airpods noise-control transparency` confirm within 5 s, and does the sound change? And
   `noise-cancelling`? `off` must be refused on this model.
 - Change the mode with a long press on the stem: does `dcx watch` show it?

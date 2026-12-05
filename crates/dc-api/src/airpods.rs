@@ -15,13 +15,18 @@ use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
 
+/// Why conversational awareness is not shown on a model that has it.
+const CONVERSATIONAL_AWARENESS: &str =
+    "the earbuds report it only when they connect, not when it changes";
+
 /// The readings only AirPods and Beats have.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AirpodsReadings {
     /// The noise control mode. Adaptive is read, never set.
     pub noise_control: Reading<WriteState<NoiseMode>>,
-    /// Whether conversational awareness is on. It is read, never changed: the device does not
-    /// report a change.
+    /// Conversational awareness: always `Unsupported`. The device reports it once, when reports
+    /// are asked for, and never when it changes, so a value read at connect could be shown as
+    /// current after it changed (rule A1).
     pub conversational_awareness: Reading<bool>,
 }
 
@@ -110,7 +115,9 @@ impl AirpodsReadings {
                 None => lacks(model, "noise control"),
             },
             conversational_awareness: if model.conversational_awareness {
-                Reading::Error(why.clone())
+                Reading::Unsupported {
+                    reason: CONVERSATIONAL_AWARENESS.to_owned(),
+                }
             } else {
                 lacks(model, "conversational awareness")
             },
@@ -121,9 +128,6 @@ impl AirpodsReadings {
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         update(&mut self.noise_control, |old| {
             if end_writes { time_out(old) } else { old }.make_stale(since)
-        });
-        update(&mut self.conversational_awareness, |old| {
-            old.make_stale(since)
         });
     }
 }
