@@ -891,6 +891,9 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
 /// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
 /// Galaxy device with a ported session and no supervisor yet.
 async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
+    for entry in shared.devices().values_mut() {
+        entry.link.listing_starts();
+    }
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,
         Err(error) => {

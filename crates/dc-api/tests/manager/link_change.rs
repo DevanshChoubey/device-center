@@ -75,8 +75,9 @@ async fn only_the_os_event_confirms_a_disconnect() {
     assert_eq!(t.link_calls(), vec![(false, 0)]);
 }
 
+// Ruling 2026-12-05: a listing is also a report from the OS, so a lost event is not a failed change.
 #[tokio::test(start_paused = true)]
-async fn a_listing_without_the_event_does_not_confirm() {
+async fn a_listing_read_5_s_after_the_call_confirms_when_the_event_is_lost() {
     let t = scripted();
     let mut h = start(t.clone());
     let s = h.first("init", init_done).await;
@@ -84,6 +85,48 @@ async fn a_listing_without_the_event_does_not_confirm() {
     asked(&t).await;
     t.inner.set_connected(false);
     t.inject(TransportEvent::Changed(ADDR)).await;
+    sleep(Duration::from_millis(4500)).await;
+    assert!(unanswered(&ticket));
+    sleep(Duration::from_millis(1000)).await;
+    assert_eq!(ticket.poll(), Some(Ok(LinkChange::Changed)));
+    assert!(not_connected(&h.devices()[0]), "{:?}", h.devices()[0].link);
+    assert_eq!(t.opens().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_that_listing_only_the_event_confirms() {
+    let t = scripted();
+    let mut h = start(t.clone());
+    let s = h.first("init", init_done).await;
+    let ticket = h.manager().disconnect(&s.id);
+    asked(&t).await;
+    sleep(Duration::from_secs(8)).await;
+    assert!(unanswered(&ticket));
+    t.inner.set_connected(false);
+    t.inject(TransportEvent::Changed(ADDR)).await;
+    assert_eq!(
+        answer(&ticket).await,
+        Err(ApiError::LinkNotConfirmed { connected: false })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listing_read_before_the_call_does_not_confirm() {
+    let t = scripted();
+    *t.modalias.lock().unwrap() = None;
+    let mut h = start(t.clone());
+    let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+    // The manager reads "not connected" now and gets it in 7 s, after the 5 s wait is over.
+    t.inner.set_connected(false);
+    t.listing_delay_ms.store(7000, Ordering::SeqCst);
+    t.inject(TransportEvent::Changed(ADDR)).await;
+    sleep(Duration::from_millis(100)).await;
+    t.listing_delay_ms.store(0, Ordering::SeqCst);
+    t.inner.set_connected(true);
+    let ticket = h.manager().disconnect(&s.id);
+    asked(&t).await;
+    sleep(Duration::from_secs(10)).await;
+    assert!(unanswered(&ticket), "{:?}", ticket.poll());
     assert_eq!(
         answer(&ticket).await,
         Err(ApiError::LinkNotConfirmed { connected: false })

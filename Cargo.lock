@@ -1059,6 +1059,7 @@ dependencies = [
  "dc-protocol",
  "dc-transport",
  "getrandom",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1092,6 +1093,7 @@ dependencies = [
  "dc-api",
  "dc-core",
  "jiff",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
