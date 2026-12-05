@@ -1,8 +1,10 @@
 //! Connecting and disconnecting a paired device on request.
 //!
 //! A change counts only when the OS reports it: its connection event for the device, and a
-//! listing after that event that agrees (rule A5). The answer to the call itself confirms
-//! nothing, and nothing is retried.
+//! listing after that event that agrees (rule A5). Events can be lost, and a listing is a report
+//! from the OS too: when the call succeeded and no event has come [`EVENT_WAIT`] later, one listing
+//! started then may confirm alone. The answer to the call itself confirms nothing, and nothing is
+//! retried.
 //!
 //! Opening a control channel can bring a device back (BlueZ `ConnectProfile`), so while a
 //! disconnect waits for its answer no supervisor opens one: an open in flight is dropped first,
@@ -24,6 +26,9 @@ use crate::{ApiError, DeviceSnapshot};
 /// How long one request may take, from the call to the OS reporting the change. Our choice: longer
 /// than BlueZ needs to give up on a device that is switched off.
 const CHANGE_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long after a successful call the event may take before a new listing is read for it.
+const EVENT_WAIT: Duration = Duration::from_secs(5);
 
 const NOT_HERE: &str = "connecting and disconnecting devices is not available on this system";
 
@@ -47,11 +52,23 @@ enum Phase {
     Disconnected,
 }
 
+/// What lets the next listing confirm a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Evidence {
+    /// Nothing does.
+    None,
+    /// A listing that starts from now on, once.
+    NextListing,
+    /// That listing has started.
+    ThisListing,
+    /// The OS sent the matching event since the request.
+    Event,
+}
+
 /// The request a device is waiting on.
 struct Pending {
     connect: bool,
-    /// Whether the OS sent the matching event since the request.
-    reported: bool,
+    evidence: Evidence,
     done: oneshot::Sender<()>,
 }
 
@@ -72,16 +89,32 @@ impl LinkRequests {
         }
     }
 
-    /// Takes in what a listing says. A pending request is answered if the OS has also sent its
-    /// event; a device disconnected on request may be opened again once it is listed connected.
+    /// A listing is about to be read.
+    pub(super) fn listing_starts(&mut self) {
+        if let Some(p) = &mut self.pending
+            && p.evidence == Evidence::NextListing
+        {
+            p.evidence = Evidence::ThisListing;
+        }
+    }
+
+    /// Takes in what a listing says, which may answer a pending request; a device disconnected on request may be opened again once it is listed connected.
     pub(super) fn listed(&mut self, connected: bool) {
         if connected && *self.phase.borrow() == Phase::Disconnected {
             self.phase.send_replace(Phase::Open);
         }
-        if let Some(pending) = self
-            .pending
-            .take_if(|p| p.reported && p.connect == connected)
-        {
+        let confirmed = self.pending.take_if(|p| {
+            let counts = match p.evidence {
+                Evidence::Event => true,
+                Evidence::ThisListing => {
+                    p.evidence = Evidence::None;
+                    true
+                }
+                Evidence::None | Evidence::NextListing => false,
+            };
+            counts && p.connect == connected
+        });
+        if let Some(pending) = confirmed {
             if !connected {
                 self.phase.send_replace(Phase::Disconnected);
             }
@@ -149,7 +182,7 @@ pub(super) fn note_event(shared: &Shared, event: TransportEvent) {
         if let Some(pending) = &mut entry.link.pending
             && pending.connect == connected
         {
-            pending.reported = true;
+            pending.evidence = Evidence::Event;
         }
     }
 }
@@ -187,7 +220,7 @@ impl DeviceManager {
             }
             entry.link.pending = Some(Pending {
                 connect,
-                reported: false,
+                evidence: Evidence::None,
                 done,
             });
             Request {
@@ -261,6 +294,9 @@ impl Request {
         };
         tokio::pin!(call);
         let mut answered = false;
+        let event_wait = tokio::time::sleep(EVENT_WAIT);
+        tokio::pin!(event_wait);
+        let mut waiting_for_event = false;
         loop {
             tokio::select! {
                 biased;
@@ -270,6 +306,9 @@ impl Request {
                 }
                 result = &mut call, if !answered => {
                     answered = true;
+                    waiting_for_event = result.is_ok();
+                    let now = tokio::time::Instant::now();
+                    event_wait.as_mut().reset(now.checked_add(EVENT_WAIT).unwrap_or(now));
                     if let Err(error) = result {
                         debug!(
                             device = %self.id.short(),
@@ -283,6 +322,17 @@ impl Request {
                             return Err(self.refusal(&error));
                         }
                     }
+                    self.shared.relist.notify_one();
+                }
+                () = &mut event_wait, if waiting_for_event => {
+                    waiting_for_event = false;
+                    self.with_entry(|e| {
+                        if let Some(p) = &mut e.link.pending
+                            && p.evidence == Evidence::None
+                        {
+                            p.evidence = Evidence::NextListing;
+                        }
+                    });
                     self.shared.relist.notify_one();
                 }
             }
