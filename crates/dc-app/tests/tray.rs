@@ -11,7 +11,8 @@ mod rig;
 
 use dc_api::desktop::DesktopError;
 use dc_api::desktop::login::LoginState;
-use dc_api::desktop::service::{Command, Event, TrayStatus};
+use dc_api::desktop::mic::{Headset, Keep, MicReading, Quality};
+use dc_api::desktop::service::{Command, Event, MicCommand, TrayStatus};
 use dc_api::desktop::tray::{TrayEvent, TrayItem};
 use dc_app::route::Route;
 use dc_app::screens::settings::{
@@ -246,6 +247,8 @@ fn the_tray_menu_follows_the_device_and_its_mode_click_asks_the_device() {
         [
             "Studio Cans \u{b7} 72%",
             "Noise Cancelling | Wind Noise Reduction | Ambient Sound | Off",
+            // `fMenuMic` (G118): greyed out until the sound system answers.
+            "Mute microphone",
             "Disconnect",
             "Open Device Center",
             "Settings\u{2026}",
@@ -276,6 +279,119 @@ fn the_tray_menu_follows_the_device_and_its_mode_click_asks_the_device() {
             ..
         }
     )));
+}
+
+fn mic_line(menu: &[TrayItem]) -> Option<(String, bool, dc_api::desktop::tray::ActionId)> {
+    menu.iter().find_map(|i| match i {
+        TrayItem::Action {
+            label,
+            action,
+            enabled,
+        } if label.ends_with("microphone") => Some((label.clone(), *enabled, *action)),
+        TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
+    })
+}
+
+fn mic_reading(rig: &Rig, muted: bool) -> MicReading {
+    MicReading {
+        headsets: std::collections::BTreeMap::from([(
+            rig.device().id,
+            Headset {
+                muted,
+                quality: Quality::Call,
+            },
+        )]),
+        keep: Keep::Off,
+        other_mic: true,
+    }
+}
+
+// derived-doc: design/mock/index.html `fMenuMic`, scenes tray-menu, tray-menu-mic-wait,
+// tray-menu-muted (proposed 2026-12-06, G118). The sound system is a fake: it is read while the
+// tray is shown, a click asks it, and the line changes only when it confirms (rule A5).
+#[test]
+fn the_tray_mutes_the_microphone_once_the_sound_system_confirms() {
+    let mut rig = Rig::state("home.dark");
+    let remote = rig.mock_desktop();
+    let commands = remote.commands();
+    assert!(
+        commands.contains(&Command::Mic(MicCommand::Read)),
+        "read while the tray is shown: {commands:?}"
+    );
+    let menu = last_menu(&commands).unwrap();
+    let (label, enabled, _) = mic_line(&menu).unwrap();
+    assert_eq!(
+        (label.as_str(), enabled),
+        ("Mute microphone", false),
+        "not read yet"
+    );
+    let reading = mic_reading(&rig, false);
+    rig.desktop_says(
+        &remote,
+        Event::Mic {
+            request: None,
+            result: Ok(reading),
+        },
+    );
+    let menu = last_menu(&remote.commands()).unwrap();
+    let (label, enabled, action) = mic_line(&menu).unwrap();
+    assert_eq!((label.as_str(), enabled), ("Mute microphone", true));
+    rig.desktop_says(&remote, Event::TrayEvent(TrayEvent::Action(action)));
+    let commands = remote.commands();
+    let request = commands
+        .iter()
+        .find_map(|c| match c {
+            Command::Mic(MicCommand::SetMute {
+                request,
+                device,
+                mute: true,
+            }) if *device == rig.device().id => Some(*request),
+            Command::Mic(_)
+            | Command::Notify(_)
+            | Command::ShowTray(_)
+            | Command::HideTray
+            | Command::SetLogin(_)
+            | Command::Players(_) => None,
+        })
+        .unwrap();
+    let menu = last_menu(&commands).unwrap();
+    assert_eq!(
+        mic_line(&menu).map(|(l, e, _)| (l, e)),
+        Some(("Mute microphone".to_owned(), false)),
+        "greyed out, the old value, while it waits"
+    );
+    let reading = mic_reading(&rig, true);
+    rig.desktop_says(
+        &remote,
+        Event::Mic {
+            request: Some(request),
+            result: Ok(reading),
+        },
+    );
+    let menu = last_menu(&remote.commands()).unwrap();
+    assert_eq!(
+        mic_line(&menu).map(|(l, e, _)| (l, e)),
+        Some(("Unmute microphone".to_owned(), true))
+    );
+}
+
+// derived-doc: `fMenuMic`, scene tray-menu-nomic: left out while music quality is kept.
+#[test]
+fn the_tray_leaves_the_microphone_out_while_music_quality_is_kept() {
+    let mut rig = Rig::state("home.dark");
+    let remote = rig.mock_desktop();
+    let mut reading = mic_reading(&rig, false);
+    reading.keep = Keep::On;
+    rig.desktop_says(
+        &remote,
+        Event::Mic {
+            request: None,
+            result: Ok(reading),
+        },
+    );
+    let menu = last_menu(&remote.commands()).unwrap();
+    assert_eq!(mic_line(&menu), None);
+    assert!(labels(&menu).contains(&"Disconnect".to_owned()));
 }
 
 #[test]

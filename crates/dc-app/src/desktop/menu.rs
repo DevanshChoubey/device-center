@@ -2,9 +2,10 @@
 //!
 //! Per connected pair of headphones or earbuds: its name and battery, its listening modes (the
 //! confirmed one ticked, none when it is not known, all greyed out while a change waits), and
-//! Disconnect. Then Connect for each device that is not connected, then Open Device Center,
-//! Settings… and Quit. A click asks; the device or the system confirms (rule A5). The microphone
-//! line comes with the Microphone feature.
+//! "Mute microphone" or "Unmute microphone" (mock `fMenuMic`, G118: by the sound system's
+//! confirmed reading, left out where it cannot be changed, greyed out while not read or while a
+//! change waits), and Disconnect. Then Connect for each device that is not connected, then Open
+//! Device Center, Settings… and Quit. A click asks; the device or the system confirms (rule A5).
 
 use dc_api::desktop::tray::{ActionId, TrayEvent, TrayItem};
 use dc_api::{DeviceSnapshot, NcAsmSetting, Setting, Silence};
@@ -13,6 +14,7 @@ use dc_core::{DeviceClass, DeviceId, Freshness, LinkState, Part, Reading, WriteS
 use crate::link_requests::LinkRequest;
 use crate::view::device::{can_write, display_name};
 use crate::view::labels::mode_label;
+use crate::view::microphone::{TrayMic, tray_label};
 
 /// What a menu line stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,6 +33,8 @@ pub enum TrayAction {
     Disconnect(DeviceId),
     /// Connect the device.
     Connect(DeviceId),
+    /// Mute or unmute the device's microphone.
+    Mic(DeviceId),
 }
 
 /// Numbers the actions. A number is never given to another action, so a click on a menu drawn
@@ -70,6 +74,8 @@ pub struct Facts<'a> {
     pub write_pending: &'a dyn Fn(DeviceId) -> bool,
     /// How the device's last connect or disconnect stands.
     pub link_request: &'a dyn Fn(DeviceId) -> Option<LinkRequest>,
+    /// The device's microphone line, if it has one.
+    pub mic: &'a dyn Fn(DeviceId) -> Option<TrayMic>,
 }
 
 /// The menu, top to bottom.
@@ -122,6 +128,13 @@ fn device_group(d: &DeviceSnapshot, facts: &Facts<'_>, actions: &mut Actions) ->
     }];
     if let Some(choice) = modes(d, facts, actions) {
         group.push(choice);
+    }
+    if let Some(mic) = (facts.mic)(d.id) {
+        group.push(TrayItem::Action {
+            label: tray_label(mic.muted).to_owned(),
+            action: actions.id(TrayAction::Mic(d.id)),
+            enabled: mic.enabled,
+        });
     }
     let waiting = (facts.link_request)(d.id).is_some_and(LinkRequest::waiting);
     group.push(TrayItem::Action {
@@ -265,6 +278,8 @@ pub enum Click {
     Write(DeviceId, Setting),
     /// Ask the OS to connect (`true`) or disconnect the device.
     Link(DeviceId, bool),
+    /// Ask the sound system to mute (`true`) or unmute the device's microphone.
+    Mute(DeviceId, bool),
 }
 
 /// What `event` asks for, checked against the devices as they are now: a click on a line that no
@@ -289,6 +304,10 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         (TrayAction::Connect(d), None) => device(d)
             .filter(|s| can_connect(s, facts))
             .map(|_| Click::Link(d, true)),
+        // The confirmed value decides: a click asks for the other one.
+        (TrayAction::Mic(d), None) => (facts.mic)(d)
+            .filter(|m| m.enabled)
+            .map(|m| Click::Mute(d, !m.muted)),
         (TrayAction::Modes(d), Some(index)) => {
             let s = device(d)?;
             let state = listening(s)?;
@@ -308,7 +327,8 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Quit
             | TrayAction::Device(_)
             | TrayAction::Disconnect(_)
-            | TrayAction::Connect(_),
+            | TrayAction::Connect(_)
+            | TrayAction::Mic(_),
             Some(_),
         )
         | (TrayAction::Modes(_), None) => None,

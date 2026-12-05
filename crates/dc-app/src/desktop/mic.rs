@@ -3,7 +3,7 @@
 //! the last one not confirmed, for the Microphone page and its "More" row.
 //!
 //! - The sound system is read while a page that shows the microphone is open, every
-//!   [`READ_EVERY`]; a reading older than [`CURRENT_FOR`] is not shown as current (rule A1).
+//!   [`READ_EVERY`], and while only the tray shows it, every [`TRAY_READ_EVERY`]; a reading older than [`CURRENT_FOR`] is not shown as current (rule A1).
 //! - One write at a time. Its switch keeps the confirmed value until the answer (rule A5); an
 //!   answer that is not the write's (a late one) changes nothing.
 //! - With no desktop (a replay), every part reads "not on this system", as Settings does (G113).
@@ -19,6 +19,9 @@ use crate::view::microphone::{Control, MicState, NotConfirmed, Waiting};
 
 /// How often the sound system is read while the page is open.
 pub const READ_EVERY: Duration = Duration::from_secs(2);
+/// How often it is read while only the tray shows it (its menu's microphone line): under
+/// [`CURRENT_FOR`], so the line stays current between readings.
+pub const TRAY_READ_EVERY: Duration = Duration::from_secs(4);
 /// A reading older than this is not shown.
 pub const CURRENT_FOR: Duration = Duration::from_secs(6);
 /// A read not answered in this time may be asked again.
@@ -48,9 +51,9 @@ pub struct Mics {
 }
 
 impl Mics {
-    /// A page that shows the microphone is open: asks for a reading when one is due. Returns
-    /// whether a reading went out of date (the page must be drawn again).
-    pub fn want(&mut self, desktop: &Desktop, now: Instant) -> bool {
+    /// A page or the tray shows the microphone: asks for a reading when one is due, `every`
+    /// apart. Returns whether a reading went out of date (the page must be drawn again).
+    pub fn want(&mut self, desktop: &Desktop, now: Instant, every: Duration) -> bool {
         if !desktop.present() {
             return false;
         }
@@ -58,7 +61,7 @@ impl Mics {
         let due = self
             .reading
             .as_ref()
-            .is_none_or(|(_, at)| since(*at) >= READ_EVERY);
+            .is_none_or(|(_, at)| since(*at) >= every);
         let asking = self.asked.is_some_and(|at| since(at) < ASK_AGAIN);
         if due && !asking && desktop.send(Command::Mic(MicCommand::Read)) {
             self.asked = Some(now);

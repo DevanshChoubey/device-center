@@ -15,6 +15,7 @@ fn facts<'a>(
         devices,
         write_pending,
         link_request,
+        mic: &|_| None,
     }
 }
 
@@ -355,4 +356,57 @@ fn numbers_are_kept_for_an_action_and_never_given_to_another() {
         action_of(&b, "Connect Gym Buds"),
         action_of(&a, "Disconnect")
     );
+}
+
+// derived-doc: design/mock/index.html `fMenuMic` and scenes tray-menu, tray-menu-muted,
+// tray-menu-mic-wait (proposed 2026-12-06, G118): after the modes, before Disconnect.
+#[test]
+fn the_microphone_line_says_what_a_click_does_and_asks_for_the_other_value() {
+    let devices = [studio_cans(72)];
+    let id = devices[0].id;
+    let line = |muted, enabled| move |_: DeviceId| Some(TrayMic { muted, enabled });
+    let mut actions = Actions::default();
+    let unmuted = line(false, true);
+    let f = Facts {
+        mic: &unmuted,
+        ..facts(&devices, NO, NONE)
+    };
+    let menu = text(&items(&f, &mut actions));
+    let at = menu.iter().position(|l| l == "Mute microphone").unwrap();
+    assert_eq!(menu.get(at + 1).map(String::as_str), Some("Disconnect"));
+    assert!(
+        menu.get(at - 1)
+            .is_some_and(|l| l.contains("Noise Cancelling"))
+    );
+    let mic = actions.id(TrayAction::Mic(id));
+    assert_eq!(
+        click(TrayEvent::Action(mic), &actions, &f),
+        Some(Click::Mute(id, true))
+    );
+    let muted = line(true, true);
+    let f = Facts {
+        mic: &muted,
+        ..facts(&devices, NO, NONE)
+    };
+    assert!(text(&items(&f, &mut actions)).contains(&"Unmute microphone".to_owned()));
+    assert_eq!(
+        click(TrayEvent::Action(mic), &actions, &f),
+        Some(Click::Mute(id, false))
+    );
+    // Greyed out while a change waits or nothing is read: the click asks nothing.
+    let waiting = line(false, false);
+    let f = Facts {
+        mic: &waiting,
+        ..facts(&devices, NO, NONE)
+    };
+    assert!(text(&items(&f, &mut actions)).contains(&"(Mute microphone)".to_owned()));
+    assert_eq!(click(TrayEvent::Action(mic), &actions, &f), None);
+    // Left out: no line, and a click on an old menu asks nothing.
+    let f = facts(&devices, NO, NONE);
+    assert!(
+        !text(&items(&f, &mut actions))
+            .iter()
+            .any(|l| l.contains("microphone"))
+    );
+    assert_eq!(click(TrayEvent::Action(mic), &actions, &f), None);
 }

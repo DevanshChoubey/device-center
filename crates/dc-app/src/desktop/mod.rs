@@ -356,10 +356,10 @@ impl DesktopHub {
         &self.ears
     }
 
-    /// A page that shows the microphone is open: reads it when due. Returns whether a reading
+    /// A page or the tray shows the microphone: reads it when due (`every` apart). Returns whether a reading
     /// went out of date.
-    pub fn want_mic(&mut self, now: Instant) -> bool {
-        self.mics.want(&self.desktop, now)
+    pub fn want_mic(&mut self, now: Instant, every: Duration) -> bool {
+        self.mics.want(&self.desktop, now, every)
     }
 
     /// What the Microphone page of `device` shows at `now`.

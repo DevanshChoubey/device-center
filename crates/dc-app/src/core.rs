@@ -288,9 +288,9 @@ impl AppCore {
         if let Some(retry) = self.desktop.wake_after(Instant::now()) {
             repaint_after = repaint_after.min(retry.max(MIN_IDLE));
         }
-        if self.mic_shown().is_some() {
-            // The microphone is read again while a page shows it.
-            repaint_after = repaint_after.min(crate::desktop::mic::READ_EVERY);
+        if let Some(every) = self.mic_read_every() {
+            // The microphone is read again while a page or the tray shows it.
+            repaint_after = repaint_after.min(every);
         }
         TickOutcome {
             changed: changed | bluetooth_changed | desktop_changed,
@@ -306,8 +306,8 @@ impl AppCore {
         self.desktop.set_clock(clock);
         let mut changed = self.desktop.poll(now);
         changed |= self.handle_tray_clicks();
-        if self.mic_shown().is_some() {
-            changed |= self.desktop.want_mic(now);
+        if let Some(every) = self.mic_read_every() {
+            changed |= self.desktop.want_mic(now, every);
         }
         let prefs = self.settings.prefs();
         if devices_changed {
@@ -317,11 +317,13 @@ impl AppCore {
         }
         // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
         if self.closing.is_none() {
+            let mics = self.tray_mics(now);
             let items = menu::items(
                 &Facts {
                     devices: &self.devices,
                     write_pending: &|id| self.writes.pending(id),
                     link_request: &|id| self.link_requests.of(id),
+                    mic: &|id| mics.get(&id).copied(),
                 },
                 &mut self.desktop.actions,
             );
@@ -333,6 +335,7 @@ impl AppCore {
     /// Acts on the tray's clicks, checked against the devices as they are now.
     fn handle_tray_clicks(&mut self) -> bool {
         let mut changed = false;
+        let mics = self.tray_mics(Instant::now());
         for event in self.desktop.take_clicks() {
             let click = menu::click(
                 event,
@@ -341,6 +344,7 @@ impl AppCore {
                     devices: &self.devices,
                     write_pending: &|id| self.writes.pending(id),
                     link_request: &|id| self.link_requests.of(id),
+                    mic: &|id| mics.get(&id).copied(),
                 },
             );
             let Some(click) = click else {
@@ -366,6 +370,9 @@ impl AppCore {
                 }
                 Click::Link(id, connect) => {
                     self.request_link(id, connect);
+                }
+                Click::Mute(id, mute) => {
+                    self.set_mic(id, crate::view::microphone::Control::Mute, mute);
                 }
             }
         }
@@ -448,6 +455,33 @@ impl AppCore {
                     && matches!(d.link, LinkState::Connected { .. })
             })
             .map(|d| d.id)
+    }
+
+    /// How often the microphone is read now: while a page shows it, or while the tray is shown
+    /// with a connected headset that has the microphone line; `None` otherwise.
+    fn mic_read_every(&self) -> Option<std::time::Duration> {
+        if self.mic_shown().is_some() {
+            return Some(crate::desktop::mic::READ_EVERY);
+        }
+        let headset_up = self.devices.iter().any(|d| {
+            crate::view::microphone::has_page(d) && matches!(d.link, LinkState::Connected { .. })
+        });
+        (self.closing.is_none() && self.desktop.keeps_running() && headset_up)
+            .then_some(crate::desktop::mic::TRAY_READ_EVERY)
+    }
+
+    /// The tray menu's microphone line of each device that has one.
+    fn tray_mics(
+        &self,
+        now: Instant,
+    ) -> std::collections::BTreeMap<DeviceId, crate::view::microphone::TrayMic> {
+        self.devices
+            .iter()
+            .filter_map(|d| {
+                crate::view::microphone::tray_line(d, self.desktop.mic_state(d.id, now))
+                    .map(|line| (d.id, line))
+            })
+            .collect()
     }
 
     /// The Microphone page of `device`.
