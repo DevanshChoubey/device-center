@@ -4,7 +4,7 @@ use crate::time::Timestamp;
 use thiserror::Error;
 
 /// How current a value is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Freshness {
     /// Pushed by the device.
     Live {
@@ -35,7 +35,7 @@ impl Freshness {
 }
 
 /// Why a reading has no value.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error, serde::Serialize, serde::Deserialize)]
 pub enum ReadError {
     /// The device is not connected.
     #[error("the device is not connected")]
@@ -68,14 +68,15 @@ pub enum ReadError {
     #[error("the device reported an invalid {what} (raw value {raw})")]
     InvalidValue {
         /// What was being read.
-        what: &'static str,
+        #[serde(deserialize_with = "crate::constants::text")]
+        what: crate::constants::Text,
         /// The raw value received.
         raw: u32,
     },
 }
 
 /// The outcome of reading one thing from a device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reading<T> {
     /// A value and how current it is.
     Value {

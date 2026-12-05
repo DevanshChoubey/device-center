@@ -57,7 +57,7 @@ const CHARGING_BIT: u8 = 0x80;
 const LEVEL_MAX: u8 = 100;
 
 /// A noise control state (`gfpsConfig.js:26-31`). The device reports exactly one flag.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AncState {
     /// Noise control off (`0x20`).
     Off,

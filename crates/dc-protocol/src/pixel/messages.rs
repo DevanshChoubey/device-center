@@ -69,7 +69,7 @@ impl SettingId {
 }
 
 /// A noise mode the buds can be set to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NoiseMode {
     /// Wire value 1.
     Off,
@@ -95,7 +95,7 @@ impl NoiseMode {
 }
 
 /// The ANC state as reported: a known mode, none, or a raw value this app does not know.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AncState {
     /// A known mode.
     Known(NoiseMode),

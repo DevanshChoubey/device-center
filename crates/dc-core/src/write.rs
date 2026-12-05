@@ -12,7 +12,7 @@ pub enum WriteError {
 }
 
 /// A setting that is changed on the device and confirmed by the device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WriteState<T> {
     /// The device reported this value.
     Confirmed(T),

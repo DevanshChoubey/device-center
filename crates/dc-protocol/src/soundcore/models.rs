@@ -52,7 +52,7 @@ pub enum SoundcoreModelId {
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Flag {
     /// `sound-leak-compensation`.
     SoundLeakCompensation,
@@ -85,7 +85,7 @@ pub struct FlagSlot {
 
 /// How a button is pressed, with the id the set command carries (`ButtonId`,
 /// `soundcoreConfig.js:145-150`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Press {
     /// One tap (wire 2).
     Single,
@@ -98,7 +98,7 @@ pub enum Press {
 }
 
 /// Which earbud (`ButtonSide`, `soundcoreConfig.js:152-155`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Side {
     /// The left earbud (wire 0).
     Left,
@@ -107,7 +107,7 @@ pub enum Side {
 }
 
 /// One touch gesture: a press on a side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Button {
     /// The press.
     pub press: Press,

@@ -49,7 +49,7 @@ pub struct NeverSentRange {
 }
 
 /// A feature whose bytes or presence depend on the model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Feature {
     /// Noise control.
     Noise,
