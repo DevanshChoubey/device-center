@@ -146,6 +146,56 @@ fn closing_the_app_ends_requests_and_leaves_no_devices() {
     });
 }
 
+/// An app on the recorded headphones whose server runs `on_stop` when it learns of the
+/// shutdown, before it acts on it.
+fn app_pausing(base: &Path, on_stop: impl FnOnce(&Path) + Send + 'static) -> DeviceManager {
+    let manager = manager();
+    let listener = listen(base);
+    *listener.on_stop.lock().unwrap() = Some(place::OnStop(Box::new(on_stop)));
+    manager.serve(listener, unseen());
+    manager.listed().wait().unwrap();
+    manager
+}
+
+#[test]
+fn the_socket_is_gone_once_the_app_has_closed() {
+    let base = base();
+    // The server is slow to act on the shutdown.
+    let manager = app_pausing(base.path(), |_| {
+        std::thread::sleep(Duration::from_millis(300));
+    });
+    manager.shutdown().wait().unwrap();
+    // No waiting: a client never finds a socket that nobody will answer.
+    assert!(Client::find_in(base.path(), quiet()).unwrap().is_none());
+}
+
+#[test]
+fn a_client_that_comes_while_the_app_closes_is_answered() {
+    let base = base();
+    let (came, arrived) = std::sync::mpsc::channel();
+    // Connects while the socket is still there, before the server acts on the shutdown.
+    let manager = app_pausing(base.path(), move |path| {
+        let found = std::os::unix::net::UnixStream::connect(path);
+        came.send(found).unwrap();
+    });
+    let closing = std::thread::spawn(move || manager.shutdown().wait());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    // Either the socket was gone already, or the app says hello before it closes.
+    if let Ok(stream) = arrived.recv().unwrap() {
+        runtime.block_on(async {
+            stream.set_nonblocking(true).unwrap();
+            let mut stream = UnixStream::from_std(stream).unwrap();
+            wire::write(&mut stream, &Hello::ours()).await.unwrap();
+            let hello =
+                tokio::time::timeout(Duration::from_secs(20), wire::read::<Hello>(&mut stream));
+            let hello = hello.await.unwrap();
+            assert_eq!(hello.map(|h| h.version).ok(), Some(Hello::ours().version));
+        });
+    }
+    assert_eq!(closing.join().unwrap(), Ok(()));
+    assert!(Client::find_in(base.path(), quiet()).unwrap().is_none());
+}
+
 #[test]
 fn one_app_runs_at_a_time_and_a_crash_leaves_nothing_in_the_way() {
     let base = base();
