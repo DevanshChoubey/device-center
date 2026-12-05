@@ -15,8 +15,8 @@ cat <<NOTES
 
 ### Install
 
-**Linux** (x86_64 and aarch64). The only platform where device-center reaches Bluetooth devices,
-through BlueZ (\`bluetoothd\`).
+**Linux** (x86_64 and aarch64). device-center reaches Bluetooth devices through BlueZ
+(\`bluetoothd\`).
 
 - Debian and Ubuntu: \`sudo apt install ./device-center_${version}_amd64.deb\` (or \`_arm64.deb\`).
   It installs \`device-center\` (the app, also in the applications menu) and \`dcx\` (the command
@@ -36,10 +36,12 @@ the current user (no administrator rights needed) and adds Device Center to the 
 \`dcx.exe\` is in the installation folder. The \`.zip\` holds the same programs.
 
 > [!IMPORTANT]
-> **On Windows and macOS this version cannot reach Bluetooth devices yet.** The app opens, but
-> its home page shows the error "device-center could not start: device-center reaches Bluetooth
-> devices only on Linux so far", and \`dcx\` prints the same error and exits. No device can be
-> listed, read or changed there. Windows and macOS support is in progress.
+> **Windows and macOS are unverified until tested on hardware.** device-center reaches paired
+> devices on an RFCOMM link there (WinRT on Windows, IOBluetooth on macOS), but nothing on them
+> has been checked on a real device yet. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE)
+> say why they cannot be read there. Adding a device, Connect and Disconnect are Linux only, and
+> macOS cannot forget a device from device-center (remove it in System Settings). On macOS,
+> allow Device Center (and the terminal you run \`dcx\` from) to use Bluetooth when asked.
 
 ### Unsigned binaries
 

@@ -4,8 +4,9 @@ name: release
 # Each target gets an archive (.tar.gz; .zip on Windows) and an installer: a .deb on Linux, a .dmg
 # on macOS, an Inno Setup .exe on Windows (packaging/). Nothing is code-signed with a certificate
 # or notarized, and no secrets are used; the macOS app is signed ad hoc.
-# Pull requests that touch this file, the scripts, packaging/ or the manifests, and manual runs, do
-# the same build and packaging and keep the results as workflow artifacts only.
+# Pull requests that touch the crates, this file, the scripts, packaging/ or the manifests, and
+# manual runs, do the same build and packaging and keep the results as workflow artifacts only:
+# these are the test builds for the owner's hardware checks (docs/m3-hardware-checklist.md).
 # No build cache is used anywhere in this workflow: a pull request run is as cold as a tag run, so
 # it proves the tag path (a cache could only hide a missing download).
 on:
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - crates/**
       - scripts/**
       - packaging/**
       - Cargo.toml
@@ -151,6 +153,18 @@ jobs:
         run: |
           scripts/package-release.sh "$VERSION" "$TARGET" "$BIN_DIR" dist "$RUNNER_TEMP/stage" 2>&1 \
             | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check the .zip listing (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Get-ChildItem dist/*.zip | Select-Object -First 1
+          $z = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          $names = $z.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
+          $z.Dispose()
+          foreach ($f in 'device-center.exe', 'dcx.exe', 'LICENSE', 'NOTICE', 'SOURCE', 'THIRD-PARTY-LICENSES.md') {
+            if (-not ($names | Where-Object { $_ -match "^[^/]+/$([regex]::Escape($f))$" })) { throw "zip is missing $f" }
+          }
       - name: Package the .deb (Linux)
         if: runner.os == 'Linux'
         run: packaging/linux/package.sh "$VERSION" "$TARGET" "$RUNNER_TEMP/stage" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
@@ -166,6 +180,22 @@ jobs:
       - name: Package the .dmg (macOS)
         if: runner.os == 'macOS'
         run: packaging/macos/package.sh "$VERSION" "$TARGET" "$RUNNER_TEMP/stage" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify the .dmg, the signatures and the Info.plist sections (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          dmg=$(ls dist/*.dmg)
+          hdiutil verify "$dmg"
+          mnt=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "$dmg" > /dev/null
+          trap 'hdiutil detach "$mnt" > /dev/null || true' EXIT
+          codesign --verify --strict --verbose=2 "$mnt/Device Center.app"
+          codesign --verify --strict --verbose=2 "$mnt/dcx"
+          codesign -dvv "$mnt/dcx" 2>&1 | grep -x 'Identifier=me.devanshchoubey.device-center.dcx'
+          plutil -lint "$mnt/Device Center.app/Contents/Info.plist"
+          otool -s __TEXT __info_plist "$mnt/dcx" | head
+          [ "$(otool -s __TEXT __info_plist "$mnt/dcx" | wc -l)" -gt 2 ]
+          ls -l "$mnt"
+          if [ "$TARGET" = aarch64-apple-darwin ]; then "$mnt/dcx" --version; fi
       - name: Install Inno Setup (Windows)
         if: runner.os == 'Windows'
         run: choco install innosetup --no-progress -y
@@ -213,6 +243,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
       - name: Test the licence script's rules
         run: python3 -B -I scripts/test_third_party_licenses.py
+      - name: Test the staging script (fake binaries, no build)
+        run: scripts/test-stage-release.sh
+      - name: Check the plist and subsystem settings agree
+        run: scripts/test-info-plists.sh
       # The manifests follow the last published release, so a new version here does not fail this.
       - name: Check the package manifests against the published checksums
         run: |
