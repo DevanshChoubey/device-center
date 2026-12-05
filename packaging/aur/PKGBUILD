@@ -1,0 +1,27 @@
+# Repackages the published .deb files. Not submitted to the AUR.
+# Checksums: packaging/published/SHA256SUMS (checked by scripts/package_manifests.py).
+pkgname=device-center-bin
+pkgver=0.1.6
+pkgrel=1
+pkgdesc='Desktop app and command line for Bluetooth headphones'
+arch=('x86_64' 'aarch64')
+url='https://github.com/DevanshChoubey/device-center'
+license=('GPL-3.0-or-later')
+depends=('bluez' 'gcc-libs' 'glibc' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+optdepends=('vulkan-driver: draw the window with Vulkan'
+            'opengl-driver: draw the window with OpenGL')
+provides=('device-center')
+conflicts=('device-center')
+options=('!strip' '!debug')
+source_x86_64=("$url/releases/download/v$pkgver/device-center_${pkgver}_amd64.deb")
+source_aarch64=("$url/releases/download/v$pkgver/device-center_${pkgver}_arm64.deb")
+sha256sums_x86_64=('0252b8e2a30be7150254b0b9826c140e715a1845380c8de788e24e46b527b254')
+sha256sums_aarch64=('ba9d0540a765a30ddc12bc3b69892651e11e5c5e760d876ca25d805b87ba7a95')
+
+package() {
+  # makepkg has already unpacked the .deb into its parts.
+  bsdtar -xf data.tar.xz -C "$pkgdir"
+  install -d "$pkgdir/usr/share/licenses/$pkgname"
+  ln -s /usr/share/doc/device-center/{LICENSE,LICENSING.md,NOTICE,THIRD-PARTY-LICENSES.md,licenses} \
+    "$pkgdir/usr/share/licenses/$pkgname/"
+}
