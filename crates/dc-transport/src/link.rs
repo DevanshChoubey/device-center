@@ -82,6 +82,26 @@ pub enum LinkProfile {
         /// The PSM.
         psm: u16,
     },
+    /// A Bluetooth LE GATT link on a second, LE address of the device, one chunk per notification
+    /// or write each way. The LE address is the one whose manufacturer data for `manufacturer`
+    /// starts with the paired device's address (see [`claims_address`]); it is looked for only
+    /// while the paired device is connected. Writes go without response.
+    Gatt {
+        /// The Bluetooth company id of the manufacturer data.
+        manufacturer: u16,
+        /// The characteristic the device notifies on.
+        notify: Uuid128,
+        /// The characteristic written to.
+        write: Uuid128,
+    },
+}
+
+/// Whether manufacturer data names `classic` as the address of the device it belongs to: its first
+/// six bytes are that address, in the order it is written. Nothing else (a shared tail of the
+/// address, a name) makes an LE address the paired device's.
+#[must_use]
+pub fn claims_address(data: &[u8], classic: BtAddr) -> bool {
+    data.get(..6) == Some(&classic.0[..])
 }
 
 /// An open byte link. It is closed when `rx` yields `None`; dropping the `Link` closes it.
@@ -213,5 +233,28 @@ mod tests {
         ] {
             assert_eq!(BtAddr::parse(bad), None, "{bad:?}");
         }
+    }
+
+    // derived-upstream: socketByGatt.js `_mfgClaimsAddress` (:168-181, c7d169b). The data is that
+    // of the X5 Pro BudsLink logged (`08 f0 b6 7e f9 f0 02 10`, edifierBudsSocket.js:58), with
+    // the address part ours.
+    #[test]
+    fn manufacturer_data_claims_an_address_by_its_first_six_bytes() {
+        let classic = BtAddr([0x02, 0, 0, 0, 0, 0x01]);
+        assert!(claims_address(
+            &[0x02, 0, 0, 0, 0, 0x01, 0x02, 0x10],
+            classic
+        ));
+        assert!(claims_address(&[0x02, 0, 0, 0, 0, 0x01], classic));
+        // the same tail, another vendor part; reversed; too short
+        assert!(!claims_address(
+            &[0x03, 0, 0, 0, 0, 0x01, 0x02, 0x10],
+            classic
+        ));
+        assert!(!claims_address(
+            &[0x01, 0, 0, 0, 0, 0x02, 0x02, 0x10],
+            classic
+        ));
+        assert!(!claims_address(&[0x02, 0, 0, 0, 0], classic));
     }
 }

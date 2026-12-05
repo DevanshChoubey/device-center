@@ -9,6 +9,8 @@
 #[cfg(target_os = "linux")]
 mod bluez;
 #[cfg(target_os = "linux")]
+mod bluez_gatt;
+#[cfg(target_os = "linux")]
 mod bluez_pair;
 #[cfg(target_os = "linux")]
 mod bluez_scan;
@@ -31,6 +33,7 @@ pub use fake_radio::*;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
 pub use link::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
+    claims_address,
 };
 pub use radio::{
     ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_ANSWERS,
