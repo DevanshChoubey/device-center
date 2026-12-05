@@ -1618,12 +1618,20 @@ function pageMicrophone(d) {
 function pageFConn(d) {
   const live = isLiveish(d), c = fv("codec.os"), sup = d.id === "xm4", two = fval("mp.two", "on"), off = fv("mp") === "readonly", peers = d.id === "xm4" || d.id === "trip" || d.id === "desk";
   const host = (n, t, k) => fr(n, "", `<span class="tag ${k}">${t}</span>`);
-  let dev, note = "";
+  let dev, note = "", top = "";
   if (!peers) dev = [fr("Connect to two devices", `Device Center cannot change this on ${d.model}.`, fdash)];
   else if (!live) dev = [fr("Connected devices", "Not connected, so the list is not known.", fdash)];
   else if (sup) {
-    dev = [host("This computer", "Playing", "ok"), host("Work phone", "Connected", "ok"), host("Old tablet", "Not connected", "")];
-    note = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
+    /* G122: the states the approved list leaves open. Hosts carry the names the headphones report: the list has no address to tell which one is this computer. */
+    const pl = fv("pl"), why = PL_LINE[pl];
+    if (pl === "reading") dev = [skValueRow("Connected devices", 120)];
+    else if (why) dev = [fr("Connected devices", why(d), fdash)];
+    else if (pl === "empty") dev = [fr("Connected devices", `${d.name} reported an empty list.`, fdash)];
+    else {
+      dev = [host("Laptop", "Playing", "ok"), host(pl === "unnamed" ? "Unnamed device" : "Work phone", "Connected", "ok"), host("Old tablet", "Not connected", "")];
+      note = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
+    }
+    if (pl === "earlier") top = `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>`; /* G40 (h): at the top of the page */
   } else if (d.id === "desk") dev = [fr("Connect to two devices", "Device Center only reads this on Soundcore.", '<span class="row-value">On</span>')];
   else dev = [fr("Connect to two devices", off ? "Turned off for this model until it is checked on a real device." : two.now === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.", off ? '<span class="row-value">On</span>' : ftog("mp.two", "on", "Connect to two devices")),
       fmsg("mp.two", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`), fr("Connected devices", "Device Center does not read the list on this model.", fdash)];
@@ -1635,9 +1643,21 @@ function pageFConn(d) {
     : c === "call" ? [fr("Codec", "Call quality is in use. The music codec can be changed after the call.", '<span class="row-value">mSBC</span>')]
     : CODEC_LINE[c] ? [fr("Codec", CODEC_LINE[c], fdash)]
     : [fr("Codec", "Music stops for a moment when it changes.", chips), fmsg("codec", list[0], `Waiting for the sound system to switch to ${cv.wait}…`, n => n === "off" ? "The sound system did not switch." : `The sound system did not switch. Still on ${n}.`)];
-  return fgrp("Connected devices", dev, note) + fgrp("Sound codec", codec, live && c === "ok" ? "Only codecs that both the device and this computer offer are listed." : "") +
-    fgrp("Address", [row({ title: "Bluetooth address", value: "Hidden", sub: "Shown only on request" })]);
+  return top + fgrp("Connected devices", dev, note) + fgrp("Sound codec", codec, live && c === "ok" ? "Only codecs that both the device and this computer offer are listed." : "") +
+    fgrp("Address", [fv("addr", "hidden") === "shown"
+      /* G122: shown on request, until the page is left. 00:00:5E:00:53:01 is a documentation address (RFC 7042), not a device's. */
+      ? fr("Bluetooth address", "Hidden again when you leave this page. Device Center never writes it to its log.", `<span class="row-actions"><span class="row-value">00:00:5E:00:53:01</span>${fbtn("Hide", "addr::hidden")}</span>`)
+      : fr("Bluetooth address", "Shown only on request", `<span class="row-actions"><span class="row-value">Hidden</span>${fbtn("Show", "addr::shown", "", "", "Show the Bluetooth address")}</span>`)]);
 }
+
+/* G122: lines for a host list that cannot be drawn, by what the read returned (dc-core ReadError and Unsupported). */
+const PL_LINE = {
+  noanswer: d => `${d.name} did not answer.`,                          /* NoReply, LinkDropped */
+  busy: () => "Another app is using the device's control channel.",    /* ControlChannelBusy */
+  bad: d => `${d.name} sent a list Device Center could not read.`,     /* InvalidValue, NotReported, a message that does not parse */
+  notlisted: d => `${d.name} did not report this list.`,               /* Unsupported: the device listed no host-list function */
+  model: () => "Device Center does not read the list on this model.",  /* FeatureNotOnModel, ModelNotRecognised */
+};
 
 /* States the approved codec scenes leave open (G121, approved by the coordinator 2026-12-06): connected and not read yet, a read that
    failed, and a headset the sound system does not list (connected for its controls only). The Connection row's line says the same. */
@@ -1791,7 +1811,9 @@ const SCENES = {
   "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }], ["mic-keep-os", "Windows: mute only", { mic: "nokeep" }], ["mic-reading", "Reading the sound system", { mic: "reading" }], ["mic-noanswer", "Sound system did not answer", { mic: "noanswer" }], ["mic-notlisted", "Headset not listed", { mic: "notlisted" }], ["mic-nobackend", "No sound system backend", { mic: "nobackend" }]]
     .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
   "Connected devices": { "devices": ["List, read only (Sony)", { ...X, sub: "connection" }], "devices-switch": ["Two devices: on (Bose)", { ...TC, sub: "f-conn" }], "devices-single": ["Two devices: off", { ...TC, sub: "f-conn", f: { "mp.two": "off" } }], "devices-wait": ["Change waiting", { ...TC, sub: "f-conn", f: { "mp.two": "on>off" } }], "devices-failed": ["Change not confirmed", { ...TC, sub: "f-conn", f: { "mp.two": "on!off" } }],
-    "devices-off": ["Change turned off for this model", { ...TC, sub: "f-conn", f: { mp: "readonly" } }], "devices-read": ["Read only (Soundcore)", { ...DK, sub: "f-conn" }], "devices-model": ["Not on this model", { ...G, sub: "f-conn" }], "devices-nc": ["Not connected", { ...X, sub: "connection", f: { "conn.xm4": "down" } }] },
+    "devices-off": ["Change turned off for this model", { ...TC, sub: "f-conn", f: { mp: "readonly" } }], "devices-read": ["Read only (Soundcore)", { ...DK, sub: "f-conn" }], "devices-model": ["Not on this model", { ...G, sub: "f-conn" }], "devices-nc": ["Not connected", { ...X, sub: "connection", f: { "conn.xm4": "down" } }],
+    ...Object.fromEntries([["reading", "List not read yet (G122)"], ["noanswer", "List read failed (G122)"], ["busy", "Another app holds the channel (G122)"], ["bad", "List not readable (G122)"], ["notlisted", "List not reported (G122)"], ["model", "List not on this Sony model (G122)"], ["empty", "Empty list (G122)"], ["unnamed", "A host with no name (G122)"], ["earlier", "List from an earlier link (G122)"]].map(([k, l]) => [k === "model" ? "devices-sony-model" : `devices-${k}`, [l, { ...X, sub: "connection", f: { pl: k } }]])),
+    "address-shown": ["Address shown (G122)", { ...X, sub: "connection", f: { addr: "shown" } }] },
   "Codec": Object.fromEntries([["codec", "Choose", {}], ["codec-wait", "Switching", { codec: "LDAC>AAC" }], ["codec-done", "Switched to AAC", { codec: "AAC" }], ["codec-refused", "Refused", { codec: "LDAC!AAC" }], ["codec-call", "During a call", { "codec.os": "call" }], ["codec-read", "This system: read only", { "codec.os": "readonly" }], ["codec-os", "This system: not available", { "codec.os": "os" }], ["codec-reading", "Not read yet (G121)", { "codec.os": "reading" }], ["codec-noanswer", "Read failed (G121)", { "codec.os": "noanswer" }], ["codec-notlisted", "Headset not listed (G121)", { "codec.os": "notlisted" }], ["codec-best", "First codec not named (G121)", { "codec.best": "on", codec: "AAC" }], ["codec-off", "Profile Off (G121)", { codec: "off" }], ["codec-off-refused", "Refused from Off (G121)", { codec: "off!AAC" }]].map(([id, l, f]) => [id, [l, { ...X, sub: "connection", f }]])),
   "Taps and buttons": { "taps": ["Current actions", { ...DK, sub: "f-taps" }], "taps-open": ["Choosing an action", { ...DK, sub: "f-taps", f: { tapopen: "double" } }], "taps-wait": ["Change waiting", { ...DK, sub: "f-taps", f: { tapopen: "double", "tap.Left.double": "Next track>Volume up" } }], "taps-failed": ["Change not confirmed", { ...DK, sub: "f-taps", f: { "tap.Left.double": "Next track!Volume up" } }], "taps-unrec": ["Unrecognised action", { ...DK, sub: "f-taps", f: { taps: "unrec" } }],
     "taps-off": ["Changes turned off (no second source)", { ...DK, sub: "f-taps", f: { taps: "off" } }], "taps-nc": ["Not connected", { ...DK, sub: "f-taps", f: { "conn.desk": "down" } }], "taps-model": ["Not on this model", { ...X, sub: "controls" }], "desk": ["The earbuds' page", DK] },
