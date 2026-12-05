@@ -131,14 +131,18 @@ mod tests {
         fn a_start_while_the_first_app_closes_takes_its_place() {
             let dir = tempfile::tempdir().unwrap();
             let listener = first(dir.path());
-            // As an app that is closing: no socket, the lock still held.
+            // As an app that is closing: no socket, the lock still held until we looked once.
             std::fs::remove_file(dir.path().join("device-center/control.sock")).unwrap();
-            let closing = std::thread::spawn(move || {
-                std::thread::sleep(PAUSE);
-                drop(listener);
-            });
-            assert!(matches!(start_in(dir.path()), Start::Open(Some(_))));
-            closing.join().unwrap();
+            let closing = std::cell::Cell::new(Some(listener));
+            let start = start_with(
+                || control::claim_in(dir.path()),
+                || {
+                    let found = Client::find_in(dir.path(), Arc::new(|| {}));
+                    drop(closing.take());
+                    found
+                },
+            );
+            assert!(matches!(start, Start::Open(Some(_))), "{start:?}");
         }
 
         #[test]

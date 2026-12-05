@@ -18,6 +18,8 @@ const LOCK: &str = "control.lock";
 #[derive(Debug)]
 pub struct Listener {
     pub(super) socket: UnixListener,
+    /// The user whose programs may connect: ours, or another in a test.
+    pub(super) user: u32,
     path: PathBuf,
     _lock: File,
 }
@@ -110,6 +112,7 @@ fn listen(base: &Path) -> io::Result<Option<Listener>> {
     let socket = UnixListener::bind(&path)?;
     let listener = Listener {
         socket,
+        user: our_uid(),
         path,
         _lock: lock,
     };

@@ -245,6 +245,42 @@ fn only_the_users_own_directory_is_used() {
     assert!(matches!(claim_in(linked.path()), Claim::NoPlace(_)));
 }
 
+#[test]
+fn another_user_is_refused_at_both_ends() {
+    let base = base();
+    let manager = manager(&ForgetProbe::default());
+    let mut listener = listen(base.path());
+    let us = listener.user;
+    listener.user = us.wrapping_add(1);
+    manager.serve(listener, quiet());
+    // To this app we are another user: it hangs up without a word.
+    let refused = Client::find_in(base.path(), quiet());
+    assert!(
+        matches!(refused, Err(ControlError::NotAnswering)),
+        "{refused:?}"
+    );
+    // To this client the app belongs to another user.
+    let theirs = Client::find_of(us.wrapping_add(1), base.path(), quiet());
+    assert!(matches!(theirs, Err(ControlError::Unsafe(_))), "{theirs:?}");
+}
+
+#[test]
+fn of_apps_starting_together_one_listens() {
+    let base = base();
+    let together = std::sync::Barrier::new(8);
+    let claims: Vec<Claim> = std::thread::scope(|s| {
+        let start = || {
+            together.wait();
+            claim_in(base.path())
+        };
+        let apps: Vec<_> = (0..8).map(|_| s.spawn(start)).collect();
+        apps.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    let count = |f: fn(&Claim) -> bool| claims.iter().filter(|c| f(c)).count();
+    assert_eq!(count(|c| matches!(c, Claim::Only(_))), 1, "{claims:?}");
+    assert_eq!(count(|c| matches!(c, Claim::AnotherRuns)), 7, "{claims:?}");
+}
+
 /// A connection by hand, after the hello.
 async fn raw(base: &Path) -> UnixStream {
     let mut stream = UnixStream::connect(base.join("device-center/control.sock"))

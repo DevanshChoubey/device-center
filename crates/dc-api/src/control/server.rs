@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, warn};
 
-use super::place::{Listener, our_uid};
+use super::place::Listener;
 use super::wire::{self, Call, Hello, Reply, Request, Update};
 use super::{Action, Prepared};
 use crate::manager::cancelled;
@@ -70,7 +70,7 @@ async fn accept(
                 }
             },
         };
-        let Some(permit) = admit(&stream, &free) else {
+        let Some(permit) = admit(&stream, listener.user, &free) else {
             continue;
         };
         let (manager, show) = (Arc::clone(manager), Arc::clone(show));
@@ -83,9 +83,9 @@ async fn accept(
     }
 }
 
-/// Lets in a client of the same user while there is room.
-fn admit(stream: &UnixStream, free: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
-    if !stream.peer_cred().is_ok_and(|c| c.uid() == our_uid()) {
+/// Lets in a client of this user while there is room.
+fn admit(stream: &UnixStream, user: u32, free: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
+    if !stream.peer_cred().is_ok_and(|c| c.uid() == user) {
         warn!("refused a connection from another user");
         return None;
     }

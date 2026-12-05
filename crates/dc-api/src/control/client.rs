@@ -71,6 +71,15 @@ impl Client {
     /// # Errors
     /// As [`Client::find`].
     pub fn find_in(base: &Path, wake: Repaint) -> Result<Option<Self>, ControlError> {
+        Self::find_of(place::our_uid(), base, wake)
+    }
+
+    /// [`Client::find_in`] for an app that `user` must be running.
+    pub(super) fn find_of(
+        user: u32,
+        base: &Path,
+        wake: Repaint,
+    ) -> Result<Option<Self>, ControlError> {
         let path = match place::socket_in(base) {
             Ok(path) => path,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -88,10 +97,7 @@ impl Client {
             }
             Err(_) => return Err(ControlError::NotAnswering),
         };
-        if !stream
-            .peer_cred()
-            .is_ok_and(|c| c.uid() == place::our_uid())
-        {
+        if !stream.peer_cred().is_ok_and(|c| c.uid() == user) {
             return Err(ControlError::Unsafe(
                 "it belongs to another user".to_owned(),
             ));
