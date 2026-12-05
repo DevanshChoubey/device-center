@@ -12,8 +12,16 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   name them. On the Redmi Buds 6 Play, `dcx set <device> xiaomi …` changes the equalizer preset, low latency and the
   gestures, waiting for the earbuds to read the new value back. The app shows the battery and points at `dcx`.
 
+- Sennheiser, 6 models (not checked on a real device): `dcx status` shows the batteries, and on the Momentum 4
+  Wireless noise cancelling, adaptive noise cancelling and anti-wind. `dcx set <device> sennheiser …` turns noise
+  cancelling and adaptive noise cancelling on or off, waiting for the headset to read the new value back. The app
+  shows the battery and points at `dcx`.
+
 ### Safety
 
+- Sennheiser devices are sent only eight commands from a checked list, each seen on a real device by a source other
+  than BudsLink, and the link opens on the control service only. Ringing, paired-device changes, factory reset and the
+  transparency level are refused (`docs/sennheiser-id-audit.md`).
 - Xiaomi and Redmi earbuds are sent only commands from a checked list, each confirmed by a source other than
   BudsLink. Noise control is never changed (the command BudsLink sends was seen stored and not applied), and
   ringing, rebooting, firmware update and the serial number are refused (`docs/xiaomi-id-audit.md`).

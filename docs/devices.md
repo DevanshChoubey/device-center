@@ -42,6 +42,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | — | — | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
 | Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | — | — | | | not tested on hardware; `dcx` reads their settings and changes none |
 | Earbuds | Xiaomi | the other 26 Xiaomi and Redmi models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; battery and firmware only |
+| Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | — | — | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
+| Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | — | — | | | not tested on hardware; battery only |
+| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | — | — | | | not tested on hardware; batteries and earbud charging only |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -451,6 +454,22 @@ target info; check that no address or serial is left).
 - Change a setting in the Xiaomi app or with a touch: does `dcx watch` show it?
 - Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
 - Other models: does `dcx status` name the model (not "Xiaomi or Redmi earbuds")? Report the model and firmware.
+
+## Hardware checklist: Momentum 4 Wireless (Linux)
+
+Record firmware, OS, BlueZ version and date. Close the Sennheiser app first, run
+`dcx record <id> --out <scratch>/m4.txt`, and commit it as an observed fixture (the scrubber zeroes names of paired
+phones and the serial number; check that no address or serial is left).
+
+- Is the headset listed at all? It is recognised by its control service; if BlueZ does not list
+  `a2129ff3-081b-4c45-8afe-469d9c4842ec`, report it (`bluetoothctl info`).
+- Does `dcx status` show "Momentum 4 Wireless", the battery, noise cancelling, adaptive and anti-wind within 5 s?
+- Does `dcx set <id> sennheiser noise-cancelling off` confirm within 5 s, and does the sound change? And `on`?
+- Does `dcx set <id> sennheiser adaptive off` confirm?
+- Change noise cancelling in the Sennheiser app or on the headset: does `dcx watch` show it?
+- Does the battery update later on the same connection?
+- Leave the headset quiet for 10 minutes: `dcx status` must still say connected.
+- Accentum and True Wireless models: does `dcx status` name the model and show the batteries? Report model and firmware.
 
 ## Hardware checklist: Linux transport (BlueZ)
 
