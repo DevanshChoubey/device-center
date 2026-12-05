@@ -19,8 +19,9 @@
 //!
 //! IOBluetooth does not say that it retains the target, so each target is kept in a thread-local
 //! list before the call and freed on a later turn after its `connectionComplete` ran, never inside
-//! its own callback. A target whose callback never comes (a call refused at once) stays alive: a
-//! few bytes, never a dangling pointer.
+//! its own callback. A call refused at once issues no command, so no callback will come: its target
+//! is dropped from the list right away (derived-doc: same file, `:773-774`: the call returns
+//! success "if asynchronous, if the `CREATE_CONNECTION` command was successfully issued").
 
 use std::cell::{Cell, RefCell};
 
@@ -146,7 +147,18 @@ fn open_link(addr: [u8; 6]) -> Result<(), MacError> {
     // SAFETY: a live device and a live target that implements `connectionComplete:status:`, the
     // method this call sends; `TARGETS` keeps the target alive until that callback has run.
     let status = unsafe { device.openConnection_(Some(any)) };
-    from_ioreturn(status).map_or(Ok(()), Err)
+    match from_ioreturn(status) {
+        None => Ok(()),
+        Some(error) => {
+            // Refused at once: no command was issued, so no callback will reach the target.
+            TARGETS.with(|targets| {
+                if let Ok(mut list) = targets.try_borrow_mut() {
+                    list.retain(|t| !std::ptr::eq(Retained::as_ptr(t), Retained::as_ptr(&target)));
+                }
+            });
+            Err(error)
+        }
+    }
 }
 
 fn close_link(addr: [u8; 6]) -> Result<(), MacError> {
