@@ -19,6 +19,7 @@ mod forget;
 mod galaxy;
 mod gfps;
 mod helpers;
+mod json;
 mod lifecycle;
 mod link_change;
 mod nothing;

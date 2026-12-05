@@ -26,6 +26,9 @@ pub(crate) struct Cli {
     /// Print every raw frame to stderr. Frames can contain personal data.
     #[arg(long, global = true)]
     pub(crate) trace_frames: bool,
+    /// Print JSON (`list`, `status` and `watch` only). The format is in docs/json.md.
+    #[arg(long, global = true)]
+    pub(crate) json: bool,
     #[command(subcommand)]
     pub(crate) command: Command,
 }

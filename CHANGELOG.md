@@ -7,6 +7,7 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- `dcx list`, `dcx status` and `dcx watch` print JSON with `--json` (`docs/json.md`).
 - `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
   counts once the system reports it, and a disconnected device stays paired.
 - Google Pixel Buds, except the A-Series (not checked on a real device): `dcx status` shows battery, firmware,

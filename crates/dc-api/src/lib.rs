@@ -25,6 +25,7 @@ mod events;
 pub mod frames;
 mod galaxy_snapshot;
 mod gfps_snapshot;
+pub mod json;
 mod manager;
 pub mod nothing;
 mod pairing;

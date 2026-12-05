@@ -2009,3 +2009,81 @@ fn connect_and_disconnect_say_what_the_system_reported() {
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(stdout(&out), "");
 }
+
+#[test]
+fn json_is_one_object_on_stdout() {
+    let env = Env::new();
+    let fixture = env.fixture("xm4.txt", INIT);
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = env.run(&[&["--replay", path(&fixture), "--json"], args].concat());
+        assert_eq!(out.status.code(), Some(0));
+        serde_json::from_str(&stdout(&out)).unwrap()
+    };
+    let list = json(&["list"]);
+    let status = json(&["status", "Studio Cans"]);
+    assert_eq!(list["devices"][0]["id"], status["device"]["id"]);
+    // The values are those of the fixture header (xm4_init_derived.txt).
+    let battery = &status["device"]["readings"]["battery"];
+    assert_eq!(battery["value"]["percent"], 72);
+
+    // The id is one `dcx` accepts.
+    let id = list["devices"][0]["id"].as_str().unwrap();
+    assert_eq!(json(&["status", id])["device"]["id"], id);
+    // Only the commands that print a state have it, and nothing is sent.
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "--json",
+        "disconnect",
+        "Studio Cans",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(stdout(&out), "");
+}
+
+#[test]
+fn json_status_of_a_busy_device_exits_1_like_the_text() {
+    let env = Env::new();
+    let fixture = env.fixture("busy.txt", &format!("# replay: busy\n{INIT}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "--json",
+        "status",
+        "Studio Cans",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stderr(&out).trim_end(), BUSY);
+    let status: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(
+        status["device"]["readings"]["battery"]["error"],
+        "control-channel-busy"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn json_watch_prints_the_whole_device_on_each_line() {
+    let env = Env::new();
+    let fixture = env.fixture("xm4.txt", INIT);
+    let args = ["--replay", path(&fixture), "--json", "watch", "Studio Cans"];
+    let mut child = spawn(&env, &args);
+    let mut out = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        out.read_to_string(&mut text).unwrap();
+        text
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    interrupt(&child);
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    let text = reader.join().unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let last = &lines.last().unwrap()["device"];
+    assert_eq!(last["readings"]["battery"]["value"]["percent"], 72);
+    assert!(lines.iter().all(|l| l["device"]["id"] == last["id"]));
+    assert!(lines.windows(2).all(|w| w[0] != w[1]), "{text}");
+}
