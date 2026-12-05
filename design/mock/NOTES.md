@@ -385,9 +385,12 @@ sits under the selected pill and no label wraps at 760.
 - Audit: the sidebar row and the narrow rail show one ring (lowest known part) with no letters; the
   Add page has no battery pills. Both are unchanged. Mock: `mini()` in `index.html`.
 
-## New features (proposed 2026-12-05, awaiting the owner's approval)
+## New features (approved by the owner 2026-12-05)
 
-Nothing in this section is approved and no screen may be built from it yet (rule F7). It is drawn only
+Approved by the owner on 2026-12-05, with the defaults drawn here: closing the window keeps the app
+running in the tray (one-time notice and a switch), and the app changes the computer's sound settings
+(microphone switching, codec) only when the user turns that on. Screens may now be built from it
+(rule F7), each matching it point to point. It is drawn only
 when "Proposed features" in the Mock states panel is **Shown**. While it is **Hidden** (the default) every
 other screen renders exactly as before.
 
