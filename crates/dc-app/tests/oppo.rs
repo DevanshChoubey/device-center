@@ -1,7 +1,7 @@
 //! An OPPO-family device (a Realme Buds Air 7) through the app's pages. dc-api reads, writes and
-//! confirms its settings and the `dc` CLI shows the confirmation, but the approved mock has no
+//! confirms its settings and the `dcx` CLI shows the confirmation, but the approved mock has no
 //! OPPO screens, so the app lists the device with what the session read and no control (mock
-//! first, screen later). The device page says to use the `dc` CLI.
+//! first, screen later). The device page says to use the `dcx` CLI.
 //!
 //! The session is `fixtures/oppo_air7_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/oppo_air7_init_derived.txt` (derived-upstream, opoBudsSocket.js,
@@ -15,7 +15,7 @@ use dc_api::testing::ReplayOptions;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
-const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 fn air7() -> Rig {
     let mut rig = Rig::new(

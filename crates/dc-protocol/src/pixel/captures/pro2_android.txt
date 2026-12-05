@@ -1,0 +1,33 @@
+# provenance: observed (published by someone else, not captured by us)
+# model: Pixel Buds Pro 2, firmware release_5.203, Android, 2026-08-21 to 2026-10-17
+# source: https://github.com/tedsluis/opencontrolpixelbudspro2 at 29ca74da0b8bd4767b5b19b76ddfa3c952c74487,
+# captures CAP-015, CAP-022, CAP-036, CAP-062, CAP-063 and CAP-078, read 2026-12-05 (facts only)
+# No identifier is in any of these frames. ">" is what the phone sent, "<" what the buds sent.
+#
+# CAP-036: the equalizer is 0.1, 0.0, 0.3, 0.2, 0.2 dB
+< 7e 00 a5 03 2a 1e 22 1c 82 01 19 0d c0 cc cc 3d 15 00 00 00 00 1d a0 99 99 3e 25 c0 cc 4c 3e 2d c0 cc 4c 3e 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 85 b6 18 ed 7e
+#
+# CAP-036: no noise mode, the buds are in the case
+< 7e 00 a5 03 2a 04 22 02 68 00 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 65 1b 08 14 7e
+#
+# CAP-078: noise cancelling is accepted: the report comes before the answer
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 02 72 34 23 9d 7e
+< 7e 00 a5 03 2a 04 22 02 68 02 08 07 10 15 1d ea 71 de 7d 5e 25 f5 ad 21 28 cb b3 58 d5 7e
+< 7e 00 a5 03 08 01 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 03 6d 4e d8 7e
+#
+# CAP-078: the same request is refused (status 9) while nobody wears them
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 02 72 34 23 9d 7e
+< 7e 00 a5 03 08 01 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 30 09 c0 0a 6d ff 7e
+#
+# CAP-022: volume EQ off is accepted
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 78 00 3f ab 19 51 7e
+< 7e 80 a3 03 08 01 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 4c 05 e6 d9 7e
+#
+# CAP-015: the buds report a flat equalizer after a change
+< 7e 80 a3 03 2a 1e 22 1c 82 01 19 0d 00 00 00 00 15 00 00 00 00 1d 00 00 00 00 25 00 00 00 00 2d 00 00 00 00 08 07 10 13 1d ea 71 de 7d 5e 25 f5 ad 21 28 b1 cb b1 0b 7e
+#
+# CAP-062: SubscribeRuntimeInfo is answered with the batteries. This is the one sent at connect. The same
+# bytes sent again on an open link were answered 8 of 8 times in CAP-063 (once after 93 s without a packet,
+# with both buds in the case) and 4 of 4 times in CAP-079.
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 90 82 1e e6 60 2d 65 a9 7e
+< 7e 80 a3 03 2a 18 18 00 32 0c 12 04 08 64 10 01 1a 04 08 64 10 01 3a 06 08 00 10 00 18 00 08 07 10 13 1d ea 71 de 7d 5e 25 90 82 1e e6 22 7f a4 2c 7e

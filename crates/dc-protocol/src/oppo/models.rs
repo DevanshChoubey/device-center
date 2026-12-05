@@ -180,6 +180,10 @@ impl OppoModel {
             Brand::Realme => "Realme",
             Brand::Sony => "Sony",
             Brand::Samsung => "Samsung",
+            Brand::Google => "Google",
+            Brand::Nothing => "Nothing",
+            Brand::Soundcore => "Soundcore",
+            Brand::Bose => "Bose",
         };
         format!("{brand} {}", self.name)
     }

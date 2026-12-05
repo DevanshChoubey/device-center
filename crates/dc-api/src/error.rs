@@ -2,11 +2,19 @@
 
 use thiserror::Error;
 
+/// Why a Galaxy equalizer change is refused, as a sentence fragment. Front ends show it, with a
+/// capital letter where it starts a sentence, in place of the equalizer controls.
+///
+/// The equalizer id BudsLink uses (0x56) is Samsung's RF test command, so equalizer writes are
+/// turned off until the right id (0x86 in `GalaxyBudsClient`) is checked on hardware.
+pub const GALAXY_EQ_OFF: &str =
+    "equalizer changes are turned off in this version while a safety fix is checked";
+
 /// Why a request to the device API failed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ApiError {
     /// No known device matches the request.
-    #[error("no paired device matches; check the name or id with `dc list`")]
+    #[error("no paired device matches; check the name or id with `dcx list`")]
     DeviceUnknown,
     /// The device is not connected.
     #[error("the device is not connected; connect it and try again")]
@@ -27,6 +35,12 @@ pub enum ApiError {
     InvalidValue {
         /// Which value.
         what: &'static str,
+    },
+    /// The device refused the change, or last said that it would.
+    #[error("{reason}")]
+    Refused {
+        /// Why, as a sentence fragment ("the device is busy; try again").
+        reason: &'static str,
     },
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]

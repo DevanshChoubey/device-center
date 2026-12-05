@@ -1,7 +1,7 @@
 //! The Home screen: the head, Needs attention, and the cards of connected and not-connected
 //! devices (design/mock/index.html:583-602).
 
-use dc_api::DeviceSnapshot;
+use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
 
@@ -11,6 +11,7 @@ use super::device::{
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
+use super::loading::first_read;
 use super::time::{Now, at_phrase};
 use crate::route::Route;
 use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
@@ -23,10 +24,16 @@ pub(super) const LOW_AT: u8 = 15;
 pub(super) const RECONNECTING_SUB: &str =
     "Values are from before then. Reconnecting automatically.";
 
+/// The line under the alert of a connected device that stopped answering (design/mock/index.html,
+/// Link control "Not responding"): the link is not lost and nothing reconnects, so neither claim
+/// is made.
+pub(super) const NOT_RESPONDING_SUB: &str = "Not responding. Waiting for the device.";
+
 /// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
 /// (design/mock/index.html:594). `LinkState::Lost` is "no reconnect is running" (dc-core
 /// link.rs:20), so the second sentence would be false (owner decision 2026-11-30, gap G16).
-pub(super) const LOST_SUB: &str = "Values are from before then.";
+pub(super) const LOST_SUB: &str =
+    "Values are from before then. Connect it in your Bluetooth settings.";
 
 /// The line under a case that does not report its battery (design/mock/index.html:596).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
@@ -109,14 +116,32 @@ pub struct Card {
     pub name: String,
     /// The line under the name: the listening mode, or why there is none ([`mode_line`]).
     pub mode_line: String,
-    /// The mini batteries.
+    /// The mini batteries, without a case that does not report (`without_unknown_case`).
     pub batteries: Vec<BatteryView>,
+    /// The device has several battery parts. A card that leaves the unknown case out still draws
+    /// its pills with their letters.
+    pub several_parts: bool,
     /// The short freshness line.
     pub fresh: FreshLine,
     /// The device is not live: the card is grey and dim (`.card.off`).
     pub off: bool,
     /// The card's tone: its own when live, grey when not.
     pub tone: Color32,
+    /// Every battery part is still being read: the mode line and the mini batteries are blocks
+    /// (design/mock/index.html:717, commit c447411). Never set for a card that is not connected.
+    pub loading: bool,
+    /// Where the link stands (P0-2): it fixes the group, the order in it and whether the card
+    /// offers the Bluetooth settings (P0-3).
+    pub standing: Standing,
+}
+
+impl Card {
+    /// Whether the card carries "Open Bluetooth settings": the link is lost or the device is not
+    /// connected, and the user has to connect it (design/mock/index.html:833 `btBtn`). A card
+    /// that is reconnecting or connecting has an attempt running and no button.
+    pub fn offers_bluetooth_settings(&self) -> bool {
+        self.standing.needs_the_user()
+    }
 }
 
 /// A titled block of the Home page.
@@ -144,13 +169,15 @@ impl Group {
 /// What the Home page shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HomeView {
-    /// "1 connected · 0 not connected" (design/mock/index.html:598).
+    /// "1 connected · 1 link lost": only the non-zero parts (`head_line`); empty with no
+    /// devices, where the first-run state is drawn instead (design/mock/index.html `headLine()`).
     pub head: String,
     /// Needs attention, in the mock's order.
     pub alerts: Vec<Alert>,
-    /// Cards of devices with a link, including one that dropped.
+    /// Cards of devices whose link is up now.
     pub connected: Vec<Card>,
-    /// Cards of devices without one.
+    /// Cards of devices whose link is not up: Lost first, then Reconnecting and Connecting, then
+    /// Not connected. A Lost or Reconnecting card keeps its dated values and bars.
     pub not_connected: Vec<Card>,
     /// Why the Bluetooth stack could not start (G8), when it could not. Set by the app, which
     /// owns the boot result, with [`HomeView::with_boot_error`].
@@ -163,6 +190,13 @@ impl HomeView {
     pub fn with_boot_error(mut self, error: Option<String>) -> Self {
         self.boot_error = error;
         self
+    }
+
+    /// Whether there is nothing to list: no recognised device and so no cards and no alerts. The
+    /// first-run state is drawn for it (P0-6), but only once the manager has listed devices: while
+    /// it starts, or after it failed, an empty list is not known.
+    pub fn is_first_run(&self) -> bool {
+        self.connected.is_empty() && self.not_connected.is_empty() && self.alerts.is_empty()
     }
 
     /// The groups to draw, in order. An empty group and its title are hidden (G9).
@@ -199,23 +233,119 @@ pub(super) fn is_live(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. }
         | LinkView::NotConnected { .. } => false,
     }
 }
 
-/// Whether the device is listed under Connected. A link that dropped stays there, as in the mock
-/// (design/mock/index.html:584, only `off` leaves it); a connection attempt has not connected.
-pub(super) fn in_connected_group(link: &LinkView) -> bool {
+/// Where a device stands on the link right now, for grouping, sorting and the head line (UX review
+/// P0-2, design/mock/index.html `linkUp()`, `downRank()` and `headLine()`, commit 49b3c2b). One
+/// match over [`LinkView`] decides all four, so Home and the sidebar cannot disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// The link is up: Live, Snapshot, Earlier, `NoValues` or Busy.
+    Up,
+    /// The link is up but the device stopped answering. Still Connected: the link is up.
+    NotResponding,
+    /// The link dropped and nothing reconnects it.
+    Lost,
+    /// A reconnect is running, or a connection attempt over values kept from an earlier link (G41).
+    Reconnecting,
+    /// A first connection attempt, with no values kept.
+    Connecting,
+    /// Not connected.
+    NotConnected,
+}
+
+impl Standing {
+    /// Whether the link is up now: the device is listed under Connected.
+    pub fn is_up(self) -> bool {
+        match self {
+            Standing::Up | Standing::NotResponding => true,
+            Standing::Lost
+            | Standing::Reconnecting
+            | Standing::Connecting
+            | Standing::NotConnected => false,
+        }
+    }
+
+    /// The place in the Not connected group: Lost first, then Reconnecting and Connecting, then
+    /// Not connected. A device whose link is up has rank 0 and is never sorted.
+    pub fn rank(self) -> u8 {
+        match self {
+            Standing::Up | Standing::NotResponding | Standing::Lost => 0,
+            Standing::Reconnecting | Standing::Connecting => 1,
+            Standing::NotConnected => 2,
+        }
+    }
+
+    /// Whether the user has to connect the device themselves: a Bluetooth settings hand-off is
+    /// offered (P0-3). No attempt is running, so nothing here claims one is.
+    pub fn needs_the_user(self) -> bool {
+        match self {
+            Standing::Lost | Standing::NotConnected => true,
+            Standing::Up
+            | Standing::NotResponding
+            | Standing::Reconnecting
+            | Standing::Connecting => false,
+        }
+    }
+}
+
+/// The standing of a link (see [`Standing`]).
+pub(super) fn standing(link: &LinkView) -> Standing {
     match link {
         LinkView::Live { .. }
         | LinkView::Snapshot { .. }
         | LinkView::Earlier { .. }
         | LinkView::NoValues
-        | LinkView::Busy
-        | LinkView::Lost { .. }
-        | LinkView::Reconnecting { .. } => true,
-        LinkView::Connecting { .. } | LinkView::NotConnected { .. } => false,
+        | LinkView::Busy => Standing::Up,
+        LinkView::NotResponding { .. } => Standing::NotResponding,
+        LinkView::Lost { .. } => Standing::Lost,
+        LinkView::Reconnecting { .. } | LinkView::Connecting { earlier: Some(_) } => {
+            Standing::Reconnecting
+        }
+        LinkView::Connecting { earlier: None } => Standing::Connecting,
+        LinkView::NotConnected { .. } => Standing::NotConnected,
     }
+}
+
+/// The Home head line from the standing of every listed device: only the non-zero parts, the
+/// problems named apart from plain "not connected", a device counted once. "4 connected · 1 link
+/// lost · 1 not connected", "2 connected", "3 connected (1 not responding)"; never "0 not
+/// connected". Empty for no devices (design/mock/index.html `headLine()`).
+pub(super) fn head_line(standings: &[Standing]) -> String {
+    let count = |want: Standing| standings.iter().filter(|s| **s == want).count();
+    let up = standings.iter().filter(|s| s.is_up()).count();
+    let silent = count(Standing::NotResponding);
+    let connected = if silent > 0 {
+        format!("{up} connected ({silent} not responding)")
+    } else {
+        format!("{up} connected")
+    };
+    [
+        (up, connected),
+        (
+            count(Standing::Lost),
+            format!("{} link lost", count(Standing::Lost)),
+        ),
+        (
+            count(Standing::Reconnecting),
+            format!("{} reconnecting", count(Standing::Reconnecting)),
+        ),
+        (
+            count(Standing::Connecting),
+            format!("{} connecting", count(Standing::Connecting)),
+        ),
+        (
+            count(Standing::NotConnected),
+            format!("{} not connected", count(Standing::NotConnected)),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(n, text)| (n > 0).then_some(text))
+    .collect::<Vec<_>>()
+    .join(" \u{b7} ")
 }
 
 /// Whether the device is drawn live: its link says so ([`is_live`]), or it is a Galaxy device in
@@ -224,10 +354,9 @@ pub(super) fn is_live_for(snapshot: &DeviceSnapshot, link: &LinkView) -> bool {
     is_live(link) || galaxy_home::undimmed(snapshot)
 }
 
-/// Whether the device is listed under Connected ([`in_connected_group`], and a Galaxy device
-/// whose link is coming up and says so, mock :650-651).
-pub(super) fn is_listed_connected(snapshot: &DeviceSnapshot) -> bool {
-    in_connected_group(&link_view(snapshot)) || galaxy_home::undimmed(snapshot)
+/// The standing of the device on the link it is drawn with ([`Standing`]).
+pub(super) fn device_standing(snapshot: &DeviceSnapshot) -> Standing {
+    standing(&link_view(snapshot))
 }
 
 /// The tone of the device at `position`: its own when live, the not-live grey otherwise
@@ -290,15 +419,45 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         },
         None => fresh_line(&link, now, true),
     };
+    let loading = !matches!(link, LinkView::NotConnected { .. }) && first_read(snapshot, now);
+    // design/mock/index.html:718 (owner, 2026-12-01): a device that is not connected shows no
+    // battery bars, only the status line.
+    let all = if matches!(link, LinkView::NotConnected { .. }) {
+        Vec::new()
+    } else {
+        galaxy_home::card_batteries(snapshot, batteries(snapshot))
+    };
+    let several_parts = all.len() > 1;
     Card {
         id: snapshot.id,
         name: display_name(snapshot),
         mode_line: mode_line(snapshot),
-        batteries: galaxy_home::card_batteries(snapshot, batteries(snapshot)),
+        batteries: if loading {
+            all
+        } else {
+            without_unknown_case(snapshot.parts, all)
+        },
+        several_parts,
         fresh,
         off: !live,
         tone: tone(tone_family(snapshot), position, live),
+        loading,
+        standing: device_standing(snapshot),
     }
+}
+
+/// The mini batteries of a card without the case when it does not report (design/mock/index.html
+/// `mini()`, commit 49b3c2b, NOTES.md "Unknown parts"): nothing is shown as a value, and Needs
+/// attention already says "case: battery not reported". Only for a device with several parts; a
+/// lone unknown part stays, as "Battery —". The case is found by its part, not by its label.
+fn without_unknown_case(parts: &[Part], views: Vec<BatteryView>) -> Vec<BatteryView> {
+    let several = views.len() > 1;
+    parts
+        .iter()
+        .zip(views)
+        .filter(|(part, view)| !(several && **part == Part::Case && view.percent.is_none()))
+        .map(|(_, view)| view)
+        .collect()
 }
 
 /// Needs attention for these devices: all the low batteries, then all the lost links, then all
@@ -363,6 +522,19 @@ fn battery_low(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
 }
 
 fn link_lost(d: &DeviceSnapshot, now: &Now) -> Option<Alert> {
+    if let (Silence::Silent { last_frame }, LinkState::Reconnecting { .. }) = (d.silence, d.link) {
+        return Some(Alert {
+            kind: AlertKind::LinkLost,
+            // design/mock/index.html (the "Not responding" link state)
+            title: format!(
+                "{} stopped responding {}",
+                display_name(d),
+                at_phrase(last_frame, now)
+            ),
+            sub: AlertSub::Text(NOT_RESPONDING_SUB.to_owned()),
+            target: Some(Route::Device(d.id)),
+        });
+    }
     let (at, sub) = match d.link {
         LinkState::Lost { at } => (at, LOST_SUB),
         LinkState::Reconnecting { lost_at } => (lost_at, RECONNECTING_SUB),
@@ -471,22 +643,21 @@ fn part_not_reported(d: &DeviceSnapshot) -> Option<Alert> {
 pub fn home(devices: &[DeviceSnapshot], now: &Now) -> HomeView {
     let listed = recognised(devices);
     let snapshots: Vec<&DeviceSnapshot> = listed.iter().map(|(_, d)| *d).collect();
+    let standings: Vec<Standing> = snapshots.iter().map(|d| device_standing(d)).collect();
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let card = card(snapshot, position, now);
-        if is_listed_connected(snapshot) {
+        if card.standing.is_up() {
             connected.push(card);
         } else {
             not_connected.push(card);
         }
     }
+    // Stable: devices of one rank keep the manager's order, and each keeps the tone of its
+    // position in the whole list.
+    not_connected.sort_by_key(|c| c.standing.rank());
     HomeView {
-        // design/mock/index.html:598
-        head: format!(
-            "{} connected · {} not connected",
-            connected.len(),
-            not_connected.len()
-        ),
+        head: head_line(&standings),
         alerts: alerts(&snapshots, now),
         connected,
         not_connected,
@@ -525,16 +696,118 @@ mod tests {
 
     #[test]
     fn home_head_counts() {
-        // derived-doc: design/mock/index.html:598, commit 2428585 `${live.length} connected · ${off.length} not
-        // connected`; the mock's own default state has 4 connected and 1 not connected, the
-        // lone XM4 here is 1 and 0.
-        assert_eq!(
-            home(&[studio_cans(72)], &now()).head,
-            "1 connected · 0 not connected"
-        );
+        // derived-doc: design/mock/index.html `headLine()`, commit 49b3c2b (UX review P0-2): only
+        // the non-zero parts, "never 0 not connected". Replaces design/mock/index.html:598 of
+        // commit 2428585 (`${live.length} connected · ${off.length} not connected`).
+        assert_eq!(home(&[studio_cans(72)], &now()).head, "1 connected");
         assert_eq!(
             home(&[studio_cans(72), commute_buds(), gym_buds()], &now()).head,
-            "2 connected · 1 not connected"
+            "2 connected \u{b7} 1 not connected"
+        );
+    }
+
+    #[test]
+    fn the_head_line_names_each_problem_once() {
+        // derived-doc: design/mock/index.html `headLine()`, commit 49b3c2b, and NOTES.md
+        // "Sidebar groups": "4 connected · 1 link lost · 1 not connected", "2 connected",
+        // "3 connected (1 not responding)".
+        use Standing::{Connecting, Lost, NotConnected, NotResponding, Reconnecting, Up};
+        let head = |s: &[Standing]| head_line(s);
+        assert_eq!(
+            head(&[Up, Up, Up, Up, Lost, NotConnected]),
+            "4 connected \u{b7} 1 link lost \u{b7} 1 not connected"
+        );
+        assert_eq!(head(&[Up, Up]), "2 connected");
+        assert_eq!(
+            head(&[Up, Up, NotResponding]),
+            "3 connected (1 not responding)"
+        );
+        assert_eq!(
+            head(&[Lost, Reconnecting, Connecting, NotConnected]),
+            "1 link lost \u{b7} 1 reconnecting \u{b7} 1 connecting \u{b7} 1 not connected"
+        );
+        assert_eq!(head(&[Lost]), "1 link lost", "no 0 connected");
+        assert_eq!(head(&[]), "");
+    }
+
+    #[test]
+    fn a_lost_link_is_counted_under_link_lost_not_connected() {
+        // derived-doc: docs/reviews/2026-12-01-ux-review.md P0-2, the screenshot
+        // `galaxy_home_stale_dark.png` read "1 connected · 0 not connected" over a "Link lost" card.
+        let h = home(&[lost(studio_cans(72))], &now());
+        assert_eq!(h.head, "1 link lost");
+        assert_eq!(h.connected, []);
+        assert_eq!(h.not_connected.len(), 1);
+    }
+
+    #[test]
+    fn not_connected_cards_sort_lost_then_reconnecting_then_not_connected() {
+        // derived-doc: design/mock/index.html `downRank()`, commit 49b3c2b; NOTES.md "Sidebar
+        // groups". Each card keeps its tone by position in the whole list.
+        let mut connecting = studio_cans(72);
+        connecting.link = LinkState::Connecting;
+        connecting.make_stale(at("2026-11-25T14:29:00Z"));
+        let devices = [
+            gym_buds(),
+            reconnecting(studio_cans(72)),
+            lost(commute_buds()),
+            connecting,
+        ];
+        let h = home(&devices, &now());
+        let standings: Vec<Standing> = h.not_connected.iter().map(|c| c.standing).collect();
+        assert_eq!(
+            standings,
+            [
+                Standing::Lost,
+                Standing::Reconnecting,
+                Standing::Reconnecting,
+                Standing::NotConnected
+            ]
+        );
+        assert_eq!(h.not_connected[0].name, "Commute Buds");
+        assert_eq!(h.not_connected[3].name, "Gym Buds");
+    }
+
+    #[test]
+    fn not_responding_stays_connected_because_the_link_is_up() {
+        // derived-doc: design/mock/index.html `linkUp()`, commit 49b3c2b; NOTES.md "Not responding
+        // stays in Connected because the link is up".
+        let mut s = studio_cans(72);
+        s.silence = Silence::Silent {
+            last_frame: at("2026-11-25T14:29:00Z"),
+        };
+        let h = home(&[crate::core::drawn(&s)], &now());
+        assert_eq!(h.connected.len(), 1);
+        assert_eq!(h.head, "1 connected (1 not responding)");
+    }
+
+    #[test]
+    fn only_lost_and_not_connected_cards_offer_the_bluetooth_settings() {
+        // derived-doc: design/mock/index.html:833 `btBtn` on `off` and `stale` only, commit
+        // 49b3c2b; NOTES.md P0-3 "Reconnecting and Connecting have no button".
+        let h = home(
+            &[
+                studio_cans(72),
+                lost(commute_buds()),
+                reconnecting(studio_cans(72)),
+                gym_buds(),
+            ],
+            &now(),
+        );
+        let offers: Vec<(Standing, bool)> = h
+            .connected
+            .iter()
+            .chain(&h.not_connected)
+            .map(|c| (c.standing, c.offers_bluetooth_settings()))
+            .collect();
+        assert_eq!(
+            offers,
+            [
+                (Standing::Up, false),
+                (Standing::Lost, true),
+                (Standing::Reconnecting, false),
+                (Standing::NotConnected, true)
+            ]
         );
     }
 
@@ -607,7 +880,10 @@ mod tests {
         let h = home(&[lost(studio_cans(72))], &now());
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].title, "Studio Cans lost connection at 14:29");
-        assert_eq!(h.alerts[0].sub.text(), Some("Values are from before then."));
+        assert_eq!(
+            h.alerts[0].sub.text(),
+            Some("Values are from before then. Connect it in your Bluetooth settings.")
+        );
     }
 
     #[test]
@@ -709,9 +985,9 @@ mod tests {
 
     #[test]
     fn cards_group_by_link_and_go_grey_when_not_live() {
-        // derived-doc: design/mock/index.html:583-590, commit 2428585 (`off` = not live; stale and reconnecting
-        // stay under Connected, only `off` is Not connected), NOTES.md ("a device that is not
-        // live drops to grey"); tones by position (plan call 7).
+        // derived-doc: design/mock/index.html `linkUp()` and `groups()`, commit 49b3c2b (UX review
+        // P0-2: Lost and Reconnecting are Not connected, sorted Lost first), NOTES.md ("a device
+        // that is not live drops to grey"); tones by position (plan call 7).
         let devices = [
             studio_cans(72),
             lost(commute_buds()),
@@ -719,15 +995,14 @@ mod tests {
             reconnecting(studio_cans(72)),
         ];
         let h = home(&devices, &now());
-        assert_eq!(h.connected.len(), 3);
-        assert_eq!(h.not_connected.len(), 1);
+        assert_eq!(h.connected.len(), 1);
+        assert_eq!(h.not_connected.len(), 3);
         assert!(!h.connected[0].off);
         assert_eq!(h.connected[0].tone, tone_for(0));
-        assert!(h.connected[1].off);
-        assert_eq!(h.connected[1].tone, OFF_TONE);
-        assert!(h.not_connected[0].off);
-        assert_eq!(h.not_connected[0].tone, OFF_TONE);
-        assert_eq!(h.not_connected[0].name, "Gym Buds");
+        assert!(h.not_connected.iter().all(|c| c.off));
+        assert!(h.not_connected.iter().all(|c| c.tone == OFF_TONE));
+        assert_eq!(h.not_connected[0].name, "Commute Buds", "Lost first");
+        assert_eq!(h.not_connected[2].name, "Gym Buds", "Not connected last");
     }
 
     #[test]
@@ -737,9 +1012,9 @@ mod tests {
         assert_eq!(h.connected[0].mode_line, "Noise Cancelling");
         assert_eq!(h.connected[0].fresh.text, "Connected");
         // The last known mode of a device that dropped is shown on a grey card.
-        assert_eq!(h.connected[1].mode_line, "Ambient Sound");
-        assert_eq!(h.connected[1].fresh.text, "Link lost 14:29");
-        assert_eq!(h.not_connected[0].fresh.text, "Last seen yesterday, 19:05");
+        assert_eq!(h.not_connected[0].mode_line, "Ambient Sound");
+        assert_eq!(h.not_connected[0].fresh.text, "Link lost 14:29");
+        assert_eq!(h.not_connected[1].fresh.text, "Last seen yesterday, 19:05");
     }
 
     // derived-doc: design/mock/index.html:543 (the Reconnecting line), commit 2428585; G41: a card
@@ -763,6 +1038,81 @@ mod tests {
                 .all(|b| b.level == Level::Old && !b.charging && b.percent == Some(72)),
             "{:?}",
             card.batteries
+        );
+    }
+
+    // derived-doc: design/mock/index.html:718, commit 21ee9f4 (owner's change of
+    // 2026-12-01, NOTES.md "Home card of a device that is not connected"): a not-connected card
+    // draws no battery bars, only the status line.
+    #[test]
+    fn a_not_connected_sony_card_draws_no_battery_pills() {
+        let mut s = studio_cans(72);
+        s.link = LinkState::NotConnected {
+            last_seen: Some(at("2026-11-25T14:00:00Z")),
+        };
+        s.make_stale(at("2026-11-25T14:00:00Z"));
+        let h = home(&[s], &now());
+        let card = &h.not_connected[0];
+        assert!(card.batteries.is_empty(), "{:?}", card.batteries);
+        assert!(
+            card.fresh.text.starts_with("Last seen"),
+            "{}",
+            card.fresh.text
+        );
+    }
+
+    // derived-doc: design/mock/index.html:718 (see above), Galaxy earbuds.
+    #[test]
+    fn a_not_connected_galaxy_card_draws_no_battery_pills() {
+        let h = home(&[crate::view::fixtures::gym_buds()], &now());
+        let card = &h.not_connected[0];
+        assert!(card.batteries.is_empty(), "{:?}", card.batteries);
+        assert!(
+            card.fresh.text.starts_with("Last seen"),
+            "{}",
+            card.fresh.text
+        );
+    }
+
+    // derived-doc: design/mock/index.html:718 (see above), a Galaxy model the app does not port.
+    #[test]
+    fn a_not_connected_unsupported_galaxy_card_draws_no_battery_pills() {
+        let mut s = crate::view::fixtures::gym_buds();
+        s.model = Some("Galaxy Buds2");
+        s.settings = dc_api::SettingsSupport::NotSupported;
+        let h = home(&[s], &now());
+        let card = &h.not_connected[0];
+        assert!(card.batteries.is_empty(), "{:?}", card.batteries);
+    }
+
+    // The same cards connected keep their bars.
+    #[test]
+    fn a_connected_card_keeps_its_battery_pills() {
+        let h = home(&[studio_cans(72)], &now());
+        assert_ne!(h.connected[0].batteries, Vec::new());
+    }
+
+    // derived-doc: design/mock/index.html:612 (the `silent` capsule on the Home card, this commit;
+    // owner approval 2026-12-01 in design/mock/NOTES.md): a silent device's card says "Not
+    // responding…" in the stale style, in Connected, with its Not responding alert. A real
+    // Reconnecting link on the same card still says "Reconnecting…".
+    #[test]
+    fn a_silent_card_says_not_responding_and_a_reconnecting_one_says_reconnecting() {
+        use crate::view::device::FreshKind;
+        let last = at("2026-11-25T14:29:00Z");
+        let mut s = studio_cans(72);
+        s.silence = Silence::Silent { last_frame: last };
+        let h = home(&[crate::core::drawn(&s)], &now());
+        let card = &h.connected[0];
+        assert_eq!(card.fresh.text, "Not responding… · values from 14:29");
+        assert_eq!(card.fresh.kind, FreshKind::Stale);
+        assert_eq!(h.alerts.len(), 1);
+        let mut real = lost(studio_cans(72));
+        real.link = LinkState::Reconnecting { lost_at: last };
+        let h = home(&[crate::core::drawn(&real)], &now());
+        assert_eq!(
+            h.not_connected[0].fresh.text,
+            "Reconnecting… · values from 14:29"
         );
     }
 
@@ -831,10 +1181,60 @@ mod tests {
 
     #[test]
     fn unknown_battery_is_none_not_zero() {
-        // derived-doc: NOTES.md, "Unknown battery shows — with not reported, never 0%".
+        // derived-doc: NOTES.md, "Unknown battery shows — with not reported, never 0%": the device
+        // page's hero still has the case, as an unknown value.
+        let hero = batteries(&commute_buds());
+        assert_eq!(hero[2].percent, None);
+        assert_eq!(hero[2].note.as_deref(), Some("not reported"));
+    }
+
+    #[test]
+    fn a_card_leaves_an_unknown_case_out_and_keeps_the_letters() {
+        // derived-doc: design/mock/index.html `mini()`, commit 49b3c2b, and NOTES.md "Unknown
+        // parts on cards and the tray": "the mini battery row leaves the case out; Needs
+        // attention already says case: battery not reported. Nothing is shown as a value."
         let h = home(&[commute_buds()], &now());
-        let case = &h.connected[0].batteries[2];
-        assert_eq!(case.percent, None);
+        let card = &h.connected[0];
+        let labels: Vec<&str> = card.batteries.iter().map(|b| b.label.as_str()).collect();
+        assert_eq!(labels, ["Left", "Right"]);
+        assert!(card.several_parts, "two pills keep their L and R");
+        assert_eq!(h.alerts[0].title, "Commute Buds case: battery not reported");
+    }
+
+    #[test]
+    fn a_card_keeps_an_unknown_bud_as_an_unknown_value() {
+        // derived-doc: the same mock rule: "Unknown bud (L or R): a muted R — on the same
+        // baseline"; the case that does report stays.
+        let mut s = commute_buds();
+        s.battery[1].reading = Reading::Error(ReadError::NotReported);
+        s.battery[2].reading = Reading::Value {
+            value: percent(82, Some(false)),
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        let h = home(&[s], &now());
+        let card = &h.connected[0];
+        let seen: Vec<(&str, Option<u8>)> = card
+            .batteries
+            .iter()
+            .map(|b| (b.label.as_str(), b.percent))
+            .collect();
+        assert_eq!(
+            seen,
+            [("Left", Some(64)), ("Right", None), ("Case", Some(82))]
+        );
+    }
+
+    #[test]
+    fn a_lone_unknown_part_stays_on_the_card() {
+        // derived-doc: the same mock rule: "or a single unknown part: Battery —". Only the case
+        // of a device with several parts is left out.
+        let mut s = studio_cans(72);
+        s.battery[0].reading = Reading::Error(ReadError::NotReported);
+        let h = home(&[s], &now());
+        let card = &h.connected[0];
+        assert_eq!(card.batteries.len(), 1);
+        assert_eq!(card.batteries[0].percent, None);
+        assert!(!card.several_parts);
     }
 
     #[test]
@@ -842,7 +1242,7 @@ mod tests {
         // derived-doc: plan call 8 (`snapshot.model.is_some()`).
         let devices = [phone(), studio_cans(72)];
         let h = home(&devices, &now());
-        assert_eq!(h.head, "1 connected · 0 not connected");
+        assert_eq!(h.head, "1 connected");
         assert_eq!(h.connected.len(), 1);
         assert_eq!(h.not_connected.len(), 0);
         assert_eq!(h.connected[0].name, "Studio Cans");
@@ -895,7 +1295,7 @@ mod tests {
         let only = home(&[studio_cans(72)], &now());
         assert_eq!(only.visible_groups(), [Group::Connected]);
         assert_eq!(home(&[], &now()).visible_groups(), []);
-        assert_eq!(home(&[], &now()).head, "0 connected · 0 not connected");
+        assert_eq!(home(&[], &now()).head, "", "no devices, no count line");
         let all = home(&[studio_cans(12), gym_buds()], &now());
         assert_eq!(
             all.visible_groups(),

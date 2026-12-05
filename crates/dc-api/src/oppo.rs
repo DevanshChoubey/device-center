@@ -119,9 +119,9 @@ fn gate_by<T>(
     }
 }
 
-fn stale<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
+fn stale<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end_writes: bool) {
     let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-    *reading = time_out(old).make_stale(since);
+    *reading = if end_writes { time_out(old) } else { old }.make_stale(since);
 }
 
 impl OppoReadings {
@@ -196,13 +196,14 @@ impl OppoReadings {
         }
     }
 
-    /// Every value turns stale as of `since`; a pending write is not confirmed first (rule A5).
-    pub(crate) fn make_stale(&mut self, since: Timestamp) {
-        stale(&mut self.noise_control, since);
-        stale(&mut self.eq_preset, since);
-        stale(&mut self.bass_level, since);
+    /// Every value turns stale as of `since`. With `end_writes` (the link dropped) a pending write
+    /// is not confirmed first (rule A5); without it a pending write stays pending.
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
+        stale(&mut self.noise_control, since, end_writes);
+        stale(&mut self.eq_preset, since, end_writes);
+        stale(&mut self.bass_level, since, end_writes);
         for feature in Feature::ALL {
-            stale(self.switch_mut(feature), since);
+            stale(self.switch_mut(feature), since, end_writes);
         }
     }
 }

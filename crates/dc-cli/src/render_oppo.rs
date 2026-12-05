@@ -1,4 +1,4 @@
-//! What `dc` prints for OPPO-family readings: every value with its freshness, or a dash and the
+//! What `dcx` prints for OPPO-family readings: every value with its freshness, or a dash and the
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
 use dc_api::oppo::{AncLevel, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting};
@@ -36,7 +36,7 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
     ]
 }
 
-/// The last value the device confirmed for the setting asked for, as `dc set` words it, with its
+/// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
 /// freshness, or why the reading has none.
 pub(crate) fn confirmed_value(
     o: &OppoReadings,

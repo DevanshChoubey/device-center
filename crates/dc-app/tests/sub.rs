@@ -349,7 +349,10 @@ fn about_shows_firmware_2_5_0() {
 fn sound_dark_stale_shows_the_banner_and_disables_the_controls() {
     let mut rig = Rig::state("sound.dark.stale");
     assert!(rig.has("Connection lost at 14:29."));
-    assert!(rig.has("Controls are off."));
+    // design/mock/index.html:884 (commit 49b3c2b).
+    assert!(rig.has(
+        "Turn Studio Cans on or bring them closer, then connect them in your Bluetooth settings."
+    ));
     assert_eq!(rig.sliders().len(), 6);
     assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
     assert!(rig.disabled("Custom"));
@@ -392,7 +395,7 @@ fn a_refusal_shows_only_under_the_group_of_its_setting() {
         .filter(|(t, ..)| *t == text)
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].1, pal.red);
+    assert_eq!(lines[0].1, pal.red_text);
     assert!(
         lines[0].2.y > rig.rect_of("Enhancements").bottom(),
         "under the Enhancements group"
@@ -722,7 +725,7 @@ const SUB_PAGES: [SubPage; 4] = [
     SubPage::About,
 ];
 
-// derived-doc: design/mock/index.html:629 (the Reconnecting banner: "Reconnecting…" and "Values
+// derived-doc: design/mock/index.html:885, commit 49b3c2b (the Reconnecting banner: "Reconnecting…" and "Values
 // below are from 14:29."), commit 2428585. While a connection attempt runs over values from the
 // earlier link, every sub page marks them old with that banner.
 #[test]
@@ -731,7 +734,7 @@ fn connecting_over_old_values_marks_them_old_on_every_sub_page() {
     for page in SUB_PAGES {
         let painted = rig.painted_page(&device, page);
         assert!(
-            painted.has("Reconnecting… Values below are from 14:29."),
+            painted.has("Reconnecting… Values below are from 14:29. Controls come back when Studio Cans answers."),
             "{page:?} dates its old values: {:?}",
             painted.texts
         );
@@ -780,13 +783,13 @@ fn a_sub_page_dates_its_banner_by_the_readings_it_draws() {
     for (link, banner) in [
         (
             LinkState::Connecting,
-            "Reconnecting… Values below are from {}.",
+            "Reconnecting… Values below are from {}. Controls come back when Studio Cans answers.",
         ),
         (
             LinkState::Reconnecting {
                 lost_at: t("2026-11-25T14:29:00Z"),
             },
-            "Reconnecting… Values below are from {}.",
+            "Reconnecting… Values below are from {}. Controls come back when Studio Cans answers.",
         ),
         (
             LinkState::Connected {

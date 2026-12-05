@@ -1,4 +1,4 @@
-//! Tests of `dc scan` and `dc pair` on a scripted radio, a scripted terminal and tokio's paused
+//! Tests of `dcx scan` and `dcx pair` on a scripted radio, a scripted terminal and tokio's paused
 //! clock.
 //!
 //! Provenance: radio scripts are ours (a scripted radio is not a device). Expected copy comes from

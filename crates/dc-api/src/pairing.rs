@@ -22,11 +22,13 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
+use crate::bose_snapshot::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
 use dc_protocol::model::Family;
+use dc_protocol::soundcore::guard::model_off;
 
 pub use dc_transport::{Answer, CancelReason, CodeKind, Prompt};
 
@@ -248,7 +250,14 @@ pub(crate) fn start(
         shared: Arc::clone(shared),
         generation: Some(target.generation),
     };
-    let attempt = Attempt::new(shared, id, target, view_tx, answers, cancel, slot);
+    // The caller is a front end's thread, outside the runtime. `Instant::now` there reads the
+    // wall clock, not the runtime's: the deadline would start from a different clock than the one
+    // that runs it (on a paused test clock, seconds late on a loaded machine). Enter the runtime so
+    // the deadline is on the same clock as the task.
+    let attempt = {
+        let _runtime = shared.runtime().enter();
+        Attempt::new(shared, id, target, view_tx, answers, cancel, slot)
+    };
     shared.runtime().spawn(attempt.run());
     Ok(Pairing {
         view,
@@ -816,7 +825,7 @@ impl Attempt {
                 timeout(CALL_BOUND, self.shared.transport().paired_devices()).await
                 && let Some(device) = list.iter().find(|d| d.addr == self.addr)
                 && let Some(decided) =
-                    recognise(Kind::of(device), self.shared.snapshot_of(self.id).as_ref())
+                    recognise_listed(Kind::of(device), self.shared.snapshot_of(self.id).as_ref())
             {
                 self.recognised = decided;
             }
@@ -896,11 +905,21 @@ async fn wait_until(at: Option<Instant>) {
 /// An OPPO-family device is decided by its listed snapshot: its session sets model and brand from
 /// the product id (`Model`), or marks every reading `ModelNotRecognised` when the id is not in the
 /// table or never came (`NoMatch`); until then the check is still open.
-fn recognise(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recognition> {
+fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recognition> {
+    if let Kind::Oppo { .. } = kind {
+        return recognise_oppo(listed?);
+    }
+    recognise(kind)
+}
+
+/// [`recognise_listed`] for what the OS alone decides. An OPPO-family device is not among it.
+fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::Oppo { .. } => recognise_oppo(listed?),
-        Kind::NeedsModalias => None,
-        Kind::NotRecognised => Some(Recognition::NoMatch),
+        Kind::Oppo { .. } | Kind::NeedsModalias => None,
+        // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
+        // approved Add device mock has no state for it, so the flow says "no match" and the
+        // device is listed with its Fast Pair readings afterwards.
+        Kind::NotRecognised | Kind::Gfps(_) => Some(Recognition::NoMatch),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Sony,
@@ -911,13 +930,43 @@ fn recognise(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recognition>
             brand: Brand::Sony,
             support: sony_support(Family::SonyV2),
         }),
+        Kind::Bose(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Bose,
+            support: if has_settings(model) {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
+        }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        Kind::Pixel(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Google,
+            support: Support::CliOnly,
+        }),
+        Kind::Soundcore(model, _) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Soundcore,
+            support: match model_off(model) {
+                Some(_) => Support::NotPorted,
+                None => Support::CliOnly,
+            },
+        }),
+        Kind::Nothing { by_name, .. } => Some(Recognition::Model {
+            name: by_name.map_or(NOTHING_DEVICE, |model| model.name),
+            brand: Brand::Nothing,
+            support: Support::CliOnly,
+        }),
     }
 }
+
+/// What a Nothing or CMF device is called when its name points at no model.
+const NOTHING_DEVICE: &str = "device";
 
 /// The model check of an OPPO-family device, from what its session has reported so far.
 fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
@@ -943,7 +992,81 @@ fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
 }
 
 #[cfg(test)]
-mod tests {
+mod nothing_tests {
+    use super::*;
+    use dc_protocol::nothing::models::{NOTHING_UUID, model_by_name};
+
+    #[test]
+    fn pairing_recognises_nothing() {
+        let named = Kind::Nothing {
+            by_name: model_by_name("Nothing Ear (a)"),
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(named),
+            Some(Recognition::Model {
+                name: "Nothing Ear (a)",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
+        // a name that points at no model still pairs, called "device"
+        let unnamed = Kind::Nothing {
+            by_name: None,
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(unnamed),
+            Some(Recognition::Model {
+                name: "device",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
+    }
+}
+
+#[cfg(test)]
+mod recognise_tests {
+    use super::*;
+
+    // our rule A1 (plan Task 6): a Bose model is recognised and offered to the CLI only.
+    #[test]
+    fn pairing_recognises_bose_as_cli_only() {
+        let model = dc_protocol::bose::models::model_by_id(
+            dc_protocol::bose::models::BoseModelId::QcUltraEarbuds,
+        );
+        let Some(Recognition::Model {
+            name,
+            brand,
+            support,
+        }) = recognise(Kind::Bose(model))
+        else {
+            panic!("not a model");
+        };
+        assert_eq!(name, "QuietComfort Ultra Earbuds");
+        assert_eq!(brand, Brand::Bose);
+        assert_eq!(support, Support::CliOnly);
+    }
+
+    // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
+    #[test]
+    fn pairing_promises_no_settings_for_a_bose_model_without_any() {
+        let model = dc_protocol::bose::models::model_by_id(
+            dc_protocol::bose::models::BoseModelId::QcUltraHeadphones,
+        );
+        assert!(matches!(
+            recognise(Kind::Bose(model)),
+            Some(Recognition::Model {
+                support: Support::NotPorted,
+                ..
+            })
+        ));
+    }
+}
+
+#[cfg(test)]
+mod oppo_tests {
     use dc_core::DeviceClass;
 
     use super::*;
@@ -966,8 +1089,8 @@ mod tests {
 
     #[test]
     fn oppo_without_brand_is_checking() {
-        assert_eq!(recognise(OPPO, Some(&family())), None);
-        assert_eq!(recognise(OPPO, None), None);
+        assert_eq!(recognise_listed(OPPO, Some(&family())), None);
+        assert_eq!(recognise_listed(OPPO, None), None);
     }
 
     // derived-upstream: opoBudsConfig.js model list :10-17 (Realme Buds Air 7 is product id
@@ -978,7 +1101,7 @@ mod tests {
         s.brand = Some(Brand::Realme);
         s.model = Some("Buds Air 7");
         assert_eq!(
-            recognise(OPPO, Some(&s)),
+            recognise_listed(OPPO, Some(&s)),
             Some(Recognition::Model {
                 name: "Buds Air 7",
                 brand: Brand::Realme,
@@ -995,7 +1118,7 @@ mod tests {
             reason: "this OPPO-family model (product id 0x123456) is not in the model table"
                 .to_owned(),
         };
-        assert_eq!(recognise(OPPO, Some(&s)), Some(Recognition::NoMatch));
+        assert_eq!(recognise_listed(OPPO, Some(&s)), Some(Recognition::NoMatch));
     }
 
     #[test]
@@ -1003,9 +1126,9 @@ mod tests {
         // The session gave up on a product id that never answered: `NoReply` on every reading.
         let mut s = family();
         oppo_unreadable(&mut s, &ReadError::NoReply);
-        assert_eq!(recognise(OPPO, Some(&s)), Some(Recognition::NoMatch));
+        assert_eq!(recognise_listed(OPPO, Some(&s)), Some(Recognition::NoMatch));
         // A device that is only not connected, or not read yet, is still being checked.
         oppo_unreadable(&mut s, &ReadError::NotConnected);
-        assert_eq!(recognise(OPPO, Some(&s)), None);
+        assert_eq!(recognise_listed(OPPO, Some(&s)), None);
     }
 }

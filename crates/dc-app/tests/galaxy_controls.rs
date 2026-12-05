@@ -695,7 +695,7 @@ fn controls_page_has_no_interim_notice() {
     assert_eq!(
         painted(
             &rig,
-            "Settings for this model aren't in the app yet; use the `dc` CLI"
+            "Settings for this model aren't in the app yet; use the `dcx` CLI"
         ),
         0
     );
@@ -707,6 +707,7 @@ fn refused_toggle_writes_no_bytes_and_a_valid_one_writes() {
     let mut refused = Rig::state_before_ui("galaxy-controls.dark.cycle-refused");
     let before = refused.written_chunks().len();
     refused.click("Right earbud: Noise Cancelling");
+    // Nothing is sent for the refused toggle, nor by the session itself.
     refused.advance_ms(10_000);
     assert_eq!(refused.written_chunks().len(), before, "nothing was sent");
 

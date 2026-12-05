@@ -1,4 +1,4 @@
-//! `dc set <device> oppo …` subcommands for OPPO-family earbuds, and how
+//! `dcx set <device> oppo …` subcommands for OPPO-family earbuds, and how
 //! they become dc-api settings. None of these settings is sensitive, so none asks for a
 //! confirmation (rule B3 lists the sensitive actions; owner ruling 3 removed find-my-phone).
 

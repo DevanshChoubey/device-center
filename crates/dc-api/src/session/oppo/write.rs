@@ -47,6 +47,8 @@ pub(super) const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when an OPPO-family session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when an OPPO-family session is asked for any other brand's setting.
+const FEATURE_OTHER: &str = "settings of another brand";
 
 /// Why a model that is not in the table cannot be written.
 const NOT_IN_TABLE: &str = "this OPPO-family model is not in the model table";
@@ -323,6 +325,14 @@ impl Session {
             Setting::Oppo(oppo) => Ok(oppo),
             Setting::Galaxy(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_GALAXY,
+                model,
+            }),
+            Setting::Pixel(_)
+            | Setting::Nothing(_)
+            | Setting::Soundcore(_)
+            | Setting::Bose(_)
+            | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
+                feature: FEATURE_OTHER,
                 model,
             }),
             Setting::Listening(_)

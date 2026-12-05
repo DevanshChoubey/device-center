@@ -478,6 +478,6 @@ pub(super) fn stale(s: &mut DeviceSnapshot, now: Timestamp) {
     }
     update(&mut s.firmware, |old| old.make_stale(now));
     if let Some(o) = s.oppo.as_mut() {
-        o.make_stale(now);
+        o.make_stale(now, true);
     }
 }

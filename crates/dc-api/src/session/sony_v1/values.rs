@@ -6,6 +6,8 @@
 use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// Something the session waits to hear from the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +48,38 @@ pub(super) struct Replies {
     auto_power_off: u32,
     voice_notifications: u32,
     paired_hosts: u32,
+    /// The GETs asked for whose reply has not come, oldest first. A GET has no
+    /// identity on the wire, so a reply after its 5 s cannot be told from the answer to a later
+    /// GET or to a write's read-back: a write is decided only by the reply that comes after every
+    /// reply owed when it was sent (rule A5). Owed GETs never block a write.
+    /// Each entry carries the instant it is forgotten (its 5 s window plus [`OWED_FORGET`]): a
+    /// reply later than that is not a realistic event, so a dropped reply heals.
+    owed: Vec<Owed>,
+    /// The number the next owed GET gets.
+    next_seq: u64,
+    /// Ghosts: the setting and until when an owed GET forgotten before its natural time could
+    /// still be answered.
+    ghosts: Vec<(Want, Instant)>,
+    /// Short ghosts of writes that ended unanswered after a quarantine (Ruling 3b-d): they hold a
+    /// write undecided but never make it leave one (Ruling 3b-e).
+    short_ghosts: Vec<(Want, Instant)>,
 }
+
+/// One owed GET: its setting, its number in the order sent and when it is forgotten.
+#[derive(Debug)]
+struct Owed {
+    want: Want,
+    seq: u64,
+    forget: Instant,
+    /// When it would be forgotten with no hand-over or forgiveness: its expiry plus
+    /// [`OWED_FORGET`]. An entry forgotten before that leaves a ghost (Amendment 3b).
+    natural: Instant,
+}
+
+/// How long after its window closed an owed reply is forgotten (RFCOMM is ordered and reliable).
+pub(super) const OWED_FORGET: Duration = Duration::from_secs(30);
+/// How long a GET is waited for before it counts as expired.
+const GET_WINDOW: Duration = Duration::from_secs(5);
 
 impl Replies {
     fn slot(&mut self, want: Want) -> &mut u32 {
@@ -91,9 +124,118 @@ impl Replies {
         }
     }
 
+    /// A reply (or an undecodable report, which may be one) arrived: counted, and it pays off
+    /// the oldest owed GET of `want`. An expired GET stays owed until a reply pays it, and one
+    /// reply never pays off several.
     pub(super) fn bump(&mut self, want: Want) {
+        self.bump_push(want);
+        self.forget_expired();
+        if let Some(at) = self.owed.iter().position(|owed| owed.want == want) {
+            let paid = self.owed.remove(at);
+            // The debt clock does not roll forward: the entry now at the front is forgotten no
+            // later than the paid one would have been (Amendment 3).
+            if let Some(next) = self.owed.iter_mut().skip(at).find(|owed| owed.want == want) {
+                next.forget = next.forget.min(paid.forget);
+            }
+        }
+    }
+
+    /// Owed GETs older than their forget time are dropped.
+    fn forget_expired(&mut self) {
+        let now = Instant::now();
+        for owed in &self.owed {
+            if owed.forget <= now && owed.natural > now {
+                self.ghosts.push((owed.want, owed.natural));
+            }
+        }
+        self.owed.retain(|owed| owed.forget > now);
+        self.ghosts.retain(|(_, until)| *until > now);
+        self.short_ghosts.retain(|(_, until)| *until > now);
+    }
+
+    /// Whether a ghost of `want` is live: an entry of that setting was forgotten early and its
+    /// late reply may still come, so no reply confirms a write of it (Amendment 3b).
+    ///
+    /// Returns `(held, read_ghost)`: `held` for any ghost, `read_ghost` when a forgotten read's
+    /// ghost (not a write's short one) is live, which is what lets the write leave a short ghost
+    /// of its own (Ruling 3b-e).
+    pub(super) fn quarantined(&mut self, want: Want) -> (bool, bool) {
+        self.forget_expired();
+        let read = self.ghosts.iter().any(|(ghost, _)| *ghost == want);
+        let short = self.short_ghosts.iter().any(|(ghost, _)| *ghost == want);
+        (read || short, read)
+    }
+
+    /// A push arrived: counted, and no GET is answered by it.
+    pub(super) fn bump_push(&mut self, want: Want) {
         let slot = self.slot(want);
         *slot = slot.wrapping_add(1);
+    }
+
+    /// A report of `want`: a push (`pushed`) or a reply.
+    pub(super) fn report(&mut self, want: Want, pushed: bool) {
+        if pushed {
+            self.bump_push(want);
+        } else {
+            self.bump(want);
+        }
+    }
+
+    /// A GET of `want` is about to go out; its reply is owed. Call before sending, as the reply
+    /// can come before the send returns.
+    pub(super) fn expect(&mut self, want: Want) {
+        self.forget_expired();
+        let now = Instant::now();
+        let forget = now
+            .checked_add(GET_WINDOW)
+            .and_then(|t| t.checked_add(OWED_FORGET))
+            .unwrap_or(now);
+        self.owed.push(Owed {
+            want,
+            seq: self.next_seq,
+            forget,
+            natural: forget,
+        });
+        self.next_seq = self.next_seq.wrapping_add(1);
+    }
+
+    /// The number the next owed GET gets: a write that notes it before its read-back GET counts
+    /// as its gate the owed GETs numbered below it.
+    pub(super) fn mark(&self) -> u64 {
+        self.next_seq
+    }
+
+    /// How many GETs of `want` numbered below `mark` are still owed (not forgotten).
+    pub(super) fn owed_before(&self, want: Want, mark: u64) -> u32 {
+        let now = Instant::now();
+        let count = self
+            .owed
+            .iter()
+            .filter(|owed| owed.want == want && owed.seq < mark && owed.forget > now)
+            .count();
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    /// A write of `want` ended unanswered after a reply was quarantined for it: a ghost for one
+    /// more reply timeout (Ruling 3b-d).
+    pub(super) fn ghost(&mut self, want: Want) {
+        let now = Instant::now();
+        let until = now.checked_add(GET_WINDOW).unwrap_or(now);
+        self.short_ghosts.push((want, until));
+    }
+
+    /// The GET numbered `mark` was a write's read-back that closed undecided after an older reply
+    /// was paid: it stays owed for 5 s more, so a late reply to it pays that entry and does not
+    /// settle the next write, and a dropped one costs at most one more `NotConfirmed`.
+    pub(super) fn forgive(&mut self, want: Want, mark: u64) {
+        let soon = Instant::now()
+            .checked_add(GET_WINDOW)
+            .unwrap_or_else(Instant::now);
+        for owed in &mut self.owed {
+            if owed.want == want && owed.seq >= mark && owed.forget > soon {
+                owed.forget = soon;
+            }
+        }
     }
 }
 
@@ -173,7 +315,10 @@ pub(super) fn text_read_error(error: &MessageError, what: &'static str) -> ReadE
         | MessageError::UnknownMode { .. }
         | MessageError::NotOnModel { .. }
         | MessageError::NotListed { .. }
-        | MessageError::NotPorted { .. } => read_error(error),
+        | MessageError::NotPorted { .. }
+        | MessageError::Disabled { .. }
+        | MessageError::NeverSent { .. }
+        | MessageError::NotSent => read_error(error),
     }
 }
 
@@ -202,6 +347,17 @@ pub(super) fn read_error(error: &MessageError) -> ReadError {
         MessageError::NotOnModel { what }
         | MessageError::NotListed { what }
         | MessageError::NotPorted { what } => ReadError::InvalidValue { what, raw: 0 },
+        // Refusals are about what we send, never about a reply, so they do not arise when
+        // decoding; if one did, it is not a value the device gave.
+        MessageError::Disabled { reason } => ReadError::InvalidValue {
+            what: reason,
+            raw: 0,
+        },
+        MessageError::NeverSent { name, .. } => ReadError::InvalidValue { what: name, raw: 0 },
+        MessageError::NotSent => ReadError::InvalidValue {
+            what: "command not sent",
+            raw: 0,
+        },
     }
 }
 
@@ -219,6 +375,9 @@ pub(super) fn support_read_error(error: &MessageError) -> ReadError {
         | MessageError::BadUtf8
         | MessageError::NotOnModel { .. }
         | MessageError::NotListed { .. }
-        | MessageError::NotPorted { .. } => read_error(error),
+        | MessageError::NotPorted { .. }
+        | MessageError::Disabled { .. }
+        | MessageError::NeverSent { .. }
+        | MessageError::NotSent => read_error(error),
     }
 }

@@ -18,7 +18,7 @@ use crate::view::galaxy::noise::{
 use crate::view::time::{Now, clock_time};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
-use crate::widgets::status_line::{Retry, StatusLine, status_line};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// "as of 14:29" for a value that went stale (the link dropped), or `None`.
@@ -163,7 +163,7 @@ pub fn show(
                         spinning: false,
                         retry: Retry::None,
                     };
-                    status_line(ui, &line, pal);
+                    status_line_in_card(ui, &line, pal);
                 }
             },
             (&model.voice_line.line, model.voice_line.retry_enabled),

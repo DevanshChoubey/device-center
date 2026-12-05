@@ -1,0 +1,263 @@
+// derived-upstream (the BudsLink names): soundcoreConfig.js `Cmd` :21-32, `CmdDual` :34-40 and `flags` in
+// deviceConfigs/Liberty-4-NC.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the
+// denylist are derived-doc: the command table of the vendor's app 3.3.0 as published by PairFree, read 2026-12-05
+// (facts only). See docs/soundcore-id-audit.md.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Soundcore guard's lists. They are data; [`super`] checks them.
+
+use super::{NeverSentRange, OffFlag, OffModel, OffPreset, SentId};
+use crate::soundcore::eq::EqPreset;
+use crate::soundcore::models::{Flag, SoundcoreModelId};
+use crate::wire::Source;
+
+const fn sent(
+    id: u16,
+    budslink: &'static str,
+    name: &'static str,
+    theirs: u16,
+    url: &'static str,
+) -> SentId {
+    SentId {
+        id,
+        budslink,
+        second: Source::Command {
+            name,
+            id: theirs,
+            url,
+            date: "2026-12-05",
+        },
+    }
+}
+
+const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
+    NeverSentRange {
+        first,
+        last,
+        name,
+        what,
+    }
+}
+
+/// Every command id this app sends, with BudsLink's name and a second source that gives the same
+/// id (`theirs` is copied from that source, not from our constant). Adding one is a safety
+/// decision (`docs/engineering-rules.md`, "Wire safety").
+pub const SENT_IDS: &[SentId] = &[
+    sent(
+        0x0101,
+        "GET_STATE",
+        "x, a0()",
+        0x0101,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L9",
+    ),
+    sent(
+        0x017F,
+        "GET_LDAC",
+        "getDeviceSoundQualityCallBack",
+        0x017F,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L20",
+    ),
+    sent(
+        0x0B01,
+        "GET_DEVICES",
+        "S0, L()",
+        0x0B01,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L83",
+    ),
+    sent(
+        0x0681,
+        "SET_SOUND_MODES",
+        "setAncDetailsCallback",
+        0x0681,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L75",
+    ),
+    sent(
+        0x0186,
+        "SET_AUTO_POWER_OFF",
+        "setMoreAutoPowerOffCallback",
+        0x0186,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L24",
+    ),
+    sent(
+        0x0481,
+        "SET_BUTTON_ACTION",
+        "setCustomBtnDetailsCallback",
+        0x0481,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L64",
+    ),
+    sent(
+        0x0682,
+        "SET_AMBIENT_CYCLE",
+        "setCustomBtnAncSelectedCallback",
+        0x0682,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L76",
+    ),
+    sent(
+        0x0387,
+        "SET_EQUALIZER",
+        "N0, o()",
+        0x0387,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L61",
+    ),
+    sent(
+        0x1086,
+        "sound-leak-compensation",
+        "setLeakySwitchCallback",
+        0x1086,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L116",
+    ),
+    sent(
+        0x1085,
+        "gaming-mode",
+        "setMediaModeSwitchCallback",
+        0x1085,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L115",
+    ),
+    sent(
+        0x0183,
+        "touch-tone",
+        "setMoreTouchToneCallback",
+        0x0183,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L22",
+    ),
+    sent(
+        0x0286,
+        "surround-sound",
+        "set3DEffectCallback",
+        0x0286,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L53",
+    ),
+    sent(
+        0x0181,
+        "auto-play-pause",
+        "setMoreWearDetectionCallback",
+        0x0181,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L21",
+    ),
+    sent(
+        0x018C,
+        "wearing-tone",
+        "setInEarToneCallback",
+        0x018C,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L26",
+    ),
+    sent(
+        0x1082,
+        "low-battery-prompt",
+        "setLowBatteryAlertSwitchCallback",
+        0x1082,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L112",
+    ),
+];
+
+/// Commands that must never be sent. Every one is in the vendor's command table except `0x0189`,
+/// which Gadgetbridge names `CMD_POWER_OFF` (`SoundcoreProtocolImplV1.java`, 87c7c32).
+pub const NEVER_SENT: &[NeverSentRange] = &[
+    never(0x018F, 0x018F, "setPowerOffCallback", "power off"),
+    never(0x0189, 0x0189, "CMD_POWER_OFF", "power off"),
+    never(
+        0x01B0,
+        0x01B0,
+        "resetSleepTimeCallback",
+        "resets the sleep record",
+    ),
+    never(
+        0x01FF,
+        0x01FF,
+        "setSoundQualityCallBack",
+        "switches LDAC; the earbuds reconnect",
+    ),
+    never(
+        0x0382,
+        0x0386,
+        "setHearIdDetails to the HearID write 03 86",
+        "writes, tests or resets the HearID hearing profile",
+    ),
+    never(
+        0x0388,
+        0x0389,
+        "startOrCancelPersonalAnc, resetPersonalAnc",
+        "runs or resets the personal noise cancelling test",
+    ),
+    never(
+        0x0482,
+        0x0484,
+        "resetCustomBtn, setCustomBtnResponse, setOldCustomBtn",
+        "resets or replaces every touch control",
+    ),
+    never(
+        0x0502,
+        0x0502,
+        "getDeviceReportLogCallback",
+        "asks for the earbuds' log",
+    ),
+    never(0x0581, 0x0582, "deleteUserData", "deletes user data"),
+    never(
+        0x0B81,
+        0x0B85,
+        "disconnectMacDevice to makeDeviceSearchedStatus",
+        "disconnects, connects or forgets a paired device, switches dual connection, or makes the earbuds discoverable",
+    ),
+    never(
+        0x0D81,
+        0x0D89,
+        "setDailyCare and setNeckPosture commands",
+        "health tracking of other models",
+    ),
+    never(
+        0x0F81,
+        0x0F86,
+        "editDongleName to setDongleLPWRSwitch",
+        "changes the pairing of a dongle",
+    ),
+    never(
+        0x1084,
+        0x1084,
+        "startInEarCalibrateCallback",
+        "starts an in-ear calibration",
+    ),
+    never(
+        0x1089,
+        0x1089,
+        "setFindDeviceCallback",
+        "plays a loud sound from the earbuds",
+    ),
+    never(
+        0x2081,
+        0x2086,
+        "setHearProtect commands, getWearCheckTest",
+        "changes the hearing protection (volume limiter)",
+    ),
+    never(
+        0xFF01,
+        0xFFFF,
+        "BetaDataCollection, IrSensor and charging box commands",
+        "factory and beta test commands",
+    ),
+];
+
+/// Models that are recognised and sent nothing.
+pub const OFF_MODELS: &[OffModel] = &[OffModel {
+    model: SoundcoreModelId::Liberty5Pro,
+    others: "BudsLink c7d169b gives it the Liberty 4 NC's 159-byte state; its own pull request 153, \
+             PairFree, DeskHub and soundcore-easychat-pause all have a tagged state of another length \
+             and other sound mode bytes",
+    reason: "this model uses a newer Soundcore protocol that this app does not have yet",
+}];
+
+/// Equalizer presets that are shown but not written.
+pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
+    preset: EqPreset::Rock,
+    others: "the last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and \
+             +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md)",
+    reason: "sources disagree on this preset's curve, so this app does not set it",
+}];
+
+/// On/off settings that are shown but not written.
+pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
+    flag: Flag::TouchLock,
+    others: "04 86 is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's \
+             command table; Gadgetbridge sets a touch lock with 04 83. A captured Liberty 4 NC answers \
+             04 86, but no capture shows the setting change",
+    reason: "only one source has the command for touch lock, so this app does not change it",
+}];

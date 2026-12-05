@@ -104,6 +104,14 @@ pub enum FrameError {
     /// The payload does not fit the header's size field.
     #[error("payload too long for the header")]
     PayloadTooLong,
+    /// The frame's id is a command this app must never send (see [`super::guard`]).
+    #[error("message {id:#04x} ({name}) must never be sent")]
+    NeverSent {
+        /// The id.
+        id: u8,
+        /// Its name in `GalaxyBudsClient`.
+        name: &'static str,
+    },
 }
 
 fn crc_step(crc: u16, byte: u8) -> u16 {
@@ -128,8 +136,12 @@ pub fn crc16(bytes: &[u8]) -> u16 {
 /// Encodes one frame for sending.
 ///
 /// # Errors
-/// [`FrameError::PayloadTooLong`] when `1 + payload + 2` exceeds the header's size field.
+/// [`FrameError::PayloadTooLong`] when `1 + payload + 2` exceeds the header's size field;
+/// [`FrameError::NeverSent`] when the id is a command this app must never send.
 pub fn encode(framing: Framing, frame: &Frame) -> Result<Vec<u8>, FrameError> {
+    if let Some(name) = super::guard::never_sent(frame.id) {
+        return Err(FrameError::NeverSent { id: frame.id, name });
+    }
     let mut body = Vec::with_capacity(frame.payload.len().saturating_add(1));
     body.push(frame.id);
     body.extend_from_slice(&frame.payload);
@@ -304,6 +316,36 @@ mod tests {
         Frame {
             id,
             payload: payload.to_vec(),
+        }
+    }
+
+    // The wire guard in production: a frame carrying a command we must never send cannot be
+    // encoded, however it was built (provenance of the list: see `guard.rs`).
+    #[test]
+    fn encode_refuses_every_never_sent_id() {
+        for (id, name) in crate::galaxy::guard::NEVER_SENT_IDS {
+            for framing in [Framing::Standard, Framing::Legacy] {
+                // Two upstream names share some one-byte ids; any of them names the refusal.
+                assert!(
+                    matches!(
+                        encode(framing, &frame(*id, &[0])),
+                        Err(FrameError::NeverSent { id: got, .. }) if got == *id
+                    ),
+                    "{name} ({id:#04x})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn encode_still_encodes_the_ids_we_send() {
+        for sent in crate::galaxy::guard::SENT_IDS {
+            assert!(
+                encode(Framing::Standard, &frame(sent.id, &[0])).is_ok(),
+                "{} ({:#04x})",
+                sent.budslink,
+                sent.id
+            );
         }
     }
 
@@ -530,7 +572,9 @@ mod tests {
     proptest! {
         #[test]
         fn round_trip(
-            id in any::<u8>(),
+            // Ids that are never sent are refused by `encode` (own test above); the framing
+            // round trip covers every other id.
+            id in any::<u8>().prop_filter("sendable id", |i| crate::galaxy::guard::never_sent(*i).is_none()),
             payload in proptest::collection::vec(any::<u8>(), 0..=0x3FC),
             legacy in any::<bool>(),
         ) {

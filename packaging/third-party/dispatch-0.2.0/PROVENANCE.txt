@@ -1,0 +1,7 @@
+dispatch-0.2.0 ships no licence file in its crates.io package (Cargo.toml: license = "MIT",
+authors = ["Steven Sheldon"]), and its upstream repository has none either, at the commit the
+crate was published from or later:
+  https://github.com/SSheldon/rust-dispatch/tree/82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748
+LICENSE-MIT.txt is the MIT licence text, unchanged, from the SPDX License List:
+  https://github.com/spdx/license-list-data/blob/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt
+Recorded 2026-11-30.

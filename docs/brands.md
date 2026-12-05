@@ -10,8 +10,8 @@ How it relates to [devices.md](devices.md):
 
 **Rule:** every change that adds device support updates both files.
 
-Release 0.1.0 covers Sony (protocol v1 in the app and `dc`, protocol v2 in `dc` only) and Samsung
-Galaxy Buds (Buds Pro controls, other models recognised). Adding a device from the app and `dc
+Release 0.1.0 covers Sony (protocol v1 in the app and `dcx`, protocol v2 in `dcx` only) and Samsung
+Galaxy Buds (Buds Pro controls, other models recognised). Adding a device from the app and `dcx
 pair` are Linux only.
 
 Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below are under
@@ -34,15 +34,15 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
 | Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N; ten-band EQ and noise-adaptation noise-control writes are not ported |
-| Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dc`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
+| Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dcx`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
 | Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
-| Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
-| Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
-| Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
-| Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
-| Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
-| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | OnePlus Buds 4 only; no OPPO model upstream. Settings in `dc` only, [devices.md](devices.md); not tested on hardware |
-| Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3, Wireless 5 ANC. Settings in `dc` only, [devices.md](devices.md); not tested on hardware |
+| Nothing and CMF | Supported (Untested) | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models (22 ids), [devices.md](devices.md). **Settings in `dcx` only** (`dcx status`, `dcx set <device> nothing …`): noise control, equalizer preset, enhanced bass, low latency, in-ear detection, personalised noise cancelling, spatial audio, multipoint, and battery and firmware. The app lists the device with its battery and link and points at `dcx` (docs/m2-mock-gaps.md, G100). Some features are disabled on some models because sources disagree ([nothing-id-audit.md](nothing-id-audit.md)). No Nothing hardware here, so nothing is Verified |
+| Soundcore | Supported (Untested) | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | Liberty 4 NC: controls in `dcx`; the app lists it (device page and battery, no controls: the mock has no Soundcore screens yet). Liberty 5 Pro: recognised only, it uses a newer protocol. Nothing is tested on Soundcore hardware, so nothing is Verified; the volume limiter, LDAC and the host list are shown, never set |
+| Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 7 models, [devices.md](devices.md). **Settings in `dcx`:** QuietComfort Ultra Earbuds, QuietComfort 35, QuietComfort 35 II. **Battery, firmware and what else they report, no settings:** QuietComfort Earbuds II, QuietComfort Ultra Earbuds (2nd Gen), QuietComfort Ultra Headphones and (2nd Gen). Ids and layouts: [bose-id-audit.md](bose-id-audit.md). Nothing is tested on Bose hardware |
+| Google Fast Pair (cross-brand) | Supported (Untested) | BudsLink `gfps/` at `c7d169b` | RFCOMM (Fast Pair message stream UUID) | M6 (rest); plan `2026-11-30-brand-gfps` | No model list; matched by service UUID. Any device advertising the Fast Pair message stream that no brand module claims: battery, noise control, firmware and model ID in `dcx`, as far as the device reports them; the app lists battery and link only. Several devices report no noise control, and only Pixel Buds were seen answering it: [gfps-id-audit.md](gfps-id-audit.md). Not tested on hardware. Pixel Buds are excluded (they get their own module) |
+| Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | One entry, Pixel Buds, matched by the Maestro UUID; settings in `dcx` only. Listed in the app with battery. Captures exist for the Pro and the Pro 2 only (`pixel-id-audit.md`) |
+| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | OnePlus Buds 4 only; no OPPO model upstream. Settings in `dcx` only, [devices.md](devices.md); not tested on hardware |
+| Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3, Wireless 5 ANC. Settings in `dcx` only, [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Planned | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models |
 | Sennheiser | Planned | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 8 models |
 | Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
@@ -58,6 +58,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
 | Technics and Panasonic | Research needed | None known | Not known | Later | None |
+
+A device that matches a brand module and Fast Pair is handled by the brand module (plan `2026-11-30-brand-gfps`, Recognition).
 
 No protocol detail is claimed for the Research needed brands. Upstream has no directory for
 them.
@@ -132,7 +134,7 @@ Three pairs of files differ only in letter case (`NothingEara`/`NothingEarA`,
 <summary>Soundcore (<code>soundcore/</code>, 2)</summary>
 
 - Soundcore Liberty 4 NC
-- Soundcore Liberty 5 Pro
+- Soundcore Liberty 5 Pro (recognised only)
 
 </details>
 
@@ -208,4 +210,5 @@ Upstream has no OPPO-named model. The family name `opoBuds` and the README discl
 </details>
 
 Sony models are in [devices.md](devices.md). Google Fast Pair and Pixel Buds have no
-`deviceConfigs/` folder upstream, so there is no model list for them.
+`deviceConfigs/` folder upstream, so there is no model list for them. Pixel Buds are one generic
+entry until captures show per-model differences.

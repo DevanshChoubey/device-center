@@ -1,6 +1,6 @@
 //! The device header: link and freshness line, batteries, names.
 
-use dc_api::{DeviceSnapshot, SettingsSupport};
+use dc_api::{DeviceSnapshot, SettingsSupport, Silence};
 use dc_core::{
     Battery, Brand, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp,
 };
@@ -50,6 +50,14 @@ pub enum LinkView {
     Reconnecting {
         /// When the values the page draws are from: the newest of them, but never later than the
         /// drop (a value kept from a link before is older than the drop). Not the drop time.
+        values_from: Timestamp,
+    },
+    /// The link is up but the device stopped answering: nothing for 60 s and no reply to the one
+    /// status request that followed. Nothing reconnects it and the link is not lost; the values
+    /// are old, as of the last frame.
+    NotResponding {
+        /// When the values the page draws are from: the newest of them, never later than the
+        /// last frame the device sent.
         values_from: Timestamp,
     },
     /// Not connected.
@@ -226,8 +234,16 @@ pub fn link_view_for(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
         },
         // The drop is when the link was lost; a drawn value older than that (kept from a link
         // before) is older than the line may say.
-        LinkState::Reconnecting { lost_at } => LinkView::Reconnecting {
-            values_from: drawn_since(snapshot, scope).map_or(lost_at, |t| t.min(lost_at)),
+        // `drawn` shows a silent device (`Silence::Silent` on a live link) as Reconnecting from
+        // its last frame and clears the verdict on any other link, so this pair is a device that
+        // stopped answering, not a lost link being re-established.
+        LinkState::Reconnecting { lost_at } => match snapshot.silence {
+            Silence::Silent { last_frame } => LinkView::NotResponding {
+                values_from: drawn_since(snapshot, scope).map_or(last_frame, |t| t.min(last_frame)),
+            },
+            Silence::Answering => LinkView::Reconnecting {
+                values_from: drawn_since(snapshot, scope).map_or(lost_at, |t| t.min(lost_at)),
+            },
         },
         LinkState::Lost { at } => LinkView::Lost { at },
         LinkState::NotConnected { last_seen } => LinkView::NotConnected { last_seen },
@@ -430,6 +446,14 @@ pub fn fresh_line(link: &LinkView, now: &Now, short: bool) -> FreshLine {
             FreshKind::Stale,
             format!("Reconnecting… · values from {}", day_time(values_from, now)),
         ),
+        // design/mock/index.html:612
+        LinkView::NotResponding { values_from } => fresh(
+            FreshKind::Stale,
+            format!(
+                "Not responding… · values from {}",
+                day_time(values_from, now)
+            ),
+        ),
         // design/mock/index.html:544
         LinkView::NotConnected { last_seen: None } => {
             fresh(FreshKind::Off, "Not connected".to_owned())
@@ -605,12 +629,17 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
 }
 
 /// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
-/// model): its settings have no approved mock yet, but the `dc` CLI reads, sets and confirms them.
-pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+/// model): its settings have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
+pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// What a device page says for a Galaxy model dc-api has no session for: neither the app nor the
 /// CLI can read or set it, so the page does not point at the CLI.
 pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported yet";
+
+/// What a device page says for a model whose session only reads (four of the Bose models): the CLI
+/// has no setting for it either.
+pub const NO_SETTINGS_YET: &str =
+    "Settings for this model aren't supported yet; what it reports is shown";
 
 /// Whether the app draws the device's settings: only for a model with an approved mock (Sony
 /// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
@@ -618,7 +647,9 @@ pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,
-        SettingsSupport::CliOnly | SettingsSupport::NotSupported => false,
+        SettingsSupport::CliOnly
+        | SettingsSupport::ReadingsOnly
+        | SettingsSupport::NotSupported => false,
     }
 }
 
@@ -627,6 +658,7 @@ pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
     match snapshot.settings {
         SettingsSupport::Full => None,
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
+        SettingsSupport::ReadingsOnly => Some(NO_SETTINGS_YET),
         SettingsSupport::NotSupported => Some(NOT_SUPPORTED_YET),
     }
 }
@@ -649,8 +681,31 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
+        Brand::Google => "Google",
         Brand::OnePlus => "OnePlus",
         Brand::Realme => "Realme",
+        Brand::Bose => "Bose",
+        Brand::Soundcore => "Soundcore",
+        Brand::Nothing => "Nothing",
+    }
+}
+
+/// `"{brand} {model}"`, or the model alone when it already starts with the brand label and a
+/// space (case-insensitive), so a Nothing model named "Nothing Ear (a)" is not shown as "Nothing
+/// Nothing Ear (a)". CMF models do not start with the label and keep it ("Nothing CMF Buds 2").
+pub fn brand_model_label(brand: Brand, model: &str) -> String {
+    let label = brand_label(brand);
+    let starts = model
+        .get(..label.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(label))
+        && model
+            .get(label.len()..)
+            .is_some_and(|rest| rest.starts_with(' '));
+    if starts {
+        model.to_owned()
+    } else {
+        format!("{label} {model}")
     }
 }
 
@@ -658,7 +713,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
 /// brand is not known.
 pub fn model_label(snapshot: &DeviceSnapshot) -> String {
     match (snapshot.brand, snapshot.model) {
-        (Some(brand), Some(model)) => format!("{} {model}", brand_label(brand)),
+        (Some(brand), Some(model)) => brand_model_label(brand, model),
         (None, Some(model)) => model.to_owned(),
         (Some(_) | None, None) => "Unrecognised device".to_owned(),
     }
@@ -684,6 +739,28 @@ mod tests {
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, now, percent, read_at, studio_cans,
     };
+
+    // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
+    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // from the first battery message (earbuds for three parts) and is drawn as the mic until then
+    #[test]
+    fn gfps_device_lists_battery_and_cli_notice() {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([7; 16]),
+            None,
+            Some("Fast Pair device"),
+            Some(DeviceClass::Earbuds),
+        );
+        s.settings = dc_api::SettingsSupport::CliOnly;
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        assert_eq!(model_label(&s), "Fast Pair device");
+        assert_eq!(display_name(&s), "Fast Pair device");
+        assert!(!settings_in_app(&s));
+        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert_eq!(art_for(s.class), Art::Earbuds);
+        s.class = None;
+        assert_eq!(art_for(s.class), Art::Mic);
+    }
 
     // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
     #[test]
@@ -742,6 +819,19 @@ mod tests {
             line(reconnecting, true),
             "Reconnecting… · values from 14:29"
         );
+        // derived-doc: design/mock/index.html:612 (the `silent` capsule, this commit; owner
+        // approval 2026-12-01 in design/mock/NOTES.md).
+        let not_responding = LinkView::NotResponding {
+            values_from: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            line(not_responding, false),
+            "Not responding… · values from 14:29"
+        );
+        assert_eq!(
+            line(not_responding, true),
+            "Not responding… · values from 14:29"
+        );
         let off = LinkView::NotConnected {
             last_seen: Some(at("2026-11-24T19:05:00Z")),
         };
@@ -750,6 +840,81 @@ mod tests {
             "Not connected · last seen yesterday, 19:05"
         );
         assert_eq!(line(off, true), "Last seen yesterday, 19:05");
+    }
+
+    // derived-doc: design/mock/index.html:612 (the `silent` capsule, this commit; owner approval
+    // 2026-12-01 in design/mock/NOTES.md) as the reconnect check's brief asks: a device connected
+    // but silent for 60 s that did not answer its one status request draws "Not responding…",
+    // dated from its last frame, and no reading is live.
+    #[test]
+    fn a_silent_device_is_drawn_not_responding_from_its_last_frame() {
+        let mut s = studio_cans(80);
+        let last = at("2026-11-25T14:29:00Z");
+        assert!(matches!(
+            link_view_for(&crate::core::drawn(&s), Scope::Device),
+            LinkView::Live { .. }
+        ));
+        s.silence = dc_api::Silence::Silent { last_frame: last };
+        let drawn = crate::core::drawn(&s);
+        let view = link_view_for(&drawn, Scope::Device);
+        assert_eq!(
+            fresh_line(&view, &now(), false).text,
+            "Not responding… · values from 14:29"
+        );
+        assert!(
+            drawn.battery.iter().all(|b| matches!(
+                b.reading,
+                Reading::Value {
+                    freshness: Freshness::Stale { since },
+                    ..
+                } if since == last
+            )),
+            "{:?}",
+            drawn.battery
+        );
+    }
+
+    // The reconnect check only ever shows a link that is up as Reconnecting: a link that is
+    // Lost, connecting or not connected says what it says, whatever the silence field holds (the
+    // session clears it when a link drops; this is the front end's own guard).
+    #[test]
+    fn only_a_connected_link_is_drawn_reconnecting() {
+        let last = at("2026-11-25T14:29:00Z");
+        for link in [
+            LinkState::Lost { at: last },
+            LinkState::Connecting,
+            LinkState::NotConnected { last_seen: None },
+            LinkState::Reconnecting { lost_at: last },
+        ] {
+            let mut s = studio_cans(80);
+            s.link = link;
+            s.silence = dc_api::Silence::Silent { last_frame: last };
+            let drawn = crate::core::drawn(&s);
+            assert_eq!(drawn.link, link, "{link:?}");
+            // The verdict is dropped, so a real reconnect is never read as "not responding".
+            assert_eq!(drawn.silence, dc_api::Silence::Answering, "{link:?}");
+        }
+    }
+
+    // derived-doc: design/mock/index.html:611 (the `reconnecting` capsule, commit 2428585): a
+    // lost link being re-established still reads "Reconnecting…", whatever the silence field held.
+    #[test]
+    fn a_real_reconnecting_link_still_reads_reconnecting() {
+        let last = at("2026-11-25T14:29:00Z");
+        for silence in [
+            dc_api::Silence::Answering,
+            dc_api::Silence::Silent { last_frame: last },
+        ] {
+            let mut s = studio_cans(80);
+            s.link = LinkState::Reconnecting { lost_at: last };
+            s.silence = silence;
+            let view = link_view_for(&crate::core::drawn(&s), Scope::Device);
+            assert!(matches!(view, LinkView::Reconnecting { .. }), "{view:?}");
+            assert_eq!(
+                fresh_line(&view, &now(), false).text,
+                "Reconnecting… · values from 14:29"
+            );
+        }
     }
 
     // derived-doc: design/mock/index.html:543 (`Reconnecting… · values from 14:29`, `.fresh.stale`),
@@ -986,6 +1151,77 @@ mod tests {
         assert_eq!(model_label(&gym_buds()), "Samsung Galaxy Buds FE");
         assert_eq!(model_label(&commute_buds()), "Samsung Galaxy Buds Pro");
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
+    }
+
+    // derived-upstream: googleBuds/googleBudsDevice.js:92 (the device is named "Pixel Buds"), c7d169b.
+    // "Google" is the maker's name as a factual compatibility label (rule F5); the mock has no
+    // Pixel copy, so there is no mock line to match (recorded in docs/m2-mock-gaps.md).
+    #[test]
+    fn brand_label_google() {
+        assert_eq!(brand_label(Brand::Google), "Google");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1 (a factual label, rule F5).
+    #[test]
+    fn brand_label_bose() {
+        assert_eq!(brand_label(Brand::Bose), "Bose");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1; the page uses the
+    // existing CliOnly path.
+    #[test]
+    fn bose_cli_only_device_shows_not_in_app_yet() {
+        let mut s = commute_buds();
+        s.brand = Some(Brand::Bose);
+        s.model = Some("QuietComfort Ultra Earbuds");
+        s.settings = dc_api::SettingsSupport::CliOnly;
+        assert!(!settings_in_app(&s));
+        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert_eq!(model_label(&s), "Bose QuietComfort Ultra Earbuds");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 and call 9 (the label
+    // is "Nothing"; CMF is Nothing's sub-brand), 2026-11-30.
+    #[test]
+    fn brand_label_nothing() {
+        assert_eq!(brand_label(Brand::Nothing), "Nothing");
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (model_label_does_not_repeat_brand).
+    #[test]
+    fn model_label_does_not_repeat_brand() {
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "Nothing Ear (a)"),
+            "Nothing Ear (a)"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "CMF Buds 2"),
+            "Nothing CMF Buds 2"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "nothing ear (1)"),
+            "nothing ear (1)"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Sony, "WH-1000XM4"),
+            "Sony WH-1000XM4"
+        );
+        // The label alone, or followed by something that is not a word, is not a prefix.
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "Nothing"),
+            "Nothing Nothing"
+        );
+        assert_eq!(
+            brand_model_label(Brand::Nothing, "Nothingness"),
+            "Nothing Nothingness"
+        );
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-soundcore.md "Owner rulings" 3 (the label
+    // is the product brand upstream uses, "Soundcore", not "Anker"), 2026-11-30.
+    #[test]
+    fn soundcore_brand_label() {
+        assert_eq!(brand_label(Brand::Soundcore), "Soundcore");
     }
 
     // derived-upstream: opoBuds/deviceConfigs/RealmeBudsAir7.js `name: 'Realme Buds Air 7'` and

@@ -20,8 +20,43 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bose_frame"
+path = "fuzz_targets/bose_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "galaxy_frame"
 path = "fuzz_targets/galaxy_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pixel_frame"
+path = "fuzz_targets/pixel_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nothing_frame"
+path = "fuzz_targets/nothing_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "soundcore_frame"
+path = "fuzz_targets/soundcore_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gfps_frame"
+path = "fuzz_targets/gfps_frame.rs"
 test = false
 doc = false
 bench = false

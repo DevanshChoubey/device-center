@@ -60,7 +60,7 @@ pub fn empty_state(
             ui,
             svgs,
             icon,
-            pal.text_2,
+            pal.text_2a,
             Rect::from_center_size(center, square(GLYPH)),
         );
         centred(ui, title, H2, pal.text, inner, H2_MARGIN_BOTTOM);
@@ -68,20 +68,20 @@ pub fn empty_state(
             ui,
             text,
             DIALOG_BODY,
-            pal.text_2,
+            pal.text_2a,
             inner.min(P_MAX_WIDTH),
             0.0,
         );
         if let Some(extra) = extra {
             ui.add_space(EXTRA_MARGIN_TOP);
-            centred(ui, extra, EXTRA, pal.text_3, inner, 0.0);
+            centred(ui, extra, EXTRA, pal.text_3a, inner, 0.0);
         }
         ui.add_space(bottom);
     })
 }
 
 /// One centred paragraph, `margin_bottom` under it.
-fn centred(
+pub(crate) fn centred(
     ui: &mut Ui,
     text: &str,
     spec: TextSpec,

@@ -5,7 +5,7 @@
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Masking personal data inside a recorded OPPO-family byte stream, for `dc record` fixtures
+//! Masking personal data inside a recorded OPPO-family byte stream, for `dcx record` fixtures
 //! (rule D7).
 //!
 //! An [`OppoScrubber`] takes one direction of one link, chunk by chunk. Complete frames are found

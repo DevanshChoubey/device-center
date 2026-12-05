@@ -17,13 +17,22 @@ use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_VOICE_NOTIFICATIONS, Session, Stop, has_setting,
+    FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate, has_setting,
 };
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
 /// The feature named when a Sony session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when a Sony session is asked for a Pixel Buds setting.
+const FEATURE_PIXEL: &str = "Pixel Buds settings";
+/// The feature named when a Sony session is asked for a Nothing setting.
+const FEATURE_NOTHING: &str = "Nothing settings";
+/// The feature named when a Sony session is asked for a Soundcore setting.
+const FEATURE_SOUNDCORE: &str = "Soundcore settings";
+const FEATURE_BOSE: &str = "Bose settings";
+/// The feature named when a Sony session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
 /// The feature named when a Sony session is asked for an OPPO-family setting.
 const FEATURE_OPPO: &str = "OPPO-family settings";
 
@@ -49,6 +58,11 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::AutoPowerOff(_) => STATE_AUTO_POWER_OFF,
         Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
         Setting::Galaxy(_) => FEATURE_GALAXY,
+        Setting::Pixel(_) => FEATURE_PIXEL,
+        Setting::Nothing(_) => FEATURE_NOTHING,
+        Setting::Soundcore(_) => FEATURE_SOUNDCORE,
+        Setting::Bose(_) => FEATURE_BOSE,
+        Setting::Gfps(_) => FEATURE_GFPS,
         Setting::Oppo(_) => FEATURE_OPPO,
     }
 }
@@ -85,11 +99,28 @@ pub(super) struct PendingWrite {
 
 impl Session {
     /// One write: refuse it, or mark it pending, send the SET once, read it back and answer.
+    ///
+    /// Order (rule A5): drain what the device already sent, then build the SET from the
+    /// readings, mark it pending and send it, with nothing handled in between. Owed replies
+    /// never hold or refuse the write. It is decided only by the reply to its own read-back GET,
+    /// which is the one after every reply owed when the SET went out; reports before it, pushed
+    /// or late replies, do not change the reading. If the window closes first the write ends
+    /// `NotConfirmed`.
     pub(super) async fn set(
         &mut self,
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        if let Err(stop) = self.drain().await {
+            // The write is not in flight yet, so `finish` cannot answer it: say why it will never
+            // run (a lost link is not a shutdown).
+            let _ = reply.send(Err(match stop {
+                Stop::LinkLost => ApiError::NotConnected,
+                Stop::Closed => ApiError::Shutdown,
+            }));
+            return Err(stop);
+        }
+        // Built from the readings as they are now; nothing is awaited from here to the send.
         let (target, payload, kind, want) = match self.prepare(setting) {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -102,31 +133,51 @@ impl Session {
             return Ok(());
         }
         self.write = Some(PendingWrite { target, reply });
-        let before = self.replies.get(want);
-        let mut deadline = self.send_payload(kind, payload).await?;
-        if self.replies.get(want) == before {
-            let read_back = match want {
-                Want::Equalizer => Request::Equalizer,
-                Want::Protocol
-                | Want::Support
-                | Want::Support2
-                | Want::Firmware
-                | Want::Battery(_)
-                | Want::Listening => self.nc_asm_read(),
-                Want::SpeakToChat => Request::SpeakToChat,
-                Want::SpeakToChatConfig => Request::SpeakToChatConfig,
-                Want::Dsee => Request::Dsee,
-                Want::PauseWhenTakenOff => Request::PauseWhenTakenOff,
-                Want::AutoPowerOff => Request::AutoPowerOff,
-                Want::VoiceNotifications => Request::VoiceNotifications,
-                Want::PairedHosts => Request::PairedHosts,
-            };
-            deadline = self.send_request(&read_back).await?;
+        self.gate = Some(WriteGate {
+            want,
+            mark: self.replies.mark(),
+            stage: Stage::Sent,
+            paid: false,
+            quarantined: false,
+        });
+        let due = self.send_payload(kind, payload).await?;
+        // The read-back is asked, and waited for, only after the first ACK that follows the SET:
+        // a device still busy with an older request answers that one first, and its late reply
+        // would otherwise be taken for the answer to ours. No ACK within the 5 s: the SET is not
+        // known to have arrived, and the write ends `NotConfirmed`.
+        if !self.acked && !self.pump_until(due, |s| s.acked).await? {
+            debug!("no ACK for the SET: no read-back asked");
+            self.conclude(false);
+            return Ok(());
         }
-        let reported = self
-            .pump_until(deadline, |s| s.replies.get(want) != before)
+        let read_back = match want {
+            Want::Equalizer => Request::Equalizer,
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::Firmware
+            | Want::Battery(_)
+            | Want::Listening => self.nc_asm_read(),
+            Want::SpeakToChat => Request::SpeakToChat,
+            Want::SpeakToChatConfig => Request::SpeakToChatConfig,
+            Want::Dsee => Request::Dsee,
+            Want::PauseWhenTakenOff => Request::PauseWhenTakenOff,
+            Want::AutoPowerOff => Request::AutoPowerOff,
+            Want::VoiceNotifications => Request::VoiceNotifications,
+            Want::PairedHosts => Request::PairedHosts,
+        };
+        // The read-back GET goes out after the SET's ACK window. Only the reply to it decides.
+        self.replies.expect(want);
+        if let Some(gate) = self.gate.as_mut() {
+            gate.stage = Stage::Armed;
+        }
+        let deadline = self.send_request(&read_back).await?;
+        let decided = self
+            .pump_until(deadline, |s| {
+                s.gate.as_ref().is_some_and(|g| g.stage == Stage::Decided)
+            })
             .await?;
-        self.conclude(reported);
+        self.conclude(decided);
         Ok(())
     }
 
@@ -211,6 +262,13 @@ impl Session {
             ),
             // Galaxy settings belong to a Galaxy Buds session; a Sony device has none.
             Setting::Galaxy(_) => Err(self.not_on_model(FEATURE_GALAXY)),
+            Setting::Pixel(_) => Err(self.not_on_model(FEATURE_PIXEL)),
+            Setting::Nothing(_) => Err(self.not_on_model(FEATURE_NOTHING)),
+            Setting::Soundcore(_) => Err(self.not_on_model(FEATURE_SOUNDCORE)),
+            // Likewise for Bose.
+            Setting::Bose(_) => Err(self.not_on_model(FEATURE_BOSE)),
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => Err(self.not_on_model(FEATURE_GFPS)),
             Setting::Oppo(_) => Err(self.not_on_model(FEATURE_OPPO)),
         }
     }
@@ -364,6 +422,22 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        if let Some(gate) = self.gate.take()
+            && gate.stage != Stage::Decided
+        {
+            if gate.quarantined {
+                // Its reply was quarantined, so it owes no debt (3b-c); its own late reply must
+                // not confirm the next write either, so a short ghost lives one reply timeout
+                // (Ruling 3b-d).
+                self.replies.ghost(gate.want);
+            }
+            if gate.paid {
+                // A reply was paid off but none answered the read-back: the device dropped one
+                // of the requests. The read-back is given up so that it does not stay owed for
+                // the link: one write ended `NotConfirmed`, the next works normally.
+                self.replies.forgive(gate.want, gate.mark);
+            }
+        }
         let outcome = if reported {
             let snapshot = self.state.borrow();
             let confirmed = match write.target {
@@ -459,6 +533,10 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::NotListed { what } | MessageError::NotPorted { what } => {
             ApiError::NotSupported { reason: what }
         }
+        MessageError::Disabled { reason } => ApiError::NotSupported { reason },
+        MessageError::NeverSent { .. } | MessageError::NotSent => ApiError::NotSupported {
+            reason: "this command is never sent by this app",
+        },
         MessageError::OutOfRange { what, .. } => ApiError::InvalidValue { what },
         MessageError::Empty
         | MessageError::TooShort { .. }

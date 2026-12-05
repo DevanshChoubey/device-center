@@ -532,7 +532,7 @@ async fn after_first_link() -> DeviceSnapshot {
 
 // Cross-brand ruling (recurring defect, reviewer probe I1): a value an earlier link left stale
 // whose re-read is never answered ends as NoReply when the re-read's wait is over; it is not
-// stale for the whole link, and `dc status` can settle.
+// stale for the whole link, and `dcx status` can settle.
 #[tokio::test(start_paused = true)]
 async fn stale_value_with_an_unanswered_reread_becomes_no_reply() {
     let earlier = after_first_link().await;

@@ -19,6 +19,9 @@ screen is built before its mock is approved, and every screen matches the mock p
 - **Expected values need provenance:** `observed` (captured from a real device: model, firmware,
   OS, date), `derived-upstream` (BudsLink file + commit) or `derived-doc` (spec URL + date). Never
   copy our own output.
+- **Wire safety:** every protocol has a production allowlist and denylist enforced at encode; every
+  id we send needs a second source besides BudsLink, or an observed capture; a new write stays
+  disabled until verified on hardware or dual-sourced.
 - **Never delete, ignore or loosen a test to get green.** Bug fixes start with a failing test.
 - Library crates: no `unwrap`/`expect`/`panic!`/`todo!`, no `unsafe` (except the named platform
   FFI crates), `thiserror` errors, documented public items. Headless crates never depend on UI

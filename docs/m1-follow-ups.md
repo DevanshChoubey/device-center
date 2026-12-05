@@ -7,13 +7,13 @@ settled.
 ## Owner checks (could not run in the build environment)
 
 - Hardware check, plan Task 10 Step 6. Stop sonyd first:
-  - `dc list`, `dc status`, `dc set … mode ambient --level 12` and `dc set … eq bass_boost` on a
+  - `dcx list`, `dcx status`, `dcx set … mode ambient --level 12` and `dcx set … eq bass_boost` on a
     WH-1000XM4.
-  - Switch the headphones off and on during `dc watch`.
+  - Switch the headphones off and on during `dcx watch`.
   - Watch for the NC write comparing level and voice it does not use; that can show up as
     "Not confirmed".
 - Observed fixtures, Step 7:
-  - Make the recording with `dc record`, then fill in firmware, OS and date.
+  - Make the recording with `dcx record`, then fill in firmware, OS and date.
   - Check the file for any real address or name, and reject any file whose provenance is
     `pending`.
   - Then mark the WH-1000XM4 Verified on Linux in `docs/devices.md`.
@@ -40,7 +40,7 @@ settled.
 ## Before M2 (app shell)
 
 - Done 2026-11-30 (6f0d286): add `ReadError::NotReadYet`. During init, readings are `Error(NotConnected)` under a Connected
-  link, so `dc watch` shows "not connected" for a moment. `select::settled` uses that state as its
+  link, so `dcx watch` shows "not connected" for a moment. `select::settled` uses that state as its
   waiting marker.
 - Done 2026-11-30 (6f0d286, `NotReadYet`): an `Error(NotReported)` from an earlier link carries over a link loss without its age. Map it
   the way busy readings are mapped.
@@ -52,9 +52,9 @@ settled.
   device's new supervisor can then see a real `ProfileBusy` from our own old link and show
   `ControlChannelBusy` until a backoff retry. Race the open and the session against removal.
 - Open (M3): `jiff` `TimeZone::system()` silently falls back to UTC without zoneinfo (Windows).
-- Open: `dc --replay` still creates the real device-id key file. The app is fixed (it does not
+- Open: `dcx --replay` still creates the real device-id key file. The app is fixed (it does not
   create the file under replay); the CLI is not.
-- Open: `dc watch` never prints a line for a value that disappears.
+- Open: `dcx watch` never prints a line for a value that disappears.
 - Open, owner's call: the WI-C100 / WI-SP600N device class (earbuds or neckband). The mock has no
   neckband, so M2 does not settle it.
 - Manager lifecycle:
@@ -111,7 +111,7 @@ settled.
   timed power off).
 - Connect, disconnect and unpair of paired hosts are sensitive actions and need their own plan.
 - The DSEE/codec indicator is not built.
-- Owner steps: the hardware check and the observed fixture (`dc record`), then narrow the DSEE
+- Owner steps: the hardware check and the observed fixture (`dcx record`), then narrow the DSEE
   type byte to the observed one (`docs/devices.md`, XM4 settings checklist).
 - Stale seq comments in `dc-cli` `tests/cli.rs`.
 - The REFRESH comment ("same values", `settings.rs`) is wrong for hosts.
@@ -158,7 +158,7 @@ Not in that plan, each still to do:
 - App screens.
 
 Owner: run the v2 hardware checklist in `docs/devices.md`, then observed v2 fixtures replace the
-derived ones (record with `dc record`, fill in firmware, OS and date, and swap the synthetic
+derived ones (record with `dcx record`, fill in firmware, OS and date, and swap the synthetic
 support lists in the tests for the observed ones, marked `// observed: …`). Until then the v2
 models stay Untested.
 
@@ -196,3 +196,107 @@ models stay Untested.
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
+
+## Google Pixel Buds (plan `2026-11-30-brand-pixel`)
+
+- Owner check: Task 13, the Pixel Buds hardware checklist in `docs/devices.md`. Published captures already
+  show what the Pro and the Pro 2 send (`docs/pixel-id-audit.md`); no other model was seen.
+- `dcx` sets the equalizer in whole dB; the buds take tenths.
+- Per-model identification: there is one generic "Pixel Buds" entry, matched by the Maestro UUID.
+  Split it when captures show per-model differences (which noise modes, which settings are refused).
+- Add-flow name hint: a Pixel Buds model is not named before pairing, so the scan shows no brand
+  hint for it. Add a name pattern once real advertised names are captured.
+- App screens: Pixel Buds are listed with battery only. The device page and its sub pages wait for
+  a mock (`docs/m2-mock-gaps.md`).
+- The gesture-loop write (which noise modes the touch gesture cycles through) is read but never
+  written; no encoder exists.
+- Windows and macOS transport (neither has a Bluetooth backend yet, so Pixel is Linux only).
+
+## Nothing and CMF (plan `2026-11-30-brand-nothing`)
+
+- Not ported: the custom equalizer curve (fixed-point bands), gestures, LED colours, the
+  paired-device list for multipoint, the serial number, find my earbuds, the fit test and
+  firmware update. Ring and fit test need the A4 design (a confirmation naming device, part and
+  effect) before they can be added.
+- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
+- Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
+  direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
+- A push of a different value while a write waits ends the write as `NotConfirmed`, the
+  conservative direction; a hardware run may show pushes that arrive late and need a tolerance.
+- `dcx status` on a Nothing device prints "Equalizer" where the plan's sketch said "EQ", for
+  consistency with the Sony and Galaxy lines.
+
+## Soundcore (plan `2026-11-30-brand-soundcore`)
+
+- Owner check: the Soundcore hardware checklist in `docs/devices.md` (nobody has a device yet). It
+  also decides whether the write confirmation of plan call 1 works at all (does a second `01 01`
+  get an answer).
+- Volume limiter writes, behind a confirmed-setting path for safety features (owner ruling 1).
+- Host connect, disconnect and forget, behind a confirmation naming device, model and part.
+- LDAC and multipoint (dual connection) writes across a reconnect.
+- HearID writes (HearID is shown, never set).
+- Name-based pairing hints, with mock art and tone first (the mock has no Soundcore art or tone,
+  so the Add device page draws neutral earbuds).
+- The Liberty 5 Pro's protocol (tagged state): port it once BudsLink pull request 153 is merged or a
+  capture exists.
+- The Rock preset's curve and the touch lock command (`04 86`): settle them with a capture of the vendor's
+  app, then turn them on.
+- Soundcore screens in the app (mock first, screen later): the app lists the device and says
+  settings are in `dcx` (docs/m2-mock-gaps.md, G101).
+- Windows and macOS transport (neither has a Bluetooth backend yet).
+- A battery level of 0 shows "not reported" until a capture shows what a bud in its case reports.
+- A fuzz target for `soundcore::messages::decode` (the host list walk and the state offsets) and
+  `SoundcoreScrubber::push`; `fuzz_targets/soundcore_frame.rs` covers only the frame decoder, as
+  the Sony and Galaxy targets do (review M5).
+
+## Bose (plan `2026-11-30-brand-bose`)
+
+- Owner/contributor check: the Bose hardware checklist in `docs/devices.md`. Every Bose model
+  stays 🟡 Untested until an observed fixture exists; observed fixtures replace the derived ones.
+- Audio-mode editing and lists: get-all (`1F01`), mode config (`1F06`: names, per-mode CNC, wind,
+  ANC), favourites (`1F08`), restore (`1F05`), capability (`1F02`). Current-mode read and select
+  are in. Mode configs carry user-typed names (personal data in recordings).
+- Buttons and gestures (`0109`, QC35 II and QC Ultra Earbuds): per-model action tables; no CLI
+  design yet.
+- Device management (`0401`-`040C`: list, info, connect, disconnect, remove, routing, pairing
+  mode). Remove is an unpair (sensitive, rule A4) and has no confirmation design; the list and
+  info replies carry host addresses and names.
+- Serial number (`0007`): never asked (privacy). Product name (`0102`): upstream never asks it.
+- In-ear settings (`0110`): commented out in every upstream config; auto answer, pause and
+  transparency use their own functions.
+- The four models whose settings are commented out upstream (QC Earbuds II, QC Ultra Earbuds 2nd
+  Gen, QC Ultra Headphones and 2nd Gen) get their settings when upstream enables them.
+- App screens for Bose (mock first), and Windows and macOS transports.
+- QuietComfort Headphones (4075): added upstream after our port (`95b88ee`), with captures in BudsLink issue 163.
+- Noise cancelling level on the QC Ultra Earbuds: it can be changed only by editing a mode (`1F06`, above).
+- Notification block 4 is not subscribed (see `docs/upstream-sync.md`): add it back with a test
+  if the buds need it.
+
+## Fast Pair (plan `2026-11-30-brand-gfps`)
+
+- Owner check: the Fast Pair hardware checklist in `docs/devices.md`. No device other than Pixel Buds has been
+  seen answering the noise control messages (`docs/gfps-id-audit.md`).
+- The battery is not asked for: a device that never sends it shows none, and its noise control is not read.
+- Remaining battery time and the active components (the other `03` messages the spec defines) are
+  not read.
+- Ring and find my device behind a sensitive-action confirmation (rule A4: it names the device,
+  the model, the part and the effect). No ring encoder exists.
+- A brand model that is recognised but whose session is not ported (for example the unported
+  Galaxy layouts) does not fall back to Fast Pair; a brand module always wins (plan call 1).
+  Revisit when those layouts are ported.
+- Windows and macOS transports (neither has a Bluetooth backend yet, so Fast Pair is Linux only).
+- App screens for Fast Pair devices, after a mock exists (rule F6); the app lists the device with
+  its battery and the CLI notice only.
+- Platform type (`03 08`), multipoint and spatial audio messages are neither read nor sent (spec
+  only; derived-doc when ported).
+- At every brand merge into main: check that the brand's "not mine" path ends in the
+  `NotSupported => not_recognised_or_gfps` arm (a brand that returns `NotRecognised` itself would
+  hide Fast Pair), and keep Fast Pair snapshots at brand `None` (never `Brand::Google`; a Fast Pair
+  device's maker is unknown).
+- Add device: a Fast Pair device is reported as "matches no model Device Center supports ... shows
+  no controls" though `dcx` reads and sets it. It needs a mock state, then a `Recognition` variant.
+- Battery count change mid-link: the owner check (Task 12) should note whether any device changes
+  the count. Re-learning the parts would be a deviation decided on observed evidence.
+- Plan hygiene: give `docs/superpowers/plans/2026-11-30-brand-gfps.md` an "Owner rulings" section
+  naming the cross-brand rulings it is bound by (nested CLI, brand-first precedence, no owner
+  device so Untested).

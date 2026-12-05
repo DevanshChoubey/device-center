@@ -1,0 +1,8 @@
+# provenance: derived-upstream
+# upstream: gfpsSocket.js :48-165 (processData, _parseData, _initialize), gfpsDevice.js :59-85, c7d169b
+# protocol: gfps
+# address: 02:00:00:00:00:02
+# name: Desk Cans
+# note: hand-written init exchange of a device with one battery byte (82%, charging) that never answers the noise control request; the level is our synthetic input
+25 in 03 03 00 01 d2
+26 out 08 11 00 00
