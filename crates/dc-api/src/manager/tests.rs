@@ -308,8 +308,8 @@ async fn listed_refused() -> Listed {
         let entry = devices.values_mut().next().unwrap();
         assert!(matches!(entry.kind, Kind::SonyV1 { .. }));
         assert!(!entry.supervised);
-        entry.refused = Some(dc_transport::PERMISSION_DENIED);
-        entry.control = Control::Refused(dc_transport::PERMISSION_DENIED);
+        entry.refused = Some(Refusal::Permission);
+        entry.control = Control::Refused(Refusal::Permission);
         entry.state.send_modify(|s| {
             s.link = LinkState::Connected {
                 since: dc_core::Timestamp::from_millis(0),
@@ -354,7 +354,7 @@ async fn adapter_off_keeps_a_refusal_once_events_are_closed() {
     assert!(result.is_err());
     let devices = l.manager.shared.devices();
     let entry = devices.values().next().unwrap();
-    assert_eq!(entry.refused, Some(dc_transport::PERMISSION_DENIED));
+    assert_eq!(entry.refused, Some(Refusal::Permission));
     assert!(matches!(entry.control, Control::Refused(_)));
     assert!(matches!(
         entry.state.borrow().link,

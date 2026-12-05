@@ -290,9 +290,16 @@ fn shows_reason(s: &DeviceSnapshot, text: &str) -> bool {
         && is_unsupported(&s.listening, text)
 }
 
+/// A refusal a retry can change (permission): the reason and how to try again.
 fn shows_refusal(s: &DeviceSnapshot, reason: &str) -> bool {
     matches!(s.link, dc_core::LinkState::Connected { .. })
         && shows_reason(s, &format!("{reason} {}", dc_api::REFUSAL_RETRY_HINT))
+}
+
+/// A refusal no retry changes (`Unsupported`): the reason alone, no "switch the headphones off
+/// and on" (owner ruling after #159).
+fn shows_permanent_refusal(s: &DeviceSnapshot, reason: &str) -> bool {
+    matches!(s.link, dc_core::LinkState::Connected { .. }) && shows_reason(s, reason)
 }
 
 #[tokio::test(start_paused = true)]
@@ -305,7 +312,7 @@ async fn open_unsupported_is_tried_once_and_shows_why() {
         .expect("the manager spun without yielding: the refused open is being retried");
     assert_eq!(scripted.opens(), vec![0]);
     let s = &h.devices()[0];
-    assert!(shows_refusal(s, NO_CLASSIC), "{s:?}");
+    assert!(shows_permanent_refusal(s, NO_CLASSIC), "{s:?}");
     assert_eq!(
         answer(&h.manager().set(&s.id, Setting::EqBands([0; 6]))).await,
         Err(ApiError::NotSupported { reason: NO_CLASSIC })
@@ -339,7 +346,7 @@ async fn a_refused_sony_v2_open_is_tried_once_and_shows_why() {
     assert_eq!(scripted.opens(), vec![0]);
     let s = &h.devices()[0];
     assert_eq!(s.model, Some("WH-1000XM5"), "{s:?}");
-    assert!(shows_refusal(s, NO_CLASSIC), "{s:?}");
+    assert!(shows_permanent_refusal(s, NO_CLASSIC), "{s:?}");
 }
 
 #[tokio::test(start_paused = true)]
