@@ -149,8 +149,9 @@ jobs:
           if [ -d crates/dc-protocol ] && cargo tree -p dc-protocol -e normal --prefix none | grep -E '^(tokio|async-std|bluer|zbus|windows|objc2|btleplug) '; then
             echo "dc-protocol must stay pure (no I/O, async or OS crates)"; exit 1
           fi
-      # Rule B1: unsafe only in the src/sys/ of dc-transport-macos and dc-transport-windows, with their
-      # lint tables kept in step.
+      # Rule B1: unsafe only in the src/sys/ of the platform crates (dc-transport-macos,
+      # dc-transport-windows, dc-desktop-macos, dc-desktop-windows), with their lint tables kept
+      # in step.
       - run: scripts/check-ffi-lints.sh
 
   dco:

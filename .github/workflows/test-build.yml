@@ -10,6 +10,9 @@ on:
     paths:
       - crates/dc-transport-windows/**
       - crates/dc-transport-macos/**
+      - crates/dc-desktop/**
+      - crates/dc-desktop-windows/**
+      - crates/dc-desktop-macos/**
       - crates/dc-transport/**
       - crates/dc-api/**
       - crates/dc-app/**
