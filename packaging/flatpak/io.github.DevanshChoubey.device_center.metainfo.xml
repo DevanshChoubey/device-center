@@ -28,6 +28,9 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.7" date="2026-12-05" type="development">
+      <url>https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.7</url>
+    </release>
     <release version="0.1.6" date="2026-12-04" type="development">
       <url>https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.6</url>
     </release>
