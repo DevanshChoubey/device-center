@@ -1,9 +1,9 @@
 # Windows and macOS hardware checklist (owner)
 
 The checks for the Windows (WinRT) and macOS (IOBluetooth) transports, on the owner's
-WH-1000XM4. Use the test build from the pull request: the **Checks** tab › the `test-build` (or
-`release`) workflow run › **Artifacts**. A release's files work too once one carries the
-transports. Pair the WH-1000XM4 in the OS settings first and connect it. In every command below,
+WH-1000XM4. Use the test build from the pull request: the **Checks** tab › the `release`
+workflow run › **Artifacts** (the `.zip` or setup `.exe` on Windows, the `.dmg` on macOS). A
+release's files work too once one carries the transports. Pair the WH-1000XM4 in the OS settings first and connect it. In every command below,
 `<id>` is the short id `dcx list` prints. Never run these on a device you cannot pair again.
 
 **When a step fails, capture all of these and attach them to the report:**
@@ -207,13 +207,16 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   twice. (2) Add the app to System Settings › General › Login
   Items, restart the Mac and log in: the app must start and, once Bluetooth is ready (give it a
   minute), show the paired devices without a restart. If it shows an error that never clears,
-  that is a failure to record, with `dcx --log debug list` output taken at the same moment.
+  that is a failure to record, with a screenshot of the app and the time it started. (`dcx` runs
+  its own Bluetooth connection, so its output says nothing about the app's; the app writes no
+  log yet.)
   (3) With the XM4 connected before the app starts and Bluetooth then toggled: after turning
   Bluetooth on the XM4 reconnects and the card recovers (the poll re-registers the disconnect
   notification). (4) If a device that connects after Bluetooth is turned on never shows as
-  connected, the connect registration kept failing: it is retried on every 2 s poll, and
-  `dcx --log debug watch <id>` prints "connect notification not registered yet" until it works. Record how
-  long that took.
+  connected, the app's connect registration kept failing; it is retried on every 2 s poll. Watch
+  the app's XM4 card, not `dcx` (a `dcx watch` started now registers on its own and usually at
+  once, so it cannot show the app's failure), and record how long the card took to show the XM4
+  connected, or that it never did.
 
 ### Linux (BlueZ)
 

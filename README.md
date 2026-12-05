@@ -94,13 +94,13 @@ cd device-center-<version>-<target>
 **macOS** (`aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel): open
 `device-center-<version>-<target>.dmg` and drag Device Center to Applications; `dcx` is next to it in
 the disk image. The app is signed ad hoc only, so the first launch is blocked: choose Open Anyway
-in System Settings > Privacy & Security. Remember that this build cannot reach Bluetooth devices
-yet.
+in System Settings > Privacy & Security. Bluetooth on macOS is unverified until tested on
+hardware.
 
 **Windows** (x86_64): run `device-center-<version>-x86_64-pc-windows-msvc-setup.exe`. It installs
 for the current user, without administrator rights; `dcx.exe` is in the installation folder. A
 `.zip` with the same programs is also attached. SmartScreen warns on the first run ("More info",
-then "Run anyway"). Remember that this build cannot reach Bluetooth devices yet.
+then "Run anyway"). Bluetooth on Windows is unverified until tested on hardware.
 
 On Linux, before you start, stop any other app that holds the headphones' control channel (RFCOMM), for
 example `systemctl --user stop sonyd`; only one program can hold it at a time. The window is drawn

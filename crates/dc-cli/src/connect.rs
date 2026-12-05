@@ -77,8 +77,7 @@ mod tests {
             api_error(&s, &ApiError::PermissionDenied),
             format!(
                 "{device} was not changed: device-center is not allowed to use Bluetooth; allow \
-                 it in the system's privacy settings. If this stays after you fix it, switch the \
-                 headphones off and on to try again."
+                 it in the system's privacy settings, then run the command again."
             )
         );
         assert_eq!(

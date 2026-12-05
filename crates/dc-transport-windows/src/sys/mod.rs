@@ -1,10 +1,10 @@
 //! The WinRT calls: adapter state, listing and forget. Tests never reach this module (rule E5);
 //! the hardware checklist covers it.
 
-#![allow(unsafe_code, reason = "Win32 console FFI")]
-
 mod adapter;
 mod cancel;
+// Only the console module needs unsafe; the WinRT modules stay under the crate's deny.
+#[allow(unsafe_code, reason = "Win32 console FFI")]
 mod console;
 mod forget;
 mod list;
