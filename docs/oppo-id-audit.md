@@ -54,11 +54,11 @@ confirmed". A write is sent once.
 
 | Earbuds | Evidence |
 | :--- | :--- |
-| Buds Air 7, 1.1.0.62 | Noise control, equalizer and game mode changes are followed by a report of the new value. The next connection read the switches as they were set |
-| Buds Air 7 Pro, 1.1.0.84 | Reading `06`, `09`, `1A` or `1B` after changing it gave the new value, many times. Game mode can show the old one for about a second |
-| Buds Wireless 5 ANC, 1.1.0.63 | Changes are reported only to other devices. The next connection read the changed values of `11` and `1A` |
-| Buds Air 8, 1.1.0.104 | Answers `010D` and acknowledges writes. No capture has a read-back after a write |
-| Buds 4 | QuickBuds describes a noise control report and the read-backs |
+| Buds Air 7, 1.1.0.62 (BudsLink issues 85 and 94) | Noise control, equalizer and game mode changes are followed by a report of the new value. The next connection read the switches as they were set |
+| Buds Air 7 Pro, 1.1.0.84 (QuickBuds issue 9) | Reading `06`, `09`, `1A` or `1B` after changing it gave the new value, many times. Game mode can show the old one for about a second |
+| Buds Wireless 5 ANC, 1.1.0.63 (BudsLink issue 85) | Changes are reported only to other devices. The next connection read the changed values of `11` and `1A` |
+| Buds Air 8, 1.1.0.104 (realme-buds-control) | Answers `010D` and acknowledges writes. No capture has a read-back after a write |
+| Buds 4 (`OPPO-PROTOCOL.md`) | QuickBuds describes a noise control report and the read-backs |
 
 A refusal has a status: `0E` for noise control means that no earbud is worn, `01` for a switch that the earbuds do not
 have it. The app shows that reason. `session/oppo/tests/confirm.rs` covers earbuds that only acknowledge, that repeat old
@@ -67,7 +67,8 @@ messages, that answer late and that send updates nobody asked for.
 ## Silence check
 
 After 60 s without a message the app reads the switches once more (`010D`), and shows the earbuds as not responding if
-nothing comes within 5 s (rule H6). Buds Air 7 Pro answered that request after 106 s of silence (BudsLink log). No other
+nothing comes within 5 s (rule H6). Buds Air 7 Pro answered that request after 80 s and after 106 s of silence (the logs in QuickBuds
+issue 9). No other
 model was recorded idle, so earbuds are shown as not responding only if they answered an earlier such request since they
 connected. Until then quiet earbuds stay connected.
 
@@ -90,8 +91,9 @@ connected. Until then quiet earbuds stay connected.
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 
 Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the connection
-over that is the Nord Buds 3 Pro, which is not supported. Buds Air 7 Pro stayed connected for six minutes without an
-answer. Buds Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+over that is the Nord Buds 3 Pro, which is not supported. hakimifr's notes, from a Buds Air 7 Pro, say it must be
+answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85) got no answer on
+four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
 
 ## Never sent
 

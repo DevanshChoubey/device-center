@@ -416,7 +416,8 @@ fixture.
 - Does a push carry only the parts that changed?
 - Does each write confirm within 5 s (`dcx set <id> oppo game-mode on`)? Real earbuds were seen doing so
   (`docs/oppo-id-audit.md`), but never with this app.
-- Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected.
+- Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
+  seconds after connecting would mean that the model wants its time request (`0500`) answered.
 
 ## Hardware checklist: Linux transport (BlueZ)
 

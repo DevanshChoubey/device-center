@@ -388,6 +388,22 @@ async fn late_reply_is_dropped() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// observed: a Realme Buds Air 7 (BudsLink issue 85, 2026-08-30) and an Air 7 Pro (issue 112, 2026-09-23) never
+// answer the subscription.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_subscription_does_not_stop_the_reads() {
+    let mut script = Script::air7();
+    script.no_reply(0x0205);
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds Air 7"));
+    assert_eq!(
+        oppo(&s).eq_preset.value().map(|v| *v.shown()),
+        Some(OppoEqPreset::DeepBass)
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 #[tokio::test(start_paused = true)]
 async fn unanswered_request_ends_as_no_reply() {
     let mut script = Script::air7();
