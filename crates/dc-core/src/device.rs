@@ -48,6 +48,8 @@ pub enum Brand {
     CambridgeAudio,
     /// Xiaomi, and its Redmi earbuds.
     Xiaomi,
+    /// Sennheiser.
+    Sennheiser,
 }
 
 /// A stable 16-byte device identifier.

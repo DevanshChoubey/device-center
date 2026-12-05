@@ -909,6 +909,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
     match kind {
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
+        Kind::Sennheiser => recognise_sennheiser(listed?),
         Kind::NotRecognised
         | Kind::NeedsModalias
         | Kind::SonyV1 { .. }
@@ -927,7 +928,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
 /// are not among it.
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::Oppo { .. } | Kind::Xiaomi | Kind::NeedsModalias => None,
+        Kind::Oppo { .. } | Kind::Xiaomi | Kind::Sennheiser | Kind::NeedsModalias => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
         // approved Add device mock has no state for it, so the flow says "no match" and the
         // device is listed with its Fast Pair readings afterwards.
@@ -1030,6 +1031,34 @@ fn recognise_xiaomi(listed: &DeviceSnapshot) -> Option<Recognition> {
         | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
         Reading::Value { .. } | Reading::Error(_) => false,
     });
+    unrecognised.then_some(Recognition::NoMatch)
+}
+
+/// A Sennheiser device, as its listed snapshot says: the model the session named from the model id,
+/// or no match when the id names no model we know or never came. Until then the check is still
+/// open.
+fn recognise_sennheiser(listed: &DeviceSnapshot) -> Option<Recognition> {
+    if let Some(model) = crate::sennheiser::model_of(listed) {
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        let support = if model.noise_control {
+            Support::CliOnly
+        } else {
+            Support::NotPorted
+        };
+        return Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Sennheiser,
+            support,
+        });
+    }
+    let unrecognised = listed
+        .sennheiser
+        .as_ref()
+        .is_some_and(|h| match &h.noise_cancelling {
+            Reading::Unsupported { .. }
+            | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
+            Reading::Value { .. } | Reading::Error(_) => false,
+        });
     unrecognised.then_some(Recognition::NoMatch)
 }
 
@@ -1172,5 +1201,47 @@ mod oppo_tests {
         // A device that is only not connected, or not read yet, is still being checked.
         oppo_unreadable(&mut s, &ReadError::NotConnected);
         assert_eq!(recognise_listed(OPPO, Some(&s)), None);
+    }
+}
+
+#[cfg(test)]
+mod sennheiser_tests {
+    use super::*;
+    use crate::sennheiser::{FAMILY_LABEL, SENNHEISER_MODELS, SennheiserReadings};
+
+    fn listed(model: Option<&'static str>, readings: SennheiserReadings) -> DeviceSnapshot {
+        let id = dc_core::DeviceId::from_bytes([7; 16]);
+        let mut s = DeviceSnapshot::not_connected(id, None, model, None);
+        s.sennheiser = Some(readings);
+        s
+    }
+
+    #[test]
+    fn the_model_id_decides() {
+        let waiting = SennheiserReadings::for_model(None, &ReadError::NotReadYet);
+        assert_eq!(
+            recognise_listed(Kind::Sennheiser, Some(&listed(Some(FAMILY_LABEL), waiting))),
+            None
+        );
+        let unknown = SennheiserReadings::unsupported("no such model");
+        assert_eq!(
+            recognise_listed(Kind::Sennheiser, Some(&listed(Some(FAMILY_LABEL), unknown))),
+            Some(Recognition::NoMatch)
+        );
+        for (model, support) in [
+            (&SENNHEISER_MODELS[0], Support::CliOnly),
+            (&SENNHEISER_MODELS[5], Support::NotPorted),
+        ] {
+            let readings = SennheiserReadings::for_model(Some(model), &ReadError::NotReadYet);
+            assert_eq!(
+                recognise_listed(Kind::Sennheiser, Some(&listed(Some(model.name), readings))),
+                Some(Recognition::Model {
+                    name: model.name,
+                    brand: Brand::Sennheiser,
+                    support,
+                })
+            );
+        }
+        assert_eq!(recognise(Kind::Sennheiser), None);
     }
 }

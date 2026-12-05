@@ -35,6 +35,7 @@ use dc_protocol::model::{
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
 use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
+use dc_protocol::sennheiser::models::is_sennheiser;
 use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::xiaomi::models::is_xiaomi;
@@ -57,6 +58,7 @@ use crate::oppo::oppo_unreadable;
 use crate::pairing::{self, Pairing};
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::scan::Scan;
+use crate::sennheiser::sennheiser_unreadable;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::soundcore::soundcore_unreadable;
@@ -191,6 +193,9 @@ pub(crate) enum Kind {
     /// Xiaomi or Redmi earbuds, recognised by their service UUID alone. The model comes from the
     /// vendor and product id their session reads.
     Xiaomi,
+    /// A Sennheiser device, recognised by its control service alone and only when no other family
+    /// claims the device. The model comes from the model id its session reads.
+    Sennheiser,
 }
 
 impl Kind {
@@ -242,6 +247,9 @@ impl Kind {
             return Self::Xiaomi;
         }
         match match_device(&facts) {
+            // Sennheiser comes after every other family, Sony included: a device of another maker
+            // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
+            MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
             MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
@@ -297,6 +305,7 @@ impl Kind {
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
             Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
+            Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -361,6 +370,7 @@ impl Kind {
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
             Self::Xiaomi => xiaomi_listed(id, name),
+            Self::Sennheiser => sennheiser_listed(id, name),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -428,6 +438,17 @@ fn xiaomi_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s.brand = Some(Brand::Xiaomi);
     xiaomi_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::CliOnly;
+    s
+}
+
+/// The snapshot of a Sennheiser device when it is first listed. The session fills in the model,
+/// its class and parts from the model id; until then the family label stands in.
+fn sennheiser_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(crate::sennheiser::FAMILY_LABEL), None);
+    s.brand = Some(Brand::Sennheiser);
+    sennheiser_unreadable(&mut s, &ReadError::NotConnected);
+    s.settings = SettingsSupport::ReadingsOnly;
     s
 }
 
@@ -778,6 +799,7 @@ impl DeviceManager {
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
                 | Kind::Xiaomi
+                | Kind::Sennheiser
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -928,6 +950,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Oppo { .. }
         | Kind::Cambridge
         | Kind::Xiaomi
+        | Kind::Sennheiser
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1199,6 +1222,7 @@ fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
         Kind::Oppo { profile } => SessionKind::Oppo { profile },
         Kind::Cambridge => SessionKind::Cambridge,
         Kind::Xiaomi => SessionKind::Xiaomi,
+        Kind::Sennheiser => SessionKind::Sennheiser,
         Kind::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
         Kind::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
         Kind::Pixel(model) => SessionKind::Pixel { model },
@@ -1291,6 +1315,8 @@ mod pixel_tests;
 mod cambridge_tests;
 #[cfg(test)]
 mod oppo_tests;
+#[cfg(test)]
+mod sennheiser_tests;
 #[cfg(test)]
 mod xiaomi_tests;
 

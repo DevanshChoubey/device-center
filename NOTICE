@@ -56,6 +56,13 @@ BudsLink credits them in its source files. This is why device-center is AGPL-3.0
 
 -------------------------------------------------------------------------------------------------
 
+Sennheiser: BudsLink's Sennheiser command numbers trace to a file taken out of Sennheiser's app
+and published in a repository with no licence. device-center takes only the numbers and values
+from BudsLink, as facts, and writes the code fresh; nothing was copied from that file
+(docs/sennheiser-id-audit.md).
+
+-------------------------------------------------------------------------------------------------
+
 On Linux, device-center links a vendored copy of libdbus (the D-Bus reference library), built
 from the C sources shipped in the `libdbus-sys` crate (0.2.7, dbus 1.14.4) through the `dbus`
 crate's `vendored` feature:

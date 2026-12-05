@@ -44,7 +44,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | OnePlus Buds 4 only; no OPPO model upstream. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3 (read only), Wireless 5 ANC. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models: battery and firmware; six read settings; the Redmi Buds 6 Play changes its equalizer preset, low latency and gestures, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
-| Sennheiser | Planned | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 8 models |
+| Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 6 of 8 models: battery; the Momentum 4 Wireless reads noise cancelling, adaptive and anti-wind and changes the first two, in `dcx` only, [sennheiser-id-audit.md](sennheiser-id-audit.md); HDB 630 and Momentum Wireless 5 have one source and are left out; not tested on hardware |
 | Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, and noise control and mono in `dcx` only, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
@@ -189,9 +189,9 @@ Upstream has no OPPO-named model. The family name `opoBuds` and the README discl
 <summary>Sennheiser (<code>senhBuds/</code>, 8)</summary>
 
 - Accentum Wireless, Accentum Plus Wireless, Accentum True Wireless
-- HDB 630
+- HDB 630 (not supported: one source)
 - Momentum True Wireless 3, Momentum True Wireless 4
-- Momentum Wireless 4, Momentum Wireless 5
+- Momentum 4 Wireless, Momentum Wireless 5 (not supported: one source)
 
 </details>
 

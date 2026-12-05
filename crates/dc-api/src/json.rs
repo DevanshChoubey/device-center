@@ -16,6 +16,7 @@ use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
+use crate::sennheiser::{AntiWind, SennheiserReadings};
 use crate::soundcore::{
     AmbientMode, EqState, Flag, Gesture, GestureAction, HearIdKind, NcMode, Press, RefreshRate,
     Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings, TransparencyMode, TransportMode,
@@ -120,7 +121,7 @@ words! {
     Brand {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
-        CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi",
+        CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -164,6 +165,7 @@ words! {
     CambridgeNoise {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
+    AntiWind { Off: "off", Max: "max", Auto: "auto" };
     XiaomiNoise {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     } Unknown;
@@ -439,6 +441,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         cambridge(&mut r, c);
     } else if let Some(x) = &s.xiaomi {
         xiaomi(&mut r, x);
+    } else if let Some(h) = &s.sennheiser {
+        sennheiser(&mut r, h);
     } else {
         sony(&mut r, s);
     }
@@ -534,6 +538,12 @@ fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {
     r.setting("equalizer", &x.eq_preset);
     r.setting("low_latency", &x.low_latency);
     r.setting("gestures", &x.gestures);
+}
+
+fn sennheiser(r: &mut Readings, h: &SennheiserReadings) {
+    r.setting("noise_cancelling", &h.noise_cancelling);
+    r.setting("adaptive", &h.adaptive);
+    r.value("anti_wind", &h.anti_wind);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

@@ -1704,6 +1704,51 @@ fn redmi_status_and_a_preset_read_back() {
     }
 }
 
+// ---- Sennheiser ------------------------------------------------------------------------------
+
+/// A real Momentum 4's model id, battery and noise control (see the fixture header).
+const MOMENTUM_4: &str = include_str!("../../dc-api/tests/fixtures/momentum_4_init_derived.txt");
+
+// derived-doc: the values are those of the fixture; the change frames follow the layouts in
+// docs/sennheiser-id-audit.md.
+#[test]
+fn momentum_4_status_and_noise_cancelling_read_back() {
+    let env = Env::new();
+    let fixture = env.fixture("m4.txt", MOMENTUM_4);
+    let out = env.run(&["--replay", path(&fixture), "status", "MOMENTUM 4"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery", "90%"),
+        ("Noise cancelling", "On"),
+        ("Adaptive", "On"),
+        ("Anti-wind", "Auto"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(text.contains("Momentum 4 Wireless"), "{text}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = ["set", "MOMENTUM 4", "sennheiser", "noise-cancelling", "off"];
+    let change = "301 out ff 03 00 01 04 95 1a 04 00\n\
+                  310 in ff 03 00 00 04 95 1b 04\n\
+                  310 out ff 03 00 00 04 95 1a 05\n";
+    for (reply, code, says) in [
+        ("320 in ff 03 00 01 04 95 1b 05 00\n", 0, "Confirmed"),
+        // The acknowledgement alone confirms nothing.
+        ("", 3, "Not confirmed: still on On"),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{MOMENTUM_4}{change}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
+
 #[test]
 fn set_nothing_noise_confirmed() {
     let env = Env::new();

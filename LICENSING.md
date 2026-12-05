@@ -11,6 +11,9 @@
   chose one licence for the whole work: AGPL-3.0-or-later. Section 13 of GPL-3.0 allows a GPL-3.0
   work to be combined with AGPL-3.0 code. BudsLink's copyright notice and these credits are in
   `NOTICE`, and each file with ported logic names its upstream source (rule G1).
+- Sennheiser: BudsLink's Sennheiser ids trace to a file from Sennheiser's app in a repository with
+  no licence. Only the numbers and values are taken, as facts, and the code is written fresh
+  (owner's ruling 2026-12-05, `docs/sennheiser-id-audit.md`).
 - Releases up to and including 0.1.6 were labelled GPL-3.0-or-later.
 - device-center has no network interaction: it talks only to local Bluetooth devices and serves
   nothing to remote users, so section 13 of the AGPL (the source offer to users who interact with

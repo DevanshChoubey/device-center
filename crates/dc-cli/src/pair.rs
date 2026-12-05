@@ -191,6 +191,7 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Realme => "Realme",
         dc_core::Brand::CambridgeAudio => "Cambridge Audio",
         dc_core::Brand::Xiaomi => "Xiaomi",
+        dc_core::Brand::Sennheiser => "Sennheiser",
     }
 }
 

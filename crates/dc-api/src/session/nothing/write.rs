@@ -68,6 +68,8 @@ const FEATURE_OPPO: &str = "OPPO-family settings";
 const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 /// The feature named when this session is asked for a Xiaomi or Redmi setting.
 const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
+/// The feature named when this session is asked for a Sennheiser setting.
+const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -456,6 +458,7 @@ impl Session {
             Setting::Oppo(_) => return Err(self.not_on_model(FEATURE_OPPO)),
             Setting::Cambridge(_) => return Err(self.not_on_model(FEATURE_CAMBRIDGE)),
             Setting::Xiaomi(_) => return Err(self.not_on_model(FEATURE_XIAOMI)),
+            Setting::Sennheiser(_) => return Err(self.not_on_model(FEATURE_SENNHEISER)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

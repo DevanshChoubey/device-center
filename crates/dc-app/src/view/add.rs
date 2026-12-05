@@ -122,6 +122,8 @@ impl Target {
                 // earbuds are drawn as earbuds.
                 Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
                 Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
+                // Sennheiser's earbuds are the True Wireless models.
+                Brand::Sennheiser if !h.model.contains("True Wireless") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -130,7 +132,8 @@ impl Target {
                 | Brand::OnePlus
                 | Brand::Realme
                 | Brand::CambridgeAudio
-                | Brand::Xiaomi => ArtKind::Earbuds,
+                | Brand::Xiaomi
+                | Brand::Sennheiser => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -155,7 +158,8 @@ impl Target {
                 | Brand::OnePlus
                 | Brand::Realme
                 | Brand::CambridgeAudio
-                | Brand::Xiaomi => ToneKind::Neutral,
+                | Brand::Xiaomi
+                | Brand::Sennheiser => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

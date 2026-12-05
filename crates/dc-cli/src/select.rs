@@ -98,6 +98,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && oppo_settled(s)
                 && !s.cambridge.as_ref().is_some_and(|c| waiting(&c.mono))
                 && xiaomi_settled(s)
+                && sennheiser_settled(s)
         }
     }
 }
@@ -281,6 +282,14 @@ fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&x.gestures))
 }
 
+/// Whether a connected Sennheiser device has answered every setting its model reads on this link.
+fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
+    let Some(h) = &s.sennheiser else {
+        return true;
+    };
+    !(waiting(&h.noise_cancelling) || waiting(&h.adaptive) || waiting(&h.anti_wind))
+}
+
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
     let Some(o) = &s.oppo else {
         return true;
@@ -349,6 +358,9 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || bose_pending(s)
         || oppo_pending(s)
         || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
+        || s.sennheiser
+            .as_ref()
+            .is_some_and(|h| pending(&h.noise_cancelling) || pending(&h.adaptive))
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
         })

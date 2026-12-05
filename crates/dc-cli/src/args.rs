@@ -8,6 +8,7 @@ use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
+use crate::args_sennheiser::SennheiserChange;
 use crate::args_soundcore::SoundcoreChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::oppo::OppoChange;
@@ -207,6 +208,13 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: XiaomiChange,
+    },
+    /// Settings of Sennheiser headphones.
+    #[command(about = "Settings of Sennheiser headphones (Momentum 4 Wireless)")]
+    Sennheiser {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: SennheiserChange,
     },
 }
 
