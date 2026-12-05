@@ -31,6 +31,7 @@ use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
@@ -54,8 +55,10 @@ use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
+use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
+use crate::xiaomi::xiaomi_unreadable;
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
 /// it. A new family adds one variant and one arm in each method below.
@@ -120,6 +123,9 @@ pub(crate) enum SessionKind {
     },
     /// A Melomania A100, reached over RFCOMM on the SPP service.
     Cambridge,
+    /// Xiaomi or Redmi earbuds, reached over RFCOMM on the Xiaomi service. The model is not known
+    /// until the session reads the ids.
+    Xiaomi,
 }
 
 impl SessionKind {
@@ -133,6 +139,9 @@ impl SessionKind {
             | Self::Soundcore { profile, .. }
             | Self::Oppo { profile }
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
+            Self::Xiaomi => LinkProfile::Rfcomm {
+                service: XIAOMI_UUID,
+            },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
                 service: GOOGLE_MAESTRO_UUID,
@@ -140,10 +149,12 @@ impl SessionKind {
         }
     }
 
-    /// Runs the session over `link` until it ends.
+    /// Runs the session over `link` until it ends. `challenge` is the fixed Xiaomi handshake
+    /// challenge of a replay, if any.
     async fn run(
         &self,
         link: dc_transport::Link,
+        challenge: Option<[u8; 16]>,
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
@@ -163,6 +174,7 @@ impl SessionKind {
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
             Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
+            Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
         }
     }
 
@@ -181,6 +193,7 @@ impl SessionKind {
             Self::Gfps { .. } => gfps_unreadable(s, error),
             Self::Oppo { .. } => oppo_unreadable(s, error),
             Self::Cambridge => cambridge_unreadable(s, error),
+            Self::Xiaomi => xiaomi_unreadable(s, error),
         }
     }
 }
@@ -396,10 +409,13 @@ impl Supervisor {
     async fn session(&mut self, link: dc_transport::Link) -> Result<SessionEnd, Exit> {
         let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
         self.set_control(Control::Session(commands.clone()));
-        let session =
-            self.target
-                .kind
-                .run(link, self.shared.clock().clone(), self.state.clone(), rx);
+        let session = self.target.kind.run(
+            link,
+            self.shared.config().xiaomi_challenge,
+            self.shared.clock().clone(),
+            self.state.clone(),
+            rx,
+        );
         tokio::pin!(session);
         let result = tokio::select! {
             biased;

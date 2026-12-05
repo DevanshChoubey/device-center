@@ -391,6 +391,7 @@ impl Rig {
                 }
                 .map_err(|e| e.to_string())?;
                 let mut config = ManagerConfig::new(REPLAY_ID_KEY);
+                config.xiaomi_challenge = testing::replay_challenge(&text);
                 config.frames = Some(FrameSink::new(move |record| {
                     if record.direction == FrameDirection::ToDevice {
                         written_by_manager

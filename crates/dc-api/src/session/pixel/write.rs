@@ -322,7 +322,8 @@ impl Session {
             | Setting::Bose(_)
             | Setting::Gfps(_)
             | Setting::Oppo(_)
-            | Setting::Cambridge(_) => {
+            | Setting::Cambridge(_)
+            | Setting::Xiaomi(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: self.model.name,

@@ -30,8 +30,14 @@ BudsLink credits them in its source files. This is why device-center is AGPL-3.0
   What reached us, via BudsLink's Sony code: the decision logic of the Sony noise control reads
   and writes (protocol v1 and v2) and of the v1 battery read, the frame constant names, and the
   Sony model capability names. Files marked "Expressions also found in Gadgetbridge".
+  Also via BudsLink's Xiaomi and Redmi code, which its author says is mostly derived from
+  Gadgetbridge (BudsLink issue 46): the frame layout and parser, the order of the handshake and
+  its E21 tables, the message type, opcode and config id names, the target info attributes and
+  the model table. Files marked "Expressions also found in Gadgetbridge (AGPL-3.0)" in
+  crates/dc-protocol/src/xiaomi and crates/dc-api/src/session/xiaomi.
   Separately, device-center reads Gadgetbridge's names and values (no code) as a second source
-  for Sony and Nothing ids (docs/upstream-sync.md).
+  for Sony and Nothing ids (docs/upstream-sync.md). It is not a second source for Xiaomi ids,
+  since BudsLink took them from it.
 
   ear-web - web client for Nothing earbuds
   https://github.com/radiance-project/ear-web

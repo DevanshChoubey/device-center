@@ -9,6 +9,7 @@ use crate::args_gfps::GfpsChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
 use crate::args_soundcore::SoundcoreChange;
+use crate::args_xiaomi::XiaomiChange;
 use crate::oppo::OppoChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -199,6 +200,13 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: CambridgeChange,
+    },
+    /// Settings of Xiaomi and Redmi earbuds.
+    #[command(about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 6 Play)")]
+    Xiaomi {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: XiaomiChange,
     },
 }
 

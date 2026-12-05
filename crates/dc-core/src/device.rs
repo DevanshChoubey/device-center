@@ -46,6 +46,8 @@ pub enum Brand {
     Realme,
     /// Cambridge Audio.
     CambridgeAudio,
+    /// Xiaomi, and its Redmi earbuds.
+    Xiaomi,
 }
 
 /// A stable 16-byte device identifier.

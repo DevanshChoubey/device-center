@@ -49,6 +49,8 @@ const FEATURE_GFPS: &str = "Fast Pair settings";
 const FEATURE_OPPO: &str = "OPPO-family settings";
 /// The feature named when a Galaxy session is asked for a Cambridge Audio setting.
 const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
+/// The feature named when this session is asked for a Xiaomi or Redmi setting.
+const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -453,42 +455,17 @@ impl Session {
 
     /// Checks the setting and, if it can be written, marks it pending, in one step.
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
-        let galaxy = match setting {
-            Setting::Galaxy(galaxy) => galaxy,
+        let feature = match setting {
+            Setting::Galaxy(galaxy) => Ok(galaxy),
             // A Galaxy session has no Pixel settings.
-            Setting::Pixel(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_PIXEL,
-                    model: self.model.name,
-                });
-            }
+            Setting::Pixel(_) => Err(FEATURE_PIXEL),
             // Fast Pair settings belong to a Fast Pair session.
-            Setting::Gfps(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_GFPS,
-                    model: self.model.name,
-                });
-            }
-            // A Galaxy session has no Soundcore settings.
-            Setting::Soundcore(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_SOUNDCORE,
-                    model: self.model.name,
-                });
-            }
-            // A Galaxy session has no OPPO-family settings.
-            Setting::Oppo(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_OPPO,
-                    model: self.model.name,
-                });
-            }
-            Setting::Cambridge(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_CAMBRIDGE,
-                    model: self.model.name,
-                });
-            }
+            Setting::Gfps(_) => Err(FEATURE_GFPS),
+            // Nor Soundcore, OPPO-family, Cambridge Audio or Xiaomi settings.
+            Setting::Soundcore(_) => Err(FEATURE_SOUNDCORE),
+            Setting::Oppo(_) => Err(FEATURE_OPPO),
+            Setting::Cambridge(_) => Err(FEATURE_CAMBRIDGE),
+            Setting::Xiaomi(_) => Err(FEATURE_XIAOMI),
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)
@@ -498,27 +475,15 @@ impl Session {
             | Setting::Dsee(_)
             | Setting::PauseWhenTakenOff(_)
             | Setting::AutoPowerOff(_)
-            | Setting::VoiceNotifications(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_SONY,
-                    model: self.model.name,
-                });
-            }
-            // Nor Bose settings.
-            Setting::Bose(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: "Bose settings",
-                    model: self.model.name,
-                });
-            }
-            // Nor Nothing settings.
-            Setting::Nothing(_) => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_NOTHING,
-                    model: self.model.name,
-                });
-            }
+            | Setting::VoiceNotifications(_) => Err(FEATURE_SONY),
+            // Nor Bose or Nothing settings.
+            Setting::Bose(_) => Err("Bose settings"),
+            Setting::Nothing(_) => Err(FEATURE_NOTHING),
         };
+        let galaxy = feature.map_err(|feature| ApiError::FeatureNotOnModel {
+            feature,
+            model: self.model.name,
+        })?;
         let now = self.clock.now();
         let model = self.model;
         let mut result = Err(ApiError::StateUnknown {

@@ -1,0 +1,562 @@
+// The commands are derived from BudsLink (https://github.com/maniacx/BudsLink),
+// redmiBuds/redmiBudsConfig.js (`MessageType`, `Opcode`, `ConfigType` :71-112), commit
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Expressions also found in Gadgetbridge (AGPL-3.0); see NOTICE.
+// The second sources are derived-doc: thetriu/OpenXia (f2650cf) and creeperkafasi/redmi-buds-linux
+// (e8a9b48), read 2026-12-05. Neither credits BudsLink or Gadgetbridge.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Xiaomi wire guard: which frames this app may send, and which it must never send.
+//!
+//! [`encode`] is the only way a session builds bytes to send. It refuses a command that is not on
+//! [`SENT`], a setting it does not list, and a payload this app does not build.
+
+use thiserror::Error;
+
+use super::frame::{Frame, assemble};
+use crate::wire::Source;
+
+/// A command we send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent {
+    /// The frame kind.
+    pub kind: u8,
+    /// The opcode.
+    pub opcode: u8,
+    /// The config id inside a settings read or change.
+    pub config: Option<u16>,
+    /// BudsLink's name for it (first source).
+    pub budslink: &'static str,
+    /// thetriu/OpenXia: captures of the official app and a Redmi Buds 6 Play, and the client built
+    /// from them.
+    pub second: Source,
+    /// creeperkafasi/redmi-buds-linux: notes from the vendor app and a capture, tried on a Redmi
+    /// Buds 6 Play and 6 Lite. `None` where it does not send the frame.
+    pub third: Option<Source>,
+}
+
+impl Sent {
+    /// The id the sources name: the config id, or the opcode.
+    #[must_use]
+    pub fn id(&self) -> u16 {
+        self.config.unwrap_or(u16::from(self.opcode))
+    }
+}
+
+/// A command that must never be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NeverSent {
+    /// The opcode.
+    pub opcode: u8,
+    /// The config id, for a settings read or change; `None` for the whole opcode.
+    pub config: Option<u16>,
+    /// What it is called.
+    pub name: &'static str,
+    /// Why not.
+    pub why: &'static str,
+}
+
+macro_rules! openxia {
+    ($name:literal, $id:literal, $at:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/thetriu/OpenXia/blob/",
+                "f2650cfbc62f8ebbd3c6ded9baac4027053c8f60/",
+                $at
+            ),
+            date: "2026-12-05",
+        }
+    };
+}
+
+macro_rules! rbl {
+    ($name:literal, $id:literal, $at:literal) => {
+        Some(Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/creeperkafasi/redmi-buds-linux/blob/",
+                "e8a9b48b7c15cd4a9dec2fc9d1779a7a1bafad6a/",
+                $at
+            ),
+            date: "2026-12-05",
+        })
+    };
+}
+
+const REQ: u8 = 0xC4;
+const RSP: u8 = 0x04;
+
+/// Every command we send.
+pub static SENT: &[Sent] = &[
+    Sent {
+        kind: REQ,
+        opcode: 0x50,
+        config: None,
+        budslink: "AUTH_CHALLENGE",
+        second: openxia!("AuthCheckCmd", 0x50, "docs/auth-validation-results.md#L63"),
+        third: rbl!("AUTH_CHECK", 0x50, "PROTOCOL.md#L91"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0x51,
+        config: None,
+        budslink: "AUTH_CONFIRM",
+        second: openxia!(
+            "AuthSendCalcResultCmd",
+            0x51,
+            "docs/auth-validation-results.md#L81"
+        ),
+        third: rbl!("AUTH_SEND_CALC_RESULT", 0x51, "PROTOCOL.md#L93"),
+    },
+    Sent {
+        kind: RSP,
+        opcode: 0x50,
+        config: None,
+        budslink: "AUTH_CHALLENGE",
+        second: openxia!(
+            "AuthCheck response",
+            0x50,
+            "docs/auth-validation-results.md#L102"
+        ),
+        third: rbl!("0x50 rsp", 0x50, "PROTOCOL.md#L103"),
+    },
+    Sent {
+        kind: RSP,
+        opcode: 0x51,
+        config: None,
+        budslink: "AUTH_CONFIRM",
+        second: openxia!(
+            "AuthSendCalcResult response",
+            0x51,
+            "docs/auth-validation-results.md#L114"
+        ),
+        third: None,
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0x02,
+        config: None,
+        budslink: "GET_DEVICE_INFO",
+        second: openxia!(
+            "GetTargetInfo",
+            0x02,
+            "docs/auth-validation-results.md#L282"
+        ),
+        third: rbl!("GET_TARGET_INFO", 0x02, "PROTOCOL.md#L215"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x0002),
+        budslink: "GET_CONFIG GESTURES",
+        second: openxia!(
+            "app→dev 0xF3 get 0x0002",
+            0x0002,
+            "docs/feature-capture-findings.md#L191"
+        ),
+        third: rbl!("gesture click set", 0x0002, "PROTOCOL.md#L291"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x0007),
+        budslink: "GET_CONFIG EQ_PRESET",
+        second: openxia!(
+            "read 0x0007",
+            0x0007,
+            "docs/feature-capture-findings.md#L83"
+        ),
+        third: rbl!("sound effect / EQ preset", 0x0007, "PROTOCOL.md#L293"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x000B),
+        budslink: "GET_CONFIG ANC",
+        second: openxia!(
+            "F3 read type=0x000b",
+            0x000B,
+            "docs/feature-capture-findings.md#L58"
+        ),
+        third: rbl!("ANC state + level", 0x000B, "PROTOCOL.md#L296"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x002F),
+        budslink: "GET_CONFIG LOW_LATENCY",
+        second: openxia!(
+            "0xF3 type 0x002F",
+            0x002F,
+            "app/src/main/kotlin/dev/xiabuds/earbuds/deviceconfig/LowLatency.kt#L29"
+        ),
+        third: rbl!("low latency / game mode", 0x002F, "PROTOCOL.md#L380"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x0002),
+        budslink: "SET_CONFIG GESTURES",
+        second: openxia!(
+            "app→dev 0xF2 single tap",
+            0x0002,
+            "docs/feature-capture-findings.md#L186"
+        ),
+        third: rbl!("gestures", 0x0002, "PROTOCOL.md#L381"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x0007),
+        budslink: "SET_CONFIG EQ_PRESET",
+        second: openxia!("set mode 5", 0x0007, "docs/feature-capture-findings.md#L84"),
+        third: rbl!("EQ preset", 0x0007, "PROTOCOL.md#L379"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x002F),
+        budslink: "SET_CONFIG LOW_LATENCY",
+        second: openxia!(
+            "Low latency (0x002f)",
+            0x002F,
+            "docs/feature-capture-findings.md#L98"
+        ),
+        third: rbl!("low latency / game mode", 0x002F, "PROTOCOL.md#L380"),
+    },
+];
+
+/// Every command we know and must never send.
+pub static NEVER_SENT: &[NeverSent] = &[
+    NeverSent {
+        opcode: 0x03,
+        config: None,
+        name: "REBOOT_DEVICE",
+        why: "restarts the earbuds",
+    },
+    NeverSent {
+        opcode: 0x06,
+        config: None,
+        name: "disconnect",
+        why: "drops the earbuds' link",
+    },
+    NeverSent {
+        opcode: 0x08,
+        config: None,
+        name: "SET_TARGET_INFO",
+        why: "switches noise control on a Redmi Buds 6 Lite, and only one source shows it",
+    },
+    NeverSent {
+        opcode: 0x09,
+        config: None,
+        name: "GET_DEVICE_RUN_INFO",
+        why: "its reply carries the earbuds' addresses, and the sources disagree on what it says",
+    },
+    NeverSent {
+        opcode: 0x42,
+        config: None,
+        name: "FIND_DEVICE",
+        why: "rings the earbuds",
+    },
+    NeverSent {
+        opcode: 0xE1,
+        config: None,
+        name: "OTA",
+        why: "firmware update (0xE1 to 0xE7)",
+    },
+    NeverSent {
+        opcode: 0xF2,
+        config: Some(0x0009),
+        name: "SET_CONFIG RING_MY_BUDS",
+        why: "rings the earbuds",
+    },
+    NeverSent {
+        opcode: 0xF2,
+        config: Some(0x000B),
+        name: "SET_CONFIG ANC",
+        why: "a Redmi Buds 6 Lite stores it and reads it back but does not switch the sound",
+    },
+    NeverSent {
+        opcode: 0xF2,
+        config: Some(0x0037),
+        name: "SET_CONFIG EQ_CURVE",
+        why: "the sources disagree on what config 0x37 is",
+    },
+    NeverSent {
+        opcode: 0xF3,
+        config: Some(0x0027),
+        name: "GET_CONFIG SERIAL_NUMBER",
+        why: "the serial number is never read",
+    },
+];
+
+/// Why the guard refused a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum Refusal {
+    /// The command is on [`NEVER_SENT`].
+    #[error("{0} is never sent")]
+    NeverSent(&'static str),
+    /// The command is not on [`SENT`].
+    #[error("command {kind:#04x} {opcode:#04x} (setting {config:?}) is not one this app sends")]
+    NotListed {
+        /// The frame kind.
+        kind: u8,
+        /// The opcode.
+        opcode: u8,
+        /// The config id, if any.
+        config: Option<u16>,
+    },
+    /// The payload is not one this app builds for the command.
+    #[error("payload of command {0:#04x} is not one this app sends")]
+    Payload(u8),
+}
+
+/// The config ids a settings read or change names; `None` when the payload does not parse.
+fn config_ids(frame: &Frame) -> Option<Vec<u16>> {
+    match (frame.opcode, frame.payload.as_slice()) {
+        (0xF3, ids) if !ids.is_empty() && ids.len() % 2 == 0 => Some(
+            ids.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_be_bytes(*c))
+                .collect(),
+        ),
+        (0xF2, [_, hi, lo, ..]) => Some(vec![u16::from_be_bytes([*hi, *lo])]),
+        _ => None,
+    }
+}
+
+fn never(opcode: u8, config: Option<u16>) -> Option<&'static NeverSent> {
+    let ota = (0xE1..=0xE7).contains(&opcode);
+    NEVER_SENT.iter().find(|n| {
+        (n.opcode == opcode || (ota && n.opcode == 0xE1))
+            && n.config.is_none_or(|c| Some(c) == config)
+    })
+}
+
+/// Actions a tap may be given (`8`: none).
+const TAP_ACTIONS: [u8; 6] = [1, 2, 3, 4, 5, 8];
+/// Actions touch and hold may be given: the sources disagree on `0` and `8` for it.
+const HOLD_ACTIONS: [u8; 5] = [1, 2, 3, 4, 5];
+
+fn gesture_side(kind: u8, action: u8) -> bool {
+    action == 0xFF
+        || match kind {
+            1 | 2 | 4 => TAP_ACTIONS.contains(&action),
+            3 => HOLD_ACTIONS.contains(&action),
+            _ => false,
+        }
+}
+
+fn payload_ok(frame: &Frame) -> bool {
+    let p = frame.payload.as_slice();
+    match (frame.kind, frame.opcode, frame.status) {
+        (REQ, 0x50, None) | (RSP, 0x50, Some(0)) => p.len() == 17 && p.first() == Some(&0x01),
+        (REQ, 0x51, None) => p == [0x01, 0x00],
+        (RSP, 0x51, Some(0)) => p == [0x01],
+        (REQ, 0x02, None) => p == [0xFF; 4],
+        (REQ, 0xF3, None) => {
+            let ids = config_ids(frame).unwrap_or_default();
+            let unique = ids
+                .iter()
+                .enumerate()
+                .all(|(i, id)| !ids.iter().skip(i.saturating_add(1)).any(|o| o == id));
+            !ids.is_empty() && unique
+        }
+        (REQ, 0xF2, None) => match p {
+            [0x03, 0x00, 0x07, preset] => [0, 1, 5, 6, 7].contains(preset),
+            [0x03, 0x00, 0x2F, on] => *on <= 1,
+            [0x05, 0x00, 0x02, kind, left, right] => {
+                (*left, *right) != (0xFF, 0xFF)
+                    && gesture_side(*kind, *left)
+                    && gesture_side(*kind, *right)
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The bytes of a frame, if it may be sent.
+///
+/// # Errors
+/// [`Refusal`] for anything that is not a frame we send.
+pub fn encode(frame: &Frame) -> Result<Vec<u8>, Refusal> {
+    let configs: Vec<Option<u16>> = match frame.opcode {
+        0xF2 | 0xF3 => match config_ids(frame) {
+            Some(ids) => ids.into_iter().map(Some).collect(),
+            None => return Err(Refusal::Payload(frame.opcode)),
+        },
+        _ => vec![None],
+    };
+    for config in &configs {
+        if let Some(n) = never(frame.opcode, *config) {
+            return Err(Refusal::NeverSent(n.name));
+        }
+        let listed = SENT
+            .iter()
+            .any(|s| s.kind == frame.kind && s.opcode == frame.opcode && s.config == *config);
+        if !listed {
+            return Err(Refusal::NotListed {
+                kind: frame.kind,
+                opcode: frame.opcode,
+                config: *config,
+            });
+        }
+    }
+    if !payload_ok(frame) {
+        return Err(Refusal::Payload(frame.opcode));
+    }
+    assemble(frame).map_err(|_| Refusal::Payload(frame.opcode))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Rule H2.
+    #[test]
+    fn every_sent_id_has_a_second_source_that_agrees() {
+        for s in SENT {
+            assert_ne!(s.budslink, "");
+            for (source, repo) in [
+                (Some(s.second), "thetriu/OpenXia"),
+                (s.third, "redmi-buds-linux"),
+            ] {
+                let Some(source) = source else { continue };
+                assert!(source.agrees_id(s.id()), "{:#x} {:#x}", s.opcode, s.id());
+                let Source::Command { url, date, .. } = source else {
+                    panic!("{:#x} has no pinned source", s.id());
+                };
+                assert!(url.contains(repo) && url.contains("/blob/") && url.contains("#L"));
+                assert!(!url.contains("BudsLink") && !url.contains("Gadgetbridge"));
+                assert_eq!(date, "2026-12-05");
+            }
+        }
+    }
+
+    fn frame(kind: u8, opcode: u8, payload: Vec<u8>) -> Frame {
+        Frame {
+            kind,
+            opcode,
+            status: (kind & 0x80 == 0).then_some(0),
+            seq: 1,
+            payload,
+        }
+    }
+
+    // Typed out, so a change to the lists cannot move with the test (docs/xiaomi-id-audit.md).
+    #[test]
+    fn only_these_changes_pass() {
+        let mut passed = Vec::new();
+        for id in 0..=0xFFu8 {
+            for len in [3u8, 4, 5] {
+                for value in 0..=0xFFu8 {
+                    let mut payload = vec![len, 0x00, id, value];
+                    if len == 5 {
+                        payload.push(0xFF);
+                    }
+                    if encode(&frame(REQ, 0xF2, payload.clone())).is_ok() {
+                        passed.push(payload);
+                    }
+                }
+            }
+        }
+        let want: Vec<Vec<u8>> = [
+            [3, 0, 0x07, 0],
+            [3, 0, 0x07, 1],
+            [3, 0, 0x07, 5],
+            [3, 0, 0x07, 6],
+            [3, 0, 0x07, 7],
+            [3, 0, 0x2F, 0],
+            [3, 0, 0x2F, 1],
+        ]
+        .iter()
+        .map(|p| p.to_vec())
+        .collect();
+        assert_eq!(passed, want);
+        // Gestures: one side, the other left alone.
+        let gesture = |kind, left, right| frame(REQ, 0xF2, vec![5, 0, 2, kind, left, right]);
+        let mut gestures = Vec::new();
+        for kind in 0..=0xFFu8 {
+            for action in 0..=0xFFu8 {
+                if encode(&gesture(kind, action, 0xFF)).is_ok() {
+                    gestures.push((kind, action));
+                }
+                assert_eq!(
+                    encode(&gesture(kind, action, 0xFF)).is_ok(),
+                    encode(&gesture(kind, 0xFF, action)).is_ok()
+                );
+            }
+        }
+        let mut want = Vec::new();
+        for kind in [1, 2, 4] {
+            want.extend([1, 2, 3, 4, 5, 8].map(|a| (kind, a)));
+        }
+        want.extend([1, 2, 3, 4, 5].map(|a| (3, a)));
+        want.sort_unstable();
+        assert_eq!(gestures, want);
+        assert!(encode(&gesture(4, 0xFF, 0xFF)).is_err());
+    }
+
+    #[test]
+    fn reads_and_the_handshake() {
+        let get = |ids: &[u8]| encode(&frame(REQ, 0xF3, ids.to_vec()));
+        assert!(get(&[0, 0x02, 0, 0x07, 0, 0x0B, 0, 0x2F]).is_ok());
+        assert!(get(&[0, 0x07, 0, 0x07]).is_err());
+        assert_eq!(
+            get(&[0, 0x27]),
+            Err(Refusal::NeverSent("GET_CONFIG SERIAL_NUMBER"))
+        );
+        assert!(matches!(get(&[0, 0x03]), Err(Refusal::NotListed { .. })));
+        assert!(get(&[]).is_err() && get(&[0]).is_err());
+        let mut challenge = vec![0x01];
+        challenge.extend([0xAB; 16]);
+        assert!(encode(&frame(REQ, 0x50, challenge.clone())).is_ok());
+        assert!(encode(&frame(RSP, 0x50, challenge)).is_ok());
+        assert!(encode(&frame(REQ, 0x51, vec![1, 0])).is_ok());
+        assert!(encode(&frame(REQ, 0x51, vec![1, 1])).is_err());
+        assert!(encode(&frame(RSP, 0x51, vec![1])).is_ok());
+        assert!(encode(&frame(REQ, 0x02, vec![0xFF; 4])).is_ok());
+        assert!(encode(&frame(REQ, 0x02, vec![0xFF; 3])).is_err());
+        // A refused answer is never sent.
+        let mut refused = frame(RSP, 0x51, vec![1]);
+        refused.status = Some(1);
+        assert!(encode(&refused).is_err());
+    }
+
+    #[test]
+    fn never_sent_wins() {
+        assert_eq!(
+            encode(&frame(REQ, 0xF2, vec![4, 0, 0x0B, 1, 0])),
+            Err(Refusal::NeverSent("SET_CONFIG ANC"))
+        );
+        assert_eq!(
+            encode(&frame(REQ, 0xF2, vec![4, 0, 0x09, 1, 3])),
+            Err(Refusal::NeverSent("SET_CONFIG RING_MY_BUDS"))
+        );
+        for opcode in [0x03, 0x06, 0x08, 0x09, 0x42, 0xE1, 0xE4, 0xE7] {
+            assert!(matches!(
+                encode(&frame(REQ, opcode, vec![0xFF; 4])),
+                Err(Refusal::NeverSent(_))
+            ));
+        }
+        // Every other opcode is refused too.
+        for opcode in 0..=0xFFu8 {
+            for kind in [REQ, RSP, 0xC1, 0x01, 0xC7, 0x07] {
+                let ok = encode(&frame(kind, opcode, vec![0xFF; 4])).is_ok();
+                assert_eq!(ok, kind == REQ && opcode == 0x02, "{kind:#x} {opcode:#x}");
+            }
+        }
+    }
+
+    // Rule H1: an unguarded builder must not be reachable from a session.
+    #[test]
+    fn the_unguarded_builder_is_private_to_the_module() {
+        let source = include_str!("frame.rs");
+        assert!(source.contains("pub(super) fn assemble(") && !source.contains("pub fn assemble("));
+    }
+}

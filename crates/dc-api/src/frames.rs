@@ -41,6 +41,8 @@ use dc_protocol::pixel::scrub::PixelScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::is_vendor_uuid;
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
+use dc_protocol::xiaomi::models::XIAOMI_UUID;
+use dc_protocol::xiaomi::scrub::XiaomiScrubber;
 use dc_transport::{
     BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
     TransportError, TransportEvent, render,
@@ -442,6 +444,7 @@ impl Transport for Tap {
                     }
                     None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
                     None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
+                    None if service == XIAOMI_UUID => TapScrubber::Xiaomi(XiaomiScrubber::new()),
                     None if is_cambridge && service == SPP_UUID => {
                         TapScrubber::Cambridge(CambridgeScrubber::new())
                     }
@@ -512,6 +515,8 @@ enum TapScrubber {
     Oppo(OppoScrubber),
     /// Melomania A100 frames.
     Cambridge(CambridgeScrubber),
+    /// Xiaomi and Redmi earbuds frames.
+    Xiaomi(XiaomiScrubber),
 }
 
 impl TapScrubber {
@@ -526,6 +531,7 @@ impl TapScrubber {
             TapScrubber::Gfps(s) => s.push(bytes),
             TapScrubber::Oppo(s) => s.push(bytes),
             TapScrubber::Cambridge(s) => s.push(bytes),
+            TapScrubber::Xiaomi(s) => s.push(bytes),
         }
     }
 
@@ -540,6 +546,7 @@ impl TapScrubber {
             TapScrubber::Gfps(s) => s.finish(),
             TapScrubber::Oppo(s) => s.finish(),
             TapScrubber::Cambridge(s) => s.finish(),
+            TapScrubber::Xiaomi(s) => s.finish(),
         }
     }
 }

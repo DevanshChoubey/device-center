@@ -24,6 +24,7 @@ pub(crate) mod reading;
 pub(crate) mod sony_v1;
 pub(crate) mod soundcore;
 pub(crate) mod watchdog;
+pub(crate) mod xiaomi;
 
 /// Capacity of a session's command channel (bounded, rule D2).
 pub(crate) const COMMAND_CAPACITY: usize = 8;

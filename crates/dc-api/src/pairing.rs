@@ -906,16 +906,28 @@ async fn wait_until(at: Option<Instant>) {
 /// the product id (`Model`), or marks every reading `ModelNotRecognised` when the id is not in the
 /// table or never came (`NoMatch`); until then the check is still open.
 fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recognition> {
-    if let Kind::Oppo { .. } = kind {
-        return recognise_oppo(listed?);
+    match kind {
+        Kind::Oppo { .. } => recognise_oppo(listed?),
+        Kind::Xiaomi => recognise_xiaomi(listed?),
+        Kind::NotRecognised
+        | Kind::NeedsModalias
+        | Kind::SonyV1 { .. }
+        | Kind::SonyV2 { .. }
+        | Kind::Galaxy(..)
+        | Kind::Pixel(_)
+        | Kind::Nothing { .. }
+        | Kind::Soundcore(..)
+        | Kind::Bose(_)
+        | Kind::Gfps(_)
+        | Kind::Cambridge => recognise(kind),
     }
-    recognise(kind)
 }
 
-/// [`recognise_listed`] for what the OS alone decides. An OPPO-family device is not among it.
+/// [`recognise_listed`] for what the OS alone decides. An OPPO-family device and Xiaomi earbuds
+/// are not among it.
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::Oppo { .. } | Kind::NeedsModalias => None,
+        Kind::Oppo { .. } | Kind::Xiaomi | Kind::NeedsModalias => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
         // approved Add device mock has no state for it, so the flow says "no match" and the
         // device is listed with its Fast Pair readings afterwards.
@@ -993,6 +1005,25 @@ fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
             | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
             Reading::Value { .. } | Reading::Error(_) => false,
         });
+    unrecognised.then_some(Recognition::NoMatch)
+}
+
+/// Xiaomi or Redmi earbuds, as their listed snapshot says: the model the session named from the
+/// ids, or no match when the ids are in no table or the earbuds never said or failed the
+/// handshake. Until then the check is still open.
+fn recognise_xiaomi(listed: &DeviceSnapshot) -> Option<Recognition> {
+    if let Some(model) = crate::xiaomi::model_of(listed) {
+        return Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Xiaomi,
+            support: Support::CliOnly,
+        });
+    }
+    let unrecognised = listed.xiaomi.as_ref().is_some_and(|x| match &x.eq_preset {
+        Reading::Unsupported { .. }
+        | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
+        Reading::Value { .. } | Reading::Error(_) => false,
+    });
     unrecognised.then_some(Recognition::NoMatch)
 }
 

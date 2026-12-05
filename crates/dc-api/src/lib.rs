@@ -43,6 +43,7 @@ pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
+pub mod xiaomi;
 
 use std::time::Duration;
 

@@ -323,6 +323,7 @@ fn refusal_for<'a>(
         | Setting::Pixel(_)
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
+        | Setting::Xiaomi(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)

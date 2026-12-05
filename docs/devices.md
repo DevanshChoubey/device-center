@@ -39,6 +39,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; `dcx` reads its settings and changes none |
 | Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Cambridge Audio | Melomania A100 | 🟡 | — | — | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
+| Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | — | — | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
+| Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | — | — | | | not tested on hardware; `dcx` reads their settings and changes none |
+| Earbuds | Xiaomi | the other 26 Xiaomi and Redmi models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; battery and firmware only |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -432,6 +435,22 @@ Record firmware, OS, BlueZ version and date. Close the maker's phone app first, 
 - Change the mode with a touch: is any message sent?
 - Does `dcx set <id> cambridge mono on` confirm within 5 s, and does the sound change?
 - Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
+
+## Hardware checklist: Redmi Buds 6 Play (Linux)
+
+Record firmware, OS, BlueZ version and date. Close the Xiaomi Earbuds app first, run
+`dcx record <id> --out <scratch>/redmi.txt`, and commit it as an observed fixture (the scrubber zeroes the name in the
+target info; check that no address or serial is left).
+
+- Does `dcx status` show the model "Redmi Buds 6 Play", firmware, batteries, the equalizer preset, low latency and four
+  gestures within 5 s? If it shows a handshake error, the earbuds answered our challenge wrongly.
+- Does the battery report come again later on the same connection?
+- Does `dcx set <id> xiaomi eq bass` confirm within 5 s, and does the sound change? Try the other four presets.
+- Does `dcx set <id> xiaomi low-latency on` confirm?
+- Does `dcx set <id> xiaomi gesture double-tap left next-track` confirm, and does the right earbud keep its action?
+- Change a setting in the Xiaomi app or with a touch: does `dcx watch` show it?
+- Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
+- Other models: does `dcx status` name the model (not "Xiaomi or Redmi earbuds")? Report the model and firmware.
 
 ## Hardware checklist: Linux transport (BlueZ)
 

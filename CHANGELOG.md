@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. This project is pre-alpha: almost
 nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Added
+
+- Xiaomi and Redmi earbuds, 32 models (not checked on a real device): `dcx status` shows battery and firmware, and on
+  six models noise control, the equalizer preset, low latency or the touch gestures, as far as BudsLink's model files
+  name them. On the Redmi Buds 6 Play, `dcx set <device> xiaomi …` changes the equalizer preset, low latency and the
+  gestures, waiting for the earbuds to read the new value back. The app shows the battery and points at `dcx`.
+
+### Safety
+
+- Xiaomi and Redmi earbuds are sent only commands from a checked list, each confirmed by a source other than
+  BudsLink. Noise control is never changed (the command BudsLink sends was seen stored and not applied), and
+  ringing, rebooting, firmware update and the serial number are refused (`docs/xiaomi-id-audit.md`).
+
 ## 0.1.7
 
 ### Added

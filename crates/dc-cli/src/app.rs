@@ -301,7 +301,12 @@ fn start_replay(
     repaint: Repaint,
     config: ManagerConfig,
 ) -> Result<DeviceManager, Failure> {
-    DeviceManager::start(replayed(paths)?, clock, repaint, config).map_err(|e| start_failure(&e))
+    let (transport, xiaomi_challenge) = replayed(paths)?;
+    let config = ManagerConfig {
+        xiaomi_challenge,
+        ..config
+    };
+    DeviceManager::start(transport, clock, repaint, config).map_err(|e| start_failure(&e))
 }
 
 /// Unreachable: without the `replay` feature there is no `--replay` option to fill `paths`.
@@ -315,8 +320,10 @@ fn start_replay(
     Err(Failure::new(1, "This build of dcx cannot replay fixtures."))
 }
 
+/// The transport replaying `paths`, and the handshake challenge of the first Xiaomi fixture among
+/// them: a replayed Xiaomi session must send the recorded one.
 #[cfg(feature = "replay")]
-fn replayed(paths: &[PathBuf]) -> Result<testing::ReplayTransport, Failure> {
+fn replayed(paths: &[PathBuf]) -> Result<(testing::ReplayTransport, Option<[u8; 16]>), Failure> {
     let mut texts = Vec::new();
     for path in paths {
         let text = std::fs::read_to_string(path).map_err(|e| {
@@ -331,8 +338,10 @@ fn replayed(paths: &[PathBuf]) -> Result<testing::ReplayTransport, Failure> {
         .iter()
         .map(|t| (t.as_str(), ReplayOptions::default()))
         .collect();
-    testing::recorded_many(&devices)
-        .map_err(|e| Failure::new(1, format!("Cannot replay the fixtures: {e}")))
+    let challenge = texts.iter().find_map(|t| testing::replay_challenge(t));
+    let transport = testing::recorded_many(&devices)
+        .map_err(|e| Failure::new(1, format!("Cannot replay the fixtures: {e}")))?;
+    Ok((transport, challenge))
 }
 
 /// Where the device-id key lives: the user's data directory, `device-center` inside it.
@@ -464,13 +473,11 @@ mod tests {
         let notify = Arc::clone(&wake);
         let repaint: Repaint = Arc::new(move || notify.notify());
         let transport = testing::recorded(text, ReplayOptions::default()).unwrap();
-        let manager = testing::start_on(
-            rt.handle(),
-            transport,
-            clock.clone(),
-            repaint,
-            ManagerConfig::new([7; 32]),
-        );
+        let config = ManagerConfig {
+            xiaomi_challenge: testing::replay_challenge(text),
+            ..ManagerConfig::new([7; 32])
+        };
+        let manager = testing::start_on(rt.handle(), transport, clock.clone(), repaint, config);
         App {
             manager: Devices::Own(manager),
             wake,

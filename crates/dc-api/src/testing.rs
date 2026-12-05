@@ -12,7 +12,9 @@
 //!   the Nothing vendor UUID alone (the device then reports its own model id; `name` is only what
 //!   the name says). A Bose model name such as
 //!   `QuietComfort 35 II` presents the device with the Bose and SPP UUIDs and the modalias
-//!   `bluetooth:v009Ep<product id>d0000`. `Pixel Buds`
+//!   `bluetooth:v009Ep<product id>d0000`. A Xiaomi or Redmi model name such as `Redmi Buds 6 Play`,
+//!   or `Xiaomi or Redmi earbuds`, presents the device with the Xiaomi service UUID alone (the
+//!   earbuds then report their own ids). `Pixel Buds`
 //!   presents the device with the Maestro service UUID only, and no modalias. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
@@ -47,15 +49,19 @@ use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::oppo::models::{FAMILY_LABEL, OPPO_MODELS};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
+use dc_protocol::xiaomi::frame::decode_frame;
+use dc_protocol::xiaomi::messages::{OP_CHALLENGE, PHONE_REQUEST};
+use dc_protocol::xiaomi::models::{XIAOMI_MODELS, XIAOMI_UUID};
 use dc_transport::{
-    BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
-    parse,
+    BoxFuture, Dir, Link, LinkProfile, RecordedTransport, Transport, TransportError,
+    TransportEvent, parse,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
+use crate::xiaomi::FAMILY_LABEL as XIAOMI_FAMILY;
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -290,6 +296,32 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
     galaxy_uuids(model)
         .or_else(|| oppo_uuids(model))
         .or_else(cambridge)
+        .or_else(|| xiaomi_uuids(model))
+}
+
+/// Xiaomi and Redmi earbuds are recognised by their service alone; the model is read from the ids
+/// the fixture replays.
+fn xiaomi_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    (model == XIAOMI_FAMILY || XIAOMI_MODELS.iter().any(|m| m.name == model))
+        .then(|| vec![XIAOMI_UUID])
+}
+
+/// The handshake challenge a Xiaomi fixture's first `out` line sends, if it has one: a manager
+/// replaying the fixture must send the same one ([`ManagerConfig::xiaomi_challenge`]), or its
+/// first write does not match and the replay closes the link.
+#[must_use]
+pub fn replay_challenge(fixture_text: &str) -> Option<[u8; 16]> {
+    let fixture = parse(fixture_text).ok()?;
+    let line = fixture.lines.iter().find(|l| l.dir == Dir::Out)?;
+    let frame = decode_frame(&line.bytes).ok()?;
+    if frame.kind != PHONE_REQUEST || frame.opcode != OP_CHALLENGE {
+        return None;
+    }
+    // `01`, then the challenge.
+    match frame.payload.as_slice() {
+        [0x01, challenge @ ..] => challenge.try_into().ok(),
+        _ => None,
+    }
 }
 
 /// An OPPO-family device is recognised by its service alone; the model is read from the product id

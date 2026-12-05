@@ -650,6 +650,59 @@ async fn a100_link_uses_its_own_scrubber() {
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
 
+// rule D7: a Xiaomi link is known by its service and gets its own scrubber. The name in a target
+// info reply (frame 293 of thetriu/OpenXia docs/auth-validation-results.md:380-392, derived-doc)
+// is zeroed and the firmware, ids and batteries the app reads pass.
+#[tokio::test(start_paused = true)]
+async fn xiaomi_link_uses_its_own_scrubber() {
+    use dc_protocol::xiaomi::models::XIAOMI_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0d]);
+    let device = PairedDevice {
+        addr,
+        name: None,
+        modalias: None,
+        uuids: vec![XIAOMI_UUID],
+        connected: true,
+    };
+    let head = [
+        0xfe, 0xdc, 0xba, 0x04, 0x02, 0x00, 0x36, 0x00, 0x02, 0x12, 0x00,
+    ];
+    let tail = [
+        0x05, 0x01, 0x20, 0x22, 0x20, 0x22, 0x02, 0x02, 0x0a, 0x05, 0x03, 0x27, 0x17, 0x50, 0x9b,
+        0x02, 0x04, 0x01, 0x02, 0x05, 0x00, 0x03, 0x06, 0x02, 0x02, 0x04, 0x07, 0xe4, 0xff, 0x64,
+        0x02, 0x0d, 0x01, 0xef,
+    ];
+    let name = b"Redmi Buds 6 Play";
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&head[..], name, &tail].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let service = XIAOMI_UUID;
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    // Every attribute the app does not read is zeroed: the name, and kinds 02, 04, 05, 06, 0D.
+    let mut masked_tail = tail;
+    for at in [8, 17, 20, 23, 24, 32] {
+        masked_tail[at] = 0;
+    }
+    assert_eq!(bytes, [&head[..], &[0; 17], &masked_tail].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,
