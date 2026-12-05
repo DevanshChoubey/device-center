@@ -8,8 +8,9 @@ command: device-center
 rename-desktop-file: device-center.desktop
 rename-icon: device-center
 finish-args:
-  # BlueZ hands the app each device connection over D-Bus, so it opens no Bluetooth socket and
-  # needs neither network access nor --allow=bluetooth.
+  # No network access and no --allow=bluetooth: BlueZ hands the app each device connection over
+  # D-Bus, so it opens no Bluetooth socket. This was read from the source of bluer 0.17.4
+  # (src/rfcomm/profile.rs); it has not been tried with a device.
   - --system-talk-name=org.bluez
   - --socket=wayland
   - --socket=fallback-x11

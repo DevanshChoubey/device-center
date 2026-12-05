@@ -10,7 +10,7 @@
 )]
 
 use egui::viewport::ResizeDirection;
-use egui::{CursorIcon, Pos2, Rect, Vec2, pos2, vec2};
+use egui::{CursorIcon, Pos2, Rect, Vec2, ViewportBuilder, pos2, vec2};
 
 /// The window's default size when the monitor is not known (design/mock/NOTES.md, "P0-1
 /// Window": 1140 x 780).
@@ -27,6 +27,17 @@ pub const RAIL_BELOW: f32 = 900.0;
 pub const RESIZE_EDGE: f32 = 6.0;
 /// How big the corner zones are (review P0-1: 12 pt corners).
 pub const RESIZE_CORNER: f32 = 12.0;
+
+/// The window as it is first created.
+pub fn viewport() -> ViewportBuilder {
+    ViewportBuilder::default()
+        .with_title("Device Center")
+        .with_app_id("device-center")
+        .with_inner_size(DEFAULT_SIZE)
+        .with_min_inner_size(MIN_SIZE)
+        .with_decorations(false)
+        .with_transparent(true)
+}
 
 /// How the window's own buttons are drawn: each desktop has its own (NOTES.md, "P0-1 Window":
 /// chrome follows the OS).
@@ -162,6 +173,18 @@ pub fn resize_cursor(dir: ResizeDirection) -> CursorIcon {
 mod tests {
     use super::*;
     use egui::viewport::ResizeDirection as D;
+
+    // The desktop finds the window's name and icon by this ID: the Wayland app_id and the X11
+    // class (winit 0.30.13 `with_name`, which egui-winit 0.36.2 calls with `app_id`).
+    #[test]
+    fn the_windows_id_is_the_one_in_the_desktop_file() {
+        let desktop = include_str!("../../../packaging/linux/device-center.desktop");
+        let class = desktop
+            .lines()
+            .find_map(|l| l.strip_prefix("StartupWMClass="));
+        assert_eq!(class, Some("device-center"));
+        assert_eq!(viewport().app_id.as_deref(), class);
+    }
 
     #[test]
     fn the_window_opens_at_the_mocks_size_when_the_monitor_is_unknown() {

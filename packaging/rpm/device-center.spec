@@ -28,14 +28,15 @@ BuildRequires:  tar
 BuildRequires:  xz
 # Opened by the app at run time, so rpm does not find them in the programs.
 Requires:       libxkbcommon.so.0()(64bit)
+Requires:       libxkbcommon-x11.so.0()(64bit)
+Requires:       libwayland-client.so.0()(64bit)
+Requires:       libX11.so.6()(64bit)
+Requires:       libX11-xcb.so.1()(64bit)
+Requires:       libXcursor.so.1()(64bit)
+Requires:       libXi.so.6()(64bit)
 Recommends:     bluez
 Recommends:     libEGL.so.1()(64bit)
 Recommends:     libvulkan.so.1()(64bit)
-Recommends:     libwayland-client.so.0()(64bit)
-Recommends:     libX11.so.6()(64bit)
-Recommends:     libXcursor.so.1()(64bit)
-Recommends:     libXi.so.6()(64bit)
-Recommends:     libxkbcommon-x11.so.0()(64bit)
 
 %description
 device-center shows the battery, noise control, equalizer and other settings

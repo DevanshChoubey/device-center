@@ -68,5 +68,17 @@ class Manifests(unittest.TestCase):
                 self.assertTrue(any(path in p for p in pm.problems(self.root)))
 
 
+class Dependencies(unittest.TestCase):
+    def test_the_deb_depends_on_the_libraries_the_window_needs(self):
+        # winit 0.30.13 opens these when it starts. On X11 a missing one stops the app:
+        # x11/xdisplay.rs `XConnection::new` and common/xkb/mod.rs `from_x11_xkb`.
+        control = (HERE.parent / "packaging/linux/control.in").read_text(encoding="utf-8")
+        depends = next(l for l in control.splitlines() if l.startswith("Depends: "))
+        packages = depends.removeprefix("Depends: ").split(", ")
+        for package in ("libx11-6", "libx11-xcb1", "libxcursor1", "libxi6", "libxkbcommon-x11-0"):
+            with self.subTest(package=package):
+                self.assertIn(package, packages)
+
+
 if __name__ == "__main__":
     unittest.main()

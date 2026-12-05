@@ -193,12 +193,7 @@ impl eframe::App for DcApp {
 /// [`eframe::Error`] when the window or its renderer cannot be created.
 pub fn run(args: Args) -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Device Center")
-            .with_inner_size(window::DEFAULT_SIZE)
-            .with_min_inner_size(window::MIN_SIZE)
-            .with_decorations(false)
-            .with_transparent(true),
+        viewport: window::viewport(),
         ..eframe::NativeOptions::default()
     };
     eframe::run_native(
