@@ -611,6 +611,45 @@ async fn bose_link_uses_the_bose_scrubber() {
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
 
+// rule D7: the A100 connects on the serial port UUID, so its name and services pick the scrubber. An
+// unknown message (here with text) is zeroed; the other scrubbers would keep or drop it.
+#[tokio::test(start_paused = true)]
+async fn a100_link_uses_its_own_scrubber() {
+    use dc_protocol::cambridge::models::QUALCOMM_UUIDS;
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0c]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Melomania A100".to_owned()),
+        modalias: None,
+        uuids: [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat(),
+        connected: true,
+    };
+    let head = [0xff, 3, 0, 2, 0x0b, 0x9e, 1, 5];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&head[..], b"S1"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&head[..], &[0, 0]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,

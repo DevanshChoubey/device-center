@@ -128,7 +128,8 @@ impl Target {
                 | Brand::Nothing
                 | Brand::Soundcore
                 | Brand::OnePlus
-                | Brand::Realme => ArtKind::Earbuds,
+                | Brand::Realme
+                | Brand::CambridgeAudio => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -149,7 +150,7 @@ impl Target {
                     ToneKind::Neutral
                 }
                 Brand::Sony => ToneKind::Sony,
-                Brand::OnePlus | Brand::Realme => ToneKind::Neutral,
+                Brand::OnePlus | Brand::Realme | Brand::CambridgeAudio => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

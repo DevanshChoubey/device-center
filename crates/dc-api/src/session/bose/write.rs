@@ -151,7 +151,8 @@ impl Session {
             | Setting::Soundcore(_)
             | Setting::Gfps(_)
             | Setting::Pixel(_)
-            | Setting::Oppo(_) => {
+            | Setting::Oppo(_)
+            | Setting::Cambridge(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }
