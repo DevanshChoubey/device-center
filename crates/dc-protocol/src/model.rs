@@ -80,6 +80,12 @@ pub const GOOGLE_MAESTRO_UUID: Uuid128 = Uuid128([
     0x25, 0xe9, 0x7f, 0xf7, 0x24, 0xce, 0x4c, 0x4c, 0x89, 0x51, 0xf7, 0x64, 0xa7, 0x08, 0xf7, 0xb5,
 ]);
 
+/// The OPPO-family vendor RFCOMM service (`opoBudsDevice.js:16` `OpoBudsUUID`,
+/// `0000079a-d102-11e1-9b23-00025b00a5a5`).
+pub const OPPO_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x07, 0x9a, 0xd1, 0x02, 0x11, 0xe1, 0x9b, 0x23, 0x00, 0x02, 0x5b, 0x00, 0xa5, 0xa5,
+]);
+
 /// What the OS tells us about a paired device before any connection.
 #[derive(Debug, Clone, Copy)]
 pub struct DeviceFacts<'a> {
@@ -261,6 +267,28 @@ pub fn match_device(facts: &DeviceFacts<'_>) -> MatchResult {
 
 #[cfg(test)]
 mod tests {
+    // derived-upstream: opoBudsDevice.js:16 `OpoBudsUUID`, c7d169b.
+    #[test]
+    fn oppo_uuid_is_upstream() {
+        assert_eq!(
+            Uuid128::parse("0000079a-d102-11e1-9b23-00025b00a5a5"),
+            Some(OPPO_UUID)
+        );
+    }
+
+    #[test]
+    fn no_other_family_shares_the_uuid() {
+        for other in [
+            SONY_V1_UUID,
+            SONY_V2_UUID,
+            SPP_UUID,
+            GALAXY_MEP_UUID,
+            GALAXY_LEGACY_UUID,
+        ] {
+            assert_ne!(OPPO_UUID, other);
+        }
+    }
+
     use super::*;
     use crate::sony::models::SONY_MODELS;
 

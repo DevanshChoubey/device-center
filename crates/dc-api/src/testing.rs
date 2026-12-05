@@ -41,8 +41,9 @@ use std::time::Duration;
 use dc_core::Clock;
 use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, SONY_V1_UUID};
+use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
+use dc_protocol::oppo::models::{FAMILY_LABEL, OPPO_MODELS};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
 use dc_transport::{
@@ -223,7 +224,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
             ));
         }
         Some(model) => {
-            if let Some(uuids) = galaxy_uuids(model) {
+            if let Some(uuids) = galaxy_uuids(model).or_else(|| oppo_uuids(model)) {
                 (uuids, None)
             } else if model == PIXEL_MODEL {
                 (vec![GOOGLE_MAESTRO_UUID], None)
@@ -279,6 +280,13 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         timer: OnceLock::new(),
         probe: None,
     })
+}
+
+/// An OPPO-family device is recognised by its service alone; the model is read from the product id
+/// the fixture replays.
+fn oppo_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    (model == FAMILY_LABEL || OPPO_MODELS.iter().any(|m| m.label() == model))
+        .then(|| vec![OPPO_UUID])
 }
 
 fn header_millis(
@@ -579,6 +587,14 @@ mod tests {
         // The Maestro service is what makes a device a Pixel (dc_protocol::pixel, c7d169b).
         let text = "# model: Pixel Buds\n# address: 02:00:00:00:00:01\n";
         assert_eq!(advertised(text), vec![GOOGLE_MAESTRO_UUID]);
+    }
+    // The family is recognised by its service alone; a fixture names the model it replays.
+    #[test]
+    fn model_header_realme_buds_air_7_advertises_oppo_uuid() {
+        for model in ["Realme Buds Air 7", FAMILY_LABEL] {
+            let text = format!("# model: {model}\n# address: 02:00:00:00:00:01\n");
+            assert_eq!(advertised(&text), vec![OPPO_UUID], "{model}");
+        }
     }
 
     #[test]

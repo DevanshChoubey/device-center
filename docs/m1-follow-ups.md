@@ -212,6 +212,16 @@ models stay Untested.
   written; no encoder exists.
 - Windows and macOS transport (neither has a Bluetooth backend yet, so Pixel is Linux only).
 
+## OPPO, OnePlus and Realme (plan `2026-11-30-brand-oppo`)
+
+- Owner check: the OPPO-family hardware checklist in `docs/devices.md`.
+- Read only until a capture shows what confirms a change: every setting of the Buds Wireless 3, high-res audio
+  and dual connection (`docs/oppo-id-audit.md`).
+- The earbuds' time request is not answered. No supported model was seen to need it (`docs/oppo-id-audit.md`).
+- Vocal enhancement exists on the Buds Air 8 but is not offered there.
+- The Buds 4 can report noise control as `00 02` or `02 00`, which shows as an unknown value.
+- App screens wait for a mock (G105 in `docs/m2-mock-gaps.md`).
+
 ## Nothing and CMF (plan `2026-11-30-brand-nothing`)
 
 - Not ported: the custom equalizer curve (fixed-point bands), gestures, LED colours, the

@@ -36,6 +36,10 @@ pub enum Brand {
     Soundcore,
     /// Bose.
     Bose,
+    /// `OnePlus` (earbuds that speak the OPPO-family protocol).
+    OnePlus,
+    /// `Realme` (earbuds that speak the OPPO-family protocol).
+    Realme,
 }
 
 /// A stable 16-byte device identifier.

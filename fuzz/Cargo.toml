@@ -61,5 +61,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "oppo_frame"
+path = "fuzz_targets/oppo_frame.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

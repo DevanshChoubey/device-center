@@ -9,6 +9,7 @@ pub mod gfps;
 pub mod hint;
 pub mod model;
 pub mod nothing;
+pub mod oppo;
 pub mod pixel;
 pub mod sony;
 pub mod soundcore;

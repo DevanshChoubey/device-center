@@ -29,9 +29,10 @@ use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
+    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
 };
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
+use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
@@ -49,6 +50,7 @@ use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, bose_of, galaxy_
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::nothing::nothing_unreadable;
+use crate::oppo::oppo_unreadable;
 use crate::pairing::{self, Pairing};
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::scan::Scan;
@@ -167,6 +169,9 @@ pub(crate) enum Kind {
     /// claims (the last fallback, `not_recognised_or_gfps`). The UUID is the service the session
     /// opens.
     Gfps(Uuid128),
+    /// An OPPO-family device (`OnePlus`, Realme), recognised by its service UUID alone. The model
+    /// comes from the product id its session reads.
+    Oppo { profile: Uuid128 },
 }
 
 impl Kind {
@@ -203,6 +208,10 @@ impl Kind {
         // Soundcore wins over every later family, Sony included, and so over a Fast Pair match.
         if let Some(SoundcoreMatch { model, profile }) = match_soundcore(&facts) {
             return Self::Soundcore(model, profile);
+        }
+        // The OPPO family wins over every later family (and so over a Fast Pair match).
+        if device.uuids.contains(&OPPO_UUID) {
+            return Self::Oppo { profile: OPPO_UUID };
         }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
@@ -257,6 +266,7 @@ impl Kind {
             Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
             Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
             Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
+            Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -318,6 +328,7 @@ impl Kind {
                 };
                 s
             }
+            Self::Oppo { .. } => oppo_listed(id, name),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -352,6 +363,16 @@ impl Kind {
             Self::Gfps(_) => gfps_snapshot(id, name),
         }
     }
+}
+
+/// The snapshot of an OPPO-family device when it is first listed. The session fills in the model
+/// and brand from the product id; until then the family label stands in, with no brand.
+fn oppo_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(FAMILY_LABEL), Some(DeviceClass::Earbuds));
+    oppo_unreadable(&mut s, &ReadError::NotConnected);
+    s.settings = SettingsSupport::CliOnly;
+    s
 }
 
 /// The snapshot of a Soundcore device when it is first listed.
@@ -508,6 +529,11 @@ impl Shared {
     /// events may not report, such as a forget).
     pub(crate) fn request_relist(&self) {
         self.relist.notify_one();
+    }
+
+    /// A copy of the snapshot of device `id`, if the manager lists it.
+    pub(crate) fn snapshot_of(&self, id: DeviceId) -> Option<DeviceSnapshot> {
+        self.devices().get(&id).map(|e| e.state.borrow().clone())
     }
 
     /// Whether the manager lists device `id` now.
@@ -676,6 +702,7 @@ impl DeviceManager {
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
                 | Kind::Bose(_)
+                | Kind::Oppo { .. }
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -815,6 +842,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Soundcore(..)
         | Kind::Bose(_)
         | Kind::Pixel(_)
+        | Kind::Oppo { .. }
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1093,6 +1121,10 @@ fn upsert(
             let kind = supervisor::SessionKind::Soundcore { model, profile };
             start_when_connected(id, entry, device.connected, kind)
         }
+        Kind::Oppo { profile } => {
+            let kind = supervisor::SessionKind::Oppo { profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };
             start_when_connected(id, entry, device.connected, kind)
@@ -1189,6 +1221,9 @@ mod gfps_tests;
 
 #[cfg(test)]
 mod pixel_tests;
+
+#[cfg(test)]
+mod oppo_tests;
 
 #[cfg(test)]
 mod tests;
