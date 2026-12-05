@@ -1,0 +1,195 @@
+//! `dcx` while the app runs: it asks the app and never goes around it.
+//!
+//! The app is a device manager over a recording, in this process. `dcx` gets an empty runtime
+//! directory of the test's own and no system bus, so it can reach neither the user's app nor any
+//! real device.
+#![cfg(all(unix, feature = "replay"))]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use std::io::{BufRead as _, BufReader, ErrorKind};
+use std::os::unix::fs::DirBuilderExt as _;
+use std::os::unix::net::UnixListener;
+use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
+
+use dc_api::control::{Claim, claim_in};
+use dc_api::testing::{self, ReplayOptions};
+use dc_api::{DeviceManager, ManagerConfig};
+use dc_core::Clock;
+
+const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
+
+// derived-upstream: sonySocketV1.js:setAmbientSoundControl (WH-1000XM4 has wind noise reduction:
+// 68 02 11 02 00 01 00 0c for Ambient, voice off, level 12), then our read-back GET
+// (_getAmbientSoundControl, asm type 02), each acknowledged by the device; c7d169b, computed by
+// hand from the framing algorithm (the frames of the dc-api session test
+// `write_confirmed_by_read_back`). Our seq after init is 0. The read-back is our deviation (rule
+// A5), not upstream.
+const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 0c 9f 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+// derived-upstream: sonySocketV1.js:_parseAmbientSoundControl (m0 01, m1 02, m2 00 = Ambient,
+// voice 00, level 0c), device seq 0, acknowledged with seq 1; c7d169b, computed by hand.
+const RET_AMBIENT_12: &str = "1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+struct Env(tempfile::TempDir);
+
+impl Env {
+    fn new() -> Self {
+        // Short: macOS allows 104 bytes for a socket path.
+        Self(tempfile::Builder::new().prefix("dc").tempdir().unwrap())
+    }
+
+    fn dcx(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dcx"));
+        command
+            .args(args)
+            .env("XDG_DATA_HOME", self.0.path().join("data"))
+            .env("HOME", self.0.path())
+            // Where the app listens: the first on Linux, the second on macOS.
+            .env("XDG_RUNTIME_DIR", self.0.path())
+            .env("TMPDIR", self.0.path())
+            .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = self.dcx(args).output().unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (status.code(), text(stdout), text(stderr))
+    }
+
+    fn start_app(&self, recording: &str) -> DeviceManager {
+        let transport = testing::recorded(recording, ReplayOptions::default()).unwrap();
+        let config = ManagerConfig::new([0; 32]);
+        let quiet: dc_api::Repaint = Arc::new(|| {});
+        let manager =
+            DeviceManager::start(transport, Clock::system(), Arc::clone(&quiet), config).unwrap();
+        match claim_in(self.0.path()) {
+            Claim::Only(listener) => manager.serve(listener, quiet),
+            other @ (Claim::AnotherRuns | Claim::NoPlace(_)) => panic!("{other:?}"),
+        }
+        manager
+    }
+
+    /// A socket where the app's would be.
+    fn socket(&self) -> UnixListener {
+        let dir = self.0.path().join("device-center");
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        UnixListener::bind(dir.join("control.sock")).unwrap()
+    }
+}
+
+#[test]
+fn the_running_app_answers_list_status_and_json() {
+    let env = Env::new();
+    let _app = env.start_app(INIT);
+    let (code, out, err) = env.run(&["list"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("Studio Cans"), "{out}");
+    // derived-upstream: as `status_shows_freshness_for_every_value` in cli.rs.
+    let (code, out, err) = env.run(&["status", "Studio Cans"]);
+    assert_eq!(code, Some(0), "{err}");
+    for value in [
+        "72%  read ",
+        "Noise Cancelling",
+        "2.5.0",
+        "Custom 1",
+        "WH-1000XM4",
+    ] {
+        assert!(out.contains(value), "{value}: {out}");
+    }
+    let (code, out, _) = env.run(&["--json", "status", "Studio Cans"]);
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        json["device"]["readings"]["battery"]["value"]["percent"],
+        72
+    );
+}
+
+#[test]
+fn a_change_through_the_app_counts_once_the_device_confirms() {
+    let env = Env::new();
+    let _app = env.start_app(&format!("{INIT}{SET_AMBIENT_12}{RET_AMBIENT_12}"));
+    let (code, out, err) = env.run(&["set", "Studio Cans", "mode", "ambient", "--level", "12"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(out.lines().any(|l| l == "Confirmed"), "{out}");
+    let (code, out, _) = env.run(&["disconnect", "Studio Cans"]);
+    assert_eq!(code, Some(0));
+    assert!(out.contains("is disconnected"), "{out}");
+}
+
+#[test]
+fn a_replay_never_asks_the_app() {
+    let env = Env::new();
+    let app = env.socket();
+    app.set_nonblocking(true).unwrap();
+    let recording = env.0.path().join("init.txt");
+    std::fs::write(&recording, INIT).unwrap();
+    let recording = recording.to_str().unwrap();
+    for command in [&["list"][..], &["status", "Studio Cans"]] {
+        let args = [&["--replay", recording], command].concat();
+        let (code, _, err) = env.run(&args);
+        assert_eq!(code, Some(0), "{err}");
+    }
+    let asked = app.accept().map(drop).map_err(|e| e.kind());
+    assert_eq!(asked, Err(ErrorKind::WouldBlock));
+}
+
+#[test]
+fn an_app_that_does_not_answer_is_not_gone_around() {
+    let env = Env::new();
+    let app = env.socket();
+    let close = std::thread::spawn(move || drop(app.accept().unwrap()));
+    let (code, out, err) = env.run(&["list"]);
+    close.join().unwrap();
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "Device Center is running but does not answer. Close it and try again.\n"
+    );
+}
+
+#[test]
+fn without_an_app_dcx_uses_bluetooth_itself() {
+    let env = Env::new();
+    let (code, _, err) = env.run(&["list"]);
+    assert_eq!(code, Some(1));
+    // There is no Bluetooth service here to reach.
+    assert!(err.contains("device-center could not start"), "{err}");
+}
+
+#[test]
+fn watch_ends_when_the_app_closes() {
+    let env = Env::new();
+    let app = env.start_app(INIT);
+    let mut watch = env
+        .dcx(&["watch", "Studio Cans"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    let mut out = BufReader::new(watch.stdout.take().unwrap());
+    out.read_line(&mut first).unwrap();
+    assert!(first.starts_with("Watching Studio Cans"), "{first}");
+    app.shutdown().wait().unwrap();
+    // Read on, so that `dcx` is never stopped by a full or closed pipe.
+    std::io::copy(&mut out, &mut std::io::sink()).unwrap();
+    let ended = watch.wait_with_output().unwrap();
+    assert_eq!(ended.status.code(), Some(1));
+    let err = String::from_utf8(ended.stderr).unwrap();
+    assert_eq!(err, "Device Center was closed. Try again.\n");
+}
