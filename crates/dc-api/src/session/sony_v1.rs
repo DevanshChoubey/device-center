@@ -132,7 +132,7 @@ use self::write::PendingWrite;
 use super::reading::{observe, time_out, update};
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::manager::{EVENTS_CLOSED_HINT, REFUSAL_RETRY_HINT};
+use crate::manager::EVENTS_CLOSED_HINT;
 use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, WriteOutcome};
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
@@ -322,10 +322,10 @@ pub(crate) fn unreadable(s: &mut DeviceSnapshot, model: &ModelEntry, error: &Rea
 }
 
 /// Like [`unreadable`], but the OS refused the open: every reading becomes `Unsupported` with
-/// `reason` and the retry hint, so the user sees why and what to do.
-pub(crate) fn refused(s: &mut DeviceSnapshot, model: &ModelEntry, reason: &str) {
-    let text = format!("{reason} {REFUSAL_RETRY_HINT}");
-    fill(s, model, &Why::Refused(&text));
+/// `text` (the refusal's reason, and the retry hint when a retry can change it), so the user sees
+/// why and what to do.
+pub(crate) fn refused(s: &mut DeviceSnapshot, model: &ModelEntry, text: &str) {
+    fill(s, model, &Why::Refused(text));
 }
 
 /// Like [`refused`], but the Bluetooth event stream has ended too: the reason carries

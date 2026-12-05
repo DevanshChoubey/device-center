@@ -54,9 +54,10 @@ use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
+use super::EVENTS_CLOSED_HINT;
 use super::link_change::Gate;
+use super::refusal::Refusal;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled, refusal};
-use super::{EVENTS_CLOSED_HINT, REFUSAL_RETRY_HINT};
 use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
@@ -233,12 +234,13 @@ impl SessionKind {
 
     /// Every reading becomes `Unsupported` with `reason` and the retry hint (see
     /// [`sony_v1::refused`]), except what the model lacks, which keeps its own reason.
-    pub(super) fn refused(&self, s: &mut DeviceSnapshot, reason: &str) {
+    pub(super) fn refused(&self, s: &mut DeviceSnapshot, refusal: Refusal) {
+        let text = refusal.text();
         match self {
             Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
-                sony_v1::refused(s, model, reason);
+                sony_v1::refused(s, model, &text);
             }
-            Self::Galaxy { model, .. } => galaxy_refused(s, model, reason),
+            Self::Galaxy { model, .. } => galaxy_refused(s, model, &text),
             Self::Pixel { .. }
             | Self::Nothing { .. }
             | Self::Soundcore { .. }
@@ -251,7 +253,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier => {
                 self.unreadable(s, &ReadError::NotConnected);
-                errors_to_refusal(s, &format!("{reason} {REFUSAL_RETRY_HINT}"));
+                errors_to_refusal(s, &text);
             }
         }
     }
@@ -365,8 +367,8 @@ enum Exit {
     Shutdown,
     /// The OS no longer reports the device connected, or it cannot be reached.
     Gone,
-    /// The OS refused the open and retrying cannot help; the reason is for the user.
-    Refused(&'static str),
+    /// The OS refused the open; no supervisor runs until the refusal is cleared.
+    Refused(Refusal),
 }
 
 /// Runs until shutdown, until the device is gone, or until the OS refuses the open; returns the
@@ -379,11 +381,7 @@ pub(super) async fn run(
     os_connected: watch::Receiver<bool>,
     gate: Gate,
     span: Span,
-) -> (
-    DeviceId,
-    watch::Sender<DeviceSnapshot>,
-    Option<&'static str>,
-) {
+) -> (DeviceId, watch::Sender<DeviceSnapshot>, Option<Refusal>) {
     let id = target.id;
     let mut supervisor = Supervisor {
         cancel: shared.cancel.subscribe(),
@@ -403,7 +401,7 @@ pub(super) async fn run(
         supervisor.finish(exit);
         info!(?exit, "supervisor ended");
         let refused = match exit {
-            Exit::Refused(reason) => Some(reason),
+            Exit::Refused(refusal) => Some(refusal),
             Exit::Shutdown | Exit::Gone => None,
         };
         (id, supervisor.state, refused)
@@ -688,7 +686,7 @@ impl Supervisor {
     /// The final snapshot once no session will run.
     fn finish(&mut self, exit: Exit) {
         self.set_control(match exit {
-            Exit::Refused(reason) => Control::Refused(reason),
+            Exit::Refused(refusal) => Control::Refused(refusal),
             Exit::Gone | Exit::Shutdown => Control::Idle,
         });
         let now = self.now();
@@ -737,8 +735,8 @@ impl Supervisor {
                     last_seen: Some(at),
                 };
             }
-            if let Exit::Refused(reason) = exit {
-                kind.refused(s, reason);
+            if let Exit::Refused(refusal) = exit {
+                kind.refused(s, refusal);
             } else if busy {
                 kind.unreadable(s, &ReadError::NotConnected);
             }
@@ -753,12 +751,12 @@ impl Supervisor {
 /// become a tight respawn loop.
 fn refused_open(error: &TransportError) -> Result<(), Exit> {
     match refusal(error) {
-        Some(reason) => {
+        Some(refusal) => {
             debug!(
                 error = error_kind(error),
                 "the OS refused the open; not retried until the device reconnects"
             );
-            Err(Exit::Refused(reason))
+            Err(Exit::Refused(refusal))
         }
         None => Ok(()),
     }

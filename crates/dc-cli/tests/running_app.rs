@@ -164,24 +164,26 @@ fn an_app_that_does_not_answer_is_not_gone_around() {
 #[test]
 fn without_an_app_dcx_uses_bluetooth_itself() {
     let env = Env::new();
-    let (code, out, err) = env.run(&["list"]);
+    let (code, out, err) = env
+        .dcx(&["list"])
+        .env("DC_TEST_NO_SYSTEM_BLUETOOTH", "1")
+        .output()
+        .map(|o| {
+            (
+                o.status.code(),
+                String::from_utf8(o.stdout).unwrap(),
+                String::from_utf8(o.stderr).unwrap(),
+            )
+        })
+        .unwrap();
+    // The `testing` seam keeps the system Bluetooth service out of reach on every system, so the
+    // run went to Bluetooth itself (not to an app) and could not start there.
     assert_eq!((code, out.as_str()), (Some(1), ""));
-    // No Bluetooth service is reachable here. On Linux the D-Bus system bus points nowhere, so
-    // starting fails; on the Windows CI runner starting fails too (machine-dependent: Windows
-    // and macOS have no seam like `DBUS_SYSTEM_BUS_ADDRESS`).
-    #[cfg(not(target_os = "macos"))]
-    assert!(err.contains("device-center could not start"), "{err}");
-    // The macOS transport starts without touching IOBluetooth and checks the adapter on each
-    // call, so the listing itself fails with a typed Bluetooth error (`listing_failure` in
-    // src/app.rs); on the macOS CI runner the adapter is off.
-    #[cfg(target_os = "macos")]
-    {
-        assert!(
-            err.starts_with("Cannot list paired Bluetooth devices: Bluetooth error: "),
-            "{err}"
-        );
-        assert!(!err.contains("Device Center is running"), "{err}");
-    }
+    assert_eq!(
+        err,
+        "device-center could not start: Bluetooth error: Bluetooth stack error: the system \
+         Bluetooth service is out of reach (test seam DC_TEST_NO_SYSTEM_BLUETOOTH)\n"
+    );
 }
 
 #[test]

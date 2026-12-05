@@ -110,7 +110,7 @@ jobs:
       - name: Add the target to the pinned toolchain
         run: rustup target add "$TARGET"
       # No replay or test seams: the shipped binaries carry only the system Bluetooth backend
-      # (BlueZ on Linux; none yet on Windows and macOS). Warnings are gated by ci.yml's lint job.
+      # (BlueZ on Linux, WinRT on Windows, IOBluetooth on macOS). Warnings are gated by ci.yml's lint job.
       - run: cargo build --release --locked --no-default-features --target "$TARGET" -p dc-app -p dc-cli
       - name: Smoke test (needs no device)
         if: matrix.native

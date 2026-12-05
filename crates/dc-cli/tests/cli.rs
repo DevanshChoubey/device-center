@@ -75,6 +75,7 @@ impl Env {
         command
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
             .env("HOME", self.dir.path())
+            .env("APPDATA", self.dir.path().join("data"))
             .env("TZ", "UTC")
             .stdin(Stdio::null());
         command
@@ -109,6 +110,28 @@ fn is_short_id(word: &str) -> bool {
         && word
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+/// With the system Bluetooth service out of reach (the `testing` seam, so no run of this test
+/// reaches a real radio on any system), `dcx` says it could not start.
+#[test]
+fn without_a_bluetooth_service_dcx_could_not_start() {
+    let env = Env::new();
+    let out = env
+        .dc()
+        .env("DC_TEST_NO_SYSTEM_BLUETOOTH", "1")
+        // Belt and braces on Linux: no system bus either, should the seam ever break.
+        .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+        .arg("list")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stdout(&out), "");
+    assert_eq!(
+        stderr(&out),
+        "device-center could not start: Bluetooth error: Bluetooth stack error: the system \
+         Bluetooth service is out of reach (test seam DC_TEST_NO_SYSTEM_BLUETOOTH)\n"
+    );
 }
 
 #[test]
