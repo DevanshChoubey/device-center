@@ -17,7 +17,7 @@ fields can appear without it, so ignore what you do not know.
 | --- | --- |
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -129,6 +129,12 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
 | `conversational_awareness` | Always unsupported: the earbuds report it only when they connect, not when it changes |
+
+### Edifier
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `noise-cancelling`, `ambient`, `off` (`unsupported` on earbuds whose mode group is not the X5 Pro's) |
 
 ### Nothing and CMF
 

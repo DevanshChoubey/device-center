@@ -13,6 +13,10 @@
   `NOTICE`, and each file with ported logic names its upstream source (rule G1).
 - AirPods and Beats: BudsLink credits MagicPodsCore and librepods (both GPL-3.0) for its AirPods
   packets. Only numbers and layouts are read from them, as second sources (`docs/airpods-id-audit.md`).
+- Edifier: BudsLink says its Edifier numbers come from Edifier's app. Only the numbers and layouts
+  are taken, as facts, and the code is written fresh; HyperEars, marcwgls/earbuds-tray-windows
+  (GPL-3.0) and mEDIFIER (MIT) are read as second sources for facts only
+  (`docs/edifier-id-audit.md`).
 - Sennheiser: BudsLink's Sennheiser ids trace to a file from Sennheiser's app in a repository with
   no licence. Only the numbers and values are taken, as facts, and the code is written fresh
   (owner's ruling 2026-12-05, `docs/sennheiser-id-audit.md`).
