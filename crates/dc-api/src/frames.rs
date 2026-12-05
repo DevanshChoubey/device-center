@@ -428,7 +428,13 @@ impl Transport for Tap {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains(&addr);
-                let LinkProfile::Rfcomm { service } = profile;
+                let service = match profile {
+                    LinkProfile::Rfcomm { service } => service,
+                    // No family opens an L2CAP link yet: mask what any link masks.
+                    LinkProfile::L2cap { .. } => {
+                        return TapScrubber::Sony(Scrubber::unframed(rules));
+                    }
+                };
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
                 // family's or the model's own), so it decides before the Galaxy and Sony checks.
                 match galaxy {

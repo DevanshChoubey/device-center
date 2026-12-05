@@ -156,7 +156,8 @@ impl Transport for RecordedTransport {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let LinkProfile::Rfcomm { .. } = profile;
+            // Either kind replays the same fixture: one recorded chunk is one read.
+            let (LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. }) = profile;
             if self.busy {
                 return Err(TransportError::ProfileBusy);
             }
@@ -406,6 +407,19 @@ mod tests {
         link.tx.send(vec![0x3e, 0x0c, 0x00]).await.unwrap();
         assert_eq!(link.rx.recv().await, Some(vec![0x3e, 0x01, 0x3c]));
         assert!(opened.elapsed() >= Duration::from_millis(120));
+        assert_eq!(t.mismatches(), Vec::<String>::new());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_l2cap_link_replays_each_line_as_one_packet() {
+        let t = transport("0 out 01 02\n10 in 03\n10 in 04 05\n");
+        let mut link = t
+            .open(ADDR, LinkProfile::L2cap { psm: 0x1001 })
+            .await
+            .unwrap();
+        link.tx.send(vec![0x01, 0x02]).await.unwrap();
+        assert_eq!(link.rx.recv().await, Some(vec![0x03]));
+        assert_eq!(link.rx.recv().await, Some(vec![0x04, 0x05]));
         assert_eq!(t.mismatches(), Vec::<String>::new());
     }
 

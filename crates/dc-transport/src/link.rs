@@ -76,6 +76,12 @@ pub enum LinkProfile {
         /// The service UUID.
         service: Uuid128,
     },
+    /// A classic L2CAP link to this protocol service multiplexer, one packet per chunk each way.
+    /// Opened only to a device that is paired and already connected.
+    L2cap {
+        /// The PSM.
+        psm: u16,
+    },
 }
 
 /// An open byte link. It is closed when `rx` yields `None`; dropping the `Link` closes it.
