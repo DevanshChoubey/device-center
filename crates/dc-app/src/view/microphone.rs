@@ -336,5 +336,53 @@ pub fn row_sub(device: &DeviceSnapshot, state: MicState<'_>) -> &'static str {
     }
 }
 
+/// The tray text menu's microphone line of a headset (mock `fMenuMic`, G118).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrayMic {
+    /// The sound system reads it muted: the line is "Unmute microphone".
+    pub muted: bool,
+    /// It can be clicked: read, and no change waits.
+    pub enabled: bool,
+}
+
+/// The line "Mute microphone" or "Unmute microphone".
+#[must_use]
+pub const fn tray_label(muted: bool) -> &'static str {
+    if muted {
+        "Unmute microphone"
+    } else {
+        "Mute microphone"
+    }
+}
+
+/// The tray line of `device`, or `None` where the mock leaves it out (not connected, no
+/// Microphone page, the sound system cannot change it, music quality kept, not listed). Before a
+/// reading, or after one that failed, it is greyed out and says "Mute microphone": nothing is
+/// claimed.
+pub fn tray_line(device: &DeviceSnapshot, state: MicState<'_>) -> Option<TrayMic> {
+    if !matches!(device.link, LinkState::Connected { .. }) || !has_page(device) {
+        return None;
+    }
+    let unknown = Some(TrayMic {
+        muted: false,
+        enabled: false,
+    });
+    match state.reading {
+        Some(Err(DesktopError::NoService | DesktopError::NotOnThisSystem)) => None,
+        None
+        | Some(Err(
+            DesktopError::NoBus(_)
+            | DesktopError::Refused(_)
+            | DesktopError::Blocked
+            | DesktopError::Io(_),
+        )) => unknown,
+        Some(Ok(r)) if r.keep == Keep::On => None,
+        Some(Ok(r)) => r.headsets.get(&device.id).map(|h| TrayMic {
+            muted: h.muted,
+            enabled: state.waiting.is_none(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests;
