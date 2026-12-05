@@ -16,7 +16,11 @@ use crate::DesktopError;
 use crate::login::{LoginItem, LoginState};
 use crate::mic::{MicReading, Microphones};
 use crate::notify::{Notice, Notifier};
+use crate::output::{Output, Outputs};
 use crate::player::{PauseReport, PlayerToken, Players, ResumeReport, Touched};
+use crate::shortcuts::{
+    ShortcutBackend, ShortcutError, ShortcutEvent, ShortcutRequest, ShortcutSink,
+};
 use crate::tray::{EventSink, TrayBackend, TrayEvent, TrayModel};
 
 /// How many commands may wait for the desktop thread.
@@ -47,6 +51,13 @@ pub enum Command {
     Players(PlayerCommand),
     /// Something of the headset microphone.
     Mic(MicCommand),
+    /// Change the global shortcuts. Answered with [`Event::Shortcuts`].
+    Shortcuts(ShortcutRequest),
+    /// Read what this computer plays sound to. Answered with [`Event::Output`].
+    Output {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+    },
 }
 
 /// What the app asks of the headset microphone. Each is answered with [`Event::Mic`]: the
@@ -154,6 +165,16 @@ pub enum Event {
         /// The reading (confirming the change, for a write), or why there is none.
         result: Result<MicReading, DesktopError>,
     },
+    /// The global shortcuts: started, a change answered, or a press. A [`ShortcutEvent::Ready`]
+    /// comes once, when the thread starts.
+    Shortcuts(ShortcutEvent),
+    /// What this computer plays sound to, after a [`Command::Output`].
+    Output {
+        /// The request's number.
+        request: u64,
+        /// The output, or why it could not be read.
+        result: Result<Output, DesktopError>,
+    },
 }
 
 /// The backends of one desktop. `None` is "not on this system".
@@ -169,6 +190,10 @@ pub struct Backends {
     pub players: Option<Box<dyn Players>>,
     /// The headset microphone.
     pub mics: Option<Box<dyn Microphones>>,
+    /// The global shortcuts.
+    pub shortcuts: Option<Box<dyn ShortcutBackend>>,
+    /// What this computer plays sound to.
+    pub outputs: Option<Box<dyn Outputs>>,
 }
 
 impl Backends {
@@ -193,7 +218,23 @@ impl Backends {
             tray: Some(tray),
             players: crate::player::for_this_system(),
             mics,
+            shortcuts: None,
+            outputs: None,
         }
+    }
+
+    /// With these global shortcuts (from [`crate::shortcuts::for_this_system`]).
+    #[must_use]
+    pub fn with_shortcuts(mut self, shortcuts: Option<Box<dyn ShortcutBackend>>) -> Self {
+        self.shortcuts = shortcuts;
+        self
+    }
+
+    /// With this way to read the default output (from [`crate::output::for_this_system`]).
+    #[must_use]
+    pub fn with_outputs(mut self, outputs: Option<Box<dyn Outputs>>) -> Self {
+        self.outputs = outputs;
+        self
     }
 }
 
@@ -314,6 +355,10 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
             .map_or(Err(DesktopError::NotOnThisSystem), |n| n.probe()),
     ));
     emit(login_event(backends.login.as_deref(), None));
+    // Without a backend nothing is reported here; a request is answered "not on this system".
+    if let Some(shortcuts) = backends.shortcuts.as_mut() {
+        shortcuts.start(shortcut_sink(outbox.clone(), Arc::clone(wake)));
+    }
     let sink = tray_sink(outbox.clone(), Arc::clone(wake));
     let mut tray_started = false;
     let mut touched = Touched::default();
@@ -372,11 +417,32 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
                 );
             }
             Command::Mic(command) => emit(mic_command(backends.mics.as_deref_mut(), command)),
+            Command::Shortcuts(request) => shortcut_command(&mut backends, request, &emit),
+            Command::Output { request } => emit(Event::Output {
+                request,
+                result: read_output(&mut backends),
+            }),
         }
     }
+    stop(&mut backends);
+}
+
+/// What the app quitting takes away: the tray icon and the shortcuts.
+fn stop(backends: &mut Backends) {
     if let Some(tray) = backends.tray.as_mut() {
         tray.stop();
     }
+    if let Some(shortcuts) = backends.shortcuts.as_mut() {
+        shortcuts.stop();
+    }
+}
+
+/// What this computer plays sound to (none: "not on this system").
+fn read_output(backends: &mut Backends) -> Result<Output, DesktopError> {
+    backends
+        .outputs
+        .as_mut()
+        .map_or(Err(DesktopError::NotOnThisSystem), |o| o.read())
 }
 
 /// Runs a [`PlayerCommand`] on `players` (none: "not on this system").
@@ -434,6 +500,17 @@ fn player_command(
     }
 }
 
+/// Hands a [`ShortcutRequest`] to the backend (none: answered "not on this system").
+fn shortcut_command(backends: &mut Backends, request: ShortcutRequest, emit: &impl Fn(Event)) {
+    match backends.shortcuts.as_mut() {
+        Some(shortcuts) => shortcuts.ask(request),
+        None => emit(Event::Shortcuts(ShortcutEvent::Answer {
+            request: request.request(),
+            result: Err(ShortcutError::Desktop(DesktopError::NotOnThisSystem)),
+        })),
+    }
+}
+
 /// Runs a [`MicCommand`] on `mics` (none: "not on this system").
 fn mic_command(mics: Option<&mut (dyn Microphones + 'static)>, command: MicCommand) -> Event {
     let (request, result) = match (mics, command) {
@@ -473,6 +550,30 @@ fn login_event(login: Option<&dyn LoginItem>, asked: Option<bool>) -> Event {
         change,
         read: login.read(),
     }
+}
+
+/// Shortcut events arrive on the backend's threads. A press that finds the queue full is
+/// dropped rather than blocking (it may come from the main thread); an answer waits for room, so
+/// the app always hears it.
+fn shortcut_sink(outbox: SyncSender<Event>, wake: Wake) -> ShortcutSink {
+    Arc::new(move |event| {
+        let sent = match event {
+            ShortcutEvent::Pressed(_) => match outbox.try_send(Event::Shortcuts(event)) {
+                Ok(()) => true,
+                Err(TrySendError::Full(_)) => {
+                    tracing::warn!("a shortcut press was dropped: the app is behind");
+                    false
+                }
+                Err(TrySendError::Disconnected(_)) => false,
+            },
+            ShortcutEvent::Ready(_) | ShortcutEvent::Answer { .. } => {
+                outbox.send(Event::Shortcuts(event)).is_ok()
+            }
+        };
+        if sent {
+            wake();
+        }
+    })
 }
 
 /// Tray clicks arrive on the tray's own thread. A click that finds the queue full is dropped

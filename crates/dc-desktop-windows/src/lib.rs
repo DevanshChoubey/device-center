@@ -11,7 +11,9 @@
 //! tested on every target, the calls by the owner's hardware checklist.
 
 mod error;
+pub mod hotkey;
 mod matching;
+pub mod output;
 pub mod pipe;
 
 #[cfg(windows)]

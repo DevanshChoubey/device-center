@@ -23,8 +23,10 @@ pub mod fake;
 pub mod login;
 pub mod mic;
 pub mod notify;
+pub mod output;
 pub mod player;
 pub mod service;
+pub mod shortcuts;
 pub mod tray;
 
 pub use error::DesktopError;
