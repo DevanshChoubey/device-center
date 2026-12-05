@@ -394,6 +394,11 @@ mod snapshots {
             read(rig, remote, Ok(fix.clone()));
             rig.click(control);
             let sent = writes(remote).first().copied().map_or(0, request_of);
+            if !matches!(after, Some(Ok(_))) {
+                // The page's reading again, just before the picture, so it is current however
+                // slow the machine is (a reading is drawn for 6 s); it leaves the write as it is.
+                read(rig, remote, Ok(fix.clone()));
+            }
             if let Some(after) = after.clone() {
                 let after = after.map(|mut a| {
                     a.headsets = a.headsets.values().map(|h| (rig.device().id, *h)).collect();
@@ -555,6 +560,41 @@ mod snapshots {
     #[test]
     fn mic_reading() {
         pair("mic_reading", |_, _| {});
+    }
+
+    // G117 `mic-noanswer` (proposed).
+    #[test]
+    fn mic_noanswer() {
+        pair("mic_noanswer", |rig, remote| {
+            read(
+                rig,
+                remote,
+                Err(DesktopError::Refused(
+                    "pw-dump did not answer in time".to_owned(),
+                )),
+            );
+        });
+    }
+
+    // G117 `mic-nobackend` (proposed): a run with no desktop.
+    #[test]
+    fn mic_nobackend() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let mut rig = Rig::state(&format!("headphones.{}", theme_id(mode)));
+            rig.show(Screen::Sub(SubPage::Microphone));
+            rig.snapshot(&format!("mic_nobackend_{}", theme_id(mode)));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    // `mic-keep-failed` turning it off: music quality is still kept.
+    #[test]
+    fn mic_keep_off_failed() {
+        pair(
+            "mic_keep_off_failed",
+            write(r(None, Keep::On), KEEP_TITLE, Some(refused())),
+        );
     }
 
     #[test]

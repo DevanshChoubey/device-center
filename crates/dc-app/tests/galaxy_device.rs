@@ -682,7 +682,7 @@ mod snapshots {
                 } else {
                     format!("galaxy-device.{theme}.{variant}")
                 });
-                rig.scroll(500.0);
+                rig.scroll(2000.0);
                 let name = if variant.is_empty() {
                     "default"
                 } else {
