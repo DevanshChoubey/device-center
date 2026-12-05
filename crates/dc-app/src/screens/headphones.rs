@@ -116,7 +116,7 @@ pub fn show(
             return open.or(forget);
         }
         let intent = listening(ui, core, device, &now, svgs, pal);
-        let go = more(ui, device, &now, svgs, pal);
+        let go = more(ui, core, device, &now, svgs, pal);
         let forget = forget(ui, core, device, svgs, pal);
         if connecting_first_read(device) {
             footnote_of(ui, CONNECTING_FOOTNOTE, pal);
@@ -386,9 +386,14 @@ fn write_for(
     Some(Intent::Write(device.id, Setting::Listening(setting)))
 }
 
+/// The Microphone row's tile (design/mock/index.html `fRows`, `color: "#d9534f"`).
+pub(crate) const MIC_COLOR: Color32 = Color32::from_rgb(0xd9, 0x53, 0x4f);
+const MIC_ROW: &str = crate::view::microphone::ROW_TITLE;
+
 /// "More": the rows that open a sub page (:640-644).
 fn more(
     ui: &mut Ui,
+    core: &AppCore,
     device: &DeviceSnapshot,
     now: &Now,
     svgs: &mut Svgs,
@@ -413,11 +418,24 @@ fn more(
                 SubPage::GalaxyNoise => (Icon::Nc, GALAXY_NOISE_COLOR, "Noise Control"),
                 SubPage::GalaxyAmbient => (Icon::Ambient, GALAXY_AMBIENT_COLOR, "Ambient Sound"),
                 SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
+                SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
+            };
+            let sub = match more_row.page {
+                SubPage::Microphone => Some(core.mic_row_sub(device)),
+                SubPage::Sound
+                | SubPage::Controls
+                | SubPage::Battery
+                | SubPage::About
+                | SubPage::GalaxyNoise
+                | SubPage::GalaxySound
+                | SubPage::GalaxyAmbient
+                | SubPage::GalaxyControls
+                | SubPage::GalaxyEar => more_row.sub.as_deref(),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),
                 title,
-                sub: more_row.sub.as_deref(),
+                sub,
                 value: None,
                 chevron: true,
                 danger: false,

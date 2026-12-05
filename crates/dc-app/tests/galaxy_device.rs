@@ -836,18 +836,23 @@ fn stale_galaxy_values_are_marked_on_a_live_link() {
         assert_eq!(row.value, format!("In ear{suffix}"), "{}", row.title);
     }
     // Every row whose line is a reading. Ear Detection's line (feature 3, `fRows`) is not a
-    // reading, so it is never marked.
+    // reading, so it is never marked; Microphone's (feature 4, `fRows`) is the sound system's,
+    // which the screen fills in.
     for row in &p.more {
         if row.page == dc_app::route::SubPage::GalaxyEar {
             assert_eq!(row.sub, "Pause when an earbud comes out");
+            continue;
+        }
+        if row.page == dc_app::route::SubPage::Microphone {
+            assert_eq!(row.sub, "");
             continue;
         }
         assert!(row.sub.ends_with(suffix), "{}: {}", row.title, row.sub);
     }
     assert_eq!(
         p.more.len(),
-        6,
-        "the five rows of reading values, and Ear Detection"
+        7,
+        "the five rows of reading values, Ear Detection and Microphone"
     );
     // A current value is not marked.
     let fresh = page_of(&rig, rig.device());

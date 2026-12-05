@@ -36,7 +36,11 @@ fn login(read: Result<LoginState, DesktopError>) -> Event {
 fn last_menu(commands: &[Command]) -> Option<Vec<TrayItem>> {
     commands.iter().rev().find_map(|c| match c {
         Command::ShowTray(model) => Some(model.items.clone()),
-        Command::Notify(_) | Command::HideTray | Command::SetLogin(_) | Command::Players(_) => None,
+        Command::Notify(_)
+        | Command::HideTray
+        | Command::SetLogin(_)
+        | Command::Players(_)
+        | Command::Mic(_) => None,
     })
 }
 

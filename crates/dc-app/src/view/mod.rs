@@ -11,6 +11,7 @@ pub mod headphones;
 pub mod home;
 pub mod labels;
 pub mod loading;
+pub mod microphone;
 pub mod nav;
 pub mod skeleton;
 pub mod sub;

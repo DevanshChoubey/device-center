@@ -129,6 +129,7 @@ pub fn show(
             | SubPage::GalaxyAmbient
             | SubPage::GalaxyControls
             | SubPage::GalaxyEar => None,
+            SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
         };
         open.or(intent)
     })

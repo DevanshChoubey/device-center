@@ -20,7 +20,7 @@ use crate::desktop::menu::{self, Click, Facts};
 use crate::forgets::Forgets;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
-use crate::route::Route;
+use crate::route::{Route, SubPage};
 use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
@@ -288,6 +288,10 @@ impl AppCore {
         if let Some(retry) = self.desktop.wake_after(Instant::now()) {
             repaint_after = repaint_after.min(retry.max(MIN_IDLE));
         }
+        if self.mic_shown().is_some() {
+            // The microphone is read again while a page shows it.
+            repaint_after = repaint_after.min(crate::desktop::mic::READ_EVERY);
+        }
         TickOutcome {
             changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
@@ -302,6 +306,9 @@ impl AppCore {
         self.desktop.set_clock(clock);
         let mut changed = self.desktop.poll(now);
         changed |= self.handle_tray_clicks();
+        if self.mic_shown().is_some() {
+            changed |= self.desktop.want_mic(now);
+        }
         let prefs = self.settings.prefs();
         if devices_changed {
             self.desktop
@@ -424,6 +431,50 @@ impl AppCore {
             self.settings.prefs().ear,
             &self.tz,
         )
+    }
+
+    /// The device whose page shows its microphone now (its device page, with the Microphone
+    /// row, or its Microphone page), if it is connected.
+    fn mic_shown(&self) -> Option<DeviceId> {
+        let id = match self.route {
+            Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
+            Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
+        };
+        self.devices
+            .iter()
+            .find(|d| d.id == id)
+            .filter(|d| {
+                crate::view::microphone::has_page(d)
+                    && matches!(d.link, LinkState::Connected { .. })
+            })
+            .map(|d| d.id)
+    }
+
+    /// The Microphone page of `device`.
+    pub fn mic_page(&self, device: &DeviceSnapshot) -> crate::view::microphone::MicPage {
+        crate::view::microphone::mic_page(device, self.desktop.mic_state(device.id, Instant::now()))
+    }
+
+    /// The line of the Microphone row of `device`'s page.
+    pub fn mic_row_sub(&self, device: &DeviceSnapshot) -> &'static str {
+        crate::view::microphone::row_sub(device, self.desktop.mic_state(device.id, Instant::now()))
+    }
+
+    /// Whether a microphone change waits for the sound system's answer (its line's spinner
+    /// turns).
+    pub fn mic_write_pending(&self) -> bool {
+        self.desktop.mic_write_pending()
+    }
+
+    /// Mute microphone or Keep music quality: asks the sound system, which confirms by its
+    /// read-back.
+    pub(crate) fn set_mic(
+        &mut self,
+        device: DeviceId,
+        control: crate::view::microphone::Control,
+        to: bool,
+    ) {
+        self.desktop.set_mic(device, control, to);
     }
 
     /// The open-at-login switch (Settings): asks the system, which confirms by its read-back.

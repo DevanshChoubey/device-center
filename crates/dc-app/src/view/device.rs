@@ -124,6 +124,8 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         ],
         Scope::Sub(SubPage::Battery) => vec![freshness_of(&snapshot.auto_power_off)],
         Scope::Sub(SubPage::About) => vec![freshness_of(&snapshot.firmware)],
+        // The microphone is read from this computer's sound system, not from the device.
+        Scope::Sub(SubPage::Microphone) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
@@ -192,9 +194,13 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
         Scope::Summary if link_is_connected(snapshot) => Vec::new(),
         Scope::Summary => vec![freshness_of(&g.noise_control)],
         // About draws the firmware, a generic reading, and the Sony pages no Galaxy reading.
-        Scope::Sub(SubPage::About | SubPage::Sound | SubPage::Controls | SubPage::Battery) => {
-            Vec::new()
-        }
+        Scope::Sub(
+            SubPage::About
+            | SubPage::Sound
+            | SubPage::Controls
+            | SubPage::Battery
+            | SubPage::Microphone,
+        ) => Vec::new(),
     }
 }
 

@@ -712,12 +712,14 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             SubPage::Controls => set_stale(&mut device.speak_to_chat, stale),
             SubPage::Battery => set_stale(&mut device.auto_power_off, stale),
             SubPage::About => set_stale(&mut device.firmware, stale),
-            // The loop above lists the Sony pages only; a Galaxy page has no Sony reading.
+            // The loop above lists the Sony pages only; a Galaxy page has no Sony reading, and
+            // the Microphone page reads the sound system, not the device.
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
             | SubPage::GalaxyControls
-            | SubPage::GalaxyEar => continue,
+            | SubPage::GalaxyEar
+            | SubPage::Microphone => continue,
         }
         cases.push((page, device));
     }
