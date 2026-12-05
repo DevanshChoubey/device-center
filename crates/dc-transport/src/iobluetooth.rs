@@ -2,7 +2,7 @@
 //! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
 //! Listing, forgetting, `open` (an RFCOMM channel), `connect` and `disconnect` (the baseband
-//! link, on a blocking thread) and `events` (connect and disconnect notifications; macOS reports
+//! link, asynchronous `openConnection:` and `closeConnection` on the IOBluetooth thread) and `events` (connect and disconnect notifications; macOS reports
 //! no pairing changes) work. `scan` and `pair` keep the `Transport` defaults
 //! (`NotOnThisPlatform`) on macOS.
 

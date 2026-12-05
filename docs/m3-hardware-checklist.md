@@ -191,10 +191,10 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   XM4's Bluetooth link and Connect opens it again, each shown only once macOS reports it (the
   Bluetooth menu's state). Record whether audio comes back on its own after Connect (macOS
   opens the link; the headphones choose their profiles). Any paired device can be tried on
-  macOS, not only audio ones. The calls run off the IOBluetooth thread: record any connect or
-  disconnect that never returns (`dcx` still waiting after 30 s), and check that during a
-  connect to a switched-off XM4 (about 5 s) another device's connect or disconnect still shows
-  up in `dcx list`. Optional: with Device Center's Bluetooth access turned off in
+  macOS, not only audio ones. Connect is asynchronous on the IOBluetooth thread: during a
+  connect to a switched-off XM4 (about 5 s), another device's connect or disconnect must still
+  show up in `dcx list`. Record any disconnect that takes more than a second to answer
+  (`closeConnection` waits on that thread). Optional: with Device Center's Bluetooth access turned off in
   System Settings > Privacy & Security > Bluetooth, Connect must say "Device Center is not
   allowed to use Bluetooth."
 - **M-15 Galaxy Buds Pro** (optional). As W-12.
