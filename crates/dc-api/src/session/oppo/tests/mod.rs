@@ -31,6 +31,7 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod confirm;
 mod reads;
 mod writes;
 
