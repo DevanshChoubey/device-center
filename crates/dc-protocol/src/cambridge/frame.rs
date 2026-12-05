@@ -3,131 +3,18 @@
 // commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! GAIA frames: `FF`, version, flags, length, vendor (2), command (2), payload.
-//!
-//! With flag `0x02` the length has two bytes. With flag `0x01` a checksum byte follows the payload;
-//! upstream does not say how it is computed, so such a frame is dropped.
+//! Cambridge Audio's GAIA frames (`crate::gaia`), with its vendor id.
+
+pub use crate::gaia::{Decoder, Frame};
+pub(super) use crate::gaia::{Piece, parse, take};
 
 /// The vendor id of Cambridge Audio.
 pub const VENDOR: u16 = 0x0B9E;
 
-const START: u8 = 0xFF;
-/// The version the earbuds answer with, and the one we send.
-const VERSION: u8 = 0x03;
-const FLAG_CHECKSUM: u8 = 0x01;
-const FLAG_WIDE_LENGTH: u8 = 0x02;
-/// Bytes before the payload, with a one-byte length.
-const HEADER: usize = 8;
-
-/// A received frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame {
-    /// The vendor the command belongs to.
-    pub vendor: u16,
-    /// The command.
-    pub command: u16,
-    /// The payload.
-    pub payload: Vec<u8>,
-}
-
 /// The bytes of a Cambridge Audio request; `None` when the payload does not fit. Only the guard
 /// calls it.
 pub(super) fn assemble(command: u16, payload: &[u8]) -> Option<Vec<u8>> {
-    let len = u8::try_from(payload.len()).ok()?;
-    let mut out = vec![START, VERSION, 0, len];
-    out.extend(VENDOR.to_be_bytes());
-    out.extend(command.to_be_bytes());
-    out.extend(payload);
-    Some(out)
-}
-
-/// A piece of a byte stream.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Piece {
-    /// Bytes outside any frame.
-    Junk(Vec<u8>),
-    /// A whole frame.
-    Frame {
-        raw: Vec<u8>,
-        /// Where the payload starts.
-        payload_at: usize,
-        checksum: bool,
-    },
-}
-
-/// Takes the next complete piece off the front of `pending`.
-pub(super) fn take(pending: &mut Vec<u8>) -> Option<Piece> {
-    let start = pending
-        .iter()
-        .position(|b| *b == START)
-        .unwrap_or(pending.len());
-    if start > 0 {
-        return Some(Piece::Junk(pending.drain(..start).collect()));
-    }
-    let (flags, first, second) = (*pending.get(2)?, *pending.get(3)?, *pending.get(4)?);
-    let (payload_at, len) = if flags & FLAG_WIDE_LENGTH == 0 {
-        (HEADER, usize::from(first))
-    } else {
-        let len = u16::from_be_bytes([first, second]);
-        (HEADER.saturating_add(1), usize::from(len))
-    };
-    let checksum = flags & FLAG_CHECKSUM != 0;
-    let total = payload_at
-        .saturating_add(len)
-        .saturating_add(usize::from(checksum));
-    if pending.len() < total {
-        return None;
-    }
-    Some(Piece::Frame {
-        raw: pending.drain(..total).collect(),
-        payload_at,
-        checksum,
-    })
-}
-
-/// The frame in `raw`, whose payload starts at `payload_at`.
-pub(super) fn parse(raw: &[u8], payload_at: usize) -> Option<Frame> {
-    let (header, payload) = raw.split_at_checked(payload_at)?;
-    let [.., v1, v0, c1, c0] = header else {
-        return None;
-    };
-    Some(Frame {
-        vendor: u16::from_be_bytes([*v1, *v0]),
-        command: u16::from_be_bytes([*c1, *c0]),
-        payload: payload.to_vec(),
-    })
-}
-
-/// Turns received bytes into frames.
-#[derive(Debug, Default)]
-pub struct Decoder {
-    pending: Vec<u8>,
-}
-
-impl Decoder {
-    /// An empty decoder.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Takes received bytes and returns the frames they complete. Bytes outside a frame and frames
-    /// with a checksum are dropped. At most one unfinished frame (under 64 KiB) is held.
-    pub fn push(&mut self, bytes: &[u8]) -> Vec<Frame> {
-        self.pending.extend_from_slice(bytes);
-        let mut out = Vec::new();
-        while let Some(piece) = take(&mut self.pending) {
-            if let Piece::Frame {
-                raw,
-                payload_at,
-                checksum: false,
-            } = piece
-            {
-                out.extend(parse(&raw, payload_at));
-            }
-        }
-        out
-    }
+    crate::gaia::assemble(VENDOR, command, payload)
 }
 
 #[cfg(test)]

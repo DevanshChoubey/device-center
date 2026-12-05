@@ -5,6 +5,7 @@
 
 pub mod bose;
 pub mod cambridge;
+pub mod gaia;
 pub mod galaxy;
 pub mod gfps;
 pub mod hint;
