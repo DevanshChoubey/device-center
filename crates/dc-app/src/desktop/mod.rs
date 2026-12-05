@@ -189,17 +189,7 @@ impl DesktopHub {
                 asked,
                 change,
                 read,
-            } => {
-                self.login_refused = match (asked, &change, &read) {
-                    (None, _, _) => false,
-                    (Some(on), Ok(()), Ok(state)) => (*state == LoginState::On) != on,
-                    (Some(_), Err(_), _) | (Some(_), Ok(()), Err(_)) => true,
-                };
-                if self.login_asked == asked {
-                    self.login_asked = None;
-                }
-                self.login = Some(read);
-            }
+            } => self.login_read(asked, &change, read),
             Event::Players(result) => self.ears.players(result),
             Event::Paused { request, result } => {
                 let at = self.clock_now.unwrap_or(dc_core::Timestamp::from_millis(0));
@@ -208,14 +198,7 @@ impl DesktopHub {
                 }
             }
             Event::Resumed { request: _, result } => {
-                match result {
-                    Ok(report) => tracing::debug!(
-                        resumed = report.resumed,
-                        skipped = report.skipped,
-                        "players resumed"
-                    ),
-                    Err(error) => tracing::warn!(%error, "the players could not be resumed"),
-                }
+                log_resumed(&result);
                 return false;
             }
             Event::PlayerTouched(player) => {
@@ -224,6 +207,24 @@ impl DesktopHub {
             }
         }
         true
+    }
+
+    /// Takes the desktop's answer about starting at login.
+    fn login_read(
+        &mut self,
+        asked: Option<bool>,
+        change: &Result<(), DesktopError>,
+        read: Result<LoginState, DesktopError>,
+    ) {
+        self.login_refused = match (asked, change, &read) {
+            (None, _, _) => false,
+            (Some(on), Ok(()), Ok(state)) => (*state == LoginState::On) != on,
+            (Some(_), Err(_), _) | (Some(_), Ok(()), Err(_)) => true,
+        };
+        if self.login_asked == asked {
+            self.login_asked = None;
+        }
+        self.login = Some(read);
     }
 
     fn tray_status(&mut self, status: TrayStatus, now: Instant) {
@@ -416,3 +417,15 @@ impl DesktopHub {
 
 #[cfg(test)]
 mod tests;
+
+/// Logs what a resume did (counts only: a player is never named).
+fn log_resumed(result: &Result<dc_api::desktop::player::ResumeReport, DesktopError>) {
+    match result {
+        Ok(report) => tracing::debug!(
+            resumed = report.resumed,
+            skipped = report.skipped,
+            "players resumed"
+        ),
+        Err(error) => tracing::warn!(%error, "the players could not be resumed"),
+    }
+}

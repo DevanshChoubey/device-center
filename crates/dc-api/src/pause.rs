@@ -96,8 +96,7 @@ impl EarPause {
         self.devices
             .get(&device)
             .and_then(|e| e.paused.as_ref())
-            .map(|p| p.out.iter().copied().collect())
-            .unwrap_or_default()
+            .map_or_default(|p| p.out.iter().copied().collect())
     }
 
     /// Someone played, paused or otherwise used `player`: it is not resumed.

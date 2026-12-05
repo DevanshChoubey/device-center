@@ -27,6 +27,8 @@ pub fn show(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
+    #[cfg(feature = "test-seams")]
+    crate::testing::clear_drawn_switches(ui.ctx());
     let dash = |ui: &mut Ui, svgs: &mut Svgs, sub: &str| {
         group_title(ui, GROUP, pal);
         group(ui, pal, |ui| {

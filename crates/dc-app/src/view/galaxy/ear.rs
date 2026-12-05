@@ -159,11 +159,7 @@ pub fn ear_page(
         ));
     }
     let live = matches!(device.link, LinkState::Connected { .. });
-    let wear = device
-        .galaxy
-        .as_ref()
-        .map(|g| g.wear.as_slice())
-        .unwrap_or_default();
+    let wear = device.galaxy.as_ref().map_or_default(|g| g.wear.as_slice());
     let is = |part: Part, state: Worn| {
         wear.iter()
             .any(|w| w.part == part && worn(&w.reading) == state)
@@ -172,13 +168,13 @@ pub fn ear_page(
     let now = if !live {
         NOT_CONNECTED.to_owned()
     } else if left_out || right_out {
-        let line = out_line(left_out, right_out);
+        let out = out_line(left_out, right_out);
         match outcome {
             Some(Outcome::Paused { at }) => {
-                format!("{line} Music was paused at {}.", clock_time(at, tz))
+                format!("{out} Music was paused at {}.", clock_time(at, tz))
             }
             Some(Outcome::Pausing | Outcome::NothingPlaying | Outcome::Failed { .. }) | None => {
-                line.to_owned()
+                out.to_owned()
             }
         }
     } else if !wear.is_empty() && wear.iter().all(|w| worn(&w.reading) == Worn::In) {
