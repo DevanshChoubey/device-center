@@ -21,8 +21,7 @@ pub struct Notice {
     pub body: String,
 }
 
-/// One way to show notifications. The real ones are `DbusNotifier` (Linux), `ToastNotifier`
-/// (Windows) and [`ScriptNotifier`] (macOS); tests use fakes.
+/// One way to show notifications. The real one is [`DbusNotifier`]; tests use fakes.
 pub trait Notifier: Send {
     /// Whether the desktop has a notification service.
     ///
