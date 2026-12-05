@@ -7,6 +7,9 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- The tray menu mutes and unmutes each connected headset's microphone ("Mute microphone", "Unmute microphone"), changing
+  only when the sound system confirms.
+
 - Microphone page, on Linux, Windows and macOS. It shows whether the headset microphone is in use (call quality) and
   mutes it for apps on this computer. "Keep music quality" makes apps use another microphone, so the headset never
   drops to call quality: on Linux through WirePlumber (saved, for every headset), on macOS by switching the default

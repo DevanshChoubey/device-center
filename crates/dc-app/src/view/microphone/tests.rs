@@ -370,3 +370,79 @@ fn the_page_is_on_devices_whose_settings_are_drawn() {
     d.settings = dc_api::SettingsSupport::ReadingsOnly;
     assert!(!has_page(&d));
 }
+
+// derived-doc: design/mock/index.html `fMenuMic` (tray-menu, tray-menu-muted,
+// tray-menu-mic-wait, tray-menu-nomic; proposed 2026-12-06, G118) and `fTrayBtns` (when the
+// popover leaves out its button).
+#[test]
+fn the_tray_line_follows_the_mock() {
+    let d = studio_cans(72);
+    let line = |r: &Result<MicReading, DesktopError>, waiting: Option<Waiting>| {
+        tray_line(
+            &d,
+            MicState {
+                reading: Some(r),
+                waiting,
+                not_confirmed: None,
+            },
+        )
+    };
+    let on = |muted| {
+        Some(TrayMic {
+            muted,
+            enabled: true,
+        })
+    };
+    assert_eq!(
+        line(&Ok(reading(Some(call(false)), Keep::Off, true)), None),
+        on(false)
+    );
+    assert_eq!(
+        line(&Ok(reading(Some(call(true)), Keep::Off, true)), None),
+        on(true)
+    );
+    // A change waits: greyed out, with the confirmed value.
+    let mute = Some(Waiting {
+        control: Control::Mute,
+        to: true,
+    });
+    assert_eq!(
+        line(&Ok(reading(Some(call(false)), Keep::Off, true)), mute),
+        Some(TrayMic {
+            muted: false,
+            enabled: false
+        })
+    );
+    // Left out: kept, not listed, a sound system that cannot.
+    assert_eq!(
+        line(&Ok(reading(Some(music()), Keep::On, true)), None),
+        None
+    );
+    assert_eq!(line(&Ok(reading(None, Keep::Off, true)), None), None);
+    assert_eq!(line(&Err(DesktopError::NoService), None), None);
+    assert_eq!(line(&Err(DesktopError::NotOnThisSystem), None), None);
+    // Not read, or no answer: greyed out, and never claims muted.
+    let grey = Some(TrayMic {
+        muted: false,
+        enabled: false,
+    });
+    assert_eq!(
+        line(&Err(DesktopError::Refused("late".to_owned())), None),
+        grey
+    );
+    let none = MicState {
+        reading: None,
+        waiting: None,
+        not_confirmed: None,
+    };
+    assert_eq!(tray_line(&d, none), grey);
+    // Not connected, or no Microphone page: no line.
+    let mut lost = studio_cans(72);
+    lost.link = dc_core::LinkState::Lost {
+        at: at("2026-11-25T14:29:00Z"),
+    };
+    assert_eq!(tray_line(&lost, none), None);
+    let mut other = studio_cans(72);
+    other.settings = dc_api::SettingsSupport::ReadingsOnly;
+    assert_eq!(tray_line(&other, none), None);
+}
