@@ -3,18 +3,24 @@
 //! [`run`]); their output is parsed here and never logged (it holds addresses and device names).
 //!
 //! What is read (`pw-dump`'s JSON; derived-doc: PipeWire `spa/plugins/bluez5/bluez5-device.c`
-//! and WirePlumber `src/tools/wpctl.c`, see `docs/codec-capture.md`; pending the owner's capture):
+//! and WirePlumber `src/tools/wpctl.c`, see `docs/codec-capture.md`):
 //! - a headset is a `PipeWire:Interface:Device` with `device.api` `bluez5`, its address
 //!   `api.bluez5.address`, its active profile the name and index of its `Profile` param, and the
 //!   profiles it offers its `EnumProfile` param;
 //! - a music profile is `a2dp-sink-<codec>`, except for the codec the sound system ranks first,
 //!   whose profile is the bare `a2dp-sink`; a call profile starts `headset-head-unit`; `off` has
 //!   no audio;
-//! - the codec in use is `api.bluez5.codec` of the headset's audio node (`device.id` is the
-//!   headset's object id), an `Audio/Sink` first.
+//! - the codec in use is `api.bluez5.codec` of the headset's internal audio node (`device.id`
+//!   is the headset's object id; observed: `Audio/Sink/Internal`, and in a call
+//!   `Audio/Source/Internal` too), a sink first.
+//!
+//! The shape is observed (the owner's XM4 captures, PipeWire 1.6.2, 2026-12-06,
+//! `tests/fixtures/pw_dump_codec_*_observed.json`).
 //!
 //! A switch is `wpctl set-profile <headset object id> <profile index>` (WirePlumber saves it),
-//! confirmed only when the node's codec reads back as the one asked for.
+//! confirmed only when the node's codec reads back as the one asked for. `wpctl` exits 0 even
+//! when PipeWire refuses the switch (observed: "failed to switch codec (-19)" while a second
+//! headset held the AAC endpoint), so its success says nothing.
 
 use std::cmp::Reverse;
 
@@ -178,13 +184,12 @@ fn card(object: &Value, objects: &[Value], ids: &DeviceIds) -> Option<Card> {
     let active = profiles(params.get("Profile")?).into_iter().next()?;
     let mut music: Vec<Profile> = params
         .get("EnumProfile")
-        .map(profiles)
-        .unwrap_or_default()
+        .map_or_else(Vec::new, profiles)
         .into_iter()
         .filter(|p| p.name.starts_with(MUSIC))
         .collect();
     // The sound system's first choice first: the bare profile is that one by its name; the
-    // rest by priority, else by index (pending the capture: which order the sound system lists).
+    // rest by priority (observed: every profile has one), else by index.
     music.sort_by_key(|p| (p.name != MUSIC, Reverse((p.priority, p.index))));
     let codec = node_codec(objects, id);
     let link = if active.name == OFF {
@@ -208,24 +213,21 @@ fn card(object: &Value, objects: &[Value], ids: &DeviceIds) -> Option<Card> {
 
 /// A `Profile` or `EnumProfile` param's entries.
 fn profiles(param: &Value) -> Vec<Profile> {
-    param
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|e| {
-                    Some(Profile {
-                        index: e.get("index")?.as_i64()?,
-                        name: e.get("name")?.as_str()?.to_owned(),
-                        priority: e.get("priority").and_then(Value::as_i64),
-                    })
+    param.as_array().map_or_else(Vec::new, |entries| {
+        entries
+            .iter()
+            .filter_map(|e| {
+                Some(Profile {
+                    index: e.get("index")?.as_i64()?,
+                    name: e.get("name")?.as_str()?.to_owned(),
+                    priority: e.get("priority").and_then(Value::as_i64),
                 })
-                .collect()
-        })
-        .unwrap_or_default()
+            })
+            .collect()
+    })
 }
 
-/// `api.bluez5.codec` of the headset's audio node, an `Audio/Sink` before any other.
+/// `api.bluez5.codec` of the headset's audio nodes, a sink's before a source's.
 fn node_codec(objects: &[Value], device: u64) -> Option<Codec> {
     let mut nodes: Vec<(bool, &str)> = objects
         .iter()
@@ -235,7 +237,8 @@ fn node_codec(objects: &[Value], device: u64) -> Option<Codec> {
                 return None;
             }
             let codec = text(props, "api.bluez5.codec")?;
-            Some((text(props, "media.class") != Some("Audio/Sink"), codec))
+            let sink = text(props, "media.class").is_some_and(|c| c.starts_with("Audio/Sink"));
+            Some((!sink, codec))
         })
         .collect();
     nodes.sort_by_key(|(not_sink, _)| *not_sink);

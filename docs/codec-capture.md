@@ -1,10 +1,23 @@
 # Codec capture (Linux, PipeWire)
 
-The Linux codec reader (`crates/dc-desktop/src/codec/wireplumber.rs`) is built against PipeWire's
-documented shape (source, `derived-doc` below) and one earlier `observed` capture
-(`crates/dc-desktop/tests/fixtures/pw_dump_a2dp_observed.json`, trimmed for the microphone). The
-per-codec profile names, the node's codec name and how long a switch takes are **pending
-observation**. This note is what the owner runs to settle them. Agents do not run it.
+The Linux codec reader (`crates/dc-desktop/src/codec/wireplumber.rs`) was built against PipeWire's
+documented shape (source, `derived-doc` below) and then checked against the owner's captures of the
+WH-1000XM4 (PipeWire 1.6.2, Ubuntu 26.04.1, 2026-12-06), now its test fixtures
+(`crates/dc-desktop/tests/fixtures/pw_dump_codec_*_observed.json`). This note is what the owner
+runs to capture again (another headset, another PipeWire). Agents do not run it.
+
+## What the captures showed (observed, 2026-12-06)
+
+- The codec is on the headset's `Audio/Sink/Internal` node (and, in a call, its
+  `Audio/Source/Internal` node too); the plain `Audio/Sink` node carries none.
+- The XM4 offers `a2dp-sink` (LDAC, priority 134), `a2dp-sink-aac` (133), `a2dp-sink-sbc` (132)
+  and `a2dp-sink-sbc_xq` (131); calls `headset-head-unit` (mSBC) and `headset-head-unit-cvsd`.
+- Switches took 92 to 691 ms (AAC 645 ms, back to LDAC 691 ms). One was refused ("failed to switch codec (-19)": a second headset
+  held the AAC endpoint) while `wpctl` still exited 0, so only the read-back counts. The reader
+  waits 2 s.
+- The profile `off` leaves the headset connected with no codec node.
+- The node's `api.bluez5.profile` can lag (it said `a2dp-sink` while the device's `Profile` was
+  `a2dp-sink-aac`): the reader takes the profile from the device and only the codec from the node.
 
 ## What the reader assumes (derived-doc)
 
@@ -24,12 +37,13 @@ PipeWire `spa/plugins/bluez5/bluez5-device.c` and WirePlumber `src/tools/wpctl.c
   reader lists it as "Best available" (G121).
 - A switch is `wpctl set-profile <device id> <profile index>`; WirePlumber saves the choice. The
   reader confirms it only when the node's `api.bluez5.codec` reads back as the codec asked for,
-  reading every 200 ms for up to 6 s (pending: how long a switch takes).
+  reading every 200 ms for up to 2 s.
 
 ## What to capture
 
-On the Linux machine, with the WH-1000XM4 connected. Each capture is one `pw-dump`, masked at once;
-the raw file is deleted and never sent anywhere.
+On the Linux machine, with the headset connected. Each capture is one `pw-dump`, masked at once;
+the raw file is deleted and never sent anywhere. The masked file may be written anywhere (for
+example `~/dc-codec-capture/`) and copied into the fixtures afterwards.
 
 1. **Top codec**: music playing, the headset on the profile the system picked (expected: bare
    `a2dp-sink`, LDAC). File `pw_dump_codec_top_observed.json`.

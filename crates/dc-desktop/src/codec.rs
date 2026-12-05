@@ -6,14 +6,14 @@
 //! (rule A5), and one that does not read back is an error, never assumed.
 //!
 //! - Linux: WirePlumber, through `pw-dump` (read) and `wpctl set-profile` (write). See
-//!   [`WirePlumber`] and `docs/codec-capture.md` (the per-codec profile names are pending the
-//!   owner's capture).
+//!   `WirePlumber` (Linux only) and `docs/codec-capture.md` (its shape observed on the owner's XM4).
 //! - Windows and macOS: none. Both systems choose the codec themselves and offer apps no way to
 //!   read or change it, so [`for_this_system`] gives no backend and the app shows `codec-os`.
 //!
 //! Headsets are named by [`DeviceId`], never by address (rule D7).
 
 use std::collections::BTreeMap;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 use dc_core::DeviceId;
@@ -195,10 +195,12 @@ pub fn for_this_system(ids: DeviceIds) -> Option<Box<dyn Codecs>> {
     }
 }
 
-/// A switch is read back this many times, this far apart: the headset's audio node goes away
-/// and comes back while the link is set up again. Pending: how long a switch takes on the
-/// owner's XM4 (docs/codec-capture.md).
-pub(crate) const CONFIRM_TRIES: u32 = 30;
+/// A switch is read back this many times, this far apart (2 s): the headset's audio node goes
+/// away and comes back while the link is set up again. Observed on the owner's XM4 (PipeWire
+/// 1.6.2, 2026-12-06): 92 to 691 ms.
+#[cfg(target_os = "linux")]
+pub(crate) const CONFIRM_TRIES: u32 = 10;
+#[cfg(target_os = "linux")]
 pub(crate) const CONFIRM_EVERY: Duration = Duration::from_millis(200);
 
 #[cfg(test)]
