@@ -5,10 +5,25 @@
 //! icon is [`TrayEvent::Activate`] (the app opens or raises its window, ruling B 2026-12-05); the
 //! right-click menu holds the quick actions.
 //!
-//! Linux: `StatusNotifierItem` with a D-Bus menu, through `ksni` ([`SniTray`]). Stock GNOME has no
-//! tray host: starting then fails with [`DesktopError::NoService`].
+//! Linux: `StatusNotifierItem` with a D-Bus menu, through `ksni` (`SniTray`), on the desktop
+//! thread. Stock GNOME has no tray host: starting then fails with [`DesktopError::NoService`].
+//!
+//! Windows and macOS: `tray-icon` (`IconTray`), which must live on the app's main thread; the
+//! desktop thread reaches it through a [`TrayProxy`] (see [`main_thread_tray`]). The same crate on
+//! Linux would need GTK, so Linux keeps `ksni`.
 
 use std::sync::Arc;
+
+#[cfg(any(windows, target_os = "macos"))]
+mod icon_tray;
+mod main_thread;
+
+#[cfg(any(windows, target_os = "macos"))]
+pub use icon_tray::IconTray;
+pub use main_thread::{
+    MainTray, MenuLine, NativeTray, START_WAIT, TrayProxy, event_for, main_thread_tray, menu_lines,
+    rgba_of,
+};
 
 use crate::DesktopError;
 
@@ -85,7 +100,8 @@ pub enum TrayEvent {
 /// Where a backend sends its events. Called on the backend's own thread: it must not block.
 pub type EventSink = Arc<dyn Fn(TrayEvent) + Send + Sync>;
 
-/// One way to show a tray icon. The real one is [`SniTray`]; tests use fakes.
+/// One way to show a tray icon. The real ones are `SniTray` (Linux) and [`TrayProxy`] (Windows,
+/// macOS); tests use fakes.
 pub trait TrayBackend: Send {
     /// Shows the icon with `model`.
     ///
@@ -99,6 +115,23 @@ pub trait TrayBackend: Send {
 
     /// Takes the icon away. It can be started again.
     fn stop(&mut self);
+}
+
+/// This system's tray: on Linux `SniTray`, on its own; on Windows and macOS a [`TrayProxy`], and
+/// the [`MainTray`] the app keeps on its main thread and pumps (`wake` gets it to do so).
+#[must_use]
+pub fn for_this_system(wake: crate::service::Wake) -> (Box<dyn TrayBackend>, Option<MainTray>) {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let (proxy, host) =
+            main_thread_tray(Box::new(|| Box::new(IconTray::new())), wake, START_WAIT);
+        (Box::new(proxy), Some(host))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        drop(wake);
+        (Box::new(SniTray::default()), None)
+    }
 }
 
 #[cfg(target_os = "linux")]

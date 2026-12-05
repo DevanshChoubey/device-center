@@ -12,7 +12,7 @@ publish = false
 thiserror.workspace = true
 tracing.workspace = true
 
-# Linux only (ruling C, 2026-12-05): Windows and macOS have no backend yet, and say so.
+# Linux: ksni and zbus, no GTK.
 [target.'cfg(target_os = "linux")'.dependencies]
 # StatusNotifierItem tray icon and its menu. Unlicense: a per-crate exception in deny.toml
 # (coordinator ruling A, 2026-12-05). `async-io`, not tokio: the app starts no runtime, and the
@@ -20,6 +20,18 @@ tracing.workspace = true
 ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
 # org.freedesktop.Notifications. The same zbus the tree already builds (accesskit), on async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+# Windows and macOS (ruling C as revised by the owner, 2026-12-05: every system in the same PR).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Tray icon and its menu (MIT OR Apache-2.0). On Linux it would need GTK, so Linux keeps ksni.
+tray-icon = { version = "0.28", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# Toasts (MIT OR Apache-2.0). Windows only: its macOS backend compiles Objective-C, which the
+# Linux-hosted macOS check cannot build (rule D10); macOS uses `osascript`.
+notify-rust = { version = "4.19", default-features = false }
+# The per-user Run key for open at login (MIT).
+winreg = "0.56"
 
 [features]
 # `dc_desktop::fake`: in-memory tray, notifier and login item for front-end tests. Off by default.

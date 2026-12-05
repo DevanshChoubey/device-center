@@ -14,6 +14,9 @@ impl DcApp {
     pub fn from_core(core: AppCore) -> Self {
         Self {
             core: crate::CoreSlot::Owned(Box::new(core)),
+            tray_host: None,
+            close_mode: crate::CloseMode::Close,
+            visibility: crate::Visibility::Shown,
             waker: None,
             closed_to_tray: false,
             closing: false,
@@ -43,6 +46,20 @@ impl DcApp {
     /// in late.
     pub fn set_fitted(&mut self, fitted: bool) {
         self.fitted = fitted;
+    }
+
+    /// Closes to the tray as `mode` says, and starts hidden when `starts_hidden`, as Windows and
+    /// macOS do; the tests run it on any system.
+    pub fn set_close_mode(&mut self, mode: crate::CloseMode, starts_hidden: bool) {
+        self.close_mode = mode;
+        if starts_hidden && mode == crate::CloseMode::Hide {
+            self.visibility = crate::Visibility::StartsHidden;
+        }
+    }
+
+    /// Whether the window is hidden in the tray.
+    pub fn is_hidden(&self) -> bool {
+        self.visibility != crate::Visibility::Shown
     }
 
     /// The core, to read the devices and the route.

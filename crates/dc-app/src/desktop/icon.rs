@@ -7,7 +7,7 @@ const SOURCE: &str = include_str!("../../../../packaging/icon/device-center.svg"
 /// The sizes trays ask for most.
 const SIDES: [u32; 3] = [22, 32, 64];
 
-/// The icon in each of [`SIDES`]; a size that cannot be drawn is left out.
+/// The icon in each of the sizes `SIDES`; a size that cannot be drawn is left out.
 pub fn pictures() -> Vec<TrayIcon> {
     SIDES
         .iter()

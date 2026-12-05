@@ -377,7 +377,7 @@ impl AppCore {
     }
 
     /// Whether the app, running with no window, must open one: the tray failed for good or went
-    /// away, so it would be out of reach (gap G111).
+    /// away, so it would be out of reach (gap G112(b)).
     pub fn needs_window(&self) -> bool {
         !self.settings.prefs().tray || self.desktop.needs_window()
     }

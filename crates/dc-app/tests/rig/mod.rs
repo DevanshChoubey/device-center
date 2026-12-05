@@ -837,6 +837,60 @@ impl Rig {
         self.harness.step();
     }
 
+    /// Moves the clock and the manager's runtime `ms` on, taking the manager's events in, without
+    /// drawing (a page that keeps repainting, such as one closing its links, never settles).
+    #[expect(
+        clippy::unwrap_used,
+        reason = "test support: a step is a few milliseconds"
+    )]
+    pub fn drive_ms(&mut self, ms: i64) {
+        self.clock.advance(ms);
+        let wait = Duration::from_millis(u64::try_from(ms).unwrap());
+        self.rt.block_on(async move {
+            tokio::time::sleep(wait).await;
+            for _ in 0..32 {
+                tokio::task::yield_now().await;
+            }
+        });
+        self.harness.state_mut().core_mut().tick();
+    }
+
+    /// Draws one frame and returns the window commands the app sent in it.
+    pub fn step_commands(&mut self) -> Vec<egui::ViewportCommand> {
+        self.harness.step();
+        self.harness
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or_else(Vec::new, |v| v.commands.clone())
+    }
+
+    /// The window's close button: one frame with a close request; returns that frame's window
+    /// commands.
+    pub fn close_window(&mut self) -> Vec<egui::ViewportCommand> {
+        self.harness
+            .input_mut()
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .events
+            .push(egui::ViewportEvent::Close);
+        self.step_commands()
+    }
+
+    /// Closes to the tray as `mode` says (the Windows and macOS way is [`CloseMode::Hide`]), and
+    /// starts hidden when `starts_hidden`.
+    ///
+    /// [`CloseMode::Hide`]: dc_app::CloseMode::Hide
+    pub fn set_close_mode(&mut self, mode: dc_app::CloseMode, starts_hidden: bool) {
+        self.harness.state_mut().set_close_mode(mode, starts_hidden);
+    }
+
+    /// Whether the window is hidden in the tray.
+    pub fn is_hidden(&self) -> bool {
+        self.harness.state().is_hidden()
+    }
+
     /// Presses the (only) slider at its thumb and drags it past its right end, keeping the
     /// button down, then draws frames until idle. [`Rig::release_slider`] lets go.
     ///

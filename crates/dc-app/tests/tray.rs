@@ -299,6 +299,125 @@ fn the_tray_opens_settings_and_a_device_page() {
     assert_eq!(rig.route(), Route::Device(rig.device().id));
 }
 
+// ---- Windows and macOS: the window hides in the tray (its event loop runs the tray) ----
+
+fn hides(commands: &[egui::ViewportCommand]) -> bool {
+    commands.contains(&egui::ViewportCommand::Visible(false))
+}
+
+fn shows(commands: &[egui::ViewportCommand]) -> bool {
+    commands.contains(&egui::ViewportCommand::Visible(true))
+}
+
+#[test]
+fn closing_hides_the_window_in_the_tray_and_the_tray_brings_it_back() {
+    let mut rig = Rig::state("home.dark");
+    let remote = rig.mock_desktop();
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    // The fake's queue is bounded: take what the frames so far sent.
+    drop(remote.commands());
+    let commands = rig.close_window();
+    assert!(
+        commands.contains(&egui::ViewportCommand::CancelClose),
+        "{commands:?}"
+    );
+    assert!(hides(&commands), "{commands:?}");
+    assert!(rig.is_hidden());
+    assert!(rig.core().close_keeps_running(), "the links stay up");
+    rig.step();
+    // The one-time notice, as on Linux.
+    let notices = |r: &dc_api::desktop::fake::Remote| {
+        r.commands()
+            .iter()
+            .filter(|c| matches!(c, Command::Notify(_)))
+            .count()
+    };
+    let mut sent = notices(&remote);
+    assert_eq!(sent, 1);
+    // Hidden again later: no second notice.
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::Activate)));
+    let commands = rig.step_commands();
+    assert!(shows(&commands), "{commands:?}");
+    assert!(!rig.is_hidden());
+    rig.close_window();
+    assert!(rig.is_hidden());
+    rig.step();
+    sent += notices(&remote);
+    assert_eq!(sent, 1);
+}
+
+#[test]
+fn a_hidden_window_comes_back_when_the_tray_fails() {
+    let mut rig = Rig::state("home.dark");
+    let remote = rig.use_desktop(
+        vec![Event::Notifier(Ok(())), Event::Tray(TrayStatus::Shown)],
+        false,
+    );
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    rig.close_window();
+    assert!(rig.is_hidden());
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::HostGone)));
+    let commands = rig.step_commands();
+    assert!(shows(&commands), "{commands:?}");
+    assert!(!rig.is_hidden());
+}
+
+#[test]
+fn a_window_that_starts_in_the_tray_hides_unless_the_tray_cannot_show() {
+    let mut rig = Rig::state("home.dark");
+    drop(rig.mock_desktop());
+    rig.set_close_mode(dc_app::CloseMode::Hide, true);
+    assert!(hides(&rig.step_commands()));
+    assert!(rig.is_hidden());
+
+    // With no tray (here: none at all) the window stays up.
+    let mut rig = Rig::state("home.dark");
+    rig.set_close_mode(dc_app::CloseMode::Hide, true);
+    let commands = rig.step_commands();
+    assert!(!hides(&commands), "{commands:?}");
+    assert!(!rig.is_hidden());
+}
+
+#[test]
+fn quit_from_the_tray_closes_a_hidden_window() {
+    let mut rig = Rig::state("home.dark");
+    let remote = rig.mock_desktop();
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    rig.close_window();
+    let menu = last_menu(&remote.commands()).unwrap();
+    let quit = menu
+        .iter()
+        .find_map(|i| match i {
+            TrayItem::Action { label, action, .. } if label == "Quit" => Some(*action),
+            TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
+        })
+        .unwrap();
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::Action(quit))));
+    let mut closed = false;
+    for _ in 0..200 {
+        rig.drive_ms(50);
+        if rig.step_commands().contains(&egui::ViewportCommand::Close) {
+            closed = true;
+            break;
+        }
+    }
+    assert!(closed, "Quit closes the window once the links are closed");
+    assert!(!rig.core().close_keeps_running());
+}
+
+#[test]
+fn on_linux_closing_lets_the_window_close_and_hides_nothing() {
+    let mut rig = Rig::state("home.dark");
+    drop(rig.mock_desktop());
+    let commands = rig.close_window();
+    assert!(
+        !commands.contains(&egui::ViewportCommand::CancelClose),
+        "{commands:?}"
+    );
+    assert!(!hides(&commands));
+    assert!(!rig.is_hidden());
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use dc_api::desktop::fake::Remote;

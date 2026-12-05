@@ -1,7 +1,7 @@
 //! The tray popover (design/mock/index.html `trayHtml`, `fTrayBtns`, CSS :390-407 and :547-551;
 //! New features approved by the owner 2026-12-05). Built and snapshot-tested, not shown: no Linux
 //! tray places a window beside its icon, so Linux shows the text menu (coordinator ruling B,
-//! 2026-12-05; gap G111). The mute button comes with the Microphone feature.
+//! 2026-12-05; gap G114). The mute button comes with the Microphone feature.
 //!
 //! The painter only reports what was clicked ([`PopClick`]); it sends nothing.
 

@@ -1,4 +1,5 @@
-//! Open at login: an XDG autostart entry (Linux).
+//! Open at login: an XDG autostart entry (Linux), a `Run` key value (Windows,
+//! [`RunKeyLogin`]) or a `LaunchAgent` (macOS, [`LaunchAgent`]).
 //!
 //! The switch shows what the system reports, read back from the file after every change: a change
 //! counts only once the read-back agrees (rule A5's spirit for the operating system). The entry
@@ -16,6 +17,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::DesktopError;
+
+mod launch_agent;
+mod run_key;
+
+pub use launch_agent::{LAUNCH_AGENT_LABEL, LaunchAgent, launch_agents_dir};
+#[cfg(windows)]
+pub use run_key::WinRunKey;
+pub use run_key::{RUN_KEY_PATH, RUN_VALUE, RunKey, RunKeyLogin, run_command};
 
 /// The argument that starts the app in the tray, with no window.
 pub const TRAY_ARG: &str = "--tray";
@@ -196,6 +205,38 @@ fn exec_arg(program: &Path) -> Result<String, DesktopError> {
         text.to_owned()
     };
     Ok(arg.replace('\\', "\\\\").replace('%', "%%"))
+}
+
+/// What the app reads from its environment for [`for_this_system`]; nothing here reads it.
+#[derive(Debug, Clone, Default)]
+pub struct LoginEnv {
+    /// The program to start: the running executable, or an `AppImage`'s own file.
+    pub program: Option<PathBuf>,
+    /// `$XDG_CONFIG_HOME` (Linux).
+    pub xdg_config_home: Option<std::ffi::OsString>,
+    /// `$HOME` (Linux, macOS).
+    pub home: Option<std::ffi::OsString>,
+}
+
+/// This system's way to open at login: an XDG autostart entry (Linux), the `Run` key (Windows),
+/// a `LaunchAgent` (macOS). `None` when the program or the folder is not known.
+#[must_use]
+pub fn for_this_system(env: &LoginEnv) -> Option<Box<dyn LoginItem>> {
+    let program = env.program.clone()?;
+    #[cfg(windows)]
+    {
+        Some(Box::new(RunKeyLogin::new(WinRunKey, program)))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let dir = launch_agents_dir(env.home.as_deref())?;
+        Some(Box::new(LaunchAgent::new(dir, program)))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let dir = autostart_dir(env.xdg_config_home.as_deref(), env.home.as_deref())?;
+        Some(Box::new(XdgAutostart::new(dir, program)))
+    }
 }
 
 #[cfg(test)]

@@ -111,18 +111,162 @@ fn a_program_path_with_a_line_break_is_refused_and_nothing_is_written() {
 fn the_folder_follows_xdg_config_home_then_home_and_ignores_relative_values() {
     let dir =
         |c: Option<&str>, h: Option<&str>| autostart_dir(c.map(OsStr::new), h.map(OsStr::new));
+    // Absolute on every system the tests run on (`/c` is not absolute on Windows).
+    let root = std::env::temp_dir();
+    let (c, h) = (root.join("c"), root.join("h"));
+    let (c, h) = (c.to_str().unwrap(), h.to_str().unwrap());
+    assert_eq!(dir(Some(c), Some(h)), Some(Path::new(c).join("autostart")));
     assert_eq!(
-        dir(Some("/c"), Some("/h")),
-        Some(PathBuf::from("/c/autostart"))
+        dir(None, Some(h)),
+        Some(Path::new(h).join(".config").join("autostart"))
     );
     assert_eq!(
-        dir(None, Some("/h")),
-        Some(PathBuf::from("/h/.config/autostart"))
-    );
-    assert_eq!(
-        dir(Some("rel"), Some("/h")),
-        Some(PathBuf::from("/h/.config/autostart"))
+        dir(Some("rel"), Some(h)),
+        Some(Path::new(h).join(".config").join("autostart"))
     );
     assert_eq!(dir(Some(""), None), None);
     assert_eq!(dir(None, Some("rel")), None);
+}
+
+// ---- macOS: LaunchAgent ----
+
+fn agent(dir: &Path) -> LaunchAgent {
+    LaunchAgent::new(
+        dir.join("LaunchAgents"),
+        PathBuf::from("/Applications/Device Center.app/Contents/MacOS/device-center"),
+    )
+}
+
+#[test]
+fn a_launch_agent_turns_on_and_off_and_reads_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let login = agent(tmp.path());
+    assert_eq!(login.read(), Ok(LoginState::Off));
+    login.set(true).unwrap();
+    assert_eq!(login.read(), Ok(LoginState::On));
+    let file = tmp
+        .path()
+        .join("LaunchAgents")
+        .join(format!("{LAUNCH_AGENT_LABEL}.plist"));
+    let text = std::fs::read_to_string(&file).unwrap();
+    // derived-doc: launchd.plist(5) (Label, ProgramArguments, RunAtLoad), macOS man page,
+    // 2026-12-05: the program and the tray argument, one string each, so the space needs no
+    // quoting.
+    assert!(text.contains(
+        "<string>/Applications/Device Center.app/Contents/MacOS/device-center</string>\n\t\t<string>--tray</string>"
+    ));
+    assert!(text.contains("<key>RunAtLoad</key>\n\t<true/>"));
+    assert!(text.contains(&format!("<string>{LAUNCH_AGENT_LABEL}</string>")));
+    login.set(false).unwrap();
+    assert_eq!(login.read(), Ok(LoginState::Off));
+    assert!(!file.exists());
+    // Off twice is no error.
+    login.set(false).unwrap();
+}
+
+#[test]
+fn a_disabled_launch_agent_is_blocked_and_left_alone() {
+    // derived-doc: launchd.plist(5), "Disabled <boolean>": launchd does not load a job whose
+    // Disabled key is true.
+    let tmp = tempfile::tempdir().unwrap();
+    let login = agent(tmp.path());
+    let dir = tmp.path().join("LaunchAgents");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{LAUNCH_AGENT_LABEL}.plist"));
+    let text = "<plist><dict><key>Disabled</key>\n  <true/></dict></plist>";
+    std::fs::write(&file, text).unwrap();
+    assert_eq!(login.read(), Ok(LoginState::Blocked));
+    assert_eq!(login.set(false), Err(DesktopError::Blocked));
+    assert_eq!(login.set(true), Err(DesktopError::Blocked));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    std::fs::write(&file, "<key>Disabled</key><false/>").unwrap();
+    assert_eq!(login.read(), Ok(LoginState::On));
+}
+
+#[test]
+fn a_launch_agent_escapes_the_path_as_xml() {
+    let login = LaunchAgent::new(PathBuf::from("x"), PathBuf::from("/A&B/<c>"));
+    assert!(
+        login
+            .plist()
+            .unwrap()
+            .contains("<string>/A&amp;B/&lt;c&gt;</string>")
+    );
+}
+
+#[test]
+fn the_launch_agents_folder_is_under_an_absolute_home() {
+    let home = std::env::temp_dir();
+    assert_eq!(
+        launch_agents_dir(Some(home.as_os_str())),
+        Some(home.join("Library").join("LaunchAgents"))
+    );
+    assert_eq!(launch_agents_dir(Some(OsStr::new("rel"))), None);
+    assert_eq!(launch_agents_dir(None), None);
+}
+
+// ---- Windows: the Run key ----
+
+#[derive(Default, Clone)]
+struct FakeRunKey(std::sync::Arc<std::sync::Mutex<Option<String>>>);
+
+impl RunKey for FakeRunKey {
+    fn get(&self) -> Result<Option<String>, DesktopError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    fn put(&self, command: &str) -> Result<(), DesktopError> {
+        *self.0.lock().unwrap() = Some(command.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self) -> Result<(), DesktopError> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+#[test]
+fn the_run_key_value_turns_on_and_off_and_reads_back() {
+    let key = FakeRunKey::default();
+    let program = PathBuf::from(r"C:\Program Files\Device Center\device-center.exe");
+    let login = RunKeyLogin::new(key.clone(), program);
+    assert_eq!(login.read(), Ok(LoginState::Off));
+    login.set(true).unwrap();
+    assert_eq!(login.read(), Ok(LoginState::On));
+    // derived-doc: "Run and RunOnce Registry Keys" (Microsoft Learn, 2026-12-05): the value is a
+    // command line; a path with spaces is quoted.
+    assert_eq!(
+        key.get().unwrap().as_deref(),
+        Some(r#""C:\Program Files\Device Center\device-center.exe" --tray"#)
+    );
+    login.set(false).unwrap();
+    assert_eq!(login.read(), Ok(LoginState::Off));
+}
+
+#[test]
+fn a_program_path_that_cannot_be_quoted_is_refused_and_nothing_is_written() {
+    let key = FakeRunKey::default();
+    let login = RunKeyLogin::new(key.clone(), PathBuf::from("C:\\a\"b.exe"));
+    assert!(matches!(login.set(true), Err(DesktopError::Io(_))));
+    assert_eq!(key.get(), Ok(None));
+    assert!(run_command(Path::new("C:\\x\nb")).is_err());
+}
+
+#[test]
+fn each_system_picks_its_own_way_and_needs_the_program() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = LoginEnv {
+        program: None,
+        xdg_config_home: Some(tmp.path().as_os_str().to_owned()),
+        home: Some(tmp.path().as_os_str().to_owned()),
+    };
+    assert!(for_this_system(&env).is_none());
+    // Building one reads and writes nothing.
+    let env = LoginEnv {
+        program: Some(PathBuf::from("dc")),
+        ..env
+    };
+    assert!(for_this_system(&env).is_some());
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
 }

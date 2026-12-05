@@ -1,7 +1,8 @@
 /// Why a desktop part did not work. The text never carries a device name or address.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DesktopError {
-    /// This system has no backend for it yet (Windows and macOS, ruling C).
+    /// This system has no backend for it (a build for a system the app does not ship for, or an
+    /// app run that started none, such as a replay).
     #[error("not on this system yet")]
     NotOnThisSystem,
     /// There is no desktop session bus to talk to.

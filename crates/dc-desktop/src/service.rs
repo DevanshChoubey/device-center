@@ -83,30 +83,39 @@ pub struct Backends {
 }
 
 impl Backends {
-    /// This system's backends: on Linux the session bus's notification service, the
-    /// `StatusNotifierItem` tray and `login` (the caller builds it, so nothing here reads the
-    /// environment); elsewhere none yet. Connecting to the bus may take a moment: give it to
+    /// This system's backends, with the `login` item and `tray` the caller built (so nothing here
+    /// reads the environment, and the tray of Windows and macOS can be a [`TrayProxy`] to the
+    /// app's main thread). Notifications: the session bus's service on Linux, toasts on Windows,
+    /// `osascript` on macOS. Connecting to the bus may take a moment: give this to
     /// [`Desktop::start`], which calls it on the desktop thread.
-    #[cfg(target_os = "linux")]
+    ///
+    /// [`TrayProxy`]: crate::tray::TrayProxy
     #[must_use]
-    pub fn system(login: Option<crate::login::XdgAutostart>) -> Self {
-        let notifier: Box<dyn Notifier> = match crate::notify::DbusNotifier::connect() {
-            Ok(notifier) => Box::new(notifier),
-            Err(error) => Box::new(crate::notify::Unavailable(error)),
-        };
+    pub fn system(login: Option<Box<dyn LoginItem>>, tray: Box<dyn TrayBackend>) -> Self {
         Self {
-            notifier: Some(notifier),
-            login: login.map(|l| Box::new(l) as Box<dyn LoginItem>),
-            tray: Some(Box::new(crate::tray::SniTray::default())),
+            notifier: Some(system_notifier()),
+            login,
+            tray: Some(tray),
         }
     }
+}
 
-    /// This system's backends: none yet on Windows and macOS (ruling C, 2026-12-05).
-    #[cfg(not(target_os = "linux"))]
-    #[must_use]
-    pub fn system(_login: Option<crate::login::XdgAutostart>) -> Self {
-        Self::default()
+#[cfg(target_os = "linux")]
+fn system_notifier() -> Box<dyn Notifier> {
+    match crate::notify::DbusNotifier::connect() {
+        Ok(notifier) => Box::new(notifier),
+        Err(error) => Box::new(crate::notify::Unavailable(error)),
     }
+}
+
+#[cfg(windows)]
+fn system_notifier() -> Box<dyn Notifier> {
+    Box::new(crate::notify::ToastNotifier)
+}
+
+#[cfg(target_os = "macos")]
+fn system_notifier() -> Box<dyn Notifier> {
+    Box::new(crate::notify::ScriptNotifier)
 }
 
 /// The app's end of the desktop thread.

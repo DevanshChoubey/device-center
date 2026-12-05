@@ -1,9 +1,14 @@
 //! Notifications: low-battery alerts and the one-time "still running" notice.
 //!
-//! Linux: `org.freedesktop.Notifications` on the session bus ([`DbusNotifier`]). A desktop with no
-//! such service is told apart from one that refused ([`DesktopError::NoService`]). Whether the user
-//! turned notifications off for this app cannot be read on Linux (gap G111): the service accepts
-//! the call and shows nothing.
+//! - Linux: `org.freedesktop.Notifications` on the session bus (`DbusNotifier`). A desktop with no
+//!   such service is told apart from one that refused ([`DesktopError::NoService`]).
+//! - Windows: a toast, through `notify-rust` (`ToastNotifier`).
+//! - macOS: `display notification`, run by `osascript` ([`ScriptNotifier`]). `notify-rust`'s macOS
+//!   backend compiles Objective-C, which the Linux-hosted macOS check cannot build (rule D10), and
+//!   the system's own API needs `unsafe` code.
+//!
+//! Whether the user turned notifications off for this app cannot be read on any of them (gap
+//! G112): the system accepts the notice and may show nothing.
 
 use crate::DesktopError;
 
@@ -32,8 +37,10 @@ pub trait Notifier: Send {
 }
 
 /// A notifier that cannot work, and says why on every call (no session bus, for one).
+#[cfg(target_os = "linux")]
 pub(crate) struct Unavailable(pub(crate) DesktopError);
 
+#[cfg(target_os = "linux")]
 impl Notifier for Unavailable {
     fn probe(&self) -> Result<(), DesktopError> {
         Err(self.0.clone())
@@ -46,6 +53,95 @@ impl Notifier for Unavailable {
 
 #[cfg(target_os = "linux")]
 pub use linux::DbusNotifier;
+#[cfg(windows)]
+pub use windows::ToastNotifier;
+
+/// The program that runs the script on macOS.
+pub const OSASCRIPT: &str = "/usr/bin/osascript";
+
+/// macOS notifications: `AppleScript`'s `display notification` (Standard Additions), run by
+/// [`OSASCRIPT`]. The text goes in as arguments, never into the script, so no name can change
+/// what runs. Blocking: call it from the desktop thread.
+#[derive(Debug, Clone, Default)]
+pub struct ScriptNotifier;
+
+impl ScriptNotifier {
+    /// The arguments for `osascript` that show `notice`. A fixed first argument ends the
+    /// program's options, so text that starts with `-` is never read as one.
+    #[must_use]
+    pub fn args(notice: &Notice) -> Vec<String> {
+        [
+            "-e",
+            "on run argv",
+            "-e",
+            "display notification (item 3 of argv) with title (item 2 of argv)",
+            "-e",
+            "end run",
+            "device-center",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .chain([notice.summary.clone(), notice.body.clone()])
+        .collect()
+    }
+}
+
+impl Notifier for ScriptNotifier {
+    fn probe(&self) -> Result<(), DesktopError> {
+        if std::path::Path::new(OSASCRIPT).is_file() {
+            Ok(())
+        } else {
+            Err(DesktopError::NoService)
+        }
+    }
+
+    fn notify(&self, notice: &Notice) -> Result<(), DesktopError> {
+        let status = std::process::Command::new(OSASCRIPT)
+            .args(Self::args(notice))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(DesktopError::Refused(format!(
+                "osascript ended with {status}"
+            )))
+        }
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::{Notice, Notifier};
+    use crate::DesktopError;
+
+    /// The app's name, as the toast shows it.
+    const APP_NAME: &str = "Device Center";
+
+    /// Windows toasts through `notify-rust`. Blocking: call it from the desktop thread.
+    #[derive(Debug, Clone, Default)]
+    pub struct ToastNotifier;
+
+    impl Notifier for ToastNotifier {
+        fn probe(&self) -> Result<(), DesktopError> {
+            // Windows 10 and later always have the toast service; whether this app's toasts are
+            // turned off cannot be read (gap G112).
+            Ok(())
+        }
+
+        fn notify(&self, notice: &Notice) -> Result<(), DesktopError> {
+            notify_rust::Notification::new()
+                .appname(APP_NAME)
+                .summary(&notice.summary)
+                .body(&notice.body)
+                .show()
+                .map(drop)
+                .map_err(|e| DesktopError::Refused(e.to_string()))
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -123,5 +219,25 @@ mod linux {
                 .map(drop)
                 .map_err(|e| error_of(&e))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_script_takes_the_text_as_arguments() {
+        let notice = Notice {
+            summary: "-Studio \"Cans\" battery is low".to_owned(),
+            body: "10% left, read at 14:32.".to_owned(),
+        };
+        let args = ScriptNotifier::args(&notice);
+        assert_eq!(args.len(), 9);
+        assert_eq!(args[6], "device-center");
+        assert_eq!(args[7], notice.summary);
+        assert_eq!(args[8], notice.body);
+        // The script is fixed: no text of the notice is in it.
+        assert!(args[..6].iter().all(|a| !a.contains("Cans")));
     }
 }

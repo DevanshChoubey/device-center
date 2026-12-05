@@ -45,6 +45,7 @@ use crate::single::{Front, Start};
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
 use crate::window::Chrome;
+use dc_api::desktop::tray::MainTray;
 
 /// The core a window draws: its own (tests), or the app's, lent for the window's life.
 enum CoreSlot<'a> {
@@ -79,9 +80,50 @@ impl DerefMut for CoreSlot<'_> {
 /// The app with a core of its own, as the tests build it.
 pub type DcApp = Window<'static>;
 
+/// What closing the window to the tray does to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseMode {
+    /// The window really closes, and a new one opens from the tray (Linux: Wayland cannot hide
+    /// a window, and the tray runs on its own thread).
+    Close,
+    /// The window hides and stays (Windows, macOS): the tray lives on the window's event loop,
+    /// which must keep running.
+    Hide,
+}
+
+impl CloseMode {
+    /// This system's way.
+    #[must_use]
+    pub fn for_this_system() -> Self {
+        if cfg!(any(windows, target_os = "macos")) {
+            Self::Hide
+        } else {
+            Self::Close
+        }
+    }
+}
+
+/// Whether the window is on screen ([`CloseMode::Hide`] hides it in the tray).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Visibility {
+    /// On screen.
+    Shown,
+    /// Hidden in the tray.
+    Hidden,
+    /// It started in the tray: it hides after its first frame (eframe shows every window once it
+    /// painted).
+    StartsHidden,
+}
+
 /// One window of the app: an [`AppCore`] drawn with egui.
 pub struct Window<'a> {
     core: CoreSlot<'a>,
+    /// The Windows and macOS tray, which lives on this thread; pumped every frame.
+    tray_host: Option<&'a mut MainTray>,
+    /// What closing to the tray does.
+    close_mode: CloseMode,
+    /// Whether the window is on screen or hidden in the tray ([`CloseMode::Hide`]).
+    visibility: Visibility,
     /// Told when the window opens and closes, so wakes reach the window while it is open.
     waker: Option<Waker>,
     /// The window closed to the tray this time (the one-time notice was considered).
@@ -113,6 +155,9 @@ impl<'a> Window<'a> {
         waker.attach(&cc.egui_ctx);
         Self {
             core: CoreSlot::Lent(core),
+            tray_host: None,
+            close_mode: CloseMode::Close,
+            visibility: Visibility::Shown,
             waker: Some(waker.clone()),
             closed_to_tray: false,
             closing: false,
@@ -123,16 +168,67 @@ impl<'a> Window<'a> {
         }
     }
 
+    /// The window with this system's tray host (Windows, macOS), closing to the tray as
+    /// `mode` says, and hidden from its first frame when it `starts_hidden` in the tray.
+    #[must_use]
+    pub fn in_tray(
+        mut self,
+        tray_host: Option<&'a mut MainTray>,
+        mode: CloseMode,
+        starts_hidden: bool,
+    ) -> Self {
+        self.tray_host = tray_host;
+        self.close_mode = mode;
+        if starts_hidden && mode == CloseMode::Hide {
+            self.visibility = Visibility::StartsHidden;
+        }
+        self
+    }
+
     /// Acts on what the tray asked: bring the window to the front, or quit (which closes the
     /// links first, as a close does).
     fn window_asks(&mut self, ctx: &egui::Context) {
         for ask in self.core.take_window_asks() {
             match ask {
-                WindowAsk::Open => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
+                WindowAsk::Open => self.bring_up(ctx),
                 WindowAsk::Quit => self.closing = true,
+            }
+        }
+    }
+
+    /// Shows the window if it was hidden, and brings it to the front.
+    fn bring_up(&mut self, ctx: &egui::Context) {
+        if self.visibility != Visibility::Shown {
+            self.visibility = Visibility::Shown;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Hides the window in the tray ([`CloseMode::Hide`]).
+    fn hide(&mut self, ctx: &egui::Context) {
+        self.visibility = Visibility::Hidden;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    }
+
+    /// The window that started in the tray hides as soon as eframe has shown it, and a hidden
+    /// window comes back when the app is out of reach without it (the tray failed or the switch
+    /// is off).
+    fn keep_hidden_or_show(&mut self, ctx: &egui::Context) {
+        match self.visibility {
+            Visibility::Hidden | Visibility::StartsHidden if self.core.needs_window() => {
+                self.bring_up(ctx);
+            }
+            Visibility::Shown | Visibility::Hidden => {}
+            Visibility::StartsHidden => {
+                // eframe shows a window after its first painted frame: hide it after that one.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                if ctx.cumulative_pass_nr() >= 1 {
+                    self.visibility = Visibility::Hidden;
+                } else {
+                    ctx.request_repaint();
+                }
             }
         }
     }
@@ -178,12 +274,21 @@ impl<'a> Window<'a> {
         if !(requested || self.closing) {
             return;
         }
-        // Closing to the tray: the window goes, the links stay (feature 2). The request is left
-        // standing and closes the window.
+        // Closing to the tray: the window goes, the links stay (feature 2). Linux: the request is
+        // left standing and closes the window. Windows and macOS: the window hides.
         if requested && !self.closing && self.core.close_keeps_running() {
-            if !self.closed_to_tray {
-                self.closed_to_tray = true;
-                self.core.closed_to_tray();
+            match self.close_mode {
+                CloseMode::Close => {
+                    if !self.closed_to_tray {
+                        self.closed_to_tray = true;
+                        self.core.closed_to_tray();
+                    }
+                }
+                CloseMode::Hide => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    self.hide(ctx);
+                    self.core.closed_to_tray();
+                }
             }
             return;
         }
@@ -228,8 +333,15 @@ impl Drop for Window<'_> {
 
 impl eframe::App for Window<'_> {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The Windows and macOS tray acts on what the desktop thread asked, on this thread.
+        if let Some(host) = self.tray_host.as_deref_mut() {
+            host.pump();
+        }
         let outcome = self.core.tick();
         self.window_asks(ctx);
+        if self.close_mode == CloseMode::Hide {
+            self.keep_hidden_or_show(ctx);
+        }
         self.fit_to_monitor(ctx);
         self.handle_close(ctx);
         // A closing window is no answer to a second start.
@@ -270,32 +382,37 @@ impl eframe::App for Window<'_> {
     }
 }
 
-/// The desktop's tray, notifications and open at login, on their own thread. A replay runs
-/// beside the app and shows none of them.
-fn system_desktop(args: &Args, waker: &Waker) -> DesktopHub {
+/// The desktop's tray, notifications and open at login, on their own thread, and the tray's
+/// main-thread end on Windows and macOS. A replay runs beside the app and shows none of them.
+fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>) {
     let now = Instant::now();
     if args.is_replay() {
-        return DesktopHub::new(Desktop::none(), now);
+        return (DesktopHub::new(Desktop::none(), now), None);
     }
-    let login = login_item();
+    let login = dc_api::desktop::login::for_this_system(&login_env());
+    let (tray, host) = dc_api::desktop::tray::for_this_system(waker.repaint());
     let wake = waker.repaint();
-    DesktopHub::new(Desktop::start(move || Backends::system(login), wake), now)
-        .with_icons(desktop::icon::pictures())
+    let hub = DesktopHub::new(
+        Desktop::start(move || Backends::system(login, tray), wake),
+        now,
+    )
+    .with_icons(desktop::icon::pictures());
+    (hub, host)
 }
 
-/// The autostart entry: the XDG folder, and the program to start, read here once (the backend
-/// itself reads neither). An `AppImage` is started through its own file, not the folder it is
-/// mounted at for this run.
-fn login_item() -> Option<dc_api::desktop::login::XdgAutostart> {
-    let dir = dc_api::desktop::login::autostart_dir(
-        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-        std::env::var_os("HOME").as_deref(),
-    )?;
+/// What open at login needs from the environment, read here once (the backends read none of
+/// it). An `AppImage` is started through its own file, not the folder it is mounted at for this
+/// run.
+fn login_env() -> dc_api::desktop::login::LoginEnv {
     let program = std::env::var_os("APPIMAGE")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| std::env::current_exe().ok())?;
-    Some(dc_api::desktop::login::XdgAutostart::new(dir, program))
+        .or_else(|| std::env::current_exe().ok());
+    dc_api::desktop::login::LoginEnv {
+        program,
+        xdg_config_home: std::env::var_os("XDG_CONFIG_HOME"),
+        home: std::env::var_os("HOME"),
+    }
 }
 
 /// Runs the app until it quits. When it already runs, brings that window to the front instead.
@@ -327,21 +444,31 @@ pub fn run(args: &Args) -> eframe::Result {
     let stored = dir
         .as_deref()
         .map_or_else(prefs::Prefs::default, prefs::Prefs::load);
+    let (hub, mut tray_host) = system_desktop(args, &waker);
     let mut core = AppCore::new(boot, clock, tz)
         .with_prefs(stored, dir)
         .with_bluetooth(bluetooth_settings::Detection::start())
-        .with_desktop(system_desktop(args, &waker));
-    let window_first = !(args.tray && stored.tray) || args.is_replay();
+        .with_desktop(hub);
+    let in_tray = args.tray && stored.tray && !args.is_replay();
+    let mode = CloseMode::for_this_system();
+    // Linux starts in the tray with no window; Windows and macOS need the window's event loop
+    // for their tray, so the window opens and hides at once.
+    let window_first = !in_tray || mode == CloseMode::Hide;
     run_loop::run(&mut core, &sleeper, &front, window_first, |core| {
         let options = eframe::NativeOptions {
             viewport: window::viewport(),
             ..eframe::NativeOptions::default()
         };
         let (waker, front) = (&waker, front.clone());
+        let host = tray_host.as_mut();
         eframe::run_native(
             "Device Center",
             options,
-            Box::new(move |cc| Ok(Box::new(Window::open(cc, core, waker, front)))),
+            Box::new(move |cc| {
+                Ok(Box::new(
+                    Window::open(cc, core, waker, front).in_tray(host, mode, in_tray),
+                ))
+            }),
         )
     })
 }

@@ -1,7 +1,7 @@
 //! The tray popover (design/mock/index.html `trayHtml`, `fTrayBtns`; New features approved by
 //! the owner 2026-12-05), as a view. Built and tested, not shown yet: Linux trays show the text
 //! menu (`desktop::menu`), and no Linux tray places a window beside its icon (coordinator ruling
-//! B, 2026-12-05; gap G111).
+//! B, 2026-12-05; gap G114).
 //!
 //! Each device keeps Home's card (name, batteries, freshness, button), so the popover never shows
 //! what Home would not (rules A1, A2).

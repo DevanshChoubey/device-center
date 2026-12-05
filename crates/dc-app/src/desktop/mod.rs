@@ -274,7 +274,7 @@ impl DesktopHub {
     }
 
     /// Whether the app has no way back without a window: the tray failed for good, or its tray
-    /// went away (gap G111: the window opens again).
+    /// went away (gap G112(b): the window opens again).
     pub fn needs_window(&self) -> bool {
         match &self.tray {
             Tray::Shown => self.host_gone,
