@@ -53,6 +53,22 @@ fn air7_features(game: u8, spatial: u8) -> (Vec<u8>, Vec<u8>) {
     (feature_request(&AIR7_IDS), feature_reply(&pairs))
 }
 
+/// The read-back of noise control again, a second after each answer: what it asks for until the 5 s are over.
+fn asked_again(
+    mut script: Script,
+    command: u16,
+    request: &[u8],
+    reply: &[u8],
+    first: u64,
+) -> Script {
+    for i in 0..4 {
+        let mut again = step(command, request, reply);
+        again.at = Some(first + i * 1010);
+        script = script.push_step(again);
+    }
+    script
+}
+
 async fn write(
     script: &Script,
     setting: OppoSetting,
@@ -132,9 +148,12 @@ async fn a_read_back_of_another_value_is_not_confirmed_and_shown() {
     let script = Script::air7()
         .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
         .push_step(noise_get(Some(&[0, 1, 1, 8])));
-    let (_h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    let script = asked_again(script, 0x010C, &[1, 1], &[0, 1, 1, 8], 2030);
+    let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
     assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(oppo(&s).noise_control, confirmed(high(), snapshot_at(1030)));
+    assert_eq!(oppo(&s).noise_control, confirmed(high(), snapshot_at(5070)));
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]
@@ -255,19 +274,19 @@ async fn feature_write_reads_back_model_list() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn spatial_sends_both_commands() {
-    // derived-upstream: opoBudsSocket.js :954-961: 0x0403 [1b v] then 0x041E [v]
+async fn spatial_sends_the_switch_alone() {
+    // observed: a Realme Buds Air 7 Pro takes 0x0403 [1b v] alone (QuickBuds issue 9, 2026-10-07); upstream
+    // also sends 0x041E (opoBudsSocket.js :954-961)
     let mut script = Script::air7();
     let (request, reply) = air7_features(1, 0);
     script.reply(0x010D, &reply);
     assert_eq!(request, feature_request(&AIR7_IDS));
     let script = script
         .push_step(set_step(0x0403, &[0x1b, 1], &[0], Some(1000)))
-        .push_step(step(0x041E, &[1], &[0]))
         .push_step(air7_ids_with(1, 1));
     let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
-    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1050)));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -399,11 +418,11 @@ async fn feature_not_on_model_refused() {
     assert_eq!(
         refused(
             &Script::air8(),
-            OppoSetting::Switch(Feature::VolumeEnhancer, true)
+            OppoSetting::Switch(Feature::VocalEnhancement, true)
         )
         .await,
         ApiError::FeatureNotOnModel {
-            feature: "volume enhancer",
+            feature: "vocal enhancement",
             model: "Buds Air 8"
         }
     );
@@ -479,10 +498,10 @@ async fn a_second_write_is_refused_while_one_waits() {
 
 #[tokio::test(start_paused = true)]
 async fn late_reply_does_not_confirm_a_later_write() {
-    // A refresh at 1000 asks for the EQ at 1080; the reply comes at 1680, after its 500 ms
-    // wait, and says "vocal". The write of "vocal" is sent at 1580 (held until the refresh
-    // ended), its read-back is answered at 1800 with "deep bass". The late frame lands while the
-    // write waits: it is dropped, so the write is not confirmed by it.
+    // A refresh at 1000 asks for the EQ at 1080; the reply comes at 6180, after its 5 s wait, and
+    // says "vocal". The write of "vocal" is sent at 6080 (held until the refresh ended), its
+    // read-back is answered at 6300 with "deep bass". The late frame lands while the write waits:
+    // it is dropped, so the write is not confirmed by it.
     let mut script = Script::air7();
     let again: Vec<Step> = script
         .steps
@@ -494,7 +513,7 @@ async fn late_reply_does_not_confirm_a_later_write() {
         s.at = (i == 0).then_some(1000);
         if s.command == 0x010F {
             s.reply = Some(vec![0, 2]);
-            s.delay = 600;
+            s.delay = 5100;
         }
         script = script.push_step(s);
     }
@@ -503,10 +522,12 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let script = script
         .push_step(set_step(0x0406, &[2], &[0], None))
         .push_step(read_back);
+    let script = asked_again(script, 0x010F, &[], &[0, 1], 7300);
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(1000).await;
     h.refresh().await;
+    h.at(3000).await;
     let rx = h
         .set(Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::Vocal)))
         .await;
@@ -514,9 +535,9 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let s = h.state.borrow().clone();
     assert_eq!(
         oppo(&s).eq_preset,
-        confirmed(OppoEqPreset::DeepBass, snapshot_at(1800))
+        confirmed(OppoEqPreset::DeepBass, snapshot_at(10_340))
     );
-    h.at(4000).await;
+    h.at(13_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 

@@ -74,8 +74,8 @@ pub enum Feature {
     DualConnection,
     /// Wind noise reduction (`1A`).
     WindNoise,
-    /// Volume enhancer (`09`).
-    VolumeEnhancer,
+    /// Vocal enhancement (`09`).
+    VocalEnhancement,
     /// Spatial audio (`1B`).
     SpatialAudio,
     /// High-res audio, LHDC (`18`).
@@ -93,7 +93,7 @@ impl Feature {
         Feature::GameMode,
         Feature::DualConnection,
         Feature::WindNoise,
-        Feature::VolumeEnhancer,
+        Feature::VocalEnhancement,
         Feature::SpatialAudio,
         Feature::HighRes,
         Feature::DynamicBass,
@@ -107,7 +107,7 @@ impl Feature {
             Feature::InEarDetection => 0x04,
             Feature::GameMode => 0x06,
             Feature::AutoAnswer => 0x08,
-            Feature::VolumeEnhancer => 0x09,
+            Feature::VocalEnhancement => 0x09,
             Feature::DualConnection => 0x11,
             Feature::HighRes => 0x18,
             Feature::WindNoise => 0x1A,
@@ -130,7 +130,7 @@ impl Feature {
             Feature::GameMode => "game mode",
             Feature::DualConnection => "dual connection",
             Feature::WindNoise => "wind noise reduction",
-            Feature::VolumeEnhancer => "volume enhancer",
+            Feature::VocalEnhancement => "vocal enhancement",
             Feature::SpatialAudio => "spatial audio",
             Feature::HighRes => "high-res audio",
             Feature::DynamicBass => "dynamic bass",
@@ -310,7 +310,7 @@ const PRESETS_BUDS4: [(OppoEqPreset, u8); 3] = [
 
 use Feature::{
     AutoAnswer, DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio,
-    VolumeEnhancer, WindNoise,
+    VocalEnhancement, WindNoise,
 };
 
 /// The six models upstream lists.
@@ -328,7 +328,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             GameMode,
             DualConnection,
             WindNoise,
-            VolumeEnhancer,
+            VocalEnhancement,
             SpatialAudio,
             HighRes,
             DynamicBass,
@@ -349,7 +349,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             GameMode,
             DualConnection,
             WindNoise,
-            VolumeEnhancer,
+            VocalEnhancement,
             SpatialAudio,
             HighRes,
             DynamicBass,
@@ -399,7 +399,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             GameMode,
             DualConnection,
             WindNoise,
-            VolumeEnhancer,
+            VocalEnhancement,
             SpatialAudio,
             DynamicBass,
             AutoAnswer,

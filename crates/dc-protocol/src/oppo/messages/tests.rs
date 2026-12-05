@@ -191,14 +191,109 @@ fn noise_reply_with_an_unknown_action_is_invalid_with_raw_kept() {
 }
 
 // derived-upstream: opoBudsSocket.js `_parseAncEvent` (:815-840): action 1, `eventData`
-// length >= 3 gives `eventData.slice(2)`, c7d169b.
+// length >= 3 gives `eventData.slice(2)`, c7d169b. The second byte is 01 in every captured mode push.
 #[test]
 fn noise_push() {
     assert_eq!(
-        msg(0x0204, &[0x03, 0x01, 0x00, 0x08, 0x00]),
+        msg(0x0204, &[0x03, 0x01, 0x01, 0x08, 0x00]),
         Ok(Message::NoiseControl {
             event: vec![0x08, 0x00]
         })
+    );
+}
+
+// observed: Realme Buds Air 7, firmware 1.1.0.62 (BudsLink issue 85, 2026-08-30): `04 01 10` follows the push of
+// mode 20 (Auto) and is the strength it chose, not a mode. derived-doc: spizganed/QuickBuds
+// docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 14, for `01 02` and `02`.
+#[test]
+fn other_noise_pushes_are_not_the_mode() {
+    for payload in [[3, 4, 1, 0x10], [3, 1, 2, 5], [3, 2, 1, 3]] {
+        assert!(
+            matches!(msg(0x0204, &payload), Ok(Message::Unknown { .. })),
+            "{payload:?}"
+        );
+    }
+}
+
+/// The messages of received bytes, as they were on the wire.
+fn received(hex: &str) -> Vec<Message> {
+    let bytes: Vec<u8> = hex
+        .split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    crate::oppo::frame::Decoder::new()
+        .push(&bytes)
+        .into_iter()
+        .map(|f| decode(&f.unwrap()).unwrap())
+        .collect()
+}
+
+// observed: Realme Buds Air 7, firmware 1.1.0.62, Linux, 2026-08-30 (BudsLink issue 85, log read 2026-12-05). The
+// answers to: equalizer 1, vocal enhancement on, then what the press on an earbud reported.
+#[test]
+fn what_an_air_7_sent() {
+    let ack = |command| Message::WriteAck {
+        command,
+        status: Some(0),
+    };
+    assert_eq!(
+        received("aa 08 00 00 06 84 1e 01 00 00 aa 08 00 00 04 05 1e 01 00 01"),
+        [ack(0x0406), Message::EqPreset(1)]
+    );
+    assert_eq!(
+        received("aa 08 00 00 03 84 19 01 00 00 aa 0b 00 00 04 02 18 04 00 03 01 01 02"),
+        [ack(0x0403), Message::NoiseControl { event: vec![2] }]
+    );
+}
+
+// observed: Realme Buds Air 7 Pro, firmware 1.1.0.84, Windows, 2026-10-07 (QuickBuds issue 9, log read 2026-12-05).
+// The answer to `0x010D` after vocal enhancement (09) was turned on. It is padded with zeros.
+#[test]
+fn what_an_air_7_pro_answered() {
+    let padding = " 00".repeat(26);
+    let reply = "aa 39 00 00 0d 81 00 32 00 00 18 05 01 04 00 0b 01 11 01 18 01 06 00 1b 00 1d 00 09 01 0c 00 1a 00";
+    let messages = received(&format!("{reply}{padding}"));
+    let [Message::FeatureSwitches(pairs)] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(pairs.len(), 24);
+    for (id, value) in [(0x09, 1), (0x1a, 0), (0x11, 1), (0x06, 0)] {
+        assert!(pairs.contains(&(id, value)));
+    }
+    // With no earbud in an ear, noise control is refused (Air 7, BudsLink issue 94, 2026-08-31).
+    assert_eq!(
+        received("aa 08 00 00 04 84 0d 01 00 0e"),
+        [Message::WriteAck {
+            command: 0x0404,
+            status: Some(0x0e)
+        }]
+    );
+}
+
+// observed: Realme Buds Air 8, firmware 1.1.0.104: the answers utkarshhxd/realme-buds-control keeps as test data
+// (tests/test_protocol.py at e0952011a1, read 2026-12-05).
+#[test]
+fn what_an_air_8_answered() {
+    let mut switches = vec![
+        0x00, 0x10, 0x06, 0x00, 0x04, 0x01, 0x05, 0x01, 0x0b, 0x00, 0x08, 0x00, 0x11, 0x01, 0x18,
+        0x01, 0x09, 0x01, 0x1a, 0x01, 0x0c, 0x00, 0x1d, 0x00, 0x1b, 0x00, 0x26, 0x00,
+    ];
+    switches.extend([0; 6]);
+    let Ok(Message::FeatureSwitches(pairs)) = msg(0x810D, &switches) else {
+        panic!("not read");
+    };
+    for feature in feats(0x06_6812) {
+        assert!(
+            pairs.iter().any(|(id, _)| *id == feature.id()),
+            "{feature:?}"
+        );
+    }
+    let Ok(Message::Battery(list)) = msg(0x8106, &[0, 3, 1, 0x64, 2, 0x64, 3, 0]) else {
+        panic!("not read");
+    };
+    assert_eq!(
+        list.iter().map(|e| e.level).collect::<Vec<_>>(),
+        [100, 100, 0]
     );
 }
 
@@ -291,12 +386,19 @@ fn set_feature() {
     );
 }
 
+// Upstream also sends `0x041E` after the switch (:954-961). Sources disagree about what it changes, and captured
+// earbuds take the switch without it.
 #[test]
 fn set_spatial() {
     assert_eq!(
-        Request::SetSpatial(true).encode(7).unwrap(),
-        [0xaa, 0x08, 0x00, 0x00, 0x1e, 0x04, 0x07, 0x01, 0x00, 0x01]
+        Request::SetFeatureSwitch(Feature::SpatialAudio, true)
+            .encode(7)
+            .unwrap(),
+        [
+            0xaa, 0x09, 0x00, 0x00, 0x03, 0x04, 0x07, 0x02, 0x00, 0x1b, 0x01
+        ]
     );
+    assert!(guard::encode(0x041E, 7, &[1]).is_err());
 }
 
 // derived-upstream: opoBudsSocket.js `_parseEqResponse` (:571-578), `_parseEqNotify`
@@ -350,6 +452,20 @@ fn bass_push_no_status() {
     );
 }
 
+// observed: Realme Buds Air 7, firmware 1.1.0.62 (BudsLink issue 85): a push for one of its three bass bands, after a
+// change of the equalizer. It is not the one bass level.
+#[test]
+fn a_bass_band_is_not_the_bass_level() {
+    assert_eq!(
+        msg(0x0508, &[0xfb, 0x05, 0x00, 0x01]),
+        Err(MessageError::Invalid {
+            command: 0x0508,
+            what: "bass band",
+            raw: 1
+        })
+    );
+}
+
 #[test]
 fn set_bass() {
     assert_eq!(Request::SetBassLevel(2).payload(), [0xfb, 0x05, 0x02]);
@@ -370,13 +486,15 @@ fn set_eq() {
     );
 }
 
-// derived-upstream: opoBudsSocket.js `_parseNotificationEvent` GAME_MODE (:436-439), 0x0F
-// (:453-456), 0x10 (:458-461), c7d169b.
+// derived-upstream: opoBudsSocket.js `_parseNotificationEvent` GAME_MODE (:436-439), c7d169b. Upstream reads 0x0F
+// (:453-456) and 0x10 (:458-461) as spatial and high-res audio; spizganed/QuickBuds docs/OPPO-PROTOCOL.md at
+// 3f8e25c1fc, section 10, reads them as something else, and no capture has them. So they say nothing.
 #[test]
 fn game_mode_event() {
     assert_eq!(msg(0x0204, &[0x05, 0x01]), Ok(Message::GameMode(true)));
-    assert_eq!(msg(0x0204, &[0x0f, 0x00]), Ok(Message::Spatial(false)));
-    assert_eq!(msg(0x0204, &[0x10, 0x01]), Ok(Message::HighRes(true)));
+    for event in [[0x0f, 0x00], [0x10, 0x01]] {
+        assert!(matches!(msg(0x0204, &event), Ok(Message::Unknown { .. })));
+    }
     assert!(matches!(
         msg(0x0204, &[0x05, 0x07]),
         Err(MessageError::Invalid { raw: 7, .. })

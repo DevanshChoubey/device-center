@@ -48,7 +48,6 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::RegisterNotification
         | Request::SetNoiseControl(_)
         | Request::SetFeatureSwitch(..)
-        | Request::SetSpatial(_)
         | Request::SetEqPreset(_)
         | Request::SetBassLevel(_) => None,
     }
@@ -63,8 +62,6 @@ pub(super) fn target_of_push(frame: &Frame) -> Option<Target> {
         (0x0204, Some(0x01)) => Some(Target::Battery),
         (0x0204, Some(0x03)) => Some(Target::Noise),
         (0x0204, Some(0x05)) => Some(Target::Feature(Feature::GameMode)),
-        (0x0204, Some(0x0F)) => Some(Target::Feature(Feature::SpatialAudio)),
-        (0x0204, Some(0x10)) => Some(Target::Feature(Feature::HighRes)),
         _ => None,
     }
 }
@@ -285,10 +282,24 @@ pub(super) fn fail(s: &mut DeviceSnapshot, target: Target, error: &ReadError) {
     visit(s, target, &mut Put(error));
 }
 
-/// Observes `value` unless the model lacks the reading (`Unsupported` stays).
-fn seen<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
-    if !matches!(reading, Reading::Unsupported { .. }) {
-        observe(reading, value, freshness);
+/// The earbuds reported `value`; a reading the model lacks stays `Unsupported`. While a write waits,
+/// only the value it asked for ends it: another one is what the earbuds last reported, no more.
+fn seen<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+    match reading {
+        Reading::Unsupported { .. } => {}
+        Reading::Value {
+            value:
+                WriteState::Pending {
+                    requested,
+                    last_confirmed,
+                    ..
+                },
+            freshness: at,
+        } if *requested != value => {
+            *last_confirmed = value;
+            *at = freshness;
+        }
+        Reading::Value { .. } | Reading::Error(_) => observe(reading, value, freshness),
     }
 }
 
@@ -359,8 +370,6 @@ pub(super) fn apply(
             }
         }
         Message::GameMode(on) => flag(s, model, Feature::GameMode, *on, freshness),
-        Message::Spatial(on) => flag(s, model, Feature::SpatialAudio, *on, freshness),
-        Message::HighRes(on) => flag(s, model, Feature::HighRes, *on, freshness),
         // Nothing to show: the answer to a request of ours is matched by the session, and the
         // product id is handled when it arrives.
         Message::Version { .. }

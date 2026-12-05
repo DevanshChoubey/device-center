@@ -170,3 +170,33 @@ fn a_frame_cut_off_at_the_end_is_passed_and_counted() {
     assert_eq!(out.bytes, part[..10]);
     assert!(out.unmasked >= 1);
 }
+
+// A reply of more than 120 bytes has a two-byte length (observed on an Air 7 Pro, see the frame tests).
+#[test]
+fn a_long_unknown_reply_is_masked() {
+    let mut bytes = hex("aa ca 01 00 00 1e 81 21 c3 00");
+    let head = bytes.len();
+    bytes.extend([0x41; 195]);
+    let out = OppoScrubber::new(rules()).push(&bytes);
+    assert_eq!(out.bytes.get(..head), bytes.get(..head));
+    assert!(out.bytes.iter().skip(head).all(|b| *b == 0));
+    assert_eq!(
+        (out.bytes.len(), out.masked, out.unmasked),
+        (bytes.len(), 1, 0)
+    );
+}
+
+// A piece of a longer message can hold the middle of a name or an address.
+#[test]
+fn a_piece_of_a_message_is_masked() {
+    let out = scrub("aa 08 02 00 01 44 65 73 6b 20");
+    assert_eq!(out.bytes, hex("aa 08 02 00 01 00 00 00 00 00"));
+    assert_eq!((out.masked, out.unmasked), (1, 0));
+}
+
+// Events 0F and 10 can carry an address (spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 10).
+#[test]
+fn events_we_do_not_read_are_masked() {
+    let out = scrub("aa 0a 00 00 04 02 00 03 00 0f 04 01");
+    assert_eq!(out.bytes, hex("aa 0a 00 00 04 02 00 03 00 00 00 00"));
+}

@@ -78,7 +78,7 @@ async fn air7_reads() {
     assert_eq!(o.in_ear_detection, confirmed(true, at));
     assert_eq!(o.dual_connection, confirmed(true, at));
     assert_eq!(o.wind_noise, confirmed(true, at));
-    assert_eq!(o.volume_enhancer, confirmed(true, at));
+    assert_eq!(o.vocal_enhancement, confirmed(true, at));
     assert_eq!(o.spatial_audio, confirmed(true, at));
     assert_eq!(o.high_res, confirmed(true, at));
     assert_eq!(o.dynamic_bass, confirmed(true, at));
@@ -180,11 +180,11 @@ async fn wireless3_reads() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn air8_has_no_volume_enhancer() {
+async fn air8_has_no_vocal_enhancement() {
     let mut h = start(&Script::air8().text(), None).await;
     let s = h.init_done().await;
     let o = oppo(&s);
-    assert!(unsupported(&o.volume_enhancer, "not on Buds Air 8"));
+    assert!(unsupported(&o.vocal_enhancement, "not on Buds Air 8"));
     assert!(unsupported(&o.dynamic_bass, "not on Buds Air 8"));
     assert_eq!(o.game_mode, confirmed(true, snapshot_at(130)));
     // the feature request in the script lists seven ids, never 09 or 1d (lockstep)
@@ -273,7 +273,7 @@ async fn product_id_unanswered_leaves_family_label() {
     script.no_reply(0x0105);
     let mut again = step(0x0103, &[], &[]);
     again.reply = None;
-    again.at = Some(2040);
+    again.at = Some(10_040);
     let script = script.push_step(again);
     let mut h = start(&script.text(), None).await;
     let s = h
@@ -286,7 +286,7 @@ async fn product_id_unanswered_leaves_family_label() {
     assert_eq!(s.model, Some(FAMILY_LABEL));
     assert_eq!(brand_of(&s), None);
     assert_eq!(oppo(&s).eq_preset, Reading::Error(ReadError::NoReply));
-    h.at(5000).await;
+    h.at(20_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -340,6 +340,7 @@ async fn reply_with_wrong_seq_is_not_matched() {
     // call 5: a reply counts only with the sequence number of its request
     let mut script = Script::air7();
     script.step_mut(0x0106).reply_seq = 99;
+    script.pushes.clear();
     let mut h = start(&script.text(), None).await;
     let s = h.init_done().await;
     for part in &s.battery {
@@ -350,20 +351,36 @@ async fn reply_with_wrong_seq_is_not_matched() {
         oppo(&s).noise_control.value().map(|v| *v.shown()),
         Some(high())
     );
-    h.at(2000).await;
+    h.at(7000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// observed: a Realme Buds Air 7 Pro answered this request after 3.2 s (QuickBuds issue 9, 2026-10-07).
+#[tokio::test(start_paused = true)]
+async fn a_reply_after_three_seconds_counts() {
+    let mut script = Script::air7();
+    script.step_mut(0x0106).delay = 3200;
+    script.pushes.clear();
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(
+        *part_battery(&s, Part::Left),
+        value(battery(72, false), snapshot_at(3280))
+    );
+    h.at(5000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]
 async fn late_reply_is_dropped() {
-    // The battery reply comes at 680 ms, after its 500 ms wait: it is dropped, the readings it
+    // The battery reply comes at 5180 ms, after its 5 s wait: it is dropped, the readings it
     // would have fed stay "no reply" and nothing waiting is confirmed by it.
     let mut script = Script::air7();
-    script.step_mut(0x0106).delay = 600;
+    script.step_mut(0x0106).delay = 5100;
     script.pushes.clear();
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
-    h.at(1500).await;
+    h.at(6000).await;
     let s = h.state.borrow().clone();
     for part in &s.battery {
         assert_eq!(part.reading, Reading::Error(ReadError::NoReply));

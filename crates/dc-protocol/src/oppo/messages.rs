@@ -15,17 +15,19 @@
 //! Deviations from upstream (plan calls 5 and 7): a battery list shorter than its count is
 //! [`MessageError::TooShort`] (upstream keeps the partial list); a reply with a non-zero status
 //! is [`MessageError::Status`] (upstream ignores it, or reads on); a bass reply whose values do
-//! not form a range around the current level is invalid.
+//! not form a range around the current level is invalid; events `0F` and `10` are not read
+//! (upstream takes them for spatial and high-res audio, another source for something else).
 
 use thiserror::Error;
 
-use super::frame::{Frame, FrameError, encode};
+use super::frame::Frame;
+use super::guard::{self, Refusal};
 use super::models::Feature;
 
-/// The events we subscribe to (`DefaultBroadcastEvents`, opoBudsConfig.js:162-175).
-pub const BROADCAST_EVENTS: [u8; 12] = [
-    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0D, 0x0E, 0x0F, 0x10, 0xF1, 0xF2,
-];
+/// The events we subscribe to: battery, wearing and noise control, as the maker's app does. Upstream's
+/// list (`DefaultBroadcastEvents`, opoBudsConfig.js:162-175) also has F1 and F2, which carry the
+/// addresses and names of other devices.
+pub const BROADCAST_EVENTS: [u8; 3] = [0x01, 0x02, 0x03];
 
 /// A request we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +54,6 @@ pub enum Request {
     SetNoiseControl(&'static [u8]),
     /// `0x0403 [id, on]`.
     SetFeatureSwitch(Feature, bool),
-    /// `0x041E [on]`: the spatial audio type, sent after the spatial audio switch.
-    SetSpatial(bool),
     /// `0x0406 [id]`.
     SetEqPreset(u8),
     /// `0x041B [fb 05 level]`.
@@ -78,7 +78,6 @@ impl Request {
             Request::SetNoiseControl(_) => 0x0404,
             Request::SetEqPreset(_) => 0x0406,
             Request::SetBassLevel(_) => 0x041B,
-            Request::SetSpatial(_) => 0x041E,
         }
     }
 
@@ -115,7 +114,6 @@ impl Request {
                 p
             }
             Request::SetFeatureSwitch(feature, on) => vec![feature.id(), u8::from(*on)],
-            Request::SetSpatial(on) => vec![u8::from(*on)],
             Request::SetEqPreset(id) => vec![*id],
             Request::SetBassLevel(level) => vec![BASS_MIN_BYTE, BASS_MAX_BYTE, level_byte(*level)],
         }
@@ -124,10 +122,9 @@ impl Request {
     /// The frame to send, with this sequence number.
     ///
     /// # Errors
-    /// [`FrameError::PayloadTooLong`] never happens for a request of this crate; it is kept so no
-    /// request is sent unchecked.
-    pub fn encode(&self, seq: u8) -> Result<Vec<u8>, FrameError> {
-        encode(self.command(), seq, &self.payload())
+    /// [`Refusal`] when the wire guard does not let it out.
+    pub fn encode(&self, seq: u8) -> Result<Vec<u8>, Refusal> {
+        guard::encode(self.command(), seq, &self.payload())
     }
 }
 
@@ -190,12 +187,8 @@ pub enum Message {
     },
     /// Game mode changed (event `05`).
     GameMode(bool),
-    /// Spatial audio changed (event `0F`).
-    Spatial(bool),
-    /// High-res audio changed (event `10`).
-    HighRes(bool),
-    /// The response to a SET (`0x84xx`). The payload is not read upstream; the first byte is kept
-    /// when there is one.
+    /// The response to a SET (`0x84xx`): a status, 0 when the earbuds took it. Upstream does not read
+    /// it.
     WriteAck {
         /// The SET's command.
         command: u16,
@@ -387,9 +380,9 @@ fn battery(command: u16, bytes: &[u8]) -> Result<Message, MessageError> {
 fn noise_reply(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
     let rest = after_status(command, payload)?;
     match rest {
-        [0x01, _, mode @ ..] if !mode.is_empty() => {
+        [0x01, 0x01, mode @ ..] if !mode.is_empty() => {
             // `payload.length >= 4 ? slice(3) : [payload[2]]`, with the status byte gone: the
-            // bytes after the action and one more byte; a single byte is the mode itself.
+            // bytes after `01 01`; a single byte is the mode itself.
             Ok(Message::NoiseControl {
                 event: mode.to_vec(),
             })
@@ -429,8 +422,17 @@ fn bass(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
         [0x00, rest @ ..] if payload.len() >= 4 => rest,
         _ => payload,
     };
-    let [min, max, current, ..] = bytes else {
-        return Err(MessageError::TooShort { command });
+    let (min, max, current) = match bytes {
+        [min, max, current] => (min, max, current),
+        // A band number follows on models with three bass levels: this is not the one level.
+        [_, _, _, band, ..] => {
+            return Err(MessageError::Invalid {
+                command,
+                what: "bass band",
+                raw: u32::from(*band),
+            });
+        }
+        _ => return Err(MessageError::TooShort { command }),
     };
     let signed = |v: u8| i8::from_le_bytes([v]);
     let (min, max, current) = (signed(*min), signed(*max), signed(*current));
@@ -448,21 +450,12 @@ fn event(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
     let [code, data @ ..] = payload else {
         return Err(MessageError::TooShort { command });
     };
-    let flag = |what: &'static str, make: fn(bool) -> Message| match data {
-        [0x00, ..] => Ok(make(false)),
-        [0x01, ..] => Ok(make(true)),
-        [raw, ..] => Err(MessageError::Invalid {
-            command,
-            what,
-            raw: u32::from(*raw),
-        }),
-        [] => Err(MessageError::TooShort { command }),
-    };
     match code {
         0x01 => battery(command, data),
         0x03 => match data {
-            // `[action, _, mode…]`: the bytes from index 2, or the last byte when shorter.
-            [0x01, _, mode @ ..] if !mode.is_empty() => Ok(Message::NoiseControl {
+            // `[01, 01, mode…]`. Any other pair is not the mode: 04 01 is the strength Auto chose, 02 is the
+            // press-and-hold list (docs/oppo-id-audit.md).
+            [0x01, 0x01, mode @ ..] if !mode.is_empty() => Ok(Message::NoiseControl {
                 event: mode.to_vec(),
             }),
             [0x01, last] => Ok(Message::NoiseControl { event: vec![*last] }),
@@ -472,9 +465,16 @@ fn event(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
                 len: payload.len(),
             }),
         },
-        0x05 => flag("game mode", Message::GameMode),
-        0x0F => flag("spatial audio", Message::Spatial),
-        0x10 => flag("high-res audio", Message::HighRes),
+        0x05 => match data {
+            [0x00, ..] => Ok(Message::GameMode(false)),
+            [0x01, ..] => Ok(Message::GameMode(true)),
+            [raw, ..] => Err(MessageError::Invalid {
+                command,
+                what: "game mode",
+                raw: u32::from(*raw),
+            }),
+            [] => Err(MessageError::TooShort { command }),
+        },
         _ => Ok(Message::Unknown {
             command,
             len: payload.len(),

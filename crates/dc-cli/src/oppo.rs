@@ -50,8 +50,8 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
-    /// Volume enhancer on or off.
-    VolumeEnhancer {
+    /// Vocal enhancement on or off.
+    VocalEnhancement {
         /// On or off.
         state: OnOff,
     },
@@ -91,7 +91,7 @@ impl OppoChange {
             Self::GameMode { state } => switch(Feature::GameMode, *state),
             Self::DualConnection { state } => switch(Feature::DualConnection, *state),
             Self::WindNoise { state } => switch(Feature::WindNoise, *state),
-            Self::VolumeEnhancer { state } => switch(Feature::VolumeEnhancer, *state),
+            Self::VocalEnhancement { state } => switch(Feature::VocalEnhancement, *state),
             Self::SpatialAudio { state } => switch(Feature::SpatialAudio, *state),
             Self::HighRes { state } => switch(Feature::HighRes, *state),
             Self::DynamicBass { state } => switch(Feature::DynamicBass, *state),

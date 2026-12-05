@@ -6,7 +6,7 @@
 # note: levels, firmware and settings are synthetic inputs (one battery 90, firmware 3.1.0.2, noise event 08 = noise cancelling without levels, EQ clear bass, bass level 2 of -5..5, game mode off, spatial audio and dynamic bass on); push seq 00 and reply payload status 00 are synthetic; then a battery push 88
 0 out aa 07 00 00 00 01 01 00 00
 10 in aa 08 00 00 00 81 01 01 00 00
-20 out aa 14 00 00 05 02 02 0d 00 0c 01 02 03 04 05 06 0d 0e 0f 10 f1 f2
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
 30 in aa 08 00 00 05 82 02 01 00 00
 40 out aa 07 00 00 03 01 03 00 00
 50 in aa 0b 00 00 03 81 03 04 00 00 05 00 20

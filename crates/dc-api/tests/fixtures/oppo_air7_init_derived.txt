@@ -6,7 +6,7 @@
 # note: levels, firmware and settings are synthetic inputs (L72 R65 charging case 40, firmware 1.2.3.4, noise cancelling high, EQ deep bass, game mode off and the other eight on); push seq 00 and reply payload status 00 are synthetic; then a battery push L71
 0 out aa 07 00 00 00 01 01 00 00
 10 in aa 08 00 00 00 81 01 01 00 00
-20 out aa 14 00 00 05 02 02 0d 00 0c 01 02 03 04 05 06 0d 0e 0f 10 f1 f2
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
 30 in aa 08 00 00 05 82 02 01 00 00
 40 out aa 07 00 00 03 01 03 00 00
 50 in aa 0b 00 00 03 81 03 04 00 00 12 48 06

@@ -3,34 +3,33 @@
 // level needs dynamic bass :790-796), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Writes in the OPPO-family session: refuse, mark pending, send once, read back, confirm by what
-//! the device reports.
+//! Writes in the OPPO-family session: refuse, mark pending, send once, confirm by what the device
+//! reports.
 //!
-//! A write sends its SET once (spatial audio sends two, `0x0403` then `0x041E`), waits up to
-//! 500 ms for each acknowledgement, then asks for the setting (the read-back GET), then listens
-//! for up to 5 s until the setting reports what was asked for. The write is decided once, by
-//! `conclude`, on the value the setting shows when that wait ends: `Confirmed` when the earbuds
-//! last reported exactly the request (read-back reply or push), `NotConfirmed` when they last
-//! reported another value (which is shown) or nothing came in 5 s. A value reported earlier, for
-//! example a push of the old value while the SET waits for its acknowledgement, does not decide
-//! it. A SET is never re-sent. The acknowledgement carries no value and settles nothing, and an
-//! empty one still lets the read-back follow.
+//! A write sends its SET once and waits for the acknowledgement. A status other than 0 is a refusal.
+//! Then it asks for the setting, and again a second after an answer with another value, until the
+//! earbuds report what was asked for or 5 s have passed. `docs/oppo-id-audit.md` names the captures:
+//! real earbuds answer that question after a change, and game mode changes up to a second after the
+//! acknowledgement. Some changes are also reported without being asked for; that counts too. An
+//! acknowledgement, or a report of another value, never ends a write as `Confirmed`. Nothing is
+//! written again.
 //!
 //! Order matters: frames waiting on the link are handled BEFORE the write is marked pending, and
-//! the first SET goes out with no `.await` between the two, so nothing that arrived earlier can
-//! confirm, fail or feed the write. A reply to an earlier request whose wait has expired is
-//! dropped by the session and cannot confirm a later write.
+//! the SET goes out with no `.await` between the two, so nothing that arrived earlier can confirm,
+//! fail or feed the write. A reply to an earlier request whose wait has expired is dropped by the
+//! session and cannot confirm a later write.
 //!
-//! Every refusal happens before a byte is sent, on the readings the device last reported on this
-//! link. The noise mode is compared as the mode the device's own event bytes name, so on a model
-//! whose set bytes differ from its event bytes (Buds 4) a read-back that reports the set bytes is
-//! not a confirmation.
+//! Every refusal of ours happens before a byte is sent, on the readings the device last reported on
+//! this link. The noise mode is compared as the mode the device's own event bytes name, so on a
+//! model whose set bytes differ from its event bytes (Buds 4) a read-back that reports the set
+//! bytes is not a confirmation.
 
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::oppo::guard::write_off;
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoModel};
+use dc_protocol::oppo::models::{FAMILY_LABEL, OppoModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -42,6 +41,10 @@ use crate::{ApiError, Setting, WriteOutcome};
 
 /// How long the device has to report the new value (the window Galaxy uses; owner ruling 5).
 pub(super) const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
+/// How long a write waits for its acknowledgement. Captured ones took up to 1.4 s.
+const ACK_WAIT: Duration = Duration::from_secs(2);
+/// How long after an answer with another value the setting is asked for again.
+const ASK_AGAIN: Duration = Duration::from_secs(1);
 
 /// The feature named when an OPPO-family session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
@@ -52,6 +55,14 @@ const FEATURE_OTHER: &str = "settings of another brand";
 
 /// Why a model that is not in the table cannot be written.
 const NOT_IN_TABLE: &str = "this OPPO-family model is not in the model table";
+/// Why a change the wire guard refuses is not sent.
+const NOT_SENT: &str = "this app does not send that change";
+/// Why the earbuds refuse noise control, by status `0E` (captured).
+const NOT_WORN: &str = "the earbuds change noise control only while one of them is in an ear";
+/// Why the earbuds refuse a switch, by status `01` (captured).
+const NOT_THERE: &str = "these earbuds do not have this setting";
+/// Any other refusal.
+const REFUSED: &str = "the earbuds refused the change";
 /// Why the bass level is refused while dynamic bass is off.
 const BASS_NEEDS_DYNAMIC: &str = "the bass level can only be changed while dynamic bass is on";
 
@@ -109,14 +120,25 @@ fn dynamic_bass_on(current: &OppoReadings) -> Result<(), ApiError> {
     }
 }
 
-/// Checks `setting` against the model and the readings and builds the SET requests, in the order
-/// they go out. Nothing is sent and nothing is changed.
+/// Checks that `request` may be sent to `model`.
+fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
+    if let Some(reason) = write_off(model, request) {
+        return Err(ApiError::NotSupported { reason });
+    }
+    match request.encode(0) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(ApiError::NotSupported { reason: NOT_SENT }),
+    }
+}
+
+/// Checks `setting` against the model and the readings and builds the SET request. Nothing is sent
+/// and nothing is changed.
 ///
 /// # Errors
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
 ///   or a bass level outside -5 to 5.
-/// - [`ApiError::NotSupported`] when the bass level is asked for while dynamic bass is off, or
+/// - [`ApiError::NotSupported`] when the change is not made on this model, the bass level is asked for while dynamic bass is off, or
 ///   the model does not report the setting.
 /// - [`ApiError::StateUnknown`] when the reading (or dynamic bass, for the bass level) is stale
 ///   or has no value.
@@ -125,7 +147,7 @@ pub(crate) fn request_for(
     setting: OppoSetting,
     model: &'static OppoModel,
     current: &OppoReadings,
-) -> Result<Vec<Request>, ApiError> {
+) -> Result<Request, ApiError> {
     let not_on_model = |feature: &'static str| ApiError::FeatureNotOnModel {
         feature,
         model: model.name,
@@ -138,8 +160,10 @@ pub(crate) fn request_for(
             let bytes = model.noise_of(mode).ok_or(ApiError::InvalidValue {
                 what: "noise control mode",
             })?;
+            let request = Request::SetNoiseControl(bytes.set);
+            allowed(model, &request)?;
             usable(&current.noise_control, NOISE_CONTROL)?;
-            Ok(vec![Request::SetNoiseControl(bytes.set)])
+            Ok(request)
         }
         OppoSetting::EqPreset(preset) => {
             if model.eq_presets.is_empty() {
@@ -148,8 +172,10 @@ pub(crate) fn request_for(
             let id = model.preset_id(preset).ok_or(ApiError::InvalidValue {
                 what: "equalizer preset",
             })?;
+            let request = Request::SetEqPreset(id);
+            allowed(model, &request)?;
             usable(&current.eq_preset, EQUALIZER)?;
-            Ok(vec![Request::SetEqPreset(id)])
+            Ok(request)
         }
         OppoSetting::BassLevel(level) => {
             if !model.bass_level {
@@ -159,22 +185,30 @@ pub(crate) fn request_for(
             if !BASS_RANGE.contains(&level) {
                 return Err(ApiError::InvalidValue { what: BASS_LEVEL });
             }
+            let request = Request::SetBassLevel(level);
+            allowed(model, &request)?;
             usable(&current.bass_level, BASS_LEVEL)?;
             dynamic_bass_on(current)?;
-            Ok(vec![Request::SetBassLevel(level)])
+            Ok(request)
         }
         OppoSetting::Switch(feature, on) => {
             if !model.has(feature) {
                 return Err(not_on_model(feature.name()));
             }
+            let request = Request::SetFeatureSwitch(feature, on);
+            allowed(model, &request)?;
             usable(current.switch(feature), feature.name())?;
-            let mut requests = vec![Request::SetFeatureSwitch(feature, on)];
-            if feature == Feature::SpatialAudio {
-                // :954-961: the spatial audio type follows the switch.
-                requests.push(Request::SetSpatial(on));
-            }
-            Ok(requests)
+            Ok(request)
         }
+    }
+}
+
+/// Why the earbuds refused a change, by the status of their answer.
+const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
+    match (setting, status) {
+        (OppoSetting::NoiseControl(_), 0x0E) => NOT_WORN,
+        (OppoSetting::Switch(..), 0x01) => NOT_THERE,
+        _ => REFUSED,
     }
 }
 
@@ -196,8 +230,9 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// No report came in time: a pending write becomes not confirmed.
-    fn time_out(&mut self);
+    /// The write ends without its value: what the device reported since is shown as such, or with no
+    /// report the write is not confirmed.
+    fn end(&mut self, reported: bool);
 }
 
 struct Target<'a, T> {
@@ -241,8 +276,16 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
-    fn time_out(&mut self) {
-        update(self.reading, time_out);
+    fn end(&mut self, reported: bool) {
+        match &mut *self.reading {
+            Reading::Value {
+                value: value @ WriteState::Pending { .. },
+                ..
+            } if reported => *value = WriteState::Confirmed(value.shown().clone()),
+            Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
+                update(self.reading, time_out);
+            }
+        }
     }
 }
 
@@ -269,7 +312,7 @@ fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
 
 impl Session {
     /// One write: refuse it, or mark it pending, send the SET once, read the setting back, and
-    /// answer when the device reports on it or 5 s have passed.
+    /// answer when the device reports the value, refuses it, or 5 s have passed.
     pub(super) async fn set(
         &mut self,
         setting: Setting,
@@ -291,7 +334,7 @@ impl Session {
                 return Ok(());
             }
         };
-        let (model, requests) = match self.begin(setting) {
+        let (model, request) = match self.begin(setting) {
             Ok(begun) => begun,
             Err(error) => {
                 let _ = reply.send(Err(error));
@@ -302,19 +345,26 @@ impl Session {
             .checked_add(CONFIRM_WINDOW)
             .unwrap_or_else(Instant::now);
         self.write = Some(PendingWrite { setting, reply });
-        // No await since `begin`: the first SET is the next thing that happens.
-        let mut first = true;
-        for request in requests {
-            if first {
-                first = false;
-                self.exchange(request).await?;
-            } else {
-                self.ask(request).await?;
-            }
+        // No await since `begin`: the SET is the next thing that happens.
+        self.refused = None;
+        self.exchange(request, ACK_WAIT).await?;
+        if let Some(status) = self.refused.take() {
+            self.conclude(
+                false,
+                Some(ApiError::Refused {
+                    reason: refusal(setting, status),
+                }),
+            );
+            return Ok(());
         }
-        self.ask(read_back(setting, model)).await?;
-        let reported = self.pump_until(due, Self::settled).await?;
-        self.conclude(reported);
+        let mut reported = false;
+        while !self.settled() && Instant::now() < due {
+            let left = due.saturating_duration_since(Instant::now());
+            reported |= self.ask(read_back(setting, model), left).await?;
+            let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
+            self.pump_until(again.min(due), Self::settled).await?;
+        }
+        self.conclude(reported, None);
         Ok(())
     }
 
@@ -351,7 +401,7 @@ impl Session {
     }
 
     /// Checks the setting and, if it can be written, marks it pending, in one step.
-    fn begin(&self, setting: OppoSetting) -> Result<(&'static OppoModel, Vec<Request>), ApiError> {
+    fn begin(&self, setting: OppoSetting) -> Result<(&'static OppoModel, Request), ApiError> {
         let Some(model) = self.model else {
             return Err(match self.identity {
                 Identity::NotInTable => ApiError::NotSupported {
@@ -368,9 +418,9 @@ impl Session {
             let Some(o) = s.oppo.as_mut() else {
                 return false;
             };
-            result = request_for(setting, model, o).and_then(|requests| {
+            result = request_for(setting, model, o).and_then(|request| {
                 slot(o, setting).start(now)?;
-                Ok((model, requests))
+                Ok((model, request))
             });
             result.is_ok()
         });
@@ -378,8 +428,9 @@ impl Session {
         result
     }
 
-    /// Whether the write in flight no longer waits: the device reported on its reading.
-    fn settled(&self) -> bool {
+    /// Whether the write in flight no longer waits: the device reported its value, or one that
+    /// cannot be read.
+    pub(super) fn settled(&self) -> bool {
         let Some(write) = &self.write else {
             return true;
         };
@@ -394,8 +445,9 @@ impl Session {
         settled
     }
 
-    /// Answers the write in flight: `reported` says whether the device reported in time.
-    fn conclude(&mut self, reported: bool) {
+    /// Answers the write in flight. `reported` says whether the device answered the read-back; `refused`
+    /// is its refusal.
+    fn conclude(&mut self, reported: bool, refused: Option<ApiError>) {
         let Some(write) = self.write.take() else {
             return;
         };
@@ -403,20 +455,17 @@ impl Session {
         self.state.send_modify(|s| {
             if let Some(o) = s.oppo.as_mut() {
                 let mut slot = slot(o, write.setting);
-                if reported {
-                    confirmed = slot.is_confirmed();
-                } else {
-                    slot.time_out();
-                }
+                confirmed = slot.is_confirmed();
+                slot.end(reported);
             }
         });
-        let outcome = if confirmed {
-            WriteOutcome::Confirmed
-        } else {
-            WriteOutcome::NotConfirmed
+        let outcome = match refused {
+            Some(refused) => Err(refused),
+            None if confirmed => Ok(WriteOutcome::Confirmed),
+            None => Ok(WriteOutcome::NotConfirmed),
         };
         debug!(?outcome, "write finished");
-        let _ = write.reply.send(Ok(outcome));
+        let _ = write.reply.send(outcome);
     }
 
     /// The write in flight is not confirmed: the session ends.

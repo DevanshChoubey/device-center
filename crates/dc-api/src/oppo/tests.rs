@@ -30,7 +30,7 @@ fn a_feature_the_model_lacks_is_unsupported() {
     let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Air 8");
     oppo_unreadable(&mut s, &ReadError::NotConnected);
     let o = s.oppo.unwrap();
-    assert_eq!(reason(&o.volume_enhancer), Some("not on Buds Air 8"));
+    assert_eq!(reason(&o.vocal_enhancement), Some("not on Buds Air 8"));
     assert_eq!(reason(&o.dynamic_bass), Some("not on Buds Air 8"));
     assert_eq!(reason(&o.bass_level), Some("not on Buds Air 8"));
     assert_eq!(o.noise_control, Reading::Error(ReadError::NotConnected));
@@ -66,7 +66,7 @@ fn unreadable_keeps_unsupported_for_known_model() {
     let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Air 8");
     oppo_unreadable(&mut s, &ReadError::LinkDropped);
     let o = s.oppo.unwrap();
-    assert_eq!(reason(&o.volume_enhancer), Some("not on Buds Air 8"));
+    assert_eq!(reason(&o.vocal_enhancement), Some("not on Buds Air 8"));
     assert_eq!(o.game_mode, Reading::Error(ReadError::LinkDropped));
 }
 

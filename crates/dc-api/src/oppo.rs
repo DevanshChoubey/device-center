@@ -43,8 +43,8 @@ pub struct OppoReadings {
     pub dual_connection: Reading<WriteState<bool>>,
     /// Wind noise reduction on or off.
     pub wind_noise: Reading<WriteState<bool>>,
-    /// Volume enhancer on or off.
-    pub volume_enhancer: Reading<WriteState<bool>>,
+    /// Vocal enhancement on or off.
+    pub vocal_enhancement: Reading<WriteState<bool>>,
     /// Spatial audio on or off.
     pub spatial_audio: Reading<WriteState<bool>>,
     /// High-res audio on or off.
@@ -137,7 +137,7 @@ impl OppoReadings {
             game_mode: switch(Feature::GameMode),
             dual_connection: switch(Feature::DualConnection),
             wind_noise: switch(Feature::WindNoise),
-            volume_enhancer: switch(Feature::VolumeEnhancer),
+            vocal_enhancement: switch(Feature::VocalEnhancement),
             spatial_audio: switch(Feature::SpatialAudio),
             high_res: switch(Feature::HighRes),
             dynamic_bass: switch(Feature::DynamicBass),
@@ -157,7 +157,7 @@ impl OppoReadings {
             game_mode: Reading::Unsupported { reason: no() },
             dual_connection: Reading::Unsupported { reason: no() },
             wind_noise: Reading::Unsupported { reason: no() },
-            volume_enhancer: Reading::Unsupported { reason: no() },
+            vocal_enhancement: Reading::Unsupported { reason: no() },
             spatial_audio: Reading::Unsupported { reason: no() },
             high_res: Reading::Unsupported { reason: no() },
             dynamic_bass: Reading::Unsupported { reason: no() },
@@ -173,7 +173,7 @@ impl OppoReadings {
             Feature::GameMode => &self.game_mode,
             Feature::DualConnection => &self.dual_connection,
             Feature::WindNoise => &self.wind_noise,
-            Feature::VolumeEnhancer => &self.volume_enhancer,
+            Feature::VocalEnhancement => &self.vocal_enhancement,
             Feature::SpatialAudio => &self.spatial_audio,
             Feature::HighRes => &self.high_res,
             Feature::DynamicBass => &self.dynamic_bass,
@@ -188,7 +188,7 @@ impl OppoReadings {
             Feature::GameMode => &mut self.game_mode,
             Feature::DualConnection => &mut self.dual_connection,
             Feature::WindNoise => &mut self.wind_noise,
-            Feature::VolumeEnhancer => &mut self.volume_enhancer,
+            Feature::VocalEnhancement => &mut self.vocal_enhancement,
             Feature::SpatialAudio => &mut self.spatial_audio,
             Feature::HighRes => &mut self.high_res,
             Feature::DynamicBass => &mut self.dynamic_bass,

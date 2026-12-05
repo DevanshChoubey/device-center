@@ -19,7 +19,8 @@
 //!   rest of the string is not known to be free of serial numbers), with both length fields
 //!   fixed;
 //! - every other payload (multi-connect, custom EQ, key functions, unknown commands, event codes
-//!   we do not decode) is masked in place: the same length, bytes `00`, the header kept.
+//!   we do not decode) is masked in place: the same length, bytes `00`, the header kept. So is a
+//!   piece of a longer message.
 //!
 //! Frames have no checksum, so a masked frame needs no other change. Bytes outside a decoded frame
 //! (stray bytes, a start byte that is not a frame, a frame whose lengths disagree, a partial frame
@@ -28,31 +29,28 @@
 
 use std::fmt;
 
-use super::frame::{Frame, SOF, decode_frame, frame_len};
+use super::frame::{Frame, FrameError, SOF, decode_frame, frame_len, length_bytes, payload_at};
 use super::messages::version_text;
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
 /// Commands whose payload holds no personal data: replies and pushes we decode, and every request
 /// we send (`Cmd`, opoBudsConfig.js:19-101).
-const KNOWN: [u16; 22] = [
+const KNOWN: [u16; 21] = [
     0x0100, 0x0103, 0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x0403, 0x0404, 0x0406,
-    0x041B, 0x041E, 0x8100, 0x8103, 0x8106, 0x810C, 0x810D, 0x810F, 0x8124, 0x8205,
+    0x041B, 0x8100, 0x8103, 0x8106, 0x810C, 0x810D, 0x810F, 0x8124, 0x8205,
 ];
 /// The responses to the SETs we send: they carry a status, not data.
-const ACKS: [u16; 5] = [0x8403, 0x8404, 0x8406, 0x841B, 0x841E];
+const ACKS: [u16; 4] = [0x8403, 0x8404, 0x8406, 0x841B];
 /// Push commands without an event code.
 const PUSHES: [u16; 3] = [0x0503, 0x0504, 0x0508];
 /// The firmware version reply.
 const VERSION_REPLY: u16 = 0x8105;
 /// The event push; its first payload byte is the event code.
 const EVENT: u16 = 0x0204;
-/// Event codes we decode: battery, noise control, game mode, spatial audio, high-res audio.
-const EVENT_CODES: [u8; 5] = [0x01, 0x03, 0x05, 0x0F, 0x10];
+/// Event codes we decode: battery, noise control, game mode.
+const EVENT_CODES: [u8; 3] = [0x01, 0x03, 0x05];
 /// Bytes of a pattern an address can take: the longest pattern the inner scrubber looks for.
 const ADDRESS_LEN: usize = 17;
-/// Header bytes before the payload.
-const HEADER: usize = 9;
-
 /// What happens to a payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Policy {
@@ -89,6 +87,11 @@ fn fill(payload: &mut [u8], with: u8) -> u32 {
     let changed = payload.iter().any(|&b| b != with);
     payload.fill(with);
     u32::from(changed)
+}
+
+/// The length of a frame written as `head` and `payload`.
+const fn out_len(head: &[u8], payload: &[u8]) -> usize {
+    head.len().saturating_add(payload.len())
 }
 
 /// Masks one direction of one OPPO-family link. See the module documentation.
@@ -165,14 +168,25 @@ impl OppoScrubber {
                 self.pending = rest.to_vec();
                 break;
             };
-            if let Ok(frame) = decode_frame(raw) {
-                self.frame(raw, &frame, &mut out);
-                at = at.saturating_add(total);
-            } else {
-                // Not a frame after all (the lengths disagree): nothing in it is known to be
-                // safe. Pass the start byte (it opens a counted run) and look inside.
-                self.pass(rest.get(..1).unwrap_or_default(), &mut out);
-                at = at.saturating_add(1);
+            match decode_frame(raw) {
+                Ok(frame) => {
+                    self.frame(raw, &frame, &mut out);
+                    at = at.saturating_add(total);
+                }
+                Err(FrameError::Piece) => {
+                    self.piece(raw, &mut out);
+                    at = at.saturating_add(total);
+                }
+                Err(
+                    FrameError::LengthMismatch { .. }
+                    | FrameError::TooShort
+                    | FrameError::PayloadTooLong { .. },
+                ) => {
+                    // Not a frame after all (the lengths disagree): nothing in it is known to be
+                    // safe. Pass the start byte (it opens a counted run) and look inside.
+                    self.pass(rest.get(..1).unwrap_or_default(), &mut out);
+                    at = at.saturating_add(1);
+                }
             }
         }
         out
@@ -191,8 +205,7 @@ impl OppoScrubber {
         // A pattern cannot span a frame, and a frame ends a run of stray bytes.
         self.tail.clear();
         self.in_run = false;
-        let Some(head) = raw.get(..HEADER) else {
-            out.bytes.extend_from_slice(raw);
+        let Some((head, _)) = raw.split_at_checked(payload_at(raw)) else {
             return;
         };
         let mut payload = frame.payload.clone();
@@ -204,6 +217,22 @@ impl OppoScrubber {
         out.masked = out.masked.saturating_add(masked);
         out.bytes.extend_from_slice(head);
         out.bytes.extend_from_slice(&payload);
+        // What can follow the payload is not known.
+        let rest = raw.len().saturating_sub(out_len(head, &payload));
+        out.bytes.extend(std::iter::repeat_n(0, rest));
+    }
+
+    /// A piece of a longer message: which one is not known here, so all of it is masked.
+    fn piece(&mut self, raw: &[u8], out: &mut Scrubbed) {
+        self.tail.clear();
+        self.in_run = false;
+        // Everything before the piece's data stays: control, zero and the piece number.
+        let data = payload_at(raw).saturating_sub(4).min(raw.len());
+        let (head, rest) = raw.split_at(data);
+        let mut rest = rest.to_vec();
+        out.masked = out.masked.saturating_add(fill(&mut rest, 0));
+        out.bytes.extend_from_slice(head);
+        out.bytes.extend_from_slice(&rest);
     }
 
     /// The firmware version reply, rewritten to the selected part. A reply that is not a version
@@ -230,16 +259,18 @@ impl OppoScrubber {
             masked = masked.saturating_add(1);
         }
         out.masked = out.masked.saturating_add(masked);
-        let (Some(&first), Some(&second)) = (head.first(), head.get(2)) else {
+        // The control byte, the zero, the command and the sequence number stay.
+        let Some((_, [kept @ .., _, _])) = head.split_at_checked(head.len().saturating_sub(7))
+        else {
             return;
         };
-        let len = payload.len();
-        let total = u8::try_from(len.saturating_add(7)).unwrap_or(u8::MAX);
-        let [len_lo, len_hi] = u16::try_from(len).unwrap_or(u16::MAX).to_le_bytes();
-        out.bytes.extend_from_slice(&[first, total, second]);
-        // Bytes 3 to 6 (the second reserved byte, the command and the sequence number) stay.
+        let [len_lo, len_hi] = u16::try_from(payload.len())
+            .unwrap_or(u16::MAX)
+            .to_le_bytes();
+        out.bytes.push(SOF);
         out.bytes
-            .extend_from_slice(head.get(3..7).unwrap_or_default());
+            .extend(length_bytes(payload.len().saturating_add(7)));
+        out.bytes.extend_from_slice(kept);
         out.bytes.extend_from_slice(&[len_lo, len_hi]);
         out.bytes.extend_from_slice(&payload);
     }

@@ -7,10 +7,12 @@
 //!
 //! Behaviour ported from upstream: the init order (handshake, notification registration, product
 //! id, firmware version, then batteries, noise control, feature switches, EQ preset and bass
-//! level, each only for a model that has it), a 500 ms wait for each reply with no retry, and one
+//! level, each only for a model that has it), one wait for each reply with no retry, and one
 //! more product id request 2 s after the first when the model is still unknown.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
+//! - A reply is awaited for 5 s (upstream: 500 ms). Real earbuds took up to 3.6 s.
+//! - The earbuds' own requests, such as the time (`0x0500`), are not answered; upstream does not either.
 //! - One request is in flight at a time. Frames waiting on the link are handled BEFORE the next
 //!   request goes out, so nothing that arrived earlier can be taken for its reply.
 //! - A reply counts only when its command and sequence number are those of the request in
@@ -42,6 +44,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod probe;
 mod values;
 mod write;
 
@@ -51,12 +54,14 @@ use self::values::{
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
+use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::oppo::model_of;
-use crate::{ApiError, DeviceSnapshot};
+use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 
-/// How long to wait for the reply to one request (opoBudsSocket.js request timeout).
-const REPLY_WAIT: Duration = Duration::from_millis(500);
+/// How long to wait for the acknowledgement of the event registration: the Air 7 and Air 7 Pro never
+/// send one (docs/oppo-id-audit.md), and nothing depends on it.
+const REGISTER_WAIT: Duration = Duration::from_millis(500);
 /// How long after the first product id request a second one is sent while the model is unknown.
 const PRODUCT_ID_REASK: Duration = Duration::from_secs(2);
 /// How long a setting may wait for the session to be free before it is refused (cross-brand
@@ -138,6 +143,12 @@ struct Session {
     awaiting: Option<Awaiting>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// The status the earbuds refused a change with.
+    refused: Option<u8>,
+    /// The silence timer (see [`probe`]).
+    watchdog: Watchdog,
+    /// The earbuds answered an earlier probe of this link.
+    probed: bool,
     /// The earbuds answered the product id at least once on this link.
     initialised: bool,
     /// Settings asked for while the session waited on the device, in order (bounded by
@@ -155,6 +166,7 @@ impl Session {
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
         let model = model_of(&state.borrow());
+        let watchdog = Watchdog::new(Instant::now(), clock.now());
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -168,6 +180,9 @@ impl Session {
             seq: 0,
             awaiting: None,
             write: None,
+            refused: None,
+            watchdog,
+            probed: false,
             initialised: false,
             deferred: VecDeque::new(),
             refresh_due: false,
@@ -195,6 +210,7 @@ impl Session {
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             restart(s, now);
         });
     }
@@ -202,17 +218,18 @@ impl Session {
     /// The upstream init: handshake, registration, product id, version, then the readings of the
     /// model.
     async fn init(&mut self) -> Result<(), Stop> {
-        self.ask(Request::Handshake).await?;
-        self.ask(Request::RegisterNotification).await?;
+        self.ask(Request::Handshake, REPLY_WAIT).await?;
+        self.ask(Request::RegisterNotification, REGISTER_WAIT)
+            .await?;
         let asked_at = Instant::now();
-        self.ask(Request::ProductId).await?;
-        self.ask(Request::Version).await?;
+        self.ask(Request::ProductId, REPLY_WAIT).await?;
+        self.ask(Request::Version, REPLY_WAIT).await?;
         if self.model.is_none() && self.identity == Identity::Unknown {
             let due = asked_at.checked_add(PRODUCT_ID_REASK).unwrap_or(asked_at);
             self.pump_until(due, |s| s.identity != Identity::Unknown)
                 .await?;
             if self.identity == Identity::Unknown {
-                self.ask(Request::ProductId).await?;
+                self.ask(Request::ProductId, REPLY_WAIT).await?;
             }
         }
         if self.model.is_none() && self.identity == Identity::Unknown {
@@ -227,18 +244,19 @@ impl Session {
         let Some(model) = self.model else {
             return Ok(());
         };
-        self.ask(Request::Battery).await?;
+        self.ask(Request::Battery, REPLY_WAIT).await?;
         if !model.noise.is_empty() {
-            self.ask(Request::NoiseControl).await?;
+            self.ask(Request::NoiseControl, REPLY_WAIT).await?;
         }
         if !model.features.is_empty() {
-            self.ask(Request::FeatureSwitches(model.features)).await?;
+            self.ask(Request::FeatureSwitches(model.features), REPLY_WAIT)
+                .await?;
         }
         if !model.eq_presets.is_empty() {
-            self.ask(Request::EqPreset).await?;
+            self.ask(Request::EqPreset, REPLY_WAIT).await?;
         }
         if model.bass_level {
-            self.ask(Request::BassLevel).await?;
+            self.ask(Request::BassLevel, REPLY_WAIT).await?;
         }
         Ok(())
     }
@@ -260,12 +278,14 @@ impl Session {
                 self.command(SessionCommand::Refresh).await?;
                 continue;
             }
+            let silence = self.silence_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = until(silence) => self.watchdog_due().await?,
             }
         }
     }
@@ -275,7 +295,7 @@ impl Session {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh if !self.initialised => self.init().await,
             SessionCommand::Refresh => {
-                self.ask(Request::Version).await?;
+                self.ask(Request::Version, REPLY_WAIT).await?;
                 self.read_all().await
             }
             SessionCommand::Close => Err(Stop::Closed),
@@ -368,7 +388,10 @@ impl Session {
         };
         for result in self.decoder.push(&bytes) {
             match result {
-                Ok(frame) => self.inbox.push_back(frame),
+                Ok(frame) => {
+                    self.heard();
+                    self.inbox.push_back(frame);
+                }
                 Err(error) => debug!(%error, "frame dropped"),
             }
         }
@@ -391,16 +414,17 @@ impl Session {
         Ok(())
     }
 
-    /// Sends one request and waits up to 500 ms for its reply. Returns whether it came. Frames
+    /// Sends one request and waits up to `wait` for its reply. Returns whether it came. Frames
     /// that were waiting are handled first; an unanswered request turns what it asks about from
     /// "not read yet" into `NoReply`.
-    async fn ask(&mut self, request: Request) -> Result<bool, Stop> {
+    async fn ask(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
         self.drain()?;
-        self.exchange(request).await
+        self.exchange(request, wait).await
     }
 
     /// [`Self::ask`] without the drain: the caller has drained and must not await before this.
-    async fn exchange(&mut self, request: Request) -> Result<bool, Stop> {
+    /// The wait also ends when the earbuds report the value of the write in flight.
+    async fn exchange(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
         self.awaiting = None;
         self.seq = next_seq(self.seq);
         let seq = self.seq;
@@ -413,7 +437,7 @@ impl Session {
         };
         let target = target_of_request(&request);
         let sent_at = Instant::now();
-        let due = sent_at.checked_add(REPLY_WAIT).unwrap_or(sent_at);
+        let due = sent_at.checked_add(wait).unwrap_or(sent_at);
         self.awaiting = Some(Awaiting {
             command: request.reply_command(),
             seq,
@@ -421,12 +445,14 @@ impl Session {
             answered: false,
         });
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
-        let answered = self
-            .pump_until(due, |s| s.awaiting.as_ref().is_none_or(|a| a.answered))
+        let done = self
+            .pump_until(due, |s| {
+                s.awaiting.as_ref().is_none_or(|a| a.answered) || (s.write.is_some() && s.settled())
+            })
             .await?;
-        self.awaiting = None;
-        if !answered {
-            debug!(command = request.command(), "no reply within 500 ms");
+        let answered = self.awaiting.take().is_some_and(|a| a.answered);
+        if !done {
+            debug!(command = request.command(), "no reply in time");
             // The product id has its own re-ask; the init says "no reply" once that is over.
             if let Some(target) = target.filter(|_| request != Request::ProductId) {
                 self.state.send_modify(|s| no_reply(s, target));
@@ -464,6 +490,7 @@ impl Session {
         let model = self.model;
         match decode(frame) {
             Ok(Message::ProductId { id }) => self.product_id(id),
+            Ok(Message::WriteAck { status, .. }) => self.refused = status.filter(|s| *s != 0),
             Ok(message) => {
                 let freshness = Freshness::Snapshot { read_at: now };
                 self.state
@@ -521,6 +548,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             stale(s, now);
         });
         self.abandon_write();

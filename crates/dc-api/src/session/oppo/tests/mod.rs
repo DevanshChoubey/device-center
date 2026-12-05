@@ -43,11 +43,13 @@ pub(super) const WIRELESS3: &str =
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 const ID: [u8; 16] = [0xab; 16];
 
-/// The events we subscribe to (`DefaultBroadcastEvents`, opoBudsConfig.js:162-175), with their
-/// count first: the register payload.
-const REGISTER: [u8; 13] = [
-    0x0c, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0d, 0x0e, 0x0f, 0x10, 0xf1, 0xf2,
-];
+/// The events we subscribe to, with their count first: the register payload. The maker's app asks for these three
+/// (spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 8).
+const REGISTER: [u8; 4] = [0x03, 0x01, 0x02, 0x03];
+
+/// How long the session waits for a reply, and for the acknowledgement of the registration.
+const WAIT: u64 = 5000;
+const REGISTER_WAIT: u64 = 500;
 
 pub(super) fn ms(t: i64) -> Timestamp {
     Timestamp::from_millis(t)
@@ -192,7 +194,7 @@ impl Script {
         script
     }
 
-    /// The Realme Buds Air 8: no volume enhancer, no dynamic bass.
+    /// The Realme Buds Air 8: no vocal enhancement, no dynamic bass.
     pub(super) fn air8() -> Self {
         let ids = [0x04, 0x06, 0x11, 0x1a, 0x1b, 0x18, 0x08];
         let pairs: Vec<(u8, u8)> = ids.iter().map(|id| (*id, 1)).collect();
@@ -251,9 +253,14 @@ impl Script {
                 t = at;
             }
             lines.push((t, 0, raw(s.command, s.seq, &s.payload)));
-            // A reply counts only inside the 500 ms wait and with the request's sequence number;
-            // otherwise the session moves on after the wait.
-            let counts = s.delay < 500 && s.reply_seq == s.seq;
+            // A reply counts only inside the wait and with the request's sequence number; otherwise
+            // the session moves on after the wait.
+            let wait = if s.command == 0x0205 {
+                REGISTER_WAIT
+            } else {
+                WAIT
+            };
+            let counts = s.delay < wait && s.reply_seq == s.seq;
             if let Some(reply) = &s.reply {
                 lines.push((
                     t.saturating_add(s.delay),
@@ -264,7 +271,7 @@ impl Script {
             t = t.saturating_add(if s.reply.is_some() && counts {
                 s.delay.saturating_add(10)
             } else {
-                500
+                wait
             });
         }
         for (at, bytes) in &self.pushes {
