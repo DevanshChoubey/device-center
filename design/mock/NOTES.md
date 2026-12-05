@@ -401,7 +401,7 @@ clicks and follow "Device answer to writes".
 
 | New UI | Where | States drawn (`#scene=`) |
 | --- | --- | --- |
-| Connect, Disconnect | Home cards, device page banner, a Disconnect row above Forget, tray. Replaces "Open Bluetooth settings", which stays when connecting is refused or not possible | `connect`, `connect-lost`, `connect-unread`, `connect-wait`, `connect-failed`, `connect-btoff`, `connect-os`, `connect-home`, `connect-home-wait`, `connect-home-failed`, `disconnect`, `disconnect-wait`, `disconnect-failed`, `disconnected` |
+| Connect, Disconnect | Home cards, device page banner, a Disconnect row above Forget, tray. Replaces "Open Bluetooth settings", which stays when connecting is refused or not possible | `connect`, `connect-lost`, `connect-unread`, `connect-wait`, `connect-failed`, `connect-btoff`, `connect-os`, `connect-home`, `connect-home-wait`, `connect-home-failed`, `disconnect`, `disconnect-wait`, `disconnect-failed`, `disconnected`, `connect-noadapter`, `disconnected-unseen` |
 | Tray buttons (mute, disconnect), text menu, notifications | The approved popover. The text menu is for desktops whose tray shows only menus | `tray`, `tray-call`, `tray-menu`, `alert-low`, `alert-bud`, `background` |
 | Tray, login and alert states | The approved Settings rows | `settings`, `tray-none`, `login-wait`, `login-failed`, `login-blocked`, `alerts-blocked`, `alerts-none` |
 | Microphone page | New row in More | `mic`, `mic-call`, `mic-muted`, `mic-wait`, `mic-failed`, `mic-unmute-wait`, `mic-unmute-failed`, `mic-keep`, `mic-keep-nomic`, `mic-keep-wait`, `mic-keep-failed`, `mic-os`, `mic-off` |
@@ -411,6 +411,8 @@ clicks and follow "Device answer to writes".
 | Pause when an earbud comes out | Ear Detection page | `ear`, `ear-out`, `ear-unknown`, `ear-failed`, `ear-os`, `ear-model`, `ear-nc`, `ear-toast`; on the Sony, its own setting under Controls & Gestures: `ear-sony`, `ear-sony-wait`, `ear-sony-failed` |
 | Shortcuts | Settings, new group | `keys`, `keys-wait`, `keys-set`, `keys-refused`, `keys-own`, `keys-record`, `keys-used`, `keys-os`, `keys-done`, `keys-failed`, `keys-nodev` |
 | Command line | Settings, new group | `dcx-other`, `dcx-failed` (the normal state is in `settings`) |
+
+**Connect copy added after approval (approved by the coordinator 2026-12-05; the owner may revise; gap G111).** `connect-noadapter`: "**No Bluetooth adapter found.** Nothing was connected. Device Center needs a Bluetooth adapter to connect devices." with "Open Bluetooth settings". `disconnected-unseen`: "**You disconnected it.** Device Center does not reconnect it by itself." when no time is known. The "Try again" button after a failed connect has the accessible name "Try again to connect {name} to this computer" (its title stays "Connect {name} to this computer"); Connect's accessible name is its title.
 
 **Approved screens that gain or change something when this is approved.** Home cards, the link banner and the
 tray (Connect in place of Open Bluetooth settings); the tray's "Connected" text becomes a dot with the word in its tooltip and

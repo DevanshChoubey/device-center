@@ -1523,7 +1523,7 @@ D.trip = { id: "trip", tone: "#4fb0e8", cls: "earbuds", name: "Travel Buds", mod
   parts: [{ key: "l", label: "Left", pct: 88 }, { key: "r", label: "Right", pct: 86 }, { key: "case", label: "Case", pct: 70 }], about: { firmware: "1.6.9", codec: "AAC" } };
 
 /* data-fx="key:pending:confirmed:failed". An empty pending state is a choice this app keeps itself, so it applies at once. */
-const fbtn = (label, fx, cls, title) => `<button class="btn small ${cls || ""}" data-fx="${fx}" ${title ? `title="${title}"` : ""}>${label}</button>`;
+const fbtn = (label, fx, cls, title, aria) => `<button class="btn small ${cls || ""}" data-fx="${fx}" ${title ? `title="${title}"` : ""} ${aria ? `aria-label="${aria}"` : ""}>${label}</button>`;
 const fbusy = t => `<span class="f-busy"><span class="spin-s"></span>${t}</span>`;
 const fsw = (on, fx, name, o) => `<button class="switch ${on ? "on" : ""} ${o && o.pending ? "pending" : ""}" role="switch" aria-checked="${!!on}" aria-label="${name}" data-fx="${fx}" ${o && (o.disabled || o.pending) ? "disabled" : ""}></button>`;
 const fr = (title, sub, ctl) => `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span>${ctl || ""}</div>`;
@@ -1552,8 +1552,10 @@ function fView(d) {
 /* Where "Open Bluetooth settings" stands today. It stays as the way out when connecting is refused or not possible. */
 function cBtn(d) {
   if (!FX()) return btBtn();
-  if (d.cx === "nobackend" || d.cx === "btoff") return btBtn();
-  return fbtn(d.cx === "failed" ? "Try again" : "Connect", fcx(d.id), "primary", `Connect ${d.name} to this computer`);
+  if (d.cx === "nobackend" || d.cx === "btoff" || d.cx === "noadapter") return btBtn();
+  /* The accessible name keeps the visible words and says which device (copy approved by the coordinator 2026-12-05). */
+  return d.cx === "failed" ? fbtn("Try again", fcx(d.id), "primary", `Connect ${d.name} to this computer`, `Try again to connect ${d.name} to this computer`)
+    : fbtn("Connect", fcx(d.id), "primary", `Connect ${d.name} to this computer`, `Connect ${d.name} to this computer`);
 }
 function fBanner(d) {
   if (!FX()) return "";
@@ -1563,8 +1565,11 @@ function fBanner(d) {
     case "connecting": return d.gs ? "" : B("info", I.info, "Reconnecting…", `Waiting for ${d.name} to answer. Values below are from ${d.at}.`);
     case "failed": return B("err", I.warn, `Could not connect to ${d.name}.`, "It may be switched off, out of range or busy with another device. Device Center cannot tell which.", cBtn(d) + btBtn());
     case "btoff": return B("err", I.warn, "Bluetooth is off.", "Nothing was connected. Turn Bluetooth on, then connect.", btBtn());
+    /* No adapter, and a disconnect with no time known: copy approved by the coordinator 2026-12-05 (G111). */
+    case "noadapter": return B("err", I.warn, "No Bluetooth adapter found.", "Nothing was connected. Device Center needs a Bluetooth adapter to connect devices.", btBtn());
     case "nobackend": return B("info", I.info, "Not connected.", `Device Center cannot connect devices on this system. Connect ${d.name} in your Bluetooth settings.`, btBtn());
     case "down": return B("info", I.info, "You disconnected it at 14:32.", `Device Center does not reconnect it by itself.${then}`, cBtn(d));
+    case "downunseen": return B("info", I.info, "You disconnected it.", "Device Center does not reconnect it by itself.", cBtn(d));
     case "disfailed": return B("err", I.warn, `${d.name} did not disconnect.`, "It is still connected.", fbtn("Try again", fdx(d.id)));
     case "disconnecting": return B("info", I.info, "Disconnecting…", "Waiting for Bluetooth to confirm.");
   }
@@ -1733,8 +1738,8 @@ const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE
 const SCENES = {
   "Connect and disconnect": {
     "connect-home": ["Home, not connected: Connect", { view: "home" }], "connect": ["Not connected: Connect", FE], "connect-lost": ["Connection lost: Connect", { ...X, mock: { link: "stale" } }], "connect-unread": ["Nothing read yet: Connect", { ...G, mock: { glink: "off" } }],
-    "connect-wait": ["Connecting", { ...FE, f: { "conn.fe": "connecting" } }], "connect-home-wait": ["Home, connecting", { view: "home", f: { "conn.fe": "connecting" } }], "connect-failed": ["Did not connect", { ...FE, f: { "conn.fe": "failed" } }], "connect-home-failed": ["Home, did not connect", { view: "home", f: { "conn.fe": "failed" } }], "connect-btoff": ["Refused: Bluetooth is off", { ...FE, f: { "conn.fe": "btoff" } }],
-    "connect-os": ["Not possible on this system", { ...FE, f: { "conn.fe": "nobackend" } }], "disconnect": ["Connected: Disconnect", X], "disconnect-wait": ["Disconnecting", { ...X, f: { "conn.xm4": "disconnecting" } }], "disconnect-failed": ["Did not disconnect", { ...X, f: { "conn.xm4": "disfailed" } }], "disconnected": ["You disconnected it", { ...X, f: { "conn.xm4": "down" } }] },
+    "connect-wait": ["Connecting", { ...FE, f: { "conn.fe": "connecting" } }], "connect-home-wait": ["Home, connecting", { view: "home", f: { "conn.fe": "connecting" } }], "connect-failed": ["Did not connect", { ...FE, f: { "conn.fe": "failed" } }], "connect-home-failed": ["Home, did not connect", { view: "home", f: { "conn.fe": "failed" } }], "connect-btoff": ["Refused: Bluetooth is off", { ...FE, f: { "conn.fe": "btoff" } }], "connect-noadapter": ["Refused: no Bluetooth adapter", { ...FE, f: { "conn.fe": "noadapter" } }],
+    "connect-os": ["Not possible on this system", { ...FE, f: { "conn.fe": "nobackend" } }], "disconnect": ["Connected: Disconnect", X], "disconnect-wait": ["Disconnecting", { ...X, f: { "conn.xm4": "disconnecting" } }], "disconnect-failed": ["Did not disconnect", { ...X, f: { "conn.xm4": "disfailed" } }], "disconnected": ["You disconnected it", { ...X, f: { "conn.xm4": "down" } }], "disconnected-unseen": ["You disconnected it, no time known", { ...X, f: { "conn.xm4": "downunseen" } }] },
   "Tray, alerts and login": {
     "tray": ["Tray popover with quick buttons", { view: "home" }], "tray-call": ["Tray, microphone muted", { view: "home", f: { mic: "call", "mic.mute": "on" } }], "tray-menu": ["Tray as a text menu (some Linux desktops)", { view: "home", f: { tray: "menu" } }], "alert-low": ["Alert: headphones low", { view: "home", f: { toast: "low" } }], "alert-bud": ["Alert: one earbud low", { view: "home", f: { toast: "lowbud" } }],
     "background": ["First time the window closes to the tray", { view: "home", f: { toast: "background" } }], "settings": ["Settings", SET], "tray-none": ["Desktop has no tray", { ...SET, f: { tray: "none" } }], "login-wait": ["Open at login, waiting", { ...SET, f: { login: "on>off" } }], "login-failed": ["Open at login, refused", { ...SET, f: { login: "on!off" } }], "login-blocked": ["Open at login, blocked by the system", { ...SET, f: { "login.os": "blocked" } }],
