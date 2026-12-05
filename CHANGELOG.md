@@ -7,6 +7,12 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Pause when an earbud comes out, on Linux and Windows. A Galaxy earbud taken out pauses the music that is playing
+  on this computer, says so in a notification, and resumes it when the earbud goes back in, but only the players
+  Device Center paused, and not one you used meanwhile. Both are switches on the new Ear Detection page. macOS has
+  no public way for an app to pause other players, and the page says so. Sony headphones get their own "Pause when
+  you take them off" switch under Controls, applied only when the headphones confirm it.
+
 - Tray icon, low-battery alerts and open at login, on Linux, Windows and macOS. The tray menu lists each connected headphones or earbuds
   with its battery and listening modes, Disconnect, Connect for devices that are not connected, and Open, Settings and
   Quit. With the tray on, closing the window keeps Device Center running there (said once, the first time). Alerts
