@@ -293,24 +293,21 @@ impl<T: Json> Json for Vec<T> {
 }
 
 /// The last value the device confirmed, and the change that is not.
-fn written<T: Json>(w: &WriteState<T>) -> (Value, Option<Value>) {
-    let change =
-        |state: &str, requested: &T| json!({ "state": state, "requested": requested.json() });
-    match w {
-        WriteState::Confirmed(v) => (v.json(), None),
+fn written<T>(w: &WriteState<T>, show: impl Fn(&T) -> Value) -> (Value, Option<Value>) {
+    let (state, requested, last_confirmed) = match w {
+        WriteState::Confirmed(v) => return (show(v), None),
         WriteState::Pending {
             requested,
             last_confirmed,
             ..
-        } => (last_confirmed.json(), Some(change("pending", requested))),
+        } => ("pending", requested, last_confirmed),
         WriteState::NotConfirmed {
             requested,
             last_confirmed,
-        } => (
-            last_confirmed.json(),
-            Some(change("not-confirmed", requested)),
-        ),
-    }
+        } => ("not-confirmed", requested, last_confirmed),
+    };
+    let change = json!({ "state": state, "requested": show(requested) });
+    (show(last_confirmed), Some(change))
 }
 
 fn error(e: &ReadError) -> Value {
@@ -365,7 +362,7 @@ impl Readings {
 
     /// A setting.
     fn setting<T: Json>(&mut self, key: impl Into<String>, r: &Reading<WriteState<T>>) {
-        self.put(key, reading(r, written));
+        self.put(key, reading(r, |w| written(w, Json::json)));
     }
 }
 
@@ -485,7 +482,14 @@ fn bose(r: &mut Readings, b: &BoseReadings) {
     r.setting("auto_transparency", &b.auto_transparency);
     r.setting("sidetone", &b.sidetone);
     r.setting("voice_prompts", &b.voice_prompts);
-    r.setting("auto_power_off_minutes", &b.auto_power_off);
+    let power_off = |minutes: &u8| match minutes {
+        0 => json!("off"),
+        _ => json!({ "after_minutes": minutes }),
+    };
+    r.put(
+        "auto_power_off",
+        reading(&b.auto_power_off, |w| written(w, power_off)),
+    );
 }
 
 fn nothing(r: &mut Readings, n: &NothingReadings) {

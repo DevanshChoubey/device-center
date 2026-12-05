@@ -148,8 +148,8 @@ pub trait Transport: Send + Sync {
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>>;
     /// Asks the OS to connect a paired device.
     ///
-    /// `Ok` means only that the OS accepted the request: the device is connected once a
-    /// [`TransportEvent::Connected`] and the listing say so. Dropping the future does not undo a
+    /// `Ok` means only that the OS accepted the request: the device is connected once the OS reports
+    /// it, by [`TransportEvent::Connected`] or in a listing read later. Dropping the future does not undo a
     /// request the OS already has. The default is [`TransportError::NotOnThisPlatform`].
     fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         let _ = addr;

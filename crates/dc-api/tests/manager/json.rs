@@ -49,6 +49,16 @@ fn check(device: &Value) {
     }
 }
 
+/// The names a family's readings have: part of the format (`docs/json.md`), in any order.
+#[track_caller]
+fn assert_names(readings: &Value, names: &str) {
+    let mut expected: Vec<&str> = names.split_whitespace().collect();
+    let mut got: Vec<&String> = readings.as_object().unwrap().keys().collect();
+    expected.sort_unstable();
+    got.sort();
+    assert_eq!(got, expected);
+}
+
 #[track_caller]
 fn assert_values(readings: &Value, state: &str, expected: &Value) {
     for (name, value) in expected.as_object().unwrap() {
@@ -82,7 +92,8 @@ async fn the_list_names_each_device_and_its_link() {
             "maker": "sony", "kind": "headphones", "link": { "state": "connected", "at_ms": 0 },
         }] })
     );
-    assert_eq!(json::devices(&[]), r#"{"devices":[],"format":1}"#);
+    let empty: Value = serde_json::from_str(&json::devices(&[])).unwrap();
+    assert_eq!(empty, json!({ "format": 1, "devices": [] }));
 }
 
 #[tokio::test(start_paused = true)]
@@ -140,9 +151,19 @@ async fn a_lost_device_has_stale_readings_and_an_unread_one_has_errors() {
     );
 }
 
+// derived-upstream: the values are those of the session test
+// init_reads_every_pro_reading_as_snapshot, on the same status frame.
 #[tokio::test(start_paused = true)]
 async fn galaxy_readings() {
     let r = readings(include_str!("../fixtures/buds_pro_init_derived.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware wear_left wear_right \
+         noise_control ambient_level noise_cancelling_level noise_control_cycle \
+         detect_conversations conversation_timeout equalizer stereo_balance touch_lock \
+         touch_and_hold sidetone noise_control_with_one_earbud double_tap_volume \
+         ambient_customization",
+    );
     assert_values(
         &r,
         "read",
@@ -166,6 +187,7 @@ async fn galaxy_readings() {
     assert_eq!(r.get("dsee"), None);
 }
 
+// derived-upstream: the values are those of the manager test nothing_replay::init_reads.
 #[tokio::test(start_paused = true)]
 async fn nothing_readings() {
     let r = readings(
@@ -173,6 +195,12 @@ async fn nothing_readings() {
         300,
     )
     .await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware model_id noise_control \
+         personalised_noise_cancelling equalizer enhanced_bass low_latency \
+         in_ear_detection spatial_audio multipoint",
+    );
     assert_values(
         &r,
         "read",
@@ -194,6 +222,8 @@ async fn nothing_readings() {
     assert_eq!(r["spatial_audio"]["state"], "unsupported");
 }
 
+// derived-upstream: the values are those of the session tests (soundcore/tests/reads.rs) on the
+// same state.
 #[tokio::test(start_paused = true)]
 async fn soundcore_readings() {
     let r = readings(
@@ -201,6 +231,17 @@ async fn soundcore_readings() {
         900,
     )
     .await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control \
+         noise_cancelling_type noise_cancelling_level adaptive_level transparency \
+         transport wind_noise_reduction environment_detection equalizer single_press_left \
+         single_press_right double_press_left double_press_right triple_press_left \
+         triple_press_right long_press_left long_press_right noise_control_cycle \
+         sound_leak_compensation gaming_mode touch_tone surround_sound auto_play_pause \
+         wearing_tone touch_lock low_battery_prompt auto_power_off volume_limit ldac \
+         multipoint paired_devices",
+    );
     assert_values(
         &r,
         "read",
@@ -223,9 +264,15 @@ async fn soundcore_readings() {
     assert_eq!(r["paired_devices"]["value"][0]["name"], "Desk Laptop");
 }
 
+// derived-upstream: the values are those of the fixture header.
 #[tokio::test(start_paused = true)]
 async fn pixel_readings() {
     let r = readings(include_str!("../fixtures/pixel_buds_init_derived.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control \
+         noise_control_modes volume_eq equalizer equalizer_preset last_saved_equalizer",
+    );
     assert_values(
         &r,
         "live",
@@ -243,6 +290,8 @@ async fn pixel_readings() {
     );
 }
 
+// derived-upstream: the values are those of the dcx test
+// bose_status_shows_every_reading_with_freshness, derived from boseBudsSocket.js c7d169b.
 #[tokio::test(start_paused = true)]
 async fn bose_readings() {
     let r = readings(
@@ -250,6 +299,12 @@ async fn bose_readings() {
         500,
     )
     .await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware in_ear_left in_ear_right \
+         noise_cancelling noise_cancelling_level mode equalizer spatial_audio multipoint \
+         auto_answer auto_pause auto_transparency sidetone voice_prompts auto_power_off",
+    );
     assert_values(
         &r,
         "read",
@@ -270,9 +325,15 @@ async fn bose_readings() {
     assert_eq!(gains, [0, 2, -2]);
 }
 
+// derived-upstream: the values are those of the fixture header.
 #[tokio::test(start_paused = true)]
 async fn fast_pair_readings() {
     let r = readings(include_str!("../fixtures/gfps_buds_init_derived.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control \
+         noise_control_modes fast_pair_model_id",
+    );
     assert_values(
         &r,
         "live",
@@ -282,4 +343,11 @@ async fn fast_pair_readings() {
         }),
     );
     assert_eq!(r["battery_case"]["error"], "not-reported");
+}
+
+// derived-upstream: the fixture's auto power off is 20 minutes (dcx test qc35_ii_status).
+#[tokio::test(start_paused = true)]
+async fn bose_auto_power_off() {
+    let r = readings(include_str!("../fixtures/qc35_ii_init_derived.txt"), 500).await;
+    assert_eq!(r["auto_power_off"]["value"], json!({ "after_minutes": 20 }));
 }

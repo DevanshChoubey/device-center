@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# What `dcx --json` prints (`json.rs`).
 serde_json = "1"
 thiserror.workspace = true
 tokio.workspace = true
