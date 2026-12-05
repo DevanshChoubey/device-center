@@ -93,7 +93,10 @@ fn script(remote: Remote) -> Script {
                     Command::Notify(_) => {
                         remote.emit(Event::TrayEvent(TrayEvent::Activate));
                     }
-                    Command::ShowTray(_) | Command::HideTray | Command::SetLogin(_) => {}
+                    Command::ShowTray(_)
+                    | Command::HideTray
+                    | Command::SetLogin(_)
+                    | Command::Players(_) => {}
                 }
                 log2.lock().unwrap().push(command);
             }
@@ -105,7 +108,10 @@ fn script(remote: Remote) -> Script {
                             None
                         }
                     }),
-                    Command::Notify(_) | Command::HideTray | Command::SetLogin(_) => None,
+                    Command::Notify(_)
+                    | Command::HideTray
+                    | Command::SetLogin(_)
+                    | Command::Players(_) => None,
                 });
                 remote.emit(Event::TrayEvent(TrayEvent::Action(quit.unwrap())));
             }
@@ -253,7 +259,9 @@ fn quit_from_the_tray_with_no_window_ends_the_stretch() {
                 TrayItem::Action { label, action, .. } if label == "Quit" => Some(*action),
                 TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
             }),
-            Command::Notify(_) | Command::HideTray | Command::SetLogin(_) => None,
+            Command::Notify(_) | Command::HideTray | Command::SetLogin(_) | Command::Players(_) => {
+                None
+            }
         })
         .unwrap();
     remote.emit(Event::TrayEvent(TrayEvent::Action(quit)));

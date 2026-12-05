@@ -6,6 +6,7 @@
 //! [`DesktopHub`] lives in the core, so it outlives the window: closing the window to the tray
 //! keeps the tray, the alerts and what they already warned about.
 
+pub mod ear;
 pub mod icon;
 pub mod menu;
 pub mod notice;
@@ -106,6 +107,10 @@ pub struct DesktopHub {
     clicks: Vec<TrayEvent>,
     /// Until when a missing tray is looked for again.
     patient_until: Instant,
+    /// Pause when an earbud comes out.
+    ears: ear::Ears,
+    /// The time the app's clock reads, for what a pause answer is dated with.
+    clock_now: Option<dc_core::Timestamp>,
 }
 
 impl DesktopHub {
@@ -126,6 +131,8 @@ impl DesktopHub {
             login_refused: false,
             clicks: Vec::new(),
             patient_until: now.checked_add(TRAY_PATIENCE).unwrap_or(now),
+            ears: ear::Ears::default(),
+            clock_now: None,
         }
     }
 
@@ -145,7 +152,12 @@ impl DesktopHub {
         self
     }
 
-    /// Takes in the desktop's events. Returns whether anything Settings shows changed.
+    /// The app's time, which dates a pause the players confirm. Set before [`DesktopHub::poll`].
+    pub fn set_clock(&mut self, clock: dc_core::Timestamp) {
+        self.clock_now = Some(clock);
+    }
+
+    /// Takes in the desktop's events. Returns whether anything Settings or a page shows changed.
     pub fn poll(&mut self, now: Instant) -> bool {
         let mut changed = false;
         for event in self.desktop.poll() {
@@ -187,6 +199,28 @@ impl DesktopHub {
                     self.login_asked = None;
                 }
                 self.login = Some(read);
+            }
+            Event::Players(result) => self.ears.players(result),
+            Event::Paused { request, result } => {
+                let at = self.clock_now.unwrap_or(dc_core::Timestamp::from_millis(0));
+                if let Some(notice) = self.ears.paused(&self.desktop, request, result, at) {
+                    self.notify(notice);
+                }
+            }
+            Event::Resumed { request: _, result } => {
+                match result {
+                    Ok(report) => tracing::debug!(
+                        resumed = report.resumed,
+                        skipped = report.skipped,
+                        "players resumed"
+                    ),
+                    Err(error) => tracing::warn!(%error, "the players could not be resumed"),
+                }
+                return false;
+            }
+            Event::PlayerTouched(player) => {
+                self.ears.touched(player);
+                return false;
             }
         }
         true
@@ -297,6 +331,23 @@ impl DesktopHub {
                 self.notify(notice);
             }
         }
+    }
+
+    /// Checks the devices' earbuds: pauses when one comes out and resumes when they are back, as
+    /// `prefs` allow. The checks run with the switches off too. Returns whether the Ear Detection
+    /// page changed.
+    pub fn check_ears(
+        &mut self,
+        devices: &[DeviceSnapshot],
+        prefs: crate::prefs::EarPrefs,
+        now: dc_core::Timestamp,
+    ) -> bool {
+        self.ears.check(&self.desktop, devices, prefs, now)
+    }
+
+    /// Pause when an earbud comes out, for the Ear Detection page.
+    pub fn ears(&self) -> &ear::Ears {
+        &self.ears
     }
 
     /// Shows `notice`, if there is a desktop to show it.

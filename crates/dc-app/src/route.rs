@@ -22,6 +22,8 @@ pub enum SubPage {
     GalaxyAmbient,
     /// A Galaxy device's Controls & Gestures page.
     GalaxyControls,
+    /// A Galaxy device's Ear Detection page: pause when an earbud comes out (feature 3).
+    GalaxyEar,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

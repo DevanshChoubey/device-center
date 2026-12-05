@@ -129,7 +129,8 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
-            | SubPage::GalaxyControls,
+            | SubPage::GalaxyControls
+            | SubPage::GalaxyEar,
         ) => galaxy,
     };
     readings.into_iter().flatten().collect()
@@ -184,6 +185,8 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             freshness_of(&g.touch_and_hold),
             freshness_of(&g.noise_cycle),
         ],
+        // `view::galaxy::ear::ear_page`: where the earbuds are.
+        Scope::Sub(SubPage::GalaxyEar) => g.wear.iter().map(|w| freshness_of(&w.reading)).collect(),
         // A card and a sidebar row draw the mode only while the link is not connected; on a
         // connected link an old mode is "Not read yet" (`view::galaxy::home::mode_line`).
         Scope::Summary if link_is_connected(snapshot) => Vec::new(),

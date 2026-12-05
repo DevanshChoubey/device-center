@@ -127,7 +127,8 @@ pub fn show(
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
-            | SubPage::GalaxyControls => None,
+            | SubPage::GalaxyControls
+            | SubPage::GalaxyEar => None,
         };
         open.or(intent)
     })
