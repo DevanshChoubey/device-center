@@ -160,10 +160,7 @@ mod tests {
                 (0x0209, None),
             ]
         );
-        assert_eq!(
-            encode(0x000F, &[1]),
-            Err(Refusal::NeverSent("ANC SET"))
-        );
+        assert_eq!(encode(0x000F, &[1]), Err(Refusal::NeverSent("ANC SET")));
         assert_eq!(encode(0x000D, &[]), Err(Refusal::NotListed(0x000D)));
         assert_eq!(encode(0x000E, &[3]), Err(Refusal::Payload(0x000E)));
     }
