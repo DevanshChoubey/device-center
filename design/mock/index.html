@@ -1639,7 +1639,7 @@ function pageFConn(d) {
     fgrp("Address", [row({ title: "Bluetooth address", value: "Hidden", sub: "Shown only on request" })]);
 }
 
-/* States the approved codec scenes leave open (G121, copy waiting for approval): connected and not read yet, a read that
+/* States the approved codec scenes leave open (G121, approved by the coordinator 2026-12-06): connected and not read yet, a read that
    failed, and a headset the sound system does not list (connected for its controls only). The Connection row's line says the same. */
 const CODEC_LINE = { reading: "Reading the sound system…", noanswer: "The sound system did not answer.", notlisted: "The sound system does not list this headset." };
 function codecSub(d, live, first) {
