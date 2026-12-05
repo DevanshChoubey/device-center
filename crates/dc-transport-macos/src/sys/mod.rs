@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "IOBluetooth FFI")]
 
 mod delegate;
+mod link;
 mod list;
 mod notify;
 mod open;

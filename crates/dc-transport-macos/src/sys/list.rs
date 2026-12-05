@@ -33,6 +33,7 @@ use objc2_io_bluetooth::{
     IOBluetoothDevice, IOBluetoothHostController, IOBluetoothSDPDataElement,
     IOBluetoothSDPServiceRecord,
 };
+use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 
 /// SDP attribute `ServiceClassIDList`.
@@ -48,10 +49,12 @@ const ATTR_VERSION: u16 = 0x0203;
 /// `VendorIDSource` attribute.
 const ATTR_VENDOR_ID_SOURCE: u16 = 0x0205;
 
-/// A handle to the IOBluetooth thread. Cheap to clone; holds only the job bridge.
+/// A handle to the IOBluetooth thread. Cheap to clone; holds the job bridge and the runtime that
+/// runs the blocking connect and disconnect calls (`link.rs`).
 #[derive(Clone)]
 pub struct MacBluetooth {
     pub(super) bridge: Bridge<Job>,
+    pub(super) handle: Handle,
 }
 
 impl MacBluetooth {
@@ -62,12 +65,14 @@ impl MacBluetooth {
     /// a failed start.
     ///
     /// # Errors
-    /// `Stopped` when the thread cannot be spawned or never answers.
+    /// `Stopped` when no tokio runtime is running, or the thread cannot be spawned or never
+    /// answers.
     pub async fn start() -> Result<Self, MacError> {
+        let handle = Handle::try_current().map_err(|_| MacError::Stopped)?;
         let value = std::env::var("DC_MACOS_RUNLOOP").ok();
         let (bridge, _handle) = spawn(host_from_env(value.as_deref())).await?;
         // The join handle is dropped: the thread ends by itself when the last bridge is gone.
-        Ok(Self { bridge })
+        Ok(Self { bridge, handle })
     }
 
     /// Runs `work` on the run-loop thread and awaits its answer for at most [`CALL_TIMEOUT`].
