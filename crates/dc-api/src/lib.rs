@@ -28,6 +28,8 @@ mod gfps_snapshot;
 mod manager;
 pub mod nothing;
 mod pairing;
+pub mod pixel;
+mod pixel_snapshot;
 mod scan;
 mod session;
 mod snapshot;

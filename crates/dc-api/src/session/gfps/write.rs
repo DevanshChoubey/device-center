@@ -238,7 +238,7 @@ impl Session {
                     model: MODEL_LABEL,
                 });
             }
-            Setting::Nothing(_) | Setting::Soundcore(_) | Setting::Bose(_) => {
+            Setting::Nothing(_) | Setting::Soundcore(_) | Setting::Bose(_) | Setting::Pixel(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,

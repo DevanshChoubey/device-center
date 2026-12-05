@@ -32,6 +32,7 @@ use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
+use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError};
@@ -49,6 +50,7 @@ use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::nothing::nothing_unreadable;
 use crate::pairing::{self, Pairing};
+use crate::pixel_snapshot::pixel_unreadable;
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
@@ -147,6 +149,8 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// A Pixel Buds device, recognised by the Maestro service UUID alone.
+    Pixel(&'static PixelModel),
     /// A Nothing or CMF device, recognised by its vendor UUID (never by name; the name only gives
     /// a model to show until the device reports its own model id). A session always runs.
     Nothing {
@@ -192,6 +196,10 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
+        // Pixel before Sony: the Maestro service is the whole of its match.
+        if let Some(model) = match_pixel(&facts) {
+            return Self::Pixel(model);
+        }
         // Soundcore wins over every later family, Sony included, and so over a Fast Pair match.
         if let Some(SoundcoreMatch { model, profile }) = match_soundcore(&facts) {
             return Self::Soundcore(model, profile);
@@ -242,6 +250,7 @@ impl Kind {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
+            Self::Pixel(model) => pixel_unreadable(s, model, &ReadError::NotConnected),
             Self::Nothing { by_name, .. } => {
                 nothing_unreadable(s, by_name, &ReadError::NotConnected);
             }
@@ -327,6 +336,16 @@ impl Kind {
                 if !has_session(model) {
                     s.link = link;
                 }
+                s
+            }
+            // The brand, model and parts; the supervisor takes the link from here once the device
+            // is connected. The CLI reads and writes it; the approved mock has no Pixel screens.
+            Self::Pixel(model) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Google);
+                pixel_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = SettingsSupport::CliOnly;
                 s
             }
             // The supervisor takes the link from here once the device is connected.
@@ -653,6 +672,7 @@ impl DeviceManager {
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
+                | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
                 | Kind::Bose(_)
@@ -794,6 +814,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
         | Kind::Bose(_)
+        | Kind::Pixel(_)
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1077,6 +1098,10 @@ fn upsert(
             let kind = supervisor::SessionKind::SonyV2 { model, profile };
             start_when_connected(id, entry, device.connected, kind)
         }
+        Kind::Pixel(model) => {
+            let kind = supervisor::SessionKind::Pixel { model };
+            start_when_connected(id, entry, device.connected, kind)
+        }
     }
 }
 
@@ -1158,6 +1183,9 @@ mod nothing_tests;
 
 #[cfg(test)]
 mod gfps_tests;
+
+#[cfg(test)]
+mod pixel_tests;
 
 #[cfg(test)]
 mod tests;

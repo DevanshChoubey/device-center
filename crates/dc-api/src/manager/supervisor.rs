@@ -27,8 +27,9 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::bose::models::BoseModel;
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, SPP_UUID, Uuid128};
+use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
+use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
@@ -41,10 +42,12 @@ use crate::bose_snapshot::bose_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
+use crate::pixel_snapshot::pixel_unreadable;
 use crate::session::bose::run_bose;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
+use crate::session::pixel::run_pixel;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -74,6 +77,11 @@ pub(crate) enum SessionKind {
         model: &'static GalaxyModel,
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
+    },
+    /// A Pixel Buds device, reached over RFCOMM on the Maestro service.
+    Pixel {
+        /// The model's table entry.
+        model: &'static PixelModel,
     },
     /// A Google Fast Pair device, reached over the Fast Pair RFCOMM service.
     Gfps {
@@ -113,6 +121,9 @@ impl SessionKind {
             | Self::Soundcore { profile, .. }
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
             Self::Bose { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Pixel { .. } => LinkProfile::Rfcomm {
+                service: GOOGLE_MAESTRO_UUID,
+            },
         }
     }
 
@@ -128,6 +139,7 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Pixel { model } => run_pixel(link, model, clock, state, commands).await,
             Self::Nothing { by_name, .. } => {
                 run_nothing(link, *by_name, clock, state, commands).await
             }
@@ -147,6 +159,7 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Pixel { model } => pixel_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
             Self::Bose { model } => bose_unreadable(s, model, error),

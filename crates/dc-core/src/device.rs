@@ -28,6 +28,8 @@ pub enum Brand {
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Google (Pixel Buds).
+    Google,
     /// Nothing (Nothing and CMF).
     Nothing,
     /// Soundcore (Anker).

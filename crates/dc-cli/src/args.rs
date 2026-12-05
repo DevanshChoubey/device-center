@@ -6,6 +6,7 @@ use crate::args_bose::BoseChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
 use crate::args_nothing::NothingChange;
+use crate::args_pixel::PixelChange;
 use crate::args_soundcore::SoundcoreChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -154,6 +155,12 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Pixel Buds settings: `dcx set <device> pixel <setting>`.
+    Pixel {
+        /// The setting.
+        #[command(subcommand)]
+        change: PixelChange,
+    },
     /// Nothing and CMF settings, for example `dcx set <device> nothing noise anc`.
     Nothing {
         /// The setting.

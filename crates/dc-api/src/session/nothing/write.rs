@@ -60,6 +60,8 @@ const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 const FEATURE_BOSE: &str = "Bose settings";
 /// The feature named when a Nothing session is asked for a Fast Pair setting.
 const FEATURE_GFPS: &str = "Fast Pair settings";
+/// The feature named when a Nothing session is asked for a Pixel Buds setting.
+const FEATURE_PIXEL: &str = "Pixel Buds settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -444,6 +446,7 @@ impl Session {
             Setting::Soundcore(_) => return Err(self.not_on_model(FEATURE_SOUNDCORE)),
             Setting::Bose(_) => return Err(self.not_on_model(FEATURE_BOSE)),
             Setting::Gfps(_) => return Err(self.not_on_model(FEATURE_GFPS)),
+            Setting::Pixel(_) => return Err(self.not_on_model(FEATURE_PIXEL)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

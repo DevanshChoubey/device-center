@@ -109,7 +109,7 @@ fn sony_uuid_without_table_entry_falls_back() {
 #[test]
 fn maestro_uuid_is_not_fast_pair() {
     let d = device(vec![GFPS_UUID, GOOGLE_MAESTRO_UUID], None, None);
-    assert_eq!(Kind::of(&d), Kind::NotRecognised);
+    assert!(matches!(Kind::of(&d), Kind::Pixel(_)));
 }
 
 #[test]
