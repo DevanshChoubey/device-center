@@ -30,8 +30,9 @@ AAP runs over L2CAP on PSM `0x1001` (4097), in BudsLink (`airpodsDevice.js:112`)
 is no length field and no checksum: one L2CAP packet is one message. `dc-transport` opens a `SeqPacket` channel to
 the device directly (`LinkProfile::L2cap`), only when BlueZ says it is paired and connected, with a 10 s deadline.
 BudsLink tries the accessory service through the BlueZ profile manager first and falls back to the PSM; we connect
-the PSM only, as MagicPodsCore and librepods do, because the profile manager hands over a stream socket, which would
-merge packets. Windows and macOS have no transport yet; when they get one, L2CAP needs its own backend there.
+the PSM only, as MagicPodsCore and librepods do, because bluer's profile route (`rfcomm::profile`) hands the
+connection over only as an RFCOMM `Stream`, which keeps no packet boundaries, and AAP packets have no length field.
+Windows and macOS have no transport yet; when they get one, L2CAP needs its own backend there.
 
 The family is recognised by the accessory service `74ec2172-0bad-4d01-8f77-997b2be0722a`
 (`airpodsDevice.js:21`) and the model by the product id in the modalias, `v004Cp<product>d` (Apple's vendor id
@@ -47,8 +48,10 @@ with Fast Pair is handled here, before Fast Pair).
 | Noise control, `04 00 04 00 09 00 0D mode 00 00 00`, mode `01` off, `02` noise cancelling, `03` transparency | `0x0409` | 176 | L196-L204 | `setters/AapSetAnc.cpp:19` |
 
 The request for reports goes out 250 ms after the handshake, as in BudsLink (`airpodsSocket.js:54-73`). librepods'
-capture has `FE` as the third mask byte and says `FF` works too; MagicPodsCore sends `FF`. Mode `04` (adaptive) is
-refused by the guard.
+capture has `FE` as the third mask byte (L35) and says `FF FF FF FF` works too (L41). MagicPodsCore sends `EF`, then
+`FF` (`device/AapDevice.cpp:205-206`); its enum says to always use `FF` and records an iPhone sending `FE`, then `FF`
+(`enums/AapNotificationsMode.h:22-39`). Nobody knows what the mask bytes mean; we send `FF`, the one value both
+sources send or say works. Mode `04` (adaptive) is refused by the guard.
 
 ## Never sent
 
@@ -69,7 +72,7 @@ refused by the guard.
 | Handshake answer | Starts `01 00 04 00`; nothing waits for it, and a recording keeps it whole only at exactly 4 bytes | BudsLink `airpodsConfig.js:146-147` only |
 | Battery (`04`) | Count (1 to 3), then per part `component 01 level status 01`. Component `01` single, `02` right, `04` left, `08` case. Status `00` unknown, `01` charging, `02` not charging, `04` disconnected | librepods L50-L72; MagicPodsCore `AapBatteryType.h:12-13` |
 | Noise control (`09`, setting `0D`) | `01` off, `02` noise cancelling, `03` transparency, `04` adaptive | librepods L98-L106; MagicPodsCore `AapAncMode.h:14-17` |
-| Conversational awareness (`09`, setting `28`) | `01` on, `02` off | librepods L148-L156 |
+| Conversational awareness (`09`, setting `28`) | `01` on, `02` off; sent once after the request for reports, not on a change | librepods L138-L156 |
 
 A level of `FF` is "not reported", a level above 100 is invalid (unknown is never 0%). A part a report leaves out
 keeps its value; a cell for a part the model does not have (a case on headphones) is ignored. librepods' own example
@@ -123,6 +126,8 @@ report late and report a change nobody asked for.
 
 ## Open
 
+- **Mask bytes.** The request for reports differs between the sources in its third mask byte (above); `FF` is the
+  value both have.
 - **Hardware.** Nothing has been tried on a real device. The first test is whether BlueZ lets `dcx` open PSM `0x1001`
   while the audio profile is connected.
 - **Owner decisions.**

@@ -249,7 +249,7 @@ mod tests {
             .collect()
     }
 
-    // derived-doc: librepods docs/AAP Definitions.md L72 (an AirPods Pro 2 battery report). That
+    // derived-doc: librepods docs/AAP Definitions.md L71 (an AirPods Pro 2 battery report). That
     // document's own byte table names the first cell left, against its component table (L56-L58)
     // and MagicPodsCore AapBatteryType.h:12-13; `02` is the right earbud here.
     #[test]
@@ -328,7 +328,7 @@ mod tests {
             decode(&hex("04 00 04 00 09 00 0d 05 00 00 00")),
             Message::NoiseControl(Err(5))
         );
-        // librepods docs/AAP Definitions.md L153
+        // librepods docs/AAP Definitions.md L154
         assert_eq!(
             decode(&hex("04 00 04 00 09 00 28 01 00 00 00")),
             Message::ConversationalAwareness(Ok(true))

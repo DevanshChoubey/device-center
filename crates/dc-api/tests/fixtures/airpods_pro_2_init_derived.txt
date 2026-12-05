@@ -1,5 +1,5 @@
 # provenance: derived-doc
-# source: https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#L9-L144 (the handshake L9, the request for reports L41 and the battery report of a real AirPods Pro 2 L72, verbatim; the noise control and conversational awareness reports built from the layouts at L98 and L144), read 2026-12-05
+# source: https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#L9-L144 (the handshake L9, the request for reports L41 and the battery report of a real AirPods Pro 2 L71, verbatim; the noise control and conversational awareness reports built from the layouts at L98 and L144), read 2026-12-05
 # model: AirPods Pro 2nd Gen
 # address: 02:00:00:00:00:01
 # name: AirPods Pro

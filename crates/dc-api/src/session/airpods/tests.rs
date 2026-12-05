@@ -3,7 +3,7 @@
 //!
 //! derived-doc: librepods-org/librepods `docs/AAP Definitions.md` (commit 89356c0, read
 //! 2026-12-05) gives the handshake (L9), the request for reports (L41) and a battery report of a
-//! real AirPods Pro 2 (L72) verbatim, and the layouts of the noise control (L98) and conversational
+//! real AirPods Pro 2 (L71) verbatim, and the layouts of the noise control (L98) and conversational
 //! awareness (L144) reports the other packets are built from; a change is answered with the same
 //! packet (L206). steam3d/MagicPodsCore (commit 31714b4) gives the single battery of headphones
 //! (`AapBatteryType.h`:11). The times are ours.
