@@ -202,12 +202,11 @@ fn only_the_users_own_directory_is_used() {
 }
 
 #[test]
-fn another_user_is_refused_at_both_ends() {
+fn the_app_refuses_another_user() {
     let base = base();
     let manager = manager();
     let mut listener = listen(base.path());
-    let us = listener.user;
-    listener.user = us.wrapping_add(1);
+    listener.user = listener.user.wrapping_add(1);
     manager.serve(listener, unseen());
     // To this app we are another user: it hangs up without a word.
     let refused = Client::find_in(base.path(), quiet());
@@ -215,6 +214,18 @@ fn another_user_is_refused_at_both_ends() {
         matches!(refused, Err(ControlError::NotAnswering)),
         "{refused:?}"
     );
+}
+
+#[test]
+fn the_client_refuses_an_app_of_another_user() {
+    let base = base();
+    let manager = manager();
+    let listener = listen(base.path());
+    let us = listener.user;
+    // This app takes us for its own user, so it does not hang up first. An app that hangs up
+    // before the client asks who it is gives `NotAnswering` on macOS instead, which is what made
+    // one test of both ends fail there now and then.
+    manager.serve(listener, unseen());
     // To this client the app belongs to another user.
     let theirs = Client::find_of(us.wrapping_add(1), base.path(), quiet());
     assert!(matches!(theirs, Err(ControlError::Unsafe(_))), "{theirs:?}");
