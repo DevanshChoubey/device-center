@@ -8,6 +8,7 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+pub mod airpods;
 pub mod alerts;
 mod bose_snapshot;
 

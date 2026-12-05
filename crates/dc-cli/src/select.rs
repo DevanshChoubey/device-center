@@ -99,6 +99,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && !s.cambridge.as_ref().is_some_and(|c| waiting(&c.mono))
                 && xiaomi_settled(s)
                 && sennheiser_settled(s)
+                && airpods_settled(s)
         }
     }
 }
@@ -290,6 +291,15 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
     !(waiting(&h.noise_cancelling) || waiting(&h.adaptive) || waiting(&h.anti_wind))
 }
 
+/// Whether a connected AirPods or Beats device has reported every setting its model has on this
+/// link (a value, or no reply within the session's 5 s).
+fn airpods_settled(s: &DeviceSnapshot) -> bool {
+    let Some(a) = &s.airpods else {
+        return true;
+    };
+    !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
+}
+
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
     let Some(o) = &s.oppo else {
         return true;
@@ -361,6 +371,9 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.sennheiser
             .as_ref()
             .is_some_and(|h| pending(&h.noise_cancelling) || pending(&h.adaptive))
+        || s.airpods
+            .as_ref()
+            .is_some_and(|a| pending(&a.noise_control))
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
         })

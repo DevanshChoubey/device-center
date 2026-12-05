@@ -919,6 +919,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
         | Kind::Bose(_)
+        | Kind::Airpods(_)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -947,6 +948,16 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             name: model.name,
             brand: Brand::Bose,
             support: if has_settings(model) {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
+        }),
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        Kind::Airpods(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Apple,
+            support: if model.noise_control.is_some() {
                 Support::CliOnly
             } else {
                 Support::NotPorted
@@ -1243,5 +1254,30 @@ mod sennheiser_tests {
             );
         }
         assert_eq!(recognise(Kind::Sennheiser), None);
+    }
+}
+
+#[cfg(test)]
+mod airpods_tests {
+    use super::*;
+    use crate::airpods::AIRPODS_MODELS;
+
+    #[test]
+    fn a_model_with_noise_control_has_it_in_dcx_and_the_rest_pair_as_audio() {
+        let model = |name: &str| AIRPODS_MODELS.iter().find(|m| m.name == name).unwrap();
+        for (name, support) in [
+            ("AirPods Pro 2nd Gen", Support::CliOnly),
+            ("Beats Studio Pro", Support::CliOnly),
+            ("AirPods 2nd Gen", Support::NotPorted),
+        ] {
+            assert_eq!(
+                recognise_listed(Kind::Airpods(model(name)), None),
+                Some(Recognition::Model {
+                    name: model(name).name,
+                    brand: Brand::Apple,
+                    support
+                })
+            );
+        }
     }
 }

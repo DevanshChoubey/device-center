@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 
 use crate::{ApiError, Setting, WriteOutcome};
 
+pub(crate) mod airpods;
 pub(crate) mod bose;
 pub(crate) mod cambridge;
 pub(crate) mod galaxy;

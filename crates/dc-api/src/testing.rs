@@ -12,7 +12,9 @@
 //!   the Nothing vendor UUID alone (the device then reports its own model id; `name` is only what
 //!   the name says). A Bose model name such as
 //!   `QuietComfort 35 II` presents the device with the Bose and SPP UUIDs and the modalias
-//!   `bluetooth:v009Ep<product id>d0000`. A Xiaomi or Redmi model name such as `Redmi Buds 6 Play`,
+//!   `bluetooth:v009Ep<product id>d0000`. An AirPods or Beats model name such as `AirPods Pro`
+//!   presents the device with the Apple accessory UUID and the modalias
+//!   `bluetooth:v004Cp<product id>d0000`; its link is an L2CAP one. A Xiaomi or Redmi model name such as `Redmi Buds 6 Play`,
 //!   or `Xiaomi or Redmi earbuds`, presents the device with the Xiaomi service UUID alone (the
 //!   earbuds then report their own ids). `Pixel Buds`
 //!   presents the device with the Maestro service UUID only, and no modalias. Without `model` it advertises no Sony UUID and is listed as not
@@ -41,6 +43,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dc_core::Clock;
+use dc_protocol::airpods::models::{AIRPODS_MODELS, AIRPODS_UUID};
 use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
 use dc_protocol::galaxy::models::match_galaxy;
@@ -240,11 +243,8 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 (vec![NOTHING_UUID], None)
             } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
                 (vec![SPP_UUID, vendor_uuid(m.code)], None)
-            } else if let Some(m) = BOSE_MODELS.iter().find(|m| m.name == model) {
-                (
-                    vec![BOSE_UUID, SPP_UUID],
-                    Some(format!("bluetooth:v009Ep{:04x}d0000", m.product_id)),
-                )
+            } else if let Some((uuids, modalias)) = by_product_id(model) {
+                (uuids, Some(modalias))
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -287,6 +287,22 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         armed: AtomicBool::new(false),
         timer: OnceLock::new(),
         probe: None,
+    })
+}
+
+/// The services and modalias of a model recognised by the product id in its modalias.
+fn by_product_id(model: &str) -> Option<(Vec<Uuid128>, String)> {
+    if let Some(m) = AIRPODS_MODELS.iter().find(|m| m.name == model) {
+        return Some((
+            vec![AIRPODS_UUID],
+            format!("bluetooth:v004Cp{:04X}d0000", m.product_id),
+        ));
+    }
+    BOSE_MODELS.iter().find(|m| m.name == model).map(|m| {
+        (
+            vec![BOSE_UUID, SPP_UUID],
+            format!("bluetooth:v009Ep{:04x}d0000", m.product_id),
+        )
     })
 }
 

@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::cambridge::models::CambridgeMatch;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
@@ -45,6 +46,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
@@ -196,6 +198,9 @@ pub(crate) enum Kind {
     /// A Sennheiser device, recognised by its control service alone and only when no other family
     /// claims the device. The model comes from the model id its session reads.
     Sennheiser,
+    /// AirPods or Beats, recognised by the Apple accessory service and the Apple product id in the
+    /// modalias.
+    Airpods(&'static AirpodsModel),
 }
 
 impl Kind {
@@ -210,6 +215,18 @@ impl Kind {
         match bose_of(device) {
             Some(BoseMatch::Model(model)) => return Self::Bose(model),
             Some(BoseMatch::NeedsModalias) => return Self::NeedsModalias,
+            None => {}
+        }
+        // The Apple accessory service with an Apple product id of the table decides before every
+        // later family, Fast Pair included: Beats that also list Fast Pair are opened as Beats.
+        let facts = DeviceFacts {
+            name: device.name.as_deref(),
+            modalias: device.modalias.as_deref(),
+            uuids: &device.uuids,
+        };
+        match match_airpods(&facts) {
+            Some(AirpodsMatch::Model(model)) => return Self::Airpods(model),
+            Some(AirpodsMatch::NeedsModalias) => return Self::NeedsModalias,
             None => {}
         }
         // The Nothing vendor service decides before the Sony table and so before Fast Pair
@@ -306,6 +323,7 @@ impl Kind {
             Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
             Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
+            Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -371,6 +389,7 @@ impl Kind {
             Self::Cambridge => cambridge_listed(id, name),
             Self::Xiaomi => xiaomi_listed(id, name),
             Self::Sennheiser => sennheiser_listed(id, name),
+            Self::Airpods(model) => airpods_listed(id, name, model),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -449,6 +468,24 @@ fn sennheiser_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s.brand = Some(Brand::Sennheiser);
     sennheiser_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::ReadingsOnly;
+    s
+}
+
+/// The snapshot of an AirPods or Beats device when it is first listed.
+fn airpods_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static AirpodsModel,
+) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(
+        id,
+        name,
+        Some(model.name),
+        Some(crate::airpods::class(model)),
+    );
+    s.brand = Some(Brand::Apple);
+    airpods_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = crate::airpods::settings_support(model);
     s
 }
 
@@ -800,6 +837,7 @@ impl DeviceManager {
                 | Kind::Cambridge
                 | Kind::Xiaomi
                 | Kind::Sennheiser
+                | Kind::Airpods(_)
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -951,6 +989,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Cambridge
         | Kind::Xiaomi
         | Kind::Sennheiser
+        | Kind::Airpods(_)
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1223,6 +1262,7 @@ fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
         Kind::Cambridge => SessionKind::Cambridge,
         Kind::Xiaomi => SessionKind::Xiaomi,
         Kind::Sennheiser => SessionKind::Sennheiser,
+        Kind::Airpods(model) => SessionKind::Airpods { model },
         Kind::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
         Kind::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
         Kind::Pixel(model) => SessionKind::Pixel { model },
@@ -1311,6 +1351,8 @@ mod gfps_tests;
 #[cfg(test)]
 mod pixel_tests;
 
+#[cfg(test)]
+mod airpods_tests;
 #[cfg(test)]
 mod cambridge_tests;
 #[cfg(test)]

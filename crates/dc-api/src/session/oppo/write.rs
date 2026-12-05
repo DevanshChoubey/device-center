@@ -387,6 +387,7 @@ impl Session {
             | Setting::Cambridge(_)
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
+            | Setting::Airpods(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,

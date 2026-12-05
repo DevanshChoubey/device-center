@@ -11,6 +11,7 @@ use dc_core::{
 };
 use serde_json::{Map, Value, json};
 
+use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
@@ -121,7 +122,7 @@ words! {
     Brand {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
-        CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser",
+        CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -166,6 +167,10 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
+    AirpodsNoiseMode {
+        Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
+        Adaptive: "adaptive",
+    };
     XiaomiNoise {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     } Unknown;
@@ -443,6 +448,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         xiaomi(&mut r, x);
     } else if let Some(h) = &s.sennheiser {
         sennheiser(&mut r, h);
+    } else if let Some(a) = &s.airpods {
+        airpods(&mut r, a);
     } else {
         sony(&mut r, s);
     }
@@ -544,6 +551,11 @@ fn sennheiser(r: &mut Readings, h: &SennheiserReadings) {
     r.setting("noise_cancelling", &h.noise_cancelling);
     r.setting("adaptive", &h.adaptive);
     r.value("anti_wind", &h.anti_wind);
+}
+
+fn airpods(r: &mut Readings, a: &AirpodsReadings) {
+    r.setting("noise_control", &a.noise_control);
+    r.value("conversational_awareness", &a.conversational_awareness);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

@@ -1,0 +1,12 @@
+# provenance: derived-doc
+# source: https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#L9-L144 (the handshake L9, the request for reports L41 and the battery report of a real AirPods Pro 2 L72, verbatim; the noise control and conversational awareness reports built from the layouts at L98 and L144), read 2026-12-05
+# model: AirPods Pro 2nd Gen
+# address: 02:00:00:00:00:01
+# name: AirPods Pro
+# note: the times and the handshake answer's length are ours
+0 out 00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00
+10 in 01 00 04 00
+250 out 04 00 04 00 0f 00 ff ff ff ff
+260 in 04 00 04 00 04 00 03 02 01 64 02 01 04 01 63 01 01 08 01 11 02 01
+260 in 04 00 04 00 09 00 0d 02 00 00 00
+260 in 04 00 04 00 09 00 28 01 00 00 00

@@ -745,6 +745,44 @@ async fn sennheiser_link_uses_its_own_scrubber() {
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
 
+// rule D7: an L2CAP link is an AirPods one and gets its own scrubber, packet by packet. The device
+// info packet (`1D`: name and serial numbers) keeps only its header.
+#[tokio::test(start_paused = true)]
+async fn an_airpods_link_uses_its_own_scrubber() {
+    use dc_protocol::airpods::models::{AAP_PSM, AIRPODS_UUID};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let device = PairedDevice {
+        addr,
+        name: Some("AirPods Pro".to_owned()),
+        modalias: Some("bluetooth:v004Cp2014d0000".to_owned()),
+        uuids: vec![AIRPODS_UUID],
+        connected: true,
+    };
+    let header = [0x04, 0, 0x04, 0, 0x1d, 0];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&header[..], b"Alice\0SN123\0"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::L2cap { psm: AAP_PSM })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&header[..], &[0; 12]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,

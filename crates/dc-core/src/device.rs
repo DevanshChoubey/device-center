@@ -50,6 +50,8 @@ pub enum Brand {
     Xiaomi,
     /// Sennheiser.
     Sennheiser,
+    /// Apple, and its Beats.
+    Apple,
 }
 
 /// A stable 16-byte device identifier.

@@ -353,7 +353,8 @@ fn own(setting: Setting, model: Option<&'static str>) -> Result<XiaomiSetting, A
         | Setting::Gfps(_)
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
-        | Setting::Sennheiser(_) => "settings of another brand",
+        | Setting::Sennheiser(_)
+        | Setting::Airpods(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {
         feature,
