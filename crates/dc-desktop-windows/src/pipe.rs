@@ -133,6 +133,16 @@ pub fn server_user(pipe: &tokio::net::windows::named_pipe::NamedPipeClient) -> i
     crate::sys::security::server_user(pipe.as_handle())
 }
 
+/// The id of the process serving the other end of `pipe`.
+///
+/// # Errors
+/// The system's.
+#[cfg(windows)]
+pub fn server_process(pipe: &tokio::net::windows::named_pipe::NamedPipeClient) -> io::Result<u32> {
+    use std::os::windows::io::AsHandle as _;
+    crate::sys::security::server_process(pipe.as_handle())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -31,6 +31,8 @@ pub struct Listener {
     pub(super) name: String,
     /// The user whose programs may connect: ours, or another in a test.
     pub(super) user: String,
+    /// This app's process: ours, or another in a test.
+    pub(super) process: u32,
     /// Run when the server learns of the shutdown, before it acts on it.
     #[cfg(test)]
     pub(super) on_stop: OnStop,
@@ -66,6 +68,7 @@ pub(super) fn claim_scoped(scope: &str) -> Claim {
         Ok(first) => Claim::Only(Listener {
             first,
             user: identity.user().to_owned(),
+            process: std::process::id(),
             identity,
             name,
             #[cfg(test)]
@@ -84,6 +87,7 @@ pub(super) struct Socket {
     identity: Identity,
     name: String,
     user: String,
+    process: u32,
     /// The instance waiting for the next client. `None` only when one could not be made (the
     /// next accept tries again), or after [`Serving::close`].
     next: Option<NamedPipeServer>,
@@ -106,6 +110,7 @@ impl Socket {
             identity,
             name,
             user,
+            process,
             #[cfg(test)]
             on_stop,
             #[cfg(test)]
@@ -117,6 +122,7 @@ impl Socket {
             identity,
             name,
             user,
+            process,
             #[cfg(test)]
             on_stop,
             #[cfg(test)]
@@ -184,6 +190,34 @@ impl Serving for Socket {
 
     fn close(&mut self) {
         self.closing = self.next.take();
+    }
+
+    /// The runtime closes an instance's handle only once the system has cancelled what was
+    /// pending on it, after the instance was dropped (mio's named pipes). So this asks the
+    /// system until it says the pipe is gone: until then the next app could not claim it.
+    async fn finish(self) {
+        let (name, process) = (self.name.clone(), self.process);
+        drop(self);
+        let started = std::time::Instant::now();
+        while started.elapsed() < BUSY_LIMIT {
+            match ClientOptions::new().open(&name) {
+                Err(e) if matches!(opening::after_open(e.raw_os_error(), true), Next::NoApp) => {
+                    return;
+                }
+                // A new app claimed the pipe once ours was gone: this one's instances are all
+                // closed. The open is dropped at once, before any hello.
+                Ok(theirs)
+                    if dc_desktop_windows::pipe::server_process(&theirs)
+                        .is_ok_and(|p| p != process) =>
+                {
+                    return;
+                }
+                // One of ours still closing (busy), or still listening, which this open takes
+                // so that nobody else can: wait for the runtime to close them.
+                Ok(_) | Err(_) => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+            }
+        }
+        tracing::warn!("the pipe outlived the app's shutdown");
     }
 
     #[cfg(test)]

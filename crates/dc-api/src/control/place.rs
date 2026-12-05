@@ -221,6 +221,12 @@ impl Serving for Socket {
         self.listener.close();
     }
 
+    /// The socket and the lock are released as this drops: at once.
+    fn finish(self) -> impl Future<Output = ()> + Send {
+        drop(self);
+        std::future::ready(())
+    }
+
     #[cfg(test)]
     fn stopping(&self) {
         self.listener.stopping();

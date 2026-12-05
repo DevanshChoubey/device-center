@@ -210,6 +210,34 @@ fn the_next_app_takes_over_even_when_a_handle_closes_late() {
     assert!(matches!(next, Claim::Only(_)), "{next:?}");
 }
 
+// A new app that claimed the pipe while the old one waits for it to go is not taken for the
+// old one's: the wait ends at once. Here the instance left open belongs to this process, which
+// the old app takes for another (`process`), and it stays open for longer than the wait lasts.
+#[test]
+fn a_closing_app_does_not_wait_on_the_next_apps_pipe() {
+    let scope = scope();
+    let manager = manager();
+    let mut listener = listen(&scope);
+    listener.process = 0;
+    let (kept, keep) = std::sync::mpsc::channel();
+    *listener.on_finish.lock().unwrap() = Some(Box::new(move |name: &str| {
+        let identity = dc_desktop_windows::pipe::Identity::current().unwrap();
+        let next = dc_desktop_windows::pipe::Instance::create(name, &identity, false).unwrap();
+        kept.send(next).unwrap();
+    }));
+    manager.serve(listener, unseen());
+    manager.listed().wait().unwrap();
+    let started = Instant::now();
+    manager.shutdown().wait().unwrap();
+    let next = keep.recv().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    drop(next);
+}
+
 #[test]
 fn of_apps_starting_together_one_listens() {
     let scope = scope();
