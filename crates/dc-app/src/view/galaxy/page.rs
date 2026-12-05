@@ -320,6 +320,7 @@ fn refusal_for<'a>(
     match setting {
         Setting::Galaxy(g) if fields.contains(&field_of(g)) => Some(error),
         Setting::Galaxy(_)
+        | Setting::Pixel(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)

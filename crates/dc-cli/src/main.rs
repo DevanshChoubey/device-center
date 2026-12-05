@@ -14,6 +14,7 @@ mod args_bose;
 mod args_galaxy;
 mod args_gfps;
 mod args_nothing;
+mod args_pixel;
 mod args_soundcore;
 mod follow;
 mod pair;
@@ -22,6 +23,7 @@ mod render_bose;
 mod render_galaxy;
 mod render_gfps;
 mod render_nothing;
+mod render_pixel;
 mod render_soundcore;
 mod select;
 
@@ -311,6 +313,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Pixel { change } => change.setting(),
         Change::Nothing { change } => change.setting(s),
         Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Bose(change) => change.setting(),
@@ -386,6 +389,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Galaxy(galaxy) => match &s.galaxy {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
+        },
+        Setting::Pixel(pixel) => match &s.pixel {
+            Some(readings) => render_pixel::confirmed_value(readings, pixel),
+            None => Err("the device has no Pixel Buds readings".to_owned()),
         },
         Setting::Gfps(gfps) => match &s.gfps {
             Some(readings) => render_gfps::confirmed_value(readings, gfps),

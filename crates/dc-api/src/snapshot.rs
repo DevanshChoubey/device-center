@@ -3,6 +3,7 @@
 use std::fmt;
 
 pub use crate::gfps_snapshot::{AncState, GfpsReadings, GfpsSetting};
+use crate::pixel_snapshot::{PixelReadings, PixelSetting};
 use crate::session::galaxy::{Stale, StaleKeepingWrites, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
@@ -145,6 +146,10 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only Pixel Buds have; `None` on every other device. On a Pixel device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub pixel: Option<PixelReadings>,
     /// The readings only Nothing and CMF devices have; `None` on every other device. On such a
     /// device the battery, parts and firmware are in the generic fields above and every Sony-only
     /// field is `Unsupported`.
@@ -207,6 +212,9 @@ impl DeviceSnapshot {
                 visit_galaxy(g, &mut StaleKeepingWrites(since));
             }
         }
+        if let Some(p) = self.pixel.as_mut() {
+            p.make_stale(since, end_writes);
+        }
         if let Some(b) = self.bose.as_mut() {
             b.make_stale(since, end_writes);
         }
@@ -268,6 +276,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            pixel: None,
             nothing: None,
             soundcore: None,
             bose: None,
@@ -317,6 +326,8 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// A Pixel Buds setting; only a Pixel Buds session accepts it.
+    Pixel(PixelSetting),
     /// A Nothing or CMF setting; only a Nothing session accepts it.
     Nothing(crate::nothing::NothingSetting),
     /// A Soundcore setting; only a Soundcore session accepts it.
@@ -463,6 +474,113 @@ mod tests {
                 value: WriteState::NotConfirmed {
                     requested: GalaxyEq::Clear,
                     last_confirmed: GalaxyEq::Dynamic,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+    }
+
+    fn pixel_with(f: impl FnOnce(&mut crate::pixel::PixelReadings)) -> DeviceSnapshot {
+        use dc_protocol::pixel::models::PIXEL_BUDS;
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([4; 16]),
+            None,
+            Some(PIXEL_BUDS.name),
+            Some(DeviceClass::Earbuds),
+        );
+        crate::pixel_snapshot::pixel_unreadable(&mut s, &PIXEL_BUDS, &ReadError::NotConnected);
+        f(s.pixel.as_mut().unwrap());
+        s
+    }
+
+    // Rule A2: a dropped link turns every Pixel value stale and leaves the rest as they were.
+    #[test]
+    fn make_stale_marks_pixel_readings() {
+        use crate::pixel::{AncState, EqBands, NoiseMode, PixelEqPreset};
+        let live = Freshness::Live { received_at: t(5) };
+        let mut s = pixel_with(|p| {
+            p.noise_control = Reading::Value {
+                value: WriteState::Confirmed(AncState::Known(NoiseMode::Off)),
+                freshness: live,
+            };
+            p.noise_modes = Reading::Value {
+                value: vec![NoiseMode::Off],
+                freshness: live,
+            };
+            p.eq_preset = Reading::Value {
+                value: PixelEqPreset::Default,
+                freshness: live,
+            };
+            p.last_saved_eq = Reading::Value {
+                value: EqBands::new([0; 5]).unwrap(),
+                freshness: Freshness::Stale { since: t(1) },
+            };
+            p.volume_eq = Reading::Unsupported {
+                reason: "the buds do not report volume EQ".to_owned(),
+            };
+        });
+        s.make_stale(t(9));
+        let p = s.pixel.unwrap();
+        let stale = Freshness::Stale { since: t(9) };
+        assert_eq!(
+            p.noise_control,
+            Reading::Value {
+                value: WriteState::Confirmed(AncState::Known(NoiseMode::Off)),
+                freshness: stale,
+            }
+        );
+        assert_eq!(
+            p.noise_modes,
+            Reading::Value {
+                value: vec![NoiseMode::Off],
+                freshness: stale,
+            }
+        );
+        assert_eq!(
+            p.eq_preset,
+            Reading::Value {
+                value: PixelEqPreset::Default,
+                freshness: stale,
+            }
+        );
+        // Already stale: keeps its own time. Unsupported and errors are unchanged.
+        assert_eq!(
+            p.last_saved_eq,
+            Reading::Value {
+                value: EqBands::new([0; 5]).unwrap(),
+                freshness: Freshness::Stale { since: t(1) },
+            }
+        );
+        assert_eq!(
+            p.volume_eq,
+            Reading::Unsupported {
+                reason: "the buds do not report volume EQ".to_owned(),
+            }
+        );
+        assert_eq!(p.eq, Reading::Error(ReadError::NotConnected));
+    }
+
+    // Rule A5: a dropped link times a pending Pixel write out.
+    #[test]
+    fn make_stale_times_out_a_pending_pixel_write() {
+        use crate::pixel::{AncState, NoiseMode};
+        let mut s = pixel_with(|p| {
+            p.noise_control = Reading::Value {
+                value: WriteState::Pending {
+                    requested: AncState::Known(NoiseMode::Transparency),
+                    last_confirmed: AncState::Known(NoiseMode::Off),
+                    since: t(4),
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            };
+        });
+        s.make_stale(t(9));
+        assert_eq!(
+            s.pixel.unwrap().noise_control,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: AncState::Known(NoiseMode::Transparency),
+                    last_confirmed: AncState::Known(NoiseMode::Off),
                 },
                 freshness: Freshness::Stale { since: t(9) },
             }

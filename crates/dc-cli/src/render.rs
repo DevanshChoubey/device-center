@@ -274,6 +274,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(pixel) = &s.pixel {
+        return crate::render_pixel::lines(pixel);
+    }
     if let Some(gfps) = &s.gfps {
         return crate::render_gfps::lines(gfps);
     }
@@ -367,13 +370,14 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing, Soundcore, Bose or Fast Pair device has none of the Sony noise control and
+    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair or Pixel device has none of the Sony noise control and
     // equalizer lines: its own come with `settings_lines`.
     if s.galaxy.is_none()
         && s.nothing.is_none()
         && s.soundcore.is_none()
         && s.bose.is_none()
         && s.gfps.is_none()
+        && s.pixel.is_none()
     {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
@@ -440,14 +444,16 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     )
 }
 
-/// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
-/// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
+/// What to do about a busy control channel. A Galaxy or Pixel session has its own copy
+/// (provenance: owner-approved copy, 2026-11-30, applied to Pixel by plan call 12): it must not
+/// tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
     let earbuds = s
         .galaxy
         .as_ref()
         .map(drop)
-        .or(s.soundcore.as_ref().map(drop));
+        .or(s.soundcore.as_ref().map(drop))
+        .or(s.pixel.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()

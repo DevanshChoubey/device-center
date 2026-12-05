@@ -37,6 +37,8 @@ use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
+/// The feature named when a Galaxy session is asked for a Pixel Buds setting.
+const FEATURE_PIXEL: &str = "Pixel Buds settings";
 /// The feature named when a Galaxy session is asked for a Nothing setting.
 const FEATURE_NOTHING: &str = "Nothing settings";
 /// The feature named when a Galaxy session is asked for a Soundcore setting.
@@ -449,6 +451,13 @@ impl Session {
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
         let galaxy = match setting {
             Setting::Galaxy(galaxy) => galaxy,
+            // A Galaxy session has no Pixel settings.
+            Setting::Pixel(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_PIXEL,
+                    model: self.model.name,
+                });
+            }
             // Fast Pair settings belong to a Fast Pair session.
             Setting::Gfps(_) => {
                 return Err(ApiError::FeatureNotOnModel {

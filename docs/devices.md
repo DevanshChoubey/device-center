@@ -53,6 +53,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Earbuds | Google | Pixel Buds | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -342,6 +343,39 @@ Galaxy Buds plan, and the owner does it.
      `provenance: observed`, model, firmware, OS and date.
    - Add one replay test against it.
    - Mark the Buds Pro Verified on Linux in the table above.
+
+## Hardware checklist: Google Pixel Buds (Linux)
+
+Manual checks on a Pixel Buds model paired to this machine (the phone may stay paired). Record each
+result (model, firmware, OS, BlueZ version, date) in the table above. This is Task 13 of the Pixel
+Buds plan, and the owner does it; it is not done.
+
+1. Channel (plan call 2). Run `dcx --trace-frames record <id> --out <scratch>/pixel.txt`.
+   - Do the buds send the software info unprompted, and on which channel? (The Pro and the Pro 2 do.)
+   - Which model is it, and does it advertise Maestro?
+   - If nothing arrives, stop and file it.
+2. Init (call 3).
+   - Does runtime info arrive?
+   - Which reads answer, and with what status? Note whether last saved EQ and the gesture loop
+     are refused.
+   - Is the case reported with the lid closed (call 8)?
+   - Does every runtime push carry all three parts, or only the part that changed? We replace all
+     three parts on each push, so per-part deltas would show the others as not reported.
+3. Writes (call 4). Run `dcx set <id> pixel noise-control transparency`, then `eq-preset balanced`,
+   then `volume-eq off`.
+   - Does each write reply come with status OK, and does each read-back confirm?
+   - Do the buds behave to match?
+   - With nobody wearing the buds, does `dcx` say noise control is not available right now?
+4. Silence. Leave the buds connected and idle for two minutes. `dcx status` must not say they are not responding.
+5. Privacy check on the recording:
+   - Grep for the address (text and both byte orders), the device name and any serial-looking
+     string.
+   - Nothing is found, and `dcx record` reports `unmasked 0`.
+6. Observed fixture.
+   - Commit the scrubbed recording as `crates/dc-api/tests/fixtures/pixel_<model>_observed.txt`,
+     with `provenance: observed`, model, firmware, OS and date.
+   - Add one replay test against it.
+   - Mark the row Verified on Linux in the table above, with the real model name.
 
 ## Hardware checklist: Fast Pair device (Linux)
 

@@ -34,6 +34,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "pixel_frame"
+path = "fuzz_targets/pixel_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "nothing_frame"
 path = "fuzz_targets/nothing_frame.rs"
 test = false

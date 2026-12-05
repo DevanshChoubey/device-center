@@ -12,7 +12,8 @@
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
 //! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`) and Nothing frames
 //! (`dc_protocol::nothing::scrub`), and addresses, identifiers and unknown payloads inside Fast Pair
-//! frames (`dc_protocol::gfps::scrub`); what could not be confirmed fully
+//! frames (`dc_protocol::gfps::scrub`), and serial strings and unknown fields inside Pixel Buds frames
+//! (`dc_protocol::pixel::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
@@ -28,9 +29,10 @@ use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
-use dc_protocol::model::{DeviceFacts, GFPS_UUID, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::model::{DeviceFacts, GFPS_UUID, GOOGLE_MAESTRO_UUID, SONY_V1_UUID, SONY_V2_UUID};
 use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_protocol::nothing::scrub::NothingScrubber;
+use dc_protocol::pixel::scrub::PixelScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::is_vendor_uuid;
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
@@ -404,6 +406,10 @@ impl Transport for Tap {
                     }
                     None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    // The Maestro UUID belongs to the Pixel family alone, so it decides.
+                    None if service == GOOGLE_MAESTRO_UUID => {
+                        TapScrubber::Pixel(PixelScrubber::new(rules))
+                    }
                     None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
@@ -450,6 +456,8 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Pixel Buds (Maestro) frames.
+    Pixel(PixelScrubber),
     /// Nothing and CMF frames.
     Nothing(NothingScrubber),
     /// Soundcore frames, both directions.
@@ -465,6 +473,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Pixel(s) => s.push(bytes),
             TapScrubber::Nothing(s) => s.push(bytes),
             TapScrubber::Soundcore(s) => s.push(bytes),
             TapScrubber::Bose(s) => s.push(bytes),
@@ -476,6 +485,7 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Pixel(s) => s.finish(),
             TapScrubber::Nothing(s) => s.finish(),
             TapScrubber::Soundcore(s) => s.finish(),
             TapScrubber::Bose(s) => s.finish(),

@@ -488,6 +488,7 @@ impl Session {
             | Setting::Nothing(_)
             | Setting::Bose(_)
             | Setting::Gfps(_)
+            | Setting::Pixel(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

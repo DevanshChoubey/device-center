@@ -89,6 +89,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && pixel_settled(s)
                 && nothing_settled(s)
                 && soundcore_settled(s)
                 && bose_settled(s)
@@ -130,6 +131,20 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.one_earbud)
         || waiting(&g.outside_double_tap)
         || waiting(&g.ambient_custom))
+}
+
+/// Whether every Pixel Buds reading has this link's answer (a device without them has none to
+/// wait for).
+fn pixel_settled(s: &DeviceSnapshot) -> bool {
+    let Some(p) = &s.pixel else {
+        return true;
+    };
+    !(waiting(&p.noise_control)
+        || waiting(&p.noise_modes)
+        || waiting(&p.volume_eq)
+        || waiting(&p.eq)
+        || waiting(&p.eq_preset)
+        || waiting(&p.last_saved_eq))
 }
 
 /// Whether every Bose reading has this link's answer (a device without them has none to wait
@@ -270,6 +285,9 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.voice_notifications)
         || soundcore_pending(s)
         || bose_pending(s)
+        || s.pixel
+            .as_ref()
+            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
