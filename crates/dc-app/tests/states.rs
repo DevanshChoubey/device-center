@@ -55,9 +55,15 @@ fn every_state_id_has_a_plan() {
 /// What a state's session shows of the link and the battery. Until the screens exist (Task 12
 /// on) a state with a click or a scroll is built up to that step: the session is at the time it
 /// needs and the XM4's page is open.
-#[test]
-fn every_state_id_builds() {
-    for id in checklist_ids() {
+///
+/// The states are split over several tests, so each one stays well inside the time limit.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "the body of the tests below: a state that cannot be built must fail them"
+)]
+fn states_build_before_ui(part: usize) {
+    for id in part_ids(part) {
         let plan = Plan::of(&id).unwrap();
         let rig = Rig::state_before_ui(&id);
         let device = rig.device();
@@ -141,6 +147,43 @@ fn every_state_id_builds() {
             }
         }
     }
+}
+
+/// Every `PARTS.len()`th state of the checklist, starting at `part`.
+fn part_ids(part: usize) -> impl Iterator<Item = String> {
+    checklist_ids().into_iter().skip(part).step_by(PARTS.len())
+}
+
+macro_rules! every_state_id_builds {
+    ($($name:ident: $part:literal),+ $(,)?) => {
+        /// The parts that have a test.
+        const PARTS: &[usize] = &[$($part),+];
+        $(
+            #[test]
+            fn $name() {
+                states_build_before_ui($part);
+            }
+        )+
+    };
+}
+
+every_state_id_builds! {
+    every_state_id_builds_0: 0,
+    every_state_id_builds_1: 1,
+    every_state_id_builds_2: 2,
+    every_state_id_builds_3: 3,
+    every_state_id_builds_4: 4,
+    every_state_id_builds_5: 5,
+}
+
+#[test]
+fn the_parts_are_every_state_of_the_checklist_once() {
+    let mut parts: Vec<String> = PARTS.iter().flat_map(|part| part_ids(*part)).collect();
+    let mut all = checklist_ids();
+    assert_eq!(all.len(), 52);
+    parts.sort();
+    all.sort();
+    assert_eq!(parts, all);
 }
 
 #[expect(
