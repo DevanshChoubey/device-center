@@ -227,3 +227,35 @@ fn a_device_that_is_no_longer_listed_is_forgotten() {
     assert_eq!(ears.check(&[]), []);
     assert_eq!(ears.check(&buds(Idle, Wearing)), []);
 }
+
+#[test]
+fn the_earbuds_that_came_out_are_the_ones_that_caused_the_pause() {
+    let mut ears = EarPause::default();
+    assert_eq!(ears.came_out(id()), []);
+    ears.check(&buds(Wearing, Wearing));
+    assert_eq!(ears.check(&buds(Wearing, Idle)), pause());
+    assert_eq!(ears.came_out(id()), [Part::Right]);
+    // The second one out joins them.
+    assert_eq!(ears.check(&buds(Case, Idle)), []);
+    assert_eq!(ears.came_out(id()), [Part::Left, Part::Right]);
+    // Both back: no pause, nothing out.
+    ears.check(&buds(Wearing, Wearing));
+    assert_eq!(ears.came_out(id()), []);
+}
+
+#[test]
+fn an_earbud_out_when_the_link_opened_did_not_come_out() {
+    let mut ears = EarPause::default();
+    // The left one is out from the first reading; then the right one comes out.
+    assert_eq!(ears.check(&buds(Idle, Wearing)), []);
+    assert_eq!(ears.check(&buds(Idle, Idle)), pause());
+    assert_eq!(ears.came_out(id()), [Part::Right]);
+}
+
+#[test]
+fn both_out_in_one_reading_came_out_together() {
+    let mut ears = EarPause::default();
+    ears.check(&buds(Wearing, Wearing));
+    assert_eq!(ears.check(&buds(Idle, ClosedCase)), pause());
+    assert_eq!(ears.came_out(id()), [Part::Left, Part::Right]);
+}

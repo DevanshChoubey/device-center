@@ -310,6 +310,96 @@ fn controls_shows_speak_to_chat_and_turns_it_on() {
     assert!(switch_drawn(&rig, "Speak-to-Chat").on);
 }
 
+fn painted(rig: &Rig, text: &str) -> bool {
+    rig.painted_texts().iter().any(|(t, ..)| t == text)
+}
+
+// derived-doc: design/mock/index.html pageSub "controls" (the "Wearing" and "Taps and swipes"
+// groups) and scenes ear-sony and ear-sony-wait, approved by the coordinator 2026-12-05 (NOTES.md
+// "New features", 3); the base fixture's pause reply is on (f7 03 00 01, mock "Last known: on").
+#[test]
+fn controls_has_the_pause_switch_and_turns_it_off_once_confirmed() {
+    let mut rig = on_sub("xm4_mock_write_pause_derived.txt", SubPage::Controls);
+    let id = rig.device().id;
+    assert!(rig.has("Wearing"));
+    assert!(painted(&rig, "Pause when you take them off"));
+    assert!(painted(&rig, "The headphones pause the music themselves."));
+    let drawn = switch_drawn(&rig, "Pause when you take them off");
+    assert!(drawn.on && drawn.enabled && !drawn.pending, "{drawn:?}");
+    assert!(rig.has("Taps and swipes"));
+    assert!(painted(&rig, "Change what taps and swipes do"));
+    assert!(painted(
+        &rig,
+        "Device Center cannot change this on Sony WH-1000XM4."
+    ));
+    // The Touch panel group stays above.
+    assert!(rig.rect_of("Touch panel").top() < rig.rect_of("Wearing").top());
+    assert!(rig.rect_of("Wearing").top() < rig.rect_of("Taps and swipes").top());
+    rig.click("Pause when you take them off");
+    rig.advance_ms(10);
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    assert!(rig.core().write_pending(id));
+    // Waiting: still drawn on (what the device confirmed), with the mock's line.
+    let drawn = switch_drawn(&rig, "Pause when you take them off");
+    assert!(drawn.on && drawn.pending, "{drawn:?}");
+    assert!(rig.has("Waiting for Studio Cans to confirm\u{2026}"));
+    rig.at("14:28:02");
+    assert!(connected(&rig));
+    assert_eq!(
+        rig.device()
+            .pause_when_taken_off
+            .value()
+            .map(|w| *w.shown()),
+        Some(false)
+    );
+    let drawn = switch_drawn(&rig, "Pause when you take them off");
+    assert!(!drawn.on && !drawn.pending && drawn.enabled, "{drawn:?}");
+    assert!(!rig.has("Waiting for Studio Cans to confirm\u{2026}"));
+}
+
+// derived-doc: design/mock/index.html pageSub "controls" (`fmsg` of xm4.pause) and scene
+// ear-sony-failed, approved by the coordinator 2026-12-05.
+#[test]
+fn a_pause_change_the_headphones_never_confirm_says_so_and_offers_try_again() {
+    let mut rig = on_sub("xm4_mock_write_pause_never_derived.txt", SubPage::Controls);
+    let id = rig.device().id;
+    rig.click("Pause when you take them off");
+    rig.advance_ms(10);
+    assert!(connected(&rig), "the SET was not the one the fixture has");
+    rig.at("14:28:07");
+    assert!(!rig.core().write_pending(id));
+    assert!(rig.has("Studio Cans did not confirm the change. Still on."));
+    let drawn = switch_drawn(&rig, "Pause when you take them off");
+    assert!(drawn.on && drawn.enabled && !drawn.pending, "{drawn:?}");
+    assert!(rig.has("Try again"));
+}
+
+// derived-doc: design/mock/index.html pageSub "controls": not live, the row says "Last known: on"
+// with a dash and no switch (approved by the coordinator 2026-12-05).
+#[test]
+fn a_lost_link_shows_the_last_known_pause_setting_with_no_switch() {
+    let rig = Rig::state("controls.dark");
+    let mut device = rig.device().clone();
+    let at = rig.core().now().0;
+    device.link = LinkState::Lost { at };
+    set_stale(
+        &mut device.pause_when_taken_off,
+        dc_core::Freshness::Stale { since: at },
+    );
+    let page = rig.painted_page(&device, SubPage::Controls);
+    assert!(page.has("Pause when you take them off"));
+    assert!(page.has("Last known: on"));
+    assert!(!page.has("The headphones pause the music themselves."));
+    // A model without the setting has no Wearing group at all.
+    let mut device = rig.device().clone();
+    device.pause_when_taken_off = Reading::Unsupported {
+        reason: "not on this model".to_owned(),
+    };
+    let page = rig.painted_page(&device, SubPage::Controls);
+    assert!(!page.has("Wearing"));
+    assert!(!page.has("Pause when you take them off"));
+}
+
 // derived-doc (commit 2428585): design/mock/index.html:729-731 (Battery: the Auto power off row and the footnote);
 // "Charging notifications" is M4 (G13).
 #[test]
@@ -474,6 +564,52 @@ mod snapshots {
         pair("about_earlier", "about.earlier");
     }
 
+    /// The Controls page `wait_ms` after a click on the pause switch, in both themes, against
+    /// `tests/snapshots/<name>_<theme>.png` (design/mock/index.html scenes ear-sony-wait and
+    /// ear-sony-failed, approved by the coordinator 2026-12-05).
+    fn pause_after_click(name: &str, fixture: &str, wait_ms: i64) {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+            let mut rig = Rig::new(fixture, ReplayOptions::default(), mode);
+            rig.at("14:28:01");
+            rig.show(Screen::Sub(SubPage::Controls));
+            rig.click("Pause when you take them off");
+            rig.advance_ms(wait_ms);
+            rig.snapshot(&format!("{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    #[test]
+    fn pause_waiting() {
+        pause_after_click("ear_sony_wait", "xm4_mock_write_pause_derived.txt", 200);
+    }
+
+    #[test]
+    fn pause_not_confirmed() {
+        pause_after_click(
+            "ear_sony_failed",
+            "xm4_mock_write_pause_never_derived.txt",
+            6_000,
+        );
+    }
+
+    // Not connected: "Last known: on" and a dash (design/mock/index.html `pageSub` "controls").
+    #[test]
+    fn pause_last_known() {
+        let rig = Rig::state("controls.dark");
+        let mut device = rig.device().clone();
+        let at = rig.core().now().0;
+        device.link = LinkState::Lost { at };
+        set_stale(
+            &mut device.pause_when_taken_off,
+            dc_core::Freshness::Stale { since: at },
+        );
+        rig::snapshot_screen("ear_sony_last_known", 900.0, |ui, svgs, pal| {
+            dc_app::screens::sub::show(ui, rig.core(), &device, SubPage::Controls, svgs, pal);
+        });
+    }
+
     // The Sound page over values kept while connecting again (G41), as the mock's Reconnecting
     // banner (design/mock/index.html:629) over the page.
     #[test]
@@ -580,7 +716,8 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
-            | SubPage::GalaxyControls => continue,
+            | SubPage::GalaxyControls
+            | SubPage::GalaxyEar => continue,
         }
         cases.push((page, device));
     }
@@ -762,11 +899,30 @@ fn connecting_with_no_earlier_values_marks_nothing_on_any_sub_page() {
     }
 }
 
+// derived-doc: docs/m2-mock-gaps.md G40(h). Controls draws Speak-to-Chat and pause when taken
+// off; the pause reading alone being old (Speak-to-Chat current) must still mark the page.
+#[test]
+fn an_old_pause_setting_alone_marks_the_controls_page() {
+    let rig = Rig::state("controls.dark");
+    let mut device = rig.device().clone();
+    set_stale(
+        &mut device.pause_when_taken_off,
+        dc_core::Freshness::Stale {
+            since: rig.core().now().0,
+        },
+    );
+    let texts = rig.painted_page(&device, SubPage::Controls).texts;
+    assert!(
+        texts.iter().any(|t| t.starts_with("Values from ")),
+        "{texts:?}"
+    );
+}
+
 // derived-doc: design/mock/index.html:629 and docs/m2-mock-gaps.md G40(h), G41. The time a banner
 // names is the newest of the readings the page draws, never newer: after two drops the readings
 // carry different times, and a reading no page draws (`paired_hosts`) is newer than all of them.
-// Sound draws the equalizer (14:05) and DSEE (14:10), Controls Speak-to-Chat (14:20), Battery
-// auto power off (14:15), About the firmware (14:00).
+// Sound draws the equalizer (14:05) and DSEE (14:10), Controls Speak-to-Chat (14:20) and pause
+// when taken off (14:18), Battery auto power off (14:15), About the firmware (14:00).
 #[test]
 fn a_sub_page_dates_its_banner_by_the_readings_it_draws() {
     let rig = Rig::state("headphones.dark.stale");

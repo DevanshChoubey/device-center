@@ -1,6 +1,6 @@
 [package]
 name = "dc-desktop"
-description = "device-center: the desktop around the app (tray icon, notifications, open at login). Headless: no UI crate."
+description = "device-center: the desktop around the app (tray icon, notifications, open at login, pausing players). Headless: no UI crate."
 version = "0.1.7"
 edition.workspace = true
 rust-version.workspace = true
@@ -32,6 +32,11 @@ tray-icon = { version = "0.28", default-features = false }
 notify-rust = { version = "4.19", default-features = false }
 # The per-user Run key for open at login (MIT).
 winreg = "0.56"
+# The system media sessions, to pause and resume players (MIT OR Apache-2.0): the safe WinRT
+# projections, at the version the tree already builds (through notify-rust).
+windows = { version = "0.62.2", features = ["Foundation", "Media_Control"] }
+windows-core = "0.62.2"
+windows-future = "0.3.2"
 
 [features]
 # `dc_desktop::fake`: in-memory tray, notifier and login item for front-end tests. Off by default.

@@ -1763,10 +1763,11 @@ fn before(now: Timestamp, minutes: i64) -> Timestamp {
 }
 
 /// `base` as a snapshot whose drawn readings come from different drops, and whose undrawn readings
-/// (`paired_hosts`, `pause_when_taken_off`, `voice_notifications`) are newer than all of them.
-/// Every value is stale. The times, before `now`: batteries, listening mode and firmware 32 min
-/// (14:00 at the rig's 14:32), equalizer 27 (14:05), DSEE 22 (14:10), auto power off 17 (14:15),
-/// Speak-to-Chat 12 (14:20), the undrawn readings 3 (14:29).
+/// (`paired_hosts`, `voice_notifications`) are newer than all of them. Every value is stale. The
+/// times, before `now`: batteries, listening mode and firmware 32 min (14:00 at the rig's 14:32),
+/// equalizer 27 (14:05), DSEE 22 (14:10), auto power off 17 (14:15), pause when taken off 14
+/// (14:18; the Controls page draws it with Speak-to-Chat, so its banner still names the newer
+/// 14:20), Speak-to-Chat 12 (14:20), the undrawn readings 3 (14:29).
 pub fn mixed_drops(base: &DeviceSnapshot, now: Timestamp) -> DeviceSnapshot {
     fn stale<T>(reading: &mut Reading<T>, now: Timestamp, minutes: i64) {
         if let Reading::Value { freshness, .. } = reading {
@@ -1794,7 +1795,7 @@ pub fn mixed_drops(base: &DeviceSnapshot, now: Timestamp) -> DeviceSnapshot {
     d.pause_when_taken_off = Reading::Value {
         value: WriteState::Confirmed(true),
         freshness: dc_core::Freshness::Stale {
-            since: before(now, 3),
+            since: before(now, 14),
         },
     };
     d.voice_notifications = Reading::Value {

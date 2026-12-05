@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::player::{Observation, Observations, PlayStatus};
 use crate::tray::{ActionId, TrayItem};
 
 #[derive(Default)]
@@ -153,6 +154,7 @@ fn it_reports_the_service_and_login_at_start_and_notifies_on_request() {
         notifier: Some(Box::new(FakeNotifier(Arc::clone(&log), Ok(())))),
         login: Some(Box::new(FakeLogin(Arc::clone(&state), true))),
         tray: None,
+        players: None,
     };
     let (wake, woken) = wake_counter();
     let desktop = Desktop::start(move || backends, wake);
@@ -253,4 +255,216 @@ fn a_tray_click_reaches_the_app_and_wakes_it() {
         [Event::TrayEvent(TrayEvent::Choose(ActionId(7), 2))]
     );
     assert_eq!(woken.load(Ordering::SeqCst), before + 1);
+}
+
+/// Players held by the test: what pausing finds, what they report, and what was asked of them.
+#[derive(Default)]
+struct PlayerState {
+    /// What the next pause answers.
+    pause: Option<Result<PauseReport, DesktopError>>,
+    /// What the players reported, for the next look.
+    reports: Vec<Observation>,
+    lost: bool,
+    /// The players each resume was asked for.
+    resumed: Vec<Vec<PlayerToken>>,
+}
+
+struct FakePlayers(Arc<Mutex<PlayerState>>);
+
+impl Players for FakePlayers {
+    fn probe(&self) -> Result<(), DesktopError> {
+        Ok(())
+    }
+    fn pause_playing(&mut self) -> Result<PauseReport, DesktopError> {
+        self.0
+            .lock()
+            .unwrap()
+            .pause
+            .take()
+            .unwrap_or(Ok(PauseReport::default()))
+    }
+    fn resume(&mut self, players: &[PlayerToken]) -> Result<ResumeReport, DesktopError> {
+        let mut state = self.0.lock().unwrap();
+        state.resumed.push(players.to_vec());
+        Ok(ResumeReport {
+            resumed: players.len(),
+            skipped: 0,
+        })
+    }
+    fn observe(&mut self) -> Observations {
+        let mut state = self.0.lock().unwrap();
+        Observations {
+            seen: std::mem::take(&mut state.reports),
+            lost: std::mem::take(&mut state.lost),
+        }
+    }
+}
+
+fn token(n: u64) -> PlayerToken {
+    PlayerToken::from_number(n)
+}
+
+fn with_players(state: &Arc<Mutex<PlayerState>>) -> Desktop {
+    let players = FakePlayers(Arc::clone(state));
+    let backends = Backends {
+        players: Some(Box::new(players)),
+        ..Backends::default()
+    };
+    let (wake, _) = wake_counter();
+    let desktop = Desktop::start(move || backends, wake);
+    events(&desktop, 2);
+    desktop
+}
+
+#[test]
+fn with_no_players_backend_pausing_is_not_on_this_system() {
+    let (wake, _) = wake_counter();
+    let desktop = Desktop::start(Backends::default, wake);
+    events(&desktop, 2);
+    desktop.send(Command::Players(PlayerCommand::Probe));
+    desktop.send(Command::Players(PlayerCommand::Pause { request: 1 }));
+    desktop.send(Command::Players(PlayerCommand::Resume {
+        request: 2,
+        players: vec![token(1)],
+    }));
+    assert_eq!(
+        events(&desktop, 3),
+        [
+            Event::Players(Err(DesktopError::NotOnThisSystem)),
+            Event::Paused {
+                request: 1,
+                result: Err(DesktopError::NotOnThisSystem)
+            },
+            Event::Resumed {
+                request: 2,
+                result: Err(DesktopError::NotOnThisSystem)
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_pause_is_answered_with_the_players_paused_and_those_still_playing() {
+    let state = Arc::new(Mutex::new(PlayerState::default()));
+    let desktop = with_players(&state);
+    desktop.send(Command::Players(PlayerCommand::Probe));
+    assert_eq!(events(&desktop, 1), [Event::Players(Ok(()))]);
+    let report = PauseReport {
+        paused: vec![token(1), token(2)],
+        still_playing: 1,
+    };
+    state.lock().unwrap().pause = Some(Ok(report.clone()));
+    desktop.send(Command::Players(PlayerCommand::Pause { request: 7 }));
+    assert_eq!(
+        events(&desktop, 1),
+        [Event::Paused {
+            request: 7,
+            result: Ok(report)
+        }]
+    );
+}
+
+#[test]
+fn a_player_used_after_the_pause_is_reported_and_not_resumed() {
+    let state = Arc::new(Mutex::new(PlayerState::default()));
+    let desktop = with_players(&state);
+    state.lock().unwrap().pause = Some(Ok(PauseReport {
+        paused: vec![token(1), token(2)],
+        still_playing: 0,
+    }));
+    desktop.send(Command::Players(PlayerCommand::Pause { request: 1 }));
+    events(&desktop, 1);
+    // Player 2 is played, then paused again; player 1 only echoes our pause.
+    state.lock().unwrap().reports = vec![
+        Observation::Status(token(1), PlayStatus::Paused),
+        Observation::Status(token(2), PlayStatus::Playing),
+        Observation::Status(token(2), PlayStatus::Paused),
+    ];
+    // Watched players are looked at without any command.
+    assert_eq!(events(&desktop, 1), [Event::PlayerTouched(token(2))]);
+    desktop.send(Command::Players(PlayerCommand::Resume {
+        request: 2,
+        players: vec![token(1), token(2)],
+    }));
+    assert_eq!(
+        events(&desktop, 1),
+        [Event::Resumed {
+            request: 2,
+            result: Ok(ResumeReport {
+                resumed: 1,
+                skipped: 1
+            })
+        }]
+    );
+    assert_eq!(state.lock().unwrap().resumed, [vec![token(1)]]);
+}
+
+#[test]
+fn lost_reports_resume_nothing() {
+    let state = Arc::new(Mutex::new(PlayerState::default()));
+    let desktop = with_players(&state);
+    state.lock().unwrap().pause = Some(Ok(PauseReport {
+        paused: vec![token(1)],
+        still_playing: 0,
+    }));
+    desktop.send(Command::Players(PlayerCommand::Pause { request: 1 }));
+    events(&desktop, 1);
+    state.lock().unwrap().lost = true;
+    assert_eq!(events(&desktop, 1), [Event::PlayerTouched(token(1))]);
+    desktop.send(Command::Players(PlayerCommand::Resume {
+        request: 2,
+        players: vec![token(1)],
+    }));
+    assert_eq!(
+        events(&desktop, 1),
+        [Event::Resumed {
+            request: 2,
+            result: Ok(ResumeReport {
+                resumed: 0,
+                skipped: 1
+            })
+        }]
+    );
+    assert_eq!(state.lock().unwrap().resumed, [Vec::<PlayerToken>::new()]);
+}
+
+#[test]
+fn a_player_never_paused_for_the_app_is_not_resumed() {
+    let state = Arc::new(Mutex::new(PlayerState::default()));
+    let desktop = with_players(&state);
+    desktop.send(Command::Players(PlayerCommand::Resume {
+        request: 1,
+        players: vec![token(9)],
+    }));
+    assert_eq!(
+        events(&desktop, 1),
+        [Event::Resumed {
+            request: 1,
+            result: Ok(ResumeReport {
+                resumed: 0,
+                skipped: 1
+            })
+        }]
+    );
+}
+
+#[test]
+fn forgotten_players_are_no_longer_watched() {
+    let state = Arc::new(Mutex::new(PlayerState::default()));
+    let desktop = with_players(&state);
+    state.lock().unwrap().pause = Some(Ok(PauseReport {
+        paused: vec![token(1)],
+        still_playing: 0,
+    }));
+    desktop.send(Command::Players(PlayerCommand::Pause { request: 1 }));
+    events(&desktop, 1);
+    desktop.send(Command::Players(PlayerCommand::Forget(vec![token(1)])));
+    desktop.send(Command::Players(PlayerCommand::Probe));
+    assert_eq!(events(&desktop, 1), [Event::Players(Ok(()))]);
+    state.lock().unwrap().reports = vec![Observation::Status(token(1), PlayStatus::Playing)];
+    desktop.send(Command::Players(PlayerCommand::Probe));
+    // Only the probe's answer: player 1 is nobody's now.
+    assert_eq!(events(&desktop, 1), [Event::Players(Ok(()))]);
+    std::thread::sleep(PLAYERS_EVERY.saturating_mul(2));
+    assert_eq!(desktop.poll(), []);
 }

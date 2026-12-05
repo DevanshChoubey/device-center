@@ -25,11 +25,12 @@ use crate::theme::tokens::Palette;
 use crate::view::device::{
     LinkView, Scope, can_write, fresh_line, link_view_for, model_label, settings_notice,
 };
+use crate::view::galaxy::WriteLine;
 use crate::view::headphones::{eq_preset_label, link_banner};
 use crate::view::sub::{
-    BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PRESET_SEGMENTS, PowerOffView, bands_after,
-    gain_text, power_off_sub, power_off_toggle, power_off_view, preset_after, preset_segment,
-    stale_since,
+    BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PAUSE_SUB, PAUSE_TITLE, PRESET_SEGMENTS, PauseRow,
+    PowerOffView, bands_after, gain_text, pause_row, power_off_sub, power_off_toggle,
+    power_off_view, preset_after, preset_segment, stale_since, taps_sub,
 };
 use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
@@ -38,6 +39,7 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg;
 use crate::widgets::slider::{RangeOutcome, range, range_of_length, slider_row_columns};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// `.footnote` margin: top, sides (design/mock/index.html:178).
@@ -125,7 +127,8 @@ pub fn show(
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
-            | SubPage::GalaxyControls => None,
+            | SubPage::GalaxyControls
+            | SubPage::GalaxyEar => None,
         };
         open.or(intent)
     })
@@ -385,9 +388,16 @@ fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutc
 
 // ---- Controls, Battery, About ----
 
-/// "Touch panel": the Speak-to-Chat row (:726-728). The mock's Touch and hold and Quick Attention
-/// rows are not in the snapshot (G4).
+/// "Controls & Gestures": the touch panel (:726-728), then "Wearing" and "Taps and swipes". The
+/// mock's Touch and hold and Quick Attention rows are not in the snapshot (G4).
 fn controls(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
+    let touch = touch_panel(ui, page, svgs);
+    let wearing = wearing(ui, page, svgs);
+    touch.or(wearing)
+}
+
+/// "Touch panel": the Speak-to-Chat row (:727).
+fn touch_panel(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
     let (device, pal) = (page.device, page.pal);
     match &device.speak_to_chat {
         Reading::Value { value, .. } => {
@@ -421,6 +431,83 @@ fn controls(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
             None
         }
     }
+}
+
+/// "Wearing": the headphones' own pause when taken off, then "Taps and swipes", which the app
+/// cannot change yet (design/mock/index.html `pageSub` "controls", approved by the coordinator
+/// 2026-12-05). A model without the setting has neither group.
+fn wearing(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
+    let (device, pal) = (page.device, page.pal);
+    let refused = page
+        .core
+        .write_refusal(device.id)
+        .filter(|(s, _)| matches!(s, Setting::PauseWhenTakenOff(_)))
+        .map(|(_, e)| e);
+    let row = pause_row(device, refused)?;
+    let mut intent = None;
+    match &row {
+        PauseRow::Switch {
+            on,
+            pending,
+            line,
+            retry,
+        } => {
+            group_title(ui, "Wearing", pal);
+            let mut clicked = false;
+            let mut again = false;
+            group(ui, pal, |ui| {
+                clicked = switch_row(
+                    ui,
+                    svgs,
+                    page,
+                    (PAUSE_TITLE, Some(PAUSE_SUB)),
+                    *on,
+                    *pending,
+                    true,
+                );
+                again = pause_line(ui, line, !page.core.write_pending(device.id), pal);
+            });
+            if clicked {
+                intent = Some(Intent::Write(device.id, Setting::PauseWhenTakenOff(!*on)));
+            } else if again {
+                intent = retry.map(|s| Intent::Write(device.id, s));
+            }
+        }
+        PauseRow::LastKnown(on) => {
+            let sub = format!("Last known: {}", if *on { "on" } else { "off" });
+            unreadable(ui, svgs, "Wearing", PAUSE_TITLE, &sub, pal);
+        }
+        PauseRow::Unreadable(why) => unreadable(ui, svgs, "Wearing", PAUSE_TITLE, why, pal),
+    }
+    unreadable(
+        ui,
+        svgs,
+        "Taps and swipes",
+        "Change what taps and swipes do",
+        &taps_sub(device),
+        pal,
+    );
+    intent
+}
+
+/// The line under the pause row, inside its card (mock `fmsg` in the group). Returns whether "Try
+/// again" was clicked; it is drawn disabled while any write waits (G22).
+fn pause_line(ui: &mut Ui, line: &WriteLine, free: bool, pal: &Palette) -> bool {
+    let (text, error, spinning, retry) = match line {
+        WriteLine::None => return false,
+        WriteLine::Waiting(text) => (text, false, true, Retry::None),
+        WriteLine::NotConfirmed { text } => {
+            (text, true, false, if free { Retry::On } else { Retry::Off })
+        }
+        WriteLine::Refused(text) => (text, true, false, Retry::None),
+    };
+    let line = StatusLine {
+        text,
+        error,
+        spinning,
+        retry,
+    };
+    status_line_in_card(ui, &line, pal)
 }
 
 /// "Battery": the Auto power off row and its footnote (:729-731). Charging notifications is M4

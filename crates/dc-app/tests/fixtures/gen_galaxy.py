@@ -276,6 +276,14 @@ def fixtures():
     add('cycle_one', 'the right earbud cycles through noise cancelling only, so unticking it is refused',
         with_(b, cyc_r=4))
 
+    # Ear detection (feature 3): an earbud comes out at t = 2000 ms (14:28:02 on the rig clock)
+    # and is back in at t = 5000 ms, each told by the status push (0x60, wear at byte 5).
+    def ear(name, note, out):
+        add(name, note, lines=session(b) + [(2000, 'in', push60(out)), (5000, 'in', push60(b))])
+    ear('ear_right', 'the right earbud comes out of the ear at 2 s (Idle) and goes back in at 5 s', with_(b, wear_r=2))
+    ear('ear_left', 'the left earbud goes into the open case at 2 s and back in the ear at 5 s', with_(b, wear_l=3))
+    ear('ear_both', 'both earbuds come out in one push at 2 s (Idle) and go back in at 5 s', with_(b, wear_l=2, wear_r=2))
+
     # A write that is confirmed: the ack, the push and the status that carry the new value.
     mode_amb = with_(b, mode=2)
     add('ambient', 'the user sets Ambient Sound and the earbuds confirm', lines=session(b) + writing(b, 0x78, [2], mode_amb))

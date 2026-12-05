@@ -7,10 +7,11 @@
 
 use std::ops::RangeInclusive;
 
-use dc_api::{AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, PowerOffTime};
-use dc_core::{Freshness, Timestamp, WriteState};
+use dc_api::{ApiError, AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, PowerOffTime, Setting};
+use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
-use super::device::{Scope, drawn_freshness};
+use super::device::{Scope, can_write, display_name, drawn_freshness, model_label};
+use super::galaxy::WriteLine;
 use crate::route::SubPage;
 
 /// The preset control's segments and the preset each one selects (design/mock/index.html:710;
@@ -150,10 +151,91 @@ fn time_text(time: PowerOffTime) -> String {
     }
 }
 
+/// The title of the pause row of the Controls page (design/mock/index.html `pageSub`, "Wearing").
+pub const PAUSE_TITLE: &str = "Pause when you take them off";
+
+/// The pause row's line while the switch can be used.
+pub const PAUSE_SUB: &str = "The headphones pause the music themselves.";
+
+/// What the "Wearing" group of the Controls page draws for the headphones' own pause when taken
+/// off (design/mock/index.html `pageSub` "controls", scenes ear-sony, ear-sony-wait and
+/// ear-sony-failed; approved by the coordinator 2026-12-05).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PauseRow {
+    /// The switch, showing what the headphones confirmed, on a connected link with a current
+    /// value.
+    Switch {
+        /// The confirmed value.
+        on: bool,
+        /// A write of it waits for the headphones.
+        pending: bool,
+        /// The line under the group about the write.
+        line: WriteLine,
+        /// What "Try again" sends after a write that was not confirmed.
+        retry: Option<Setting>,
+    },
+    /// Not connected, or the value is from an earlier link: "Last known: on" and a dash, no
+    /// switch (mock: `can ? ... : "Last known: on"`).
+    LastKnown(bool),
+    /// The value could not be read: why, and a dash.
+    Unreadable(String),
+}
+
+/// The "Wearing" group of `device`, or `None` for a model without the setting. `refusal` is the
+/// app's refusal of the last write, if it was of this setting.
+pub fn pause_row(device: &DeviceSnapshot, refusal: Option<&ApiError>) -> Option<PauseRow> {
+    let reading = &device.pause_when_taken_off;
+    match reading {
+        Reading::Unsupported { .. } => None,
+        Reading::Error(error) => Some(PauseRow::Unreadable(error.to_string())),
+        Reading::Value { value, .. } => {
+            let on = *value.shown();
+            if !can_write(device, reading) {
+                return Some(PauseRow::LastKnown(on));
+            }
+            let name = display_name(device);
+            let (line, retry) = match value {
+                WriteState::Pending { .. } => (
+                    WriteLine::Waiting(format!("Waiting for {name} to confirm\u{2026}")),
+                    None,
+                ),
+                WriteState::NotConfirmed { requested, .. } => (
+                    WriteLine::NotConfirmed {
+                        text: format!(
+                            "{name} did not confirm the change. Still {}.",
+                            if on { "on" } else { "off" }
+                        ),
+                    },
+                    Some(Setting::PauseWhenTakenOff(*requested)),
+                ),
+                WriteState::Confirmed(_) => (
+                    refusal.map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+                    None,
+                ),
+            };
+            Some(PauseRow::Switch {
+                on,
+                pending: matches!(value, WriteState::Pending { .. }),
+                line,
+                retry,
+            })
+        }
+    }
+}
+
+/// The line of the "Taps and swipes" row: the app cannot change them on this model (mock
+/// `pageSub` "controls"; feature 7 brings the controls).
+pub fn taps_sub(device: &DeviceSnapshot) -> String {
+    format!(
+        "Device Center cannot change this on {}.",
+        model_label(device)
+    )
+}
+
 /// When the newest value of `page` that is still from an earlier link is from, if any (G40).
 ///
 /// Only readings the page draws count (`drawn_freshness`): Sound reads the equalizer and DSEE,
-/// Controls Speak-to-Chat, Battery auto power off, About the firmware.
+/// Controls Speak-to-Chat and pause when taken off, Battery auto power off, About the firmware.
 pub fn stale_since(page: SubPage, device: &DeviceSnapshot) -> Option<Timestamp> {
     drawn_freshness(device, Scope::Sub(page))
         .into_iter()
@@ -294,5 +376,138 @@ mod tests {
         let timed = power_off_sub(power_off_view(AutoPowerOff::After(PowerOffTime::Min30)));
         assert!(!timed.contains("No timer"), "{timed}");
         assert!(timed.contains("30 minutes"), "{timed}");
+    }
+
+    /// The mock's Studio Cans with pause when taken off read live as `value`.
+    fn cans(value: WriteState<bool>) -> DeviceSnapshot {
+        let mut s = crate::view::fixtures::studio_cans(72);
+        s.pause_when_taken_off = Reading::Value {
+            value,
+            freshness: crate::view::fixtures::live_at("2026-11-25T14:32:00Z"),
+        };
+        s
+    }
+
+    // derived-doc: design/mock/index.html `pageSub` "controls" (scene ear-sony), approved by the
+    // coordinator 2026-12-05.
+    #[test]
+    fn a_confirmed_pause_setting_is_a_usable_switch_with_no_line() {
+        let row = pause_row(&cans(WriteState::Confirmed(true)), None);
+        assert_eq!(
+            row,
+            Some(PauseRow::Switch {
+                on: true,
+                pending: false,
+                line: WriteLine::None,
+                retry: None,
+            })
+        );
+    }
+
+    // derived-doc: design/mock/index.html `fmsg("xm4.pause", ...)` (scene ear-sony-wait).
+    #[test]
+    fn a_waiting_write_shows_the_confirmed_value_and_the_waiting_line() {
+        let row = pause_row(
+            &cans(WriteState::Pending {
+                requested: false,
+                last_confirmed: true,
+                since: Timestamp::from_millis(0),
+            }),
+            None,
+        );
+        assert_eq!(
+            row,
+            Some(PauseRow::Switch {
+                on: true,
+                pending: true,
+                line: WriteLine::Waiting("Waiting for Studio Cans to confirm\u{2026}".to_owned()),
+                retry: None,
+            })
+        );
+    }
+
+    // derived-doc: design/mock/index.html `fmsg("xm4.pause", ...)` (scene ear-sony-failed): "Still
+    // on", and "Try again" sends the value that was asked for again.
+    #[test]
+    fn a_write_not_confirmed_says_what_it_still_is_and_retries_the_request() {
+        let row = pause_row(
+            &cans(WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            }),
+            None,
+        );
+        assert_eq!(
+            row,
+            Some(PauseRow::Switch {
+                on: true,
+                pending: false,
+                line: WriteLine::NotConfirmed {
+                    text: "Studio Cans did not confirm the change. Still on.".to_owned()
+                },
+                retry: Some(Setting::PauseWhenTakenOff(false)),
+            })
+        );
+    }
+
+    // derived-doc: docs/m2-mock-gaps.md G8 (a refused write shows under its group).
+    #[test]
+    fn a_refusal_is_the_line_under_the_group() {
+        let busy = ApiError::ControlChannelBusy;
+        let row = pause_row(&cans(WriteState::Confirmed(false)), Some(&busy));
+        assert_eq!(
+            row,
+            Some(PauseRow::Switch {
+                on: false,
+                pending: false,
+                line: WriteLine::Refused(busy.to_string()),
+                retry: None,
+            })
+        );
+    }
+
+    // derived-doc: design/mock/index.html `pageSub` "controls" (not live: "Last known: on" and a
+    // dash). A value from an earlier link on a connected one is not current either (G40).
+    #[test]
+    fn a_lost_link_or_an_old_value_is_last_known_with_no_switch() {
+        let mut lost = cans(WriteState::Confirmed(true));
+        lost.link = dc_core::LinkState::Lost {
+            at: Timestamp::from_millis(0),
+        };
+        assert_eq!(pause_row(&lost, None), Some(PauseRow::LastKnown(true)));
+        let mut old = cans(WriteState::Confirmed(false));
+        old.pause_when_taken_off = Reading::Value {
+            value: WriteState::Confirmed(false),
+            freshness: Freshness::Stale {
+                since: Timestamp::from_millis(0),
+            },
+        };
+        assert_eq!(pause_row(&old, None), Some(PauseRow::LastKnown(false)));
+    }
+
+    #[test]
+    fn a_model_without_the_setting_has_no_row_and_an_unreadable_one_says_why() {
+        let mut s = cans(WriteState::Confirmed(true));
+        s.pause_when_taken_off = Reading::Unsupported {
+            reason: "not on this model".to_owned(),
+        };
+        assert_eq!(pause_row(&s, None), None);
+        s.pause_when_taken_off = Reading::Error(dc_core::ReadError::NotReadYet);
+        assert_eq!(
+            pause_row(&s, None),
+            Some(PauseRow::Unreadable(
+                dc_core::ReadError::NotReadYet.to_string()
+            ))
+        );
+    }
+
+    // derived-doc: design/mock/index.html `pageSub` "controls" ("Device Center cannot change this
+    // on Sony WH-1000XM4.").
+    #[test]
+    fn the_taps_line_names_the_model() {
+        assert_eq!(
+            taps_sub(&crate::view::fixtures::studio_cans(72)),
+            "Device Center cannot change this on Sony WH-1000XM4."
+        );
     }
 }

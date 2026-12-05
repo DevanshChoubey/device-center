@@ -402,7 +402,9 @@ pub fn more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
         (
             SubPage::Controls,
             &controls[..],
-            unsupported(&snapshot.speak_to_chat) && unsupported(&snapshot.speak_to_chat_config),
+            unsupported(&snapshot.speak_to_chat)
+                && unsupported(&snapshot.speak_to_chat_config)
+                && unsupported(&snapshot.pause_when_taken_off),
         ),
         (
             SubPage::Battery,
@@ -539,7 +541,7 @@ mod tests {
 
     use super::*;
     use crate::theme::tokens::{OFF_TONE, tone_for};
-    use crate::view::fixtures::{at, commute_buds, now, studio_cans};
+    use crate::view::fixtures::{at, commute_buds, live_at, now, studio_cans};
 
     fn lost(mut s: DeviceSnapshot) -> DeviceSnapshot {
         s.link = dc_core::LinkState::Lost {
@@ -779,8 +781,26 @@ mod tests {
         s.speak_to_chat = Reading::Unsupported { reason: no() };
         s.speak_to_chat_config = Reading::Unsupported { reason: no() };
         s.auto_power_off = Reading::Unsupported { reason: no() };
+        // Controls & Gestures also draws pause when taken off (the Wearing group).
+        s.pause_when_taken_off = Reading::Unsupported { reason: no() };
         let pages: Vec<SubPage> = more_rows(&s).iter().map(|r| r.page).collect();
         assert_eq!(pages, [SubPage::About]);
+    }
+
+    // The Controls page draws the Wearing group for pause when taken off, so a model with that
+    // setting alone keeps the row.
+    #[test]
+    fn pause_when_taken_off_alone_keeps_the_controls_row() {
+        let mut s = commute_buds();
+        let no = || "not on this model".to_owned();
+        s.speak_to_chat = Reading::Unsupported { reason: no() };
+        s.speak_to_chat_config = Reading::Unsupported { reason: no() };
+        s.pause_when_taken_off = Reading::Value {
+            value: WriteState::Confirmed(true),
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        let pages: Vec<SubPage> = more_rows(&s).iter().map(|r| r.page).collect();
+        assert!(pages.contains(&SubPage::Controls), "{pages:?}");
     }
 
     #[test]
