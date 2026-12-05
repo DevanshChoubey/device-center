@@ -28,6 +28,9 @@ const CLIENT_LIMIT: Duration = Duration::from_secs(10);
 const REQUEST_LIMIT: Duration = Duration::from_secs(60);
 /// How long the window may take to come to the front.
 const SHOW_LIMIT: Duration = Duration::from_secs(2);
+/// How long the clients connected when the app closes have to be told so. They are told at
+/// once (the device manager has shut down); this bounds one that does not say hello.
+const CLOSING_LIMIT: Duration = Duration::from_secs(2);
 
 impl DeviceManager {
     /// Answers `dcx` on `listener` until the manager shuts down. `show` is called when a second
@@ -35,23 +38,34 @@ impl DeviceManager {
     pub fn serve(&self, listener: Listener, show: Show) {
         let manager = Arc::new(self.handle());
         let runtime = manager.runtime().clone();
-        runtime.spawn(async move {
-            if let Err(e) = accept(&listener, &manager, &show).await {
+        let server = runtime.spawn(async move {
+            let mut listener = listener;
+            if let Err(e) = accept(&mut listener, &manager, &show).await {
                 warn!(error = %e.kind(), "dcx cannot reach this app any more");
             }
+            // An error: no client is answered any more, so none may find the socket.
+            listener.close();
         });
+        // The manager ends only after this, so the runtime outlives every answer.
+        self.add_server(server);
     }
 }
 
-async fn accept(listener: &Listener, manager: &Arc<DeviceManager>, show: &Show) -> io::Result<()> {
+/// Serves until the shutdown. Then a client finds either a live app or no socket: the socket
+/// is removed first, every client already connected or queued is answered (the app says hello,
+/// then closes the connection), and only then does the listening socket close.
+async fn accept(
+    listener: &mut Listener,
+    manager: &Arc<DeviceManager>,
+    show: &Show,
+) -> io::Result<()> {
     let socket = UnixListener::from_std(listener.socket.try_clone()?)?;
     let free = Arc::new(Semaphore::new(CONNECTIONS));
     let mut stop = manager.shutdown_signal();
-    // Dropped with this task, which ends every connection.
     let mut connections = JoinSet::new();
     loop {
         let stream = tokio::select! {
-            () = cancelled(&mut stop) => return Ok(()),
+            () = cancelled(&mut stop) => break,
             Some(_) = connections.join_next() => continue,
             accepted = socket.accept() => match accepted {
                 Ok((stream, _)) => stream,
@@ -63,17 +77,71 @@ async fn accept(listener: &Listener, manager: &Arc<DeviceManager>, show: &Show) 
                 }
             },
         };
-        let Some(permit) = admit(&stream, listener.user, &free) else {
-            continue;
-        };
-        let (manager, show) = (Arc::clone(manager), Arc::clone(show));
-        connections.spawn(async move {
-            let _permit = permit;
-            if let Err(e) = Connection::run(stream, manager, show).await {
-                debug!(error = %e.kind(), "a connection ended");
-            }
-        });
+        start(
+            stream,
+            listener.user,
+            &free,
+            manager,
+            show,
+            &mut connections,
+        );
     }
+    close(listener, &free, manager, show, connections).await
+}
+
+/// The shutdown's end of [`accept`]: removes the socket, answers every client already
+/// connected or queued, then returns, which closes the listening socket.
+async fn close(
+    listener: &mut Listener,
+    free: &Arc<Semaphore>,
+    manager: &Arc<DeviceManager>,
+    show: &Show,
+    mut connections: JoinSet<()>,
+) -> io::Result<()> {
+    #[cfg(test)]
+    listener.stopping();
+    listener.close();
+    // Those that connected before the socket was removed, still waiting to be accepted.
+    loop {
+        match listener.socket.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(true)?;
+                let stream = UnixStream::from_std(stream)?;
+                start(stream, listener.user, free, manager, show, &mut connections);
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+            Err(e) => {
+                debug!(error = %e.kind(), "a connection was not accepted");
+                break;
+            }
+        }
+    }
+    let ended = async { while connections.join_next().await.is_some() {} };
+    if timeout(CLOSING_LIMIT, ended).await.is_err() {
+        debug!("a client was still connected when the app closed");
+    }
+    Ok(())
+}
+
+/// Answers a client of this user while there is room.
+fn start(
+    stream: UnixStream,
+    user: u32,
+    free: &Arc<Semaphore>,
+    manager: &Arc<DeviceManager>,
+    show: &Show,
+    connections: &mut JoinSet<()>,
+) {
+    let Some(permit) = admit(&stream, user, free) else {
+        return;
+    };
+    let (manager, show) = (Arc::clone(manager), Arc::clone(show));
+    connections.spawn(async move {
+        let _permit = permit;
+        if let Err(e) = Connection::run(stream, manager, show).await {
+            debug!(error = %e.kind(), "a connection ended");
+        }
+    });
 }
 
 /// Lets in a client of this user while there is room.

@@ -14,19 +14,62 @@ const DIR: &str = "device-center";
 const SOCKET: &str = "control.sock";
 const LOCK: &str = "control.lock";
 
-/// The one running app's socket. Dropping it removes the socket, then releases the lock.
+/// The one running app's socket. Closing or dropping it removes the socket, then releases the
+/// lock.
 #[derive(Debug)]
 pub struct Listener {
     pub(super) socket: UnixListener,
     /// The user whose programs may connect: ours, or another in a test.
     pub(super) user: u32,
     path: PathBuf,
-    _lock: File,
+    /// Held while the socket is ours; `None` once closed.
+    lock: Option<File>,
+    /// Run when the server learns of the shutdown, before it acts on it.
+    #[cfg(test)]
+    pub(super) on_stop: std::sync::Mutex<Option<OnStop>>,
+}
+
+/// A test's pause in the shutdown, given the socket's path.
+#[cfg(test)]
+pub(super) struct OnStop(pub(super) Box<dyn FnOnce(&Path) + Send>);
+
+#[cfg(test)]
+impl std::fmt::Debug for OnStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnStop")
+    }
+}
+
+#[cfg(test)]
+impl Listener {
+    /// Runs the test's pause, if one was set.
+    pub(super) fn stopping(&self) {
+        let hook = self
+            .on_stop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(OnStop(hook)) = hook {
+            hook(&self.path);
+        }
+    }
+}
+
+impl Listener {
+    /// Removes the socket, so no client finds it any more, then releases the lock, so a new app
+    /// may start. Clients already connected stay connected. Only the first call removes: after
+    /// it, the path may be a new app's socket.
+    pub(super) fn close(&mut self) {
+        if self.lock.is_some() {
+            let _ = fs::remove_file(&self.path);
+        }
+        self.lock = None;
+    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        self.close();
     }
 }
 
@@ -114,7 +157,9 @@ fn listen(base: &Path) -> io::Result<Option<Listener>> {
         socket,
         user: our_uid(),
         path,
-        _lock: lock,
+        lock: Some(lock),
+        #[cfg(test)]
+        on_stop: std::sync::Mutex::new(None),
     };
     fs::set_permissions(&listener.path, Permissions::from_mode(0o600))?;
     listener.socket.set_nonblocking(true)?;
