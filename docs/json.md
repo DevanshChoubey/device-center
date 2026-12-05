@@ -17,7 +17,7 @@ fields can appear without it, so ignore what you do not know.
 | --- | --- |
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -98,6 +98,13 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass` |
 | `bass_level` | Number, below zero for less bass |
 | `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer` | On or off |
+
+### Cambridge Audio
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | Always unsupported: the earbuds do not say which mode is on |
+| `mono` | On or off |
 
 ### Nothing and CMF
 
