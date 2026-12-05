@@ -368,6 +368,31 @@ mod snapshots {
         });
     }
 
+    // G121 (d) `codec-off`: the sound system's profile Off, no chip ticked.
+    #[test]
+    fn codec_profile_off() {
+        pair("codec_profile_off", shows(Link::Off));
+    }
+
+    // G121 (d) `codec-off-refused`.
+    #[test]
+    fn codec_profile_off_refused() {
+        pair("codec_profile_off_refused", |rig, remote| {
+            let id = rig.device().id;
+            read(rig, remote, Ok(xm4(id, Link::Off)));
+            rig.click("AAC");
+            let sent = switches(remote).first().map_or(0, |s| s.0);
+            rig.desktop_says(
+                remote,
+                Event::Codec {
+                    request: Some(sent),
+                    result: Err(DesktopError::Refused("did not read back".into())),
+                },
+            );
+            read(rig, remote, Ok(xm4(id, Link::Off)));
+        });
+    }
+
     #[test]
     fn codec_off() {
         let mut results = egui_kittest::SnapshotResults::new();

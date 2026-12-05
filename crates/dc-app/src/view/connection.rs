@@ -45,8 +45,8 @@ pub const NOT_LISTED: &str = "The sound system does not list this headset.";
 /// `codec-best` (G121): the chip of the codec the sound system ranks first, while it is not
 /// the one in use.
 pub const BEST: &str = "Best available";
-/// The More row's line while the headset has no audio (the sound system's profile "Off"; not
-/// in the mock, see the PR).
+/// `codec-off` (G121 (d)): the More row's line while the headset has no audio (the sound
+/// system's profile "Off").
 pub const ROW_OFF: &str = "Off";
 
 /// What the app knows of the codec, for one page.

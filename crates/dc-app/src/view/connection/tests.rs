@@ -1,7 +1,7 @@
 //! Expected values: derived-doc, design/mock/index.html `pageFConn` "Sound codec", `codecSub`
 //! and the Codec scenes (`codec` … `codec-best`), New features 6, approved 2026-12-05; G121
 //! (`codec-reading`, `codec-noanswer`, `codec-notlisted`, `codec-best`) approved by the
-//! coordinator 2026-12-06. `ROW_OFF` is not in the mock (see the PR).
+//! coordinator 2026-12-06, and G121 (d) `codec-off` and `codec-off-refused` approved 2026-12-06.
 
 use std::collections::BTreeMap;
 
@@ -228,6 +228,7 @@ fn not_connected_is_a_dash_and_says_so() {
     assert_eq!(row_sub(&d, state(&r, None, None)), NOT_CONNECTED);
 }
 
+// derived-doc: scenes `codec-off` and `codec-off-refused` (G121 (d)).
 #[test]
 fn off_offers_the_chips_with_none_on() {
     let r = reading(Link::Off, vec![Offer::Named(Codec::Aac)]);
