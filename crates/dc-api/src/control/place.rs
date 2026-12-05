@@ -184,6 +184,20 @@ impl Socket {
         Ok(Self { listener, socket })
     }
 
+    /// A client still waiting to be accepted, without waiting for one.
+    fn waiting(&mut self) -> io::Result<Option<(tokio::net::UnixStream, bool)>> {
+        match self.listener.socket.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(true)?;
+                let stream = tokio::net::UnixStream::from_std(stream)?;
+                let ours = Self::of(&stream, self.listener.user);
+                Ok(Some((stream, ours)))
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Whether the system says the client at the other end runs as `user`.
     fn of(stream: &tokio::net::UnixStream, user: u32) -> bool {
         stream.peer_cred().is_ok_and(|c| c.uid() == user)
@@ -199,21 +213,18 @@ impl Serving for Socket {
         Ok((stream, ours))
     }
 
-    fn queued(&mut self) -> io::Result<Option<(Self::Stream, bool)>> {
-        match self.listener.socket.accept() {
-            Ok((stream, _)) => {
-                stream.set_nonblocking(true)?;
-                let stream = tokio::net::UnixStream::from_std(stream)?;
-                let ours = Self::of(&stream, self.listener.user);
-                Ok(Some((stream, ours)))
-            }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(None),
-            Err(e) => Err(e),
-        }
+    fn queued(&mut self) -> impl Future<Output = io::Result<Option<(Self::Stream, bool)>>> + Send {
+        std::future::ready(self.waiting())
     }
 
     fn close(&mut self) {
         self.listener.close();
+    }
+
+    /// The socket and the lock are released as this drops: at once.
+    fn finish(self) -> impl Future<Output = ()> + Send {
+        drop(self);
+        std::future::ready(())
     }
 
     #[cfg(test)]

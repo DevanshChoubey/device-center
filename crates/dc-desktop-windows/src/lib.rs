@@ -12,6 +12,7 @@
 
 mod error;
 mod matching;
+pub mod pipe;
 
 #[cfg(windows)]
 mod bluetooth;

@@ -14,6 +14,9 @@ use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use super::Show;
+#[cfg(windows)]
+use super::pipe::{Listener, Socket};
+#[cfg(unix)]
 use super::place::{Listener, Socket};
 use super::wire::{self, Call, Hello, Reply, Request, Update};
 use crate::manager::cancelled;
@@ -30,7 +33,7 @@ const REQUEST_LIMIT: Duration = Duration::from_secs(60);
 const SHOW_LIMIT: Duration = Duration::from_secs(2);
 /// How long the clients connected when the app closes have to be told so. They are told at
 /// once (the device manager has shut down); this bounds one that does not say hello.
-const CLOSING_LIMIT: Duration = Duration::from_secs(2);
+pub(super) const CLOSING_LIMIT: Duration = Duration::from_secs(2);
 
 /// A connection's two directions, whatever the system's kind of connection.
 type Reader = Box<dyn AsyncRead + Send + Unpin>;
@@ -50,15 +53,25 @@ pub(super) trait Serving: Send {
     ///
     /// # Errors
     /// The system's, when the waiting clients cannot be reached any more.
-    fn queued(&mut self) -> io::Result<Option<(Self::Stream, bool)>>;
+    fn queued(&mut self) -> impl Future<Output = io::Result<Option<(Self::Stream, bool)>>> + Send;
 
     /// Stops being found: a client that comes after it finds no app. Clients already connected
     /// stay connected.
     fn close(&mut self);
 
+    /// Ends serving: closes the listening end, and answers once the system no longer has any of
+    /// it, so a client finds no app and the next app can claim the place. Call it last.
+    fn finish(self) -> impl Future<Output = ()> + Send
+    where
+        Self: Sized;
+
     /// A test's pause where the server learns of the shutdown.
     #[cfg(test)]
     fn stopping(&self) {}
+
+    /// A test's pause once the server has ended, before the manager may answer its shutdown.
+    #[cfg(test)]
+    fn finishing(&self) {}
 }
 
 impl DeviceManager {
@@ -82,6 +95,10 @@ impl DeviceManager {
             }
             // An error: no client is answered any more, so none may find the app.
             socket.close();
+            #[cfg(test)]
+            socket.finishing();
+            // The manager answers its shutdown only after this.
+            socket.finish().await;
         });
         // The manager ends only after this, so the runtime outlives every answer.
         self.add_server(server);
@@ -132,7 +149,7 @@ async fn close<S: Serving>(
     serving.close();
     // Those that connected before, still waiting to be accepted.
     loop {
-        match serving.queued() {
+        match serving.queued().await {
             Ok(Some((stream, ours))) => start(stream, ours, free, manager, show, &mut connections),
             Ok(None) => break,
             Err(e) => {
