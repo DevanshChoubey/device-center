@@ -1028,7 +1028,8 @@ function pageSub(d) {
     case "sound": return pageSound(d);
     case "controls": return pageGeneric("Touch panel", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Speak-to-Chat</span><span class="row-sub">Pauses music and lets sound in when you talk</span></span>${sw(d.features ? d.features.speakToChat : false, "stc", !can)}</div>`,
-        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]) + (FX() && d.id === "xm4" ? fgrp("Taps and swipes", [fr("Change what taps and swipes do", "Not available on Sony WH-1000XM4.", fdash)]) : "");
+        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]) + (FX() && d.id === "xm4" ? fgrp("Wearing", [fr("Pause when you take them off", can ? "The headphones pause the music themselves." : "Last known: on", can ? ftog("xm4.pause", "on", "Pause when you take them off") : fdash),
+          fmsg("xm4.pause", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)]) + fgrp("Taps and swipes", [fr("Change what taps and swipes do", "Device Center cannot change this on Sony WH-1000XM4.", fdash)]) : "");
     case "battery": return pageGeneric("Battery", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Charging notifications</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "chg")}</div>`,
         `<div class="row noicon"><span class="row-main"><span class="row-title">Auto power off</span><span class="row-sub">Pauses, then powers off, when you take the headphones off. No timer.</span></span>${sw(d.features ? d.features.autoOff : false, "autoOff", !can)}</div>`], "Battery levels are read from the device itself, not estimated.");
@@ -1515,11 +1516,11 @@ const IF = {
   micoff: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.8 6V4a2.2 2.2 0 0 1 4.4 0v3M3.5 7.8a4.5 4.5 0 0 0 7.4 3.4M8 12.3v2M2.5 2.5l11 11"/></svg>',
   unlink: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2M2.5 2.5l11 11"/></svg>'
 };
-D.desk = { id: "desk", tone: "#e0b13c", cls: "earbuds", name: "Desk Buds", model: "Soundcore Liberty 4 NC", brand: "Soundcore", link: "live", seen: "now", navNote: "Touch controls",
+D.desk = { id: "desk", tone: "#b8860b", cls: "earbuds", name: "Desk Buds", model: "Soundcore Liberty 4 NC", brand: "Soundcore", link: "live", seen: "now", navNote: "Touch controls",
   parts: [{ key: "l", label: "Left", pct: 77 }, { key: "r", label: "Right", pct: 79 }, { key: "case", label: "Case", pct: 55 }], about: { firmware: "01.82", codec: "AAC" } };
 
-D.trip = { id: "trip", tone: "#4fb0e8", cls: "headphones", name: "Travel Cans", model: "Bose QuietComfort Ultra Headphones", brand: "Bose", link: "live", seen: "now", navNote: "Connected devices",
-  parts: [{ key: "main", label: "Headphones", pct: 88 }], about: { firmware: "1.6.9", codec: "AAC" } };
+D.trip = { id: "trip", tone: "#4fb0e8", cls: "earbuds", name: "Travel Buds", model: "Bose QuietComfort Ultra Earbuds", brand: "Bose", link: "live", seen: "now", navNote: "Connected devices",
+  parts: [{ key: "l", label: "Left", pct: 88 }, { key: "r", label: "Right", pct: 86 }, { key: "case", label: "Case", pct: 70 }], about: { firmware: "1.6.9", codec: "AAC" } };
 
 /* data-fx="key:pending:confirmed:failed". An empty pending state is a choice this app keeps itself, so it applies at once. */
 const fbtn = (label, fx, cls, title) => `<button class="btn small ${cls || ""}" data-fx="${fx}" ${title ? `title="${title}"` : ""}>${label}</button>`;
@@ -1599,14 +1600,14 @@ function pageFConn(d) {
   const live = isLiveish(d), c = fv("codec.os"), sup = d.id === "xm4", two = fval("mp.two", "on"), off = fv("mp") === "readonly", peers = d.id === "xm4" || d.id === "trip" || d.id === "desk";
   const host = (n, t, k) => fr(n, "", `<span class="tag ${k}">${t}</span>`);
   let dev, note = "";
-  if (!peers) dev = [fr("Connect to two devices", `Not available on ${d.model}.`, fdash)];
+  if (!peers) dev = [fr("Connect to two devices", `Device Center cannot change this on ${d.model}.`, fdash)];
   else if (!live) dev = [fr("Connected devices", "Not connected, so the list is not known.", fdash)];
   else if (sup) {
     dev = [host("This computer", "Playing", "ok"), host("Work phone", "Connected", "ok"), host("Old tablet", "Not connected", "")];
     note = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
   } else if (d.id === "desk") dev = [fr("Connect to two devices", "Device Center only reads this on Soundcore.", '<span class="row-value">On</span>')];
-  else dev = [fr("Connect to two devices", off ? "Turned off for this model until it is checked on a real device." : two.now === "on" ? "Turning it off disconnects the other device." : "The headphones keep one connection at a time.", off ? '<span class="row-value">On</span>' : ftog("mp.two", "on", "Connect to two devices")),
-      fmsg("mp.two", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`), fr("Connected devices", "This model does not report a list.", fdash)];
+  else dev = [fr("Connect to two devices", off ? "Turned off for this model until it is checked on a real device." : two.now === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.", off ? '<span class="row-value">On</span>' : ftog("mp.two", "on", "Connect to two devices")),
+      fmsg("mp.two", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`), fr("Connected devices", "Device Center does not read the list on this model.", fdash)];
   const list = sup ? ["LDAC", "AAC", "SBC"] : ["AAC", "SBC"], cv = fval("codec", list[0]), cur = list.includes(cv.now) ? cv.now : list[0];
   const chips = `<span class="chips">${list.map(x => `<button class="chip ${cv.wait === x ? "pending" : ""}" aria-pressed="${x === cur}" ${x === cur ? "" : `data-fx="${fto("codec", cur, x)}"`} ${cv.wait ? "disabled" : ""}>${x}</button>`).join("")}</span>`;
   const codec = !live ? [fr("Codec", "Not connected", fdash)]
@@ -1638,7 +1639,7 @@ function pageTaps(d) {
 function pageFEar(d) {
   const e = fv("ear"), live = isLiveish(d), on = fv("ear.pause", "on") === "on", res = fv("ear.resume", "on") === "on";
   if (e === "os") return fgrp("On this computer", [fr("Pause when an earbud comes out", "This system does not let apps pause other players.", fdash)]);
-  if (e === "nowear") return fgrp("On this computer", [fr("Pause when an earbud comes out", `${d.model} does not report when it is worn.`, fdash)]);
+  if (e === "nowear") return fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]);
   const now = !live ? "Not connected" : e === "out" ? "Right earbud is out. Music was paused at 14:32." : e === "noplayer" ? "Right earbud is out." : e === "unknown" ? "The earbuds have not said whether they are worn. Nothing is paused until they do." : "Both earbuds are in your ears.";
   return fgrp("On this computer", [
       fr("Pause when an earbud comes out", now, fsw(on, `ear.pause::${on ? "off" : "on"}:`, "Pause when an earbud comes out")),
@@ -1652,7 +1653,7 @@ function fRows(d) {
   if (!FX()) return "";
   const live = isLiveish(d), m = fv("mic"), codec = d.id === "xm4" ? "LDAC" : "AAC", out = [];
   if (d.id === "desk") out.push(row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Taps and touch and hold, per earbud", link: true, go: "sub:f-taps" }));
-  if (d.id === "gbp" || d.id === "desk") out.push(row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: d.id === "desk" ? "Not reported by this model" : "Pause when an earbud comes out", link: true, go: "sub:f-ear" }));
+  if (d.id === "gbp" || d.id === "desk") out.push(row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: d.id === "desk" ? "Not read on this model" : "Pause when an earbud comes out", link: true, go: "sub:f-ear" }));
   if (d.id !== "xm4") out.push(row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: live ? codec : "Not connected", link: true, go: "sub:f-conn" }));
   out.push(row({ icon: IF.mic, color: "#d9534f", title: "Microphone", sub: !live ? "Not connected" : m === "nosystem" ? "Not available on this computer" : fval("mic.keep", "off").now === "on" ? "Off · keeps music quality" : fval("mic.mute", "off").now === "on" ? "Muted" : m === "call" ? "In use · call quality" : "Not in use", link: true, go: "sub:f-mic" }));
   return out.join("");
@@ -1666,7 +1667,7 @@ function fSub(d) {
     case "f-mic": return pageMicrophone(d);
     case "f-conn": case "connection": return pageFConn(d);
     case "f-taps": return pageTaps(d);
-    case "f-ear": case "ear": return d.id === "desk" ? fgrp("On this computer", [fr("Pause when an earbud comes out", `${d.model} does not report when it is worn.`, fdash)]) : pageFEar(d);
+    case "f-ear": case "ear": return d.id === "desk" ? fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]) : pageFEar(d);
   }
   return "";
 }
@@ -1690,7 +1691,7 @@ function fSettings() {
     k === "wait" && fwait("Waiting for your desktop. Choose the keys in its window."),
     k === "refused" && ferr("Your desktop did not set any keys.", "keys:wait:set:refused"),
     ["ok", "set"].includes(k) && fr("Keys", "Your desktop asks you for the keys and may change them.", fbtn(k === "set" ? "Change…" : "Choose keys…", "keys:wait:set:refused"))];
-  return fgrp("Shortcuts", rows, k === "os" ? "" : "Shortcuts act on the headphones this computer plays to. With none connected, nothing changes and a notification says so.") +
+  return fgrp("Shortcuts", rows, k === "os" ? "" : "Shortcuts act on the headphones this computer plays to. Connect uses the ones you used last. If there are none, nothing changes and a notification says so.") +
     fgrp("Command line", [fr("dcx and shortcuts", s === "other" ? "Another Device Center is already running for you. This window uses that one." : s === "failed" ? "Device Center could not open its local connection. dcx cannot change devices while this app runs." : "Go through this app while it runs. Only your user account can use it, and nothing goes over the network.", `<span class="row-value">${s === "failed" ? "Not available" : "Ready"}</span>`)],
       "Ringing, forgetting a device and other sensitive actions still ask first, naming the device, model, part and effect.");
 }
@@ -1746,7 +1747,7 @@ const SCENES = {
   "Taps and buttons": { "taps": ["Current actions", { ...DK, sub: "f-taps" }], "taps-open": ["Choosing an action", { ...DK, sub: "f-taps", f: { tapopen: "double" } }], "taps-wait": ["Change waiting", { ...DK, sub: "f-taps", f: { tapopen: "double", "tap.Left.double": "Next track>Volume up" } }], "taps-failed": ["Change not confirmed", { ...DK, sub: "f-taps", f: { "tap.Left.double": "Next track!Volume up" } }], "taps-unrec": ["Unrecognised action", { ...DK, sub: "f-taps", f: { taps: "unrec" } }],
     "taps-off": ["Changes turned off (no second source)", { ...DK, sub: "f-taps", f: { taps: "off" } }], "taps-nc": ["Not connected", { ...DK, sub: "f-taps", f: { "conn.desk": "down" } }], "taps-model": ["Not on this model", { ...X, sub: "controls" }], "desk": ["The earbuds' page", DK] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
-    .concat([["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
+    .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
   "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],
     "keys-done": ["Shortcut result", { view: "home", f: { toast: "mode" } }], "keys-failed": ["Shortcut not confirmed", { view: "home", f: { toast: "modefail" } }], "keys-nodev": ["Shortcut with nothing connected", { view: "home", f: { toast: "nodev" } }], "dcx-other": ["Already running", { ...SET, f: { svc: "other" } }], "dcx-failed": ["Local connection failed", { ...SET, f: { svc: "failed" } }] }
 };
@@ -1833,6 +1834,7 @@ for (const k of ["feat", "theme", "blur", "win", "chrome", "devices", "link", "b
   document.getElementById("m-" + k).addEventListener("change", e => {
     S.mock[k] = e.target.value; S.pending = null;
     if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
+    if (k === "feat") { clearTimeout(S.fTimer); S.f = {}; S.mock.scene = document.getElementById("m-scene").value = ""; if (S.mock.feat === "off") { S.view = "home"; S.sub = null; } }
     if (k === "devices") { S.view = "home"; S.sub = null; }
     if (k === "link" && e.target.value === "connecting") { S.view = "device"; S.dev = "xm4"; S.sub = null; }
     if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }

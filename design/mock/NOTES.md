@@ -405,7 +405,7 @@ clicks and follow "Device answer to writes".
 | Connected devices | Connection page | `devices`, `devices-switch`, `devices-single`, `devices-wait`, `devices-failed`, `devices-off`, `devices-read`, `devices-model`, `devices-nc` |
 | Sound codec | Connection page | `codec`, `codec-wait`, `codec-done`, `codec-refused`, `codec-call`, `codec-read`, `codec-os` |
 | Touch controls | New page, shown on Desk Buds | `taps`, `taps-open`, `taps-wait`, `taps-failed`, `taps-unrec`, `taps-off`, `taps-nc`, `taps-model`, `desk` |
-| Pause when an earbud comes out | Ear Detection page | `ear`, `ear-out`, `ear-unknown`, `ear-failed`, `ear-os`, `ear-model`, `ear-nc`, `ear-toast` |
+| Pause when an earbud comes out | Ear Detection page | `ear`, `ear-out`, `ear-unknown`, `ear-failed`, `ear-os`, `ear-model`, `ear-nc`, `ear-toast`; on the Sony, its own setting under Controls & Gestures: `ear-sony`, `ear-sony-wait`, `ear-sony-failed` |
 | Shortcuts | Settings, new group | `keys`, `keys-wait`, `keys-set`, `keys-refused`, `keys-own`, `keys-record`, `keys-used`, `keys-os`, `keys-done`, `keys-failed`, `keys-nodev` |
 | Command line | Settings, new group | `dcx-other`, `dcx-failed` (the normal state is in `settings`) |
 
@@ -423,5 +423,5 @@ Settings > General (the three rows gain sub lines and states); the last group of
 - Multipoint follows today's guards: Sony's list is read and its write is never sent; Soundcore is read only;
   Bose can be switched. Disconnecting another phone from here is not drawn, because no brand may do it.
 - Disconnect asks nothing first: it keeps the pairing and can be undone with Connect. Forget still asks.
-- Desk Buds (Soundcore Liberty 4 NC) and Travel Cans (Bose QuietComfort Ultra Headphones) are fictional devices added to
+- Desk Buds (Soundcore Liberty 4 NC) and Travel Buds (Bose QuietComfort Ultra Earbuds) are fictional devices added to
   hold these pages. Their other settings still have no screen (gaps G101, G102).
