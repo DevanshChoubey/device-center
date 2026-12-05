@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use super::wire::{self, Call, Hello, Reply, Request, Update};
-use super::{Action, ControlError, Prepared, place};
+use super::{ControlError, place};
 use crate::ticket::Completer;
 use crate::{
     ApiError, DeviceSnapshot, LinkChange, Repaint, SYSTEM_START_TIMEOUT, Setting, Ticket,
@@ -164,7 +164,7 @@ impl Client {
     pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
         self.call(Call::Set(*id, setting), |reply| match reply {
             Reply::Write(outcome) => Some(*outcome),
-            Reply::Link(_) | Reply::Prepared(_) | Reply::Done => None,
+            Reply::Link(_) | Reply::Done => None,
         })
     }
 
@@ -176,20 +176,6 @@ impl Client {
     /// As [`DeviceManager::disconnect`](crate::DeviceManager::disconnect).
     pub fn disconnect(&self, id: &DeviceId) -> Ticket<LinkChange> {
         self.call(Call::Disconnect(*id), link)
-    }
-
-    /// Asks what a sensitive action would do, to show the user. It changes nothing.
-    pub fn prepare(&self, id: &DeviceId, action: Action) -> Ticket<Prepared> {
-        self.call(Call::Prepare(*id, action), |reply| match reply {
-            Reply::Prepared(prepared) => Some(prepared.clone()),
-            Reply::Write(_) | Reply::Link(_) | Reply::Done => None,
-        })
-    }
-
-    /// Does the prepared action. Call it only once the user has seen what
-    /// [`Client::prepare`] answered, and agreed.
-    pub fn confirm(&self, code: [u8; 16]) -> Ticket<()> {
-        self.call(Call::Confirm(code), done)
     }
 
     /// Brings the app's window to the front.
@@ -220,7 +206,7 @@ impl Client {
 fn link(reply: &Reply) -> Option<LinkChange> {
     match reply {
         Reply::Link(change) => Some(*change),
-        Reply::Write(_) | Reply::Prepared(_) | Reply::Done => None,
+        Reply::Write(_) | Reply::Done => None,
     }
 }
 

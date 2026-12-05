@@ -10,16 +10,13 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use super::place::Listener;
 use super::wire::{self, Call, Hello, Reply, Request, Update};
-use super::{Action, Prepared};
 use crate::manager::cancelled;
-use crate::{
-    ApiError, Confirmation, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Repaint, Ticket,
-};
+use crate::{ApiError, DeviceManager, DeviceSnapshot, Repaint, Ticket};
 
 const CONNECTIONS: usize = 16;
 /// Requests of one connection waiting for a device.
@@ -28,9 +25,6 @@ const REQUESTS: usize = 8;
 const CLIENT_LIMIT: Duration = Duration::from_secs(10);
 /// How long one request may take. Longer than any write or connect, which end by themselves.
 const REQUEST_LIMIT: Duration = Duration::from_secs(60);
-const NOT_ASKED: &str = "the confirmation is not valid any more";
-/// How long the user has to confirm a sensitive action.
-pub(super) const CONFIRM_LIMIT: Duration = Duration::from_secs(60);
 
 impl DeviceManager {
     /// Answers `dcx` on `listener` until the manager shuts down. `show` is called when a second
@@ -96,22 +90,12 @@ fn admit(stream: &UnixStream, user: u32, free: &Arc<Semaphore>) -> Option<OwnedS
     permit
 }
 
-/// A sensitive action waiting for the user's answer.
-struct Waiting {
-    code: [u8; 16],
-    asked: Instant,
-    /// The device as it was described to the user.
-    device: DeviceSnapshot,
-    confirmation: Confirmation,
-}
-
 struct Connection {
     out: OwnedWriteHalf,
     manager: Arc<DeviceManager>,
     show: Repaint,
     /// What the client was last sent of each device.
     sent: BTreeMap<DeviceId, DeviceSnapshot>,
-    waiting: Option<Waiting>,
     running: JoinSet<(u32, Result<Reply, ApiError>)>,
 }
 
@@ -123,7 +107,6 @@ impl Connection {
             manager,
             show,
             sent: BTreeMap::new(),
-            waiting: None,
             running: JoinSet::new(),
         };
         let theirs: Hello = timeout(CLIENT_LIMIT, wire::read(&mut from)).await??;
@@ -212,14 +195,6 @@ impl Connection {
             Call::Disconnect(device) => {
                 self.wait_for(id, self.manager.disconnect(&device), Reply::Link);
             }
-            Call::Prepare(device, action) => {
-                let prepared = self.prepare(device, action).map(Reply::Prepared);
-                self.send(&Update::Answer(id, prepared)).await?;
-            }
-            Call::Confirm(code) => {
-                let ticket = self.confirm(code);
-                self.wait_for(id, ticket, |()| Reply::Done);
-            }
             Call::Show => {
                 (self.show)();
                 self.send(&Update::Answer(id, Ok(Reply::Done))).await?;
@@ -241,59 +216,6 @@ impl Connection {
             (id, result.map(reply))
         });
     }
-
-    fn prepare(&mut self, id: DeviceId, action: Action) -> Result<Prepared, ApiError> {
-        let device = self.listed_device(id)?;
-        let effect = match action {
-            Action::Forget => FORGET_EFFECT,
-        };
-        let mut code = [0; 16];
-        getrandom::fill(&mut code)
-            .map_err(|e| ApiError::Startup(format!("no random source: {e}")))?;
-        let prepared = Prepared {
-            name: device.name.clone(),
-            model: device.model.map(str::to_owned),
-            effect: effect.to_owned(),
-            code,
-        };
-        // A newer question replaces the one before it.
-        self.waiting = Some(Waiting {
-            code,
-            asked: Instant::now(),
-            confirmation: Confirmation::shown(&device, effect),
-            device,
-        });
-        Ok(prepared)
-    }
-
-    fn listed_device(&self, id: DeviceId) -> Result<DeviceSnapshot, ApiError> {
-        self.manager
-            .devices()
-            .into_iter()
-            .find(|d| d.id == id)
-            .ok_or(ApiError::DeviceUnknown)
-    }
-
-    /// Any answer, right or wrong, uses the question up.
-    fn confirm(&mut self, code: [u8; 16]) -> Ticket<()> {
-        let refused = |reason| Ticket::ready(Err(ApiError::Refused { reason }));
-        let Some(waiting) = self.waiting.take() else {
-            return refused(NOT_ASKED);
-        };
-        if waiting.code != code || waiting.asked.elapsed() >= CONFIRM_LIMIT {
-            return refused(NOT_ASKED);
-        }
-        let id = waiting.confirmation.device();
-        let now = match self.listed_device(id) {
-            Ok(now) => now,
-            Err(e) => return Ticket::ready(Err(e)),
-        };
-        if (&now.name, now.model) != (&waiting.device.name, waiting.device.model) {
-            return refused("the device has changed since you were asked");
-        }
-        // The one action there is; `forget` checks the device and the effect again.
-        self.manager.forget(&id, waiting.confirmation)
-    }
 }
 
 async fn read_requests(mut from: OwnedReadHalf, requests: mpsc::Sender<io::Result<Request>>) {
@@ -302,70 +224,6 @@ async fn read_requests(mut from: OwnedReadHalf, requests: mpsc::Sender<io::Resul
         let last = request.is_err();
         if requests.send(request).await.is_err() || last {
             return;
-        }
-    }
-}
-
-#[cfg(test)]
-pub(super) mod testing {
-    //! A connection without a client, to drive its questions on a paused clock.
-
-    use std::time::Duration;
-
-    use dc_core::{Clock, Timestamp};
-
-    use super::*;
-    use crate::ManagerConfig;
-    use crate::testing::{self, ForgetProbe, ReplayOptions};
-
-    const INIT: &str = include_str!("../../tests/fixtures/xm4_init_derived.txt");
-
-    pub(in crate::control) struct Asked {
-        connection: Connection,
-        _client: UnixStream,
-    }
-
-    impl Asked {
-        pub(in crate::control) async fn new() -> Self {
-            let probe = ForgetProbe::default();
-            let transport =
-                testing::recorded_probed(INIT, ReplayOptions::default(), &probe).unwrap();
-            let manager = testing::start_on(
-                &tokio::runtime::Handle::current(),
-                transport,
-                Clock::fixed(Timestamp::from_millis(0)),
-                Arc::new(|| {}),
-                ManagerConfig::new([0; 32]),
-            );
-            manager.listed().answer().await.unwrap();
-            tokio::time::sleep(Duration::from_millis(1)).await;
-            let (client, app) = UnixStream::pair().unwrap();
-            let connection = Connection {
-                out: app.into_split().1,
-                manager: Arc::new(manager),
-                show: Arc::new(|| {}),
-                sent: BTreeMap::new(),
-                waiting: None,
-                running: JoinSet::new(),
-            };
-            Self {
-                connection,
-                _client: client,
-            }
-        }
-
-        pub(in crate::control) fn prepare(&mut self) -> [u8; 16] {
-            let id = self.connection.manager.devices()[0].id;
-            self.connection.prepare(id, Action::Forget).unwrap().code
-        }
-
-        pub(in crate::control) async fn confirm(&mut self, code: [u8; 16]) -> Result<(), ApiError> {
-            self.connection.confirm(code).answer().await
-        }
-
-        /// As if the user had been told another name.
-        pub(in crate::control) fn rename(&mut self, name: &str) {
-            self.connection.waiting.as_mut().unwrap().device.name = Some(name.to_owned());
         }
     }
 }

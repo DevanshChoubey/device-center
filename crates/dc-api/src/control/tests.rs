@@ -14,13 +14,12 @@ use dc_core::{Clock, DeviceId, Reading, Timestamp, WriteState};
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
-use super::server::{CONFIRM_LIMIT, testing::Asked};
 use super::wire::{self, Call, Hello, Request, Update};
 use super::*;
-use crate::testing::{self, ForgetProbe, ReplayOptions};
+use crate::testing::{self, ReplayOptions};
 use crate::{
-    ApiError, DeviceManager, DeviceSnapshot, EqPreset, FORGET_EFFECT, LinkChange, ListeningMode,
-    ManagerConfig, NcAsmSetting, Repaint, Setting, WriteOutcome,
+    ApiError, DeviceManager, DeviceSnapshot, EqPreset, LinkChange, ListeningMode, ManagerConfig,
+    NcAsmSetting, Repaint, Setting, WriteOutcome,
 };
 
 // derived-upstream: BudsLink sonySocketV1.js, commit c7d169b (header of the fixture).
@@ -35,8 +34,8 @@ fn base() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("dc").tempdir().unwrap()
 }
 
-fn manager(probe: &ForgetProbe) -> DeviceManager {
-    let transport = testing::recorded_probed(INIT, ReplayOptions::default(), probe).unwrap();
+fn manager() -> DeviceManager {
+    let transport = testing::recorded(INIT, ReplayOptions::default()).unwrap();
     let clock = Clock::fixed(Timestamp::from_millis(1_000));
     DeviceManager::start(transport, clock, quiet(), ManagerConfig::new([0; 32])).unwrap()
 }
@@ -49,13 +48,12 @@ fn listen(base: &Path) -> Listener {
 }
 
 /// An app on the recorded headphones, and a client of it that has every device.
-fn app(base: &Path) -> (DeviceManager, ForgetProbe, Client) {
-    let probe = ForgetProbe::default();
-    let manager = manager(&probe);
+fn app(base: &Path) -> (DeviceManager, Client) {
+    let manager = manager();
     manager.serve(listen(base), quiet());
     let client = Client::find_in(base, quiet()).unwrap().unwrap();
     client.listed().wait().unwrap();
-    (manager, probe, client)
+    (manager, client)
 }
 
 fn until(what: &str, done: impl Fn() -> bool) {
@@ -73,7 +71,7 @@ fn headphones(client: &Client) -> DeviceSnapshot {
 #[test]
 fn a_client_sees_each_device_exactly_as_the_app_does() {
     let base = base();
-    let (manager, _, client) = app(base.path());
+    let (manager, client) = app(base.path());
     until("the headphones were read", || {
         manager.devices()[0].battery.len() == 1 && client.devices() == manager.devices()
     });
@@ -83,7 +81,7 @@ fn a_client_sees_each_device_exactly_as_the_app_does() {
 #[test]
 fn a_client_changes_a_setting_only_once_the_device_confirms() {
     let base = base();
-    let (manager, _, client) = app(base.path());
+    let (manager, client) = app(base.path());
     until("the headphones were read", || {
         matches!(headphones(&client).listening, Reading::Value { .. })
     });
@@ -115,7 +113,7 @@ fn a_client_changes_a_setting_only_once_the_device_confirms() {
 #[test]
 fn a_client_connects_and_disconnects() {
     let base = base();
-    let (_manager, _, client) = app(base.path());
+    let (_manager, client) = app(base.path());
     let id = headphones(&client).id;
     assert_eq!(client.disconnect(&id).wait(), Ok(LinkChange::Changed));
     assert_eq!(client.connect(&id).wait(), Ok(LinkChange::Changed));
@@ -124,61 +122,9 @@ fn a_client_connects_and_disconnects() {
 }
 
 #[test]
-fn forgetting_needs_the_answer_to_a_question_about_it() {
-    let base = base();
-    let (_manager, probe, client) = app(base.path());
-    let device = headphones(&client);
-    let refused = |code| matches!(client.confirm(code).wait(), Err(ApiError::Refused { .. }));
-    assert!(refused([0; 16]), "nothing was asked");
-
-    let asked = client.prepare(&device.id, Action::Forget).wait().unwrap();
-    assert_eq!(asked.name, device.name);
-    assert_eq!(asked.model.as_deref(), device.model);
-    assert_eq!(asked.effect, FORGET_EFFECT);
-    // Another connection does not have this one's question.
-    let other = Client::find_in(base.path(), quiet()).unwrap().unwrap();
-    let elsewhere = other.confirm(asked.code).wait();
-    assert!(matches!(elsewhere, Err(ApiError::Refused { .. })));
-    // A wrong code uses the question up.
-    assert!(refused([0; 16]));
-    assert!(refused(asked.code));
-    assert_eq!(probe.calls(), 0);
-
-    let asked = client.prepare(&device.id, Action::Forget).wait().unwrap();
-    assert_eq!(client.confirm(asked.code).wait(), Ok(()));
-    assert!(refused(asked.code), "the code worked twice");
-    assert_eq!(probe.calls(), 1);
-    until("the device left", || client.devices().is_empty());
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_confirmation_expires_and_is_only_for_the_device_it_named() {
-    let mut asked = Asked::new().await;
-    let code = asked.prepare();
-    tokio::time::advance(Duration::from_millis(59_999)).await;
-    assert_eq!(asked.confirm(code).await, Ok(()));
-
-    let mut asked = Asked::new().await;
-    let code = asked.prepare();
-    tokio::time::advance(CONFIRM_LIMIT).await;
-    assert!(matches!(
-        asked.confirm(code).await,
-        Err(ApiError::Refused { .. })
-    ));
-
-    let mut asked = Asked::new().await;
-    let code = asked.prepare();
-    asked.rename("Other Cans");
-    assert!(matches!(
-        asked.confirm(code).await,
-        Err(ApiError::Refused { .. })
-    ));
-}
-
-#[test]
 fn closing_the_app_ends_requests_and_leaves_no_devices() {
     let base = base();
-    let (manager, _, client) = app(base.path());
+    let (manager, client) = app(base.path());
     until("the headphones were read", || {
         matches!(headphones(&client).listening, Reading::Value { .. })
     });
@@ -216,7 +162,7 @@ fn a_second_start_brings_the_window_to_the_front() {
     let base = base();
     let shown = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&shown);
-    let manager = manager(&ForgetProbe::default());
+    let manager = manager();
     let show: Repaint = Arc::new(move || flag.store(true, Ordering::SeqCst));
     manager.serve(listen(base.path()), show);
     let client = Client::find_in(base.path(), quiet()).unwrap().unwrap();
@@ -248,7 +194,7 @@ fn only_the_users_own_directory_is_used() {
 #[test]
 fn another_user_is_refused_at_both_ends() {
     let base = base();
-    let manager = manager(&ForgetProbe::default());
+    let manager = manager();
     let mut listener = listen(base.path());
     let us = listener.user;
     listener.user = us.wrapping_add(1);
@@ -302,7 +248,7 @@ async fn is_closed(mut stream: UnixStream) -> bool {
 #[tokio::test]
 async fn messages_that_dcx_never_sends_end_the_connection() {
     let base = base();
-    let manager = manager(&ForgetProbe::default());
+    let manager = manager();
     manager.serve(listen(base.path()), quiet());
 
     let mut long = raw(base.path()).await;
@@ -334,14 +280,14 @@ async fn messages_that_dcx_never_sends_end_the_connection() {
 #[test]
 fn a_client_that_does_not_read_holds_nobody_up() {
     let base = base();
-    let (_manager, _, client) = app(base.path());
+    let (_manager, client) = app(base.path());
     let runtime = tokio::runtime::Runtime::new().unwrap();
     // Asks for far more than the socket holds, and reads none of it.
-    let id = headphones(&client).id;
+    let nobody = DeviceId::from_bytes([9; 16]);
     let mut slow = runtime.block_on(raw(base.path()));
     runtime.spawn(async move {
         for n in 0.. {
-            let call = Call::Prepare(id, Action::Forget);
+            let call = Call::Connect(nobody);
             if wire::write(&mut slow, &Request { id: n, call })
                 .await
                 .is_err()
@@ -351,7 +297,7 @@ fn a_client_that_does_not_read_holds_nobody_up() {
         }
     });
     for _ in 0..20 {
-        assert!(client.prepare(&id, Action::Forget).wait().is_ok());
+        assert_eq!(client.connect(&nobody).wait(), Err(ApiError::DeviceUnknown));
     }
 }
 

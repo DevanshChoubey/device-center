@@ -30,7 +30,7 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 ### Safety
 
 - Only programs of the same user can connect to the app, through a Unix socket; no network port is opened.
-  Forgetting a device that way needs a confirmation code the app made for it, valid once and for 60 seconds.
+  Sensitive actions, such as forgetting a device, cannot be asked for that way.
 - Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
   switching and everything else are refused. When a device refuses a change, `dcx` says why
   (`docs/gfps-id-audit.md`).

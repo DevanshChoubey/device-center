@@ -6,8 +6,8 @@
 //! network port is opened (rule D6).
 //!
 //! What a client can ask for is the list in `wire::Call` and nothing else, through the same
-//! [`DeviceManager`](crate::DeviceManager) calls as the app. A sensitive action (rule A4) needs a
-//! confirmation made here for that connection, device and action.
+//! [`DeviceManager`](crate::DeviceManager) calls as the app. Sensitive actions (rule A4) are not on it:
+//! a program at the other end cannot prove that a person agreed.
 
 #[cfg(unix)]
 mod client;
@@ -60,25 +60,4 @@ pub enum Claim {
     AnotherRuns,
     /// There is no safe place to listen, so `dcx` cannot reach this app; why.
     NoPlace(String),
-}
-
-/// A sensitive action that can be asked for over the connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Action {
-    /// Unpairs the device from this computer.
-    Forget,
-}
-
-/// What to show the user before a sensitive action (rule A4), and the code that confirms it.
-/// The code works once, on the same connection, for 60 seconds.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Prepared {
-    /// The device's name, if it has one.
-    pub name: Option<String>,
-    /// The model, if it is recognised.
-    pub model: Option<String>,
-    /// What the action does.
-    pub effect: String,
-    /// Passed to [`Client::confirm`] once the user agreed.
-    pub code: [u8; 16],
 }

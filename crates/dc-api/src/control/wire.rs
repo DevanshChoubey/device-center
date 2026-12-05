@@ -6,7 +6,6 @@ use dc_core::DeviceId;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
-use super::{Action, Prepared};
 use crate::{ApiError, DeviceSnapshot, LinkChange, Setting, WriteOutcome};
 
 /// The longest message.
@@ -32,10 +31,6 @@ pub(super) enum Call {
     Set(DeviceId, Setting),
     Connect(DeviceId),
     Disconnect(DeviceId),
-    /// Asks what a sensitive action would do. It changes nothing.
-    Prepare(DeviceId, Action),
-    /// Does the action prepared under this code.
-    Confirm([u8; 16]),
     /// Brings the app's window to the front.
     Show,
 }
@@ -50,7 +45,6 @@ pub(super) struct Request {
 pub(super) enum Reply {
     Write(WriteOutcome),
     Link(LinkChange),
-    Prepared(Prepared),
     Done,
 }
 

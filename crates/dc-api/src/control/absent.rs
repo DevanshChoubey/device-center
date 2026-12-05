@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use dc_core::DeviceId;
 
-use super::{Action, Claim, ControlError, Prepared};
+use super::{Claim, ControlError};
 use crate::{DeviceManager, DeviceSnapshot, LinkChange, Repaint, Setting, Ticket, WriteOutcome};
 
 /// Never made on this system.
@@ -48,14 +48,6 @@ impl Client {
     }
 
     pub fn disconnect(&self, _id: &DeviceId) -> Ticket<LinkChange> {
-        match self.0 {}
-    }
-
-    pub fn prepare(&self, _id: &DeviceId, _action: Action) -> Ticket<Prepared> {
-        match self.0 {}
-    }
-
-    pub fn confirm(&self, _code: [u8; 16]) -> Ticket<()> {
         match self.0 {}
     }
 
