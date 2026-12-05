@@ -118,7 +118,10 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             freshness_of(&snapshot.equalizer),
             freshness_of(&snapshot.dsee),
         ],
-        Scope::Sub(SubPage::Controls) => vec![freshness_of(&snapshot.speak_to_chat)],
+        Scope::Sub(SubPage::Controls) => vec![
+            freshness_of(&snapshot.speak_to_chat),
+            freshness_of(&snapshot.pause_when_taken_off),
+        ],
         Scope::Sub(SubPage::Battery) => vec![freshness_of(&snapshot.auto_power_off)],
         Scope::Sub(SubPage::About) => vec![freshness_of(&snapshot.firmware)],
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).

@@ -11,6 +11,7 @@ use dc_api::{DeviceSnapshot, Equalizer, Setting};
 use dc_core::{Reading, WriteState};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2};
 
+use super::galaxy_sub::write_line as galaxy_write_line;
 use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
@@ -27,9 +28,9 @@ use crate::view::device::{
 };
 use crate::view::headphones::{eq_preset_label, link_banner};
 use crate::view::sub::{
-    BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PRESET_SEGMENTS, PowerOffView, bands_after,
-    gain_text, power_off_sub, power_off_toggle, power_off_view, preset_after, preset_segment,
-    stale_since,
+    BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PAUSE_SUB, PAUSE_TITLE, PRESET_SEGMENTS, PauseRow,
+    PowerOffView, bands_after, gain_text, pause_row, power_off_sub, power_off_toggle,
+    power_off_view, preset_after, preset_segment, stale_since, taps_sub,
 };
 use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
@@ -385,9 +386,16 @@ fn clear_bass_row(ui: &mut Ui, gain: i8, free: bool, pal: &Palette) -> RangeOutc
 
 // ---- Controls, Battery, About ----
 
-/// "Touch panel": the Speak-to-Chat row (:726-728). The mock's Touch and hold and Quick Attention
-/// rows are not in the snapshot (G4).
+/// "Controls & Gestures": the touch panel (:726-728), then "Wearing" and "Taps and swipes". The
+/// mock's Touch and hold and Quick Attention rows are not in the snapshot (G4).
 fn controls(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
+    let touch = touch_panel(ui, page, svgs);
+    let wearing = wearing(ui, page, svgs);
+    touch.or(wearing)
+}
+
+/// "Touch panel": the Speak-to-Chat row (:727).
+fn touch_panel(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
     let (device, pal) = (page.device, page.pal);
     match &device.speak_to_chat {
         Reading::Value { value, .. } => {
@@ -421,6 +429,64 @@ fn controls(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
             None
         }
     }
+}
+
+/// "Wearing": the headphones' own pause when taken off, then "Taps and swipes", which the app
+/// cannot change yet (design/mock/index.html `pageSub` "controls", approved by the coordinator
+/// 2026-12-05). A model without the setting has neither group.
+fn wearing(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
+    let (device, pal) = (page.device, page.pal);
+    let refused = page
+        .core
+        .write_refusal(device.id)
+        .filter(|(s, _)| matches!(s, Setting::PauseWhenTakenOff(_)))
+        .map(|(_, e)| e);
+    let row = pause_row(device, refused)?;
+    let mut intent = None;
+    match &row {
+        PauseRow::Switch {
+            on,
+            pending,
+            line,
+            retry,
+        } => {
+            group_title(ui, "Wearing", pal);
+            let mut clicked = false;
+            let mut again = false;
+            group(ui, pal, |ui| {
+                clicked = switch_row(
+                    ui,
+                    svgs,
+                    page,
+                    (PAUSE_TITLE, Some(PAUSE_SUB)),
+                    *on,
+                    *pending,
+                    true,
+                );
+                let free = !page.core.write_pending(device.id);
+                again = galaxy_write_line(ui, line, free, pal);
+            });
+            if clicked {
+                intent = Some(Intent::Write(device.id, Setting::PauseWhenTakenOff(!*on)));
+            } else if again {
+                intent = retry.map(|s| Intent::Write(device.id, s));
+            }
+        }
+        PauseRow::LastKnown(on) => {
+            let sub = format!("Last known: {}", if *on { "on" } else { "off" });
+            unreadable(ui, svgs, "Wearing", PAUSE_TITLE, &sub, pal);
+        }
+        PauseRow::Unreadable(why) => unreadable(ui, svgs, "Wearing", PAUSE_TITLE, why, pal),
+    }
+    unreadable(
+        ui,
+        svgs,
+        "Taps and swipes",
+        "Change what taps and swipes do",
+        &taps_sub(device),
+        pal,
+    );
+    intent
 }
 
 /// "Battery": the Auto power off row and its footnote (:729-731). Charging notifications is M4
