@@ -76,8 +76,8 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         // The link banner first (:850), drawn from the same view data as the device page's.
-        let open = link_banner(device, &now, Scope::Sub(page))
-            .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+        let open = link_banner(device, &now, Scope::Sub(page), core.link_request(device.id))
+            .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).

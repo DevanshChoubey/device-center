@@ -24,7 +24,7 @@ use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::device::art_for;
-use crate::view::home::{Alert, AlertKind, Card, Group, HomeView, home};
+use crate::view::home::{Alert, AlertKind, Card, CardAction, Group, HomeView, home};
 use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -77,8 +77,9 @@ const ART_LIGHT_BASE: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
 /// Draws the screen into the page's column (see [`super`]).
 pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let (at, tz) = core.now();
-    let view =
-        home(core.devices(), &Now { at, tz }).with_boot_error(core.boot_error().map(str::to_owned));
+    let view = home(core.devices(), &Now { at, tz })
+        .with_boot_error(core.boot_error().map(str::to_owned))
+        .with_link_requests(|id| core.link_request(id));
     // No manager means nothing was listed: while it starts and after it failed, "0 connected" would
     // be a guess (docs/m2-mock-gaps.md G8).
     let counted = !core.booting() && core.boot_error().is_none();
@@ -374,8 +375,11 @@ fn cards(
                 ui.data_mut(|d| d.insert_temp(key, wanted));
                 ui.ctx().request_discard("a card changed height");
             }
-            if open {
-                intent = intent.or(Some(Intent::OpenBluetoothSettings));
+            if let Some(action) = open {
+                intent = intent.or(Some(match action {
+                    CardAction::Connect | CardAction::TryAgain => Intent::Connect(card.id),
+                    CardAction::OpenBluetoothSettings => Intent::OpenBluetoothSettings,
+                }));
             } else if response.clicked() {
                 intent = intent.or(Some(Intent::Go(Route::Device(card.id))));
             }
@@ -386,7 +390,7 @@ fn cards(
 
 /// One card in `rect`. `main` is the height its text column took last frame (0 on the first),
 /// used to centre it; returns the card's response, the height the text column takes now, and
-/// whether its "Open Bluetooth settings" button was clicked.
+/// the card's button when it was clicked (a click on it never opens the device).
 fn draw_card(
     ui: &mut Ui,
     rect: Rect,
@@ -395,7 +399,7 @@ fn draw_card(
     (main, settings): (f32, &SettingsButton),
     svgs: &mut Svgs,
     pal: &Palette,
-) -> (Response, f32, bool) {
+) -> (Response, f32, Option<CardAction>) {
     let id = ui.id().with(("dc-card", card.id));
     let response = ui.interact(rect, id, Sense::click());
     crate::widgets::focus::register(&response, CARD_BORDER_RADIUS);
@@ -433,13 +437,16 @@ fn draw_card(
 
 /// `.card-main .btn.small margin-top` (design/mock/index.html:479).
 const CARD_BTN_MARGIN_TOP: f32 = 10.0;
-/// The button's label (design/mock/index.html:826 `btBtn`).
-const OPEN_SETTINGS: &str = "Open Bluetooth settings";
-
-/// The card's text column: name, mode, batteries and freshness, then "Open Bluetooth settings"
-/// when the link is lost or the device is not connected and this system has a panel to open
-/// (P0-3). Returns whether that button was clicked.
-fn card_text(ui: &mut Ui, card: &Card, settings_available: bool, pal: &Palette) -> bool {
+/// The card's text column: name, mode, batteries and freshness, then the card's button
+/// (design/mock/index.html:870 `cBtn`) when the link is lost or the device is not connected. "Open
+/// Bluetooth settings" is drawn only when this system has a panel to open (G56). Returns the
+/// button when it was clicked.
+fn card_text(
+    ui: &mut Ui,
+    card: &Card,
+    settings_available: bool,
+    pal: &Palette,
+) -> Option<CardAction> {
     let width = ui.available_width();
     let name = galley(ui, &card.name, CARD_NAME, pal.text, width);
     let (area, _) = ui.allocate_exact_size(name.size(), Sense::hover());
@@ -467,19 +474,42 @@ fn card_text(ui: &mut Ui, card: &Card, settings_available: bool, pal: &Palette) 
     }
     ui.add_space(CARD_FRESH_MARGIN_TOP);
     fresh(ui, &card.fresh, false, pal);
-    if !(settings_available && card.offers_bluetooth_settings()) {
-        return false;
-    }
+    let action = if settings_available {
+        card.action()?
+    } else {
+        card.action_without_settings()?
+    };
+    let (kind, name, hover) = match action {
+        CardAction::Connect => (
+            BtnKind::Primary,
+            connect_title(&card.name),
+            connect_title(&card.name),
+        ),
+        CardAction::TryAgain => (
+            BtnKind::Primary,
+            format!("Try again to connect {} to this computer", card.name),
+            connect_title(&card.name),
+        ),
+        CardAction::OpenBluetoothSettings => (
+            BtnKind::Plain,
+            format!("{} for {}", action.label(), card.name),
+            "Opens your system's Bluetooth settings".to_owned(),
+        ),
+    };
     ui.add_space(CARD_BTN_MARGIN_TOP);
-    let button = btn(ui, OPEN_SETTINGS, BtnKind::Plain, true, true, pal);
+    let button = btn(ui, action.label(), kind, true, true, pal);
     // Each card has one: the accessible name says which device it is for, and keeps the visible
     // words (label in name).
-    let name = format!("{OPEN_SETTINGS} for {}", card.name);
     ui.ctx()
         .accesskit_node_builder(button.id, |node| node.set_label(name));
     let clicked = button.clicked();
-    button.on_hover_text("Opens your system's Bluetooth settings");
-    clicked
+    button.on_hover_text(hover);
+    clicked.then_some(action)
+}
+
+/// The Connect button's title (design/mock/index.html `cBtn`).
+fn connect_title(name: &str) -> String {
+    format!("Connect {name} to this computer")
 }
 
 /// The card's fill, glow and border (`.card`, `.card.off`, design/mock/index.html:283-289).
@@ -573,6 +603,7 @@ mod tests {
     use egui_kittest::kittest::{NodeT, Queryable};
 
     use super::*;
+    use crate::link_requests::LinkRequest;
     use crate::theme::tokens::{Material, ThemeMode, palette};
     use crate::view::fixtures::{commute_buds, gym_buds, live_at, now, setting, studio_cans};
 
@@ -591,7 +622,17 @@ mod tests {
         panel: bool,
         counted: bool,
     ) -> (Harness<'static>, Rc<Cell<Option<Intent>>>) {
-        let view = home(&devices, &now());
+        harness_requested(devices, panel, counted, None)
+    }
+
+    /// As [`harness_with`], every card with the connect or disconnect `request`.
+    fn harness_requested(
+        devices: Vec<DeviceSnapshot>,
+        panel: bool,
+        counted: bool,
+        request: Option<LinkRequest>,
+    ) -> (Harness<'static>, Rc<Cell<Option<Intent>>>) {
+        let view = home(&devices, &now()).with_link_requests(|_| request);
         let panel = SettingsButton {
             available: panel,
             error: None,
@@ -715,26 +756,90 @@ mod tests {
         h.get_by_label("Your devices");
     }
 
-    #[test]
-    fn a_not_connected_and_a_lost_card_open_the_bluetooth_settings_not_the_device() {
-        // derived-doc: design/mock/index.html:833, commit 49b3c2b (`btBtn` on `off` and `stale`
-        // cards); NOTES.md P0-3: a secondary button, no Connect.
+    fn lost_cans() -> DeviceSnapshot {
         let mut lost_cans = studio_cans(72);
         lost_cans.link = dc_core::LinkState::Lost {
             at: crate::view::fixtures::at("2026-11-25T14:29:00Z"),
         };
         lost_cans.make_stale(crate::view::fixtures::at("2026-11-25T14:29:00Z"));
-        let (mut h, intent) = harness_with(vec![lost_cans, gym_buds()], true, true);
-        let buttons = h.get_all_by_label_contains("Open Bluetooth settings for");
+        lost_cans
+    }
+
+    #[test]
+    fn a_not_connected_and_a_lost_card_connect_not_open_the_device() {
+        // derived-doc: design/mock/index.html:870 `cBtn` on `off` and `stale` cards (New features,
+        // approved 2026-12-05): a primary Connect replaces the Bluetooth settings hand-off of
+        // :833 (commit 49b3c2b).
+        let (mut h, intent) = harness_with(vec![lost_cans(), gym_buds()], true, true);
+        let buttons = h.get_all_by_label_contains("to this computer");
         assert_eq!(buttons.count(), 2);
+        h.get_by_label("Connect Gym Buds to this computer").click();
+        h.run();
+        assert_eq!(
+            intent.take(),
+            Some(Intent::Connect(gym_buds().id)),
+            "the button connects; the card does not open"
+        );
+        assert!(
+            h.query_by_label_contains("Open Bluetooth settings")
+                .is_none(),
+            "Connect replaces the hand-off"
+        );
+    }
+
+    #[test]
+    fn a_card_whose_connect_failed_or_was_refused_says_so() {
+        // derived-doc: design/mock/index.html `cBtn` and `freshness` (New features, approved
+        // 2026-12-05): "Try again" and "Could not connect" after a failure; the Bluetooth
+        // settings when this system refused it (Bluetooth off, no backend).
+        let (mut h, intent) = harness_requested(
+            vec![gym_buds()],
+            true,
+            true,
+            Some(LinkRequest::ConnectFailed),
+        );
+        h.get_by_label("Could not connect");
+        h.get_by_label("Try again to connect Gym Buds to this computer")
+            .click();
+        h.run();
+        assert_eq!(intent.take(), Some(Intent::Connect(gym_buds().id)));
+        let (mut h, intent) = harness_requested(
+            vec![gym_buds()],
+            true,
+            true,
+            Some(LinkRequest::BluetoothOff),
+        );
         h.get_by_label("Open Bluetooth settings for Gym Buds")
             .click();
         h.run();
         assert_eq!(intent.take(), Some(Intent::OpenBluetoothSettings));
-        assert!(
-            h.query_by_label("Connect").is_none(),
-            "no Connect button (G6)"
+        // G56: with no panel to open, no button that cannot act.
+        let (h, _) = harness_requested(
+            vec![gym_buds()],
+            false,
+            true,
+            Some(LinkRequest::NotOnSystem),
         );
+        assert!(
+            h.query_by_label_contains("Open Bluetooth settings")
+                .is_none()
+        );
+        // G111: after Bluetooth was off, with no panel to open, "Try again" stands in.
+        let (mut h, intent) = harness_requested(
+            vec![gym_buds()],
+            false,
+            true,
+            Some(LinkRequest::BluetoothOff),
+        );
+        h.get_by_label("Try again to connect Gym Buds to this computer")
+            .click();
+        h.run();
+        assert_eq!(intent.take(), Some(Intent::Connect(gym_buds().id)));
+        // While it waits: "Reconnecting…", no button and no old batteries.
+        let (h, _) =
+            harness_requested(vec![lost_cans()], true, true, Some(LinkRequest::Connecting));
+        h.get_by_label("Reconnecting…");
+        assert!(h.query_by_label_contains("to this computer").is_none());
     }
 
     #[test]
@@ -745,17 +850,30 @@ mod tests {
             h.query_by_label_contains("Open Bluetooth settings")
                 .is_none()
         );
-        // A connected card and a reconnecting one have none either (an attempt is running).
+        // derived-doc: design/mock/index.html:870 `cBtn` only on `off` and `stale` cards (New
+        // features, approved 2026-12-05): a connected card and a reconnecting one have neither
+        // Connect nor the settings button (an attempt is running), and neither has a card whose
+        // connect is pending.
         let mut reconnecting = studio_cans(72);
         reconnecting.link = dc_core::LinkState::Reconnecting {
             lost_at: crate::view::fixtures::at("2026-11-25T14:29:00Z"),
         };
         reconnecting.make_stale(crate::view::fixtures::at("2026-11-25T14:29:00Z"));
+        let none = |h: &Harness<'static>| {
+            assert!(
+                h.query_by_label_contains("Open Bluetooth settings")
+                    .is_none()
+            );
+            // A card's Connect and Try again buttons are named "… to this computer".
+            assert!(h.query_by_label_contains("to this computer").is_none());
+            assert!(h.query_by_label("Connect").is_none());
+            assert!(h.query_by_label_contains("Try again").is_none());
+        };
         let (h, _) = harness_with(vec![commute_buds(), reconnecting], true, true);
-        assert!(
-            h.query_by_label_contains("Open Bluetooth settings")
-                .is_none()
-        );
+        none(&h);
+        let (h, _) =
+            harness_requested(vec![lost_cans()], true, true, Some(LinkRequest::Connecting));
+        none(&h);
     }
 
     #[test]

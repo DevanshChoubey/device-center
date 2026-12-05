@@ -137,7 +137,8 @@ fn busy_alert_and_nav_note() {
     assert_eq!(h.alerts[0].kind, AlertKind::ChannelBusy);
 }
 
-// mock :991: the stale row and the reconnecting row
+// mock :991, :1247 (`FX()`, New features, approved 2026-12-05): the stale row and the
+// reconnecting row
 #[test]
 fn stale_and_reconnecting_alerts() {
     let (h, _, _) = home_of("galaxy-home.dark.stale");
@@ -145,7 +146,7 @@ fn stale_and_reconnecting_alerts() {
         texts(&h.alerts),
         vec![(
             "Galaxy Buds Pro lost connection at 14:29".to_owned(),
-            Some("Values are from before then. Connect it in your Bluetooth settings.".to_owned())
+            Some("Values are from before then.".to_owned())
         )]
     );
 }

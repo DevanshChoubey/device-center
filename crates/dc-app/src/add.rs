@@ -535,6 +535,8 @@ fn refusal_sentence(e: &ApiError) -> String {
         | ApiError::NotSupported { .. }
         | ApiError::ConnectFailed
         | ApiError::LinkNotConfirmed { .. }
+        | ApiError::BluetoothOff
+        | ApiError::NoBluetoothAdapter
         | ApiError::Refused { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)

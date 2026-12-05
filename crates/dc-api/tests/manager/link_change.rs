@@ -189,10 +189,7 @@ async fn a_refused_disconnect_leaves_the_session_running_and_is_not_retried() {
     let mut h = start(t.clone());
     let s = h.first("init", init_done).await;
     let answered = answer(&h.manager().disconnect(&s.id)).await;
-    assert!(
-        matches!(answered, Err(ApiError::Transport(_))),
-        "{answered:?}"
-    );
+    assert_eq!(answered, Err(ApiError::BluetoothOff));
     // Within the recording: later the session writes what the fixture does not have.
     sleep(Duration::from_secs(20)).await;
     assert!(connected(&h.devices()[0]));
@@ -246,6 +243,24 @@ async fn a_connect_the_os_cannot_make_says_so() {
     );
     assert!(not_connected(&h.devices()[0]));
     assert_eq!(t.link_calls().len(), 1);
+}
+
+// The app tells the user to turn Bluetooth on only when it is off, and never when there is no
+// adapter (design/mock/index.html `connect-btoff`).
+#[tokio::test(start_paused = true)]
+async fn a_connect_without_bluetooth_says_whether_it_is_off_or_missing() {
+    for (error, refusal) in [
+        (TransportError::AdapterOff, ApiError::BluetoothOff),
+        (TransportError::AdapterMissing, ApiError::NoBluetoothAdapter),
+    ] {
+        let t = scripted();
+        t.inner.set_connected(false);
+        *t.link_error.lock().unwrap() = Some(error);
+        let mut h = start(t.clone());
+        let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+        assert_eq!(answer(&h.manager().connect(&s.id)).await, Err(refusal));
+        assert!(not_connected(&h.devices()[0]));
+    }
 }
 
 #[tokio::test(start_paused = true)]

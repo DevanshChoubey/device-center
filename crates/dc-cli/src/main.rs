@@ -524,6 +524,14 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
             "Could not connect to {device}. It may be switched off, out of range or busy with \
              another device. device-center cannot tell which."
         ),
+        ApiError::BluetoothOff => {
+            format!(
+                "Bluetooth is off, so {device} was not changed. Turn Bluetooth on and try again."
+            )
+        }
+        ApiError::NoBluetoothAdapter => {
+            format!("No Bluetooth adapter was found on this computer, so {device} was not changed.")
+        }
         ApiError::LinkNotConfirmed { connected } => format!(
             "The system did not report {device} {} in time. Check `dcx list`.",
             if *connected {

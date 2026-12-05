@@ -119,6 +119,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Connect(id)) => {
+            core.request_link(id, true);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Disconnect(id)) => {
+            core.request_link(id, false);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::OpenBluetoothSettings) => {
             // A worker starts the panel; its answer is read by `tick`.
             core.open_bluetooth_settings();

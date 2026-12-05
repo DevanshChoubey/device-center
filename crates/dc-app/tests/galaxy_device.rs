@@ -17,8 +17,10 @@ mod rig;
 use dc_api::testing::ReplayOptions;
 use dc_api::{DeviceSnapshot, NoiseControl, WearState};
 use dc_app::route::{Route, SubPage};
+use dc_app::view::device::display_name;
 use dc_app::view::galaxy::page::{AmbView, AncView, GalaxyPage, page};
 use dc_app::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub};
+use dc_app::view::headphones::BannerAction;
 use dc_app::view::labels::ModeStatus;
 use dc_app::view::time::Now;
 use dc_app::writes::Writes;
@@ -44,7 +46,7 @@ fn now_of(rig: &Rig) -> Now {
 }
 
 fn page_of(rig: &Rig, device: &DeviceSnapshot) -> GalaxyPage {
-    page(device, &Writes::new(), &now_of(rig)).expect("a Galaxy device has a page")
+    page(device, &Writes::new(), &now_of(rig), None).expect("a Galaxy device has a page")
 }
 
 fn live() -> Freshness {
@@ -552,8 +554,8 @@ fn anc_level_of_two_or_more_is_a_missing_row() {
 
 #[test]
 fn galaxy_unread_banner_and_about() {
-    // design/mock/index.html:999 (the banner, without its Connect button, G56) and :1042 (the
-    // About sub line). The replay cannot build `unread` (interface request pending), so the
+    // derived-doc: design/mock/index.html:1571 `fBanner` (the banner with its Connect button,
+    // New features, approved 2026-12-05) and :1042 (the About sub line). The replay cannot build `unread` (interface request pending), so the
     // never-read snapshot is a first-read one with the link off and no last-seen time.
     let rig = state("first-read");
     let mut device = rig.device().clone();
@@ -564,8 +566,9 @@ fn galaxy_unread_banner_and_about() {
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
-        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer."
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
     );
+    assert_eq!(banner.actions, [BannerAction::Connect]);
     assert_eq!(
         about_firmware_sub(&device, GalaxyStatus::Unread).as_deref(),
         Some("Not read yet")
@@ -754,18 +757,41 @@ fn gs_banner_opens_every_galaxy_sub_page() {
 
 #[test]
 fn gs_banner_of_a_device_never_read() {
-    // design/mock/index.html:999 (the unread banner, without its Connect button: G56). The replay
-    // cannot build `unread` (interface request pending), so the never-read snapshot is a
-    // first-read one with the link off; the sub pages draw this same `gs_banner`.
+    // derived-doc: design/mock/index.html:1571 `fBanner` (the unread banner with its Connect
+    // button, New features, approved 2026-12-05; it replaced :999's Bluetooth settings hand-off).
+    // The replay cannot build `unread` (interface request pending), so the never-read snapshot is
+    // a first-read one with the link off; the sub pages draw this same `gs_banner`.
     let rig = state("first-read");
     let mut device = rig.device().clone();
     device.link = LinkState::NotConnected { last_seen: None };
-    let banner = dc_app::view::galaxy::page::gs_banner(&device, GalaxyStatus::Unread)
-        .expect("the unread banner");
+    let banner =
+        dc_app::view::galaxy::page::gs_banner(&device, GalaxyStatus::Unread, &now_of(&rig), None)
+            .expect("the unread banner");
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
-        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer."
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+    );
+    assert_eq!(banner.actions, [BannerAction::Connect]);
+    // derived-doc: the same `fBanner`: a connect that failed speaks first, with "Try again" and
+    // the Bluetooth settings.
+    let failed = dc_app::view::galaxy::page::gs_banner(
+        &device,
+        GalaxyStatus::Unread,
+        &now_of(&rig),
+        Some(dc_app::link_requests::LinkRequest::ConnectFailed),
+    )
+    .expect("the failed banner");
+    assert_eq!(
+        failed.bold,
+        format!("Could not connect to {}.", display_name(&device))
+    );
+    assert_eq!(
+        failed.actions,
+        [
+            BannerAction::TryConnect,
+            BannerAction::OpenBluetoothSettings
+        ]
     );
 }
 

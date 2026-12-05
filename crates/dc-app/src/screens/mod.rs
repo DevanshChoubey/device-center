@@ -124,44 +124,59 @@ pub enum Intent {
     /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or
     /// banner, P0-3). The shell starts it on a worker thread and never waits.
     OpenBluetoothSettings,
+    /// Ask the OS to connect the device (a Connect or Try again button). The OS confirms it
+    /// through the device's snapshot (rule A5).
+    Connect(DeviceId),
+    /// Ask the OS to disconnect the device (the Disconnect row, or Try again after a disconnect
+    /// that failed). It stays paired, so nothing is asked first (NOTES.md, New features).
+    Disconnect(DeviceId),
 }
 
-/// Draws a link or status banner, with its button when it has one; returns the intent the button
-/// asks for. Every screen's banner goes through here, so a button reads the same everywhere.
+/// Draws a link or status banner of device `id`, with its buttons; returns the intent a clicked
+/// button asks for. Every screen's banner goes through here, so a button reads the same
+/// everywhere.
 pub(crate) fn note_banner(
     ui: &mut egui::Ui,
     core: &crate::core::AppCore,
-    note: (
-        crate::view::headphones::BannerTone,
-        &str,
-        &str,
-        Option<crate::view::headphones::BannerAction>,
-    ),
+    id: DeviceId,
+    note: &crate::view::headphones::LinkBanner,
     svgs: &mut crate::paint::svg::Svgs,
     pal: &crate::theme::tokens::Palette,
 ) -> Option<Intent> {
     use crate::view::headphones::{BannerAction, BannerTone};
-    use crate::widgets::banner::{BannerKind, banner_with_action};
-    let (tone, bold, rest, action) = note;
-    // A button that cannot act is never drawn (G56): no panel found, no button.
-    let action = action.filter(|_| core.bluetooth_settings_available());
-    let kind = match tone {
+    use crate::widgets::banner::{BannerKind, banner_with_actions};
+    use crate::widgets::button::BtnKind;
+    // A button that cannot act is never drawn (G56): no panel found, no settings button.
+    let actions: Vec<BannerAction> = note.shown_actions(core.bluetooth_settings_available());
+    let kind = match note.tone {
         BannerTone::Warn => BannerKind::Warn,
         BannerTone::Info => BannerKind::Info,
         BannerTone::Err => BannerKind::Err,
     };
-    let (_, clicked) = banner_with_action(
-        ui,
-        kind,
-        bold,
-        rest,
-        action.map(BannerAction::label),
-        svgs,
-        pal,
-    );
+    let buttons: Vec<(&str, BtnKind)> = actions
+        .iter()
+        .map(|a| {
+            let kind = if a.primary() {
+                BtnKind::Primary
+            } else {
+                BtnKind::Plain
+            };
+            (a.label(), kind)
+        })
+        .collect();
+    let (_, clicked) = banner_with_actions(ui, kind, &note.bold, &note.rest, &buttons, svgs, pal);
+    clicked
+        .and_then(|i| actions.get(i).copied())
+        .map(|a| action_intent(id, a))
+}
+
+/// What a banner button asks for.
+pub(crate) fn action_intent(id: DeviceId, action: crate::view::headphones::BannerAction) -> Intent {
+    use crate::view::headphones::BannerAction;
     match action {
-        Some(BannerAction::OpenBluetoothSettings) if clicked => Some(Intent::OpenBluetoothSettings),
-        Some(BannerAction::OpenBluetoothSettings) | None => None,
+        BannerAction::Connect | BannerAction::TryConnect => Intent::Connect(id),
+        BannerAction::TryDisconnect => Intent::Disconnect(id),
+        BannerAction::OpenBluetoothSettings => Intent::OpenBluetoothSettings,
     }
 }
 

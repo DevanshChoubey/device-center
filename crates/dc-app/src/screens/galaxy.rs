@@ -12,7 +12,9 @@ use egui::{
 };
 
 use super::galaxy_sub::write_line;
-use super::headphones::{FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, footnote_of};
+use super::headphones::{
+    FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, disconnect_row, footnote_of,
+};
 use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
@@ -85,13 +87,13 @@ pub fn show(
 ) -> Option<Intent> {
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let view = page(device, &core.writes, &now)?;
+    let view = page(device, &core.writes, &now, core.link_request(device.id))?;
     ui.push_id(("galaxy", device.id), |ui| {
         hero(ui, core, device, &view.hero, view.status, svgs, pal);
         let open = view
             .banner
             .as_ref()
-            .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+            .and_then(|n| note_banner(ui, core, device.id, n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
         if view.hero.loading {
             return open.or(loading_page(ui, core, device, svgs, pal));
@@ -635,7 +637,9 @@ fn forget(
     };
     let enabled = !pending;
     let mut clicked = false;
+    let mut disconnect = None;
     group(ui, pal, |ui| {
+        disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
             title: FORGET_TITLE,
@@ -646,5 +650,5 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    (clicked && enabled).then_some(Intent::OpenForget(device.id))
+    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }

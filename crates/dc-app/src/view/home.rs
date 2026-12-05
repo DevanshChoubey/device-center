@@ -13,6 +13,7 @@ use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
+use crate::link_requests::LinkRequest;
 use crate::route::Route;
 use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
 
@@ -29,11 +30,11 @@ pub(super) const RECONNECTING_SUB: &str =
 /// is made.
 pub(super) const NOT_RESPONDING_SUB: &str = "Not responding. Waiting for the device.";
 
-/// The line under a link-lost alert when no reconnect is running: the mock's first sentence only
-/// (design/mock/index.html:594). `LinkState::Lost` is "no reconnect is running" (dc-core
-/// link.rs:20), so the second sentence would be false (owner decision 2026-11-30, gap G16).
-pub(super) const LOST_SUB: &str =
-    "Values are from before then. Connect it in your Bluetooth settings.";
+/// The line under a link-lost alert when no reconnect is running (design/mock/index.html:881,
+/// `FX()`: with Connect on the card and the page, the row no longer points to the Bluetooth
+/// settings; New features, approved 2026-12-05). `LinkState::Lost` is "no reconnect is running"
+/// (dc-core link.rs:20), so "Reconnecting automatically." would be false (gap G16).
+pub(super) const LOST_SUB: &str = "Values are from before then.";
 
 /// The line under a case that does not report its battery (design/mock/index.html:596).
 const CASE_NOT_REPORTED_SUB: &str = "Open the case near the buds to read it";
@@ -133,14 +134,78 @@ pub struct Card {
     /// Where the link stands (P0-2): it fixes the group, the order in it and whether the card
     /// offers the Bluetooth settings (P0-3).
     pub standing: Standing,
+    /// The connect or disconnect asked for here, if any ([`HomeView::with_link_requests`]).
+    pub request: Option<LinkRequest>,
 }
 
 impl Card {
-    /// Whether the card carries "Open Bluetooth settings": the link is lost or the device is not
-    /// connected, and the user has to connect it (design/mock/index.html:833 `btBtn`). A card
-    /// that is reconnecting or connecting has an attempt running and no button.
-    pub fn offers_bluetooth_settings(&self) -> bool {
-        self.standing.needs_the_user()
+    /// The button the card carries: only when the link is lost or the device is not connected,
+    /// and the user has to connect it (design/mock/index.html:870 `cBtn` on `off` and `stale`).
+    /// A card that is reconnecting or connecting has an attempt running and no button. Connect,
+    /// "Try again" after a connect that failed, and the Bluetooth settings after a connect this
+    /// system refused (`cBtn`, New features, approved 2026-12-05).
+    pub fn action(&self) -> Option<CardAction> {
+        if !self.standing.needs_the_user() {
+            return None;
+        }
+        match self.request {
+            // An attempt is running: no button (`fView` draws the card as reconnecting).
+            Some(LinkRequest::Connecting | LinkRequest::Disconnecting) => None,
+            Some(LinkRequest::ConnectFailed) => Some(CardAction::TryAgain),
+            Some(LinkRequest::BluetoothOff | LinkRequest::NoAdapter | LinkRequest::NotOnSystem) => {
+                Some(CardAction::OpenBluetoothSettings)
+            }
+            Some(LinkRequest::DisconnectFailed | LinkRequest::Disconnected) | None => {
+                Some(CardAction::Connect)
+            }
+        }
+    }
+}
+
+impl Card {
+    /// [`Card::action`] on a system with no settings panel to open (G56): "Try again" stands in
+    /// for "Open Bluetooth settings" after Bluetooth was off or missing (gap G111), and a card
+    /// that this system cannot connect has no button.
+    pub fn action_without_settings(&self) -> Option<CardAction> {
+        match self.action()? {
+            CardAction::OpenBluetoothSettings => match self.request {
+                Some(LinkRequest::BluetoothOff | LinkRequest::NoAdapter) => {
+                    Some(CardAction::TryAgain)
+                }
+                Some(
+                    LinkRequest::NotOnSystem
+                    | LinkRequest::Connecting
+                    | LinkRequest::Disconnecting
+                    | LinkRequest::ConnectFailed
+                    | LinkRequest::DisconnectFailed
+                    | LinkRequest::Disconnected,
+                )
+                | None => None,
+            },
+            other @ (CardAction::Connect | CardAction::TryAgain) => Some(other),
+        }
+    }
+}
+
+/// The button on a card that is not connected (design/mock/index.html `cBtn`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardAction {
+    /// "Connect" (`.btn.primary`).
+    Connect,
+    /// "Try again" after a connect that failed (`.btn.primary`).
+    TryAgain,
+    /// "Open Bluetooth settings": this system cannot connect it, or Bluetooth is off.
+    OpenBluetoothSettings,
+}
+
+impl CardAction {
+    /// The button's words.
+    pub fn label(self) -> &'static str {
+        match self {
+            CardAction::Connect => "Connect",
+            CardAction::TryAgain => "Try again",
+            CardAction::OpenBluetoothSettings => "Open Bluetooth settings",
+        }
     }
 }
 
@@ -189,6 +254,55 @@ impl HomeView {
     #[must_use]
     pub fn with_boot_error(mut self, error: Option<String>) -> Self {
         self.boot_error = error;
+        self
+    }
+
+    /// The same page with each card's connect or disconnect asked for here (`request`). A card
+    /// waiting for its connect draws a short "Reconnecting…" and no old batteries; one whose
+    /// connect failed says "Could not connect" (design/mock/index.html `freshness` and `mini`,
+    /// New features, approved 2026-12-05).
+    #[must_use]
+    pub fn with_link_requests(mut self, request: impl Fn(DeviceId) -> Option<LinkRequest>) -> Self {
+        for card in self.connected.iter_mut().chain(&mut self.not_connected) {
+            card.request = request(card.id);
+            if card.standing.is_up() {
+                continue;
+            }
+            match card.request {
+                Some(LinkRequest::Connecting) => {
+                    card.fresh = FreshLine {
+                        kind: FreshKind::Stale,
+                        text: "Reconnecting\u{2026}".to_owned(),
+                    };
+                    card.batteries.clear();
+                    card.loading = false;
+                }
+                // `fView` draws a refused or failed connect as `off`, which has no batteries
+                // (:870): the card keeps no undated value.
+                Some(LinkRequest::ConnectFailed) if card.standing.needs_the_user() => {
+                    card.fresh = FreshLine {
+                        kind: FreshKind::Stale,
+                        text: "Could not connect".to_owned(),
+                    };
+                    card.batteries.clear();
+                }
+                Some(
+                    LinkRequest::BluetoothOff | LinkRequest::NoAdapter | LinkRequest::NotOnSystem,
+                ) if card.standing.needs_the_user() => {
+                    card.batteries.clear();
+                }
+                Some(
+                    LinkRequest::ConnectFailed
+                    | LinkRequest::Disconnecting
+                    | LinkRequest::BluetoothOff
+                    | LinkRequest::NoAdapter
+                    | LinkRequest::NotOnSystem
+                    | LinkRequest::DisconnectFailed
+                    | LinkRequest::Disconnected,
+                )
+                | None => {}
+            }
+        }
         self
     }
 
@@ -443,6 +557,7 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         tone: tone(tone_family(snapshot), position, live),
         loading,
         standing: device_standing(snapshot),
+        request: None,
     }
 }
 
@@ -782,9 +897,9 @@ mod tests {
     }
 
     #[test]
-    fn only_lost_and_not_connected_cards_offer_the_bluetooth_settings() {
-        // derived-doc: design/mock/index.html:833 `btBtn` on `off` and `stale` only, commit
-        // 49b3c2b; NOTES.md P0-3 "Reconnecting and Connecting have no button".
+    fn only_lost_and_not_connected_cards_offer_connect() {
+        // derived-doc: design/mock/index.html:870 `cBtn` on `off` and `stale` only (New features,
+        // approved 2026-12-05); NOTES.md P0-3 "Reconnecting and Connecting have no button".
         let h = home(
             &[
                 studio_cans(72),
@@ -794,20 +909,89 @@ mod tests {
             ],
             &now(),
         );
-        let offers: Vec<(Standing, bool)> = h
+        let offers: Vec<(Standing, Option<CardAction>)> = h
             .connected
             .iter()
             .chain(&h.not_connected)
-            .map(|c| (c.standing, c.offers_bluetooth_settings()))
+            .map(|c| (c.standing, c.action()))
             .collect();
         assert_eq!(
             offers,
             [
-                (Standing::Up, false),
-                (Standing::Lost, true),
-                (Standing::Reconnecting, false),
-                (Standing::NotConnected, true)
+                (Standing::Up, None),
+                (Standing::Lost, Some(CardAction::Connect)),
+                (Standing::Reconnecting, None),
+                (Standing::NotConnected, Some(CardAction::Connect))
             ]
+        );
+    }
+
+    #[test]
+    fn a_card_follows_its_connect_request() {
+        // derived-doc: design/mock/index.html `cBtn`, `freshness` ("Reconnecting…", "Could not
+        // connect") and `mini` (no batteries while connecting, nor for `off`, which `fView`
+        // makes of a failed or refused connect), New features, approved 2026-12-05.
+        let cards = |request: Option<LinkRequest>| {
+            let h =
+                home(&[lost(commute_buds()), gym_buds()], &now()).with_link_requests(|_| request);
+            h.not_connected
+                .iter()
+                .map(|c| (c.action(), c.fresh.text.clone(), c.batteries.is_empty()))
+                .collect::<Vec<_>>()
+        };
+        let waiting = cards(Some(LinkRequest::Connecting));
+        assert!(
+            waiting
+                .iter()
+                .all(|(a, t, b)| a.is_none() && t == "Reconnecting\u{2026}" && *b)
+        );
+        let failed = cards(Some(LinkRequest::ConnectFailed));
+        assert!(
+            failed
+                .iter()
+                .all(|(a, t, b)| *a == Some(CardAction::TryAgain)
+                    && t == "Could not connect"
+                    && *b)
+        );
+        for refused in [
+            LinkRequest::BluetoothOff,
+            LinkRequest::NoAdapter,
+            LinkRequest::NotOnSystem,
+        ] {
+            assert!(
+                cards(Some(refused))
+                    .iter()
+                    .all(|(a, _, b)| *a == Some(CardAction::OpenBluetoothSettings) && *b)
+            );
+        }
+        // G56 and G111: with no settings panel, "Try again" stands in after Bluetooth was off or
+        // missing; a system that cannot connect has no button.
+        let without = |request: LinkRequest| {
+            home(&[gym_buds()], &now())
+                .with_link_requests(|_| Some(request))
+                .not_connected
+                .iter()
+                .map(Card::action_without_settings)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            without(LinkRequest::BluetoothOff),
+            [Some(CardAction::TryAgain)]
+        );
+        assert_eq!(
+            without(LinkRequest::NoAdapter),
+            [Some(CardAction::TryAgain)]
+        );
+        assert_eq!(without(LinkRequest::NotOnSystem), [None]);
+        assert_eq!(
+            without(LinkRequest::ConnectFailed),
+            [Some(CardAction::TryAgain)]
+        );
+        let plain = cards(None);
+        assert!(
+            plain
+                .iter()
+                .all(|(a, t, _)| *a == Some(CardAction::Connect) && t != "Could not connect")
         );
     }
 
@@ -877,13 +1061,12 @@ mod tests {
         // (derived-doc: design/mock/index.html:594, commit 2428585): dc-core link.rs:20 says `Lost` means "no
         // reconnect is running", so "Reconnecting automatically." is dropped (owner decision
         // 2026-11-30, gap G16).
+        // derived-doc: design/mock/index.html:881 `FX()` (New features, approved 2026-12-05):
+        // Connect is on the card, so the row drops "Connect it in your Bluetooth settings.".
         let h = home(&[lost(studio_cans(72))], &now());
         assert_eq!(h.alerts.len(), 1);
         assert_eq!(h.alerts[0].title, "Studio Cans lost connection at 14:29");
-        assert_eq!(
-            h.alerts[0].sub.text(),
-            Some("Values are from before then. Connect it in your Bluetooth settings.")
-        );
+        assert_eq!(h.alerts[0].sub.text(), Some("Values are from before then."));
     }
 
     #[test]

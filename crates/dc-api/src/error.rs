@@ -76,6 +76,12 @@ pub enum ApiError {
         /// What was asked for.
         connected: bool,
     },
+    /// The Bluetooth adapter is switched off, so nothing was connected or disconnected.
+    #[error("Bluetooth is off; turn it on and try again")]
+    BluetoothOff,
+    /// This computer has no Bluetooth adapter, so nothing was connected or disconnected.
+    #[error("no Bluetooth adapter was found on this computer")]
+    NoBluetoothAdapter,
     /// Too many requests are already waiting for the device.
     #[error("too many requests are waiting for the device; wait for them to finish")]
     TooManyRequests,

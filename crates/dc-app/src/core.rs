@@ -16,6 +16,7 @@ use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
+use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::Route;
 use crate::writes::Writes;
@@ -75,6 +76,8 @@ pub struct AppCore {
     pub(crate) writes: Writes,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
+    /// The connects and disconnects asked for here, and how the last of each device ended.
+    link_requests: LinkRequests,
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
     /// was opened (used up by Confirm, dropped by Cancel).
     forget_dialog: Option<(DeviceId, Confirmation)>,
@@ -127,6 +130,7 @@ impl AppCore {
             add: AddFlow::default(),
             writes: Writes::new(),
             forgets: Forgets::new(),
+            link_requests: LinkRequests::new(),
             forget_dialog: None,
             links: BTreeMap::new(),
             real_links: BTreeMap::new(),
@@ -174,6 +178,26 @@ impl AppCore {
     /// at once; a failure is read back with [`AppCore::bluetooth_settings_error`].
     pub(crate) fn open_bluetooth_settings(&mut self) {
         self.bluetooth.open();
+        self.link_requests.settings_opened();
+    }
+
+    /// Asks the OS to connect (`connect`) or disconnect the device (a Connect or Disconnect
+    /// button). One request per device; refused here, with nothing sent, while one is waiting or
+    /// when there is no manager. Returns whether it was sent. The device's snapshot says when the
+    /// OS has done it (rule A5); until then the pages draw the request ([`AppCore::link_request`]).
+    pub(crate) fn request_link(&mut self, id: DeviceId, connect: bool) -> bool {
+        let Some(manager) = &self.manager else {
+            return false;
+        };
+        let sent = self.link_requests.request(manager, id, connect);
+        self.refresh();
+        sent
+    }
+
+    /// How the device's last connect or disconnect stands: waiting, or how it ended while that
+    /// still applies (see [`LinkRequests`]).
+    pub fn link_request(&self, id: DeviceId) -> Option<LinkRequest> {
+        self.link_requests.of(id)
     }
 
     /// The sentence of the last failed attempt to open the Bluetooth settings, until the next.
@@ -208,6 +232,7 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         changed |= !self.writes.poll().is_empty();
         changed |= !self.forgets.poll().is_empty();
+        changed |= !self.link_requests.poll().is_empty();
         let add_wake = self.add.poll(self.clock.now());
         let bluetooth_changed = self.bluetooth.poll();
         if changed {
@@ -467,6 +492,11 @@ impl AppCore {
             let reported = manager.devices();
             self.real_links = reported.iter().map(|d| (d.id, d.link)).collect();
             self.devices = reported.iter().map(drawn).collect();
+            for device in &mut self.devices {
+                if self.link_requests.of(device.id) == Some(LinkRequest::Connecting) {
+                    device.link = connecting(device.link);
+                }
+            }
         }
         self.add
             .set_listed(self.devices.iter().map(|d| d.id).collect());
@@ -503,6 +533,7 @@ impl AppCore {
                 | LinkState::NotConnected { .. } => None,
             };
             if self.links.insert(device.id, link) != Some(link) {
+                self.link_requests.link_changed(device.id, link.is_some());
                 self.writes.forget_refusal(device.id);
                 self.forgets.forget_refusal(device.id);
                 // BlueZ drops the link before it removes the device, so a drop is no reason
@@ -515,6 +546,7 @@ impl AppCore {
         // A device that left the list is no longer one to wait for.
         let listed: Vec<DeviceId> = self.devices.iter().map(|d| d.id).collect();
         self.forgets.retain_forgotten(&listed);
+        self.link_requests.retain(&listed);
     }
 
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise
@@ -581,6 +613,19 @@ pub(crate) fn drawn(snapshot: &DeviceSnapshot) -> DeviceSnapshot {
         (Silence::Answering, _) => {}
     }
     shown
+}
+
+/// The link drawn while a connect asked for here waits for the OS (design/mock/index.html
+/// `fView`): a lost link is drawn reconnecting from the time it was lost, one that is not
+/// connected is drawn connecting; one the OS already reports otherwise is drawn as it is.
+fn connecting(link: LinkState) -> LinkState {
+    match link {
+        LinkState::Lost { at } => LinkState::Reconnecting { lost_at: at },
+        LinkState::NotConnected { .. } => LinkState::Connecting,
+        LinkState::Connecting | LinkState::Connected { .. } | LinkState::Reconnecting { .. } => {
+            link
+        }
+    }
 }
 
 /// The link of a device whose manager has shut down. The time it was last connected is kept.

@@ -7,6 +7,12 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Connect and Disconnect in the app. A lost or not-connected device has a Connect button on its card and its page;
+  a connected one has a Disconnect row above Forget. The app waits for the operating system to report the change and
+  says what happened: "Reconnecting…", "Could not connect", "Bluetooth is off", "Device Center cannot connect devices
+  on this system", "did not disconnect" or "You disconnected it at 14:32". It never shows a device as connected
+  before the system does. `dcx connect` and `dcx disconnect` now say when Bluetooth is off or there is no adapter.
+
 - Xiaomi and Redmi earbuds, 32 models (not checked on a real device): `dcx status` shows battery and firmware, and on
   six models noise control, the equalizer preset, low latency or the touch gestures, as far as BudsLink's model files
   name them. On the Redmi Buds 6 Play, `dcx set <device> xiaomi …` changes the equalizer preset, low latency and the

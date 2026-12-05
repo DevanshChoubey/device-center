@@ -14,19 +14,24 @@ use egui::{
 
 use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
+use crate::link_requests::LinkRequest;
 use crate::paint::gradient::Radial;
+use crate::paint::spinner::spinner;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
-use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS};
-use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
+use crate::theme::size::{
+    GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS, STATUS_LINE_GAP, STATUS_LINE_SPIN,
+};
+use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, STATUS_LINE};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
     Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
     model_label, settings_notice,
 };
 use crate::view::headphones::{
-    footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
+    DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, footnote as footnote_text, hero_is_off,
+    hero_tone, link_banner, more_rows, offers_disconnect,
 };
 use crate::view::labels::{ModeView, mode_block};
 use crate::view::loading::{
@@ -36,10 +41,11 @@ use crate::view::loading::{
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::battery::batteries_with;
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes, modes_loading};
-use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::slider::RangeOutcome;
 use crate::widgets::{faded, galley, half_leading_lift, radius};
 
@@ -99,9 +105,9 @@ pub fn show(
         hero(ui, core, device, &now, svgs, pal);
         // The Connecting page's own banner (design/mock/index.html:760, commit c447411), else
         // the link's.
-        let note = connecting_banner(device).or_else(|| link_banner(device, &now, Scope::Device));
-        let open = note
-            .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+        let note = connecting_banner(device)
+            .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
+        let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
@@ -453,7 +459,9 @@ fn forget(
     };
     let enabled = !pending;
     let mut clicked = false;
+    let mut disconnect = None;
     group(ui, pal, |ui| {
+        disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
             title: FORGET_TITLE,
@@ -464,7 +472,70 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    (clicked && enabled).then_some(Intent::OpenForget(device.id))
+    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
+}
+
+/// The Disconnect row (design/mock/index.html `discRow`, New features, approved 2026-12-05),
+/// drawn inside the Forget group above "Forget This Device…" while the link is up. Its small
+/// "Disconnect" button sends the disconnect; while it waits, a spinner and "Disconnecting…"
+/// stand in its place (`fbusy`). Shared with the Galaxy page.
+pub(crate) fn disconnect_row(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    if !offers_disconnect(device) {
+        return None;
+    }
+    let waiting = core.link_request(device.id) == Some(LinkRequest::Disconnecting);
+    let spec = RowSpec {
+        icon: None,
+        title: DISCONNECT_TITLE,
+        sub: Some(DISCONNECT_SUB),
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    let mut clicked = false;
+    row_with(ui, svgs, &spec, pal, |ui| {
+        if waiting {
+            busy(ui, DISCONNECTING, pal);
+            return;
+        }
+        let button = btn(ui, DISCONNECT_TITLE, BtnKind::Plain, true, true, pal);
+        let name = format!("Disconnect {} from this computer", display_name(device));
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label(name.clone()));
+        clicked = button.clicked();
+        button.on_hover_text(name);
+    });
+    clicked.then_some(Intent::Disconnect(device.id))
+}
+
+/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8).
+fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
+    let words = galley(ui, text, STATUS_LINE, pal.text_2a, f32::INFINITY);
+    let size = vec2(
+        STATUS_LINE_SPIN + STATUS_LINE_GAP + words.size().x,
+        words.size().y.max(STATUS_LINE_SPIN),
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    spinner(
+        ui.painter(),
+        pos2(rect.left() + STATUS_LINE_SPIN / 2.0, rect.center().y),
+        pal.accent,
+    );
+    ui.painter().galley(
+        pos2(
+            rect.left() + STATUS_LINE_SPIN + STATUS_LINE_GAP,
+            rect.center().y - words.size().y / 2.0,
+        ),
+        words,
+        pal.text_2a,
+    );
 }
 
 /// The footnote under the groups (`.footnote`, margin 9px 16px 0). Shared with the sub pages.
