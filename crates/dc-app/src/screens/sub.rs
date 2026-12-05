@@ -11,7 +11,6 @@ use dc_api::{DeviceSnapshot, Equalizer, Setting};
 use dc_core::{Reading, WriteState};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2};
 
-use super::galaxy_sub::write_line as galaxy_write_line;
 use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
@@ -26,6 +25,7 @@ use crate::theme::tokens::Palette;
 use crate::view::device::{
     LinkView, Scope, can_write, fresh_line, link_view_for, model_label, settings_notice,
 };
+use crate::view::galaxy::WriteLine;
 use crate::view::headphones::{eq_preset_label, link_banner};
 use crate::view::sub::{
     BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PAUSE_SUB, PAUSE_TITLE, PRESET_SEGMENTS, PauseRow,
@@ -39,6 +39,7 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg;
 use crate::widgets::slider::{RangeOutcome, range, range_of_length, slider_row_columns};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// `.footnote` margin: top, sides (design/mock/index.html:178).
@@ -463,8 +464,7 @@ fn wearing(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
                     *pending,
                     true,
                 );
-                let free = !page.core.write_pending(device.id);
-                again = galaxy_write_line(ui, line, free, pal);
+                again = pause_line(ui, line, !page.core.write_pending(device.id), pal);
             });
             if clicked {
                 intent = Some(Intent::Write(device.id, Setting::PauseWhenTakenOff(!*on)));
@@ -487,6 +487,26 @@ fn wearing(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
         pal,
     );
     intent
+}
+
+/// The line under the pause row, inside its card (mock `fmsg` in the group). Returns whether "Try
+/// again" was clicked; it is drawn disabled while any write waits (G22).
+fn pause_line(ui: &mut Ui, line: &WriteLine, free: bool, pal: &Palette) -> bool {
+    let (text, error, spinning, retry) = match line {
+        WriteLine::None => return false,
+        WriteLine::Waiting(text) => (text, false, true, Retry::None),
+        WriteLine::NotConfirmed { text } => {
+            (text, true, false, if free { Retry::On } else { Retry::Off })
+        }
+        WriteLine::Refused(text) => (text, true, false, Retry::None),
+    };
+    let line = StatusLine {
+        text,
+        error,
+        spinning,
+        retry,
+    };
+    status_line_in_card(ui, &line, pal)
 }
 
 /// "Battery": the Auto power off row and its footnote (:729-731). Charging notifications is M4

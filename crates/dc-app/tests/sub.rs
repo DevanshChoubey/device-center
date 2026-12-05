@@ -898,6 +898,25 @@ fn connecting_with_no_earlier_values_marks_nothing_on_any_sub_page() {
     }
 }
 
+// derived-doc: docs/m2-mock-gaps.md G40(h). Controls draws Speak-to-Chat and pause when taken
+// off; the pause reading alone being old (Speak-to-Chat current) must still mark the page.
+#[test]
+fn an_old_pause_setting_alone_marks_the_controls_page() {
+    let rig = Rig::state("controls.dark");
+    let mut device = rig.device().clone();
+    set_stale(
+        &mut device.pause_when_taken_off,
+        dc_core::Freshness::Stale {
+            since: rig.core().now().0,
+        },
+    );
+    let texts = rig.painted_page(&device, SubPage::Controls).texts;
+    assert!(
+        texts.iter().any(|t| t.starts_with("Values from ")),
+        "{texts:?}"
+    );
+}
+
 // derived-doc: design/mock/index.html:629 and docs/m2-mock-gaps.md G40(h), G41. The time a banner
 // names is the newest of the readings the page draws, never newer: after two drops the readings
 // carry different times, and a reading no page draws (`paired_hosts`) is newer than all of them.
