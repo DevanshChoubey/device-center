@@ -5,13 +5,13 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
 **Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches and every
-setting of the Buds Wireless 3 are read but not changed. Seventeen commands or ranges are never sent, and anything else
-is refused. The owner has tested none of this.
+setting of the Buds Wireless 3 are read but not changed. Seventeen commands or ranges are never sent, and anything
+else is refused. The owner has tested none of this.
 
 ## Sources
 
-BudsLink is the first source: `opoBuds/`, commit `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5`. All the others were read on
-2026-12-05. Only names, numbers and single captured frames were taken, no code.
+BudsLink is the first source: `opoBuds/`, commit `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5`. All the others were read
+on 2026-12-05. Only names, numbers and single captured frames were taken, no code.
 
 | Source | Commit | Licence | Used for |
 | :--- | :--- | :--- | :--- |
@@ -48,9 +48,9 @@ Switches changed: in-ear detection `04` (L845), game mode `06` (L847), auto answ
 
 ## What confirms a write
 
-The earbuds acknowledge a write without the new value. The app then reads the setting, and reads it again a second after
-an answer with another value. Only the wanted value, in an answer or a report, confirms the write. After 5 s it is "not
-confirmed". A write is sent once.
+The earbuds acknowledge a write without the new value. The app then reads the setting, and reads it again a second
+after an answer with another value. Only the wanted value, in an answer or a report, confirms the write. After 5 s it
+is "not confirmed". A write is sent once.
 
 | Earbuds | Evidence |
 | :--- | :--- |
@@ -61,16 +61,15 @@ confirmed". A write is sent once.
 | Buds 4 (`OPPO-PROTOCOL.md`) | QuickBuds describes a noise control report and the read-backs |
 
 A refusal has a status: `0E` for noise control means that no earbud is worn, `01` for a switch that the earbuds do not
-have it. The app shows that reason. `session/oppo/tests/confirm.rs` covers earbuds that only acknowledge, that repeat old
-messages, that answer late and that send updates nobody asked for.
+have it. The app shows that reason. `session/oppo/tests/confirm.rs` covers earbuds that only acknowledge, that repeat
+old messages, that answer late and that send updates nobody asked for.
 
 ## Silence check
 
 After 60 s without a message the app reads the switches once more (`010D`), and shows the earbuds as not responding if
-nothing comes within 5 s (rule H6). Buds Air 7 Pro answered that request after 80 s and after 106 s of silence (the logs in QuickBuds
-issue 9). No other
-model was recorded idle, so earbuds are shown as not responding only if they answered an earlier such request since they
-connected. Until then quiet earbuds stay connected.
+nothing comes within 5 s (rule H6). Buds Air 7 Pro answered that request after 80 s and after 106 s of silence (the
+logs in QuickBuds issue 9). No other model was recorded idle, so earbuds are shown as not responding only if they
+answered an earlier such request since they connected. Until then quiet earbuds stay connected.
 
 ## Read but not changed
 
@@ -90,10 +89,11 @@ connected. Until then quiet earbuds stay connected.
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, QuickBuds for something else | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 
-Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the connection
-over that is the Nord Buds 3 Pro, which is not supported. hakimifr's notes, from a Buds Air 7 Pro, say it must be
-answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85) got no answer on
-four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the
+connection over that is the Nord Buds 3 Pro, which is not supported. hakimifr's notes, from a Buds Air 7 Pro, say it
+must be answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
+got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
+Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
 
 ## Never sent
 
