@@ -1013,10 +1013,16 @@ fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
 /// handshake. Until then the check is still open.
 fn recognise_xiaomi(listed: &DeviceSnapshot) -> Option<Recognition> {
     if let Some(model) = crate::xiaomi::model_of(listed) {
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        let support = if crate::xiaomi::has_settings(model) {
+            Support::CliOnly
+        } else {
+            Support::NotPorted
+        };
         return Some(Recognition::Model {
             name: model.name,
             brand: Brand::Xiaomi,
-            support: Support::CliOnly,
+            support,
         });
     }
     let unrecognised = listed.xiaomi.as_ref().is_some_and(|x| match &x.eq_preset {

@@ -254,6 +254,26 @@ impl Session {
         true
     }
 
+    /// An answer to a settings read sent before the change: a value of the setting being changed
+    /// is what the write waits from, never its end. Returns whether the write took it.
+    pub(super) fn read_during_write(
+        &mut self,
+        value: &ConfigValue,
+        freshness: dc_core::Freshness,
+    ) -> bool {
+        let Some(write) = self.write.as_ref() else {
+            return false;
+        };
+        let config = write.wanted.config();
+        if value.id != config.id() {
+            return false;
+        }
+        if let Ok(parsed) = parse(config, &value.value) {
+            self.readings(|x| store(x, parsed, freshness, false));
+        }
+        true
+    }
+
     /// The earbuds reported the setting being changed. Only after the acknowledgement may the
     /// wanted value end the write.
     fn reported(

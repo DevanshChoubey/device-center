@@ -1,3 +1,10 @@
+// The value numbers are ported from BudsLink (https://github.com/maniacx/BudsLink),
+// redmiBuds/redmiBudsSocket.js (`_parseNoiseControl` :658-682, `_parseEqPreset` :711-725,
+// `_parseGestures` :931, `setGesture`) and redmiBuds/deviceConfigs/*.js (features per model),
+// commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Expressions also found in Gadgetbridge (AGPL-3.0); see NOTICE.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
 //! The Xiaomi part of a device snapshot (Xiaomi and Redmi earbuds): the readings only these earbuds
 //! have, the settings a front end can ask for, and how the snapshot is filled when no session reads
 //! them.
@@ -16,6 +23,7 @@ pub use dc_protocol::xiaomi::models::{Caps, XIAOMI_MODELS, XiaomiModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
+use crate::snapshot::SettingsSupport;
 
 /// The model name of earbuds that have not said which model they are.
 pub const FAMILY_LABEL: &str = "Xiaomi or Redmi earbuds";
@@ -220,6 +228,21 @@ const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
 pub fn model_of(s: &DeviceSnapshot) -> Option<&'static XiaomiModel> {
     let name = s.model?;
     XIAOMI_MODELS.iter().find(|m| m.name == name)
+}
+
+/// Whether this app reads any setting of `model`.
+pub(crate) fn has_settings(model: &XiaomiModel) -> bool {
+    let caps = model.caps;
+    caps.noise_control || !caps.eq_presets.is_empty() || caps.low_latency || caps.gestures
+}
+
+/// What a front end can do with the settings of `model`: the six models with settings have them
+/// in `dcx`; the others, and earbuds in no table, only report what they have.
+pub(crate) fn settings_support(model: Option<&XiaomiModel>) -> SettingsSupport {
+    match model {
+        Some(m) if has_settings(m) => SettingsSupport::CliOnly,
+        Some(_) | None => SettingsSupport::ReadingsOnly,
+    }
 }
 
 /// The battery parts of a model; both earbuds and the case while the model is not known.

@@ -12,7 +12,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dc_core::{DeviceClass, DeviceId, Part, Timestamp};
+use dc_core::{DeviceClass, DeviceId, Part, Timestamp, WriteState};
+use dc_protocol::xiaomi::messages::GestureKind;
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::oneshot;
@@ -20,7 +21,7 @@ use tokio::time::sleep;
 
 use super::*;
 use crate::session::COMMAND_CAPACITY;
-use crate::xiaomi::{FAMILY_LABEL, Side, XiaomiSetting};
+use crate::xiaomi::{EqPreset, FAMILY_LABEL, GestureAction, NoiseControl, Side, XiaomiSetting};
 use crate::{Setting, WriteOutcome};
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
@@ -69,6 +70,35 @@ const SET_DOUBLE_LEFT_NEXT: &str = "out fe dc ba c4 f2 00 07 04 05 00 02 01 03 f
 const ASK_GESTURES: &str = "out fe dc ba c4 f3 00 03 05 00 02 ef";
 const GESTURES_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 03 01 02 03 02 03 \
                              04 05 ef";
+
+/// A target info reply with status `01`.
+const INFO_REFUSED: &str = "in fe dc ba 04 02 00 02 01 02 ef";
+/// Target info of other models, with BudsLink's ids (`deviceConfigs/RedmiBuds6Pro.js`,
+/// `RedmiBuds6.js`) and one in no table; the other attributes are those of frame 293.
+const INFO_6_PRO: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 9d 04 07 \
+                          e4 ff 64 ef";
+const INFO_6: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 9f 04 07 e4 \
+                      ff 64 ef";
+const INFO_UNKNOWN: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 5f ff 04 \
+                            07 e4 ff 64 ef";
+/// The settings read of a Redmi Buds 6 Pro: equalizer preset, noise control, low latency.
+const READ_6_PRO: &str = "out fe dc ba c4 f3 00 07 03 00 07 00 0b 00 2f ef";
+/// Standard; noise cancelling; low latency off.
+const SETTINGS_6_PRO: &str = "in fe dc ba 04 f3 00 0f 00 03 03 00 07 00 04 00 0b 01 00 03 00 2f \
+                              00 ef";
+
+/// A refresh: target info and the settings again, numbered 4 and 5.
+const ASK_INFO_AGAIN: &str = "out fe dc ba c4 02 00 05 04 ff ff ff ff ef";
+const INFO_AGAIN: &str = "in fe dc ba 04 02 00 36 00 04 12 00 52 65 64 6d 69 20 42 75 64 73 20 36 \
+                          20 50 6c 61 79 05 01 20 22 20 22 02 02 0a 05 03 27 17 50 9b 02 04 01 02 \
+                          05 00 03 06 02 02 04 07 e4 ff 64 02 0d 01 ef";
+const READ_AGAIN: &str = "out fe dc ba c4 f3 00 07 05 00 02 00 07 00 2f ef";
+const SETTINGS_AGAIN: &str = "in fe dc ba 04 f3 00 19 00 05 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
+                              04 05 03 00 07 00 03 00 2f 00 ef";
+const SET_BASS_6: &str = "out fe dc ba c4 f2 00 05 06 03 00 07 05 ef";
+const ACK_6: &str = "in fe dc ba 04 f2 00 02 00 06 ef";
+const ASK_EQ_7: &str = "out fe dc ba c4 f3 00 03 07 00 07 ef";
+const EQ_BASS_7: &str = "in fe dc ba 04 f3 00 06 00 07 03 00 07 05 ef";
 
 const BASS: Setting = Setting::Xiaomi(XiaomiSetting::EqPreset(EqPreset::Bass));
 
@@ -428,6 +458,29 @@ async fn nothing_is_changed_before_the_model_is_known() {
     for part in &e.state.borrow().battery {
         assert_eq!(part.reading, Reading::Error(ReadError::NoReply));
     }
+    // Nothing is still waiting: the settings say so too.
+    let x = e.readings();
+    assert_eq!(x.noise_control, Reading::Error(ReadError::NoReply));
+    assert_eq!(x.eq_preset, Reading::Error(ReadError::NoReply));
+    assert_eq!(x.low_latency, Reading::Error(ReadError::NoReply));
+    assert_eq!(x.gestures, Reading::Error(ReadError::NoReply));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_target_info_ends_the_settings_wait_too() {
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.push((10, INFO_REFUSED));
+    let e = connect(&lines).await;
+    let x = e.readings();
+    assert!(matches!(
+        x.eq_preset,
+        Reading::Error(ReadError::InvalidValue { .. })
+    ));
+    assert!(matches!(
+        x.gestures,
+        Reading::Error(ReadError::InvalidValue { .. })
+    ));
     e.check();
 }
 
@@ -451,6 +504,108 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
     for part in s.battery.iter().filter(|p| p.part != Part::Right) {
         assert!(matches!(&part.reading, Reading::Value { freshness, .. } if stale(freshness)));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_only_model_reads_its_settings_and_changes_none() {
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.extend([(10, INFO_6_PRO), (10, READ_6_PRO), (20, SETTINGS_6_PRO)]);
+    // No change is sent: one would match no line.
+    let e = connect(&lines).await;
+    let s = e.state.borrow().clone();
+    assert_eq!(s.model, Some("Redmi Buds 6 Pro"));
+    assert_eq!(s.settings, crate::SettingsSupport::CliOnly);
+    let x = e.readings();
+    assert!(matches!(
+        x.noise_control,
+        Reading::Value {
+            value: NoiseControl::NoiseCancelling,
+            ..
+        }
+    ));
+    assert_eq!(confirmed(&x.eq_preset), Some(&EqPreset::Standard));
+    assert!(matches!(x.gestures, Reading::Unsupported { .. }));
+    let refused = e.set(BASS).await;
+    assert!(
+        matches!(refused, Err(ApiError::NotSupported { .. })),
+        "{refused:?}"
+    );
+    let low_latency = Setting::Xiaomi(XiaomiSetting::LowLatency(true));
+    assert!(matches!(
+        e.set(low_latency).await,
+        Err(ApiError::NotSupported { .. })
+    ));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_without_settings_is_asked_for_none() {
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.push((10, INFO_6));
+    let e = connect(&lines).await;
+    sleep(Duration::from_secs(6)).await;
+    let s = e.state.borrow().clone();
+    assert_eq!(s.model, Some("Redmi Buds 6"));
+    assert_eq!(s.settings, crate::SettingsSupport::ReadingsOnly);
+    assert_eq!(s.firmware.value().map(String::as_str), Some("2.0.2.2"));
+    let x = e.readings();
+    assert!(matches!(x.eq_preset, Reading::Unsupported { .. }));
+    assert!(matches!(x.noise_control, Reading::Unsupported { .. }));
+    assert!(matches!(
+        e.set(BASS).await,
+        Err(ApiError::NotSupported { .. })
+    ));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn earbuds_in_no_table_show_their_batteries_only() {
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.push((10, INFO_UNKNOWN));
+    let e = connect(&lines).await;
+    let s = e.state.borrow().clone();
+    assert_eq!(s.model, Some(FAMILY_LABEL));
+    assert_eq!(s.settings, crate::SettingsSupport::ReadingsOnly);
+    assert_eq!(e.levels()[0], (Part::Left, Some(100)));
+    assert!(matches!(
+        e.readings().eq_preset,
+        Reading::Unsupported { .. }
+    ));
+    assert!(matches!(
+        e.set(BASS).await,
+        Err(ApiError::StateUnknown { .. })
+    ));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_settings_read_from_before_a_change_leaves_it_waiting() {
+    let e = connect(&initialised(&[
+        (60, ASK_INFO_AGAIN),
+        (70, INFO_AGAIN),
+        (70, READ_AGAIN),
+        (80, SET_BASS_6),
+        // the answer to the read sent before the change, then to the change
+        (90, SETTINGS_AGAIN),
+        (100, ACK_6),
+        (100, ASK_EQ_7),
+        (110, EQ_BASS_7),
+    ]))
+    .await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(25)).await;
+    let (outcome, ()) = tokio::join!(e.set(BASS), async {
+        sleep(Duration::from_millis(20)).await;
+        assert!(matches!(
+            e.eq(),
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    e.check();
 }
 
 /// `dcx` reads the app's snapshots and sends it settings over the local connection, as JSON.
