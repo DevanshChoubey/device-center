@@ -563,7 +563,11 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::NoBluetoothAdapter => {
             format!("No Bluetooth adapter was found on this computer, so {device} was not changed.")
         }
-        ApiError::PermissionDenied => format!("{device} was not changed: {e}"),
+        // A command is retried by running it again (owner ruling after #162).
+        ApiError::PermissionDenied => format!(
+            "{device} was not changed: device-center is not allowed to use Bluetooth; allow it in \
+             the system's privacy settings, then run the command again."
+        ),
         ApiError::LinkNotConfirmed { connected } => format!(
             "The system did not report {device} {} in time. Check `dcx list`.",
             if *connected {
