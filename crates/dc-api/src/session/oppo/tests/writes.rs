@@ -61,9 +61,9 @@ fn asked_again(
     reply: &[u8],
     first: u64,
 ) -> Script {
-    for i in 0..4 {
+    for i in 0_u64..4 {
         let mut again = step(command, request, reply);
-        again.at = Some(first + i * 1010);
+        again.at = Some(first.saturating_add(i.saturating_mul(1010)));
         script = script.push_step(again);
     }
     script

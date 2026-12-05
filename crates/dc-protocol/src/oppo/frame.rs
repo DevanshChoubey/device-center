@@ -108,11 +108,12 @@ struct Span {
 }
 
 fn span(buf: &[u8]) -> Result<Option<Span>, FrameError> {
+    if buf.first().is_some_and(|first| *first != SOF) {
+        return Err(FrameError::TooShort);
+    }
     let (len, at, control) = match buf {
-        [first, ..] if *first != SOF => return Err(FrameError::TooShort),
-        [] | [_] => return Ok(None),
         [_, low, rest @ ..] if low & 0x80 == 0 => (usize::from(*low), 2_usize, rest.first()),
-        [_, _] => return Ok(None),
+        [] | [_] | [_, _] => return Ok(None),
         [_, _, high, ..] if high & 0x80 != 0 => return Err(FrameError::TooShort),
         [_, low, high, rest @ ..] => (
             usize::from(low & 0x7F) | usize::from(*high) << 7,

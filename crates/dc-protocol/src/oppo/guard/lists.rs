@@ -8,7 +8,7 @@
 use super::{Feature, NeverSent, Off, Sent, Switch};
 use crate::wire::Source;
 
-/// A row of the command or switch tables of QuickBuds' protocol notes.
+/// A row of the command or switch tables in the protocol notes of `QuickBuds`.
 macro_rules! second {
     ($name:literal, $id:literal, $line:literal) => {
         Source::Command {

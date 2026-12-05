@@ -1,7 +1,7 @@
 //! How real earbuds confirm a change (rule H5), and when quiet earbuds are shown as not answering (rule H6).
 //!
 //! The order and values of the frames are observed: Realme Buds Air 7, firmware 1.1.0.62 (BudsLink issues 85 and 94,
-//! 2026-08-30 and 31) and Realme Buds Air 7 Pro, firmware 1.1.0.84 (QuickBuds issue 9, 2026-10-07), both read
+//! 2026-08-30 and 31) and Realme Buds Air 7 Pro, firmware 1.1.0.84 (`QuickBuds` issue 9, 2026-10-07), both read
 //! 2026-12-05. `docs/oppo-id-audit.md` has the details. Times are shortened to fit the scripts.
 
 use dc_protocol::oppo::models::{Feature, NoiseMode, OppoEqPreset};

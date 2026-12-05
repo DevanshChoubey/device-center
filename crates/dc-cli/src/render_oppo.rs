@@ -165,6 +165,32 @@ mod tests {
         assert!(crate::render::busy(&s).starts_with("Another app is using the earbuds"));
     }
 
+    // The earbuds name their model a moment after they connect. Until then nothing says it is not recognised.
+    #[test]
+    fn a_model_still_being_read_is_not_called_unrecognised() {
+        use dc_core::{DeviceId, LinkState, ReadError, Timestamp};
+        let mut s = dc_api::DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0xab; 16]),
+            Some("Studio Cans".to_owned()),
+            Some(dc_api::oppo::FAMILY_LABEL),
+            None,
+        );
+        s.link = LinkState::Connected {
+            since: Timestamp::from_millis(1),
+        };
+        let mut o = all_not_connected();
+        for (reading, text) in [
+            (Reading::Error(ReadError::NotReadYet), ReadError::NotReadYet),
+            (Reading::Error(ReadError::NoReply), ReadError::NoReply),
+            (unsupported(), ReadError::ModelNotRecognised),
+        ] {
+            o.noise_control = reading;
+            s.oppo = Some(o.clone());
+            let lines = crate::render::status_lines(&s);
+            assert_eq!(lines[0], ("Battery".to_owned(), format!("—  {text}")));
+        }
+    }
+
     // An OPPO-family device whose model is not known (not in the table, or the product id was
     // never answered) has no battery parts to wait for: `status` must settle on it.
     #[test]

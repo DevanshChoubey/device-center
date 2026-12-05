@@ -40,7 +40,7 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
-    /// Dual connection on or off.
+    /// Dual connection (read only: says why).
     DualConnection {
         /// On or off.
         state: OnOff,
@@ -60,7 +60,7 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
-    /// High-res audio on or off.
+    /// High-res audio (read only: says why).
     HighRes {
         /// On or off.
         state: OnOff,

@@ -183,7 +183,8 @@ pub(crate) enum Change {
         #[command(subcommand)]
         change: GfpsChange,
     },
-    /// Settings of OPPO-family earbuds (also sold as Realme and others).
+    /// Settings of OPPO-family earbuds.
+    #[command(about = "Settings of OnePlus and Realme earbuds")]
     Oppo {
         /// The setting to change.
         #[command(subcommand)]
