@@ -59,9 +59,19 @@ pub(super) trait Serving: Send {
     /// stay connected.
     fn close(&mut self);
 
+    /// Ends serving: closes the listening end, and answers once the system no longer has any of
+    /// it, so a client finds no app and the next app can claim the place. Call it last.
+    fn finish(self) -> impl Future<Output = ()> + Send
+    where
+        Self: Sized;
+
     /// A test's pause where the server learns of the shutdown.
     #[cfg(test)]
     fn stopping(&self) {}
+
+    /// A test's pause once the server has ended, before the manager may answer its shutdown.
+    #[cfg(test)]
+    fn finishing(&self) {}
 }
 
 impl DeviceManager {
@@ -85,6 +95,10 @@ impl DeviceManager {
             }
             // An error: no client is answered any more, so none may find the app.
             socket.close();
+            #[cfg(test)]
+            socket.finishing();
+            // The manager answers its shutdown only after this.
+            socket.finish().await;
         });
         // The manager ends only after this, so the runtime outlives every answer.
         self.add_server(server);

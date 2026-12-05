@@ -187,6 +187,57 @@ fn one_app_runs_at_a_time_and_the_next_takes_over_after_it() {
     assert!(matches!(claim_scoped(&scope), Claim::Only(_)));
 }
 
+// An instance handle can close after the server has ended: the runtime closes it only once the
+// system has cancelled what was pending on it (run 47567434068). The hook keeps one open that
+// long; the manager may not answer its shutdown until it is closed.
+#[test]
+fn the_next_app_takes_over_even_when_a_handle_closes_late() {
+    let scope = scope();
+    let manager = manager();
+    let listener = listen(&scope);
+    *listener.on_finish.lock().unwrap() = Some(Box::new(|name: &str| {
+        let identity = dc_desktop_windows::pipe::Identity::current().unwrap();
+        let late = dc_desktop_windows::pipe::Instance::create(name, &identity, false).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(late);
+        });
+    }));
+    manager.serve(listener, unseen());
+    manager.listed().wait().unwrap();
+    manager.shutdown().wait().unwrap();
+    let next = claim_scoped(&scope);
+    assert!(matches!(next, Claim::Only(_)), "{next:?}");
+}
+
+// A new app that claimed the pipe while the old one waits for it to go is not taken for the
+// old one's: the wait ends at once. Here the instance left open belongs to this process, which
+// the old app takes for another (`process`), and it stays open for longer than the wait lasts.
+#[test]
+fn a_closing_app_does_not_wait_on_the_next_apps_pipe() {
+    let scope = scope();
+    let manager = manager();
+    let mut listener = listen(&scope);
+    listener.process = 0;
+    let (kept, keep) = std::sync::mpsc::channel();
+    *listener.on_finish.lock().unwrap() = Some(Box::new(move |name: &str| {
+        let identity = dc_desktop_windows::pipe::Identity::current().unwrap();
+        let next = dc_desktop_windows::pipe::Instance::create(name, &identity, false).unwrap();
+        kept.send(next).unwrap();
+    }));
+    manager.serve(listener, unseen());
+    manager.listed().wait().unwrap();
+    let started = Instant::now();
+    manager.shutdown().wait().unwrap();
+    let next = keep.recv().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    drop(next);
+}
+
 #[test]
 fn of_apps_starting_together_one_listens() {
     let scope = scope();
