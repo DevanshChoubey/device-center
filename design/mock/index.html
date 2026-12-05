@@ -1362,10 +1362,11 @@ const ADD_STATES = [
   ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
   ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
   ["success", "Paired"], ["success-checking", "Paired, checking the model"], ["success-nomatch", "Paired, matches no supported model"], ["success-noinfo", "Paired, model information not reported"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
-  ["fail-notmode-xm5", "Failed: not reached (Sony WH-1000XM5)"], ["fail-notmode-other", "Failed: not reached (not recognised)"], ["cancelled", "Cancelled"]
+  ["fail-notmode-xm5", "Failed: not reached (Sony WH-1000XM5)"], ["fail-notmode-other", "Failed: not reached (not recognised)"], ["cancelled", "Cancelled"],
+  ["refused-denied", "Refused: Bluetooth not allowed (G120)"]
 ];
 const DEFAULT_TARGET = { "success-checking": "xm5", "success-noinfo": "xm5", "success-nomatch": "xm5", "fail-mismatch": "xm5", "confirm-galaxy": "gbp", "confirm-audio": "audio", pairing: "gbp", "passkey-compare": "xm5", "passkey-enter": "xm5", "passkey-show": "audio", success: "gbp",
-  "fail-timeout": "gbp", "fail-rejected": "gbp", "fail-notmode-galaxy": "gbp", "fail-notmode-xm5": "xm5", "fail-notmode-other": "audio", cancelled: "gbp" };
+  "fail-timeout": "gbp", "fail-rejected": "gbp", "fail-notmode-galaxy": "gbp", "fail-notmode-xm5": "xm5", "fail-notmode-other": "audio", cancelled: "gbp", "refused-denied": "gbp" };
 const TARGETS = {
   gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Likely Galaxy Buds Pro", "likely"], sub: "From its name only. Confirmed as a Galaxy Buds Pro, or not, once it is paired.", btn: "Pair", tip: "galaxy" },
   xm5: { name: "WH-1000XM5", model: "Sony WH-1000XM5", cls: "headphones", tone: "#6c7bff", tag: ["Likely WH-1000XM5", "likely"], sub: "From its name only. Confirmed as a Sony WH-1000XM5, or not, once it is paired.", btn: "Pair", tip: "xm5" },
@@ -1449,7 +1450,9 @@ function pageAdd() {
   }
   const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("") + skAddRow();
   const more = `<p class="footnote"><button class="btn small" data-add="${all ? "audioonly" : "showall"}">${all ? "Show audio devices only" : "Show all nearby"}</button> ${all ? "" : "· other devices seen in this scan are hidden"}</p>`;
-  return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") +
+  /* A pairing the system's privacy settings refused (macOS, Windows): G119's words (G120, approved by the coordinator 2026-12-06). */
+  const denied = st === "refused-denied" ? `<div class="banner err">${I.warn}<span class="grow"><b>Device Center is not allowed to use Bluetooth.</b> Allow it in the system's privacy settings, then try again.</span></div>` : "";
+  return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") + denied +
     `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + more + note;
 }
 function addDialog() {

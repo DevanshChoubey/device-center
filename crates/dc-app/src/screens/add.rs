@@ -145,7 +145,7 @@ struct ScanPage<'a> {
     rows: &'a [RowView],
     all: bool,
     cancelled: Option<&'a str>,
-    refused: Option<&'a str>,
+    refused: Option<&'a (String, String)>,
     not_seen: Option<&'a (String, String)>,
     ended: bool,
 }
@@ -227,7 +227,7 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
                 rows,
                 all: *all,
                 cancelled: cancelled.as_deref(),
-                refused: refused.as_deref(),
+                refused: refused.as_ref(),
                 not_seen: not_seen.as_ref(),
                 ended: *ended,
             },
@@ -316,8 +316,8 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
     if let Some((bold, rest)) = not_seen {
         banner(ui, BannerKind::Info, bold, rest, svgs, pal);
     }
-    if let Some(sentence) = refused {
-        banner(ui, BannerKind::Err, sentence, "", svgs, pal);
+    if let Some((bold, rest)) = refused {
+        banner(ui, BannerKind::Err, bold, rest, svgs, pal);
     }
     if ended {
         // Nothing is scanning: no spinner and no "scanning" (G76).

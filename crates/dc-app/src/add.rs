@@ -86,8 +86,8 @@ pub const MODEL_NOT_REPORTED_AFTER: Duration = Duration::from_secs(15);
 pub enum Notice {
     /// A pairing was cancelled before the bond; the device's name.
     Cancelled(String),
-    /// The manager refused to start a pairing; its sentence.
-    Refused(String),
+    /// The manager refused to start a pairing: the bold sentence and the rest.
+    Refused(&'static str, &'static str),
     /// "Try again" found the device no longer in the scan (gap G90); the device's name.
     NotSeen(String),
 }
@@ -97,7 +97,7 @@ impl fmt::Debug for Notice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Cancelled(_) => f.write_str("Cancelled(***)"),
-            Self::Refused(_) => f.write_str("Refused(***)"),
+            Self::Refused(..) => f.write_str("Refused(***)"),
             Self::NotSeen(_) => f.write_str("NotSeen(***)"),
         }
     }
@@ -405,7 +405,8 @@ impl AddFlow {
                 };
             }
             Err(e) => {
-                self.notice = Some(Notice::Refused(refusal_sentence(&e)));
+                let (bold, rest) = refusal(&e);
+                self.notice = Some(Notice::Refused(bold, rest));
             }
         }
     }
@@ -518,11 +519,18 @@ impl AddFlow {
 /// The sentence of a refused `pair` call (interim copy, gap G75).
 const REFUSED_PAIR: &str = "This device can't be paired from here.";
 
-/// The sentence of a refused `pair` call.
+/// What a refused pairing says first.
+const NOT_ALLOWED: &str = "Device Center is not allowed to use Bluetooth.";
+/// What follows [`NOT_ALLOWED`] (G119's words).
+const ALLOW_IT: &str = "Allow it in the system's privacy settings, then try again.";
+
+/// The banner of a refused `pair` call: its bold sentence and the rest.
 ///
 /// App copy (gap G75): dc-api's own text hints at the command-line tool, which the app must not.
-fn refusal_sentence(e: &ApiError) -> String {
+/// The system's privacy settings, which the user can change, say where (gap G120).
+fn refusal(e: &ApiError) -> (&'static str, &'static str) {
     match e {
+        ApiError::PermissionDenied => (NOT_ALLOWED, ALLOW_IT),
         ApiError::DeviceUnknown
         | ApiError::NotConnected
         | ApiError::FeatureNotOnModel { .. }
@@ -532,7 +540,6 @@ fn refusal_sentence(e: &ApiError) -> String {
         | ApiError::Transport(_)
         | ApiError::StateUnknown { .. }
         | ApiError::TooManyRequests
-        | ApiError::PermissionDenied
         | ApiError::NotSupported { .. }
         | ApiError::ConnectFailed
         | ApiError::LinkNotConfirmed { .. }
@@ -541,13 +548,27 @@ fn refusal_sentence(e: &ApiError) -> String {
         | ApiError::Refused { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)
-        | ApiError::Shutdown => REFUSED_PAIR.to_owned(),
+        | ApiError::Shutdown => (REFUSED_PAIR, ""),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Gap G120 (design/mock/NOTES.md, scene `refused-denied`): the one refusal the user can
+    // change says where, in G119's words (the Connect banner `connect-denied`).
+    #[test]
+    fn a_pairing_the_privacy_settings_refused_says_where_to_allow_it() {
+        assert_eq!(
+            refusal(&ApiError::PermissionDenied),
+            (
+                "Device Center is not allowed to use Bluetooth.",
+                "Allow it in the system's privacy settings, then try again."
+            )
+        );
+        assert_eq!(refusal(&ApiError::ConnectFailed), (REFUSED_PAIR, ""));
+    }
 
     #[test]
     fn poll_answers_the_time_to_the_next_timed_state() {
