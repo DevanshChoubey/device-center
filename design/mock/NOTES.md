@@ -440,3 +440,5 @@ Settings > General (the three rows gain sub lines and states); the last group of
 - Disconnect asks nothing first: it keeps the pairing and can be undone with Connect. Forget still asks.
 - Desk Buds (Soundcore Liberty 4 NC) and Travel Buds (Bose QuietComfort Ultra Earbuds) are fictional devices added to
   hold these pages. Their other settings still have no screen (gaps G101, G102).
+
+**Add device copy added after approval (approved by the coordinator 2026-12-06; the owner may revise; gap G120; follows G119).** A pairing the system's privacy settings refuse (macOS, Windows) says so in the list, in the words of G119's `connect-denied`: `refused-denied` "**Device Center is not allowed to use Bluetooth.** Allow it in the system's privacy settings, then try again." (an error banner over the list, no button: picking the device again is the retry). Every other refused pairing keeps G75's "This device can't be paired from here."
