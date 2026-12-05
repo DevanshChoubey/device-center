@@ -18,6 +18,20 @@ pub struct Args {
 }
 
 impl Args {
+    /// Parses `args` (program name first). When clap has text to print instead (a parse error,
+    /// `--help`, `--version`), `before_print` runs first, so the Windows build can attach the
+    /// parent's console and the text is seen; the error is returned for the caller to print.
+    ///
+    /// # Errors
+    /// Clap's error or message for `args`.
+    pub fn parse_or_tell<I, T>(args: I, before_print: impl FnOnce()) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        <Self as clap::Parser>::try_parse_from(args).inspect_err(|_| before_print())
+    }
+
     /// Whether the app runs on recordings.
     #[must_use]
     pub fn is_replay(&self) -> bool {
@@ -71,6 +85,26 @@ mod tests {
         // The program name is not a flag, and flags after `--` are values.
         assert!(!prints_and_exits(["--help"]));
         assert!(!prints_and_exits(["device-center", "--", "--help"]));
+    }
+
+    // Pre-carry minor 4: a parse error printed by a GUI-subsystem build on Windows is invisible
+    // unless the console is attached first.
+    #[test]
+    fn a_parse_error_attaches_before_it_is_printed() {
+        for args in [
+            &["device-center", "--bogus"][..],
+            &["device-center", "--help"],
+            &["device-center", "--version"],
+        ] {
+            let mut attached = false;
+            let parsed = Args::parse_or_tell(args.iter().copied(), || attached = true);
+            assert!(parsed.is_err(), "{args:?}");
+            assert!(attached, "{args:?}");
+        }
+        let mut attached = false;
+        let parsed = Args::parse_or_tell(["device-center", "--tray"], || attached = true);
+        assert!(parsed.unwrap().tray);
+        assert!(!attached);
     }
 
     #[test]
