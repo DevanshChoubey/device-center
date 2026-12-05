@@ -69,7 +69,7 @@ const NOT_CONNECTED: &str = "org.bluez.Error.NotConnected";
 pub(crate) enum Stage {
     /// Finding or querying the adapter.
     Adapter,
-    /// Finding or querying a device.
+    /// Finding, querying, connecting or disconnecting a device.
     Device,
     /// `ProfileManager1.RegisterProfile`.
     Register,
@@ -330,6 +330,21 @@ impl BluezTransport {
         }
     }
 
+    /// The paired device at `addr`.
+    async fn paired(&self, addr: BtAddr) -> Result<Device, TransportError> {
+        let dev_err = |e: bluer::Error| map_bluer_error(&e, Stage::Device);
+        let device = self
+            .adapter()
+            .await?
+            .device(Address(addr.0))
+            .map_err(dev_err)?;
+        if device.is_paired().await.map_err(dev_err)? {
+            Ok(device)
+        } else {
+            Err(TransportError::NotPaired)
+        }
+    }
+
     /// Checks the device and registers the client profile for `uuid`.
     async fn prepare(
         &self,
@@ -581,6 +596,28 @@ impl Transport for BluezTransport {
             // unknown device, which `Stage::Device` maps to `NotPaired`.
             adapter
                 .remove_device(Address(addr.0))
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        })
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            let device = self.paired(addr).await?;
+            device
+                .connect()
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            // Also cancels a `Connect` BlueZ has not answered yet (bluer 0.17.4 src/device.rs
+            // `disconnect`).
+            let device = self.paired(addr).await?;
+            device
+                .disconnect()
                 .await
                 .map_err(|e| map_bluer_error(&e, Stage::Device))
         })

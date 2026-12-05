@@ -191,6 +191,22 @@ pub(crate) struct Scripted {
     pub listing_hangs: AtomicBool,
     /// How long each open takes before it answers, in milliseconds.
     pub open_delay_ms: AtomicU64,
+    /// How many opens are waiting for their answer now.
+    pub opening: AtomicUsize,
+    /// Every connect (`true`) and disconnect (`false`) asked for, with how many opens were
+    /// waiting at that moment. The call itself changes nothing: a test says what the OS reports.
+    pub link_calls: Mutex<Vec<(bool, usize)>>,
+    /// When set, every connect and disconnect fails with this error.
+    pub link_error: Mutex<Option<TransportError>>,
+}
+
+/// Counts an open as waiting until it is answered or dropped.
+struct Opening<'a>(&'a AtomicUsize);
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Scripted {
@@ -209,7 +225,23 @@ impl Scripted {
             listing_error: Mutex::new(None),
             listing_hangs: AtomicBool::new(false),
             open_delay_ms: AtomicU64::new(0),
+            opening: AtomicUsize::new(0),
+            link_calls: Mutex::new(Vec::new()),
+            link_error: Mutex::new(None),
         }
+    }
+
+    fn link_call(&self, connect: bool) -> Result<(), TransportError> {
+        let opening = self.opening.load(Ordering::SeqCst);
+        self.link_calls.lock().unwrap().push((connect, opening));
+        match self.link_error.lock().unwrap().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn link_calls(&self) -> Vec<(bool, usize)> {
+        self.link_calls.lock().unwrap().clone()
     }
 
     pub(crate) fn opens(&self) -> Vec<u128> {
@@ -255,6 +287,8 @@ impl Transport for Scripted {
                 .lock()
                 .unwrap()
                 .push(self.start.elapsed().as_millis());
+            self.opening.fetch_add(1, Ordering::SeqCst);
+            let _opening = Opening(&self.opening);
             let delay = self.open_delay_ms.load(Ordering::SeqCst);
             if delay > 0 {
                 tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -283,6 +317,14 @@ impl Transport for Scripted {
             }
             self.inner.forget(addr).await
         })
+    }
+
+    fn connect(&self, _addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.link_call(true) })
+    }
+
+    fn disconnect(&self, _addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.link_call(false) })
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {

@@ -425,6 +425,14 @@ impl Transport for Tap {
         self.inner.forget(addr)
     }
 
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.connect(addr)
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.disconnect(addr)
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
     }

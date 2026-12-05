@@ -47,7 +47,9 @@ pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
-pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
+pub use manager::{
+    DEFAULT_BACKOFF_MS, DeviceManager, LinkChange, ManagerConfig, SYSTEM_START_TIMEOUT,
+};
 pub use pairing::{
     Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,
     Pairing, Prompt, Recognition,

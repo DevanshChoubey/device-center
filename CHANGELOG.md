@@ -7,6 +7,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
+  counts once the system reports it, and a disconnected device stays paired.
 - Headphones and earbuds of any other maker that support Google Fast Pair (not checked on a real device):
   `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
   `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
