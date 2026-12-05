@@ -1,10 +1,12 @@
 //! Sennheiser session tests, replayed in lockstep: a request that is missing, repeated or not
 //! expected closes the link and fails the test.
 //!
-//! derived-doc: the frames of a Momentum 4 are those skurtz97/momentum-anc docs/protocol.md
-//! L72-L80 shows from a real one; those of a Momentum True Wireless 4 are in
-//! sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol README.md L121-L145 and L241-L243; both
-//! read 2026-12-05. Answers to the changes follow the same layouts. The times are ours.
+//! derived-doc: skurtz97/momentum-anc docs/protocol.md L72-L80 (a real Momentum 4) gives the model
+//! id, battery, change and acknowledgement frames verbatim, and the layouts the other Momentum 4
+//! answers are built from; sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol README.md
+//! L241-L243 gives the subscription frames verbatim, and L121-L134 the battery and charging layouts
+//! the Momentum True Wireless 4 answers are built from (its model id frame is ours). Both read
+//! 2026-12-05. The times are ours.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -428,6 +430,80 @@ async fn a_late_answer_confirms_nothing() {
         assert!(matches!(e.noise(), Some(WriteState::Pending { .. })));
     });
     assert_eq!(outcome, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn modes_the_answer_leaves_out_are_not_reported() {
+    let mut lines = m4_start();
+    lines.truncate(lines.len() - 1);
+    // only mode 2, which is not read
+    lines.push((60, "in ff 03 00 02 04 95 1b 01 02 00"));
+    let e = connect(&lines).await;
+    let r = e.readings();
+    assert_eq!(r.adaptive, Reading::Error(ReadError::NotReported));
+    assert_eq!(r.anti_wind, Reading::Error(ReadError::NotReported));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_back_without_the_adaptive_pair_asks_again() {
+    let mut lines = m4_start();
+    lines.extend([
+        (100, TO_ADAPTIVE_OFF),
+        (110, ADAPTIVE_ACK),
+        (110, MODES_ASK),
+        // anti-wind only: it neither confirms nor clears the change
+        (120, "in ff 03 00 02 04 95 1b 01 01 02"),
+        (1120, MODES_ASK),
+        (1130, MODES_ADAPTIVE_OFF),
+    ]);
+    let e = connect(&lines).await;
+    let (outcome, ()) = tokio::join!(e.set(SET_ADAPTIVE_OFF), async {
+        sleep(Duration::from_millis(500)).await;
+        assert!(matches!(
+            e.readings().adaptive.value(),
+            Some(WriteState::Pending { .. })
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    assert_eq!(
+        e.readings().adaptive.value(),
+        Some(&WriteState::Confirmed(false))
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_id_question_after_the_model_is_known_changes_nothing() {
+    // The first question goes unanswered, a refresh asks again, and the late answer to the first
+    // names the model; the second question is never answered.
+    let mut lines = vec![(0, MODEL_ASK), (5100, MODEL_ASK), (5200, MODEL_M4)];
+    lines.extend([
+        (10100, SUB_BATTERY),
+        (10110, SUBSCRIBED),
+        (10110, SUB_NOISE),
+        (10120, SUBSCRIBED),
+        (10120, BATTERY_ASK),
+        (10130, BATTERY_90),
+        (10130, NOISE_ASK),
+        (10140, NOISE_ON),
+        (10140, MODES_ASK),
+        (10150, MODES),
+    ]);
+    let e = connect(&lines).await;
+    sleep(Duration::from_millis(5000)).await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    // just after the second question ran out: what the model has is still to be read
+    sleep(Duration::from_millis(5005)).await;
+    assert_eq!(
+        e.state.borrow().battery[0].reading,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(e.state.borrow().model, Some("Momentum 4 Wireless"));
+    assert_eq!(e.levels(), [(Part::Single, Some(90), None)]);
+    assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
     e.check();
 }
 

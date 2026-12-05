@@ -8,13 +8,13 @@
 //!
 //! A change is confirmed only by reading the value back: the acknowledgement is empty, and a report
 //! the device sends on its own may be lost or about something else. The read-back is asked after
-//! the acknowledgement (or after it failed to come); an answer with another value asks again a
-//! second later. An error answer to the change ends it as not confirmed. A change that has not been
+//! the acknowledgement; without one the change runs out (its 5 s end with the request's), and
+//! nothing more is sent. An answer with another value asks again a second later. An error answer to the change ends it as not confirmed. A change that has not been
 //! sent when its time runs out is dropped, never sent late.
 
 use std::time::Duration;
 
-use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::sennheiser::messages::{Raw, Request};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -221,8 +221,7 @@ impl Session {
             return false;
         };
         if write.stage == Stage::Sent && request == write.change() {
-            // No acknowledgement: reading the value back says whether the change was made.
-            self.ask_back();
+            // No acknowledgement within the change's own time: `write_timer` ends it next.
             return true;
         }
         if write.stage == Stage::Asking && request == write.read_back() {
@@ -261,6 +260,22 @@ impl Session {
                 true
             }
             Some(SennheiserSetting::NoiseCancelling(_)) | None => false,
+        }
+    }
+
+    /// The device answered the modes without the adaptive pair. During an adaptive change an
+    /// answer to the read-back asks again and anything else leaves the change waiting; otherwise
+    /// adaptive is not reported.
+    pub(super) fn adaptive_left_out(&mut self, fit: Fit) {
+        match self.write.as_ref().map(|w| (w.setting, w.stage)) {
+            Some((SennheiserSetting::Adaptive(_), stage)) => {
+                if fit == Fit::Current && stage == Stage::Asking {
+                    self.ask_again();
+                }
+            }
+            Some((SennheiserSetting::NoiseCancelling(_), _)) | None => {
+                self.readings(|h| h.adaptive = Reading::Error(ReadError::NotReported));
+            }
         }
     }
 

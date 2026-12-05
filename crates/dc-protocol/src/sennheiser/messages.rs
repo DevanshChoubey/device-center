@@ -1,5 +1,5 @@
 // The numbers are facts from BudsLink (https://github.com/maniacx/BudsLink),
-// senhBuds/senhBudsConfig.js (`CommandType` :31-205) and senhBuds/senhBudsSocket.js (the answer
+// senhBuds/senhBudsConfig.js (:31-205) and senhBuds/senhBudsSocket.js (the answer
 // and error offsets :97, the payload layouts :501-760), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. Each layout has a second source that saw it on a real
 // device; see `docs/sennheiser-id-audit.md`. The code is ours.
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(decode(&frame(0x0107, &[])), Message::Subscribed);
     }
 
-    // derived-upstream: senhBudsSocket.js :97 (`requestCommand | 0x0180`), c7d169b; derived-doc:
+    // derived-upstream: senhBudsSocket.js:97, c7d169b; derived-doc:
     // skurtz97/momentum-anc docs/protocol.md L45, read 2026-12-05
     #[test]
     fn errors_name_the_request() {

@@ -1,6 +1,6 @@
 // Facts (service UUID, model ids, battery layout per model) from BudsLink
 // (https://github.com/maniacx/BudsLink), senhBuds/senhBudsDevice.js (:19-22) and
-// senhBuds/deviceConfigs/*.js (`id`, `batterySingle`, `batteryMultiple`, `batteryCase`), commit
+// senhBuds/deviceConfigs/*.js (:5-9: the model id and the batteries), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, each checked against a second source named in
 // `docs/sennheiser-id-audit.md`. Only numbers and names are taken; the code is ours.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
@@ -132,7 +132,7 @@ pub fn is_sennheiser(uuids: &[Uuid128]) -> bool {
 mod tests {
     use super::*;
 
-    // derived-upstream: senhBudsDevice.js:19 (`SenhBudsUUID`), c7d169b; derived-doc:
+    // derived-upstream: senhBudsDevice.js:19, c7d169b; derived-doc:
     // skurtz97/momentum-anc docs/protocol.md L12 (the SDP record of a real Momentum 4), read
     // 2026-12-05
     #[test]
@@ -157,7 +157,7 @@ mod tests {
         );
     }
 
-    // derived-upstream: deviceConfigs/*.js `id`, c7d169b; derived-doc: xndbogdan/sennheiser-control
+    // derived-upstream: deviceConfigs/*.js:5, c7d169b; derived-doc: xndbogdan/sennheiser-control
     // crates/protocol/src/product.rs L75-L80 at f96ff51, read 2026-12-05
     #[test]
     fn every_model_has_its_id_and_body() {

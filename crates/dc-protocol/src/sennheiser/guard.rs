@@ -1,5 +1,5 @@
 // The command numbers are facts from BudsLink (https://github.com/maniacx/BudsLink),
-// senhBuds/senhBudsConfig.js (`CommandType` :31-205), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// senhBuds/senhBudsConfig.js (:31-205), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // The second sources are derived-doc, each a note of a real device: skurtz97/momentum-anc (MIT) and
 // sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol (numbers only), read 2026-12-05.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
@@ -20,8 +20,10 @@ use crate::wire::Source;
 pub struct Sent {
     /// The command.
     pub command: u16,
-    /// BudsLink's name for it (first source).
-    pub budslink: &'static str,
+    /// What it does, in our words.
+    pub what: &'static str,
+    /// Where BudsLink has the number (first source), as file and line.
+    pub upstream: &'static str,
     /// A note of a real device that gives the same number.
     pub second: Source,
 }
@@ -73,42 +75,50 @@ macro_rules! tw4 {
 pub static SENT: &[Sent] = &[
     Sent {
         command: 0x1206,
-        budslink: "MODELID_GET",
+        what: "ask the model id",
+        upstream: "senhBudsConfig.js:32",
         second: momentum4!("Model id GET", 0x1206, "80"),
     },
     Sent {
         command: 0x0007,
-        budslink: "REGISTER_NOTI_SET",
+        what: "ask for reports",
+        upstream: "senhBudsConfig.js:35",
         second: tw4!("0x0007 register", 0x0007, "241"),
     },
     Sent {
         command: 0x0603,
-        budslink: "BATT_LEVEL_GET",
+        what: "ask the battery levels",
+        upstream: "senhBudsConfig.js:41",
         second: momentum4!("Battery % GET", 0x0603, "72"),
     },
     Sent {
         command: 0x0602,
-        budslink: "BATT_STATUS_GET",
+        what: "ask which batteries charge",
+        upstream: "senhBudsConfig.js:45",
         second: tw4!("0x0602 charging query", 0x0602, "121"),
     },
     Sent {
         command: 0x1A05,
-        budslink: "ANC_STATUS_GET",
+        what: "ask whether noise cancelling is on",
+        upstream: "senhBudsConfig.js:53",
         second: momentum4!("ANC on/off GET", 0x1A05, "74"),
     },
     Sent {
         command: 0x1A04,
-        budslink: "ANC_STATUS_SET",
+        what: "turn noise cancelling on or off",
+        upstream: "senhBudsConfig.js:54",
         second: momentum4!("ANC on/off SET", 0x1A04, "73"),
     },
     Sent {
         command: 0x1A01,
-        budslink: "ANC_MODE_GET",
+        what: "ask the noise control modes",
+        upstream: "senhBudsConfig.js:59",
         second: momentum4!("Noise-control modes GET", 0x1A01, "76"),
     },
     Sent {
         command: 0x1A00,
-        budslink: "ANC_MODE_SET",
+        what: "change a noise control mode",
+        upstream: "senhBudsConfig.js:60",
         second: momentum4!("Noise-control modes SET", 0x1A00, "75"),
     },
 ];
@@ -200,7 +210,8 @@ mod tests {
     #[test]
     fn every_sent_id_has_a_second_source_that_agrees() {
         for s in SENT {
-            assert!(s.second.agrees_id(s.command) && !s.budslink.is_empty());
+            assert!(s.second.agrees_id(s.command) && !s.what.is_empty());
+            assert!(s.upstream.starts_with("senhBudsConfig.js:"));
             let Source::Command { url, date, .. } = s.second else {
                 panic!("{:#x} has no pinned source", s.command);
             };

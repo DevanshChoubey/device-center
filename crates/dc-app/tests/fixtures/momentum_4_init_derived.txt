@@ -1,5 +1,5 @@
 # provenance: derived-doc
-# source: https://github.com/skurtz97/momentum-anc/blob/cc9d4a1ba42e44fbbb64a761ac93d0b0b819fb8b/docs/protocol.md#L72-L80 (the model id, battery, noise cancelling and noise control modes of a real Momentum 4, unchanged) and https://github.com/sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol/blob/63021b546e39ae485d123308ca16fb4adcdcf791/README.md#L241-L243 (the subscription and its answer), read 2026-12-05
+# source: https://github.com/skurtz97/momentum-anc/blob/cc9d4a1ba42e44fbbb64a761ac93d0b0b819fb8b/docs/protocol.md#L72-L80 (a real Momentum 4: the model id and battery frames verbatim; the noise cancelling and noise control mode answers built from the layouts there, with the mode pairs it shows) and https://github.com/sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol/blob/63021b546e39ae485d123308ca16fb4adcdcf791/README.md#L241-L243 (the subscription and its answer, verbatim), read 2026-12-05
 # model: Momentum 4 Wireless
 # address: 02:00:00:00:00:01
 # name: MOMENTUM 4

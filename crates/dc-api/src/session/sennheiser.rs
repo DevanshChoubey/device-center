@@ -1,6 +1,6 @@
 // The order of the requests is a fact from BudsLink (https://github.com/maniacx/BudsLink),
-// senhBuds/senhBudsSocket.js (`_parseModelId`, `_sendInitializationRequests`, `_getConfiguration`
-// :501-575, one request at a time :60-111), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The code
+// senhBuds/senhBudsSocket.js (the model id first, then reports and values, :501-575; one request at
+// a time, :60-111), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The code
 // is ours; see `docs/sennheiser-id-audit.md` for the evidence.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -251,6 +251,8 @@ impl Session {
             return;
         }
         match request {
+            // A question asked again after the model is known changes nothing it found.
+            Request::ModelId if self.model.is_some() => {}
             Request::ModelId => self.state.send_modify(|s| {
                 s.battery = batteries(s.parts, &ReadError::NoReply);
                 s.sennheiser = Some(SennheiserReadings::for_model(None, &ReadError::NoReply));
@@ -475,8 +477,10 @@ impl Session {
                 return;
             }
         };
-        if let Some(wind) = modes.anti_wind {
-            self.readings(|h| {
+        // A report may carry only what changed; an answer that leaves a pair out did not report it.
+        let answer = fit != Fit::Report;
+        match modes.anti_wind {
+            Some(wind) => self.readings(|h| {
                 h.anti_wind = match wind {
                     Ok(value) => Reading::Value { value, freshness },
                     Err(raw) => Reading::Error(ReadError::InvalidValue {
@@ -484,12 +488,20 @@ impl Session {
                         raw: u32::from(raw),
                     }),
                 };
-            });
+            }),
+            None if answer => self.readings(|h| {
+                h.anti_wind = Reading::Error(ReadError::NotReported);
+            }),
+            None => {}
         }
-        if let Some(on) = modes.adaptive
-            && !self.adaptive_during_write(on, fit, freshness)
-        {
-            self.readings(|h| set_flag(&mut h.adaptive, on, freshness, ADAPTIVE));
+        match modes.adaptive {
+            Some(on) => {
+                if !self.adaptive_during_write(on, fit, freshness) {
+                    self.readings(|h| set_flag(&mut h.adaptive, on, freshness, ADAPTIVE));
+                }
+            }
+            None if answer => self.adaptive_left_out(fit),
+            None => {}
         }
     }
 
