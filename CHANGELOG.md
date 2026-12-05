@@ -12,6 +12,11 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   name them. On the Redmi Buds 6 Play, `dcx set <device> xiaomi …` changes the equalizer preset, low latency and the
   gestures, waiting for the earbuds to read the new value back. The app shows the battery and points at `dcx`.
 
+- Apple AirPods and Beats, 30 models (not checked on a real device): `dcx status` shows the batteries and charging,
+  and noise control and conversational awareness on the models that have them. `dcx set <device> airpods
+  noise-control …` sets off, noise cancelling or transparency, waiting for the device to report the new mode. The
+  app shows the batteries and points at `dcx`. The link is a new kind for this app: an L2CAP channel (Linux).
+
 - Sennheiser, 6 models (not checked on a real device): `dcx status` shows the batteries, and on the Momentum 4
   Wireless noise cancelling, adaptive noise cancelling and anti-wind. `dcx set <device> sennheiser …` turns noise
   cancelling and adaptive noise cancelling on or off, waiting for the headset to read the new value back. The app
@@ -19,6 +24,9 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
+- AirPods and Beats are sent only three packets from a checked list, each in both MagicPodsCore and librepods.
+  Adaptive noise control, the specific features packet, conversational awareness changes and renaming are refused
+  (`docs/airpods-id-audit.md`).
 - Sennheiser devices are sent only eight commands from a checked list, each seen on a real device by a source other
   than BudsLink, and the link opens on the control service only. Ringing, paired-device changes, factory reset and the
   transparency level are refused (`docs/sennheiser-id-audit.md`).

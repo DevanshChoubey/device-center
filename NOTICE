@@ -56,6 +56,13 @@ BudsLink credits them in its source files. This is why device-center is AGPL-3.0
 
 -------------------------------------------------------------------------------------------------
 
+AirPods and Beats: BudsLink credits MagicPodsCore (https://github.com/steam3d/MagicPodsCore, by
+steam3d, GPL-3.0) and librepods (https://github.com/librepods-org/librepods, GPL-3.0) for its
+AirPods packets. device-center reads both as second sources for numbers and packet layouts only;
+no code is copied from them (docs/airpods-id-audit.md).
+
+-------------------------------------------------------------------------------------------------
+
 Sennheiser: BudsLink's Sennheiser command numbers trace to a file taken out of Sennheiser's app
 and published in a repository with no licence. device-center takes only the numbers and values
 from BudsLink, as facts, and writes the code fresh; nothing was copied from that file

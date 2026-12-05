@@ -17,7 +17,7 @@ fields can appear without it, so ignore what you do not know.
 | --- | --- |
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -122,6 +122,13 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_cancelling` | On or off (Momentum 4 Wireless only) |
 | `adaptive` | On or off (Momentum 4 Wireless only) |
 | `anti_wind` | `off`, `max`, `auto`; read only (Momentum 4 Wireless only) |
+
+### Apple AirPods and Beats
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
+| `conversational_awareness` | On or off, read only (models that have it only) |
 
 ### Nothing and CMF
 

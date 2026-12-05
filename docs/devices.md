@@ -42,6 +42,11 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | — | — | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
 | Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | — | — | | | not tested on hardware; `dcx` reads their settings and changes none |
 | Earbuds | Xiaomi | the other 26 Xiaomi and Redmi models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; battery and firmware only |
+| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app (off only on the Pro and 4th Gen with ANC) |
+| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
+| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
+| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
+| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging only |
 | Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | — | — | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
 | Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | — | — | | | not tested on hardware; battery only |
 | Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | — | — | | | not tested on hardware; batteries and earbud charging only |
@@ -470,6 +475,24 @@ phones and the serial number; check that no address or serial is left).
 - Does the battery update later on the same connection?
 - Leave the headset quiet for 10 minutes: `dcx status` must still say connected.
 - Accentum and True Wireless models: does `dcx status` name the model and show the batteries? Report model and firmware.
+
+## Hardware checklist: AirPods Pro 2 (Linux)
+
+Record model, firmware, OS, BlueZ version and date. Run `dcx record <id> --out <scratch>/airpods.txt` and commit it
+as an observed fixture (the scrubber zeroes the device information packet, which has the name and serial numbers;
+check that no address or serial is left).
+
+- Is the device listed as "AirPods Pro 2nd Gen"? It is recognised by the accessory service
+  `74ec2172-0bad-4d01-8f77-997b2be0722a` and the product id in the modalias (`bluetoothctl info`).
+- Does the link open (L2CAP PSM `0x1001`) while the audio plays? If `dcx status` says it cannot connect, report the
+  error.
+- Does `dcx status` show both earbuds, the case, charging, noise control and conversational awareness within 5 s?
+- Does `dcx set <id> airpods noise-control transparency` confirm within 5 s, and does the sound change? And
+  `noise-cancelling`? `off` must be refused on this model.
+- Change the mode with a long press on the stem: does `dcx watch` show it?
+- Take an earbud out and put it in the case: do the batteries update on the same connection?
+- Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
+- AirPods Max or Beats: does `dcx status` name the model and show one battery? Does `off` confirm?
 
 ## Hardware checklist: Linux transport (BlueZ)
 

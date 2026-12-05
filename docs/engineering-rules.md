@@ -228,7 +228,7 @@ what we may send is data, checked in production.
    Nothing: `nothing/guard.rs`. Soundcore: `soundcore/guard.rs`. Bose: `bose/guard.rs`.
    Fast Pair: `gfps/guard.rs`. Pixel Buds: `pixel/guard.rs`. OPPO family: `oppo/guard.rs`.
    Cambridge Audio: `cambridge/guard.rs`. Xiaomi and Redmi: `xiaomi/guard.rs`. Sennheiser:
-   `sennheiser/guard.rs`.
+   `sennheiser/guard.rs`. AirPods and Beats: `airpods/guard.rs`.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
    device (rule G). The second source (GalaxyBudsClient, Gadgetbridge,

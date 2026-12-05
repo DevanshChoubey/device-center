@@ -1,0 +1,132 @@
+# AirPods and Beats packet audit
+
+Every packet the AirPods and Beats port sends or reads, checked against a second source. Written 2026-12-05. The
+lists are in `crates/dc-protocol/src/airpods/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its
+tests check it.
+
+**Result.** Three packets are sent: the handshake, the request for reports and the noise control change (off, noise
+cancelling, transparency). 30 models are recognised from the Apple product id in the modalias. The batteries and
+charging are read on every model; noise control and conversational awareness are read on the models BudsLink gives
+them. Noise control is changed in `dcx`. The link is an L2CAP channel, a new kind of link for this app. The owner has
+no AirPods or Beats, and nothing here has been tried on a real device.
+
+## Sources
+
+BudsLink credits two projects for its AirPods code (`airpodsSocket.js:17-22`): MagicPodsCore for the battery report
+and noise control, and librepods for conversational awareness and the protocol definitions. BudsLink is therefore
+not independent of them; they are the second sources, and every packet we send is in both.
+
+| Source | Commit | Licence | Where its facts come from |
+| :--- | :--- | :--- | :--- |
+| BudsLink, `airpods/` | `c7d169b` | GPL-3.0-or-later | MagicPodsCore and librepods (its credits) |
+| steam3d/MagicPodsCore, `src/sdk/aap/` | `31714b4` | GPL-3.0 | Its own reverse engineering (its packet setters and enums) |
+| librepods-org/librepods, `docs/AAP Definitions.md` | `89356c0` | GPL-3.0 | Captures of a real AirPods Pro 2, with packets copied verbatim |
+
+Both were read on 2026-12-05. Only numbers, layouts and single packets were taken, no code.
+
+## Link
+
+AAP runs over L2CAP on PSM `0x1001` (4097), in BudsLink (`airpodsDevice.js:112`), MagicPodsCore and librepods. There
+is no length field and no checksum: one L2CAP packet is one message. `dc-transport` opens a `SeqPacket` channel to
+the device directly (`LinkProfile::L2cap`), only when BlueZ says it is paired and connected, with a 10 s deadline.
+BudsLink tries the accessory service through the BlueZ profile manager first and falls back to the PSM; we connect
+the PSM only, as MagicPodsCore and librepods do, because the profile manager hands over a stream socket, which would
+merge packets. Windows and macOS have no transport yet; when they get one, L2CAP needs its own backend there.
+
+The family is recognised by the accessory service `74ec2172-0bad-4d01-8f77-997b2be0722a`
+(`airpodsDevice.js:21`) and the model by the product id in the modalias, `v004Cp<product>d` (Apple's vendor id
+`004C`). A device with the service but a product id not in the table is left to the other families (a Beats device
+with Fast Pair is handled here, before Fast Pair).
+
+## Sent
+
+| Packet | Id | BudsLink line (`airpodsConfig.js`) | librepods (`AAP Definitions.md`) | MagicPodsCore (`src/sdk/aap/`) |
+| :--- | :--- | :--- | :--- | :--- |
+| Handshake, `00 00 04 00 01 00 02 00` and eight `00` | `0x0001` | 133 | L9 | `setters/AapInit.cpp:15` |
+| Ask for every report, `04 00 04 00 0F 00 FF FF FF FF` | `0x040F` | 142 | L41 | `setters/AapEnableNotifications.cpp:16` |
+| Noise control, `04 00 04 00 09 00 0D mode 00 00 00`, mode `01` off, `02` noise cancelling, `03` transparency | `0x0409` | 176 | L196-L204 | `setters/AapSetAnc.cpp:19` |
+
+The request for reports goes out 250 ms after the handshake, as in BudsLink (`airpodsSocket.js:54-73`). librepods'
+capture has `FE` as the third mask byte and says `FF` works too; MagicPodsCore sends `FF`. Mode `04` (adaptive) is
+refused by the guard.
+
+## Never sent
+
+| Packet | Why |
+| :--- | :--- |
+| Specific features (`4D`) | It changes how the earbuds behave, and its bytes differ between the sources (`FF` against `0E`) |
+| Adaptive noise control (`09 0D 04`) | It works only after the specific features packet |
+| Conversational awareness (`09 28`) | librepods says a change is not reported, so nothing could confirm it |
+| Adaptive audio noise level (`09 2E`) | No source says the device confirms it |
+| Listening mode and press-and-hold cycle (`09 34`, `09 1A`) | Not reported, so nothing could confirm them |
+| Rename (`1A`) | Changes the device's name |
+| Case sounds, hearing and transparency tuning, head tracking (`12`, `53`, `17`) | Outside what this app offers; hearing settings are health data |
+
+## Read
+
+| Message | Layout | Evidence |
+| :--- | :--- | :--- |
+| Handshake answer | Starts `01 00 04 00`; nothing waits for it, and a recording keeps it whole only at exactly 4 bytes | BudsLink `airpodsConfig.js:146-147` only |
+| Battery (`04`) | Count (1 to 3), then per part `component 01 level status 01`. Component `01` single, `02` right, `04` left, `08` case. Status `00` unknown, `01` charging, `02` not charging, `04` disconnected | librepods L50-L72; MagicPodsCore `AapBatteryType.h:12-13` |
+| Noise control (`09`, setting `0D`) | `01` off, `02` noise cancelling, `03` transparency, `04` adaptive | librepods L98-L106; MagicPodsCore `AapAncMode.h:14-17` |
+| Conversational awareness (`09`, setting `28`) | `01` on, `02` off | librepods L148-L156 |
+
+A level of `FF` is "not reported", a level above 100 is invalid (unknown is never 0%). A part a report leaves out
+keeps its value; a cell for a part the model does not have (a case on headphones) is ignored. librepods' own example
+table names the first cell of its battery capture "left", against its component table and MagicPodsCore, which both
+make `02` the right earbud; we follow the component tables. Component `01` (single) is from MagicPodsCore and BudsLink.
+
+Anything else (device information with the name and serial numbers, ear detection, and the rest) is decoded as
+`Other`. The scrubber keeps its first 6 bytes in a recording and zeroes the rest.
+
+## Models
+
+All 30 product ids are in MagicPodsCore `enums/AapModelIds.h:9-38` as well as BudsLink (`airpodsDevice.js:21-44`,
+`deviceConfigs/*.js`). Which models have noise control and conversational awareness comes from BudsLink only: no
+second source lists features per model.
+
+| Models | Batteries | Noise control | Conversational awareness |
+| :--- | :--- | :--- | :--- |
+| AirPods Pro (`200E`), Beats Fit Pro (`2012`), Beats Studio Buds Plus (`2016`), Powerbeats Fit (`202F`) | left, right, case | off, noise cancelling, transparency | no |
+| AirPods 4th Gen with ANC (`201B`) | left, right, case | off, noise cancelling, transparency | read |
+| AirPods Pro 2nd Gen (`2014`), Pro 2nd Gen USB-C (`2024`), Pro 3rd Gen (`2027`), AirPods 5th Gen (`2036`), 5th Gen with Wireless Charging Case (`2030`) | left, right, case | noise cancelling, transparency (off is read, not set) | read |
+| AirPods Max (`200A`), Max USB-C (`201F`), Max 2 (`202D`), Beats Studio Pro (`2017`) | one | off, noise cancelling, transparency | no |
+| AirPods 1st, 2nd, 3rd, 4th Gen, Beats Solo Buds, Studio Buds, Powerbeats Pro, Pro 2 | left, right, case | none | no |
+| Beats Solo 3, Solo 4, Solo Pro, Studio 3 | one | none | no |
+| Beats Flex, Beats X, Powerbeats 3, Powerbeats 4 | one | none | no |
+
+On the second group of five, BudsLink offers off only while a listening mode setting (`09 34`) allows it
+(`enableTurnOffListeningMode`, `airpodsDevice.js:147-148`). That setting is not reported, so this app cannot know,
+and never sends off to them. Adaptive is read on every model with noise control and never set.
+
+Beats 360 (`2038`) is in MagicPodsCore only and is left out: it is not recognised and falls through to the other
+families.
+
+## What confirms a write
+
+| Setting | Confirmed by | Limits |
+| :--- | :--- | :--- |
+| Noise control | The device's report of the new mode, within 5 s (librepods L206, MagicPodsCore) | A report of another mode keeps the change waiting; after 5 s it is not confirmed and the reported mode is shown. librepods L208: a model with adaptive answers with another mode when the specific features packet was not sent, which this rule turns into "not confirmed" |
+
+A change is sent once and never retried. A change is refused unless the model has noise control and the device
+reported a mode on this link. A change to the mode the device last reported is confirmed without sending anything.
+The tests in `crates/dc-api/src/session/airpods/tests.rs` cover devices that echo, stay silent, report another mode,
+report late and report a change nobody asked for.
+
+## Left out
+
+- **Ear detection.** The sources name the earbuds primary and secondary, not left and right, so it cannot be shown
+  per earbud.
+- **Silence check.** None (rule H6): an idle device sends nothing.
+- **Refresh.** Does nothing: every value is a report, and there is no question to ask again.
+- **Device information** (name, serial numbers, firmware): it carries identifiers, and nothing here needs it.
+
+## Open
+
+- **Hardware.** Nothing has been tried on a real device. The first test is whether BlueZ lets `dcx` open PSM `0x1001`
+  while the audio profile is connected.
+- **Owner decisions.**
+  1. Whether to send the specific features packet (`4D`), whose bytes differ between the sources, so that adaptive
+     can be set.
+  2. Whether to offer off on the five models above, where BudsLink makes it depend on a setting the device does not
+     report.
