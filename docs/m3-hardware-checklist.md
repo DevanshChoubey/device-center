@@ -146,6 +146,17 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     confirm.
   - The XM4 disappears from Windows Settings › Bluetooth.
   - Pair again afterwards.
+- **W-14 `dcx` and the running app** (the named pipe, #170).
+  - With the app open, `.\dcx.exe status <id>` answers at once with what the app shows, and the
+    app keeps the XM4 (no "busy" in either). `.\dcx.exe set <id> noise-control off` changes the
+    app's page too.
+  - Quit the app (tray › Quit). Within a few seconds `.\dcx.exe status <id>` reaches the XM4
+    itself, as with no app; it never says the app "does not answer".
+  - Start the app a second time while it runs: the first window comes to the front and no
+    second window or tray icon appears.
+  - Run the app as administrator (right-click › Run as administrator), then a normal
+    `.\dcx.exe status <id>`: record what it says. It must either answer through the app or say
+    the app does not answer; it must never reach the XM4 around the running app.
 
 ### macOS (Apple silicon, macOS 11 or later)
 

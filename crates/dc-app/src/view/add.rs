@@ -322,8 +322,8 @@ pub enum AddView {
         all: bool,
         /// `"Pairing cancelled. <name> was not paired."` (the device's name).
         cancelled: Option<String>,
-        /// The sentence of a refused `pair` call (ruling 20).
-        refused: Option<String>,
+        /// The bold sentence of a refused `pair` call (ruling 20) and the rest.
+        refused: Option<(String, String)>,
         /// "Try again" found the device gone from the scan (G90): the banner's bold line and
         /// the rest.
         not_seen: Option<(String, String)>,
@@ -627,7 +627,9 @@ fn list_view(flow: &AddFlow) -> AddView {
     let ended = flow.scan_ended();
     let (cancelled, refused, not_seen) = match flow.notice() {
         Some(Notice::Cancelled(name)) => (Some(name.clone()), None, None),
-        Some(Notice::Refused(sentence)) => (None, Some(sentence.clone()), None),
+        Some(Notice::Refused(bold, rest)) => {
+            (None, Some(((*bold).to_owned(), (*rest).to_owned())), None)
+        }
         Some(Notice::NotSeen(name)) => {
             let rest = if ended {
                 NOT_SEEN_NO_SCAN
