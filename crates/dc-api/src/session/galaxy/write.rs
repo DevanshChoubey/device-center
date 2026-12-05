@@ -51,6 +51,8 @@ const FEATURE_OPPO: &str = "OPPO-family settings";
 const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 /// The feature named when this session is asked for a Xiaomi or Redmi setting.
 const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
+/// The feature named when this session is asked for a Sennheiser setting.
+const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -466,6 +468,7 @@ impl Session {
             Setting::Oppo(_) => Err(FEATURE_OPPO),
             Setting::Cambridge(_) => Err(FEATURE_CAMBRIDGE),
             Setting::Xiaomi(_) => Err(FEATURE_XIAOMI),
+            Setting::Sennheiser(_) => Err(FEATURE_SENNHEISER),
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)

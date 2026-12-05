@@ -47,6 +47,7 @@ use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::oppo::models::{FAMILY_LABEL, OPPO_MODELS};
+use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
 use dc_protocol::xiaomi::frame::decode_frame;
@@ -297,6 +298,14 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(|| oppo_uuids(model))
         .or_else(cambridge)
         .or_else(|| xiaomi_uuids(model))
+        .or_else(|| sennheiser_uuids(model))
+}
+
+/// Sennheiser devices are recognised by their service alone; the model is read from the model id
+/// the fixture replays.
+fn sennheiser_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    let known = SENNHEISER_MODELS.iter().any(|m| m.name == model);
+    (model == crate::sennheiser::FAMILY_LABEL || known).then(|| vec![SENNHEISER_UUID])
 }
 
 /// Xiaomi and Redmi earbuds are recognised by their service alone; the model is read from the ids

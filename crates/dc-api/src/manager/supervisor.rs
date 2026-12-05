@@ -30,6 +30,7 @@ use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
+use dc_protocol::sennheiser::models::SENNHEISER_UUID;
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
@@ -46,6 +47,7 @@ use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
+use crate::sennheiser::sennheiser_unreadable;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
 use crate::session::galaxy::run_galaxy;
@@ -53,6 +55,7 @@ use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
 use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
+use crate::session::sennheiser::run_sennheiser;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
 use crate::session::xiaomi::run_xiaomi;
@@ -126,6 +129,9 @@ pub(crate) enum SessionKind {
     /// Xiaomi or Redmi earbuds, reached over RFCOMM on the Xiaomi service. The model is not known
     /// until the session reads the ids.
     Xiaomi,
+    /// A Sennheiser device, reached over RFCOMM on its control service, never on a channel number.
+    /// The model is not known until the session reads the model id.
+    Sennheiser,
 }
 
 impl SessionKind {
@@ -141,6 +147,9 @@ impl SessionKind {
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
             Self::Xiaomi => LinkProfile::Rfcomm {
                 service: XIAOMI_UUID,
+            },
+            Self::Sennheiser => LinkProfile::Rfcomm {
+                service: SENNHEISER_UUID,
             },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
@@ -175,6 +184,7 @@ impl SessionKind {
             Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
+            Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
         }
     }
 
@@ -194,6 +204,7 @@ impl SessionKind {
             Self::Oppo { .. } => oppo_unreadable(s, error),
             Self::Cambridge => cambridge_unreadable(s, error),
             Self::Xiaomi => xiaomi_unreadable(s, error),
+            Self::Sennheiser => sennheiser_unreadable(s, error),
         }
     }
 }

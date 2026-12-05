@@ -304,6 +304,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(xiaomi) = &s.xiaomi {
         return crate::render_xiaomi::lines(xiaomi);
     }
+    if let Some(sennheiser) = &s.sennheiser {
+        return crate::render_sennheiser::lines(sennheiser);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -384,8 +387,9 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair, Pixel, OPPO-family, Cambridge or Xiaomi device
-    // has none of the Sony noise control and equalizer lines: its own come with `settings_lines`.
+    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair, Pixel, OPPO-family, Cambridge, Xiaomi or
+    // Sennheiser device has none of the Sony noise control and equalizer lines: its own come with
+    // `settings_lines`.
     if s.galaxy.is_none()
         && s.nothing.is_none()
         && s.soundcore.is_none()
@@ -395,6 +399,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         && s.oppo.is_none()
         && s.cambridge.is_none()
         && s.xiaomi.is_none()
+        && s.sennheiser.is_none()
     {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
@@ -460,7 +465,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Soundcore
             | Brand::Bose
             | Brand::CambridgeAudio
-            | Brand::Xiaomi,
+            | Brand::Xiaomi
+            | Brand::Sennheiser,
         )
         | None => model.to_owned(),
     }
@@ -494,7 +500,8 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.pixel.as_ref().map(drop))
         .or(s.oppo.as_ref().map(drop))
         .or(s.cambridge.as_ref().map(drop))
-        .or(s.xiaomi.as_ref().map(drop));
+        .or(s.xiaomi.as_ref().map(drop))
+        .or(s.sennheiser.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()

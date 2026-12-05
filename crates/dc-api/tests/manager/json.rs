@@ -376,6 +376,22 @@ async fn xiaomi_readings() {
     assert_eq!(r["noise_control"]["state"], "unsupported");
 }
 
+// derived-doc: the values are those of the fixture (a real Momentum 4's frames).
+#[tokio::test(start_paused = true)]
+async fn sennheiser_readings() {
+    let r = readings(include_str!("../fixtures/momentum_4_init_derived.txt"), 500).await;
+    assert_names(&r, "battery firmware noise_cancelling adaptive anti_wind");
+    assert_values(
+        &r,
+        "read",
+        &json!({
+            "battery": { "percent": 90 },
+            "noise_cancelling": true, "adaptive": true, "anti_wind": "auto",
+        }),
+    );
+    assert_eq!(r["firmware"]["state"], "unsupported");
+}
+
 // derived-upstream: the values are those of the dcx test
 // bose_status_shows_every_reading_with_freshness, derived from boseBudsSocket.js c7d169b.
 #[tokio::test(start_paused = true)]

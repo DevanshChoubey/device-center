@@ -21,6 +21,7 @@ pub(crate) mod nothing;
 pub(crate) mod oppo;
 pub(crate) mod pixel;
 pub(crate) mod reading;
+pub(crate) mod sennheiser;
 pub(crate) mod sony_v1;
 pub(crate) mod soundcore;
 pub(crate) mod watchdog;

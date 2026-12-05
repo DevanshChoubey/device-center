@@ -1,0 +1,18 @@
+# provenance: derived-doc
+# source: https://github.com/skurtz97/momentum-anc/blob/cc9d4a1ba42e44fbbb64a761ac93d0b0b819fb8b/docs/protocol.md#L72-L80 (the model id, battery, noise cancelling and noise control modes of a real Momentum 4, unchanged) and https://github.com/sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol/blob/63021b546e39ae485d123308ca16fb4adcdcf791/README.md#L241-L243 (the subscription and its answer), read 2026-12-05
+# model: Momentum 4 Wireless
+# address: 02:00:00:00:00:01
+# name: MOMENTUM 4
+# note: the times are ours
+0 out ff 03 00 00 04 95 12 06
+10 in ff 03 00 0d 04 95 13 06 4d 34 41 45 42 54 20 50 52 49 44 45 00
+10 out ff 03 00 01 04 95 00 07 03
+20 in ff 04 00 00 04 95 01 07
+20 out ff 03 00 01 04 95 00 07 0d
+30 in ff 04 00 00 04 95 01 07
+30 out ff 03 00 00 04 95 06 03
+40 in ff 03 00 01 04 95 07 03 5a
+40 out ff 03 00 00 04 95 1a 05
+50 in ff 03 00 01 04 95 1b 05 01
+50 out ff 03 00 00 04 95 1a 01
+60 in ff 03 00 06 04 95 1b 01 01 02 02 00 03 01

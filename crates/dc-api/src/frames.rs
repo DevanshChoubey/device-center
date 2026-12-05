@@ -38,6 +38,8 @@ use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_protocol::nothing::scrub::NothingScrubber;
 use dc_protocol::oppo::scrub::OppoScrubber;
 use dc_protocol::pixel::scrub::PixelScrubber;
+use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::is_vendor_uuid;
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
@@ -445,6 +447,9 @@ impl Transport for Tap {
                     None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
                     None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
                     None if service == XIAOMI_UUID => TapScrubber::Xiaomi(XiaomiScrubber::new()),
+                    None if service == SENNHEISER_UUID => {
+                        TapScrubber::Sennheiser(SennheiserScrubber::new())
+                    }
                     None if is_cambridge && service == SPP_UUID => {
                         TapScrubber::Cambridge(CambridgeScrubber::new())
                     }
@@ -517,6 +522,8 @@ enum TapScrubber {
     Cambridge(CambridgeScrubber),
     /// Xiaomi and Redmi earbuds frames.
     Xiaomi(XiaomiScrubber),
+    /// Sennheiser frames.
+    Sennheiser(SennheiserScrubber),
 }
 
 impl TapScrubber {
@@ -532,6 +539,7 @@ impl TapScrubber {
             TapScrubber::Oppo(s) => s.push(bytes),
             TapScrubber::Cambridge(s) => s.push(bytes),
             TapScrubber::Xiaomi(s) => s.push(bytes),
+            TapScrubber::Sennheiser(s) => s.push(bytes),
         }
     }
 
@@ -547,6 +555,7 @@ impl TapScrubber {
             TapScrubber::Oppo(s) => s.finish(),
             TapScrubber::Cambridge(s) => s.finish(),
             TapScrubber::Xiaomi(s) => s.finish(),
+            TapScrubber::Sennheiser(s) => s.finish(),
         }
     }
 }

@@ -37,6 +37,7 @@ pub mod pause;
 pub mod pixel;
 mod pixel_snapshot;
 mod scan;
+pub mod sennheiser;
 mod session;
 mod snapshot;
 pub mod soundcore;

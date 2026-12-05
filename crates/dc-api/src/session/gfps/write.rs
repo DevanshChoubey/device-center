@@ -244,7 +244,8 @@ impl Session {
             | Setting::Pixel(_)
             | Setting::Oppo(_)
             | Setting::Cambridge(_)
-            | Setting::Xiaomi(_) => {
+            | Setting::Xiaomi(_)
+            | Setting::Sennheiser(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,

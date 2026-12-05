@@ -184,6 +184,10 @@ pub struct DeviceSnapshot {
     /// device the battery, parts and firmware are in the generic fields above and every Sony-only
     /// field is `Unsupported`.
     pub xiaomi: Option<crate::xiaomi::XiaomiReadings>,
+    /// The readings only Sennheiser devices have; `None` on every other device. On such a device
+    /// the battery and parts are in the generic fields above, and the firmware and every Sony-only
+    /// field are `Unsupported`.
+    pub sennheiser: Option<crate::sennheiser::SennheiserReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -256,6 +260,9 @@ impl DeviceSnapshot {
         if let Some(x) = self.xiaomi.as_mut() {
             x.make_stale(since, end_writes);
         }
+        if let Some(h) = self.sennheiser.as_mut() {
+            h.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -311,6 +318,7 @@ impl DeviceSnapshot {
             oppo: None,
             cambridge: None,
             xiaomi: None,
+            sennheiser: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -387,6 +395,8 @@ pub enum Setting {
     Cambridge(crate::cambridge::CambridgeSetting),
     /// A Xiaomi or Redmi setting; only a Xiaomi session accepts it.
     Xiaomi(crate::xiaomi::XiaomiSetting),
+    /// A Sennheiser setting; only a Sennheiser session accepts it.
+    Sennheiser(crate::sennheiser::SennheiserSetting),
 }
 
 /// How a write ended.

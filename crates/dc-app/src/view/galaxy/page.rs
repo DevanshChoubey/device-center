@@ -324,6 +324,7 @@ fn refusal_for<'a>(
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
         | Setting::Xiaomi(_)
+        | Setting::Sennheiser(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
