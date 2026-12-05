@@ -349,10 +349,8 @@ fn about_shows_firmware_2_5_0() {
 fn sound_dark_stale_shows_the_banner_and_disables_the_controls() {
     let mut rig = Rig::state("sound.dark.stale");
     assert!(rig.has("Connection lost at 14:29."));
-    // design/mock/index.html:884 (commit 49b3c2b).
-    assert!(rig.has(
-        "Turn Studio Cans on or bring them closer, then connect them in your Bluetooth settings."
-    ));
+    // derived-doc: design/mock/index.html:1573 `fBanner` (New features, approved 2026-12-05).
+    assert!(rig.has("Turn Studio Cans on or bring them closer, then connect."));
     assert_eq!(rig.sliders().len(), 6);
     assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
     assert!(rig.disabled("Custom"));

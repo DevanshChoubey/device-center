@@ -10,6 +10,7 @@ pub mod bluetooth_settings;
 pub mod boot;
 pub mod core;
 pub mod forgets;
+pub mod link_requests;
 pub mod paint;
 pub mod prefs;
 pub mod route;

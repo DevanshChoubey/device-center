@@ -193,8 +193,9 @@ impl DeviceManager {
     ///
     /// Refusals: [`ApiError::DeviceUnknown`], [`ApiError::WritePending`] (an earlier connect or
     /// disconnect of this device is not answered yet), [`ApiError::NotSupported`] (not on this
-    /// system), [`ApiError::ConnectFailed`], [`ApiError::LinkNotConfirmed`] and
-    /// [`ApiError::Transport`]. Nothing is retried.
+    /// system), [`ApiError::BluetoothOff`], [`ApiError::NoBluetoothAdapter`],
+    /// [`ApiError::ConnectFailed`], [`ApiError::LinkNotConfirmed`] and [`ApiError::Transport`].
+    /// Nothing is retried.
     pub fn connect(&self, id: &DeviceId) -> Ticket<LinkChange> {
         self.change_link(id, true)
     }
@@ -354,9 +355,8 @@ impl Request {
         match error {
             TransportError::NotOnThisPlatform => ApiError::NotSupported { reason: NOT_HERE },
             TransportError::NotPaired => ApiError::DeviceUnknown,
-            TransportError::AdapterMissing | TransportError::AdapterOff => {
-                ApiError::Transport(error.to_string())
-            }
+            TransportError::AdapterOff => ApiError::BluetoothOff,
+            TransportError::AdapterMissing => ApiError::NoBluetoothAdapter,
             TransportError::NotConnected
             | TransportError::ProfileBusy
             | TransportError::Timeout

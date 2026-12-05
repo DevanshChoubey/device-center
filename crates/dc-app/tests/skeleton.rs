@@ -401,8 +401,9 @@ fn the_galaxy_hero_blocks_only_the_parts_still_in_flight() {
     let mut device = rig.device().clone();
     let now = now_of(&rig);
     device.link = LinkState::Connecting;
-    let all = dc_app::view::galaxy::page::page(&device, &dc_app::writes::Writes::default(), &now)
-        .map(|p| p.hero.batteries_loading);
+    let all =
+        dc_app::view::galaxy::page::page(&device, &dc_app::writes::Writes::default(), &now, None)
+            .map(|p| p.hero.batteries_loading);
     assert!(
         all.as_ref()
             .is_some_and(|v| !v.is_empty() && v.iter().all(|b| *b)),
@@ -411,8 +412,9 @@ fn the_galaxy_hero_blocks_only_the_parts_still_in_flight() {
     if let Some(first) = device.battery.first_mut() {
         first.reading = Reading::Error(ReadError::NotReported);
     }
-    let some = dc_app::view::galaxy::page::page(&device, &dc_app::writes::Writes::default(), &now)
-        .map(|p| p.hero.batteries_loading);
+    let some =
+        dc_app::view::galaxy::page::page(&device, &dc_app::writes::Writes::default(), &now, None)
+            .map(|p| p.hero.batteries_loading);
     assert_eq!(
         some.as_ref().map(|v| v.iter().filter(|b| **b).count()),
         all.as_ref().map(|v| v.len().saturating_sub(1)),

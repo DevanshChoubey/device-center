@@ -43,9 +43,11 @@ pub fn show(
     // A state that replaces the settings (the mock's `gs`) opens every page with its banner
     // (mock :913 `gBanner(d) + pageGSub(d)`, :997-1001) and then shows only the About group
     // (mock :1076), so no page can forget either.
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
     let open = status(device)
-        .and_then(|st| gs_banner(device, st))
-        .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+        .and_then(|st| gs_banner(device, st, &now, core.link_request(device.id)))
+        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
     bluetooth_error(ui, core, svgs, pal);
     if gs_about(ui, device, false, svgs, pal) {
         return open;
@@ -85,8 +87,8 @@ fn link_banner_of(
 ) -> Option<Intent> {
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let open = link_banner(device, &now, Scope::Sub(page))
-        .and_then(|n| note_banner(ui, core, (n.tone, &n.bold, &n.rest, n.action), svgs, pal));
+    let open = link_banner(device, &now, Scope::Sub(page), core.link_request(device.id))
+        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
     // G8, G40, as a Sony sub page draws them (`screens::sub`): a sub page has no capsule, so on a
     // live link over values from an earlier one it draws the device page's line, and on a current
     // link a reading it draws that is still from an earlier link is marked the same way. A

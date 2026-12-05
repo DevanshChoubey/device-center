@@ -39,7 +39,7 @@ fn the_bluetooth_and_first_run_states_are_current() {
         let mut rig = Rig::with_radio(rig::add::empty_script(), mode);
         rig.snapshot_in(&dir, &format!("home.{theme}.first-run.app"));
         results.extend(rig.take_snapshot_results());
-        // A link lost: the card on Home and the banner on the page offer the panel (P0-3).
+        // A link lost: the card on Home and the banner on the page offer Connect (`cBtn`).
         let mut rig = Rig::state(&format!("home.{theme}.stale"));
         rig.with_panel("gnome-control-center");
         rig.snapshot_in(&dir, &format!("home.{theme}.stale.bt.app"));
@@ -48,9 +48,14 @@ fn the_bluetooth_and_first_run_states_are_current() {
         rig.with_panel("gnome-control-center");
         rig.snapshot_in(&dir, &format!("headphones.{theme}.stale.bt.app"));
         results.extend(rig.take_snapshot_results());
-        // The panel did not open: an error banner says so and what to do instead.
-        let mut rig = Rig::state(&format!("headphones.{theme}.stale"));
+        // The panel did not open: an error banner says so and what to do instead. Connect
+        // replaced the hand-off on a lost link; a connect that failed offers it again (`fBanner`,
+        // New features, approved 2026-12-05).
+        let mut rig = Rig::state_probed(&format!("headphones.{theme}.stale"));
         rig.with_panel("dc-no-such-panel");
+        rig.answer_links(dc_api::testing::LinkAnswer::Fail);
+        rig.click("Connect");
+        rig.advance_ms(500);
         rig.click("Open Bluetooth settings");
         rig.wait_until_shown("Bluetooth settings did not open");
         rig.snapshot_in(&dir, &format!("headphones.{theme}.stale.bt-error.app"));

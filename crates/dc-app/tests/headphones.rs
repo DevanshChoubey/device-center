@@ -323,10 +323,9 @@ fn stale_disables_controls() {
         assert!(rig.disabled(mode), "{mode} takes clicks on a lost link");
     }
     assert!(rig.has("Connection lost at 14:29."));
-    // design/mock/index.html:884 (commit 49b3c2b): the way forward is the Bluetooth settings.
-    assert!(rig.has(
-        "Turn Studio Cans on or bring them closer, then connect them in your Bluetooth settings."
-    ));
+    // derived-doc: design/mock/index.html:1573 `fBanner` (New features, approved 2026-12-05):
+    // the way forward is Connect.
+    assert!(rig.has("Turn Studio Cans on or bring them closer, then connect."));
     assert!(rig.has("Changes are off while not connected."));
     // The last known mode is still marked, as the last known one.
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
@@ -586,12 +585,14 @@ fn a_frame_without_a_mode_line_leaves_none_of_an_earlier_frame() {
 }
 
 #[test]
-fn the_default_page_cannot_scroll_as_far_as_the_capsule_without_the_connection_row() {
-    // G39: the page with Forget and without Connection (G4) is 122 px past the window at
-    // 1140 x 780; the mock's has the Connection row, 54 px more, and reaches 176.
+fn the_default_page_scrolls_as_far_as_the_capsule_with_the_disconnect_row() {
+    // G39: the page with Forget and without Connection (G4) was 122 px past the window at
+    // 1140 x 780, short of the capsule's 150 px. The Disconnect row above Forget
+    // (design/mock/index.html `discRow`, New features, approved 2026-12-05) adds a two-line row,
+    // so the default page now reaches the capsule, as the mock's does.
     let mut rig = Rig::state("headphones.dark");
     rig.scroll(500.0);
-    assert_eq!(rig.count("Page title: Studio Cans"), 0);
+    assert_eq!(rig.count("Page title: Studio Cans"), 1);
     let (_, content) = rig.screen_probe().expect("the page was drawn");
     assert_eq!(content.bottom(), 780.0 - 48.0, "scrolled to the end");
 }
@@ -924,14 +925,24 @@ fn now_of(rig: &Rig) -> dc_app::view::time::Now {
 // edge, with the banner's own top margin between.
 #[test]
 fn the_banner_button_does_not_move_the_page_below_it() {
+    // The lost link's banner has one button, Connect, panel or not (`fBanner`, New features,
+    // approved 2026-12-05): the page below it stays where it is.
     let plain = Rig::state("headphones.dark.stale");
-    let mut with = Rig::state("headphones.dark.stale");
-    with.with_panel("dc-no-such-panel");
+    let mut stale = Rig::state("headphones.dark.stale");
+    stale.with_panel("dc-no-such-panel");
     let below = |rig: &Rig| rig.rect_of("Listening mode").top();
-    assert_eq!(below(&with), below(&plain));
+    assert_eq!(below(&stale), below(&plain));
+    // A connect that failed offers "Try again" and the settings, which wrap into two rows
+    // (`.banner .f-acts { max-width: 180px }`); the error banner of a panel that did not open
+    // comes below that banner, never over it.
+    let mut with = Rig::state_probed("headphones.dark.stale");
+    with.with_panel("dc-no-such-panel");
+    with.answer_links(dc_api::testing::LinkAnswer::Fail);
+    with.click("Connect");
+    with.advance_ms(500);
     with.click("Open Bluetooth settings");
     with.wait_until_shown("Bluetooth settings did not open");
-    let banner = with.rect_containing("Connection lost at 14:29.");
+    let banner = with.rect_containing("Could not connect to Studio Cans.");
     let error = with.rect_containing("Bluetooth settings did not open");
     assert!(
         error.top() >= banner.bottom(),

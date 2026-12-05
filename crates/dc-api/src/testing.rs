@@ -133,12 +133,32 @@ pub fn recorded(
     Ok(Arc::new(replayed_device(fixture_text, options)?))
 }
 
-/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`].
+/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`], and
+/// how the OS answers its connects and disconnects ([`ForgetProbe::answer_links`]).
 #[derive(Debug, Clone, Default)]
 pub struct ForgetProbe {
     calls: Arc<AtomicUsize>,
     refuse: Arc<AtomicBool>,
     keep_listed: Arc<AtomicBool>,
+    links: Arc<std::sync::Mutex<LinkAnswer>>,
+}
+
+/// How a probed transport's OS answers a connect or a disconnect.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LinkAnswer {
+    /// As the recorded device does: the device connects or disconnects, and the OS reports it.
+    #[default]
+    Os,
+    /// The call never answers (a request that is still waiting).
+    Hang,
+    /// The call fails as if the device did not answer.
+    Fail,
+    /// The call fails because the Bluetooth adapter is off.
+    BluetoothOff,
+    /// The call fails because there is no Bluetooth adapter.
+    NoAdapter,
+    /// The call fails because this system cannot connect devices.
+    NotHere,
 }
 
 impl ForgetProbe {
@@ -159,6 +179,45 @@ impl ForgetProbe {
     /// open for as long as a test wants to look at it.
     pub fn keep_listed(&self, on: bool) {
         self.keep_listed.store(on, Ordering::SeqCst);
+    }
+
+    /// Makes the OS answer every later connect and disconnect this way.
+    pub fn answer_links(&self, answer: LinkAnswer) {
+        *self
+            .links
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = answer;
+    }
+
+    fn link_answer(&self) -> LinkAnswer {
+        *self
+            .links
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Replayed {
+    /// A connect (`connect`) or disconnect as the probe says the OS answers it.
+    fn change_link(
+        &self,
+        addr: BtAddr,
+        connect: bool,
+    ) -> BoxFuture<'_, Result<(), TransportError>> {
+        let answer = self
+            .probe
+            .as_ref()
+            .map_or(LinkAnswer::Os, ForgetProbe::link_answer);
+        let failure = match answer {
+            LinkAnswer::Os if connect => return self.inner.connect(addr),
+            LinkAnswer::Os => return self.inner.disconnect(addr),
+            LinkAnswer::Hang => return Box::pin(std::future::pending()),
+            LinkAnswer::Fail => TransportError::Timeout,
+            LinkAnswer::BluetoothOff => TransportError::AdapterOff,
+            LinkAnswer::NoAdapter => TransportError::AdapterMissing,
+            LinkAnswer::NotHere => TransportError::NotOnThisPlatform,
+        };
+        Box::pin(async move { Err(failure) })
     }
 }
 
@@ -443,11 +502,11 @@ impl Transport for Replayed {
     }
 
     fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
-        self.inner.connect(addr)
+        self.change_link(addr, true)
     }
 
     fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
-        self.inner.disconnect(addr)
+        self.change_link(addr, false)
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {

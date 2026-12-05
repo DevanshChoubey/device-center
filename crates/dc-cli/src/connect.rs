@@ -66,5 +66,17 @@ mod tests {
             api_error(&s, &unconfirmed),
             format!("The system did not report {device} disconnected in time. Check `dcx list`.")
         );
+        assert_eq!(
+            api_error(&s, &ApiError::BluetoothOff),
+            format!(
+                "Bluetooth is off, so {device} was not changed. Turn Bluetooth on and try again."
+            )
+        );
+        assert_eq!(
+            api_error(&s, &ApiError::NoBluetoothAdapter),
+            format!(
+                "No Bluetooth adapter was found on this computer, so {device} was not changed."
+            )
+        );
     }
 }

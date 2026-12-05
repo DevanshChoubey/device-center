@@ -543,6 +543,11 @@ impl Rig {
         self.probe.keep_listed(true);
     }
 
+    /// How the OS answers every later connect and disconnect (a rig of [`Rig::state_probed`]).
+    pub fn answer_links(&self, answer: dc_api::testing::LinkAnswer) {
+        self.probe.answer_links(answer);
+    }
+
     /// Makes the transport refuse every later forget, as the OS would (a rig of
     /// [`Rig::state_probed`]).
     pub fn refuse_forgets(&self) {
@@ -1187,7 +1192,8 @@ impl Rig {
         self.harness.run_steps(60);
         // The pointer is not part of the page (it would show in a snapshot).
         self.harness.remove_cursor();
-        self.settle();
+        // A page can be scrolled while something on it waits (a disconnect's spinner).
+        self.settle_spinning();
     }
 
     /// Goes to a page of the XM4 or the app.
@@ -1376,7 +1382,8 @@ impl Rig {
         }
     }
 
-    /// Whether a write is pending: the segment that waits for the device draws a spinner.
+    /// Whether a write or a disconnect is pending: what waits for the device or the OS draws a
+    /// spinner.
     fn a_spinner_is_shown(&self) -> bool {
         // A skeleton that sweeps asks for a frame about 16 ms later; egui takes the frame step
         // off that wait, so under the harness's 0.25 s step it is a frame after every frame.
@@ -1386,6 +1393,8 @@ impl Rig {
         let core = self.harness.state().core();
         core.devices().iter().any(|d| {
             core.write_pending(d.id)
+                // The Disconnect row's "Disconnecting…" turns while the OS has not answered.
+                || core.link_request(d.id) == Some(dc_app::link_requests::LinkRequest::Disconnecting)
                 || matches!(
                     &d.listening,
                     Reading::Value {
