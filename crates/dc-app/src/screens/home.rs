@@ -843,6 +843,40 @@ mod tests {
     }
 
     #[test]
+    fn no_panel_no_button_and_a_live_card_never_has_one() {
+        // docs/m2-mock-gaps.md G56: a button that cannot act is never drawn.
+        let (h, _) = harness_with(vec![gym_buds()], false, true);
+        assert!(
+            h.query_by_label_contains("Open Bluetooth settings")
+                .is_none()
+        );
+        // derived-doc: design/mock/index.html:870 `cBtn` only on `off` and `stale` cards (New
+        // features, approved 2026-12-05): a connected card and a reconnecting one have neither
+        // Connect nor the settings button (an attempt is running), and neither has a card whose
+        // connect is pending.
+        let mut reconnecting = studio_cans(72);
+        reconnecting.link = dc_core::LinkState::Reconnecting {
+            lost_at: crate::view::fixtures::at("2026-11-25T14:29:00Z"),
+        };
+        reconnecting.make_stale(crate::view::fixtures::at("2026-11-25T14:29:00Z"));
+        let none = |h: &Harness<'static>| {
+            assert!(
+                h.query_by_label_contains("Open Bluetooth settings")
+                    .is_none()
+            );
+            // A card's Connect and Try again buttons are named "… to this computer".
+            assert!(h.query_by_label_contains("to this computer").is_none());
+            assert!(h.query_by_label("Connect").is_none());
+            assert!(h.query_by_label_contains("Try again").is_none());
+        };
+        let (h, _) = harness_with(vec![commute_buds(), reconnecting], true, true);
+        none(&h);
+        let (h, _) =
+            harness_requested(vec![lost_cans()], true, true, Some(LinkRequest::Connecting));
+        none(&h);
+    }
+
+    #[test]
     fn the_pills_are_named_and_an_unknown_case_has_none() {
         // derived-doc: design/mock/index.html `mini()`, commit 49b3c2b, NOTES.md "Names": "Case
         // 82%", "Right battery not reported"; the unknown case is left out.
