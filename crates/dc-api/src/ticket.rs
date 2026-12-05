@@ -69,6 +69,7 @@ impl<T> Ticket<T> {
     }
 
     /// The answer, for a task.
+    #[cfg(unix)]
     pub(crate) async fn answer(self) -> Result<T, ApiError> {
         loop {
             if let Some(answer) = self.slot.lock().take() {

@@ -8,7 +8,7 @@ use std::time::Duration;
 use dc_core::DeviceId;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, warn};
@@ -70,12 +70,7 @@ async fn accept(
                 }
             },
         };
-        if !stream.peer_cred().is_ok_and(|c| c.uid() == our_uid()) {
-            warn!("refused a connection from another user");
-            continue;
-        }
-        let Ok(permit) = Arc::clone(&free).try_acquire_owned() else {
-            warn!("refused a connection: too many are open");
+        let Some(permit) = admit(&stream, &free) else {
             continue;
         };
         let (manager, show) = (Arc::clone(manager), Arc::clone(show));
@@ -86,6 +81,19 @@ async fn accept(
             }
         });
     }
+}
+
+/// Lets in a client of the same user while there is room.
+fn admit(stream: &UnixStream, free: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
+    if !stream.peer_cred().is_ok_and(|c| c.uid() == our_uid()) {
+        warn!("refused a connection from another user");
+        return None;
+    }
+    let permit = Arc::clone(free).try_acquire_owned().ok();
+    if permit.is_none() {
+        warn!("refused a connection: too many are open");
+    }
+    permit
 }
 
 /// A sensitive action waiting for the user's answer.

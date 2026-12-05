@@ -114,3 +114,33 @@ fn has_unknown(value: &serde_json::Value) -> bool {
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        /// Damaged requests are refused or read as another request, and never panic (rule D5).
+        #[test]
+        fn any_bytes_can_be_read(
+            at in any::<prop::sample::Index>(),
+            put in prop::collection::vec(any::<u8>(), 0..8),
+            cut in any::<bool>(),
+        ) {
+            let call = Call::Set(DeviceId::from_bytes([7; 16]), Setting::EqBands([1; 6]));
+            let mut bytes = serde_json::to_vec(&Request { id: 1, call }).unwrap();
+            let at = at.index(bytes.len());
+            if cut {
+                bytes.truncate(at);
+            }
+            let end = at.saturating_add(put.len()).min(bytes.len());
+            bytes.splice(at..end, put);
+            let mut message = u32::try_from(bytes.len()).unwrap().to_be_bytes().to_vec();
+            message.extend(bytes);
+            let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let _ = runtime.block_on(read_request(&mut message.as_slice()));
+        }
+    }
+}

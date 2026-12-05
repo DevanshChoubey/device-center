@@ -1059,6 +1059,7 @@ dependencies = [
  "dc-protocol",
  "dc-transport",
  "getrandom",
+ "proptest",
  "rustix 1.1.6",
  "serde",
  "serde_json",

@@ -7,6 +7,11 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- While the app runs, `dcx` list, status, watch, set, connect and disconnect go through it, so both can be used
+  at once (Linux only, not checked on a real device). Both must be the same version. `dcx` from outside a
+  Flatpak probably does not find the app inside it.
+- Starting the app a second time brings its window to the front (Linux and macOS; on Wayland the desktop may
+  only mark the window).
 - `dcx list`, `dcx status` and `dcx watch` print JSON with `--json` (`docs/json.md`).
 - `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
   counts once the system reports it, and a disconnected device stays paired.
@@ -24,6 +29,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
+- Only programs of the same user can connect to the app, through a Unix socket; no network port is opened.
+  Forgetting a device that way needs a confirmation code the app made for it, valid once and for 60 seconds.
 - Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
   switching and everything else are refused. When a device refuses a change, `dcx` says why
   (`docs/gfps-id-audit.md`).
