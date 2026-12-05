@@ -1,7 +1,9 @@
 //! The local connection between `dcx` and the running app.
 //!
 //! Only one program can hold a device's control channel. The app that runs listens on a Unix
-//! socket in the user's own runtime directory, and `dcx` asks it instead of Bluetooth. Only a
+//! socket in the user's own runtime directory (`place`), and `dcx` asks it instead of
+//! Bluetooth. The messages, limits and shutdown order (`client`, `server`, `wire`) do not depend
+//! on the system; only the listening end and the user check do. Only a
 //! process of the same user can connect; both ends check that with the operating system. No
 //! network port is opened (rule D6).
 //!
