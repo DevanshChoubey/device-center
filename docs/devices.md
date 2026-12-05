@@ -32,6 +32,12 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
 | Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dcx` only (the app lists battery and link) |
 | Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
+| Earbuds | OnePlus | Buds 4 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; `dcx` reads its settings and changes none |
+| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -396,6 +402,22 @@ version and date in the table above.
 5. Observed fixture. Commit it as `crates/dc-api/tests/fixtures/gfps_<model>_observed.txt` with
    `provenance: observed`, model, firmware, OS and date; add one replay test; mark the row
    Verified (Linux) in the table above.
+
+## Hardware checklist: OPPO-family earbuds (OnePlus and Realme, Linux)
+
+Manual checks for the first owner of any model in the table above. Record firmware, OS, BlueZ
+version and date, run `dcx record <id> --out <scratch>/oppo.txt`, and commit it as an observed
+fixture.
+
+- Does the product id match the table (`dcx status` shows "Realme Buds Air 7" and not the family
+  label)?
+- Are bytes 2 and 3 of every frame `00 00`?
+- Is battery level 0 ever sent for a part that is present?
+- Does a push carry only the parts that changed?
+- Does each write confirm within 5 s (`dcx set <id> oppo game-mode on`)? Real earbuds were seen doing so
+  (`docs/oppo-id-audit.md`), but never with this app.
+- Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
+  seconds after connecting would mean that the model wants its time request (`0500`) answered.
 
 ## Hardware checklist: Linux transport (BlueZ)
 

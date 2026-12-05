@@ -290,6 +290,28 @@ async fn pixel_readings() {
     );
 }
 
+// derived-upstream: the values are those of the fixture header.
+#[tokio::test(start_paused = true)]
+async fn oppo_readings() {
+    let r = readings(include_str!("../fixtures/oppo_air7_init_derived.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control equalizer bass_level \
+         dynamic_bass vocal_enhancement wind_noise_reduction spatial_audio high_res_audio \
+         game_mode in_ear_detection dual_connection auto_answer",
+    );
+    assert_values(
+        &r,
+        "read",
+        &json!({
+            "battery_left": { "percent": 72, "charging": false },
+            "battery_right": { "percent": 65, "charging": true },
+            "firmware": "1.2.3.4", "noise_control": "noise-cancelling-high",
+            "equalizer": "deep-bass", "game_mode": false,
+        }),
+    );
+}
+
 // derived-upstream: the values are those of the dcx test
 // bose_status_shows_every_reading_with_freshness, derived from boseBudsSocket.js c7d169b.
 #[tokio::test(start_paused = true)]

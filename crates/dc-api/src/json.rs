@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
+use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
 use crate::soundcore::{
     AmbientMode, EqState, Flag, Gesture, GestureAction, HearIdKind, NcMode, Press, RefreshRate,
@@ -113,7 +114,7 @@ macro_rules! words {
 words! {
     Brand {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
-        Soundcore: "soundcore", Bose: "bose",
+        Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -159,6 +160,10 @@ words! {
         Balanced: "balanced", VocalBoost: "vocal-boost", Clarity: "clarity",
         LastSaved: "last-saved", Custom: "custom",
     };
+    OppoEqPreset {
+        Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass",
+        Bass: "bass",
+    } Unknown;
     NothingNoise {
         Off: "off", Transparency: "transparency", NoiseCancelling: "noise-cancelling",
         AncLow: "noise-cancelling-low", AncMid: "noise-cancelling-mid",
@@ -218,6 +223,7 @@ macro_rules! values {
 values! {
     bool: |v| json!(v);
     u8: |v| json!(v);
+    i8: |v| json!(v);
     u32: |v| json!(v);
     String: |v| json!(v);
     Battery: |v| match v.charging {
@@ -252,6 +258,18 @@ values! {
         crate::pixel::AncState::Unknown(raw) => json!({ "unknown": raw }),
     };
     EqBands: |v| json!({ "tenths_of_db": v.tenths() });
+    crate::oppo::NoiseMode: |v| match v {
+        crate::oppo::NoiseMode::Off => json!("off"),
+        crate::oppo::NoiseMode::Transparency => json!("transparency"),
+        crate::oppo::NoiseMode::Adaptive => json!("adaptive"),
+        crate::oppo::NoiseMode::NoiseCancelling { level } => json!(match level {
+            None => "noise-cancelling",
+            Some(AncLevel::Auto) => "noise-cancelling-auto",
+            Some(AncLevel::Low) => "noise-cancelling-low",
+            Some(AncLevel::Mid) => "noise-cancelling-mid",
+            Some(AncLevel::High) => "noise-cancelling-high",
+        }),
+    };
     EnhancedBass: |v| json!({ "enabled": v.enabled, "level": v.level });
     EqState: |v| match v {
         EqState::Preset(preset) => json!({ "preset": preset.json() }),
@@ -391,6 +409,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         nothing(&mut r, n);
     } else if let Some(c) = &s.soundcore {
         soundcore(&mut r, c);
+    } else if let Some(o) = &s.oppo {
+        oppo(&mut r, o);
     } else {
         sony(&mut r, s);
     }
@@ -459,6 +479,21 @@ fn pixel(r: &mut Readings, p: &PixelReadings) {
     r.setting("equalizer", &p.eq);
     r.value("equalizer_preset", &p.eq_preset);
     r.value("last_saved_equalizer", &p.last_saved_eq);
+}
+
+fn oppo(r: &mut Readings, o: &OppoReadings) {
+    r.setting("noise_control", &o.noise_control);
+    r.setting("equalizer", &o.eq_preset);
+    r.setting("bass_level", &o.bass_level);
+    r.setting("dynamic_bass", &o.dynamic_bass);
+    r.setting("vocal_enhancement", &o.vocal_enhancement);
+    r.setting("wind_noise_reduction", &o.wind_noise);
+    r.setting("spatial_audio", &o.spatial_audio);
+    r.setting("high_res_audio", &o.high_res);
+    r.setting("game_mode", &o.game_mode);
+    r.setting("in_ear_detection", &o.in_ear_detection);
+    r.setting("dual_connection", &o.dual_connection);
+    r.setting("auto_answer", &o.auto_answer);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

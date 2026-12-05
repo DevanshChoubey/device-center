@@ -172,6 +172,10 @@ pub struct DeviceSnapshot {
     /// Pair device the battery, parts, class and firmware are in the generic fields above and
     /// every Sony-only field is `Unsupported`.
     pub gfps: Option<GfpsReadings>,
+    /// The readings only OPPO-family earbuds have (`OnePlus`, Realme); `None` on every other
+    /// device. On such a device the battery, parts and firmware are in the generic fields above
+    /// and every Sony-only field is `Unsupported`.
+    pub oppo: Option<crate::oppo::OppoReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -235,6 +239,9 @@ impl DeviceSnapshot {
             stale(&mut g.noise_modes, since);
             stale(&mut g.model_id, since);
         }
+        if let Some(o) = self.oppo.as_mut() {
+            o.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -287,6 +294,7 @@ impl DeviceSnapshot {
             soundcore: None,
             bose: None,
             gfps: None,
+            oppo: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -357,6 +365,8 @@ pub enum Setting {
     Bose(BoseSetting),
     /// A Google Fast Pair setting; only a Fast Pair session accepts it.
     Gfps(GfpsSetting),
+    /// An OPPO-family setting; only an OPPO-family session accepts it.
+    Oppo(crate::oppo::OppoSetting),
 }
 
 /// How a write ended.

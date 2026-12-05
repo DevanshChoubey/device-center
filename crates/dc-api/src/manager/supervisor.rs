@@ -42,11 +42,13 @@ use crate::bose_snapshot::bose_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
+use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::session::bose::run_bose;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
+use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
@@ -108,6 +110,12 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
+    /// model is not known until the session reads the product id.
+    Oppo {
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
 }
 
 impl SessionKind {
@@ -119,6 +127,7 @@ impl SessionKind {
             | Self::Galaxy { profile, .. }
             | Self::Nothing { profile, .. }
             | Self::Soundcore { profile, .. }
+            | Self::Oppo { profile }
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
             Self::Bose { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
@@ -148,6 +157,7 @@ impl SessionKind {
             }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
+            Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
         }
     }
 
@@ -164,6 +174,7 @@ impl SessionKind {
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
             Self::Bose { model } => bose_unreadable(s, model, error),
             Self::Gfps { .. } => gfps_unreadable(s, error),
+            Self::Oppo { .. } => oppo_unreadable(s, error),
         }
     }
 }

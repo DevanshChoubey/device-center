@@ -1,0 +1,695 @@
+//! Confirmed writes: SET once, read back, confirm only what the device reports.
+
+use dc_core::ReadError;
+use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
+use tokio::sync::oneshot;
+
+use super::*;
+use crate::oppo::OppoSetting;
+
+/// The Air 7's feature ids in its table order, as the init asks for them.
+const AIR7_IDS: [u8; 9] = [0x04, 0x06, 0x11, 0x1a, 0x09, 0x1b, 0x18, 0x1d, 0x08];
+
+fn oppo(s: &DeviceSnapshot) -> &crate::oppo::OppoReadings {
+    s.oppo.as_ref().unwrap()
+}
+
+fn transparency() -> NoiseMode {
+    NoiseMode::Transparency
+}
+
+fn high() -> NoiseMode {
+    NoiseMode::NoiseCancelling {
+        level: Some(AncLevel::High),
+    }
+}
+
+/// A SET step answered by the acknowledgement `ack`; the first of a write is sent at `at`.
+fn set_step(command: u16, payload: &[u8], ack: &[u8], at: Option<u64>) -> Step {
+    let mut s = step(command, payload, ack);
+    s.at = at;
+    s
+}
+
+fn noise_get(reply: Option<&[u8]>) -> Step {
+    let mut s = step(0x010C, &[1, 1], &[]);
+    s.reply = reply.map(<[u8]>::to_vec);
+    s
+}
+
+/// The Air 7's feature GET with `game` and `spatial` as given and the rest on.
+fn air7_features(game: u8, spatial: u8) -> (Vec<u8>, Vec<u8>) {
+    let pairs: Vec<(u8, u8)> = AIR7_IDS
+        .iter()
+        .map(|id| {
+            let on = match *id {
+                0x06 => game,
+                0x1b => spatial,
+                _ => 1,
+            };
+            (*id, on)
+        })
+        .collect();
+    (feature_request(&AIR7_IDS), feature_reply(&pairs))
+}
+
+/// The read-back of noise control again, a second after each answer: what it asks for until the 5 s are over.
+fn asked_again(
+    mut script: Script,
+    command: u16,
+    request: &[u8],
+    reply: &[u8],
+    first: u64,
+) -> Script {
+    for i in 0_u64..4 {
+        let mut again = step(command, request, reply);
+        again.at = Some(first.saturating_add(i.saturating_mul(1010)));
+        script = script.push_step(again);
+    }
+    script
+}
+
+async fn write(
+    script: &Script,
+    setting: OppoSetting,
+) -> (Harness, Result<WriteOutcome, ApiError>, DeviceSnapshot) {
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let outcome = h.set(Setting::Oppo(setting)).await.await.unwrap();
+    let s = h.state.borrow().clone();
+    (h, outcome, s)
+}
+
+async fn refused(script: &Script, setting: OppoSetting) -> ApiError {
+    let (h, outcome, _) = write(script, setting).await;
+    // nothing but the init went out (lockstep)
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    outcome.unwrap_err()
+}
+
+#[tokio::test(start_paused = true)]
+async fn air7_transparency_confirms_on_read_back() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 9
+    assert!(
+        script
+            .text()
+            .contains("out aa 0a 00 00 04 04 09 03 00 01 01 02")
+    );
+    let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).noise_control,
+        confirmed(transparency(), snapshot_at(1030))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn buds4_transparency_confirms_on_event_bytes() {
+    // the SET carries 04, the earbuds report [00 01]
+    let script = Script::buds4()
+        .push_step(set_step(0x0404, &[1, 1, 4], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 0, 1])));
+    let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).noise_control,
+        confirmed(transparency(), snapshot_at(1030))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn buds4_read_back_of_the_set_bytes_is_not_a_confirmation() {
+    // [04] is what we sent, not what Buds 4 report: it names no mode
+    let script = Script::buds4()
+        .push_step(set_step(0x0404, &[1, 1, 4], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 4])));
+    let (_h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Error(ReadError::InvalidValue {
+            what: "noise control",
+            raw: 4
+        })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_back_of_another_value_is_not_confirmed_and_shown() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 8])));
+    let script = asked_again(script, 0x010C, &[1, 1], &[0, 1, 1, 8], 2030);
+    let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(oppo(&s).noise_control, confirmed(high(), snapshot_at(5070)));
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn empty_ack_payload_still_reads_back() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    let (h, outcome, _) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_read_back_within_5s_is_not_confirmed_and_nothing_is_resent() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(None));
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let rx = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    // during the window the reading shows the last confirmed value and the pending request
+    let s = h
+        .until("the write is pending", |s| {
+            matches!(
+                s.oppo.as_ref().map(|o| &o.noise_control),
+                Some(Reading::Value {
+                    value: WriteState::Pending { .. },
+                    ..
+                })
+            )
+        })
+        .await;
+    let Reading::Value { value, .. } = &oppo(&s).noise_control else {
+        panic!("not a value");
+    };
+    assert_eq!(
+        *value,
+        WriteState::Pending {
+            requested: transparency(),
+            last_confirmed: high(),
+            since: ms(1000)
+        }
+    );
+    assert_eq!(*value.shown(), high());
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: transparency(),
+                last_confirmed: high()
+            },
+            freshness: snapshot_at(110)
+        }
+    );
+    h.at(9000).await;
+    // a re-sent SET or GET would be an extra write: a mismatch
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn push_within_window_confirms() {
+    let mut script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(None));
+    // derived-upstream: `_parseNotificationEvent` :420-505, event 03 [01 01 02] reports
+    // transparency on this family
+    script.pushes.push((1200, raw(0x0204, 0, &[3, 1, 1, 2])));
+    let (_h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).noise_control,
+        confirmed(transparency(), live_at(1200))
+    );
+}
+
+// The write is decided once, after its read-back, by the value the earbuds report last (the
+// read-back is matched to the SET by its sequence number and comes after it): an old value pushed
+// while the SET waits for its acknowledgement does not end the write. Our deviation, recorded in
+// the report (review M1).
+#[tokio::test(start_paused = true)]
+async fn an_old_value_pushed_before_the_read_back_does_not_end_the_write() {
+    let mut script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    // the earbuds still report noise cancelling high (event 08) 5 ms after the SET
+    script.pushes.push((1005, raw(0x0204, 0, &[3, 1, 1, 0x08])));
+    let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).noise_control,
+        confirmed(transparency(), snapshot_at(1030))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+fn air7_ids_with(game: u8, spatial: u8) -> Step {
+    let (request, reply) = air7_features(game, spatial);
+    step(0x010D, &request, &reply)
+}
+
+#[tokio::test(start_paused = true)]
+async fn feature_write_reads_back_model_list() {
+    let script = Script::air7()
+        .push_step(set_step(0x0403, &[0x06, 1], &[0], Some(1000)))
+        .push_step(air7_ids_with(1, 1));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::GameMode, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).game_mode, confirmed(true, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn spatial_sends_the_switch_alone() {
+    // observed: a Realme Buds Air 7 Pro takes 0x0403 [1b v] alone (QuickBuds issue 9, 2026-10-07); upstream
+    // also sends 0x041E (opoBudsSocket.js :954-961)
+    let mut script = Script::air7();
+    let (request, reply) = air7_features(1, 0);
+    script.reply(0x010D, &reply);
+    assert_eq!(request, feature_request(&AIR7_IDS));
+    let script = script
+        .push_step(set_step(0x0403, &[0x1b, 1], &[0], Some(1000)))
+        .push_step(air7_ids_with(1, 1));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn eq_preset_write_confirms() {
+    let script = Script::air7()
+        .push_step(set_step(0x0406, &[2], &[0], Some(1000)))
+        .push_step(step(0x010F, &[], &[0, 2]));
+    let (_h, outcome, s) = write(&script, OppoSetting::EqPreset(OppoEqPreset::Vocal)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).eq_preset,
+        confirmed(OppoEqPreset::Vocal, snapshot_at(1030))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bass_level_write_confirms() {
+    // derived-upstream: opoBudsSocket.js `setBassLevel` :625-640: [fb 05 level]
+    let script = Script::buds4()
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], Some(1000)))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]));
+    let (_h, outcome, s) = write(&script, OppoSetting::BassLevel(3)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).bass_level, confirmed(3i8, snapshot_at(1030)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn bass_refused_while_dynamic_bass_is_off() {
+    // opoBudsDevice.js:790-796: the bass level needs dynamic bass on
+    let mut script = Script::buds4();
+    script.reply(
+        0x010D,
+        &feature_reply(&[
+            (0x04, 1),
+            (0x06, 1),
+            (0x11, 0),
+            (0x1b, 1),
+            (0x18, 1),
+            (0x1d, 0),
+        ]),
+    );
+    assert_eq!(
+        refused(&script, OppoSetting::BassLevel(2)).await,
+        ApiError::NotSupported {
+            reason: "the bass level can only be changed while dynamic bass is on"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bass_refused_while_dynamic_bass_is_unknown() {
+    let mut script = Script::buds4();
+    script.no_reply(0x010D);
+    assert_eq!(
+        refused(&script, OppoSetting::BassLevel(2)).await,
+        ApiError::StateUnknown {
+            feature: "dynamic bass"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bass_refused_on_a_model_without_it() {
+    assert_eq!(
+        refused(&Script::air7(), OppoSetting::BassLevel(2)).await,
+        ApiError::FeatureNotOnModel {
+            feature: "bass level",
+            model: "Buds Air 7"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bass_out_of_range_refused() {
+    for level in [6, -6, i8::MAX, i8::MIN] {
+        assert_eq!(
+            refused(&Script::buds4(), OppoSetting::BassLevel(level)).await,
+            ApiError::InvalidValue { what: "bass level" }
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn eq_unknown_preset_refused() {
+    assert_eq!(
+        refused(
+            &Script::air7(),
+            OppoSetting::EqPreset(OppoEqPreset::Unknown(9))
+        )
+        .await,
+        ApiError::InvalidValue {
+            what: "equalizer preset"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn eq_preset_not_on_model_refused() {
+    assert_eq!(
+        refused(
+            &Script::buds4(),
+            OppoSetting::EqPreset(OppoEqPreset::DeepBass)
+        )
+        .await,
+        ApiError::InvalidValue {
+            what: "equalizer preset"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn noise_mode_not_on_model_refused() {
+    assert_eq!(
+        refused(
+            &Script::air7(),
+            OppoSetting::NoiseControl(NoiseMode::Adaptive)
+        )
+        .await,
+        ApiError::InvalidValue {
+            what: "noise control mode"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn feature_not_on_model_refused() {
+    assert_eq!(
+        refused(
+            &Script::air8(),
+            OppoSetting::Switch(Feature::VocalEnhancement, true)
+        )
+        .await,
+        ApiError::FeatureNotOnModel {
+            feature: "vocal enhancement",
+            model: "Buds Air 8"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_on_unknown_model_refused() {
+    let mut h = start(&Script::unlisted().text(), None).await;
+    h.until("unsupported", |s| {
+        s.oppo
+            .as_ref()
+            .is_some_and(|o| matches!(o.game_mode, Reading::Unsupported { .. }))
+    })
+    .await;
+    let outcome = h
+        .set(Setting::Oppo(OppoSetting::Switch(Feature::GameMode, true)))
+        .await
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome,
+        Err(ApiError::NotSupported {
+            reason: "this OPPO-family model is not in the model table"
+        })
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_on_an_unread_setting_refused() {
+    let mut script = Script::air7();
+    script.no_reply(0x010C);
+    assert_eq!(
+        refused(&script, OppoSetting::NoiseControl(transparency())).await,
+        ApiError::StateUnknown {
+            feature: "noise control"
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_brands_setting_refused() {
+    let mut h = start(&Script::air7().text(), None).await;
+    h.init_done().await;
+    let outcome = h.set(Setting::Dsee(true)).await.await.unwrap();
+    assert_eq!(
+        outcome,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Sony headphone settings",
+            model: "Buds Air 7"
+        })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_write_is_refused_while_one_waits() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let first = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    let second = h
+        .set(Setting::Oppo(OppoSetting::Switch(Feature::GameMode, true)))
+        .await;
+    assert_eq!(second.await.unwrap(), Err(ApiError::WritePending));
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn late_reply_does_not_confirm_a_later_write() {
+    // A refresh at 1000 asks for the EQ at 1080; the reply comes at 6180, after its 5 s wait, and
+    // says "vocal". The write of "vocal" is sent at 6080 (held until the refresh ended), its
+    // read-back is answered at 6300 with "deep bass". The late frame lands while the write waits:
+    // it is dropped, so the write is not confirmed by it.
+    let mut script = Script::air7();
+    let again: Vec<Step> = script
+        .steps
+        .iter()
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .cloned()
+        .collect();
+    for (i, mut s) in again.into_iter().enumerate() {
+        s.at = (i == 0).then_some(1000);
+        if s.command == 0x010F {
+            s.reply = Some(vec![0, 2]);
+            s.delay = 5100;
+        }
+        script = script.push_step(s);
+    }
+    let mut read_back = step(0x010F, &[], &[0, 1]);
+    read_back.delay = 200;
+    let script = script
+        .push_step(set_step(0x0406, &[2], &[0], None))
+        .push_step(read_back);
+    let script = asked_again(script, 0x010F, &[], &[0, 1], 7300);
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(3000).await;
+    let rx = h
+        .set(Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::Vocal)))
+        .await;
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).eq_preset,
+        confirmed(OppoEqPreset::DeepBass, snapshot_at(10_340))
+    );
+    h.at(13_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn link_drop_during_a_write_is_not_confirmed() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(None));
+    let mut h = start(&script.text(), Some(1200)).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let rx = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let (s, _, _) = h.ended().await;
+    assert!(matches!(
+        oppo(&s).noise_control,
+        Reading::Value {
+            value: WriteState::NotConfirmed { .. },
+            freshness: Freshness::Stale { .. }
+        }
+    ));
+}
+
+/// A frame that waited on the link before the write began is handled before the write is marked
+/// pending, so it cannot confirm it: here the only report of the setting is such a frame.
+#[tokio::test(start_paused = true)]
+async fn a_frame_waiting_before_the_write_does_not_confirm_it() {
+    use super::super::{Link, Session, values};
+    use dc_protocol::oppo::models::model_by_product_id;
+
+    let model = model_by_product_id(0x06_4812).unwrap();
+    let mut seed = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(FAMILY_LABEL),
+        Some(dc_core::DeviceClass::Earbuds),
+    );
+    oppo_unreadable(&mut seed, &ReadError::NotReadYet);
+    values::identify(&mut seed, model);
+    seed.oppo.as_mut().unwrap().noise_control = confirmed(high(), snapshot_at(0));
+    let (state_tx, state) = watch::channel(seed);
+    let (_commands_tx, commands_rx) = mpsc::channel(COMMAND_CAPACITY);
+    let (to_session, rx) = mpsc::channel::<Vec<u8>>(8);
+    let (tx, mut from_session) = mpsc::channel::<Vec<u8>>(8);
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let mut session = Session::new(Link { rx, tx }, clock, state_tx, commands_rx);
+    // a push reporting the value we are about to ask for is already waiting
+    to_session
+        .send(raw(0x0204, 0, &[3, 1, 1, 2]))
+        .await
+        .unwrap();
+    let (reply, outcome) = oneshot::channel();
+    let device = async {
+        // the SET is acknowledged; the read-back is never answered
+        let set = from_session.recv().await.unwrap();
+        assert_eq!(set.get(4..6), Some(&[0x04, 0x04][..]));
+        let seq = *set.get(6).unwrap();
+        to_session.send(raw(0x8404, seq, &[0])).await.unwrap();
+        let get = from_session.recv().await.unwrap();
+        assert_eq!(get.get(4..6), Some(&[0x0c, 0x01][..]));
+    };
+    let setting = Setting::Oppo(OppoSetting::NoiseControl(transparency()));
+    let (result, ()) = tokio::join!(session.set(setting, reply), device);
+    result.unwrap();
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let s = state.borrow().clone();
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: transparency(),
+                last_confirmed: transparency()
+            },
+            freshness: live_at(0)
+        }
+    );
+}
+
+// Cross-brand ruling (Amendment 2 (b), (c); review M2): a setting that has to wait for the
+// session has a 5 s deadline and ends in a typed result, even when the work ahead of it takes
+// longer. Two settings are asked for before the init is over. The first runs and waits its 5 s
+// window out (no read-back reply); the second, held since the start, is refused when its own
+// 5 s are over, not after the first has finished.
+#[tokio::test(start_paused = true)]
+async fn a_held_setting_is_refused_when_its_deadline_passes() {
+    let script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], None))
+        .push_step(noise_get(None));
+    let h = start(&script.text(), None).await;
+    let begun = tokio::time::Instant::now();
+    let mut first = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    let second = h
+        .set(Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::Vocal)))
+        .await;
+    assert_eq!(second.await.unwrap(), Err(ApiError::WritePending));
+    let waited = begun.elapsed();
+    assert!(
+        waited >= Duration::from_secs(5) && waited < Duration::from_millis(5500),
+        "{waited:?}"
+    );
+    // the first write was still running when the second was refused
+    assert!(first.try_recv().is_err());
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+}
+
+// Review M2: a refresh asked for while a write is under way is not dropped: it runs when the
+// write is over.
+#[tokio::test(start_paused = true)]
+async fn a_refresh_asked_during_a_write_runs_after_it() {
+    let mut script = Script::air7()
+        .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 2])));
+    let again: Vec<Step> = script
+        .steps
+        .iter()
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .cloned()
+        .collect();
+    for mut s in again {
+        if s.command == 0x0106 {
+            s.reply = Some(vec![0x00, 3, 1, 0x47, 2, 0xC1, 3, 0x28]);
+        }
+        if s.command == 0x010C {
+            s.reply = Some(vec![0x00, 1, 1, 2]);
+        }
+        script = script.push_step(s);
+    }
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let rx = h
+        .set(Setting::Oppo(OppoSetting::NoiseControl(transparency())))
+        .await;
+    h.refresh().await;
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let s = h
+        .until("the refreshed battery", |s| {
+            matches!(
+                part_battery(s, Part::Left),
+                Reading::Value { value, .. } if value.percent.get() == 71
+                    && matches!(part_battery(s, Part::Left), Reading::Value { freshness: Freshness::Snapshot { .. }, .. })
+            )
+        })
+        .await;
+    assert!(matches!(s.link, dc_core::LinkState::Connected { .. }));
+    h.at(5000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

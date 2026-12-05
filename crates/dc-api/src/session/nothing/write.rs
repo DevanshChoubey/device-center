@@ -62,6 +62,8 @@ const FEATURE_BOSE: &str = "Bose settings";
 const FEATURE_GFPS: &str = "Fast Pair settings";
 /// The feature named when a Nothing session is asked for a Pixel Buds setting.
 const FEATURE_PIXEL: &str = "Pixel Buds settings";
+/// The feature named when a Nothing session is asked for an OPPO-family setting.
+const FEATURE_OPPO: &str = "OPPO-family settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -447,6 +449,7 @@ impl Session {
             Setting::Bose(_) => return Err(self.not_on_model(FEATURE_BOSE)),
             Setting::Gfps(_) => return Err(self.not_on_model(FEATURE_GFPS)),
             Setting::Pixel(_) => return Err(self.not_on_model(FEATURE_PIXEL)),
+            Setting::Oppo(_) => return Err(self.not_on_model(FEATURE_OPPO)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

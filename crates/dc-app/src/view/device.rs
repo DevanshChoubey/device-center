@@ -683,6 +683,8 @@ pub fn brand_label(brand: Brand) -> &'static str {
         Brand::Samsung => "Samsung",
         // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
         Brand::Google => "Google",
+        Brand::OnePlus => "OnePlus",
+        Brand::Realme => "Realme",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",
@@ -1220,6 +1222,22 @@ mod tests {
     #[test]
     fn soundcore_brand_label() {
         assert_eq!(brand_label(Brand::Soundcore), "Soundcore");
+    }
+
+    // derived-upstream: opoBuds/deviceConfigs/RealmeBudsAir7.js `name: 'Realme Buds Air 7'` and
+    // OnePlusBuds4.js `name: 'OnePlus Buds 4'`, c7d169b. Our table names carry no brand, so the
+    // label is "{brand} {model}".
+    #[test]
+    fn brand_label_names_new_brands() {
+        assert_eq!(brand_label(Brand::Realme), "Realme");
+        assert_eq!(brand_label(Brand::OnePlus), "OnePlus");
+        let mut s = studio_cans(72);
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Buds Air 7");
+        assert_eq!(model_label(&s), "Realme Buds Air 7");
+        s.brand = Some(Brand::OnePlus);
+        s.model = Some("Buds 4");
+        assert_eq!(model_label(&s), "OnePlus Buds 4");
     }
 
     #[test]

@@ -1,0 +1,273 @@
+//! The OPPO-family part of a device snapshot (`OnePlus` and Realme earbuds): the readings only
+//! these earbuds have, the settings a front end can ask for, and how an OPPO-family device's
+//! snapshot is filled when no session reads it.
+//!
+//! The family is recognised by its service UUID alone; the model (and with it the brand) comes
+//! from the product id the earbuds report, so a snapshot starts as [`FAMILY_LABEL`] with no brand
+//! and every reading an error, and the session fills in model, brand and parts once the earbuds
+//! have said which they are.
+//!
+//! Battery, parts and firmware live in the generic [`DeviceSnapshot`] fields, so there is no
+//! second battery anywhere. Every Sony-only field of an OPPO-family device is `Unsupported`, and
+//! every OPPO-only reading of any other device is absent ([`DeviceSnapshot::oppo`] is `None`).
+//!
+//! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
+
+use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+
+pub use dc_protocol::oppo::models::{
+    AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
+};
+
+use crate::DeviceSnapshot;
+use crate::session::reading::time_out;
+
+/// The readings only OPPO-family earbuds have. Battery, parts and firmware are in the generic
+/// [`DeviceSnapshot`] fields.
+///
+/// Every reading says why it has no value when it has none (rule A1). A setting that can be
+/// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OppoReadings {
+    /// The noise control mode.
+    pub noise_control: Reading<WriteState<NoiseMode>>,
+    /// The equaliser preset.
+    pub eq_preset: Reading<WriteState<OppoEqPreset>>,
+    /// The bass level, in the model's own steps.
+    pub bass_level: Reading<WriteState<i8>>,
+    /// In-ear detection on or off.
+    pub in_ear_detection: Reading<WriteState<bool>>,
+    /// Low-latency game mode on or off.
+    pub game_mode: Reading<WriteState<bool>>,
+    /// Dual connection on or off.
+    pub dual_connection: Reading<WriteState<bool>>,
+    /// Wind noise reduction on or off.
+    pub wind_noise: Reading<WriteState<bool>>,
+    /// Vocal enhancement on or off.
+    pub vocal_enhancement: Reading<WriteState<bool>>,
+    /// Spatial audio on or off.
+    pub spatial_audio: Reading<WriteState<bool>>,
+    /// High-res audio on or off.
+    pub high_res: Reading<WriteState<bool>>,
+    /// Dynamic bass on or off.
+    pub dynamic_bass: Reading<WriteState<bool>>,
+    /// Auto answer on or off.
+    pub auto_answer: Reading<WriteState<bool>>,
+}
+
+/// An OPPO-family setting a front end can ask the device to change. One variant per writable
+/// reading of [`OppoReadings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OppoSetting {
+    /// Set the noise control mode.
+    NoiseControl(NoiseMode),
+    /// Select an equaliser preset of the model's table.
+    EqPreset(OppoEqPreset),
+    /// Set the bass level; refused unless dynamic bass is confirmed on.
+    BassLevel(i8),
+    /// Turn an on/off feature on or off.
+    Switch(Feature, bool),
+}
+
+const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+const SINGLE: [Part; 1] = [Part::Single];
+const NONE: [Part; 0] = [];
+
+/// The battery parts of a model: both earbuds and the case, or one battery; none while the model
+/// is not known.
+pub(crate) fn parts(model: Option<&OppoModel>) -> &'static [Part] {
+    match model {
+        None => &NONE,
+        Some(m) if m.left_right_case => &WITH_CASE,
+        Some(_) => &SINGLE,
+    }
+}
+
+/// The model a snapshot names: its brand and model name, both set only once the product id has
+/// been read.
+pub(crate) fn model_of(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
+    let brand = s.brand?;
+    let name = s.model?;
+    model_by_label(brand, name)
+}
+
+fn error<T>(why: &ReadError) -> Reading<T> {
+    Reading::Error(why.clone())
+}
+
+fn unsupported<T>(model: &OppoModel) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("not on {}", model.name),
+    }
+}
+
+/// `error`, unless the model lacks the thing.
+fn gated<T>(has: bool, model: &OppoModel, why: &ReadError) -> Reading<T> {
+    if has { error(why) } else { unsupported(model) }
+}
+
+/// `error`, or `Unsupported` when the model is known and `has` says it lacks the thing; with no
+/// model, always `error`.
+fn gate_by<T>(
+    model: Option<&OppoModel>,
+    why: &ReadError,
+    has: impl FnOnce(&OppoModel) -> bool,
+) -> Reading<T> {
+    match model {
+        Some(m) => gated(has(m), m, why),
+        None => error(why),
+    }
+}
+
+fn stale<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end_writes: bool) {
+    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+    *reading = if end_writes { time_out(old) } else { old }.make_stale(since);
+}
+
+impl OppoReadings {
+    /// Every reading for `why`, except those the model lacks (rule A1); with no model, every
+    /// reading is `why`.
+    pub(crate) fn for_model(model: Option<&OppoModel>, why: &ReadError) -> Self {
+        let switch = |f: Feature| gate_by(model, why, |m| m.has(f));
+        Self {
+            noise_control: gate_by(model, why, |m| !m.noise.is_empty()),
+            eq_preset: gate_by(model, why, |m| !m.eq_presets.is_empty()),
+            bass_level: gate_by(model, why, |m| m.bass_level),
+            in_ear_detection: switch(Feature::InEarDetection),
+            game_mode: switch(Feature::GameMode),
+            dual_connection: switch(Feature::DualConnection),
+            wind_noise: switch(Feature::WindNoise),
+            vocal_enhancement: switch(Feature::VocalEnhancement),
+            spatial_audio: switch(Feature::SpatialAudio),
+            high_res: switch(Feature::HighRes),
+            dynamic_bass: switch(Feature::DynamicBass),
+            auto_answer: switch(Feature::AutoAnswer),
+        }
+    }
+
+    /// Every reading `Unsupported` for `reason`: the earbuds named a model that is not in the
+    /// table, so nothing here can be read or written.
+    pub(crate) fn unrecognised(reason: &str) -> Self {
+        let no = || reason.to_owned();
+        Self {
+            noise_control: Reading::Unsupported { reason: no() },
+            eq_preset: Reading::Unsupported { reason: no() },
+            bass_level: Reading::Unsupported { reason: no() },
+            in_ear_detection: Reading::Unsupported { reason: no() },
+            game_mode: Reading::Unsupported { reason: no() },
+            dual_connection: Reading::Unsupported { reason: no() },
+            wind_noise: Reading::Unsupported { reason: no() },
+            vocal_enhancement: Reading::Unsupported { reason: no() },
+            spatial_audio: Reading::Unsupported { reason: no() },
+            high_res: Reading::Unsupported { reason: no() },
+            dynamic_bass: Reading::Unsupported { reason: no() },
+            auto_answer: Reading::Unsupported { reason: no() },
+        }
+    }
+
+    /// The reading of a feature switch.
+    #[must_use]
+    pub fn switch(&self, feature: Feature) -> &Reading<WriteState<bool>> {
+        match feature {
+            Feature::InEarDetection => &self.in_ear_detection,
+            Feature::GameMode => &self.game_mode,
+            Feature::DualConnection => &self.dual_connection,
+            Feature::WindNoise => &self.wind_noise,
+            Feature::VocalEnhancement => &self.vocal_enhancement,
+            Feature::SpatialAudio => &self.spatial_audio,
+            Feature::HighRes => &self.high_res,
+            Feature::DynamicBass => &self.dynamic_bass,
+            Feature::AutoAnswer => &self.auto_answer,
+        }
+    }
+
+    /// The reading of a feature switch, mutably.
+    pub(crate) fn switch_mut(&mut self, feature: Feature) -> &mut Reading<WriteState<bool>> {
+        match feature {
+            Feature::InEarDetection => &mut self.in_ear_detection,
+            Feature::GameMode => &mut self.game_mode,
+            Feature::DualConnection => &mut self.dual_connection,
+            Feature::WindNoise => &mut self.wind_noise,
+            Feature::VocalEnhancement => &mut self.vocal_enhancement,
+            Feature::SpatialAudio => &mut self.spatial_audio,
+            Feature::HighRes => &mut self.high_res,
+            Feature::DynamicBass => &mut self.dynamic_bass,
+            Feature::AutoAnswer => &mut self.auto_answer,
+        }
+    }
+
+    /// Every value turns stale as of `since`. With `end_writes` (the link dropped) a pending write
+    /// is not confirmed first (rule A5); without it a pending write stays pending.
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
+        stale(&mut self.noise_control, since, end_writes);
+        stale(&mut self.eq_preset, since, end_writes);
+        stale(&mut self.bass_level, since, end_writes);
+        for feature in Feature::ALL {
+            stale(self.switch_mut(feature), since, end_writes);
+        }
+    }
+}
+
+/// Fills the snapshot of an OPPO-family device that no session is reading: its parts and
+/// battery, the firmware, the OPPO readings and the Sony fields. The model comes from the
+/// snapshot itself (brand and model name); with none, nothing is known to be missing and every
+/// reading carries `why`.
+fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
+    let model = model_of(s);
+    fill_sony_fields(s, model);
+    s.parts = parts(model);
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: error(why),
+        })
+        .collect();
+    s.firmware = error(why);
+    s.oppo = Some(OppoReadings::for_model(model, why));
+}
+
+/// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family
+/// while the model is not known).
+pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot, model: Option<&OppoModel>) {
+    let name = model.map_or_else(|| FAMILY_LABEL.to_owned(), OppoModel::label);
+    let not_available = || format!("not available on {name}");
+    s.listening = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.equalizer = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.speak_to_chat = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.speak_to_chat_config = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.dsee = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.pause_when_taken_off = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.auto_power_off = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.voice_notifications = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.paired_hosts = Reading::Unsupported {
+        reason: not_available(),
+    };
+}
+
+/// Every reading of an OPPO-family device becomes `why`, except those its model lacks. Used while
+/// no session can run: the control channel is busy, the device went away, or nothing has
+/// connected yet.
+pub(crate) fn oppo_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
+    apply(s, why);
+}
+
+#[cfg(test)]
+mod tests;

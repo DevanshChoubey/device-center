@@ -81,7 +81,9 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 .parts
                 .iter()
                 .any(|part| !s.battery.iter().any(|p| p.part == *part));
-            let battery_waiting = (s.model.is_some() && s.battery.is_empty())
+            // An OPPO-family device whose model is not identified has no parts to wait for.
+            let no_parts_expected = s.oppo.is_some() && s.parts.is_empty();
+            let battery_waiting = (s.model.is_some() && s.battery.is_empty() && !no_parts_expected)
                 || part_missing
                 || s.battery.iter().any(|p| waiting(&p.reading));
             !(battery_waiting
@@ -93,6 +95,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && nothing_settled(s)
                 && soundcore_settled(s)
                 && bose_settled(s)
+                && oppo_settled(s)
         }
     }
 }
@@ -263,6 +266,52 @@ fn soundcore_pending(s: &DeviceSnapshot) -> bool {
             || pending(&r.auto_power_off)
     })
 }
+/// Whether every OPPO-family reading has this link's answer (a device without them has none to
+/// wait for).
+fn oppo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(o) = &s.oppo else {
+        return true;
+    };
+    !(waiting(&o.noise_control)
+        || waiting(&o.eq_preset)
+        || waiting(&o.bass_level)
+        || waiting(&o.in_ear_detection)
+        || waiting(&o.game_mode)
+        || waiting(&o.dual_connection)
+        || waiting(&o.wind_noise)
+        || waiting(&o.vocal_enhancement)
+        || waiting(&o.spatial_audio)
+        || waiting(&o.high_res)
+        || waiting(&o.dynamic_bass)
+        || waiting(&o.auto_answer))
+}
+
+/// Whether a write to an OPPO-family setting waits for the device.
+fn oppo_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.oppo.as_ref().is_some_and(|o| {
+        pending(&o.noise_control)
+            || pending(&o.eq_preset)
+            || pending(&o.bass_level)
+            || pending(&o.in_ear_detection)
+            || pending(&o.game_mode)
+            || pending(&o.dual_connection)
+            || pending(&o.wind_noise)
+            || pending(&o.vocal_enhancement)
+            || pending(&o.spatial_audio)
+            || pending(&o.high_res)
+            || pending(&o.dynamic_bass)
+            || pending(&o.auto_answer)
+    })
+}
 
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
@@ -285,6 +334,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.voice_notifications)
         || soundcore_pending(s)
         || bose_pending(s)
+        || oppo_pending(s)
         || s.pixel
             .as_ref()
             .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))

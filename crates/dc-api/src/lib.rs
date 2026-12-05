@@ -29,6 +29,7 @@ mod gfps_snapshot;
 pub mod json;
 mod manager;
 pub mod nothing;
+pub mod oppo;
 mod pairing;
 pub mod pixel;
 mod pixel_snapshot;
