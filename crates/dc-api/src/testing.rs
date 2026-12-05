@@ -371,6 +371,14 @@ impl Transport for Replayed {
         self.inner.forget(addr)
     }
 
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.connect(addr)
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.disconnect(addr)
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
     }
@@ -464,6 +472,31 @@ impl Transport for Many {
                     .any(|d| d.addr == addr)
                 {
                     return device.forget(addr).await;
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                // A device with another address answers `NotPaired`.
+                match device.connect(addr).await {
+                    Err(TransportError::NotPaired) => {}
+                    result => return result,
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                match device.disconnect(addr).await {
+                    Err(TransportError::NotPaired) => {}
+                    result => return result,
                 }
             }
             Err(TransportError::NotPaired)

@@ -49,6 +49,16 @@ pub(crate) enum Command {
         #[command(subcommand)]
         change: Change,
     },
+    /// Connect a paired device to this computer.
+    Connect {
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
+        device: String,
+    },
+    /// Disconnect a device from this computer. It stays paired.
+    Disconnect {
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
+        device: String,
+    },
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.

@@ -429,6 +429,9 @@ the result (model, firmware, OS, BlueZ version, date) in the table above.
   the socket and unregister the profile; upstream also calls `DisconnectProfile`).
 - Drop a link while the device is still sending: the socket closes promptly and the phone or
   another app can connect afterwards.
+- `dcx disconnect <device>` and `dcx connect <device>` (never run on a real device) each report the change
+  and exit 0. With the device switched off, `dcx connect` says it could not connect. After a disconnect made
+  while `dcx` was still opening the control channel, the device must stay disconnected.
 
 ## Hardware checklist: Sony WH-1000XM4 settings (protocol v1)
 

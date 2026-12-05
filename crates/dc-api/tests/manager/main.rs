@@ -20,6 +20,7 @@ mod galaxy;
 mod gfps;
 mod helpers;
 mod lifecycle;
+mod link_change;
 mod nothing;
 mod nothing_replay;
 mod nothing_writes;

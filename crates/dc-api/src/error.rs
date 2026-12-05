@@ -55,6 +55,22 @@ pub enum ApiError {
         /// The feature, in lower case ("noise control", "equalizer").
         feature: &'static str,
     },
+    /// The system could not connect the device. It does not say which reason it was.
+    #[error(
+        "could not connect; the device may be switched off, out of range or busy with another \
+         device"
+    )]
+    ConnectFailed,
+    /// The system did not report the device connected (or disconnected) in time, so the change
+    /// does not count.
+    #[error(
+        "the system did not report the device {} in time; check it with `dcx list`",
+        if *connected { "connected" } else { "disconnected" }
+    )]
+    LinkNotConfirmed {
+        /// What was asked for.
+        connected: bool,
+    },
     /// Too many requests are already waiting for the device.
     #[error("too many requests are waiting for the device; wait for them to finish")]
     TooManyRequests,

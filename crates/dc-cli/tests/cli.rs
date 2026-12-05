@@ -2001,3 +2001,39 @@ fn a_sony_setting_on_a_soundcore_device_is_refused() {
     );
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
+
+// Our rule A5 and the wording of `dcx`: the replayed system reports each change.
+#[test]
+fn connect_and_disconnect_say_what_the_system_reported() {
+    let env = Env::new();
+    let fixture = env.fixture("xm4.txt", INIT);
+    let other = env.fixture(
+        "other.txt",
+        "# provenance: derived-upstream\n# address: 02:00:00:00:00:02\n# name: Other Cans\n",
+    );
+    let run = |command: &str, device: &str| {
+        env.run(&[
+            "--replay",
+            path(&other),
+            "--replay",
+            path(&fixture),
+            command,
+            device,
+        ])
+    };
+    let out = run("disconnect", "Studio Cans");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "Disconnecting Studio Cans (WH-1000XM4)…\nStudio Cans (WH-1000XM4) is disconnected.\n"
+    );
+    let out = run("connect", "Studio Cans");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "Connecting Studio Cans (WH-1000XM4)…\nStudio Cans (WH-1000XM4) was already connected.\n"
+    );
+    let out = run("disconnect", "Nobody");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(stdout(&out), "");
+}
