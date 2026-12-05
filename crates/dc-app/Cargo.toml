@@ -34,7 +34,7 @@ egui = { version = "0.36", default-features = false }
 egui_extras = { version = "0.36", default-features = false, features = ["svg"] }
 clap = { version = "4", features = ["derive"] }
 # Local wall-clock times from the system time zone database; no network.
-jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Names the event channel type of `DeviceManager::subscribe`; the app starts no runtime, so only
 # the channel (`sync`) is built, not the workspace's multi-thread runtime and macros.
 tokio = { version = "1", default-features = false, features = ["sync"] }
