@@ -97,7 +97,9 @@ impl Client {
             }
             Err(_) => return Err(ControlError::NotAnswering),
         };
-        if !stream.peer_cred().is_ok_and(|c| c.uid() == user) {
+        // macOS cannot tell once the app has hung up.
+        let peer = stream.peer_cred().map_err(|_| ControlError::NotAnswering)?;
+        if peer.uid() != user {
             return Err(ControlError::Unsafe(
                 "it belongs to another user".to_owned(),
             ));
