@@ -1147,6 +1147,9 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tray-icon",
+ "windows",
+ "windows-core",
+ "windows-future",
  "winreg",
  "zbus",
 ]
