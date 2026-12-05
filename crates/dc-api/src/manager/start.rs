@@ -70,7 +70,13 @@ impl DeviceManager {
         config: ManagerConfig,
     ) -> Result<Self, ApiError> {
         Self::start_built(
-            || async { dc_transport::system_transport().await.map_err(api_error) },
+            || async {
+                #[cfg(feature = "testing")]
+                if let Some(error) = crate::testing::system_bluetooth_withheld() {
+                    return Err(api_error(error));
+                }
+                dc_transport::system_transport().await.map_err(api_error)
+            },
             clock,
             repaint,
             config,

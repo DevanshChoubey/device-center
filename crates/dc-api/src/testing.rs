@@ -839,3 +839,18 @@ mod relay_impl {
         }
     }
 }
+
+/// The environment variable that keeps the system Bluetooth service out of reach of
+/// [`DeviceManager::start_system`] in a `testing` build: when it is set, starting fails as if the
+/// service could not be reached, and no system Bluetooth call is made. Release builds do not
+/// carry the `testing` feature, so they never read it.
+pub const NO_SYSTEM_BLUETOOTH_ENV: &str = "DC_TEST_NO_SYSTEM_BLUETOOTH";
+
+/// The error [`DeviceManager::start_system`] gives while [`NO_SYSTEM_BLUETOOTH_ENV`] is set.
+pub(crate) fn system_bluetooth_withheld() -> Option<TransportError> {
+    std::env::var_os(NO_SYSTEM_BLUETOOTH_ENV).map(|_| {
+        TransportError::Os(format!(
+            "the system Bluetooth service is out of reach (test seam {NO_SYSTEM_BLUETOOTH_ENV})"
+        ))
+    })
+}
