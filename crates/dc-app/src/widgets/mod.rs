@@ -27,6 +27,7 @@ pub mod empty_state;
 pub mod focus;
 pub mod fresh;
 pub mod group;
+pub mod kbd;
 pub mod modes;
 pub mod nav_item;
 pub mod passkey;

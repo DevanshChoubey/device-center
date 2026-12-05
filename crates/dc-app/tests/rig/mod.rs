@@ -743,6 +743,12 @@ impl Rig {
         self.click("Forget This Device\u{2026}");
     }
 
+    /// Presses `key` with `modifiers` held, then draws frames until the app is idle.
+    pub fn press_keys(&mut self, modifiers: egui::Modifiers, key: egui::Key) {
+        self.harness.key_press_modifiers(modifiers, key);
+        self.settle_spinning();
+    }
+
     /// Presses Escape, then draws frames until the app is idle.
     pub fn press_escape(&mut self) {
         self.harness.key_press(egui::Key::Escape);
@@ -786,6 +792,7 @@ impl Rig {
     pub fn mock_desktop(&mut self) -> dc_api::desktop::fake::Remote {
         use dc_api::desktop::login::LoginState;
         use dc_api::desktop::service::{Event, TrayStatus};
+        use dc_api::desktop::shortcuts::{Bound, ShortcutEvent, Style};
         self.use_desktop(
             vec![
                 Event::Notifier(Ok(())),
@@ -795,6 +802,9 @@ impl Rig {
                     read: Ok(LoginState::On),
                 },
                 Event::Tray(TrayStatus::Shown),
+                // The mock's default `fSettings` (`keys`): a desktop that offers shortcuts and
+                // has set none yet.
+                Event::Shortcuts(ShortcutEvent::Ready(Ok(Bound::none(Style::Desktop)))),
             ],
             true,
         )
@@ -1530,6 +1540,13 @@ impl Rig {
         // The Microphone page's "Waiting for the sound system to confirm…" turns while a change
         // waits.
         if core.mic_write_pending() {
+            return true;
+        }
+        // Settings' "Waiting for your desktop…" turns while its shortcuts window is open.
+        if matches!(
+            core.keys_view(),
+            dc_app::desktop::shortcuts::KeysView::Desktop { waiting: true, .. }
+        ) {
             return true;
         }
         // Settings' "Waiting for the system to confirm…" turns while open at login waits.

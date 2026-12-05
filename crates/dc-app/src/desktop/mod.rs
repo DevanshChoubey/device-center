@@ -11,6 +11,8 @@ pub mod icon;
 pub mod menu;
 pub mod mic;
 pub mod notice;
+pub mod press;
+pub mod shortcuts;
 
 use std::time::{Duration, Instant};
 
@@ -112,6 +114,10 @@ pub struct DesktopHub {
     ears: ear::Ears,
     /// The headset microphone.
     mics: mic::Mics,
+    /// The global shortcuts.
+    shortcuts: shortcuts::Shortcuts,
+    /// The saved keys were put back (Windows, macOS).
+    keys_restored: bool,
     /// The time the app's clock reads, for what a pause answer is dated with.
     clock_now: Option<dc_core::Timestamp>,
 }
@@ -136,6 +142,8 @@ impl DesktopHub {
             patient_until: now.checked_add(TRAY_PATIENCE).unwrap_or(now),
             ears: ear::Ears::default(),
             mics: mic::Mics::default(),
+            shortcuts: shortcuts::Shortcuts::default(),
+            keys_restored: false,
             clock_now: None,
         }
     }
@@ -210,6 +218,11 @@ impl DesktopHub {
                 return false;
             }
             Event::Mic { request, result } => return self.mics.answer(request, result, now),
+            Event::Shortcuts(event) => return self.shortcuts.take(event),
+            Event::Output { request, result } => {
+                self.shortcuts.output(request, result);
+                return false;
+            }
         }
         true
     }
@@ -386,6 +399,76 @@ impl DesktopHub {
         self.mics.set(&self.desktop, device, control, to);
     }
 
+    /// What the Shortcuts group of Settings shows.
+    pub fn keys_view(&self) -> shortcuts::KeysView {
+        self.shortcuts.view(self.desktop.present())
+    }
+
+    /// Asks the desktop to choose the keys (Linux).
+    pub fn choose_keys(&mut self) {
+        self.shortcuts.choose(&self.desktop);
+    }
+
+    /// Starts recording keys for `action` (Windows, macOS).
+    pub fn record_keys(&mut self, action: dc_api::desktop::shortcuts::Action) {
+        self.shortcuts.record(action);
+    }
+
+    /// The action whose keys the window records, if any.
+    pub fn recording_keys(&self) -> Option<dc_api::desktop::shortcuts::Action> {
+        self.shortcuts.recording()
+    }
+
+    /// Stops recording keys.
+    pub fn cancel_record(&mut self) {
+        self.shortcuts.cancel_record();
+    }
+
+    /// Asks the system to bind `action` to `keys` (Windows, macOS).
+    pub fn set_keys(
+        &mut self,
+        action: dc_api::desktop::shortcuts::Action,
+        keys: Option<dc_api::desktop::shortcuts::Keys>,
+    ) {
+        self.shortcuts.set(&self.desktop, action, keys);
+    }
+
+    /// Puts back the saved keys once the system is ready (Windows, macOS); once per run.
+    pub fn restore_keys(&mut self, saved: shortcuts::SavedKeys) {
+        if !self.keys_restored && self.shortcuts.ready_own() {
+            self.keys_restored = true;
+            self.shortcuts.restore(&self.desktop, saved);
+        }
+    }
+
+    /// The keys to keep in the settings file, once, after a change took.
+    pub fn take_keys_to_save(&mut self) -> Option<shortcuts::SavedKeys> {
+        self.shortcuts.take_to_save()
+    }
+
+    /// Carries shortcut presses on: reads the output, decides, and shows how each ended. Returns
+    /// the change the core must make, if any.
+    pub fn step_shortcuts(
+        &mut self,
+        world: &shortcuts::World<'_>,
+        now: Instant,
+    ) -> Option<shortcuts::Act> {
+        let mics = &self.mics;
+        let desktop = &self.desktop;
+        let answer = |device, muted| mic_answer(mics, desktop, device, muted, now);
+        let step = self.shortcuts.step(desktop, world, &answer, now);
+        if step.read_mic {
+            self.mics.want(&self.desktop, now, Duration::ZERO);
+        }
+        if let Some((device, mute)) = step.mute {
+            self.set_mic(device, crate::view::microphone::Control::Mute, mute);
+        }
+        if let Some(notice) = step.notice {
+            self.notify(notice);
+        }
+        step.act
+    }
+
     /// Shows `notice`, if there is a desktop to show it.
     pub fn notify(&mut self, notice: Notice) {
         if self.desktop.present() && !self.desktop.send(Command::Notify(notice)) {
@@ -452,6 +535,28 @@ impl DesktopHub {
 
 #[cfg(test)]
 mod tests;
+
+/// For a mute a shortcut sent: `None` while the sound system has not answered; then whether it
+/// read the change back.
+fn mic_answer(
+    mics: &mic::Mics,
+    desktop: &Desktop,
+    device: dc_core::DeviceId,
+    muted: bool,
+    now: Instant,
+) -> Option<bool> {
+    if mics.write_pending() {
+        return None;
+    }
+    let state = mics.state(desktop, device, now);
+    if state.not_confirmed.is_some() {
+        return Some(false);
+    }
+    Some(matches!(
+        state.reading,
+        Some(Ok(reading)) if reading.headsets.get(&device).is_some_and(|h| h.muted == muted)
+    ))
+}
 
 /// Logs what a resume did (counts only: a player is never named).
 fn log_resumed(result: &Result<dc_api::desktop::player::ResumeReport, DesktopError>) {

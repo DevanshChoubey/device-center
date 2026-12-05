@@ -15,7 +15,8 @@ use egui::{
 use super::bar::{Bar, bar_of, main_bar};
 use super::sidebar::sidebar;
 use super::{
-    Intent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub, headphones, home, settings, sub,
+    Intent, KeysIntent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub, headphones, home,
+    settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -86,6 +87,18 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     focus::paint(ui.ctx(), pal);
 }
 
+/// Applies a change of the shortcuts' keys; it asks for no page.
+fn apply_keys(ui: &Ui, core: &mut AppCore, keys: KeysIntent) -> Option<Route> {
+    match keys {
+        KeysIntent::Choose => core.choose_keys(),
+        KeysIntent::Record(action) => core.record_keys(action),
+        KeysIntent::CancelRecord => core.cancel_record(),
+        KeysIntent::Set(action, keys) => core.set_keys(action, Some(keys)),
+    }
+    ui.ctx().request_repaint();
+    None
+}
+
 /// Applies what a screen or dialog asked for; returns the page it asks for, if it asks for one.
 fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> Option<Route> {
     match intent {
@@ -144,6 +157,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => {
             core.request_link(id, true);
             ui.ctx().request_repaint();

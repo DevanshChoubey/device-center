@@ -131,7 +131,10 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     });
     ui.painter().galley(rect.min, head, pal.text);
 
-    let intent = general(ui, core, svgs, pal);
+    let mut intent = general(ui, core, svgs, pal);
+    if let Some(keys) = super::settings_keys::show(ui, &core.keys_view(), svgs, pal) {
+        intent = Some(keys);
+    }
     group_title(ui, PRIVACY, pal);
     group(ui, pal, |ui| {
         for r in PRIVACY_ROWS {

@@ -33,6 +33,10 @@ const TOLD_BACKGROUND_KEY: &str = "told-background";
 const EAR_PAUSE_KEY: &str = "ear-pause";
 /// The key of [`EarPrefs::resume`].
 const EAR_RESUME_KEY: &str = "ear-resume";
+/// The keys of [`Prefs::keys`], in `Action::ALL`'s order.
+const SHORTCUT_KEYS: [&str; 3] = ["shortcut-next-mode", "shortcut-mute", "shortcut-connect"];
+/// The key of [`Prefs::last_connected`].
+const LAST_KEY: &str = "last-headphones";
 
 /// Which theme the app draws (Settings > General > Appearance).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,6 +140,12 @@ pub struct Prefs {
     pub told_background: bool,
     /// Pause and resume music as earbuds come out and go back in.
     pub ear: EarPrefs,
+    /// The shortcuts' keys the system accepted (Windows, macOS), in `Action::ALL`'s order; put
+    /// back at start. On Linux the desktop keeps them.
+    pub keys: crate::desktop::shortcuts::SavedKeys,
+    /// The headphones last connected through the app and confirmed by the OS, by id (never an
+    /// address): the target of the Connect shortcut when sound plays to no headphones.
+    pub last_connected: Option<dc_core::DeviceId>,
 }
 
 /// Ear Detection's two switches (design/mock/index.html `pageFEar`, "On this computer"). They are
@@ -166,8 +176,27 @@ impl Default for Prefs {
             alerts: true,
             told_background: false,
             ear: EarPrefs::default(),
+            keys: [None; 3],
+            last_connected: None,
         }
     }
+}
+
+/// A device id written as 32 lowercase hex digits; anything else is `None`.
+fn device_id(value: &str) -> Option<dc_core::DeviceId> {
+    let mut bytes = [0u8; 16];
+    let digits = value.as_bytes();
+    if digits.len() != 32 {
+        return None;
+    }
+    for (byte, pair) in bytes.iter_mut().zip(digits.chunks(2)) {
+        let pair = std::str::from_utf8(pair).ok()?;
+        if !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        *byte = u8::from_str_radix(pair, 16).ok()?;
+    }
+    Some(dc_core::DeviceId::from_bytes(bytes))
 }
 
 /// `on` or `off`; anything else is not understood.
@@ -205,7 +234,16 @@ impl Prefs {
                 }
                 EAR_PAUSE_KEY => prefs.ear.pause = switch(value).unwrap_or(defaults.ear.pause),
                 EAR_RESUME_KEY => prefs.ear.resume = switch(value).unwrap_or(defaults.ear.resume),
-                _ => {}
+                LAST_KEY => prefs.last_connected = device_id(value),
+                other => {
+                    if let Some(slot) = SHORTCUT_KEYS
+                        .iter()
+                        .position(|k| *k == other)
+                        .and_then(|i| prefs.keys.get_mut(i))
+                    {
+                        *slot = dc_api::desktop::shortcuts::Keys::from_text(value);
+                    }
+                }
             }
         }
         prefs
@@ -213,6 +251,20 @@ impl Prefs {
 
     /// The text of the file.
     pub fn render(&self) -> String {
+        // Unset keys and no headphones used yet write no line, so the file stays as it was.
+        let mut lines = vec![self.render_switches()];
+        for (key, keys) in SHORTCUT_KEYS.iter().zip(self.keys) {
+            if let Some(keys) = keys {
+                lines.push(format!("{key}={}\n", keys.to_text()));
+            }
+        }
+        if let Some(id) = self.last_connected {
+            lines.push(format!("{LAST_KEY}={id}\n"));
+        }
+        lines.concat()
+    }
+
+    fn render_switches(&self) -> String {
         format!(
             "{APPEARANCE_KEY}={}\n{TRAY_KEY}={}\n{ALERTS_KEY}={}\n{TOLD_BACKGROUND_KEY}={}\n\
              {EAR_PAUSE_KEY}={}\n{EAR_RESUME_KEY}={}\n",
@@ -437,6 +489,37 @@ mod tests {
             prefs.render(),
             "appearance=system\ntray=off\nalerts=off\ntold-background=on\near-pause=on\near-resume=on\n"
         );
+    }
+
+    // Feature 8 (coordinator 2026-12-06): the keys the system accepted on Windows and macOS, and
+    // the headphones last connected through the app, as its id only (never an address).
+    #[test]
+    fn shortcut_keys_and_the_last_headphones_round_trip_and_start_empty() {
+        use dc_api::desktop::shortcuts::Keys;
+        let defaults = Prefs::default();
+        assert_eq!(defaults.keys, [None, None, None]);
+        assert_eq!(defaults.last_connected, None);
+        let id = dc_core::DeviceId::from_bytes([0xa5; 16]);
+        let prefs = Prefs {
+            keys: [
+                Keys::from_text("ctrl+alt+n"),
+                None,
+                Keys::from_text("logo+f5"),
+            ],
+            last_connected: Some(id),
+            ..defaults
+        };
+        let text = prefs.render();
+        assert!(
+            text.contains("last-headphones=a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5\n"),
+            "{text}"
+        );
+        assert_eq!(Prefs::parse(&text), prefs);
+        // Anything not understood is "none".
+        let odd = "shortcut-mute=shift+m\nshortcut-connect=ctrl+alt\nlast-headphones=zz\n";
+        let read = Prefs::parse(odd);
+        assert_eq!(read.keys, [None, None, None]);
+        assert_eq!(read.last_connected, None);
     }
 
     #[test]
