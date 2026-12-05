@@ -15,6 +15,7 @@ pub mod nav;
 pub mod skeleton;
 pub mod sub;
 pub mod time;
+pub mod tray;
 
 #[cfg(test)]
 pub(crate) mod fixtures {

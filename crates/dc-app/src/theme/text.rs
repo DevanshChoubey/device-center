@@ -96,6 +96,10 @@ pub const DIALOG_TITLE: TextSpec = spec(18.0, 700, -0.01, None);
 pub const FACTS_ROW: TextSpec = spec(12.5, 400, 0.0, None);
 /// `.tray-foot button`: design/mock/index.html:362.
 pub const TRAY_FOOT_BUTTON: TextSpec = spec(12.0, 600, 0.0, None);
+/// `.tray-name`: the body size, weight 600 (design/mock/index.html:396).
+pub const TRAY_NAME: TextSpec = spec(13.0, 600, 0.0, None);
+/// `.tray-off`: 12 px (design/mock/index.html:406).
+pub const TRAY_OFF: TextSpec = spec(12.0, 400, 0.0, None);
 
 /// `.nav-name` of a dimmed item: design/mock/index.html:123.
 pub const NAV_NAME_DIM: TextSpec = spec(13.5, 500, 0.0, None);

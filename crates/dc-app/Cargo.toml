@@ -24,7 +24,7 @@ snapshots = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
 
 [dependencies]
 # Front ends import only dc-api and dc-core (rule C1).
-dc-api = { path = "../dc-api" }
+dc-api = { path = "../dc-api", features = ["desktop"] }
 dc-core.workspace = true
 # No default fonts (their licence is not allowed by deny.toml, and Inter replaces them), no
 # links (no URL opening, rule D6).
@@ -43,7 +43,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
-dc-api = { path = "../dc-api", features = ["fake-radio"] }
+dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake"] }
 dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
 tempfile = "3"

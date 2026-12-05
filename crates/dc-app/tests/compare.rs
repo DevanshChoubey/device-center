@@ -19,6 +19,11 @@ fn the_app_side_of_every_pair_is_current() {
     let mut built = 0;
     for id in &all_state_ids() {
         let mut rig = Rig::state(id);
+        // Settings draws the tray, login and alerts rows as a Linux desktop with all three
+        // reports them (the mock's default `fGeneral`), not the rows of a system with none.
+        if id.starts_with("settings") {
+            drop(rig.mock_desktop());
+        }
         rig.snapshot_in(&dir, &format!("{id}.app"));
         results.extend(rig.take_snapshot_results());
         built += 1;

@@ -7,6 +7,15 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Tray icon, low-battery alerts and open at login, on Linux, Windows and macOS. The tray menu lists each connected headphones or earbuds
+  with its battery and listening modes, Disconnect, Connect for devices that are not connected, and Open, Settings and
+  Quit. With the tray on, closing the window keeps Device Center running there (said once, the first time). Alerts
+  come at 20%, 10% and 5% per part, only from a current reading, and once per level until the part charges. Open at
+  login writes an autostart entry that starts the app in the tray, and the switch shows what the system reports.
+  All three can be turned off in Settings. A Linux desktop with no tray or no notification service is named as such.
+  On Windows and macOS, closing to the tray hides the window; their low-battery alerts wait for device connections
+  there, which are not in this release.
+
 - Connect and Disconnect in the app. A lost or not-connected device has a Connect button on its card and its page;
   a connected one has a Disconnect row above Forget. The app waits for the operating system to report the change and
   says what happened: "Reconnecting…", "Could not connect", "Bluetooth is off", "Device Center cannot connect devices

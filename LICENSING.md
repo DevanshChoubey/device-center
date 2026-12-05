@@ -32,6 +32,10 @@
   `NOTICE`. libdbus, vendored by `libdbus-sys` for the Linux backend, is AFL-2.1 or
   GPL-2.0-or-later; AFL-2.1 is not GPL-compatible, so we elect GPL-2.0-or-later for it and use it
   under version 3 of the GPL, which section 13 of AGPL-3.0 lets us combine with this work.
+- `ksni` (the Linux tray icon, in `dc-desktop`) is under the Unlicense, which is not on the
+  `deny.toml` allow list; it is allowed for that one crate only. The Unlicense places the code in
+  the public domain, or grants every right where that is not possible, so it is compatible with
+  GPL-3.0 and AGPL-3.0.
 - Contributions are accepted under the Developer Certificate of Origin (sign-off), under the
   same licence.
 - Brand and product names are trademarks of their owners and appear only as compatibility

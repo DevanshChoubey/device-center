@@ -5,13 +5,15 @@ mod rig;
 
 use dc_app::prefs::Appearance;
 use dc_app::route::Route;
-use dc_app::screens::settings::{APPEARANCE, GENERAL, HEAD, PRIVACY, PRIVACY_ROWS};
+use dc_app::screens::settings::{
+    ALERTS, APPEARANCE, GENERAL, HEAD, LOGIN, PRIVACY, PRIVACY_ROWS, TRAY,
+};
 use rig::Rig;
 
 #[test]
 fn settings_dark_copy() {
     // derived-doc: design/mock/index.html:751, :757-760, commit 2428585 (h1 "Settings"; the Privacy
-    // group; G13 omits General).
+    // group), and `fGeneral` (the General rows, approved by the owner 2026-12-05).
     // Painted values and subs are not in the accessibility tree: the consts below and the
     // snapshots cover them; row titles are checked by label.
     let rig = Rig::state("settings.dark");
@@ -55,11 +57,16 @@ fn settings_dark_copy() {
         assert_eq!(rig.count(r.title), 1, "{}", r.title);
     }
     // The General group is drawn with the Appearance row (mock, approved 2026-12-01,
-    // design/mock/index.html:814-817, commit ae45a25); G13 still omits its other rows.
+    // design/mock/index.html:814-817, commit ae45a25), then the tray, open-at-login and alerts
+    // rows of feature 2 (G13 closed): each title once, as text.
     assert_eq!(rig.count(GENERAL), 1);
     assert_eq!(rig.count(APPEARANCE), 1);
-    for omitted in ["Open at login", "Low-battery alerts"] {
-        assert!(!rig.has(omitted), "{omitted}");
+    for title in [TRAY, LOGIN, ALERTS] {
+        assert_eq!(
+            rig.count_with_role(egui::accesskit::Role::Label, title),
+            1,
+            "{title}"
+        );
     }
 }
 
@@ -190,6 +197,8 @@ mod snapshots {
         let mut results = egui_kittest::SnapshotResults::new();
         for theme in ["dark", "light"] {
             let mut rig = Rig::state(&format!("settings.{theme}"));
+            // The desktop of the mock's `settings` scene (feature 2's rows with their switches).
+            let _desktop = rig.mock_desktop();
             rig.snapshot(&format!("settings_{theme}"));
             results.extend(rig.take_snapshot_results());
         }
@@ -202,6 +211,7 @@ mod snapshots {
         let mut results = egui_kittest::SnapshotResults::new();
         for (desktop, choice) in [("dark", "Light"), ("light", "Dark")] {
             let mut rig = Rig::state(&format!("settings.{desktop}"));
+            let _desktop = rig.mock_desktop();
             rig.click(choice);
             rig.snapshot(&format!("settings_{}_on_{desktop}", choice.to_lowercase()));
             results.extend(rig.take_snapshot_results());

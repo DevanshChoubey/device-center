@@ -119,6 +119,21 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetTray(on)) => {
+            core.set_tray(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetAlerts(on)) => {
+            core.set_alerts(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetLogin(on)) => {
+            core.set_login(on);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::Connect(id)) => {
             core.request_link(id, true);
             ui.ctx().request_repaint();

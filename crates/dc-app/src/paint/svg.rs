@@ -76,11 +76,14 @@ pub enum Icon {
     Cross,
     /// `assets/icons/dot.svg` (`I2.dot`, :1127).
     Dot,
+    /// `assets/icons/unlink.svg`: the tray's Disconnect button (`IF.unlink`, New features,
+    /// approved by the owner 2026-12-05).
+    Unlink,
 }
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Chev,
         Self::Back,
         Self::Home,
@@ -112,6 +115,7 @@ impl Icon {
         Self::Check,
         Self::Cross,
         Self::Dot,
+        Self::Unlink,
     ];
 
     /// The SVG source, with `currentColor` still in it.
@@ -148,6 +152,7 @@ impl Icon {
             Self::Check => include_str!("../../assets/icons/check.svg"),
             Self::Cross => include_str!("../../assets/icons/cross.svg"),
             Self::Dot => include_str!("../../assets/icons/dot.svg"),
+            Self::Unlink => include_str!("../../assets/icons/unlink.svg"),
         }
     }
 }
@@ -323,7 +328,7 @@ fn default_of<T: Default>() -> T {
 ///
 /// # Errors
 /// The renderer's message when the source is not a valid SVG or the size cannot be allocated.
-fn rasterise(source: &str, side: u32) -> Result<ColorImage, String> {
+pub(crate) fn rasterise(source: &str, side: u32) -> Result<ColorImage, String> {
     egui_extras::image::load_svg_bytes_with_size(
         source.as_bytes(),
         SizeHint::Size {

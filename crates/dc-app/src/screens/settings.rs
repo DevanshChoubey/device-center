@@ -1,13 +1,14 @@
-//! The app's settings (Task 19): the head, the General group's Appearance row and the Privacy group.
+//! The app's settings (Task 19): the head, the General group (Appearance, and feature 2's tray,
+//! open at login and low-battery alerts, design/mock/index.html `fGeneral`) and the Privacy group.
 //!
-//! The mock's other General rows (tray, login, alerts) belong to M4 and are not drawn (G13). The
-//! Privacy rows are facts about this build (no network, no update check, what the log never
+//! The Privacy rows are facts about this build (no network, no update check, what the log never
 //! holds), so they are drawn as they are, with no chevron: their sub screens are not in the mock.
 
 use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::Intent;
 use crate::core::AppCore;
+use crate::desktop::{AlertsRow, LoginRow, TrayRow};
 use crate::paint::svg::Svgs;
 use crate::prefs::Appearance;
 use crate::theme::text::HOME_TITLE;
@@ -16,6 +17,8 @@ use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg;
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
+use crate::widgets::switch::{SwitchState, switch};
 
 /// The page head (`.home-head h1`).
 pub const HEAD: &str = "Settings";
@@ -25,6 +28,46 @@ pub const GENERAL: &str = "General";
 pub const APPEARANCE: &str = "Appearance";
 /// The title of the group.
 pub const PRIVACY: &str = "Privacy";
+
+// derived-doc: design/mock/index.html `fGeneral` (approved by the owner 2026-12-05; the "on this
+// system yet" lines approved by the coordinator 2026-12-05, gap G111).
+/// The tray row's title.
+pub const TRAY: &str = "Show in menu bar / system tray";
+/// Its line under the title.
+pub const TRAY_SUB: &str = "Closing the window keeps Device Center running there.";
+/// Its line on a desktop with no tray (`tray-none`).
+pub const TRAY_NONE: &str =
+    "This desktop has no tray. On GNOME, the AppIndicator extension adds one.";
+/// Its line on a system with no backend yet (`tray-os`).
+pub const TRAY_OS: &str = "Device Center cannot show a tray icon on this system yet.";
+/// The open-at-login row's title.
+pub const LOGIN: &str = "Open at login";
+/// Its line under the title.
+pub const LOGIN_SUB: &str = "Starts in the tray, with no window.";
+/// Its line when the system's startup settings turned it off (`login-blocked`).
+pub const LOGIN_BLOCKED: &str = "Turned off in your system's startup settings. Turn it on there.";
+/// Its line on a system with no backend yet (`login-os`).
+pub const LOGIN_OS: &str = "Device Center cannot open at login on this system yet.";
+/// The line while a change waits for the system (`login-wait`).
+pub const LOGIN_WAIT: &str = "Waiting for the system to confirm\u{2026}";
+/// The alerts row's title.
+pub const ALERTS: &str = "Low-battery alerts";
+/// Its line under the title.
+pub const ALERTS_SUB: &str = "At 20%, 10% and 5%";
+/// Its line on a desktop with no notification service (`alerts-none`).
+pub const ALERTS_NONE: &str = "This desktop has no notification service.";
+/// Its line on a system with no backend yet (`alerts-os`).
+pub const ALERTS_OS: &str = "Device Center cannot show notifications on this system yet.";
+/// What a row with no switch shows at the right.
+const DASH: &str = "\u{2014}";
+
+/// The line after a change the system did not take (`login-failed`): "Still on." or "Still off."
+pub fn login_refused(on: bool) -> String {
+    format!(
+        "The system did not accept the change. Still {}.",
+        if on { "on" } else { "off" }
+    )
+}
 
 /// One row of the Privacy group: its title and the value or the line under the title.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +159,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
 fn general(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let now = core.appearance();
     let mut picked = None;
+    let mut intent = None;
     group_title(ui, GENERAL, pal);
     group(ui, pal, |ui| {
         let spec = RowSpec {
@@ -132,6 +176,114 @@ fn general(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
             let clicked = seg(ui, &labels, on, true, pal);
             picked = clicked.and_then(|i| Appearance::ALL.get(i).copied());
         });
+        intent = desktop_rows(ui, core, svgs, pal);
     });
-    picked.filter(|a| *a != now).map(Intent::SetAppearance)
+    picked
+        .filter(|a| *a != now)
+        .map(Intent::SetAppearance)
+        .or(intent)
+}
+
+/// A row with a title, the line under it and a dash at the right: nothing to change here.
+fn dash_row(ui: &mut Ui, svgs: &mut Svgs, title: &str, sub: &str, pal: &Palette) {
+    row(
+        ui,
+        svgs,
+        &RowSpec {
+            icon: None,
+            title,
+            sub: Some(sub),
+            value: Some(DASH),
+            chevron: false,
+            danger: false,
+        },
+        pal,
+    );
+}
+
+/// A row with a switch at what is confirmed; returns whether it was clicked.
+fn switch_row(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    (title, sub): (&str, &str),
+    (on, pending): (bool, bool),
+    pal: &Palette,
+) -> bool {
+    let spec = RowSpec {
+        icon: None,
+        title,
+        sub: Some(sub),
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    let state = if on {
+        SwitchState::On
+    } else {
+        SwitchState::Off
+    };
+    let mut clicked = false;
+    row_with(ui, svgs, &spec, pal, |ui| {
+        clicked = switch(ui, state, pending, true, pal).clicked();
+    });
+    clicked && !pending
+}
+
+/// The tray, open-at-login and alerts rows (`fGeneral`), each as the desktop reports it.
+fn desktop_rows(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let (tray, login, alerts) = core.desktop_rows();
+    let mut intent = None;
+    match tray {
+        TrayRow::Switch(on) => {
+            if switch_row(ui, svgs, (TRAY, TRAY_SUB), (on, false), pal) {
+                intent = Some(Intent::SetTray(!on));
+            }
+        }
+        TrayRow::NoTray => dash_row(ui, svgs, TRAY, TRAY_NONE, pal),
+        TrayRow::NotOnThisSystem => dash_row(ui, svgs, TRAY, TRAY_OS, pal),
+    }
+    match login {
+        LoginRow::Unknown => dash_row(ui, svgs, LOGIN, LOGIN_SUB, pal),
+        LoginRow::Switch {
+            on,
+            waiting,
+            refused,
+        } => {
+            if switch_row(ui, svgs, (LOGIN, LOGIN_SUB), (on, waiting), pal) {
+                intent = Some(Intent::SetLogin(!on));
+            }
+            if waiting {
+                let line = StatusLine {
+                    text: LOGIN_WAIT,
+                    error: false,
+                    spinning: true,
+                    retry: Retry::None,
+                };
+                status_line_in_card(ui, &line, pal);
+            } else if refused {
+                let text = login_refused(on);
+                let line = StatusLine {
+                    text: &text,
+                    error: true,
+                    spinning: false,
+                    retry: Retry::On,
+                };
+                if status_line_in_card(ui, &line, pal) {
+                    intent = Some(Intent::SetLogin(!on));
+                }
+            }
+        }
+        LoginRow::Blocked => dash_row(ui, svgs, LOGIN, LOGIN_BLOCKED, pal),
+        LoginRow::NotOnThisSystem => dash_row(ui, svgs, LOGIN, LOGIN_OS, pal),
+    }
+    match alerts {
+        AlertsRow::Switch(on) => {
+            if switch_row(ui, svgs, (ALERTS, ALERTS_SUB), (on, false), pal) {
+                intent = Some(Intent::SetAlerts(!on));
+            }
+        }
+        AlertsRow::NoService => dash_row(ui, svgs, ALERTS, ALERTS_NONE, pal),
+        AlertsRow::NotOnThisSystem => dash_row(ui, svgs, ALERTS, ALERTS_OS, pal),
+    }
+    intent
 }
