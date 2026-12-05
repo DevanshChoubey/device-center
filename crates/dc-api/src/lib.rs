@@ -24,6 +24,7 @@ pub mod cambridge;
 mod confirm;
 pub mod control;
 mod device_id;
+pub mod edifier;
 mod error;
 mod events;
 pub mod frames;

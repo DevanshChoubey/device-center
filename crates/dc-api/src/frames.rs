@@ -28,6 +28,7 @@ use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
 use dc_protocol::cambridge::scrub::CambridgeScrubber;
+use dc_protocol::edifier::scrub::EdifierScrubber;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
@@ -435,6 +436,10 @@ impl Transport for Tap {
                     LinkProfile::L2cap { .. } => {
                         return TapScrubber::Airpods(AirpodsScrubber::new());
                     }
+                    // Only Edifier earbuds are reached over GATT.
+                    LinkProfile::Gatt { .. } => {
+                        return TapScrubber::Edifier(EdifierScrubber::new());
+                    }
                 };
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
                 // family's or the model's own), so it decides before the Galaxy and Sony checks.
@@ -533,6 +538,8 @@ enum TapScrubber {
     Sennheiser(SennheiserScrubber),
     /// AirPods packets, one per chunk.
     Airpods(AirpodsScrubber),
+    /// Edifier, over GATT.
+    Edifier(EdifierScrubber),
 }
 
 impl TapScrubber {
@@ -550,6 +557,7 @@ impl TapScrubber {
             TapScrubber::Xiaomi(s) => s.push(bytes),
             TapScrubber::Sennheiser(s) => s.push(bytes),
             TapScrubber::Airpods(s) => s.push(bytes),
+            TapScrubber::Edifier(s) => s.push(bytes),
         }
     }
 
@@ -567,6 +575,7 @@ impl TapScrubber {
             TapScrubber::Xiaomi(s) => s.finish(),
             TapScrubber::Sennheiser(s) => s.finish(),
             TapScrubber::Airpods(s) => s.finish(),
+            TapScrubber::Edifier(s) => s.finish(),
         }
     }
 }

@@ -28,6 +28,7 @@ use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading
 use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::cambridge::models::CambridgeMatch;
+use dc_protocol::edifier::models::is_edifier;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::model::{
@@ -51,6 +52,7 @@ use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
+use crate::edifier::edifier_unreadable;
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, bose_of, cambridge_of, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
@@ -201,6 +203,9 @@ pub(crate) enum Kind {
     /// AirPods or Beats, recognised by the Apple accessory service and the Apple product id in the
     /// modalias.
     Airpods(&'static AirpodsModel),
+    /// Edifier earbuds, recognised by Edifier's serial service alone; the families matched before
+    /// it in [`Kind::of`] still win. The model is not known.
+    Edifier,
 }
 
 impl Kind {
@@ -263,6 +268,10 @@ impl Kind {
         if is_xiaomi(&facts) {
             return Self::Xiaomi;
         }
+        // Edifier's serial service is Edifier's alone; it wins over the Sony table and Fast Pair.
+        if is_edifier(&facts) {
+            return Self::Edifier;
+        }
         match match_device(&facts) {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
@@ -324,6 +333,7 @@ impl Kind {
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
             Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
             Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
+            Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -373,23 +383,13 @@ impl Kind {
                 s
             }
             Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
-            Self::Bose(model) => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Bose);
-                bose_unreadable(&mut s, model, &ReadError::NotConnected);
-                s.settings = if has_settings(model) {
-                    SettingsSupport::CliOnly
-                } else {
-                    SettingsSupport::ReadingsOnly
-                };
-                s
-            }
+            Self::Bose(model) => bose_listed(id, name, model),
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
             Self::Xiaomi => xiaomi_listed(id, name),
             Self::Sennheiser => sennheiser_listed(id, name),
             Self::Airpods(model) => airpods_listed(id, name, model),
+            Self::Edifier => edifier_listed(id, name),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -489,6 +489,30 @@ fn airpods_listed(
     s
 }
 
+/// The snapshot of a Bose device when it is first listed: settings in the CLI when the model has
+/// any, readings only otherwise.
+fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+    s.brand = Some(Brand::Bose);
+    bose_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = if has_settings(model) {
+        SettingsSupport::CliOnly
+    } else {
+        SettingsSupport::ReadingsOnly
+    };
+    s
+}
+
+/// The snapshot of Edifier earbuds when they are first listed. The model is not known; the family
+/// label stands in.
+fn edifier_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(crate::edifier::FAMILY_LABEL), None);
+    s.brand = Some(Brand::Edifier);
+    edifier_unreadable(&mut s, &ReadError::NotConnected);
+    s.settings = SettingsSupport::CliOnly;
+    s
+}
+
 /// The snapshot of a Soundcore device when it is first listed.
 fn soundcore_listed(
     id: DeviceId,
@@ -521,6 +545,7 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::ProfileBusy => "profile busy",
         TransportError::Timeout => "timeout",
         TransportError::NotOnThisPlatform => "not on this platform",
+        TransportError::ServiceNotFound => "no such control channel",
         TransportError::Os(_) => "OS Bluetooth stack error",
     }
 }
@@ -838,6 +863,7 @@ impl DeviceManager {
                 | Kind::Xiaomi
                 | Kind::Sennheiser
                 | Kind::Airpods(_)
+                | Kind::Edifier
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -990,6 +1016,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Xiaomi
         | Kind::Sennheiser
         | Kind::Airpods(_)
+        | Kind::Edifier
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1139,6 +1166,7 @@ fn radio_unavailable(error: &TransportError) -> bool {
         | TransportError::ProfileBusy
         | TransportError::Timeout
         | TransportError::NotOnThisPlatform
+        | TransportError::ServiceNotFound
         | TransportError::Os(_) => false,
     }
 }
@@ -1263,6 +1291,7 @@ fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
         Kind::Xiaomi => SessionKind::Xiaomi,
         Kind::Sennheiser => SessionKind::Sennheiser,
         Kind::Airpods(model) => SessionKind::Airpods { model },
+        Kind::Edifier => SessionKind::Edifier,
         Kind::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
         Kind::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
         Kind::Pixel(model) => SessionKind::Pixel { model },
@@ -1355,6 +1384,8 @@ mod pixel_tests;
 mod airpods_tests;
 #[cfg(test)]
 mod cambridge_tests;
+#[cfg(test)]
+mod edifier_tests;
 #[cfg(test)]
 mod oppo_tests;
 #[cfg(test)]

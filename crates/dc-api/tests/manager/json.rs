@@ -484,3 +484,24 @@ async fn bose_auto_power_off() {
     let r = readings(include_str!("../fixtures/qc35_ii_init_derived.txt"), 500).await;
     assert_eq!(r["auto_power_off"]["value"], json!({ "after_minutes": 20 }));
 }
+
+// observed: the values are those of the X5 Pro fixture (BudsLink pull request 76, 2026-08-17).
+#[tokio::test(start_paused = true)]
+async fn edifier_readings() {
+    let r = readings(include_str!("../fixtures/edifier_x5_pro_observed.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control",
+    );
+    assert_values(
+        &r,
+        "live",
+        &json!({
+            "battery_left": { "percent": 100 },
+            "battery_right": { "percent": 100 },
+            "noise_control": "noise-cancelling",
+        }),
+    );
+    assert_values(&r, "read", &json!({ "firmware": "1.0.1" }));
+    assert_eq!(r["battery_case"]["error"], "not-reported");
+}

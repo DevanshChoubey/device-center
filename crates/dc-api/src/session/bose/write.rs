@@ -155,7 +155,8 @@ impl Session {
             | Setting::Cambridge(_)
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
-            | Setting::Airpods(_) => {
+            | Setting::Airpods(_)
+            | Setting::Edifier(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }

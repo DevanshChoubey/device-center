@@ -54,6 +54,7 @@ const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 /// The feature named when this session is asked for a Sennheiser setting.
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
+const FEATURE_EDIFIER: &str = "Edifier settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -471,6 +472,7 @@ impl Session {
             Setting::Xiaomi(_) => Err(FEATURE_XIAOMI),
             Setting::Sennheiser(_) => Err(FEATURE_SENNHEISER),
             Setting::Airpods(_) => Err(FEATURE_AIRPODS),
+            Setting::Edifier(_) => Err(FEATURE_EDIFIER),
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)

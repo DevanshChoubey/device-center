@@ -96,5 +96,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "edifier_stream"
+path = "fuzz_targets/edifier_stream.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

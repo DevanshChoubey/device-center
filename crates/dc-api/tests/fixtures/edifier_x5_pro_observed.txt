@@ -1,0 +1,28 @@
+# provenance: observed
+# device: Edifier X5 Pro (a BudsLink contributor's)
+# firmware: 1.0.1 (as the earbuds reported it)
+# os: Linux, BudsLink, over the LE peer's GATT characteristics (version 2, payloads XORed with A5, as advertised)
+# date: 2026-08-17
+# source: runtime.log attached to https://github.com/maniacx/BudsLink/pull/76 (addresses already masked there), read 2026-12-05
+# model: Edifier headphones or earbuds
+# address: 02:00:00:00:00:01
+# name: EDIFIER X5 Pro
+# note: frames F2, CC, C6 and C1 of the first link, unchanged, with the times since the first request. Left out: D8, FB and 08 and their answers, the game mode change (09) and the now playing frames (50), which carry song titles
+0 out aa ec c6 00 00 5c
+0 out aa ec f2 00 00 88
+0 out aa ec cc 00 00 62
+119 in bb ec c6 00 03 a4 a5 a4 5d
+129 in bb ec f2 00 06 a6 c1 c1 a5 a6 b4 c6
+137 in bb ec cc 00 02 b2 a4 cb
+7464 out aa ec c1 00 02 b2 a6 b1
+7532 in bb ec cc 00 02 b2 a6 cd
+7559 in bb ec c1 00 02 b2 a6 c2
+8699 in bb ec cc 00 02 b2 a6 cd
+12684 out aa ec c1 00 02 b2 a7 b2
+12781 in bb ec cc 00 03 b2 a7 a6 75
+12782 in bb ec c1 00 03 b2 a7 a6 6a
+14041 in bb ec cc 00 03 b2 a7 a6 75
+17312 out aa ec c1 00 02 b2 a4 af
+17372 in bb ec cc 00 02 b2 a4 cb
+17401 in bb ec c1 00 02 b2 a4 c0
+19140 in bb ec cc 00 02 b2 a4 cb

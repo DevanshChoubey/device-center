@@ -156,8 +156,10 @@ impl Transport for RecordedTransport {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            // Either kind replays the same fixture: one recorded chunk is one read.
-            let (LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. }) = profile;
+            // Every kind replays the same fixture: one recorded chunk is one read (a packet, or a
+            // GATT notification).
+            let (LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } | LinkProfile::Gatt { .. }) =
+                profile;
             if self.busy {
                 return Err(TransportError::ProfileBusy);
             }
@@ -318,7 +320,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use dc_protocol::model::SONY_V1_UUID;
+    use dc_protocol::model::{SONY_V1_UUID, Uuid128};
     use tokio::sync::mpsc::error::TryRecvError;
     use tokio::time::{Instant, sleep};
 
@@ -417,6 +419,22 @@ mod tests {
             .open(ADDR, LinkProfile::L2cap { psm: 0x1001 })
             .await
             .unwrap();
+        link.tx.send(vec![0x01, 0x02]).await.unwrap();
+        assert_eq!(link.rx.recv().await, Some(vec![0x03]));
+        assert_eq!(link.rx.recv().await, Some(vec![0x04, 0x05]));
+        assert_eq!(t.mismatches(), Vec::<String>::new());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_gatt_link_replays_each_line_as_one_notification() {
+        let t = transport("0 out 01 02\n10 in 03\n10 in 04 05\n");
+        let profile = LinkProfile::Gatt {
+            manufacturer: 0x07E0,
+            notify: Uuid128([1; 16]),
+            write: Uuid128([2; 16]),
+            discover: true,
+        };
+        let mut link = t.open(ADDR, profile).await.unwrap();
         link.tx.send(vec![0x01, 0x02]).await.unwrap();
         assert_eq!(link.rx.recv().await, Some(vec![0x03]));
         assert_eq!(link.rx.recv().await, Some(vec![0x04, 0x05]));

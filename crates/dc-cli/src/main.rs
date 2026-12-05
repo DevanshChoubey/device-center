@@ -13,6 +13,7 @@ mod args;
 mod args_airpods;
 mod args_bose;
 mod args_cambridge;
+mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
 mod args_nothing;
@@ -28,6 +29,7 @@ mod render;
 mod render_airpods;
 mod render_bose;
 mod render_cambridge;
+mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
 mod render_nothing;
@@ -368,6 +370,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Xiaomi { change } => Ok(change.setting()),
         Change::Sennheiser { change } => Ok(change.setting()),
         Change::Airpods { change } => Ok(change.setting()),
+        Change::Edifier { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -479,6 +482,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Airpods(airpods) => match &s.airpods {
             Some(readings) => render_airpods::confirmed_value(readings, airpods),
             None => Err("the device has no AirPods readings".to_owned()),
+        },
+        Setting::Edifier(edifier) => match &s.edifier {
+            Some(readings) => render_edifier::confirmed_value(readings, edifier),
+            None => Err("the device has no Edifier readings".to_owned()),
         },
     };
     match shown {

@@ -270,7 +270,8 @@ fn own(setting: Setting) -> Result<CambridgeSetting, ApiError> {
         | Setting::Oppo(_)
         | Setting::Xiaomi(_)
         | Setting::Sennheiser(_)
-        | Setting::Airpods(_) => "settings of another brand",
+        | Setting::Airpods(_)
+        | Setting::Edifier(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {
         feature,

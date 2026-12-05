@@ -10,6 +10,14 @@
 //!   new one when it is connected again); if the OS still lists it connected (the listing and
 //!   the open are separate reads and can disagree), it is a failed attempt like `Timeout`.
 //! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
+//! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
+//!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
+//!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
+//!   it connects again). On another link it is a failed attempt like `Timeout`.
+//!
+//! A GATT open may run LE discovery only on the first attempt of a supervisor, so at most once
+//! per connection of the device (owner ruling on #156: discovery can disturb the audio). Later
+//! attempts use an LE address BlueZ already hears.
 //!
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
 //! (or the manager restarting it) reopen in a tight loop.
@@ -27,6 +35,9 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
+use dc_protocol::edifier::models::{
+    MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
+};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
@@ -44,6 +55,7 @@ use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
+use crate::edifier::{edifier_unreadable, edifier_unsupported};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
@@ -53,6 +65,7 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
+use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
@@ -140,7 +153,13 @@ pub(crate) enum SessionKind {
         /// The model, from the modalias.
         model: &'static AirpodsModel,
     },
+    /// Edifier earbuds, reached over GATT on their second, LE address.
+    Edifier,
 }
+
+/// Why an Edifier device shows nothing while its control channel cannot be found.
+pub(crate) const NO_EDIFIER_CHANNEL: &str =
+    "no Edifier control channel found; reconnect the device to try again";
 
 impl SessionKind {
     /// How to open this device's control channel.
@@ -161,6 +180,12 @@ impl SessionKind {
             },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
+            Self::Edifier => LinkProfile::Gatt {
+                manufacturer: EDIFIER_MANUFACTURER,
+                notify: EDIFIER_NOTIFY,
+                write: EDIFIER_WRITE,
+                discover: true,
+            },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
                 service: GOOGLE_MAESTRO_UUID,
             },
@@ -195,6 +220,7 @@ impl SessionKind {
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
+            Self::Edifier => run_edifier(link, clock, state, commands).await,
         }
     }
 
@@ -216,6 +242,28 @@ impl SessionKind {
             Self::Xiaomi => xiaomi_unreadable(s, error),
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
+            Self::Edifier => edifier_unreadable(s, error),
+        }
+    }
+
+    /// The readings of a device that offers no control channel of this kind. Only a GATT link
+    /// answers `ServiceNotFound`; the other kinds never get here, and would show `NoReply`.
+    fn no_channel(&self, s: &mut DeviceSnapshot) {
+        match self {
+            Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
+            Self::SonyV1 { .. }
+            | Self::SonyV2 { .. }
+            | Self::Galaxy { .. }
+            | Self::Pixel { .. }
+            | Self::Nothing { .. }
+            | Self::Soundcore { .. }
+            | Self::Bose { .. }
+            | Self::Gfps { .. }
+            | Self::Oppo { .. }
+            | Self::Cambridge
+            | Self::Xiaomi
+            | Self::Sennheiser
+            | Self::Airpods { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }
@@ -280,6 +328,8 @@ pub(super) async fn run(
         os_connected,
         gate,
         attempt: 0,
+        discovered: false,
+        parked: false,
         busy_since: None,
         last_seen: target.last_seen,
         target,
@@ -303,6 +353,10 @@ struct Supervisor {
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
+    /// Whether a GATT open that could run LE discovery was made already.
+    discovered: bool,
+    /// Whether the device was found to offer no control channel.
+    parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
@@ -362,7 +416,11 @@ impl Supervisor {
             return Err(Exit::Gone);
         }
         self.may_open().await?;
-        let profile = self.target.kind.profile();
+        let mut profile = self.target.kind.profile();
+        if let LinkProfile::Gatt { discover, .. } = &mut profile {
+            *discover = !self.discovered;
+            self.discovered = true;
+        }
         let opening = self.gate.opening().await;
         let opened = tokio::select! {
             biased;
@@ -405,18 +463,8 @@ impl Supervisor {
             TransportError::NotConnected
             | TransportError::NotPaired
             | TransportError::AdapterMissing
-            | TransportError::AdapterOff => {
-                if self.listed_connected().await? {
-                    debug!(
-                        error = error_kind(&error),
-                        "open failed though the device is listed connected; retrying on the backoff"
-                    );
-                    Ok(())
-                } else {
-                    debug!(error = error_kind(&error), "device cannot be reached");
-                    Err(Exit::Gone)
-                }
-            }
+            | TransportError::AdapterOff => self.unreachable(&error).await,
+            TransportError::ServiceNotFound => self.not_found().await,
             TransportError::Timeout | TransportError::NotOnThisPlatform | TransportError::Os(_) => {
                 debug!(
                     error = error_kind(&error),
@@ -483,6 +531,56 @@ impl Supervisor {
         Ok(())
     }
 
+    /// The device could not be reached: retried on the backoff while the OS still lists it
+    /// connected (the listing and the open can disagree), the end of the supervisor otherwise.
+    async fn unreachable(&mut self, error: &TransportError) -> Result<(), Exit> {
+        if self.listed_connected().await? {
+            debug!(
+                error = error_kind(error),
+                "open failed though the device is listed connected; retrying on the backoff"
+            );
+            Ok(())
+        } else {
+            debug!(error = error_kind(error), "device cannot be reached");
+            Err(Exit::Gone)
+        }
+    }
+
+    /// The open found no such channel: on a GATT link the device has none (see
+    /// [`Self::no_channel`]); on another link it is a failed attempt.
+    async fn not_found(&mut self) -> Result<(), Exit> {
+        match self.target.kind.profile() {
+            LinkProfile::Gatt { .. } => self.no_channel().await,
+            LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
+                debug!("open found no such channel; retrying on the backoff");
+                Ok(())
+            }
+        }
+    }
+
+    /// The device offers no control channel: say so, and open nothing until the OS reports it
+    /// disconnected. Always `Err`: the supervisor ends then, or on shutdown.
+    async fn no_channel(&mut self) -> Result<(), Exit> {
+        info!("no control channel found; waiting for the device to connect again");
+        self.parked = true;
+        let now = self.now();
+        let kind = self.target.kind;
+        self.state.send_modify(|s| {
+            if !matches!(s.link, LinkState::Connected { .. }) {
+                s.link = LinkState::Connected { since: now };
+            }
+            kind.no_channel(s);
+        });
+        if !self.listed_connected().await? {
+            return Err(Exit::Gone);
+        }
+        tokio::select! {
+            biased;
+            () = cancelled(&mut self.cancel) => Err(Exit::Shutdown),
+            () = gone(&mut self.os_connected) => Err(Exit::Gone),
+        }
+    }
+
     /// The channel is busy: the device is connected but cannot be read.
     fn busy(&mut self) {
         let now = self.now();
@@ -521,7 +619,7 @@ impl Supervisor {
         self.set_control(Control::Idle);
         let now = self.now();
         let kind = self.target.kind;
-        let busy = self.busy_since.is_some();
+        let busy = self.busy_since.is_some() || self.parked;
         let last_seen = self.last_seen;
         let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {

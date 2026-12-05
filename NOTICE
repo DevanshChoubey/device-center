@@ -63,6 +63,15 @@ no code is copied from them (docs/airpods-id-audit.md).
 
 -------------------------------------------------------------------------------------------------
 
+Edifier: BudsLink says its Edifier command numbers were recovered from Edifier's app. device-center
+takes only the numbers and layouts from BudsLink, as facts, and writes the code fresh. Frames of real
+devices from silverpoetry/HyperEars (https://github.com/silverpoetry/HyperEars, GPL-3.0) and
+marcwgls/earbuds-tray-windows (https://github.com/marcwgls/earbuds-tray-windows, GPL-3.0), and the
+service and characteristics from wh201906/mEDIFIER (https://github.com/wh201906/mEDIFIER, MIT), are
+read as second sources for facts only; no code is copied from them (docs/edifier-id-audit.md).
+
+-------------------------------------------------------------------------------------------------
+
 Sennheiser: BudsLink's Sennheiser command numbers trace to a file taken out of Sennheiser's app
 and published in a repository with no licence. device-center takes only the numbers and values
 from BudsLink, as facts, and writes the code fresh; nothing was copied from that file

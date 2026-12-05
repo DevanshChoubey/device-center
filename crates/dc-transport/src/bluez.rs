@@ -49,7 +49,7 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 use crate::radio::{PairError, PairSession, ScanSession};
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
-    bluez_pair, bluez_scan,
+    bluez_gatt, bluez_pair, bluez_scan,
 };
 
 /// Overall limit for `open`: register, connect and accept.
@@ -386,6 +386,18 @@ impl BluezTransport {
         Ok(Link { rx, tx })
     }
 
+    /// Opens a GATT link on the second address of a device that is paired and connected.
+    async fn open_gatt(&self, target: bluez_gatt::GattTarget) -> Result<Link, TransportError> {
+        let deadline = Instant::now()
+            .checked_add(OPEN_TIMEOUT)
+            .unwrap_or_else(Instant::now);
+        timeout_at(deadline, self.connected(Address(target.classic.0)))
+            .await
+            .map_err(|_| TransportError::Timeout)??;
+        let adapter = self.adapter().await?;
+        bluez_gatt::open(adapter, target, &self.runtime).await
+    }
+
     /// Checks the device and registers the client profile for `uuid`.
     async fn prepare(
         &self,
@@ -650,6 +662,21 @@ impl Transport for BluezTransport {
             let service = match profile {
                 LinkProfile::Rfcomm { service } => service,
                 LinkProfile::L2cap { psm } => return self.open_l2cap(Address(addr.0), psm).await,
+                LinkProfile::Gatt {
+                    manufacturer,
+                    notify,
+                    write,
+                    discover,
+                } => {
+                    let target = bluez_gatt::GattTarget {
+                        classic: addr,
+                        manufacturer,
+                        notify,
+                        write,
+                        discover,
+                    };
+                    return self.open_gatt(target).await;
+                }
             };
             let deadline = Instant::now()
                 .checked_add(OPEN_TIMEOUT)

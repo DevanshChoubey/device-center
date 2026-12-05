@@ -16,6 +16,7 @@ use crate::{ApiError, Setting, WriteOutcome};
 pub(crate) mod airpods;
 pub(crate) mod bose;
 pub(crate) mod cambridge;
+pub(crate) mod edifier;
 pub(crate) mod galaxy;
 pub(crate) mod gfps;
 pub(crate) mod nothing;

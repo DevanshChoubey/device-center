@@ -17,6 +17,12 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   noise-control …` sets off, noise cancelling or transparency, waiting for the device to report the new mode. The
   app shows the batteries and points at `dcx`. The link is a new kind for this app: an L2CAP channel (Linux).
 
+- Edifier earbuds (the X5 Pro, listed as "Edifier headphones or earbuds"; not checked on a real device): `dcx status`
+  shows the batteries, the firmware and noise control. `dcx set <device> edifier noise-control …` sets noise
+  cancelling, ambient or off, waiting for the earbuds to report the new mode. The app shows the batteries and points
+  at `dcx`. The link is a new kind for this app: GATT on the earbuds' second, LE address (Linux), looked for by LE
+  discovery at most once per connection.
+
 - Sennheiser, 6 models (not checked on a real device): `dcx status` shows the batteries, and on the Momentum 4
   Wireless noise cancelling, adaptive noise cancelling and anti-wind. `dcx set <device> sennheiser …` turns noise
   cancelling and adaptive noise cancelling on or off, waiting for the headset to read the new value back. The app
@@ -24,6 +30,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Safety
 
+- Edifier earbuds are sent only four commands from a checked list, each in an observed X5 Pro log. Factory reset,
+  rename, disconnect, power off, pairing and the power-off timers are refused (`docs/edifier-id-audit.md`).
 - AirPods and Beats are sent only three packets from a checked list, each in both MagicPodsCore and librepods.
   Adaptive noise control, the specific features packet, conversational awareness changes and renaming are refused
   (`docs/airpods-id-audit.md`).

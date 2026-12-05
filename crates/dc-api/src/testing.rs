@@ -17,7 +17,9 @@
 //!   `bluetooth:v004Cp<product id>d0000`; its link is an L2CAP one. A Xiaomi or Redmi model name such as `Redmi Buds 6 Play`,
 //!   or `Xiaomi or Redmi earbuds`, presents the device with the Xiaomi service UUID alone (the
 //!   earbuds then report their own ids). `Pixel Buds`
-//!   presents the device with the Maestro service UUID only, and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   presents the device with the Maestro service UUID only, and no modalias. `Edifier earbuds`
+//!   presents the device with Edifier's serial service UUID alone; its link is a GATT one on the
+//!   earbuds' second LE address. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
 //!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
@@ -46,6 +48,7 @@ use dc_core::Clock;
 use dc_protocol::airpods::models::{AIRPODS_MODELS, AIRPODS_UUID};
 use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
+use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
@@ -315,6 +318,7 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(cambridge)
         .or_else(|| xiaomi_uuids(model))
         .or_else(|| sennheiser_uuids(model))
+        .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
 }
 
 /// Sennheiser devices are recognised by their service alone; the model is read from the model id

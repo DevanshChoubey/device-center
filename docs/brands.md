@@ -45,7 +45,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3 (read only), Wireless 5 ANC. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models: battery and firmware; six read settings; the Redmi Buds 6 Play changes its equalizer preset, low latency and gestures, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 6 of 8 models: battery; the Momentum 4 Wireless reads noise cancelling, adaptive and anti-wind and changes the first two, in `dcx` only, [sennheiser-id-audit.md](sennheiser-id-audit.md); HDB 630 and Momentum Wireless 5 have one source and are left out; not tested on hardware |
-| Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
+| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read, and changed in `dcx` only) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, and noise control and mono in `dcx` only, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
 | JBL and Harman | Research needed | None known | Not known | Later | None |
@@ -73,7 +73,12 @@ them.
   do; not tried on a real device yet.
 - Spec section 9.2 also lists "some Bose" as needing L2CAP. Upstream `boseBuds/` uses the
   serial profile only, so this is unconfirmed until the port is read.
-- Edifier uses GATT, so it needs the BLE half of each backend, not RFCOMM.
+- Edifier uses GATT, so it needs the BLE half of each backend, not RFCOMM. On Linux,
+  `dc-transport` opens it (`LinkProfile::Gatt`) on the LE peer whose manufacturer data names the
+  classic address, after up to 30 s of LE discovery when BlueZ has not seen it in range. Discovery
+  runs at most once per connection of the device; without a peer the device shows "no Edifier
+  control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
+  this app does not open.
 - Windows and macOS have no Bluetooth transport yet (`devices.md`), so every brand is Linux-only
   today.
 - Transport is read from how each upstream socket class connects (`socketByProfile.js`,

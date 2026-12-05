@@ -360,6 +360,7 @@ impl Request {
             TransportError::NotConnected
             | TransportError::ProfileBusy
             | TransportError::Timeout
+            | TransportError::ServiceNotFound
             | TransportError::Os(_) => {
                 if self.connect {
                     ApiError::ConnectFailed

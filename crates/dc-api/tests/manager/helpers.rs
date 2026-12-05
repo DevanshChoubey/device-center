@@ -175,6 +175,8 @@ pub(crate) struct Scripted {
     pub start: Instant,
     pub busy_opens: AtomicUsize,
     pub opens: Mutex<Vec<u128>>,
+    /// The profile of every open, in order.
+    pub profiles: Mutex<Vec<LinkProfile>>,
     pub modalias: Mutex<Option<String>>,
     /// When set, every open fails with this error (after the busy ones).
     pub open_error: Mutex<Option<TransportError>>,
@@ -218,6 +220,7 @@ impl Scripted {
             start: Instant::now(),
             busy_opens: AtomicUsize::new(busy_opens),
             opens: Mutex::new(Vec::new()),
+            profiles: Mutex::new(Vec::new()),
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
             open_error: Mutex::new(None),
             forget_error: Mutex::new(None),
@@ -245,6 +248,10 @@ impl Scripted {
 
     pub(crate) fn link_calls(&self) -> Vec<(bool, usize)> {
         self.link_calls.lock().unwrap().clone()
+    }
+
+    pub(crate) fn profiles(&self) -> Vec<LinkProfile> {
+        self.profiles.lock().unwrap().clone()
     }
 
     pub(crate) fn opens(&self) -> Vec<u128> {
@@ -294,6 +301,7 @@ impl Transport for Scripted {
                 .lock()
                 .unwrap()
                 .push(self.start.elapsed().as_millis());
+            self.profiles.lock().unwrap().push(profile);
             self.opening.fetch_add(1, Ordering::SeqCst);
             let _opening = Opening(&self.opening);
             let delay = self.open_delay_ms.load(Ordering::SeqCst);
