@@ -15,7 +15,7 @@ pub(crate) fn lines(p: &PixelReadings) -> Vec<(String, String)> {
             reading(&p.noise_control, |w| write_state(w, anc)),
         ),
         (
-            "Noise control modes".to_owned(),
+            "Modes you can set".to_owned(),
             reading(&p.noise_modes, |modes| modes_list(modes)),
         ),
         (
@@ -70,6 +70,7 @@ fn mode(m: NoiseMode) -> &'static str {
 fn anc(state: &AncState) -> String {
     match state {
         AncState::Known(m) => mode(*m).to_owned(),
+        AncState::Unavailable => "not available right now".to_owned(),
         AncState::Unknown(raw) => format!("unrecognised value 0x{raw:02x}"),
     }
 }
@@ -85,19 +86,20 @@ fn modes_list(modes: &[NoiseMode]) -> String {
         .join(", ")
 }
 
-/// "+5 +3 0 0 -2 dB": whole dB, a sign on every gain but zero.
+/// "+5 +0.3 0 0 -2 dB": a sign on every gain but zero, and a tenth only where there is one.
 fn bands(b: EqBands) -> String {
-    let gains: Vec<String> = b
-        .bands()
-        .iter()
-        .map(|g| {
-            if *g > 0 {
-                format!("+{g}")
-            } else {
-                g.to_string()
-            }
-        })
-        .collect();
+    let gains = b.tenths().map(|tenths| {
+        let sign = match tenths.signum() {
+            1 => "+",
+            -1 => "-",
+            _ => "",
+        };
+        let size = tenths.unsigned_abs();
+        match size % 10 {
+            0 => format!("{sign}{}", size / 10),
+            tenth => format!("{sign}{}.{tenth}", size / 10),
+        }
+    });
     format!("{} dB", gains.join(" "))
 }
 
@@ -131,5 +133,26 @@ fn eq_state(w: &WriteState<EqBands>, name: Option<&str>) -> String {
             named(*last_confirmed, name),
             bands(*requested)
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // observed: Pixel Buds Pro 2, release_5.203: the phone set 0.1, 0.0, 0.3, 0.2, 0.2 dB (dc-protocol,
+    // pixel/captures/pro2_android.txt)
+    #[test]
+    fn gains_show_their_tenths() {
+        let bits = [0.1_f32, 0.0, 0.3, 0.2, 0.2].map(f32::to_bits);
+        let shown = EqBands::from_bits(bits).map(bands);
+        assert_eq!(shown.as_deref().ok(), Some("+0.1 0 +0.3 +0.2 +0.2 dB"));
+        let whole = EqBands::new([5, 3, 0, 0, -2]).map(bands);
+        assert_eq!(whole.as_deref(), Some("+5 +3 0 0 -2 dB"));
+    }
+
+    #[test]
+    fn no_noise_mode_is_not_an_unknown_one() {
+        assert_eq!(anc(&AncState::Unavailable), "not available right now");
     }
 }

@@ -13,7 +13,7 @@
 //! Our deviations (rule A5 and friends), not upstream (plan call 4):
 //! - A write is `Confirmed` only when the write reply has status OK and the read-back holds
 //!   exactly the requested value. A non-OK status or a server error still gets the read-back, and
-//!   its value is shown, but the write is `NotConfirmed`.
+//!   its value is shown, but the write ends as refused (an answer with a status) or `NotConfirmed`.
 //! - Each wait, for the reply and for the read-back, is 3 s (upstream's refresh timeout). Either
 //!   running out is `NotConfirmed`, and nothing is sent again.
 //! - A settings push while a write is pending updates what the device last reported; it does not
@@ -29,7 +29,6 @@ use dc_core::{Freshness, Reading, WriteState};
 use dc_protocol::pixel::messages::{
     AncState, EqBands, EqPreset, NoiseMode, Request, SettingId, SettingValue, decode_setting,
 };
-use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::pixel::rpc::{PacketType, Status};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -46,8 +45,9 @@ const FEATURE_SONY: &str = "Sony headphone settings";
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 /// The feature named when a Pixel session is asked for a setting of any other brand.
 const FEATURE_OTHER: &str = "settings of another brand";
-/// The feature named when Adaptive is asked for and the buds do not offer it.
-const FEATURE_ADAPTIVE: &str = "adaptive noise control";
+/// Why Adaptive is not sent. The buds do not say which modes they have, so this does not either.
+const NO_ADAPTIVE: &str =
+    "these buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes";
 
 /// Why a setting the buds refused to report cannot be written.
 const NOT_REPORTED: &str =
@@ -65,6 +65,17 @@ const LAST_SAVED: &str = "last saved equalizer";
 const WRITE_WAIT: Duration = Duration::from_secs(3);
 /// The call id of the first write (`googleBudsSocket.js:25`).
 pub(super) const FIRST_WRITE_CALL_ID: u32 = 101;
+
+/// Why the buds refused a write, from the status of their answer. Noise control answers 9 while its
+/// state is "none" (a Pixel Buds Pro 2 that nobody wears, `docs/pixel-id-audit.md`). The buds do not say
+/// why, so neither do we.
+fn refusal(id: SettingId, status: Status) -> &'static str {
+    if id == SettingId::CurrentAncState && status == Status::FailedPrecondition {
+        "noise control is not available right now; the buds may have to be worn"
+    } else {
+        "the buds refused the change"
+    }
+}
 
 /// The value a read-back must show to confirm a write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +169,7 @@ fn bands_of(preset: PixelEqPreset, current: &PixelReadings) -> Result<EqBands, A
 }
 
 /// Whether the noise modes offered include Adaptive.
-fn adaptive_offered(current: &PixelReadings, model: &PixelModel) -> Result<(), ApiError> {
+fn adaptive_offered(current: &PixelReadings) -> Result<(), ApiError> {
     match &current.noise_modes {
         Reading::Value {
             value,
@@ -167,9 +178,8 @@ fn adaptive_offered(current: &PixelReadings, model: &PixelModel) -> Result<(), A
             if value.contains(&NoiseMode::Adaptive) {
                 Ok(())
             } else {
-                Err(ApiError::FeatureNotOnModel {
-                    feature: FEATURE_ADAPTIVE,
-                    model: model.name,
+                Err(ApiError::NotSupported {
+                    reason: NO_ADAPTIVE,
                 })
             }
         }
@@ -186,7 +196,7 @@ fn adaptive_offered(current: &PixelReadings, model: &PixelModel) -> Result<(), A
 /// writes and the value a read-back must show. Nothing is sent and nothing is changed.
 ///
 /// # Errors
-/// - [`ApiError::FeatureNotOnModel`] when Adaptive is asked for and the buds do not offer it.
+/// - [`ApiError::NotSupported`] when Adaptive is asked for and the buds have not shown it.
 /// - [`ApiError::StateUnknown`] when the modes (for Adaptive), the last saved EQ (for `LastSaved`)
 ///   or the reading to write has not been reported on this link.
 /// - [`ApiError::InvalidValue`] for the `Custom` preset.
@@ -196,12 +206,11 @@ fn adaptive_offered(current: &PixelReadings, model: &PixelModel) -> Result<(), A
 pub(crate) fn request_for(
     setting: PixelSetting,
     current: &PixelReadings,
-    model: &PixelModel,
 ) -> Result<(Request, SettingId, Expected), ApiError> {
     match setting {
         PixelSetting::NoiseControl(mode) => {
             if mode == NoiseMode::Adaptive {
-                adaptive_offered(current, model)?;
+                adaptive_offered(current)?;
             }
             usable(&current.noise_control, NOISE_CONTROL)?;
             Ok((
@@ -289,10 +298,9 @@ impl Session {
             }
         };
         self.write = Some(PendingWrite { expected, reply });
-        let call_id = self.next_write_id;
-        self.next_write_id = call_id.wrapping_add(2);
-        let confirmed = self.run_write(request, id, expected, call_id).await?;
-        self.conclude(confirmed);
+        let call_id = self.fresh_ids();
+        let outcome = self.run_write(request, id, expected, call_id).await?;
+        self.conclude(outcome);
         Ok(())
     }
 
@@ -335,7 +343,6 @@ impl Session {
             });
         }
         let now = self.clock.now();
-        let model = self.model;
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
         });
@@ -343,7 +350,7 @@ impl Session {
             let Some(p) = s.pixel.as_mut() else {
                 return false;
             };
-            result = request_for(pixel, p, model).and_then(|(request, id, expected)| {
+            result = request_for(pixel, p).and_then(|(request, id, expected)| {
                 start(p, expected, now)?;
                 Ok((request, id, expected))
             });
@@ -353,39 +360,60 @@ impl Session {
         result
     }
 
-    /// Sends the write once and waits for its reply, then reads the setting back. Returns whether
-    /// the write is confirmed. Nothing is sent again, whatever the answers.
+    /// Sends the write once and waits for its reply, then reads the setting back. Returns how the
+    /// write ended. Nothing is sent again, whatever the answers.
     async fn run_write(
         &mut self,
         request: Request,
         id: SettingId,
         expected: Expected,
         call_id: u32,
-    ) -> Result<bool, Stop> {
+    ) -> Result<Result<WriteOutcome, ApiError>, Stop> {
         // `set` drained just before `begin`: nothing is handled between `begin` and the send.
         let Some(answer) = self.exchange(request, call_id, false).await? else {
             debug!("no reply to the write");
-            return Ok(false);
+            return Ok(Ok(WriteOutcome::NotConfirmed));
         };
         // A non-OK status or a server error still gets the read-back (`:204-206`), but the write
         // is not confirmed.
-        let accepted = answer.kind == PacketType::Response && answer.status == Status::Ok;
-        let read_id = call_id.wrapping_add(1);
-        let Some(read_back) = self.exchange(Request::Read(id), read_id, true).await? else {
+        let held = self.read_back(id, call_id.wrapping_add(1)).await?;
+        let ok = answer.status == Status::Ok;
+        Ok(match answer.kind {
+            PacketType::Response if !ok => Err(ApiError::Refused {
+                reason: refusal(id, answer.status),
+            }),
+            PacketType::Response if held.is_some_and(|v| expected.is(&v)) => {
+                Ok(WriteOutcome::Confirmed)
+            }
+            PacketType::Response
+            | PacketType::Request
+            | PacketType::ClientError
+            | PacketType::ServerError
+            | PacketType::ServerStream
+            | PacketType::Unknown(_) => Ok(WriteOutcome::NotConfirmed),
+        })
+    }
+
+    /// Reads a setting after its write and shows what the buds hold now, the write pending or not.
+    async fn read_back(
+        &mut self,
+        id: SettingId,
+        call_id: u32,
+    ) -> Result<Option<SettingValue>, Stop> {
+        let Some(answer) = self.exchange(Request::Read(id), call_id, true).await? else {
             debug!("no read-back");
-            return Ok(false);
+            return Ok(None);
         };
         // A SERVER_ERROR read-back is a refusal: no value, and no waiting for one.
-        let value = if read_back.status == Status::Ok && read_back.kind != PacketType::ServerError {
-            decode_setting(&read_back.payload, id).ok().flatten()
+        let value = if answer.status == Status::Ok && answer.kind != PacketType::ServerError {
+            decode_setting(&answer.payload, id).ok().flatten()
         } else {
             None
         };
         let Some(value) = value else {
             debug!("read-back without a value");
-            return Ok(false);
+            return Ok(None);
         };
-        // What the buds hold now is shown, `Pending` or not.
         let freshness = Freshness::Snapshot {
             read_at: self.clock.now(),
         };
@@ -395,7 +423,7 @@ impl Session {
                 apply_value(p, gesture, value, freshness);
             }
         });
-        Ok(accepted && expected.is(&value))
+        Ok(Some(value))
     }
 
     /// Sends one request and waits up to 3 s for the reply to its call id. With `drain`, whatever
@@ -425,24 +453,20 @@ impl Session {
         Ok(self.reply.take())
     }
 
-    /// Answers the write in flight: `confirmed` says the read-back held the requested value.
-    fn conclude(&mut self, confirmed: bool) {
+    /// Answers the write in flight. It is `Confirmed` only if the read-back held the requested value.
+    fn conclude(&mut self, outcome: Result<WriteOutcome, ApiError>) {
         let Some(write) = self.write.take() else {
             return;
         };
         let gesture = &self.gesture;
+        let confirmed = matches!(outcome, Ok(WriteOutcome::Confirmed));
         self.state.send_modify(|s| {
             if let Some(p) = s.pixel.as_mut() {
                 finish_write(p, gesture, write.expected, confirmed);
             }
         });
-        let outcome = if confirmed {
-            WriteOutcome::Confirmed
-        } else {
-            WriteOutcome::NotConfirmed
-        };
         debug!(?outcome, "write finished");
-        let _ = write.reply.send(Ok(outcome));
+        let _ = write.reply.send(outcome);
     }
 
     /// The write in flight is not confirmed: the session ends.

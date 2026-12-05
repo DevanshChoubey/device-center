@@ -358,9 +358,8 @@ async fn adaptive_not_offered_is_refused() {
     let reply = h.set(anc(NoiseMode::Adaptive)).await;
     assert_eq!(
         reply.await.unwrap(),
-        Err(ApiError::FeatureNotOnModel {
-            feature: "adaptive noise control",
-            model: "Pixel Buds"
+        Err(ApiError::NotSupported {
+            reason: "these buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes"
         })
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

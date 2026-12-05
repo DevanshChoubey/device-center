@@ -5,7 +5,9 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::pixel::eq::{bits_of_gain, tenths_from_bits};
 use crate::pixel::hdlc::Decoder;
+use crate::pixel::rpc;
 
 fn bytes(hex: &str) -> Vec<u8> {
     hex.split_whitespace()
@@ -48,7 +50,7 @@ const UNKNOWN_STREAM: &str =
 #[test]
 fn request_frames_match_vectors() {
     let balanced = EqBands::new([-3, 1, 1, -1, 3]).expect("in range");
-    let cases: [(Request, u32, &str); 11] = [
+    let cases: [(Request, u32, &str); 10] = [
         (
             Request::SubscribeRuntimeInfo,
             1,
@@ -99,31 +101,28 @@ fn request_frames_match_vectors() {
             101,
             "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 78 00 30 00 38 65 cb 94 4e df 7e",
         ),
-        (
-            Request::ClientError {
-                method: Method::Unknown(0x1234_5678),
-            },
-            9,
-            "7e 00 2b 03 08 04 10 12 1d ea 71 de 7d 5e 25 78 56 34 12 2a 00 30 09 38 09 14 74 f4 20 7e",
-        ),
     ];
-    // derived-upstream: googleBudsProtocol.js:195-230 and googleBudsSocket.js:222-244, :498-508.
+    // derived-upstream: googleBudsProtocol.js:195-230 and googleBudsSocket.js:222-244.
     for (request, call_id, hex) in cases {
-        assert_eq!(request.frame(ch18(), call_id), bytes(hex), "{request:?}");
+        assert_eq!(
+            request.frame(ch18(), call_id),
+            Ok(bytes(hex)),
+            "{request:?}"
+        );
     }
     // The read-back vectors use the same builder with call ids 102.
     // derived-upstream: googleBudsSocket.js:372-400.
     assert_eq!(
         Request::Read(SettingId::CurrentAncState).frame(ch18(), 102),
-        bytes(
+        Ok(bytes(
             "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 66 86 73 c5 14 7e"
-        )
+        ))
     );
     assert_eq!(
         Request::Read(SettingId::CurrentUserEq).frame(ch18(), 102),
-        bytes(
+        Ok(bytes(
             "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 10 30 00 38 66 b5 20 b5 8c 7e"
-        )
+        ))
     );
 }
 
@@ -330,30 +329,30 @@ fn settings_change_carries_three_settings() {
 }
 
 #[test]
-fn gain_bits_round_like_math_round() {
+fn gain_bits_are_read_to_the_nearest_tenth() {
     // derived-doc: IEEE-754 binary32 layout, https://en.wikipedia.org/wiki/Single-precision_floating-point_format
-    // (read 2026-11-30); rounding is upstream Math.round (googleBudsDevice.js:356, :373): half
-    // toward +infinity.
+    // (read 2026-11-30); the nearest tenth is ours (upstream rounds to
+    // whole dB, which shows 0.3 dB as 0: captures/pro2_android.txt).
     let cases: [(u32, i8); 16] = [
-        (0x0000_0000, 0),  // +0
-        (0x8000_0000, 0),  // -0
-        (0x3f00_0000, 1),  // 0.5
-        (0xbf00_0000, 0),  // -0.5
-        (0x3fc0_0000, 2),  // 1.5
-        (0xbfc0_0000, -1), // -1.5
-        (0x4020_0000, 3),  // 2.5
-        (0xc020_0000, -2), // -2.5
-        (0x403f_ef9e, 3),  // 2.999
-        (0xc03f_ef9e, -3), // -2.999
-        (0x40b0_0000, 6),  // 5.5
-        (0xc0b0_0000, -5), // -5.5
-        (0x40c0_0000, 6),
-        (0xc0c0_0000, -6),
+        (0x0000_0000, 0),   // +0
+        (0x8000_0000, 0),   // -0
+        (0x3f00_0000, 5),   // 0.5
+        (0xbf00_0000, -5),  // -0.5
+        (0x3fc0_0000, 15),  // 1.5
+        (0xbfc0_0000, -15), // -1.5
+        (0x4020_0000, 25),  // 2.5
+        (0xc020_0000, -25), // -2.5
+        (0x403f_ef9e, 30),  // 2.999
+        (0xc03f_ef9e, -30), // -2.999
+        (0x40b0_0000, 55),  // 5.5
+        (0xc0b0_0000, -55), // -5.5
+        (0x40c0_0000, 60),
+        (0xc0c0_0000, -60),
         (0x0000_0001, 0), // smallest subnormal
-        (0x3eff_ffff, 0), // just under 0.5
+        (0x3eff_ffff, 5), // just under 0.5
     ];
     for (bits, expected) in cases {
-        assert_eq!(gain_from_bits(bits), Ok(expected), "{bits:#010x}");
+        assert_eq!(tenths_from_bits(bits), Ok(expected), "{bits:#010x}");
     }
 }
 
@@ -368,7 +367,7 @@ fn gain_outside_six_is_out_of_range() {
         0x7f7f_ffff,
     ] {
         assert_eq!(
-            gain_from_bits(bits),
+            tenths_from_bits(bits),
             Err(MessageError::GainOutOfRange),
             "{bits:#010x}"
         );
@@ -379,7 +378,7 @@ fn gain_outside_six_is_out_of_range() {
 fn nan_and_infinity_are_not_finite() {
     for bits in [0x7fc0_0000_u32, 0x7f80_0000, 0xff80_0000, 0x7f80_0001] {
         assert_eq!(
-            gain_from_bits(bits),
+            tenths_from_bits(bits),
             Err(MessageError::NotFinite),
             "{bits:#010x}"
         );
@@ -412,12 +411,12 @@ proptest! {
     #[test]
     fn gain_round_trips(gain in -6_i8..=6) {
         let bits = bits_of_gain(gain).expect("in range");
-        prop_assert_eq!(gain_from_bits(bits), Ok(gain));
+        prop_assert_eq!(tenths_from_bits(bits), Ok(gain.saturating_mul(10)));
     }
 
     #[test]
-    fn gain_from_bits_never_panics(bits in any::<u32>()) {
-        let _ = gain_from_bits(bits);
+    fn tenths_from_bits_never_panics(bits in any::<u32>()) {
+        let _ = tenths_from_bits(bits);
     }
 }
 
@@ -433,7 +432,7 @@ fn presets_match_upstream_table() {
         (EqPreset::Clarity, [-2, 0, 2, 3, 5]),
     ];
     for (preset, bands) in table {
-        assert_eq!(preset.bands().bands(), bands, "{preset:?}");
+        assert_eq!(Some(preset.bands()), EqBands::new(bands), "{preset:?}");
         assert_eq!(EqPreset::of(preset.bands()), Some(preset));
     }
 }
@@ -501,8 +500,16 @@ fn classify_rules() {
         }),
         Inbound::Other
     );
+    // derived-doc: issue 24 of github.com/qzed/pbpctrl, read 2026-12-05 (Pixel Buds Pro, 4.467)
+    assert_eq!(
+        classify(&RpcPacket {
+            call_id: 0,
+            ..sw.clone()
+        }),
+        Inbound::SoftwareInfo
+    );
     assert_eq!(classify(&RpcPacket { service: 1, ..sw }), Inbound::Other);
-    assert_eq!(classify(&packet_of(UNKNOWN_STREAM)), Inbound::OtherStream);
+    assert_eq!(classify(&packet_of(UNKNOWN_STREAM)), Inbound::Other);
     assert_eq!(
         classify(&packet_of(WRITE_SERVER_ERROR)),
         Inbound::WriteReply { server_error: true }

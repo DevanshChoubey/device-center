@@ -5,7 +5,7 @@
 //! independent script in `rpc.rs` and `hdlc.rs`; what these tests pin is the scrubber's policy
 //! (derived-doc: the plan's Task 9 policy). The serial numbers, names and addresses are fictional.
 
-use super::super::hdlc::{Channel, Decoder, encode};
+use super::super::hdlc::{Channel, Decoder, assemble};
 use super::super::messages::{SettingId, SettingValue, decode_firmware, decode_setting};
 use super::super::proto::{fields, find_bytes, put_bytes, put_varint};
 use super::super::rpc::{self, MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
@@ -41,7 +41,7 @@ fn packet(method: Method, payload: Vec<u8>) -> RpcPacket {
 }
 
 fn frame_of(packet: &RpcPacket) -> Vec<u8> {
-    encode(channel(), &rpc::encode(packet))
+    assemble(channel(), &rpc::assemble(packet))
 }
 
 /// A message holding one string at field 1.
@@ -113,6 +113,24 @@ fn software_info_keeps_only_versions() {
     // every byte outside the version, spaces included
     assert_eq!(strings[2], b"******1.2.300*************");
     assert_eq!(strings[0], b"1.2.300");
+}
+
+// observed (layout): captures/pro2_budslink.txt: the software info of a Pixel Buds Pro 2 has the versions
+// one level deeper, and a field 5 that is the same 64 bits on every connection of one device. The value
+// here is made up.
+#[test]
+fn the_identifier_in_software_info_is_zeroed() {
+    let mut version = text_message(b"1234567890");
+    put_bytes(&mut version, 2, b"release_4.467");
+    let mut payload = Vec::new();
+    put_bytes(&mut payload, 4, &text_message(&version));
+    payload.push(0x29);
+    payload.extend_from_slice(b"DEVICEID");
+    let out = scrub_all(&frame_of(&packet(Method::GetSoftwareInfo, payload)));
+    assert_eq!((out.masked, out.unmasked), (1, 0));
+    let got = unframe(&out.bytes).payload;
+    assert!(got.ends_with(&[0x29, 0, 0, 0, 0, 0, 0, 0, 0]), "{got:x?}");
+    assert_eq!(decode_firmware(&got).unwrap(), ["4.467"]);
 }
 
 fn packet_len(wire: &[u8]) -> usize {
@@ -193,11 +211,15 @@ fn unknown_setting_fields_are_zeroed() {
 // derived-doc: plan Task 9 policy: a service that is not Maestro has its payload zeroed.
 #[test]
 fn other_service_payload_is_zeroed() {
-    let mut p = packet(Method::ReadSetting, b"private".to_vec());
-    p.service = 0x1111_2222;
-    let out = scrub_all(&frame_of(&p));
-    assert!(!contains(&out.bytes, b"private"));
-    assert_eq!(unframe(&out.bytes).payload, vec![0u8; 7]);
+    // The second is the service with the wearer's sound exposure (health data, rule D7), which the
+    // Pixel Buds Pro 2 sends on this channel; its id is in the log captures/pro2_budslink.txt is from.
+    for service in [0x1111_2222, 0x73d5_d805] {
+        let mut p = packet(Method::ReadSetting, b"private".to_vec());
+        p.service = service;
+        let out = scrub_all(&frame_of(&p));
+        assert!(!contains(&out.bytes, b"private"));
+        assert_eq!(unframe(&out.bytes).payload, vec![0u8; 7]);
+    }
 }
 
 fn fixture_frames() -> Vec<Vec<u8>> {
@@ -319,8 +341,8 @@ fn masked_frame_keeps_its_address() {
     let other = Channel::new(26).unwrap();
     let mut payload = Vec::new();
     put_bytes(&mut payload, 7, b"Pocket Buds");
-    let rpc_bytes = rpc::encode(&packet(Method::SubscribeRuntimeInfo, payload));
-    let wire = encode(other, &rpc_bytes);
+    let rpc_bytes = rpc::assemble(&packet(Method::SubscribeRuntimeInfo, payload));
+    let wire = assemble(other, &rpc_bytes);
     let out = scrub_all(&wire);
     let mut decoder = Decoder::new();
     let frame = decoder.push(&out.bytes).remove(0).unwrap();

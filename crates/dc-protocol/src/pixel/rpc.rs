@@ -173,7 +173,7 @@ fn low32(value: u64) -> u32 {
 
 /// Encodes a packet: fields 1 to 7 in order, each written even when zero.
 #[must_use]
-pub fn encode(packet: &RpcPacket) -> Vec<u8> {
+pub(super) fn assemble(packet: &RpcPacket) -> Vec<u8> {
     let mut out = Vec::with_capacity(packet.payload.len().saturating_add(24));
     put_varint(&mut out, 1, low32(packet.kind.value()));
     put_varint(&mut out, 2, packet.channel);
@@ -221,7 +221,7 @@ mod tests {
             call_id: 1,
         };
         assert_eq!(
-            encode(&packet),
+            assemble(&packet),
             [
                 0x08, 0x00, 0x10, 0x12, 0x1d, 0xea, 0x71, 0xde, 0x7e, 0x25, 0x90, 0x82, 0x1e, 0xe6,
                 0x2a, 0x00, 0x30, 0x00, 0x38, 0x01
@@ -325,7 +325,7 @@ mod tests {
     proptest! {
         #[test]
         fn rpc_round_trips(packet in any_packet()) {
-            prop_assert_eq!(decode(&encode(&packet)), Ok(packet));
+            prop_assert_eq!(decode(&assemble(&packet)), Ok(packet));
         }
 
         #[test]

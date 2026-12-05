@@ -733,38 +733,24 @@ fn recording_header_with_protocol_line() {
 
 // derived-doc: plan Task 9 policy (a link on the Maestro UUID is a Pixel link): the software
 // info from the buds carries a serial next to its version; the recording keeps the version and
-// stars the rest. Frames are built with the crate's own encoders (checked against independent
-// vectors in dc-protocol); the serial and name are fictional.
+// stars the rest. Frames are laid out per googleBudsProtocol.js (c7d169b) by an independent script;
+// the serial and name are fictional.
 #[tokio::test(start_paused = true)]
 async fn pixel_link_uses_the_pixel_scrubber() {
     use dc_protocol::model::GOOGLE_MAESTRO_UUID;
-    use dc_protocol::pixel::hdlc::{Channel, encode};
-    use dc_protocol::pixel::proto::put_bytes;
-    use dc_protocol::pixel::rpc::{self, MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
     use dc_transport::{BtAddr, LinkProfile, PairedDevice};
 
-    let info = |first: &[u8], second: &[u8]| {
-        let message = |text: &[u8]| {
-            let mut out = Vec::new();
-            put_bytes(&mut out, 1, text);
-            out
-        };
-        let mut payload = Vec::new();
-        put_bytes(&mut payload, 1, &message(first));
-        put_bytes(&mut payload, 2, &message(second));
-        let packet = RpcPacket {
-            kind: PacketType::Response,
-            channel: 18,
-            service: MAESTRO_SERVICE,
-            method: Method::GetSoftwareInfo,
-            payload,
-            status: Status::Ok,
-            call_id: 0xffff_ffff,
-        };
-        encode(Channel::new(18).unwrap(), &rpc::encode(&packet))
+    let info = |hex: &str| -> Vec<u8> {
+        hex.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
     };
-    let received = info(b"1.2.300", b"SN-ABC123XYZ");
-    let masked = info(b"1.2.300", b"************");
+    let received = info(
+        "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 1b 0a 09 0a 07 31 2e 32 2e 33 30 30 12 0e 0a 0c 53 4e 2d 41 42 43 31 32 33 58 59 5a 30 00 38 ff ff ff ff 0f ae 3d af 46 7e",
+    );
+    let masked = info(
+        "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 1b 0a 09 0a 07 31 2e 32 2e 33 30 30 12 0e 0a 0c 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 30 00 38 ff ff ff ff 0f af a6 c6 b7 7e",
+    );
     let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
     let device = PairedDevice {
         addr,

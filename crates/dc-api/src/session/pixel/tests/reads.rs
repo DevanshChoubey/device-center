@@ -377,23 +377,22 @@ async fn preset_is_unknown_while_last_saved_has_no_reply() {
     );
 }
 
-// derived-upstream: googleBudsSocket.js:_processPacket :210-211, :498-508: an unknown server
-// stream is answered with CLIENT_ERROR status 9 (c7d169b). The `in` after it can only be
-// delivered once our `out` was written.
+// observed: captures/pro2_budslink.txt: the CLIENT_ERROR upstream sends for a stream it did not open
+// (googleBudsSocket.js:210-211, :498-508) ends that stream, which can be another program's. We send
+// nothing: an `out` line is missing here, so one would be a mismatch.
 #[tokio::test(start_paused = true)]
-async fn unknown_stream_gets_client_error() {
+async fn unknown_stream_is_left_alone() {
     let text = init(
         0,
         &[],
         &[
             (1000, Dir::In, UNKNOWN_STREAM),
-            (1001, Dir::Out, CLIENT_ERROR),
             (1100, Dir::In, STREAM_ANC4),
         ],
     );
     let mut h = start(&text, None).await;
     let s = h
-        .until("the push after the client error", |s| {
+        .until("the push after the unknown stream", |s| {
             pixel_noise(s) == Some(known(NoiseMode::Adaptive))
         })
         .await;
@@ -429,10 +428,10 @@ async fn bad_crc_frame_changes_nothing() {
 }
 
 // derived-upstream: googleBudsSocket.js:_refreshWrittenSetting :373-376 (only the awaited call id is
-// taken) and :189-196 (the settings stream has call id 4, `:21`), c7d169b: replies and pushes with
-// another call id are ignored.
+// taken), c7d169b: replies with another call id are ignored. A push is taken whatever its call id:
+// the buds report changes to call id 0 (observed: captures/pro2_budslink.txt).
 #[tokio::test(start_paused = true)]
-async fn stale_call_ids_are_ignored() {
+async fn stale_reply_is_ignored_and_any_push_is_taken() {
     let text = format!(
         "# provenance: derived-upstream\n\
          0 in {SW_INFO}\n1 out {SUB_RUNTIME}\n2 out {SUB_SETTINGS}\n40 in {RUNTIME_FULL}\n\
@@ -448,11 +447,10 @@ async fn stale_call_ids_are_ignored() {
         pixel(&s).noise_control,
         confirmed(known(NoiseMode::Adaptive), snapshot_at(120))
     );
-    // the push with call id 9 is not our subscription: it changed nothing
     h.at(1050).await;
     assert_eq!(
         pixel(&h.state.borrow()).noise_control,
-        confirmed(known(NoiseMode::Adaptive), snapshot_at(120))
+        confirmed(known(NoiseMode::Transparency), live_at(1000))
     );
 }
 

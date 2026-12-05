@@ -31,6 +31,7 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod confirm;
 mod reads;
 mod writes;
 
@@ -45,9 +46,9 @@ pub(super) const SW_INFO: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 4
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; SubscribeRuntimeInfo, call id 1.
 pub(super) const SUB_RUNTIME: &str =
     "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 00 30 00 38 01 af f7 cf 5d 7e";
-// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; SubscribeSettingsChanges, call id 4.
+// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; SubscribeSettingsChanges, with our call id 0 (upstream: 4).
 pub(super) const SUB_SETTINGS: &str =
-    "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 00 38 04 61 24 ec 87 7e";
+    "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 00 38 00 78 e0 81 80 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; ReadSetting 12 (gesture loop), call id 3.
 pub(super) const READ_12: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0c 30 00 38 03 e1 cf 7d 5d 14 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; ReadSetting 13 (ANC state), call id 2.
@@ -76,9 +77,6 @@ pub(super) const STREAM_ANC3: &str = "7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; a server stream of an unknown method 0x12345678, call id 9.
 pub(super) const UNKNOWN_STREAM: &str =
     "7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 25 78 56 34 12 2a 00 30 00 38 09 32 c9 73 8c 7e";
-// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; the CLIENT_ERROR, status 9, our answer to it.
-pub(super) const CLIENT_ERROR: &str =
-    "7e 00 2b 03 08 04 10 12 1d ea 71 de 7d 5e 25 78 56 34 12 2a 00 30 09 38 09 14 74 f4 20 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; the gesture loop with all four fields set.
 pub(super) const GESTURE_ADAPTIVE: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 0c 22 0a 62 08 08 01 10 01 18 01 20 01 30 00 38 03 95 c1 27 bf 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; a gesture loop whose active flag is 2.

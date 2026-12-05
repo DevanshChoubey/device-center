@@ -125,7 +125,7 @@ fn pixel_status_shows_every_reading_with_freshness() {
         ("Firmware", "1.2.300", "read "),
         ("Noise control", "Noise cancelling", "read "),
         (
-            "Noise control modes",
+            "Modes you can set",
             "Off, Transparency, Noise cancelling",
             "read ",
         ),
@@ -222,7 +222,7 @@ fn set_pixel_adaptive_not_offered_exits_1() {
     assert_eq!(out.status.code(), Some(1));
     // the fixture's gesture loop offers off, transparency and noise cancelling only
     assert!(
-        stderr(&out).contains("Adaptive noise control is not available on Pixel Buds."),
+        stderr(&out).contains("these buds have not shown Adaptive"),
         "{}",
         stderr(&out)
     );

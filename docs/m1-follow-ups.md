@@ -199,8 +199,9 @@ models stay Untested.
 
 ## Google Pixel Buds (plan `2026-11-30-brand-pixel`)
 
-- Owner check: Task 13, the Pixel Buds hardware checklist in `docs/devices.md`. It also settles
-  whether the buds volunteer the software info at connect (plan call 2).
+- Owner check: Task 13, the Pixel Buds hardware checklist in `docs/devices.md`. Published captures already
+  show what the Pro and the Pro 2 send (`docs/pixel-id-audit.md`); no other model was seen.
+- `dcx` sets the equalizer in whole dB; the buds take tenths.
 - Per-model identification: there is one generic "Pixel Buds" entry, matched by the Maestro UUID.
   Split it when captures show per-model differences (which noise modes, which settings are refused).
 - Add-flow name hint: a Pixel Buds model is not named before pairing, so the scan shows no brand
@@ -288,9 +289,6 @@ models stay Untested.
   its battery and the CLI notice only.
 - Platform type (`03 08`), multipoint and spatial audio messages are neither read nor sent (spec
   only; derived-doc when ported).
-- The Maestro UUID constant: `GOOGLE_MAESTRO_UUID` (here) and the Pixel branch's `MAESTRO_UUID` are
-  the same UUID. Whichever branch merges second keeps one constant, used by both `match_pixel` and
-  `match_gfps`.
 - At every brand merge into main: check that the brand's "not mine" path ends in the
   `NotSupported => not_recognised_or_gfps` arm (a brand that returns `NotRecognised` itself would
   hide Fast Pair), and keep Fast Pair snapshots at brand `None` (never `Brand::Google`; a Fast Pair

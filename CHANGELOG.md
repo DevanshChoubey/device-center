@@ -7,8 +7,9 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
-- Google Pixel Buds (any device with the Maestro service): battery, firmware, noise control,
-  Volume EQ and the five-band equalizer in `dcx`; listed in the app. Untested on hardware.
+- Google Pixel Buds, except the A-Series (not checked on a real device): `dcx status` shows battery, firmware,
+  noise control, Volume EQ and the equalizer, and `dcx set <device> pixel …` changes the last three, waiting
+  for the buds to confirm. The app shows the battery and points at `dcx`.
 - Headphones and earbuds of any other maker that support Google Fast Pair (not checked on a real device):
   `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
   `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
@@ -19,6 +20,9 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 - Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
   switching and everything else are refused. When a device refuses a change, `dcx` says why
   (`docs/gfps-id-audit.md`).
+- Pixel Buds are sent only requests from a checked list, each confirmed by a source other than BudsLink. Serial
+  numbers, the wearer's sound exposure, audio switching and firmware update are never asked for
+  (`docs/pixel-id-audit.md`).
 
 ## 0.1.6
 

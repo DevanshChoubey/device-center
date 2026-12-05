@@ -4,9 +4,10 @@
 # address: 02:00:00:00:00:01
 # name: Pocket Buds
 # note: hand-written exchange; values are fictional (software info 1.2.300, L72 R65 case 40, gesture loop off/aware/active, noise cancelling, volume EQ on, EQ [5,3,0,0,0], last saved [-1,0,4,2,0], then a settings push to transparency and a battery push L71 R65 with no case); the frames are the Task 4 vectors computed by an independent script; the buds speak first (software info at 0), we send only the two subscriptions and the five reads
+# note: the settings subscription has our call id 0, not upstream's 4; CRC computed by an independent script
 0 in 7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 21 0a 09 0a 07 31 2e 32 2e 33 30 30 12 09 0a 07 31 2e 32 2e 33 30 30 1a 09 0a 07 31 2e 32 2e 33 30 30 30 00 38 ff ff ff ff 0f 53 98 ce 22 7e
 1 out 7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 00 30 00 38 01 af f7 cf 5d 7e
-2 out 7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 00 38 04 61 24 ec 87 7e
+2 out 7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 00 38 00 78 e0 81 80 7e
 40 in 7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 14 32 12 0a 04 08 28 10 01 12 04 08 48 10 01 1a 04 08 41 10 02 30 00 38 01 fa 08 2b 6a 7e
 41 out 7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0c 30 00 38 03 e1 cf 7d 5d 14 7e
 80 in 7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 0c 22 0a 62 08 08 01 10 01 18 01 20 00 30 00 38 03 25 e8 47 82 7e

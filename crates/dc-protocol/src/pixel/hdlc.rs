@@ -94,7 +94,7 @@ fn push_escaped(out: &mut Vec<u8>, byte: u8) {
 
 /// Encodes `data` for `channel`: flag, escaped (address, control, data, CRC-32 LE), flag.
 #[must_use]
-pub fn encode(channel: Channel, data: &[u8]) -> Vec<u8> {
+pub(super) fn assemble(channel: Channel, data: &[u8]) -> Vec<u8> {
     let mut body = Vec::with_capacity(data.len().saturating_add(8));
     let mut rest = channel.address();
     loop {
@@ -333,7 +333,7 @@ mod tests {
         for (id, address, bytes) in cases {
             let channel = ch(id);
             assert_eq!(channel.address(), address, "channel {id}");
-            let frame = encode(channel, &[]);
+            let frame = assemble(channel, &[]);
             assert_eq!(
                 frame.get(1..3),
                 Some(bytes.as_slice()),
@@ -351,13 +351,13 @@ mod tests {
 
     #[test]
     fn encodes_subscribe_runtime_info() {
-        assert_eq!(encode(ch(18), &SUB_RUNTIME_RPC), SUB_RUNTIME_FRAME);
+        assert_eq!(assemble(ch(18), &SUB_RUNTIME_RPC), SUB_RUNTIME_FRAME);
     }
 
     #[test]
     fn escapes_flag_and_escape_bytes() {
         // derived-upstream: googleBudsProtocol.js:68-91; frame from the independent script.
-        let frame = encode(ch(18), &[0x7e, 0x7d, 0x01]);
+        let frame = assemble(ch(18), &[0x7e, 0x7d, 0x01]);
         let expected = [
             0x7e, 0x00, 0x2b, 0x03, 0x7d, 0x5e, 0x7d, 0x5d, 0x01, 0x2f, 0x62, 0x9f, 0xa6, 0x7e,
         ];
@@ -487,7 +487,7 @@ mod tests {
             data in prop::collection::vec(any::<u8>(), 0..512),
         ) {
             let channel = ch(u32::from(id));
-            let got = Decoder::new().push(&encode(channel, &data));
+            let got = Decoder::new().push(&assemble(channel, &data));
             prop_assert_eq!(got, vec![Ok(HdlcFrame { address: channel.address(), data })]);
         }
 

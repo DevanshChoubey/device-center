@@ -351,7 +351,7 @@ result (model, firmware, OS, BlueZ version, date) in the table above. This is Ta
 Buds plan, and the owner does it; it is not done.
 
 1. Channel (plan call 2). Run `dcx --trace-frames record <id> --out <scratch>/pixel.txt`.
-   - Do the buds send the software info unprompted, and on which channel?
+   - Do the buds send the software info unprompted, and on which channel? (The Pro and the Pro 2 do.)
    - Which model is it, and does it advertise Maestro?
    - If nothing arrives, stop and file it.
 2. Init (call 3).
@@ -365,7 +365,8 @@ Buds plan, and the owner does it; it is not done.
    then `volume-eq off`.
    - Does each write reply come with status OK, and does each read-back confirm?
    - Do the buds behave to match?
-4. Floats. Is any EQ band a non-whole value after the phone app changes it (call 5)?
+   - With nobody wearing the buds, does `dcx` say noise control is not available right now?
+4. Silence. Leave the buds connected and idle for two minutes. `dcx status` must not say they are not responding.
 5. Privacy check on the recording:
    - Grep for the address (text and both byte orders), the device name and any serial-looking
      string.

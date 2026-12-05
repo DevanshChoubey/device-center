@@ -1,25 +1,26 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), googleBuds/googleBudsConfig.js
-// (the setting ids, ANC states, battery states and EQ presets :28-71) and
-// googleBuds/googleBudsProtocol.js (the decoders :168-346, the request payloads :195-230, the
-// float fields :298-320, :443-460) and googleBuds/googleBudsSocket.js (the packet routing :69-211,
+// (the setting ids, ANC states and battery states :28-61) and
+// googleBuds/googleBudsProtocol.js (the decoders :168-346, the request payloads :195-230) and googleBuds/googleBudsSocket.js (the packet routing :69-211,
 // :484-508), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Pixel Buds messages: settings, runtime info, firmware and the requests we send.
 //!
-//! EQ gains are whole decibels in `i8`, -6 to 6. On the wire they are IEEE-754 binary32; this
-//! module never uses a float type. Encoding goes through a table of bit patterns and decoding is
-//! integer arithmetic on the bits.
+//! The equalizer's values are in [`super::eq`].
 
-use super::hdlc::{CANDIDATE_CHANNELS, Channel, encode as encode_frame};
+pub use super::eq::{EqBands, EqPreset};
+use super::guard::{self, Refusal};
+use super::hdlc::{CANDIDATE_CHANNELS, Channel};
 use super::proto::{
     Field, ProtoError, WireValue, fields, find_bytes, find_fixed32, find_varint, put_bytes,
     put_fixed32, put_varint,
 };
-use super::rpc::{self, MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
+use super::rpc::{MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
 
-/// The call id of the software-info response (`googleBudsSocket.js:17`).
-pub const SOFTWARE_INFO_CALL_ID: u32 = 0xffff_ffff;
+/// The call ids the buds put on the software info they send unasked: `0xffff_ffff`
+/// (`googleBudsSocket.js:17`), and 0 on a Pixel Buds Pro with firmware 4.467 (derived-doc: issue 24
+/// of github.com/qzed/pbpctrl, read 2026-12-05). We never ask for it, so neither is an answer.
+pub const SOFTWARE_INFO_CALL_IDS: [u32; 2] = [0xffff_ffff, 0];
 
 /// Why a message could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -93,18 +94,22 @@ impl NoiseMode {
     }
 }
 
-/// The ANC state as reported: a known mode, or a raw value this app does not know.
+/// The ANC state as reported: a known mode, none, or a raw value this app does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AncState {
     /// A known mode.
     Known(NoiseMode),
-    /// A value outside 1 to 4.
+    /// 0: no mode can be set right now. Seen with the buds in the case and with nobody wearing
+    /// them (`captures/`); upstream passes the raw 0 on.
+    Unavailable,
+    /// Any other value.
     Unknown(u64),
 }
 
 impl AncState {
     fn from_wire(value: u64) -> Self {
         match value {
+            0 => Self::Unavailable,
             1 => Self::Known(NoiseMode::Off),
             2 => Self::Known(NoiseMode::NoiseCancelling),
             3 => Self::Known(NoiseMode::Transparency),
@@ -129,140 +134,6 @@ pub struct GestureLoop {
     pub aware: bool,
     /// Adaptive is in the loop (field 4).
     pub adaptive: bool,
-}
-
-/// Five EQ band gains in whole decibels, each -6 to 6.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EqBands([i8; 5]);
-
-impl EqBands {
-    /// The bands, or `None` when any gain is outside -6 to 6.
-    #[must_use]
-    pub fn new(bands: [i8; 5]) -> Option<Self> {
-        bands
-            .iter()
-            .all(|g| (-6..=6).contains(g))
-            .then_some(Self(bands))
-    }
-
-    /// The gains.
-    #[must_use]
-    pub fn bands(self) -> [i8; 5] {
-        self.0
-    }
-}
-
-/// A named EQ preset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EqPreset {
-    /// Flat.
-    Default,
-    /// Upstream "heavy-bass".
-    BassBoost,
-    /// Upstream "light-bass".
-    BassReducer,
-    /// Upstream "balanced".
-    Balanced,
-    /// Upstream "vocal-boost".
-    VocalBoost,
-    /// Upstream "clarity".
-    Clarity,
-}
-
-impl EqPreset {
-    /// Every preset, in upstream's order.
-    pub const ALL: [Self; 6] = [
-        Self::Default,
-        Self::BassBoost,
-        Self::BassReducer,
-        Self::Balanced,
-        Self::VocalBoost,
-        Self::Clarity,
-    ];
-
-    /// The preset's bands.
-    #[must_use]
-    pub fn bands(self) -> EqBands {
-        EqBands(match self {
-            Self::Default => [0, 0, 0, 0, 0],
-            Self::BassBoost => [5, 3, 0, 0, 0],
-            Self::BassReducer => [-5, -1, 0, 0, 0],
-            Self::Balanced => [-3, 1, 1, -1, 3],
-            Self::VocalBoost => [-1, 0, 4, 2, 0],
-            Self::Clarity => [-2, 0, 2, 3, 5],
-        })
-    }
-
-    /// The preset whose bands equal these, if any.
-    #[must_use]
-    pub fn of(bands: EqBands) -> Option<Self> {
-        Self::ALL.into_iter().find(|p| p.bands() == bands)
-    }
-}
-
-/// The IEEE-754 binary32 bit patterns of 0 to 6.
-const GAIN_BITS: [u32; 7] = [
-    0x0000_0000,
-    0x3f80_0000,
-    0x4000_0000,
-    0x4040_0000,
-    0x4080_0000,
-    0x40a0_0000,
-    0x40c0_0000,
-];
-/// The magnitude bits of 6.0.
-const SIX_BITS: u32 = 0x40c0_0000;
-
-/// The binary32 bits of a whole-dB gain, or `None` outside -6 to 6.
-#[must_use]
-pub fn bits_of_gain(gain: i8) -> Option<u32> {
-    let magnitude = *GAIN_BITS.get(usize::from(gain.unsigned_abs()))?;
-    Some(if gain < 0 {
-        magnitude | 0x8000_0000
-    } else {
-        magnitude
-    })
-}
-
-/// Decodes a binary32 gain to whole dB, rounding half toward +infinity like `Math.round`.
-///
-/// # Errors
-/// [`MessageError::NotFinite`] for NaN or infinity; [`MessageError::GainOutOfRange`] for a finite
-/// value beyond 6 dB in either direction.
-pub fn gain_from_bits(bits: u32) -> Result<i8, MessageError> {
-    let negative = bits >> 31 == 1;
-    let magnitude = bits & 0x7fff_ffff;
-    let exponent = magnitude >> 23;
-    if exponent == 0xff {
-        return Err(MessageError::NotFinite);
-    }
-    // Finite magnitudes order like their bit patterns.
-    if magnitude > SIX_BITS {
-        return Err(MessageError::GainOutOfRange);
-    }
-    // Below 0.5 (and zero and subnormals, exponent 0) every value rounds to 0.
-    let exp = i64::from(exponent).saturating_sub(127);
-    if exp < -1 {
-        return Ok(0);
-    }
-    let significand = u64::from((magnitude & 0x007f_ffff) | 0x0080_0000);
-    // value = significand * 2^(exp - 23); exp is -1 to 2, so the shift is 21 to 24.
-    let shift = u32::try_from(23_i64.saturating_sub(exp)).unwrap_or(24);
-    let whole = significand.checked_shr(shift).unwrap_or(0);
-    let fraction = significand & 1_u64.checked_shl(shift).unwrap_or(0).saturating_sub(1);
-    let half = 1_u64.checked_shl(shift.saturating_sub(1)).unwrap_or(0);
-    let rounded = if negative {
-        // -x rounds up: ties go toward zero.
-        whole.saturating_add(u64::from(fraction > half))
-    } else {
-        whole.saturating_add(u64::from(fraction >= half))
-    };
-    let value = i8::try_from(rounded).map_err(|_| MessageError::GainOutOfRange)?;
-    Ok(if negative {
-        value.saturating_neg()
-    } else {
-        value
-    })
 }
 
 /// The charging state of one part (`googleBudsConfig.js:30-34`).
@@ -392,13 +263,13 @@ fn gesture_loop(bytes: &[u8]) -> Result<GestureLoop, MessageError> {
 
 fn eq_bands(bytes: &[u8]) -> Result<EqBands, MessageError> {
     let all = fields(bytes)?;
-    let mut bands = [0_i8; 5];
-    for (number, slot) in (1_u32..).zip(bands.iter_mut()) {
+    let mut bits = [0; 5];
+    for (number, slot) in (1_u32..).zip(bits.iter_mut()) {
         if let Some(raw) = find_fixed32(&all, number) {
-            *slot = gain_from_bits(u32::from_le_bytes(raw))?;
+            *slot = u32::from_le_bytes(raw);
         }
     }
-    Ok(EqBands(bands))
+    EqBands::from_bits(bits)
 }
 
 /// The setting message inside a reply or stream payload (field 4).
@@ -560,20 +431,13 @@ pub enum Request {
     WriteVolumeEq(bool),
     /// Set the current EQ.
     WriteEq(EqBands),
-    /// Answer an unknown server stream with `FAILED_PRECONDITION`.
-    ClientError {
-        /// The method of the stream being refused.
-        method: Method,
-    },
 }
 
 impl Request {
     fn payload(self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
-            Self::SubscribeRuntimeInfo
-            | Self::SubscribeSettingsChanges
-            | Self::ClientError { .. } => {}
+            Self::SubscribeRuntimeInfo | Self::SubscribeSettingsChanges => {}
             Self::Read(id) => put_varint(&mut out, 4, id.id()),
             Self::WriteAncState(mode) => {
                 let mut setting = Vec::new();
@@ -587,8 +451,7 @@ impl Request {
             }
             Self::WriteEq(bands) => {
                 let mut eq = Vec::new();
-                for (number, gain) in (1_u32..).zip(bands.bands()) {
-                    let bits = bits_of_gain(gain).unwrap_or(0);
+                for (number, bits) in (1_u32..).zip(bands.bits()) {
                     put_fixed32(&mut eq, number, bits.to_le_bytes());
                 }
                 let mut setting = Vec::new();
@@ -607,32 +470,26 @@ impl Request {
             Self::WriteAncState(_) | Self::WriteVolumeEq(_) | Self::WriteEq(_) => {
                 Method::WriteSetting
             }
-            Self::ClientError { method } => method,
         }
     }
 
     /// The full HDLC frame for this request on `channel` with `call_id`.
-    #[must_use]
-    pub fn frame(&self, channel: Channel, call_id: u32) -> Vec<u8> {
-        let (kind, status) = match self {
-            Self::ClientError { .. } => (PacketType::ClientError, Status::FailedPrecondition),
-            Self::SubscribeRuntimeInfo
-            | Self::SubscribeSettingsChanges
-            | Self::Read(_)
-            | Self::WriteAncState(_)
-            | Self::WriteVolumeEq(_)
-            | Self::WriteEq(_) => (PacketType::Request, Status::Ok),
-        };
-        let packet = RpcPacket {
-            kind,
-            channel: channel.id(),
-            service: MAESTRO_SERVICE,
-            method: self.method(),
-            payload: self.payload(),
-            status,
-            call_id,
-        };
-        encode_frame(channel, &rpc::encode(&packet))
+    ///
+    /// # Errors
+    /// [`Refusal`] when the wire guard does not allow the request.
+    pub fn frame(&self, channel: Channel, call_id: u32) -> Result<Vec<u8>, Refusal> {
+        guard::encode(
+            channel,
+            &RpcPacket {
+                kind: PacketType::Request,
+                channel: channel.id(),
+                service: MAESTRO_SERVICE,
+                method: self.method(),
+                payload: self.payload(),
+                status: Status::Ok,
+                call_id,
+            },
+        )
     }
 }
 
@@ -654,8 +511,6 @@ pub enum Inbound {
         /// It was a `SERVER_ERROR` packet.
         server_error: bool,
     },
-    /// A server stream this app does not know; it is answered with a client error.
-    OtherStream,
     /// Anything else.
     Other,
 }
@@ -669,7 +524,7 @@ pub fn classify(packet: &RpcPacket) -> Inbound {
     let candidate = u8::try_from(packet.channel).is_ok_and(|c| CANDIDATE_CHANNELS.contains(&c));
     match (packet.kind, packet.method) {
         (PacketType::Response, Method::GetSoftwareInfo)
-            if candidate && packet.call_id == SOFTWARE_INFO_CALL_ID =>
+            if candidate && SOFTWARE_INFO_CALL_IDS.contains(&packet.call_id) =>
         {
             Inbound::SoftwareInfo
         }
@@ -684,9 +539,11 @@ pub fn classify(packet: &RpcPacket) -> Inbound {
         (PacketType::ServerError, Method::WriteSetting) => {
             Inbound::WriteReply { server_error: true }
         }
-        (PacketType::ServerStream, _) => Inbound::OtherStream,
+        // Another client's stream included (the buds send those on our link too). Upstream answers it
+        // with a CLIENT_ERROR, which ends that client's subscription; we never do.
         (
-            PacketType::Request
+            PacketType::ServerStream
+            | PacketType::Request
             | PacketType::Response
             | PacketType::ClientError
             | PacketType::ServerError

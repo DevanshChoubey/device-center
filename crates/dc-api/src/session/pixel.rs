@@ -9,13 +9,16 @@
 //! - We send nothing at connect. The buds volunteer a software-info response whose channel id
 //!   (one of the six candidates) is the Maestro channel; it also carries the firmware versions
 //!   (`googleBudsSocket.js:55-70`, `:214-220`).
-//! - On that channel we subscribe runtime info (call id 1) and settings changes (call id 4)
+//! - On that channel we subscribe runtime info (call id 1) and settings changes
 //!   (`:222-244`). The first runtime-info push starts the reads, one at a time, each after the
 //!   previous reply: gesture loop (call id 3), ANC state (2), volume EQ (5), current EQ (6) and
 //!   last saved EQ (7) (`:90-93`, `:106-187`).
-//! - An unknown server stream is answered with one `CLIENT_ERROR`, status 9 (`:210-211`).
 //!
 //! Our deviations (rule A5 and friends), not upstream:
+//! - A server stream we did not open is left alone. Upstream answers it with a `CLIENT_ERROR`
+//!   (`:210-211`), which ends the subscription of another program.
+//! - The settings changes are subscribed with call id 0, see [`SETTINGS_CALL_ID`].
+//! - Silence check: after 60 s without a frame, one battery request (see `probe`).
 //! - With no software info within 5 s every reading is `Error(NoReply)`. The session goes on
 //!   listening, and a late software info starts the chain as any other (plan call 2).
 //! - Each read waits at most 3 s. With no reply that reading is `Error(NoReply)` and the chain
@@ -23,7 +26,8 @@
 //! - With no battery in a runtime push within 3 s of the subscriptions the battery is
 //!   `Error(NoReply)`. Each push replaces all three parts (plan call 8).
 //! - A reply is accepted only while its call id is the one awaited; an answer to anything else
-//!   is dropped, and so is one that arrives after its wait ran out.
+//!   is dropped, and so is one that arrives after its wait ran out: the next read of that setting
+//!   has a new call id.
 //! - A refresh runs the five reads again. The battery is push-only and is not asked again.
 //! - A setting asked for while the init or a refresh is reading is held until it ends.
 //! - A frame or message that does not decode is logged by kind and changes nothing.
@@ -43,8 +47,9 @@ use dc_protocol::pixel::rpc::{self, PacketType, RpcPacket, Status};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
-use tracing::{Instrument as _, debug, info, info_span, trace};
+use tracing::{Instrument as _, debug, error, info, info_span, trace};
 
+mod probe;
 mod values;
 mod write;
 
@@ -55,9 +60,10 @@ use self::values::{
     apply_runtime_refused, apply_value, not_reported, refused, undecodable, visit,
 };
 use super::sony_v1::SessionEnd;
+use super::watchdog::Watchdog;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::pixel_snapshot::{Stale, Visit as _, pixel_unreadable};
-use crate::{ApiError, DeviceSnapshot};
+use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// How long to wait for the buds' software info before every reading says there was no reply.
 const CHANNEL_WAIT: Duration = Duration::from_secs(5);
@@ -66,9 +72,11 @@ const CHANNEL_WAIT: Duration = Duration::from_secs(5);
 const READ_WAIT: Duration = Duration::from_secs(3);
 /// The call id of the runtime-info subscription (`googleBudsSocket.js:18`).
 const RUNTIME_CALL_ID: u32 = 1;
-/// The call id of the settings-change subscription (`googleBudsSocket.js:21`).
-const SETTINGS_CALL_ID: u32 = 4;
-/// The init chain: each setting with its call id (`googleBudsSocket.js:19-24`).
+/// The call id of the settings-change subscription. Upstream's is 4 (`googleBudsSocket.js:21`), and a
+/// Pixel Buds Pro 2 reports no change to it (`dc-protocol`, `pixel/captures/pro2_budslink.txt`).
+/// Subscriptions with call id 0 are the ones that bring reports in every capture.
+const SETTINGS_CALL_ID: u32 = 0;
+/// The init chain: each setting with its first call id (`googleBudsSocket.js:19-24`).
 const READS: [(SettingId, u32); 5] = [
     (SettingId::AncGestureLoop, 3),
     (SettingId::CurrentAncState, 2),
@@ -138,14 +146,20 @@ struct Session {
     battery_due: Option<Instant>,
     /// The read chain has to run.
     chain_due: bool,
+    /// The call id of each read. One that got no reply is asked with a new id next time, so its
+    /// late answer is not taken for the new one.
+    reads: [(SettingId, u32); 5],
+    /// The silence timer: one request after 60 s with no frame (see [`probe`]).
+    watchdog: Watchdog,
+    probed: probe::Probed,
     /// The call id and method of the reply the session waits for.
     awaiting: Option<(u32, Awaited)>,
     /// The reply to [`Self::awaiting`], once it arrived.
     reply: Option<RpcPacket>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
-    /// The call id of the next write; its read-back takes the next one.
-    next_write_id: u32,
+    /// The next call id not used on this link. A write takes two: its own and its read-back's.
+    next_id: u32,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). A refresh is held only behind a write.
     deferred: VecDeque<SessionCommand>,
@@ -159,6 +173,7 @@ impl Session {
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
+        let watchdog = Watchdog::new(Instant::now(), clock.now());
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -174,10 +189,13 @@ impl Session {
             runtime_seen: false,
             battery_due: None,
             chain_due: false,
+            reads: READS,
+            watchdog,
+            probed: probe::Probed::default(),
             awaiting: None,
             reply: None,
             write: None,
-            next_write_id: FIRST_WRITE_CALL_ID,
+            next_id: FIRST_WRITE_CALL_ID,
             deferred: VecDeque::new(),
         }
     }
@@ -207,6 +225,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.silence = Silence::Answering;
             if s.pixel.is_none() {
                 pixel_unreadable(s, model, &ReadError::NotReadYet);
             } else {
@@ -257,6 +276,7 @@ impl Session {
                 continue;
             }
             let wake = self.battery_due;
+            let silence = self.silence_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -265,6 +285,9 @@ impl Session {
                 },
                 () = async { if let Some(due) = wake { sleep_until(due).await } }, if wake.is_some() => {
                     self.expire_battery();
+                }
+                () = async { if let Some(due) = silence { sleep_until(due).await } }, if silence.is_some() => {
+                    self.watchdog_due().await?;
                 }
             }
         }
@@ -376,10 +399,13 @@ impl Session {
         };
         for result in self.decoder.push(&bytes) {
             match result {
-                Ok(frame) => match rpc::decode(&frame.data) {
-                    Ok(packet) => self.inbox.push_back(packet),
-                    Err(error) => debug!(%error, "packet dropped"),
-                },
+                Ok(frame) => {
+                    self.heard();
+                    match rpc::decode(&frame.data) {
+                        Ok(packet) => self.inbox.push_back(packet),
+                        Err(error) => debug!(%error, "packet dropped"),
+                    }
+                }
                 Err(error) => debug!(%error, "frame dropped"),
             }
         }
@@ -407,8 +433,15 @@ impl Session {
         let Some(channel) = self.channel else {
             return Ok(());
         };
-        let bytes = request.frame(channel, call_id);
-        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
+        match request.frame(channel, call_id) {
+            Ok(bytes) => self.tx.send(bytes).await.map_err(|_| Stop::LinkLost),
+            // No request of this session is refused (tested in `dc-protocol`, `pixel/guard`). If one
+            // were, it gets no reply and says so.
+            Err(refusal) => {
+                error!(%refusal, "a request was not sent");
+                Ok(())
+            }
+        }
     }
 
     /// Whether `packet` is on the channel the buds named.
@@ -419,16 +452,10 @@ impl Session {
     async fn handle_packet(&mut self, packet: &RpcPacket) -> Result<(), Stop> {
         match classify(packet) {
             Inbound::SoftwareInfo => self.software_info(packet).await?,
-            Inbound::RuntimeInfo
-                if self.on_channel(packet) && packet.call_id == RUNTIME_CALL_ID =>
-            {
-                self.runtime_info(packet);
-            }
-            Inbound::SettingsChange
-                if self.on_channel(packet) && packet.call_id == SETTINGS_CALL_ID =>
-            {
-                self.settings_change(packet);
-            }
+            // The buds also send these to subscriptions an earlier link or another program opened.
+            // Whatever the call id, it is what the buds report now.
+            Inbound::RuntimeInfo if self.on_channel(packet) => self.runtime_info(packet),
+            Inbound::SettingsChange if self.on_channel(packet) => self.settings_change(packet),
             Inbound::RuntimeRefused
                 if self.on_channel(packet) && packet.call_id == RUNTIME_CALL_ID =>
             {
@@ -448,24 +475,12 @@ impl Session {
             {
                 self.reply = Some(packet.clone());
             }
-            Inbound::OtherStream if self.on_channel(packet) => {
-                if let Some(channel) = self.channel {
-                    let request = Request::ClientError {
-                        method: packet.method,
-                    };
-                    self.tx
-                        .send(request.frame(channel, packet.call_id))
-                        .await
-                        .map_err(|_| Stop::LinkLost)?;
-                }
-            }
             // Not for us: another channel, an answer nobody waits for, or a stale call id.
             Inbound::RuntimeInfo
             | Inbound::RuntimeRefused
             | Inbound::SettingsChange
             | Inbound::ReadReply
             | Inbound::WriteReply { .. }
-            | Inbound::OtherStream
             | Inbound::Other => trace!("packet not for this session"),
         }
         Ok(())
@@ -500,6 +515,7 @@ impl Session {
     /// A runtime-info push: the batteries, `Live`. One without a battery changes nothing.
     fn runtime_info(&mut self, packet: &RpcPacket) {
         self.runtime_seen = true;
+        self.probe_answered();
         match decode_runtime_info(&packet.payload) {
             Ok(Some(battery)) => {
                 self.battery_due = None;
@@ -550,14 +566,29 @@ impl Session {
         {
             self.pump_until(due, |s| s.runtime_seen).await?;
         }
-        for (id, call_id) in READS {
-            self.read_one(id, call_id).await?;
+        for at in 0..READS.len() {
+            let Some(&(id, call_id)) = self.reads.get(at) else {
+                break;
+            };
+            if !self.read_one(id, call_id).await? {
+                let fresh = self.fresh_ids();
+                if let Some(read) = self.reads.get_mut(at) {
+                    read.1 = fresh;
+                }
+            }
         }
         Ok(())
     }
 
-    /// Reads one setting and waits up to 3 s for the reply to this call id.
-    async fn read_one(&mut self, id: SettingId, call_id: u32) -> Result<(), Stop> {
+    /// Two call ids that were not used on this link: the one returned and the next.
+    fn fresh_ids(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id = id.wrapping_add(2);
+        id
+    }
+
+    /// Reads one setting and waits up to 3 s for the reply to this call id. Returns whether it came.
+    async fn read_one(&mut self, id: SettingId, call_id: u32) -> Result<bool, Stop> {
         self.drain().await?;
         self.reply = None;
         self.awaiting = Some((call_id, Awaited::Read));
@@ -565,7 +596,7 @@ impl Session {
         let deadline = Instant::now()
             .checked_add(READ_WAIT)
             .unwrap_or_else(Instant::now);
-        self.pump_until(deadline, |s| s.reply.is_some()).await?;
+        let answered = self.pump_until(deadline, |s| s.reply.is_some()).await?;
         self.awaiting = None;
         if let Some(packet) = self.reply.take() {
             self.apply_read(id, &packet);
@@ -578,7 +609,7 @@ impl Session {
                 }
             });
         }
-        Ok(())
+        Ok(answered)
     }
 
     /// A reply to a read: `Snapshot` when it carries the value, else the reading says why not.
@@ -622,6 +653,7 @@ impl Session {
         };
         self.state.send_modify(|s| {
             s.link = link;
+            s.silence = Silence::Answering;
             visit(s, &mut Stale(now));
         });
         self.abandon_write();

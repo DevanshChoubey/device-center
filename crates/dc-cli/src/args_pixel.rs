@@ -198,7 +198,7 @@ mod tests {
         let Ok(Setting::Pixel(PixelSetting::EqBands(bands))) = change.setting() else {
             panic!("refused");
         };
-        assert_eq!(bands.bands(), [5, 3, 0, 0, -2]);
+        assert_eq!(bands.tenths(), [50, 30, 0, 0, -20]);
         assert!(pixel(&["eq-bands", "1,2,3,4,5,6,0"]).is_err());
         assert!(pixel(&["eq-bands", "-6,-6,6,6,0"]).is_ok());
         // one argument, not five words
