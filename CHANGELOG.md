@@ -7,6 +7,12 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Pause when an earbud comes out, on Linux and Windows. A Galaxy earbud taken out pauses the music that is playing
+  on this computer, says so in a notification, and resumes it when the earbud goes back in, but only the players
+  Device Center paused, and not one you used meanwhile. Both are switches on the new Ear Detection page. macOS has
+  no public way for an app to pause other players, and the page says so. Sony headphones get their own "Pause when
+  you take them off" switch under Controls, applied only when the headphones confirm it.
+
 - Windows and macOS Bluetooth backends (not checked on a real device): device-center now lists paired devices,
   reads them and changes their settings on Windows (WinRT) and macOS (IOBluetooth), for every device on an RFCOMM
   link. **Windows and macOS are unverified until tested on hardware**; the owner's checks are in
@@ -16,14 +22,15 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   recognised" (`dcx --json` gives it `"identified": false`). If the system refuses Bluetooth (macOS privacy
   settings), the device's readings say so and how to retry. `dcx --log <level>` writes diagnostics (never
   addresses or names) to stderr, and on Windows `device-center --help` and `--version` print to the console.
+
 - Tray icon, low-battery alerts and open at login, on Linux, Windows and macOS. The tray menu lists each connected headphones or earbuds
   with its battery and listening modes, Disconnect, Connect for devices that are not connected, and Open, Settings and
   Quit. With the tray on, closing the window keeps Device Center running there (said once, the first time). Alerts
   come at 20%, 10% and 5% per part, only from a current reading, and once per level until the part charges. Open at
   login writes an autostart entry that starts the app in the tray, and the switch shows what the system reports.
   All three can be turned off in Settings. A Linux desktop with no tray or no notification service is named as such.
-  On Windows and macOS, closing to the tray hides the window; their low-battery alerts wait for device connections
-  there, which are not in this release.
+  On Windows and macOS, closing to the tray hides the window. Low-battery alerts there come from the battery readings
+  of devices on an RFCOMM link, which device-center now reads on both systems (not checked on a real device yet).
 
 - Connect and Disconnect in the app. A lost or not-connected device has a Connect button on its card and its page;
   a connected one has a Disconnect row above Forget. The app waits for the operating system to report the change and

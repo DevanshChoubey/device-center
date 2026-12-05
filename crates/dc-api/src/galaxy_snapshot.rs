@@ -15,7 +15,7 @@ pub use dc_protocol::galaxy::messages::{
 pub use dc_protocol::galaxy::models::TouchAction;
 
 use crate::DeviceSnapshot;
-use crate::manager::{EVENTS_CLOSED_HINT, REFUSAL_RETRY_HINT};
+use crate::manager::EVENTS_CLOSED_HINT;
 
 /// The touch-and-hold action of each earbud, mapped through the model's touch table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -333,10 +333,9 @@ pub(crate) fn galaxy_unreadable(s: &mut DeviceSnapshot, model: &GalaxyModel, err
 }
 
 /// Like [`galaxy_unreadable`], but the OS refused the open: every reading the model has becomes
-/// `Unsupported` with `reason` and the retry hint, as [`crate::session::sony_v1::refused`] does.
-pub(crate) fn galaxy_refused(s: &mut DeviceSnapshot, model: &GalaxyModel, reason: &str) {
-    let text = format!("{reason} {REFUSAL_RETRY_HINT}");
-    apply(s, model, Why::Refused(&text));
+/// `Unsupported` with `text`, as [`crate::session::sony_v1::refused`] does.
+pub(crate) fn galaxy_refused(s: &mut DeviceSnapshot, model: &GalaxyModel, text: &str) {
+    apply(s, model, Why::Refused(text));
 }
 
 /// Like [`galaxy_refused`], but the Bluetooth event stream has ended too: the reason carries

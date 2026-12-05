@@ -165,6 +165,12 @@ REPLY_APO_ON = [0xF7, 0x04, 0x01, 0x10, 0x00]
 SET_STC_ON = [0xF8, 0x05, 0x01, 0x01]
 GET_STC = [0xF6, 0x05]
 REPLY_STC_ON = [0xF7, 0x05, 0x01, 0x01]
+# pause when taken off: SET f8 03 00 <on>, GET f6 03, reply f7 03 00 <on> (setPauseWhenTakenOff,
+# _getPauseWhenTakenOff, _parsePauseWhenTakenOff; the same bytes as SET_PAUSE_OFF and RET_PAUSE_OFF of
+# crates/dc-api/src/session/sony_v1/tests/settings.rs)
+SET_PAUSE_OFF = [0xF8, 0x03, 0x00, 0x00]
+GET_PAUSE = [0xF6, 0x03]
+REPLY_PAUSE_OFF = [0xF7, 0x03, 0x00, 0x00]
 
 def write(t, set_payload, reply_payload, delay, get_payload=GET_NC):
     """The click at t: SET, device ack, read-back GET, ack, and the reply `delay` ms after the SET."""
@@ -220,6 +226,10 @@ fixtures['write_auto_off'] = (base_lines() + write(1000, SET_APO_OFF, REPLY_APO_
     "write_auto_off: auto power off is turned off at t = 1000 ms and the device confirms in the read-back 450 ms later; turned on again (when taken off) at t = 3000 ms, confirmed 450 ms later")
 fixtures['write_speak_to_chat'] = (base_lines() + write(1000, SET_STC_ON, REPLY_STC_ON, 450, GET_STC),
     "write_speak_to_chat: speak-to-chat is turned on at t = 1000 ms and the device confirms in the read-back 450 ms later")
+fixtures['write_pause'] = (base_lines() + write(1000, SET_PAUSE_OFF, REPLY_PAUSE_OFF, 450, GET_PAUSE),
+    "write_pause: pause when taken off is turned off at t = 1000 ms and the device confirms in the read-back 450 ms later")
+fixtures['write_pause_never'] = (base_lines() + write(1000, SET_PAUSE_OFF, None, None, GET_PAUSE),
+    "write_pause_never: pause when taken off is turned off at t = 1000 ms; the device acknowledges the write and the read-back request but never reports the new value")
 
 GET_BATTERY = [0x10, 0x00]  # sonySocketV1.js:_getCurrentState, c7d169b
 # The silence check's own states (dc-api `session::watchdog`): the one probe goes out 60 s after

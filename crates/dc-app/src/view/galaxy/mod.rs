@@ -22,6 +22,7 @@ use crate::writes::Writes;
 pub mod about;
 pub mod ambient;
 pub mod controls;
+pub mod ear;
 pub mod home;
 pub mod noise;
 pub mod page;

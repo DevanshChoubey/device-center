@@ -129,6 +129,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetEar(ear)) => {
+            core.set_ear(ear);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetLogin(on)) => {
             core.set_login(on);
             ui.ctx().request_repaint();
@@ -202,7 +207,8 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::GalaxyNoise
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
-        | SubPage::GalaxyControls => !is_galaxy(device),
+        | SubPage::GalaxyControls
+        | SubPage::GalaxyEar => !is_galaxy(device),
         SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
         // Shared: the screen is chosen by family when it is drawn.
         SubPage::About => false,
@@ -456,7 +462,8 @@ fn sub_screen(
         SubPage::GalaxyNoise
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
-        | SubPage::GalaxyControls => galaxy_sub::show(ui, core, device, page, svgs, pal),
+        | SubPage::GalaxyControls
+        | SubPage::GalaxyEar => galaxy_sub::show(ui, core, device, page, svgs, pal),
         SubPage::About if is_galaxy(device) => galaxy_sub::show(ui, core, device, page, svgs, pal),
         SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::About => {
             sub::show(ui, core, device, page, svgs, pal)

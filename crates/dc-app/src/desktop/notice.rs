@@ -47,6 +47,23 @@ pub fn low_battery(
     })
 }
 
+/// The notification after players were paused because earbuds came out (design/mock/index.html
+/// `TOASTS` paused, pausedleft, pausedboth; approved 2026-12-05). `parts`: the earbuds that came
+/// out. `None` when no earbud is named.
+pub fn music_paused(device: &DeviceSnapshot, parts: &[Part]) -> Option<Notice> {
+    let name = display_name(device);
+    let body = match (parts.contains(&Part::Left), parts.contains(&Part::Right)) {
+        (true, true) => format!("Both earbuds of {name} came out."),
+        (true, false) => format!("The left earbud of {name} came out."),
+        (false, true) => format!("The right earbud of {name} came out."),
+        (false, false) => return None,
+    };
+    Some(Notice {
+        summary: "Music paused".to_owned(),
+        body,
+    })
+}
+
 /// The one-time notice the first time closing the window leaves the app in the tray (scene
 /// `background`).
 pub fn still_running() -> Notice {
@@ -155,5 +172,31 @@ mod tests {
             still_running().body,
             "Open or quit it from the tray. Settings has a switch for this."
         );
+    }
+
+    // derived-doc: design/mock/index.html `TOASTS` (paused, pausedleft, pausedboth), approved
+    // 2026-12-05, with the device's own name.
+    #[test]
+    fn music_paused_names_the_earbuds_that_came_out() {
+        let buds = commute_buds();
+        let name = display_name(&buds);
+        let body = |parts: &[Part]| music_paused(&buds, parts).map(|n| (n.summary, n.body));
+        assert_eq!(
+            body(&[Part::Right]),
+            Some((
+                "Music paused".to_owned(),
+                format!("The right earbud of {name} came out.")
+            ))
+        );
+        assert_eq!(
+            body(&[Part::Left]).map(|b| b.1),
+            Some(format!("The left earbud of {name} came out."))
+        );
+        assert_eq!(
+            body(&[Part::Left, Part::Right]).map(|b| b.1),
+            Some(format!("Both earbuds of {name} came out."))
+        );
+        assert_eq!(body(&[]), None);
+        assert_eq!(body(&[Part::Case]), None);
     }
 }

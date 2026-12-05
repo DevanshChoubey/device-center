@@ -748,11 +748,12 @@ fn painted_galaxy(rig: &Rig, device: &DeviceSnapshot, page: dc_app::route::SubPa
     })
 }
 
-const GALAXY_PAGES: [dc_app::route::SubPage; 5] = [
+const GALAXY_PAGES: [dc_app::route::SubPage; 6] = [
     dc_app::route::SubPage::GalaxyNoise,
     dc_app::route::SubPage::GalaxySound,
     dc_app::route::SubPage::GalaxyAmbient,
     dc_app::route::SubPage::GalaxyControls,
+    dc_app::route::SubPage::GalaxyEar,
     dc_app::route::SubPage::About,
 ];
 
@@ -798,6 +799,11 @@ fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
             SubPage::GalaxySound => old(&mut g.eq, since),
             SubPage::GalaxyAmbient => old(&mut g.sidetone, since),
             SubPage::GalaxyControls => old(&mut g.touch_lock, since),
+            SubPage::GalaxyEar => {
+                if let Some(w) = g.wear.first_mut() {
+                    old(&mut w.reading, since);
+                }
+            }
             SubPage::About => old(&mut device.firmware, since),
             SubPage::Sound | SubPage::Controls | SubPage::Battery => continue,
         }

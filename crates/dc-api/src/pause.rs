@@ -1,5 +1,5 @@
-//! When to pause and resume music as earbuds come out and go back in (feature 8). Pure logic:
-//! the player backend that pauses and resumes is not here yet.
+//! When to pause and resume music as earbuds come out and go back in (feature 3). Pure logic: the
+//! players are paused and resumed by `dc-desktop` (`desktop::player`), driven by the app.
 //!
 //! Only a current wear reading counts, and only a change between two of them on the same link:
 //! - an earbud that goes from in the ear to out of it (in the hand or in the case) pauses;
@@ -87,6 +87,16 @@ impl EarPause {
         if let Some(paused) = paused {
             paused.players = players;
         }
+    }
+
+    /// The earbuds of `device` that came out since its pause, in part order; empty when it has no
+    /// pause. Right after a [`PauseAction::Pause`], the ones that caused it: an earbud that was
+    /// already out when the link opened did not come out.
+    pub fn came_out(&self, device: DeviceId) -> Vec<Part> {
+        self.devices
+            .get(&device)
+            .and_then(|e| e.paused.as_ref())
+            .map_or_default(|p| p.out.iter().copied().collect())
     }
 
     /// Someone played, paused or otherwise used `player`: it is not resumed.
