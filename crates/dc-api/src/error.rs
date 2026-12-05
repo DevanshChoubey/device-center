@@ -82,6 +82,10 @@ pub enum ApiError {
     /// This computer has no Bluetooth adapter, so nothing was connected or disconnected.
     #[error("no Bluetooth adapter was found on this computer")]
     NoBluetoothAdapter,
+    /// The system does not allow device-center to use Bluetooth (macOS privacy settings), so
+    /// nothing was connected or disconnected. The user can allow it and try again.
+    #[error("{}. {}", dc_transport::PERMISSION_DENIED, crate::REFUSAL_RETRY_HINT)]
+    PermissionDenied,
     /// Too many requests are already waiting for the device.
     #[error("too many requests are waiting for the device; wait for them to finish")]
     TooManyRequests,

@@ -72,6 +72,15 @@ mod tests {
                 "Bluetooth is off, so {device} was not changed. Turn Bluetooth on and try again."
             )
         );
+        assert_eq!(exit_code(&ApiError::PermissionDenied), 1);
+        assert_eq!(
+            api_error(&s, &ApiError::PermissionDenied),
+            format!(
+                "{device} was not changed: device-center is not allowed to use Bluetooth; allow \
+                 it in the system's privacy settings. If this stays after you fix it, switch the \
+                 headphones off and on to try again."
+            )
+        );
         assert_eq!(
             api_error(&s, &ApiError::NoBluetoothAdapter),
             format!(

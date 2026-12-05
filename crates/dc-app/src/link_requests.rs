@@ -88,6 +88,7 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
         | ApiError::ConnectFailed
         | ApiError::LinkNotConfirmed { .. }
         | ApiError::TooManyRequests
+        | ApiError::PermissionDenied
         | ApiError::IdKey(_)
         | ApiError::Startup(_) => Some(failed),
     }
