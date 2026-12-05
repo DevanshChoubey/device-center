@@ -391,7 +391,7 @@ impl DeviceManager {
     }
 
     /// Another handle to the same manager, which does not end it when dropped.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) fn handle(&self) -> Self {
         Self {
             shared: Arc::clone(&self.shared),
@@ -400,7 +400,7 @@ impl DeviceManager {
     }
 
     /// A task answering `dcx`, which the manager waits for when it shuts down.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) fn add_server(&self, server: tokio::task::JoinHandle<()>) {
         self.shared
             .servers
@@ -409,12 +409,12 @@ impl DeviceManager {
             .push(server);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) fn runtime(&self) -> &Handle {
         self.shared.runtime()
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
         self.shared.shutdown_signal()
     }

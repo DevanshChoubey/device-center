@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,8 +13,12 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use super::ControlError;
+#[cfg(windows)]
+use super::pipe;
+#[cfg(unix)]
+use super::place;
 use super::wire::{self, Call, Hello, Reply, Request, Update};
-use super::{ControlError, place};
 use crate::ticket::Completer;
 use crate::{
     ApiError, DeviceSnapshot, LinkChange, Repaint, SYSTEM_START_TIMEOUT, Setting, Ticket,
@@ -58,6 +63,7 @@ impl Client {
     ///
     /// # Errors
     /// [`ControlError`], when an app runs and cannot be asked.
+    #[cfg(unix)]
     pub fn find(wake: Repaint) -> Result<Option<Self>, ControlError> {
         match place::base() {
             Some(base) => Self::find_in(&base, wake),
@@ -69,11 +75,13 @@ impl Client {
     ///
     /// # Errors
     /// As [`Client::find`].
+    #[cfg(unix)]
     pub fn find_in(base: &Path, wake: Repaint) -> Result<Option<Self>, ControlError> {
         Self::find_of(place::our_uid(), base, wake)
     }
 
     /// [`Client::find_in`] for an app that `user` must be running.
+    #[cfg(unix)]
     pub(super) fn find_of(
         user: u32,
         base: &Path,
@@ -84,6 +92,40 @@ impl Client {
             .build()
             .map_err(|_| ControlError::NotAnswering)?;
         match place::connect(&runtime, user, base)? {
+            Some(stream) => Self::over(runtime, stream, wake).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Connects to the running app, or answers `None` when none runs. Blocks until the app has
+    /// answered, so never call it on a UI thread. `wake` is called on every change.
+    ///
+    /// # Errors
+    /// [`ControlError`], when an app runs and cannot be asked.
+    #[cfg(windows)]
+    pub fn find(wake: Repaint) -> Result<Option<Self>, ControlError> {
+        Self::find_scoped("", wake)
+    }
+
+    /// [`Client::find`] for a pipe kept apart by `scope` (tests).
+    #[cfg(windows)]
+    pub(super) fn find_scoped(scope: &str, wake: Repaint) -> Result<Option<Self>, ControlError> {
+        let (user, name) = pipe::place(scope)?;
+        Self::find_as(&user, &name, wake)
+    }
+
+    /// [`Client::find`] on the pipe `name`, for an app that `user` must be running.
+    #[cfg(windows)]
+    pub(super) fn find_as(
+        user: &str,
+        name: &str,
+        wake: Repaint,
+    ) -> Result<Option<Self>, ControlError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| ControlError::NotAnswering)?;
+        match pipe::connect(&runtime, user, name)? {
             Some(stream) => Self::over(runtime, stream, wake).map(Some),
             None => Ok(None),
         }

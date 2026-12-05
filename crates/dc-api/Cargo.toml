@@ -28,10 +28,16 @@ getrandom = "0.4"
 # `desktop`), so `dcx` links none of it.
 dc-desktop = { path = "../dc-desktop", optional = true }
 
-# The local connection of `dcx` to the running app: Unix sockets only, no network (rule D6).
+# The local connection of `dcx` to the running app: a Unix socket or a Windows named pipe, no
+# network (rule D6).
 [target.'cfg(unix)'.dependencies]
 tokio = { workspace = true, features = ["io-util", "net"] }
 rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+tokio = { workspace = true, features = ["io-util", "net"] }
+# The pipe's access list and the user at the other end (`unsafe`, so in the platform crate).
+dc-desktop-windows.workspace = true
 
 [features]
 # `dc_api::testing`: replayed transports and a manager on a caller's runtime, for front-end
