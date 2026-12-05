@@ -2,21 +2,21 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `dc` recognises the six OPPO-family earbuds upstream lists (one OnePlus, five Realme).
+**Goal:** `dcx` recognises the six OPPO-family earbuds upstream lists (one OnePlus, five Realme).
 For each one it shows battery, firmware, noise control, EQ preset, bass level and the on/off
 feature switches the model has, and changes them. Every value carries its freshness. A change counts
 as applied only when the buds report the new value. The app lists these earbuds with battery and
-connection, and says their settings are not in the app yet (use `dc`), as Sony v2 does.
+connection, and says their settings are not in the app yet (use `dcx`), as Sony v2 does.
 
 **Architecture:** OPPO follows the Galaxy path, with its own module at each layer.
 - `dc-protocol::oppo` is pure. It holds the model table, the frame codec (an `AA` header with a
   length, a 16-bit command and a sequence number, no checksum) with a streaming decoder, the
-  messages and a `dc record` scrubber.
+  messages and a `dcx record` scrubber.
 - `dc-transport` does not change. OPPO opens `LinkProfile::Rfcomm` on the vendor service UUID
   `0000079a-d102-11e1-9b23-00025b00a5a5`, through the existing BlueZ Profile1 path.
 - `dc-api` gets an OPPO session (`session/oppo*`), a `Kind::Oppo`, and one new field and one new
   `Setting` variant on the snapshot types.
-- `dc-cli` gets `dc set <device> oppo …` subcommands and status lines, in new files.
+- `dc-cli` gets `dcx set <device> oppo …` subcommands and status lines, in new files.
 - `dc-core` gets two `Brand` variants (OnePlus, Realme), through an interface request.
 
 **Tech Stack:** as before: Rust 1.100, tokio, clap, thiserror, cargo-nextest, proptest, cargo-fuzz.
@@ -210,7 +210,7 @@ unless noted.
 9. **Scrubber is a whitelist.** Known non-personal payloads are kept; every other payload
    (multi-connect, custom EQ, key functions, unknown commands) is masked in place, plus the
    ASCII-address rules every scrubber applies.
-10. **CLI is nested:** `dc set <device> oppo <change>`. Flattening would collide with Galaxy's
+10. **CLI is nested:** `dcx set <device> oppo <change>`. Flattening would collide with Galaxy's
     `noise-control` and `eq-preset`.
 
 ## Global Constraints
@@ -247,12 +247,12 @@ unless noted.
   Never delete, ignore or loosen a test.
 - **Commits:** `git commit -s`, with no co-author trailer.
 - **Ordering:** Task 5 (scrubber) lands before Task 7 (session routing). Otherwise there is a
-  commit where `dc record` of an OPPO device writes multi-connect payloads unmasked.
+  commit where `dcx record` of an OPPO device writes multi-connect payloads unmasked.
 
 ## Review Focus
 
 1. **Unknown product id.** Every reading is `Unsupported` with the product-id reason; no
-   setting GET or SET is sent; `dc set` is refused before any byte.
+   setting GET or SET is sent; `dcx set` is refused before any byte.
    - Owner: Task 7 `unknown_product_id_is_unsupported`.
 2. **No `PRODUCT_ID` reply after the re-ask.** Model stays the family label, every reading is
    `Error(NoReply)`, nothing is guessed from the UUID.
@@ -263,11 +263,11 @@ unless noted.
 4. **A disconnected OPPO device.** No reading stays `Value` with the old freshness; the snapshot is
    made stale and the model keeps its table name.
    - Owner: Task 7 `link_drop_makes_every_reading_stale`.
-5. **`dc record` of a multi-connect reply with real-looking addresses and host names.** Masked in
+5. **`dcx record` of a multi-connect reply with real-looking addresses and host names.** Masked in
    place, frame lengths unchanged.
    - Owner: Task 5 `masks_multi_connect_payload`.
 6. **A feature the model lacks** (for example volume enhancer on Air 8). `Unsupported` with
-   "not on Buds Air 8"; it is never in the GET list; `dc set` refuses it.
+   "not on Buds Air 8"; it is never in the GET list; `dcx set` refuses it.
    - Owner: Task 7 `air8_has_no_volume_enhancer`, Task 4 `feature_get_lists_model_features_only`.
 
 ---
@@ -494,7 +494,7 @@ Commands (opoBudsConfig.js:19-101): GET `0x0100 0x0103 0x0105 0x0106 0x010C 0x01
 - [ ] **Step 2:** proptest `decode_never_panics` over any `Frame`.
 - [ ] **Step 3:** Commit `dc-protocol: OPPO messages`.
 
-### Task 5: dc-protocol: `dc record` scrubber, and `TapScrubber::Oppo`
+### Task 5: dc-protocol: `dcx record` scrubber, and `TapScrubber::Oppo`
 
 Depends on Tasks 3 and 4.
 
@@ -679,7 +679,7 @@ const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
     `Pending { requested, last_confirmed }`.
 - [ ] **Step 2:** Commit `dc-api: OPPO confirmed writes`.
 
-### Task 9: dc-cli: status lines and `dc set <device> oppo …`
+### Task 9: dc-cli: status lines and `dcx set <device> oppo …`
 
 Depends on Task 8.
 
@@ -707,18 +707,18 @@ No setting here is a sensitive action (A4), so none prompts. Find buds and fit t
 ported.
 
 - [ ] **Step 1: failing tests:**
-  - args `parses_oppo_noise_control`: `dc set studio oppo noise-control anc-high` →
+  - args `parses_oppo_noise_control`: `dcx set studio oppo noise-control anc-high` →
     `NoiseControl(NoiseCancelling { level: Some(High) })`.
   - `parses_negative_bass_level`: `bass-level -3`.
-  - `galaxy_and_oppo_do_not_collide`: `dc set x noise-control anc` still parses as Galaxy.
+  - `galaxy_and_oppo_do_not_collide`: `dcx set x noise-control anc` still parses as Galaxy.
   - render `oppo_status_lines`: Air 7 snapshot from Task 7 → lines "noise control: ANC (high)",
     "EQ preset: Deep Bass", "game mode: off", "bass level: not on Buds Air 7"; no Sony lines.
   - render `family_label_shows_before_connect`: "model: OPPO, OnePlus or Realme earbuds".
   - main `not_confirmed_names_oppo_setting`.
-  - replay test `dc_status_on_oppo_air7_fixture` runs `dc status` on the Task 7 fixture.
+  - replay test `dc_status_on_oppo_air7_fixture` runs `dcx status` on the Task 7 fixture.
 - [ ] **Step 2:** Commit `dc-cli: OPPO status and set`.
 
-### Task 10: dc-app: the OPPO device is listed, settings in `dc`
+### Task 10: dc-app: the OPPO device is listed, settings in `dcx`
 
 Depends on Task 7.
 
@@ -728,7 +728,7 @@ Depends on Task 7.
 - [ ] **Step 1: failing test** `oppo_device_listed_with_cli_notice`, mirroring
   `tests/sony_v2.rs`: the rig replays the Air 7 fixture; home lists "Realme Buds Air 7" with
   battery 72 / 65 / 40 and Connected; the device screen shows the notice "Settings for this model
-  aren't in the app yet; use the `dc` CLI". No new screen or widget.
+  aren't in the app yet; use the `dcx` CLI". No new screen or widget.
 - [ ] **Step 2:** If the test passes without app code (it should, through `SettingsSupport::CliOnly`),
   commit the test alone. Commit `dc-app: list OPPO-family earbuds`.
 
@@ -740,7 +740,7 @@ Depends on Task 7 (rows) and Task 9 (CLI text).
 - Modify: `docs/devices.md`, `docs/brands.md`, `docs/upstream-sync.md`, `CHANGELOG.md`
 
 - [ ] **Step 1: `docs/devices.md`.** Six rows **Untested** (table above), each noting: settings in
-  `dc` only; find buds, fit test, custom EQ, gestures and multi-connect not ported. Hardware
+  `dcx` only; find buds, fit test, custom EQ, gestures and multi-connect not ported. Hardware
   checklist for the first owner:
   - Does the product id match the table?
   - Are bytes 2-3 of every frame `00 00`?
@@ -749,22 +749,22 @@ Depends on Task 7 (rows) and Task 9 (CLI text).
   - Does each write confirm by read-back within 5 s?
   - What does the `0x84xx` write response carry?
 - [ ] **Step 2: `docs/brands.md`.** Both rows ("OPPO and OnePlus", "Realme") → "Supported
-  (Untested)", noting `dc` only. The OPPO and OnePlus row says "OnePlus Buds 4 only; no OPPO model
+  (Untested)", noting `dcx` only. The OPPO and OnePlus row says "OnePlus Buds 4 only; no OPPO model
   upstream".
 - [ ] **Step 3: `docs/upstream-sync.md`.** Module row `opoBuds` at c7d169b: "battery, firmware,
   noise control, EQ presets, bass level, feature switches; not find buds, fit test, custom EQ,
   gestures, multi-connect, ANC cycle, dynamic audio EQ". Deviation rows: calls 4 (read-back
   confirmation, no bass resend), 5, 6, 7, 8 (skipped reads, including the ANC-cycle GET `[02 01]`).
 - [ ] **Step 4: `CHANGELOG.md`.** Add an `## Unreleased` heading if missing, and under it:
-  "OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC in `dc`
+  "OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC in `dcx`
   (untested on hardware); the app lists them."
 - [ ] **Step 5:** Commit `docs: OPPO-family models untested, deviations`.
 
 ### Task 12: owner hardware check
 
-- [ ] Any listed model: `dc status` shows every line marked `read …`; toggle each setting and see
+- [ ] Any listed model: `dcx status` shows every line marked `read …`; toggle each setting and see
   `Confirmed`; work through the Task 11 checklist.
-- [ ] `dc record` a session, fill in firmware, OS and date, commit it as an observed fixture, and
+- [ ] `dcx record` a session, fill in firmware, OS and date, commit it as an observed fixture, and
   add one test marked `// observed: …` over it.
 
 ## Owner rulings (2026-11-30)
@@ -775,4 +775,4 @@ These override anything above that disagrees.
 2. **Pre-connect label:** "OPPO, OnePlus or Realme earbuds" accepted.
 3. **Sensitive switches:** find my phone is a sensitive action (it makes the phone ring) — leave it out of this port with ring/find. Dual connection and volume enhancer are ordinary settings, no prompt.
 4. **Scope:** the left-out list is accepted.
-5. **Confirmation window:** 5 s, as Galaxy; the immediate reply shape stays on the hardware checklist. No owner device; Supported (Untested). **CLI:** `dc set <device> oppo …`. The brand wins over Fast Pair.
+5. **Confirmation window:** 5 s, as Galaxy; the immediate reply shape stays on the hardware checklist. No owner device; Supported (Untested). **CLI:** `dcx set <device> oppo …`. The brand wins over Fast Pair.

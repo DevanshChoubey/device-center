@@ -32,12 +32,12 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
 | Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dcx` only (the app lists battery and link) |
 | Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
-| Earbuds | OnePlus | Buds 4 | 🟡 | — | — | | | not tested on hardware; settings in `dcx` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
-| Earbuds | Realme | Buds Air 7 | 🟡 | — | — | | | not tested on hardware; settings in `dcx` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
-| Earbuds | Realme | Buds Air 7 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dcx` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
-| Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dcx` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
-| Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; settings in `dcx` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
-| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx` only (no app controls); find buds, fit test, custom EQ, gestures and multi-connect not ported |
+| Earbuds | OnePlus | Buds 4 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; `dcx` reads its settings and changes none |
+| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -414,9 +414,9 @@ fixture.
 - Are bytes 2 and 3 of every frame `00 00`?
 - Is battery level 0 ever sent for a part that is present?
 - Does a push carry only the parts that changed?
-- Does each write confirm by read-back within 5 s (`dcx set <id> oppo game-mode on` prints
-  `Confirmed`)?
-- What does the `0x84xx` write response carry?
+- Does each write confirm within 5 s (`dcx set <id> oppo game-mode on`)? Real earbuds were seen doing so
+  (`docs/oppo-id-audit.md`), but never with this app.
+- Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected.
 
 ## Hardware checklist: Linux transport (BlueZ)
 

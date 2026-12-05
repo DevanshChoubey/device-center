@@ -10,8 +10,10 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 - `dcx list`, `dcx status` and `dcx watch` print JSON with `--json` (`docs/json.md`).
 - `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
   counts once the system reports it, and a disconnected device stays paired.
-- OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC in `dcx`
-  (`dcx set <device> oppo …`; not checked on a real device); the app lists them.
+- OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC (not checked on a real
+  device): `dcx status` shows battery, firmware and settings. Except on the Wireless 3, `dcx set <device> oppo …`
+  changes noise control, the equalizer and switches such as game mode, as far as the model has them, waiting for
+  the earbuds to confirm. The app shows the battery and points at `dcx`.
 - Google Pixel Buds, except the A-Series (not checked on a real device): `dcx status` shows battery, firmware,
   noise control, Volume EQ and the equalizer, and `dcx set <device> pixel …` changes the last three, waiting
   for the buds to confirm. The app shows the battery and points at `dcx`.
@@ -28,6 +30,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 - Pixel Buds are sent only requests from a checked list, each confirmed by a source other than BudsLink. Serial
   numbers, the wearer's sound exposure, audio switching and firmware update are never asked for
   (`docs/pixel-id-audit.md`).
+- OnePlus and Realme earbuds are sent only commands from a checked list, each confirmed by a source other than
+  BudsLink. Ringing, firmware update, unpairing and ear scans are refused (`docs/oppo-id-audit.md`).
 
 ## 0.1.6
 

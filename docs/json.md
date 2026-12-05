@@ -90,7 +90,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `equalizer`, `last_saved_equalizer` | `tenths_of_db` (five) |
 | `equalizer_preset` | `default`, `bass-boost`, `bass-reducer`, `balanced`, `vocal-boost`, `clarity`, `last-saved`, `custom` |
 
-### OnePlus and realme
+### OnePlus and Realme
 
 | Name | Value |
 | --- | --- |
