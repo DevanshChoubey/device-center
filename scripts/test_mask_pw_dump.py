@@ -117,6 +117,18 @@ class Mask(unittest.TestCase):
         raw[4]["info"]["props"]["node.name"] = "bluez_output.Quill"
         self.assertEqual(masked(raw)["dump"][1]["info"]["props"]["node.name"], "bluez_output.masked")
 
+    def test_an_app_stream_name_that_is_a_generic_word_does_not_stop_the_output(self):
+        # observed (owner's capture, 2026-12-06): a player's stream node named "Playback", a
+        # word of the kept profile descriptions ("High Fidelity Playback (A2DP Sink, ...)").
+        raw = copy.deepcopy(RAW)
+        raw[3]["info"]["params"]["EnumProfile"][1]["description"] = \
+            "High Fidelity Playback (A2DP Sink, codec AAC)"
+        raw.append({"id": 90, "type": "PipeWire:Interface:Node",
+                    "info": {"props": {"media.class": "Stream/Output/Audio", "media.name": "Playback",
+                                       "node.name": "some-player"}}})
+        out = masked(raw)
+        self.assertEqual([o["id"] for o in out["dump"]], [134, 126, 144])
+
     def test_a_file_that_is_not_a_capture_is_refused(self):
         with self.assertRaises(ValueError):
             mp.mask({"dump": []}, "made up")

@@ -105,8 +105,11 @@ class Masker:
         }
 
 
-def personal_names(objects):
-    """Every name-like string in the raw capture that is not a plain identifier."""
+def personal_names(objects, kept):
+    """Every name-like string of the objects kept (`kept`: their ids) that is not a plain
+    identifier, and the user and host names. Other objects (app streams, clients) are left out:
+    nothing of theirs is printed, and their names can be ordinary words ("Playback") that the
+    kept profile descriptions also hold."""
     found = set()
 
     def walk(value, key=""):
@@ -121,10 +124,14 @@ def personal_names(objects):
                 found.add(value)
 
     for o in objects:
-        if o.get("type") in (DEVICE, NODE, CORE) or "client" in str(o.get("type", "")).lower():
-            walk(o.get("info", {}).get("props", {}))
-            walk(o.get("info", {}).get("user-name"))
-            walk(o.get("info", {}).get("host-name"))
+        if not isinstance(o, dict):
+            continue
+        info = o.get("info") or {}
+        if o.get("type") in (DEVICE, NODE) and o.get("id") in kept:
+            walk(info.get("props", {}))
+        elif o.get("type") == CORE:
+            walk(info.get("user-name"), "user")
+            walk(info.get("host-name"), "host")
     return found
 
 
@@ -160,7 +167,7 @@ def mask(objects, note):
     # Addresses: nowhere, the note included. Names: not in the dump (the note may name the model,
     # which is often also the headset's default name).
     check(text, set(), allowed)
-    check(json.dumps(dump, sort_keys=True), personal_names(objects), allowed)
+    check(json.dumps(dump, sort_keys=True), personal_names(objects, {o["id"] for o in dump}), allowed)
     return text
 
 
