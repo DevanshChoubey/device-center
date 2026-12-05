@@ -3,6 +3,7 @@
 // _parseMessage :166-173) and nothingBuds/nothingBudsConfig.js (crc16Ansi :137-178), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// Expressions also found in earctl (AGPL-3.0); see NOTICE.
 
 //! Nothing frame codec: `55 | control (2) | kind (2) | length (2) | seq | payload | crc (2)`.
 //!
