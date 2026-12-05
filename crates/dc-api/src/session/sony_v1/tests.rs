@@ -223,6 +223,7 @@ async fn start_seeded(
         modalias: None,
         uuids: vec![SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, fixture);
     if let Some(ms) = disconnect_ms {

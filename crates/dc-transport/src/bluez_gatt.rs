@@ -31,7 +31,8 @@ use futures_util::stream::StreamExt;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
 
-use crate::bluez::{Stage, map_bluer_error, sanitize};
+use crate::bluez::{Stage, map_bluer_error};
+use crate::redact::sanitize;
 use crate::{BtAddr, Link, TransportError, claims_address};
 
 /// How long the LE scan for the second address may run.

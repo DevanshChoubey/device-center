@@ -5,6 +5,7 @@ use crate::helpers::*;
 
 use std::sync::Arc;
 
+use dc_api::ApiError;
 use dc_core::{Freshness, LinkState};
 use dc_transport::{Transport, TransportError, TransportEvent};
 
@@ -31,4 +32,63 @@ async fn adapter_off_leaves_a_supervised_lost_device_lost() {
     let s = h.devices().remove(0);
     assert_eq!(s.link, LinkState::Lost { at: ms(3000) });
     assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn switching_the_adapter_on_clears_the_listing_error() {
+    // Carry M4b I2/n4 (rule A1): the app starts while the radio is off, so the first listing
+    // fails. Nothing connects after the radio comes on, so no per-device event arrives; the
+    // backend's addressless `Adapter` event must make the manager list again, and the error
+    // `listed()` reports must be the latest listing's, not the first one's.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterOff);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let first = answer(&h.manager().listed()).await;
+    assert!(
+        matches!(first, Err(ApiError::Transport(ref text)) if text.contains("switched off")),
+        "{first:?}"
+    );
+    assert_eq!(h.devices().len(), 0);
+    *scripted.listing_error.lock().unwrap() = None; // the user switched Bluetooth on
+    scripted.inject(TransportEvent::Adapter).await;
+    let s = h.first("init", init_done).await;
+    assert_eq!(s.model, Some("WH-1000XM4"));
+    assert_eq!(answer(&h.manager().listed()).await, Ok(()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn switching_the_adapter_off_reports_the_listing_error_again() {
+    // The reverse: a `listed()` read after the radio went off must not answer with the old `Ok`.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    assert_eq!(answer(&h.manager().listed()).await, Ok(()));
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterOff);
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(1_000).await;
+    assert!(
+        matches!(
+            answer(&h.manager().listed()).await,
+            Err(ApiError::Transport(_))
+        ),
+        "stale Ok after the radio went off"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_listing_error_asks_for_a_repaint() {
+    // Review m12: a relist that changes only the listing error (no device is listed either way)
+    // wakes no device event, so a front end drawing the error would stay stale unless the
+    // manager asks for a repaint itself.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterOff);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    assert!(answer(&h.manager().listed()).await.is_err());
+    let before = h.repaints.load(std::sync::atomic::Ordering::SeqCst);
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterMissing);
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(1_000).await;
+    assert!(
+        h.repaints.load(std::sync::atomic::Ordering::SeqCst) > before,
+        "the listing error changed without a repaint"
+    );
 }

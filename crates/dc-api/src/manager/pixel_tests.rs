@@ -13,6 +13,7 @@ fn device(uuids: Vec<Uuid128>) -> PairedDevice {
         modalias: None,
         uuids,
         connected: true,
+        identity_known: true,
     }
 }
 

@@ -18,9 +18,11 @@
 //!   occurs, or either half of the `Link` is dropped; the profile stays registered until then.
 //! - `events` returns a fresh bounded subscriber (capacity 16) fed by a task that follows the
 //!   default adapter's devices and reports connection and identity changes of paired devices.
-//!   A full queue drops events rather than blocking. The task ends when the receiver is dropped,
-//!   and the receiver yields `None` if BlueZ stops reporting (no adapter, adapter removed).
-//! - Error messages never contain a device address (see [`sanitize`]).
+//!   A full queue drops events rather than blocking. The task ends when the receiver is dropped.
+//!   It also reports the adapter itself (`TransportEvent::Adapter`: appeared, powered on or off,
+//!   removed) and, while there is no adapter, polls for one (`bluez_adapter`), so the stream
+//!   stays open for an app started before the controller is ready.
+//! - Error messages never contain a device address (see [`crate::redact::sanitize`]).
 //!
 //! Deviations from upstream: the profile is registered per `open` with `AutoConnect` off (so
 //! BlueZ never hands us a connection we did not ask for) and `ConnectProfile` is tried once;
@@ -46,7 +48,10 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
-use crate::radio::{PairError, PairSession, ScanSession};
+use crate::bluez_adapter::{keep_watching, power_event};
+use crate::modalias::modalias_from_pnp;
+use crate::radio::{ADAPTER_POLL, PairError, PairSession, ScanSession};
+use crate::redact::sanitize;
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
     bluez_gatt, bluez_pair, bluez_scan,
@@ -84,56 +89,25 @@ pub(crate) enum Stage {
 }
 
 /// The BlueZ `Modalias` form, `{source}:v{vendor}p{product}d{device}` in upper-case hex.
+///
+/// `bluetooth` and `usb` go through [`modalias_from_pnp`], the form shared with the other
+/// backends; any other source, or a value over 0xFFFF, keeps this plain formatting.
 pub(crate) fn modalias_string(source: &str, vendor: u32, product: u32, device: u32) -> String {
-    format!("{source}:v{vendor:04X}p{product:04X}d{device:04X}")
-}
-
-/// Whether `window` is an address `XX?XX?XX?XX?XX?XX` with `?` one of `:` or `_` throughout.
-fn is_address(window: &[u8]) -> bool {
-    let Some(&sep) = window.get(2) else {
-        return false;
+    let id = match source {
+        "bluetooth" => Some(1u16),
+        "usb" => Some(2u16),
+        _ => None,
     };
-    window.len() == 17
-        && (sep == b':' || sep == b'_')
-        && window.iter().enumerate().all(|(i, &b)| {
-            if i % 3 == 2 {
-                b == sep
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        })
-}
-
-/// Replaces every Bluetooth address in `message` (`AA:BB:..` or the D-Bus path form
-/// `AA_BB_..`) with `**:**:..` / `**_**_..`, so errors can be shown and logged (rule D7).
-pub(crate) fn sanitize(message: &str) -> String {
-    let bytes = message.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0usize;
-    while let Some(&b) = bytes.get(i) {
-        let end = i.saturating_add(17);
-        let window = bytes.get(i..end).unwrap_or_default();
-        let before_ok = i
-            .checked_sub(1)
-            .and_then(|p| bytes.get(p))
-            .is_none_or(|c| !c.is_ascii_alphanumeric());
-        let after_ok = bytes.get(end).is_none_or(|c| !c.is_ascii_alphanumeric());
-        if before_ok && after_ok && is_address(window) {
-            let sep = window.get(2).copied().unwrap_or(b':');
-            for part in 0..6 {
-                if part > 0 {
-                    out.push(sep);
-                }
-                out.extend_from_slice(b"**");
-            }
-            i = end;
-        } else {
-            out.push(b);
-            i = i.saturating_add(1);
-        }
+    if let (Some(id), Ok(v), Ok(p), Ok(d)) = (
+        id,
+        u16::try_from(vendor),
+        u16::try_from(product),
+        u16::try_from(device),
+    ) && let Some(text) = modalias_from_pnp(id, v, p, d)
+    {
+        return text;
     }
-    // Only ASCII ranges were replaced, so the bytes are still UTF-8.
-    String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+    format!("{source}:v{vendor:04X}p{product:04X}d{device:04X}")
 }
 
 /// Whether `kind` at `stage` means another connection holds the profile.
@@ -221,6 +195,7 @@ fn device_event(
         | DeviceProperty::Alias(_)
         | DeviceProperty::Uuids(_)
         | DeviceProperty::Modalias(_)
+        | DeviceProperty::ServicesResolved(true)
             if *was_paired =>
         {
             Some(TransportEvent::Changed(addr))
@@ -584,18 +559,32 @@ async fn follow(adapter: &Adapter, address: Address, followed: &mut Followed) ->
     is_paired
 }
 
-fn emit(tx: &mpsc::Sender<TransportEvent>, event: TransportEvent) {
+pub(crate) fn emit(tx: &mpsc::Sender<TransportEvent>, event: TransportEvent) {
     // A full queue drops the event rather than blocking the backend.
     let _ = tx.try_send(event);
 }
 
-/// Feeds `tx` until BlueZ stops reporting. The caller stops it when `tx` closes.
+/// Feeds `tx` until the caller drops the future: the adapter's own changes (clause 1 to 3 of the
+/// [`TransportEvent::Adapter`] contract, also while no adapter exists yet) and, for the adapter
+/// present, its devices.
 async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
-    let Ok(adapter) = session.default_adapter().await else {
-        return;
-    };
+    keep_watching(
+        tx,
+        || {
+            let session = session.clone();
+            async move { session.default_adapter().await.ok() }
+        },
+        ADAPTER_POLL,
+        |adapter| follow_adapter(adapter, tx),
+    )
+    .await;
+}
+
+/// Follows one adapter's power and devices until BlueZ stops reporting it. `false` when it could
+/// not subscribe at all.
+async fn follow_adapter(adapter: Adapter, tx: &mpsc::Sender<TransportEvent>) -> bool {
     let Ok(adapter_events) = adapter.events().await else {
-        return;
+        return false;
     };
     let mut adapter_events = Box::pin(adapter_events);
     let mut followed = Followed::default();
@@ -604,21 +593,28 @@ async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
     }
     loop {
         tokio::select! {
-            event = adapter_events.next() => match event {
-                None => return,
-                Some(AdapterEvent::DeviceAdded(address)) => {
-                    let known = followed.paired.contains_key(&address);
-                    if follow(&adapter, address, &mut followed).await && !known {
-                        emit(tx, TransportEvent::Changed(BtAddr(address.0)));
-                    }
+            event = adapter_events.next() => {
+                let Some(event) = event else {
+                    return true;
+                };
+                if let Some(power) = power_event(&event) {
+                    emit(tx, power);
                 }
-                Some(AdapterEvent::DeviceRemoved(address)) => {
-                    if followed.untrack(address) {
-                        emit(tx, TransportEvent::Changed(BtAddr(address.0)));
+                match event {
+                    AdapterEvent::DeviceAdded(address) => {
+                        let known = followed.paired.contains_key(&address);
+                        if follow(&adapter, address, &mut followed).await && !known {
+                            emit(tx, TransportEvent::Changed(BtAddr(address.0)));
+                        }
                     }
+                    AdapterEvent::DeviceRemoved(address) => {
+                        if followed.untrack(address) {
+                            emit(tx, TransportEvent::Changed(BtAddr(address.0)));
+                        }
+                    }
+                    AdapterEvent::PropertyChanged(_) => {}
                 }
-                Some(AdapterEvent::PropertyChanged(_)) => {}
-            },
+            }
             Some((address, event)) = followed.streams.next(), if !followed.streams.is_empty() => {
                 if let Some(event) = device_event(&mut followed.paired, address, &event) {
                     emit(tx, event);
@@ -777,290 +773,63 @@ async fn describe(
         .flatten()
         .map(|m| modalias_string(&m.source, m.vendor, m.product, m.device));
     let connected = device.is_connected().await.map_err(dev_err)?;
-    Ok(Some(PairedDevice {
+    // A property that cannot be read counts as "not resolved": the device then stays "not
+    // identified yet" rather than being guessed as read (rule A1).
+    let services_resolved = device.is_services_resolved().await.unwrap_or(false);
+    Ok(Some(paired_from_facts(BluezFacts {
         addr: BtAddr(address.0),
         name,
         modalias,
         uuids,
         connected,
-    }))
+        services_resolved,
+    })))
+}
+
+/// What BlueZ told us about one paired device.
+#[derive(Debug)]
+struct BluezFacts {
+    addr: BtAddr,
+    name: Option<String>,
+    modalias: Option<String>,
+    uuids: Vec<Uuid128>,
+    connected: bool,
+    /// BlueZ's `ServicesResolved`: it finished reading the device's service records.
+    services_resolved: bool,
+}
+
+/// Whether BlueZ read this device's identity, so empty `uuids` and `modalias` mean "none" and not
+/// "unread".
+///
+/// The same rule as the WinRT backend's `identity_read` (`dc-transport-windows`), on the facts both
+/// have: a device that left something in the cache is read. With nothing cached, only a connected
+/// device whose services were resolved (BlueZ) or whose uncached query answered (WinRT) is read; a
+/// disconnected or unresolved one is "not identified yet", never "no services" (rule A1). Parity is
+/// pinned by `identity_rule_matches_the_windows_backend`.
+fn identity_known(
+    connected: bool,
+    services_resolved: bool,
+    uuids: usize,
+    has_modalias: bool,
+) -> bool {
+    uuids > 0 || has_modalias || (connected && services_resolved)
+}
+
+fn paired_from_facts(f: BluezFacts) -> PairedDevice {
+    PairedDevice {
+        identity_known: identity_known(
+            f.connected,
+            f.services_resolved,
+            f.uuids.len(),
+            f.modalias.is_some(),
+        ),
+        addr: f.addr,
+        name: f.name,
+        modalias: f.modalias,
+        uuids: f.uuids,
+        connected: f.connected,
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use bluer::{Error, ErrorKind, InternalErrorKind};
-
-    use super::*;
-    use crate::TransportEvent;
-
-    fn err(kind: ErrorKind, message: &str) -> Error {
-        Error {
-            kind,
-            message: message.to_owned(),
-        }
-    }
-
-    #[test]
-    fn modalias_format_matches_bluez() {
-        // derived-upstream: BudsLink cfg/WH-1000XM4.js `modaliasPrefix: 'v054Cp0D58'`, matched by
-        // substring against BlueZ's Modalias in sonyDevice.js (c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5);
-        // the `source:vXXXXpXXXXdXXXX` layout (4 hex digits each) is what bluer 0.17.4 src/lib.rs
-        // `impl FromStr for Modalias` parses. d0C00 is a test input, not a real version.
-        assert_eq!(
-            modalias_string("bluetooth", 0x054C, 0x0D58, 0x0C00),
-            "bluetooth:v054Cp0D58d0C00"
-        );
-        assert_eq!(modalias_string("usb", 0x1, 0x2, 0x3), "usb:v0001p0002d0003");
-    }
-
-    #[test]
-    fn busy_profile_maps_to_typed_error() {
-        // derived-upstream: profileManager.js `_registerProfile`
-        // (c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5) treats org.bluez.Error.NotPermitted and
-        // AlreadyExists from RegisterProfile as "profile held by another app".
-        for kind in [ErrorKind::NotPermitted, ErrorKind::AlreadyExists] {
-            assert_eq!(
-                map_bluer_error(&err(kind.clone(), ""), Stage::Register),
-                TransportError::ProfileBusy,
-                "{kind:?}"
-            );
-        }
-        // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/doc/org.bluez.Device.rst
-        // (read 2026-11-29) lists InProgress and NotAvailable for ConnectProfile; src/device.c
-        // `device_connect_profiles` returns InProgress with ERR_BREDR_CONN_BUSY. Reading all three
-        // (and AlreadyConnected) as "profile held elsewhere" is our own specified mapping, not an
-        // upstream or documented value: upstream profileManager.js (c7d169b) retries any
-        // ConnectProfile failure on a 700 ms timer and names no error kinds.
-        for kind in [
-            ErrorKind::InProgress,
-            ErrorKind::AlreadyConnected,
-            ErrorKind::NotAvailable,
-        ] {
-            assert_eq!(
-                map_bluer_error(&err(kind.clone(), ""), Stage::Connect),
-                TransportError::ProfileBusy,
-                "{kind:?}"
-            );
-        }
-        // "br-connection-busy" is BlueZ's Failed message while another link is being set up
-        // (derived-upstream: profileManager.js `acquireFd` comment, same commit).
-        assert_eq!(
-            map_bluer_error(
-                &err(ErrorKind::Failed, "br-connection-busy"),
-                Stage::Connect
-            ),
-            TransportError::ProfileBusy
-        );
-    }
-
-    #[test]
-    fn busy_kinds_are_not_busy_outside_their_stage() {
-        // Behaviour defined here (stage-aware mapping): AlreadyExists is only a profile conflict at
-        // RegisterProfile, InProgress only at ConnectProfile.
-        assert!(matches!(
-            map_bluer_error(&err(ErrorKind::AlreadyExists, "x"), Stage::Device),
-            TransportError::Os(_)
-        ));
-        assert!(matches!(
-            map_bluer_error(&err(ErrorKind::InProgress, "x"), Stage::Register),
-            TransportError::Os(_)
-        ));
-    }
-
-    #[test]
-    fn other_kinds_map_to_typed_errors() {
-        // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/src/device.c (read
-        // 2026-11-29): `device_connect_profiles` returns NotReady with
-        // ERR_BREDR_CONN_ADAPTER_NOT_POWERED when the adapter is off. NotConnected: BlueZ's
-        // org.bluez.Error.NotConnected, which bluer 0.17.4 `From<dbus::Error>` keeps as
-        // Internal(DBus(name)). The Os text is bluer's `Error` Display ("{kind}: {message}").
-        assert_eq!(
-            // bluer has no NotConnected kind; it carries unknown BlueZ names as Internal(DBus).
-            map_bluer_error(
-                &err(
-                    ErrorKind::Internal(InternalErrorKind::DBus(
-                        "org.bluez.Error.NotConnected".to_owned()
-                    )),
-                    ""
-                ),
-                Stage::Connect
-            ),
-            TransportError::NotConnected
-        );
-        assert_eq!(
-            map_bluer_error(&err(ErrorKind::NotReady, ""), Stage::Connect),
-            TransportError::AdapterOff
-        );
-        assert_eq!(
-            map_bluer_error(
-                &err(ErrorKind::Failed, "Input/output error"),
-                Stage::Connect
-            ),
-            TransportError::Os("Bluetooth operation failed: Input/output error".to_owned())
-        );
-    }
-
-    #[test]
-    fn os_errors_never_carry_an_address() {
-        // Test data: locally administered address range (rule E8).
-        let e = err(
-            ErrorKind::Failed,
-            "device /org/bluez/hci0/dev_02_00_00_00_00_01 at 02:00:00:00:00:01 failed",
-        );
-        let TransportError::Os(message) = map_bluer_error(&e, Stage::Connect) else {
-            panic!("expected Os");
-        };
-        assert!(!message.contains("02_00_00_00_00_01"), "{message}");
-        assert!(!message.contains("02:00:00:00:00:01"), "{message}");
-        // The kind's Display can embed text too.
-        let e = err(
-            ErrorKind::InvalidAddress("02:00:00:00:00:01".to_owned()),
-            "",
-        );
-        let TransportError::Os(message) = map_bluer_error(&e, Stage::Device) else {
-            panic!("expected Os");
-        };
-        assert!(!message.contains("02:00:00:00:00:01"), "{message}");
-    }
-
-    #[test]
-    fn adapter_and_device_lookups_map_not_found() {
-        // derived-upstream (bluer 0.17.4, the dependency): src/lib.rs `From<dbus::Error>` maps
-        // org.freedesktop.DBus.Error.UnknownObject to NotFound; src/session.rs
-        // `default_adapter` returns NotFound when there is no adapter; DoesNotExist is BlueZ's
-        // org.bluez.Error.DoesNotExist ("Bluetooth device does not exist", src/lib.rs).
-        assert_eq!(
-            map_bluer_error(&err(ErrorKind::NotFound, ""), Stage::Adapter),
-            TransportError::AdapterMissing
-        );
-        for kind in [ErrorKind::NotFound, ErrorKind::DoesNotExist] {
-            assert_eq!(
-                map_bluer_error(&err(kind, ""), Stage::Device),
-                TransportError::NotPaired
-            );
-        }
-    }
-
-    const A: Address = Address([2, 0, 0, 0, 0, 1]);
-    const B: Address = Address([2, 0, 0, 0, 0, 2]);
-
-    fn prop(p: DeviceProperty) -> DeviceEvent {
-        DeviceEvent::PropertyChanged(p)
-    }
-
-    #[test]
-    fn device_events_follow_paired_devices_only() {
-        // Behaviour defined here (Transport::events contract): only paired devices produce events.
-        let mut paired = BTreeMap::from([(A, true), (B, false)]);
-        let a = BtAddr(A.0);
-        assert_eq!(
-            device_event(&mut paired, A, &prop(DeviceProperty::Connected(true))),
-            Some(TransportEvent::Connected(a))
-        );
-        assert_eq!(
-            device_event(&mut paired, A, &prop(DeviceProperty::Connected(false))),
-            Some(TransportEvent::Disconnected(a))
-        );
-        assert_eq!(
-            device_event(
-                &mut paired,
-                A,
-                &prop(DeviceProperty::Name("Test Buds".to_owned()))
-            ),
-            Some(TransportEvent::Changed(a))
-        );
-        assert_eq!(
-            device_event(&mut paired, A, &prop(DeviceProperty::Rssi(-40))),
-            None
-        );
-        assert_eq!(
-            device_event(&mut paired, B, &prop(DeviceProperty::Connected(true))),
-            None
-        );
-        // B pairs: reported as a change, then followed.
-        assert_eq!(
-            device_event(&mut paired, B, &prop(DeviceProperty::Paired(true))),
-            Some(TransportEvent::Changed(BtAddr(B.0)))
-        );
-        assert_eq!(
-            device_event(&mut paired, B, &prop(DeviceProperty::Connected(true))),
-            Some(TransportEvent::Connected(BtAddr(B.0)))
-        );
-        // A unpairs: reported once, then ignored.
-        assert_eq!(
-            device_event(&mut paired, A, &prop(DeviceProperty::Paired(false))),
-            Some(TransportEvent::Changed(a))
-        );
-        assert_eq!(
-            device_event(&mut paired, A, &prop(DeviceProperty::Connected(true))),
-            None
-        );
-        // An unknown device is ignored.
-        assert_eq!(
-            device_event(
-                &mut paired,
-                Address([2, 0, 0, 0, 0, 3]),
-                &prop(DeviceProperty::Connected(true))
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn missing_connection_after_connect_ok_is_busy() {
-        // derived-doc: https://raw.githubusercontent.com/bluez/bluez/master/src/profile.c (read
-        // 2026-11-29): `ext_connect` sends NewConnection and `new_conn_reply` calls
-        // `btd_service_connecting_complete` only once that call is answered, so a successful
-        // ConnectProfile means some registration accepted the connection. If it was not ours,
-        // another holder has the channel. No reply at all is a plain timeout.
-        assert_eq!(
-            no_stream_error(ConnectState::Succeeded),
-            TransportError::ProfileBusy
-        );
-        assert_eq!(
-            no_stream_error(ConnectState::Pending),
-            TransportError::Timeout
-        );
-    }
-
-    #[tokio::test]
-    async fn removed_device_stream_is_dropped() {
-        // Behaviour defined here (events contract): a removed device's stream ends, so adding
-        // it again never doubles its events.
-        let mut followed = Followed::default();
-        followed.track(A, true, futures_util::stream::pending());
-        assert!(followed.untrack(A));
-        assert!(!followed.untrack(A));
-        let next = tokio::time::timeout(Duration::from_millis(100), followed.streams.next()).await;
-        assert!(matches!(next, Ok(None)), "the removed stream must end");
-        followed.track(
-            A,
-            true,
-            futures_util::stream::iter([prop(DeviceProperty::Connected(true))]),
-        );
-        let mut seen = 0;
-        while let Ok(Some(_)) =
-            tokio::time::timeout(Duration::from_millis(100), followed.streams.next()).await
-        {
-            seen += 1;
-        }
-        assert_eq!(seen, 1);
-    }
-
-    #[test]
-    fn sanitize_masks_both_address_forms() {
-        assert_eq!(
-            sanitize("/org/bluez/hci0/dev_02_00_00_00_0A_ff/x and 02:00:00:00:0a:FF."),
-            "/org/bluez/hci0/dev_**_**_**_**_**_**/x and **:**:**:**:**:**."
-        );
-        // Not addresses: too short, mixed separators, part of a longer hex run.
-        for keep in [
-            "02:00:00:00:00",
-            "02:00_00:00:00:01",
-            "002:00:00:00:00:01x",
-            "ab",
-        ] {
-            assert_eq!(sanitize(keep), keep);
-        }
-    }
-}
+mod tests;

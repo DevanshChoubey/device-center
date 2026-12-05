@@ -323,6 +323,7 @@ async fn start_from(
         modalias: None,
         uuids: vec![OPPO_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, parse(text).unwrap());
     if let Some(ms) = disconnect_ms {

@@ -911,6 +911,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         Kind::Xiaomi => recognise_xiaomi(listed?),
         Kind::Sennheiser => recognise_sennheiser(listed?),
         Kind::NotRecognised
+        | Kind::NotIdentifiedYet
         | Kind::NeedsModalias
         | Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
@@ -930,7 +931,11 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
 /// are not among it.
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::Oppo { .. } | Kind::Xiaomi | Kind::Sennheiser | Kind::NeedsModalias => None,
+        Kind::Oppo { .. }
+        | Kind::Xiaomi
+        | Kind::Sennheiser
+        | Kind::NeedsModalias
+        | Kind::NotIdentifiedYet => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
         // approved Add device mock has no state for it, so the flow says "no match" and the
         // device is listed with its Fast Pair readings afterwards.

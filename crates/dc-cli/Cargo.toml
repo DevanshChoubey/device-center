@@ -26,11 +26,14 @@ clap = { version = "4", features = ["derive"] }
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Ctrl-C for `dcx watch` and `dcx record`, on every target.
 tokio = { workspace = true, features = ["signal"] }
+# `dc --log`: tracing events of our own crates on stderr.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
 
 [dev-dependencies]
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
 dc-api = { path = "../dc-api", features = ["fake-radio"] }
 tempfile = "3"
+tracing.workspace = true
 # Reads what `dcx --json` prints.
 serde_json = "1"
 # Paused clock for the scan and pairing tests.

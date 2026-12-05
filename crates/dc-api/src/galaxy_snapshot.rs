@@ -15,6 +15,7 @@ pub use dc_protocol::galaxy::messages::{
 pub use dc_protocol::galaxy::models::TouchAction;
 
 use crate::DeviceSnapshot;
+use crate::manager::{EVENTS_CLOSED_HINT, REFUSAL_RETRY_HINT};
 
 /// The touch-and-hold action of each earbud, mapped through the model's touch table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -138,12 +139,14 @@ pub(crate) enum Why<'a> {
     Error(&'a ReadError),
     /// Nothing reads it in this build.
     NotPorted(&'a str),
+    /// The OS refused to open the channel, with this user-facing text.
+    Refused(&'a str),
 }
 
 fn fill<T>(why: Why<'_>) -> Reading<T> {
     match why {
         Why::Error(error) => Reading::Error(error.clone()),
-        Why::NotPorted(reason) => Reading::Unsupported {
+        Why::NotPorted(reason) | Why::Refused(reason) => Reading::Unsupported {
             reason: reason.to_owned(),
         },
     }
@@ -327,6 +330,24 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
 /// or nothing has connected yet.
 pub(crate) fn galaxy_unreadable(s: &mut DeviceSnapshot, model: &GalaxyModel, error: &ReadError) {
     apply(s, model, Why::Error(error));
+}
+
+/// Like [`galaxy_unreadable`], but the OS refused the open: every reading the model has becomes
+/// `Unsupported` with `reason` and the retry hint, as [`crate::session::sony_v1::refused`] does.
+pub(crate) fn galaxy_refused(s: &mut DeviceSnapshot, model: &GalaxyModel, reason: &str) {
+    let text = format!("{reason} {REFUSAL_RETRY_HINT}");
+    apply(s, model, Why::Refused(&text));
+}
+
+/// Like [`galaxy_refused`], but the Bluetooth event stream has ended too: the reason carries
+/// `EVENTS_CLOSED_HINT` instead of the retry hint.
+pub(crate) fn galaxy_refused_events_closed(
+    s: &mut DeviceSnapshot,
+    model: &GalaxyModel,
+    reason: &str,
+) {
+    let text = format!("{reason} {EVENTS_CLOSED_HINT}");
+    apply(s, model, Why::Refused(&text));
 }
 
 #[cfg(test)]

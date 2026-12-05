@@ -34,6 +34,7 @@ async fn the_channel_is_reopened_when_only_it_closes() {
         modalias: None,
         uuids: vec![GOOGLE_MAESTRO_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(INIT).unwrap()).disconnect_at(3000);
     let mut h = start(Arc::new(transport.clone()));

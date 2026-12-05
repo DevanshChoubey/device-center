@@ -115,6 +115,7 @@ pub(super) async fn start_held(
         modalias: None,
         uuids: vec![BOSE_UUID, SPP_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, parse(text).unwrap());
     if let Some(ms) = disconnect_ms {
@@ -289,6 +290,7 @@ pub(super) async fn bare_session(hold_max: Duration) -> super::Session {
         modalias: None,
         uuids: vec![BOSE_UUID, SPP_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(QCUE).unwrap());
     let start = Instant::now();

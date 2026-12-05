@@ -29,6 +29,7 @@ fn device(name: &str) -> PairedDevice {
         modalias: None,
         uuids: vec![NOTHING_UUID],
         connected: true,
+        identity_known: true,
     }
 }
 

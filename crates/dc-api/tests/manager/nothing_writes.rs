@@ -40,6 +40,7 @@ fn transport(text: &str) -> RecordedTransport {
         modalias: None,
         uuids: vec![NOTHING_UUID],
         connected: true,
+        identity_known: true,
     };
     RecordedTransport::new(device, parse(text).unwrap())
 }

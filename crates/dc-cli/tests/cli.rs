@@ -1013,6 +1013,33 @@ fn status_during_init_says_not_read_yet() {
     assert!(text.contains("72%  read "), "{text}");
 }
 
+#[test]
+fn log_never_prints_address_or_name() {
+    let env = Env::new();
+    // INIT is the fixture above (address 02:00:00:00:00:01, name "Studio Cans", model
+    // WH-1000XM4); dc_api::testing builds the modalias from its `# model:` header.
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&["--replay", path(&fixture), "--log", "debug", "list"]);
+    let err = stderr(&out);
+    assert!(err.contains("listed"), "{err}");
+    assert!(err.contains("bluetooth:v054Cp0D58"), "{err}"); // built from the model header
+    assert!(err.contains("matched"), "{err}");
+    assert!(
+        !err.contains("02:00:00:00:00:01")
+            && !err.contains("02_00_00_00_00_01")
+            && !err.contains("02-00-00-00-00-01"),
+        "{err}"
+    );
+    assert!(!err.contains("Studio Cans"), "{err}");
+}
+
+#[test]
+fn no_log_by_default() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    assert!(!stderr(&env.run(&["--replay", path(&fixture), "list"])).contains("listed"));
+}
+
 // ---- Galaxy Buds Pro -------------------------------------------------------------------------
 
 const GALAXY_HEADER: &str = "# provenance: derived-upstream\n# model: Galaxy Buds Pro\n\

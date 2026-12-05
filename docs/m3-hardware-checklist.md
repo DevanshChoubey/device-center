@@ -1,0 +1,238 @@
+# Windows and macOS hardware checklist (owner)
+
+The checks for the Windows (WinRT) and macOS (IOBluetooth) transports, on the owner's
+WH-1000XM4. Use the test build from the pull request: the **Checks** tab › the `test-build` (or
+`release`) workflow run › **Artifacts**. A release's files work too once one carries the
+transports. Pair the WH-1000XM4 in the OS settings first and connect it. In every command below,
+`<id>` is the short id `dcx list` prints. Never run these on a device you cannot pair again.
+
+**When a step fails, capture all of these and attach them to the report:**
+1. The OS version: Windows `winver`; macOS  › About This Mac.
+2. `dcx --log debug list 2> list-log.txt` and `dcx --log debug status <id> 2> status-log.txt`.
+3. `dcx record <id> --out xm4-<os>.txt` for about 20 s while you press the headphones' NC/ambient
+   button. The fixture has the address and name replaced.
+4. For a frame-level problem only: `dcx --trace-frames status <id> 2> frames.txt`. Frames can hold
+   personal data (firmware, settings). Read it before sharing.
+5. A screenshot of the app in the failing state.
+
+**Redaction check before sharing.** Find the headphones' real address:
+- Windows: Settings › Bluetooth & devices › Devices › the XM4 › More Bluetooth settings ›
+  Hardware › Properties › Details › "Bluetooth device address".
+- macOS: hold ⌥ and click the Bluetooth menu-bar icon.
+
+Then search every captured file for its last four hex digits, with and without the separator:
+- Windows: `findstr /i "0a:ff 0aff 0a-ff" *.txt`
+- macOS: `grep -iE "0a:ff|0aff|0a-ff" *.txt`
+
+Expect no match. A match is a D7 bug: report it and do not share the file.
+
+### Windows (x86_64, Windows 10 22H2 or 11)
+
+- **W-0 Install.** Unzip `device-center-<v>-x86_64-pc-windows-msvc.zip` (the release's
+  `-setup.exe` installs the same two programs). Open PowerShell in the folder. If SmartScreen
+  blocks `device-center.exe`: **More info › Run anyway**. The build is unsigned.
+- **W-1 List.** `.\dcx.exe list`. Expect one line with a short id, the name, `WH-1000XM4` and
+  `connected`.
+  - "model not recognised" is a failure: capture `--log debug list`. The `listed` line shows the
+    modalias and UUIDs Windows gave.
+  - Also try it with the XM4 switched off (paired, not connected) and Windows' Bluetooth cache
+    cold, as on the first start after pairing (`pending`: whether Windows answers
+    `DeviceNotConnected` or an empty success here; either way the device must read "not identified
+    yet"). Expect the device listed as "not identified yet", never "model not recognised" and
+    never a failed listing. With debug logging on, an "uncached service query timed out" line
+    means the 5 s re-query limit was hit; record it (`pending`: the limit is our choice).
+- **W-2 Address order** (Calls made item 10). Run `.\dcx.exe list` twice and expect the same short
+  id. Then connect the XM4 to Linux with the same id key copied from
+  `%APPDATA%\device-center\` to `~/.local/share/device-center/`. The same short id there
+  confirms the byte order. This is optional; if skipped, the address test stays `pending`.
+- **W-3 Battery.** `.\dcx.exe status <id>`. Expect a battery percentage marked live or snapshot
+  with a time, plus firmware. Compare it with the headphones' own voice prompt (short press of
+  the power button). Never "0%" when unknown.
+- **W-4 Mode switch.** Run `.\dcx.exe set <id> mode ambient --level 10`, then `.\dcx.exe set <id>
+  mode nc`. Each prints confirmed, and you hear the change. `.\dcx.exe status <id>` shows the new
+  mode.
+- **W-4b Events** (W4b, `pending`: Microsoft's pages do not say when each fires). With
+  `.\dcx.exe watch <id>` running, switch the headphones off, then on. Expect a disconnected and a
+  connected update within a few seconds each, with no manual refresh. Then pair and unpair another
+  device in Windows Settings: expect the list to refresh once each time (more than one refresh per
+  action means `DeviceWatcher.Updated` is noisy; record the count).
+  - Idle device (`pending`: a relist right after the callback must see the new status): with no
+    `watch` running and the app open, switch the XM4 on. Expect "connected" within a few seconds,
+    without any link having been opened.
+  - Startup gap: quit the app, switch the XM4 on, start the app. Expect it connected, and no
+    device left shown "not connected" after a few seconds. Debug logging shows
+  "connection watcher started"; a "connection watcher stopped" warning is a failure.
+- **W-5 Live change.** `.\dcx.exe watch <id>`; press the NC/ambient button on the headphones. Each
+  press prints a new mode within about 2 s. Ctrl-C ends it.
+- **W-6 Disconnect, nothing stale shown as current.** Keep `watch` running and switch the
+  headphones off.
+  - Expect a "link lost" line, and later values that are stale.
+  - `.\dcx.exe status <id>` must not show the battery as live: it shows it as earlier (stale) or
+    not connected.
+  - With debug logging on, the "rfcomm link closed" line gives the reason (eof, read or write
+    HRESULT) and the close result. Record it; it settles whether a zero-length read is end of
+    stream and whether `Close` ends a pending read.
+  - If another app (the Sony app, say) holds the channel, record the HRESULT `open` shows: a
+    busy channel maps to a generic "Windows error 0x..." until a code is observed (W4a review M9,
+    rule A6: no guessed code).
+  - Also record the negotiated `RfcommDeviceService.ProtectionLevel` against `MaxProtectionLevel`
+    (`pending`: the protection level `ConnectAsync` uses is not documented).
+- **W-7 Reconnect.** Switch the headphones on. `watch`, or a new `status`, shows them connected
+  again with live values within about 30 s and no manual step.
+- **W-8 App.** Run `device-center.exe`.
+  - Home shows the XM4 card. The headphones page shows the battery.
+  - Change the listening mode: it shows pending, then confirmed.
+  - Switch the headphones off: the page marks values as earlier or stale and shows the link
+    lost. Switch them on: it recovers.
+  - No console window opens.
+  - From PowerShell or cmd, `.\device-center.exe --version` and `--help` print to that console
+    (`pending`: the parent-console attach); redirected to a file, they write the file. cmd and
+    PowerShell return to the prompt before the text appears (the GUI program does not hold them),
+    so the text may print after the prompt: that is expected, not a failure.
+- **W-9 Bluetooth off** (`pending`: that `Radio.StateChanged` reaches the watcher, and that
+  `DeviceWatcher.Stopped` fires if the watcher aborts). Turn
+  Bluetooth off in Settings, then `.\dcx.exe list`. Expect exactly
+  `Cannot list paired Bluetooth devices: Bluetooth error: the Bluetooth adapter is switched off`
+  and exit code 1. With the app open, the same change shows the devices as not connected, and
+  turning Bluetooth on again recovers without restarting the app. Check with `$LASTEXITCODE`. Turn
+  Bluetooth back on. With debug logging on, after off and on the log must still show events and no
+  "connection watcher stopped" or "aborted" warning; if it does, the stream has ended and that is
+  a failure to record. Also start the app with Bluetooth already off, then turn it on: the
+  paired devices must appear without a restart (`pending`: whether `FromIdAsync` works with the
+  radio off; the radio change retries it).
+- **W-9b Idle device that did not open at start** (`pending`: that Windows raises the paired-state
+  watcher's `Updated` for a device whose `FromIdAsync` failed or timed out, and that the retry
+  then opens it). With debug logging on, start the app with the XM4 switched off and Bluetooth
+  just turned on, so the log may show "paired device not opened" or "open timed out". Leave the
+  app idle, then switch the XM4 on: the app must show it connected without a restart or a
+  Bluetooth toggle, and switching it off must show it disconnected. Retries are spaced 2 s,
+  4 s, ... up to 60 s apart. An `Updated` that arrives inside that spacing is not dropped: the
+  watcher keeps one retry for the end of the spacing, so allow 70 s after switching the XM4 on
+  before calling it a failure, and note how long after the first "not opened" line you did it.
+  Record whether an `Updated` ever arrived; if the device stays missing until Bluetooth is
+  toggled, that is a failure to record. (Also `pending`: that a resync whose listing timed out
+  is retried on the same spacing, and that a device whose connection handler failed to register
+  is retried: both show only as the same "not opened" log lines and a late recovery.)
+- **W-9c Radio change with nothing followed, and no adapter at start** (`pending`: the whole
+  row; `Radio.StateChanged` and `BluetoothAdapter.GetDefaultAsync` with no adapter). Needs no
+  headphones: leave the XM4 paired and switched off, so its card shows as not connected. (1) Start
+  `dcx --log debug watch <id>` in a terminal and leave it open (`dcx list` lists once and exits, so it
+  cannot show this). With Bluetooth off in Settings, start the app: the XM4 card is not
+  connected (Windows has no scan, so Add device shows its "not on this platform" banner and never
+  "Bluetooth is off"; the main window draws no listing error). Turn Bluetooth on: within a few
+  seconds the XM4 card is still listed, still not connected, and the running `dcx watch <id>` prints
+  the relist line, with no connect event and no restart. Turn it off and on again: same each
+  time. (2) Disable the Bluetooth adapter in Device Manager, then start the app (the way a
+  login start can run before the adapter exists). It must start and stay open, not exit with
+  "no Bluetooth adapter". Enable the adapter: within about a minute (the lookup is retried 2 s,
+  4 s, ... up to 60 s) the state clears and the devices appear. Record the delay and whether the
+  log shows "no adapter to follow" lines meanwhile.
+- **W-11 Connect and Disconnect are refused.** The Windows transport cannot ask Windows to
+  connect or disconnect a device. With the XM4 connected, `.\dcx.exe disconnect <id>` must say
+  connecting and disconnecting devices is not available on this system and leave the XM4
+  connected. In the app, a not-connected XM4's Connect button must answer "Device Center cannot
+  connect devices on this system. Connect … in your Bluetooth settings." and never show it
+  connected before Windows does.
+- **W-12 Galaxy Buds Pro** (optional, if paired here). `.\dcx.exe status <id>` shows the model,
+  the battery of each earbud and the case, and noise control, as on Linux; `.\dcx.exe set <id>
+  noise-control anc` prints confirmed only when the earbuds report the change.
+- **W-13 L2CAP and GATT devices** (optional, only with AirPods, Beats or Edifier earbuds paired
+  here). The card and `dcx status` show "L2CAP not available on Windows" (AirPods, Beats) or
+  "Bluetooth LE (GATT) devices are not supported on Windows yet" (Edifier) on every reading,
+  never a battery and never "not connected" while Windows lists the device connected.
+- **W-10 Forget** (optional, sensitive; you will have to pair again).
+  - In the app, open the headphones page › Forget. The dialog names the device and model;
+    confirm.
+  - The XM4 disappears from Windows Settings › Bluetooth.
+  - Pair again afterwards.
+
+### macOS (Apple silicon, macOS 11 or later)
+
+- **M-0 Install.** Open `device-center-<v>-aarch64-apple-darwin.dmg` and drag `Device Center`
+  to Applications. Copy `dcx`, which sits next to the app in the disk image, to a folder of your
+  own (for example `~/bin`). The first launch: Finder › Applications › right-click
+  `Device Center` › **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
+- **M-1 Does `dcx` prompt or die** (do this first). In Terminal, run `~/bin/dcx list`.
+  - Expect a Bluetooth permission prompt, for Terminal or for `dcx`. Allow it.
+  - If the process instead ends with "Abort trap", or the log mentions a missing usage
+    description, record it: the embedded plist did not take effect.
+  - Capture `log show --last 2m --predicate 'process == "tccd"' > tcc.txt`. That file names
+    apps, not devices, but read it before sharing.
+- **M-2 App permission.** Launch the app. Expect the prompt to quote "device-center connects to
+  the Bluetooth headphones you paired …". Allow it.
+- **M-3 List.** As W-1, with `~/bin/dcx list`.
+- **M-4 Battery.** As W-3.
+- **M-5 Mode switch.** As W-4.
+- **M-6 Live change.** As W-5.
+- **M-7 Disconnect, nothing stale shown as current.** As W-6.
+- **M-8 Reconnect.** As W-7.
+- **M-9 App.** As W-8, without the console check.
+- **M-10 Permission denied.**
+  - Turn off device-center (and Terminal) in System Settings › Privacy & Security › Bluetooth.
+    Run `~/bin/dcx list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
+    device-center is not allowed to use Bluetooth; allow it in the system's privacy settings`
+    and exit 1.
+  - With the XM4 still connected, open the app: the XM4 card shows that same reason followed by
+    "If this stays after you fix it, switch the headphones off and on to try again."
+  - Turn it back on **without touching the headphones**. Within a few seconds the app's XM4
+    card shows battery and settings again (round-2 ruling R2-1: the first successful listing
+    after the failed one retries the open once). If it still shows the reason after 10 s,
+    switch the XM4 off and on. Record which of the two was needed in the report.
+  - Also check Bluetooth off (Control Center): expect `Cannot list paired Bluetooth devices:
+    Bluetooth error: the Bluetooth adapter is switched off`.
+- **M-14 Connect and Disconnect are refused.** As W-11, with `~/bin/dcx`.
+- **M-15 Galaxy Buds Pro** (optional). As W-12.
+- **M-16 L2CAP and GATT devices** (optional). As W-13, with the macOS texts "L2CAP devices are
+  not supported on macOS yet" and "Bluetooth LE (GATT) devices are not supported on macOS yet".
+- **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
+  unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
+- **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dcx list` shows its UUIDs and
+  PnP ID; repeat after a reboot of the Mac, and after the XM4 was paired on a different Mac or OS
+  install. A paired device with a cold cache shows as "not identified yet", never "not
+  recognised" or "not supported"; after M4b's one-shot SDP query it identifies and the card
+  fills in. (Unverified before this gate: whether macOS keeps SDP records for every paired
+  device across reboots.)
+
+- **M-13 Radio change with nothing connecting, and Bluetooth not ready at login** (`pending`: the
+  whole row; that `IOBluetoothHostController.powerState` is readable and changes within the 2 s
+  poll, that `registerForConnectNotifications` works with no controller, and that a nil
+  `defaultController` or power state `0xFF` is what macOS reports before `bluetoothd` is ready).
+  (1) Switch the XM4 off and leave it paired. Start `dcx --log debug watch <id>` in a terminal and
+  leave it open (`dcx list` lists once and exits, so it cannot show this), and open the app.
+  Turn Bluetooth off in Control Center, then on: within about 3 s the running `dcx watch <id>` prints
+  the relist line and the XM4 card is listed as not connected, without any device connecting and
+  without a restart. (macOS has no scan, so Add device shows its "not on this platform" banner
+  and never "Bluetooth is off"; the main window draws no listing error.) Repeat off and on
+  twice. (2) Add the app to System Settings › General › Login
+  Items, restart the Mac and log in: the app must start and, once Bluetooth is ready (give it a
+  minute), show the paired devices without a restart. If it shows an error that never clears,
+  that is a failure to record, with `dcx --log debug list` output taken at the same moment.
+  (3) With the XM4 connected before the app starts and Bluetooth then toggled: after turning
+  Bluetooth on the XM4 reconnects and the card recovers (the poll re-registers the disconnect
+  notification). (4) If a device that connects after Bluetooth is turned on never shows as
+  connected, the connect registration kept failing: it is retried on every 2 s poll, and
+  `dcx --log debug watch <id>` prints "connect notification not registered yet" until it works. Record how
+  long that took.
+
+### Linux (BlueZ)
+
+Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
+
+- **L-1 Adapter power with nothing connected** (`pending`: that BlueZ reports `Powered` changes
+  on the adapter object to our stream). Start the app or `dcx watch` with Bluetooth on and no
+  paired device connected. `bluetoothctl power off`: Add device shows "Bluetooth is off" and a
+  connected card turns not-connected; `power on`: within a few seconds Add device scans again and
+  paired cards appear, with no device connecting (`dcx --log debug watch <id>` shows the relist). Repeat twice.
+- **L-2 No adapter at start** (`pending`: that `Session::default_adapter` fails while there is
+  no adapter and that the 2 s poll then finds one). Stop the Bluetooth service
+  (`sudo systemctl stop bluetooth`) or unplug a USB adapter, start the app: it must start and
+  stay open. Start the service or plug the adapter: within a few seconds the devices appear,
+  with no restart. Do not stop the service on a machine whose Bluetooth you need.
+- **L-3 Identity of a device BlueZ has not read** (`pending`: the hardware case of carry n4). A
+  paired device that is not connected and has no cached UUIDs or modalias (for example a device
+  just paired from another machine's exported keys, or after `bluetoothctl remove` and re-pair
+  without connecting) shows as "not identified yet", never "not supported"; connecting it
+  fills the card in without a restart.
+
+Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and
+the captured files.

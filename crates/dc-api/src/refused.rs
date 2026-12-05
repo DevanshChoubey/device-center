@@ -1,0 +1,376 @@
+//! A refused open, shown in a snapshot of any brand.
+//!
+//! When the OS refuses to open a device's control channel (`Unsupported`, `PermissionDenied`),
+//! nothing can be read until the refusal is cleared. A brand's own fill for an unreadable device
+//! (its `*_unreadable`) already says which readings the model lacks (`Unsupported` with that
+//! model's reason) and marks every other reading as an error. [`errors_to_refusal`] then turns
+//! each such error into `Unsupported` with the refusal's text, so the user sees why and what to
+//! do (rule A1), and never a retryable "not connected".
+//!
+//! Every struct is taken apart field by field, without `..`, so a reading added to the snapshot
+//! or to a brand's readings fails to compile here until it is handled.
+
+use dc_core::{PartReading, Reading};
+
+use crate::DeviceSnapshot;
+use crate::airpods::AirpodsReadings;
+use crate::bose_snapshot::BoseReadings;
+use crate::cambridge::CambridgeReadings;
+use crate::edifier::EdifierReadings;
+use crate::galaxy_snapshot::GalaxyReadings;
+use crate::gfps_snapshot::GfpsReadings;
+use crate::nothing::NothingReadings;
+use crate::oppo::OppoReadings;
+use crate::pixel_snapshot::PixelReadings;
+use crate::sennheiser::SennheiserReadings;
+use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings};
+use crate::xiaomi::XiaomiReadings;
+
+/// Every reading of `s` that is an error becomes `Unsupported` with `reason`. Values and
+/// readings already `Unsupported` (what the model lacks) are kept.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one exhaustive destructuring of the snapshot; splitting it would list every field twice"
+)]
+pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
+    let DeviceSnapshot {
+        id: _,
+        name: _,
+        model: _,
+        identified: _,
+        class: _,
+        brand: _,
+        listening_modes: _,
+        link: _,
+        silence: _,
+        parts: _,
+        battery,
+        listening,
+        equalizer,
+        firmware,
+        speak_to_chat,
+        speak_to_chat_config,
+        dsee,
+        pause_when_taken_off,
+        auto_power_off,
+        voice_notifications,
+        paired_hosts,
+        galaxy,
+        pixel,
+        nothing,
+        soundcore,
+        bose,
+        gfps,
+        oppo,
+        cambridge,
+        xiaomi,
+        sennheiser,
+        airpods,
+        edifier,
+        settings: _,
+    } = s;
+    parts(battery, reason);
+    one(listening, reason);
+    one(equalizer, reason);
+    one(firmware, reason);
+    one(speak_to_chat, reason);
+    one(speak_to_chat_config, reason);
+    one(dsee, reason);
+    one(pause_when_taken_off, reason);
+    one(auto_power_off, reason);
+    one(voice_notifications, reason);
+    one(paired_hosts, reason);
+    if let Some(r) = galaxy {
+        galaxy_readings(r, reason);
+    }
+    if let Some(r) = pixel {
+        pixel_readings(r, reason);
+    }
+    if let Some(r) = nothing {
+        nothing_readings(r, reason);
+    }
+    if let Some(r) = soundcore {
+        soundcore_readings(r, reason);
+    }
+    if let Some(r) = bose {
+        bose_readings(r, reason);
+    }
+    if let Some(r) = gfps {
+        gfps_readings(r, reason);
+    }
+    if let Some(r) = oppo {
+        oppo_readings(r, reason);
+    }
+    if let Some(r) = cambridge {
+        cambridge_readings(r, reason);
+    }
+    if let Some(r) = xiaomi {
+        xiaomi_readings(r, reason);
+    }
+    if let Some(r) = sennheiser {
+        sennheiser_readings(r, reason);
+    }
+    if let Some(r) = airpods {
+        airpods_readings(r, reason);
+    }
+    if let Some(r) = edifier {
+        edifier_readings(r, reason);
+    }
+}
+
+/// An error becomes `Unsupported` with `reason`; anything else is kept.
+fn one<T>(reading: &mut Reading<T>, reason: &str) {
+    match reading {
+        Reading::Error(_) => {
+            *reading = Reading::Unsupported {
+                reason: reason.to_owned(),
+            };
+        }
+        Reading::Value { .. } | Reading::Unsupported { .. } => {}
+    }
+}
+
+fn parts<T>(readings: &mut [PartReading<T>], reason: &str) {
+    for PartReading { part: _, reading } in readings {
+        one(reading, reason);
+    }
+}
+
+fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
+    let GalaxyReadings {
+        wear,
+        noise_control,
+        ambient_level,
+        anc_level,
+        noise_cycle,
+        detect_conversations,
+        conversation_timeout,
+        eq,
+        stereo_balance,
+        touch_lock,
+        touch_and_hold,
+        sidetone,
+        one_earbud,
+        outside_double_tap,
+        ambient_custom,
+    } = r;
+    parts(wear, reason);
+    one(noise_control, reason);
+    one(ambient_level, reason);
+    one(anc_level, reason);
+    one(noise_cycle, reason);
+    one(detect_conversations, reason);
+    one(conversation_timeout, reason);
+    one(eq, reason);
+    one(stereo_balance, reason);
+    one(touch_lock, reason);
+    one(touch_and_hold, reason);
+    one(sidetone, reason);
+    one(one_earbud, reason);
+    one(outside_double_tap, reason);
+    one(ambient_custom, reason);
+}
+
+fn pixel_readings(r: &mut PixelReadings, reason: &str) {
+    let PixelReadings {
+        noise_control,
+        noise_modes,
+        volume_eq,
+        eq,
+        eq_preset,
+        last_saved_eq,
+    } = r;
+    one(noise_control, reason);
+    one(noise_modes, reason);
+    one(volume_eq, reason);
+    one(eq, reason);
+    one(eq_preset, reason);
+    one(last_saved_eq, reason);
+}
+
+fn nothing_readings(r: &mut NothingReadings, reason: &str) {
+    let NothingReadings {
+        model_id,
+        noise_control,
+        personalized_anc,
+        eq_preset,
+        enhanced_bass,
+        low_latency,
+        in_ear_detection,
+        spatial_audio,
+        multipoint,
+        choices: _,
+        turned_off: _,
+        read_only: _,
+    } = r;
+    one(model_id, reason);
+    one(noise_control, reason);
+    one(personalized_anc, reason);
+    one(eq_preset, reason);
+    one(enhanced_bass, reason);
+    one(low_latency, reason);
+    one(in_ear_detection, reason);
+    one(spatial_audio, reason);
+    one(multipoint, reason);
+}
+
+fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
+    let SoundcoreReadings {
+        ambient,
+        nc_mode,
+        manual_level,
+        adaptive_level,
+        transparency,
+        transport,
+        wind_noise,
+        environment_detection,
+        equalizer,
+        gestures,
+        cycle,
+        flags,
+        auto_power_off,
+        volume_limit,
+        ldac,
+        multipoint,
+        hosts,
+    } = r;
+    one(ambient, reason);
+    one(nc_mode, reason);
+    one(manual_level, reason);
+    one(adaptive_level, reason);
+    one(transparency, reason);
+    one(transport, reason);
+    one(wind_noise, reason);
+    one(environment_detection, reason);
+    one(equalizer, reason);
+    for GestureReading { button: _, reading } in gestures {
+        one(reading, reason);
+    }
+    one(cycle, reason);
+    for FlagReading { flag: _, reading } in flags {
+        one(reading, reason);
+    }
+    one(auto_power_off, reason);
+    one(volume_limit, reason);
+    one(ldac, reason);
+    one(multipoint, reason);
+    one(hosts, reason);
+}
+
+fn bose_readings(r: &mut BoseReadings, reason: &str) {
+    let BoseReadings {
+        in_ear,
+        anr,
+        noise_cancelling,
+        audio_mode,
+        eq,
+        spatial,
+        multipoint,
+        auto_answer,
+        auto_pause,
+        auto_transparency,
+        sidetone,
+        voice_prompts,
+        auto_power_off,
+    } = r;
+    parts(in_ear, reason);
+    one(anr, reason);
+    one(noise_cancelling, reason);
+    one(audio_mode, reason);
+    one(eq, reason);
+    one(spatial, reason);
+    one(multipoint, reason);
+    one(auto_answer, reason);
+    one(auto_pause, reason);
+    one(auto_transparency, reason);
+    one(sidetone, reason);
+    one(voice_prompts, reason);
+    one(auto_power_off, reason);
+}
+
+fn gfps_readings(r: &mut GfpsReadings, reason: &str) {
+    let GfpsReadings {
+        noise_control,
+        noise_modes,
+        model_id,
+    } = r;
+    one(noise_control, reason);
+    one(noise_modes, reason);
+    one(model_id, reason);
+}
+
+fn oppo_readings(r: &mut OppoReadings, reason: &str) {
+    let OppoReadings {
+        noise_control,
+        eq_preset,
+        bass_level,
+        in_ear_detection,
+        game_mode,
+        dual_connection,
+        wind_noise,
+        vocal_enhancement,
+        spatial_audio,
+        high_res,
+        dynamic_bass,
+        auto_answer,
+    } = r;
+    one(noise_control, reason);
+    one(eq_preset, reason);
+    one(bass_level, reason);
+    one(in_ear_detection, reason);
+    one(game_mode, reason);
+    one(dual_connection, reason);
+    one(wind_noise, reason);
+    one(vocal_enhancement, reason);
+    one(spatial_audio, reason);
+    one(high_res, reason);
+    one(dynamic_bass, reason);
+    one(auto_answer, reason);
+}
+
+fn cambridge_readings(r: &mut CambridgeReadings, reason: &str) {
+    let CambridgeReadings {
+        noise_control,
+        mono,
+    } = r;
+    one(noise_control, reason);
+    one(mono, reason);
+}
+
+fn xiaomi_readings(r: &mut XiaomiReadings, reason: &str) {
+    let XiaomiReadings {
+        noise_control,
+        eq_preset,
+        low_latency,
+        gestures,
+    } = r;
+    one(noise_control, reason);
+    one(eq_preset, reason);
+    one(low_latency, reason);
+    one(gestures, reason);
+}
+
+fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
+    let SennheiserReadings {
+        noise_cancelling,
+        adaptive,
+        anti_wind,
+    } = r;
+    one(noise_cancelling, reason);
+    one(adaptive, reason);
+    one(anti_wind, reason);
+}
+
+fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
+    let AirpodsReadings {
+        noise_control,
+        conversational_awareness,
+    } = r;
+    one(noise_control, reason);
+    one(conversational_awareness, reason);
+}
+
+fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
+    let EdifierReadings { noise_control } = r;
+    one(noise_control, reason);
+}

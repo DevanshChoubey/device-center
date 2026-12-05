@@ -85,6 +85,7 @@ async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
         modalias: Some(format!("bluetooth:v004Cp{:04X}d0000", model.product_id)),
         uuids: vec![AIRPODS_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(&text).unwrap());
     let link = transport

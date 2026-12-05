@@ -25,6 +25,7 @@ fn edifier() -> RecordedTransport {
         modalias: None,
         uuids: vec![EDIFIER_UUID],
         connected: true,
+        identity_known: true,
     };
     RecordedTransport::new(device, parse("# provenance: derived-doc\n").unwrap())
 }

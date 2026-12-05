@@ -67,6 +67,37 @@ async fn unknown_device_is_listed_not_recognised() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn device_with_unread_identity_is_not_identified_yet() {
+    // M3 review I1, rule A1: the OS has not read this device's service records, so the facts that
+    // identify it are missing. It is listed as "not identified yet", never "not recognised".
+    let device = PairedDevice {
+        uuids: Vec::new(),
+        modalias: None,
+        identity_known: false,
+        ..xm4_device()
+    };
+    let transport = RecordedTransport::new(device, parse("").unwrap());
+    let mut h = start(Arc::new(transport));
+    let s = h.first("listing", |_| true).await;
+    assert_eq!(s.model, None);
+    assert!(
+        !s.identified,
+        "I3: the snapshot says the device is not identified yet"
+    );
+    assert_eq!(s.listening, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(s.equalizer, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(s.link, LinkState::Connected { since: ms(0) });
+    let ticket = h.manager().set(&s.id, Setting::EqBands([0; 6]));
+    assert_eq!(
+        ticket.poll(),
+        Some(Err(ApiError::NotSupported {
+            reason: "this device has not been identified yet"
+        }))
+    );
+}
+
 const XM5_INIT: &str = include_str!("../fixtures/xm5_init_derived.txt");
 
 /// Wraps a recorded transport and logs the profile of every open.
@@ -111,6 +142,7 @@ async fn sony_v2_device_runs_a_v2_session() {
         modalias: Some("bluetooth:v054Cp0DF0".to_owned()),
         uuids: vec![SONY_V1_UUID, SONY_V2_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = Arc::new(Profiled {
         inner: RecordedTransport::new(device, parse(XM5_INIT).unwrap()),
@@ -281,6 +313,23 @@ async fn needs_modalias_is_rechecked_on_changed() {
         s.battery,
         battery_72(Freshness::Snapshot { read_at: ms(580) })
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_event_identifies_a_cold_cache_device() {
+    // M4b review m10: the macOS identification query ends with `Changed`; the relist then reads
+    // the identity facts and re-kinds the entry: model, `identified`, and a session.
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    scripted.identity_known.store(false, Ordering::SeqCst);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let s = h.first("listing", |_| true).await;
+    assert!(!s.identified);
+    assert_eq!(s.model, None);
+    scripted.identity_known.store(true, Ordering::SeqCst);
+    scripted.inject(TransportEvent::Changed(ADDR)).await;
+    let s = h.first("identified", init_done).await;
+    assert!(s.identified);
+    assert_eq!(s.model, Some("WH-1000XM4"));
 }
 
 #[tokio::test(start_paused = true)]

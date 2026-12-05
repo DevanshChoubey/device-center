@@ -7,6 +7,15 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Windows and macOS Bluetooth backends (not checked on a real device): device-center now lists paired devices,
+  reads them and changes their settings on Windows (WinRT) and macOS (IOBluetooth), for every device on an RFCOMM
+  link. **Windows and macOS are unverified until tested on hardware**; the owner's checks are in
+  `docs/m3-hardware-checklist.md`. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) say why they cannot be
+  read there. Adding a device, Connect and Disconnect stay Linux only; on macOS, Forget says to remove the device
+  in System Settings. A device the system has not identified yet reads "not identified yet", never "not
+  recognised" (`dcx --json` gives it `"identified": false`). If the system refuses Bluetooth (macOS privacy
+  settings), the device's readings say so and how to retry. `dcx --log <level>` writes diagnostics (never
+  addresses or names) to stderr, and on Windows `device-center --help` and `--version` print to the console.
 - Tray icon, low-battery alerts and open at login, on Linux, Windows and macOS. The tray menu lists each connected headphones or earbuds
   with its battery and listening modes, Disconnect, Connect for devices that are not connected, and Open, Settings and
   Quit. With the tray on, closing the window keeps Device Center running there (said once, the first time). Alerts

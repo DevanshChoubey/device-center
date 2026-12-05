@@ -9,6 +9,8 @@
 #[cfg(target_os = "linux")]
 mod bluez;
 #[cfg(target_os = "linux")]
+mod bluez_adapter;
+#[cfg(target_os = "linux")]
 mod bluez_gatt;
 #[cfg(target_os = "linux")]
 mod bluez_pair;
@@ -17,9 +19,14 @@ mod bluez_scan;
 #[cfg(feature = "fake")]
 mod fake_radio;
 mod fixture;
+pub mod iobluetooth;
 mod link;
+mod modalias;
 mod radio;
 mod recorded;
+mod redact;
+mod system;
+pub mod winrt;
 
 #[cfg(target_os = "linux")]
 pub use bluez::BluezTransport;
@@ -32,8 +39,8 @@ pub use bluez::BluezTransport;
 pub use fake_radio::*;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
 pub use link::{
-    BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
-    claims_address,
+    BoxFuture, BtAddr, Link, LinkProfile, PERMISSION_DENIED, PairedDevice, Transport,
+    TransportError, TransportEvent, claims_address,
 };
 pub use radio::{
     ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_ANSWERS,
@@ -41,3 +48,4 @@ pub use radio::{
     ScanSession,
 };
 pub use recorded::RecordedTransport;
+pub use system::{system_backend, system_transport};

@@ -7,74 +7,82 @@ Ported but not yet tried on hardware is **Untested**.
 
 | Class | Brand | Model | Linux | Windows | macOS | Firmware tested | Reported by / date | What was checked |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| Earbuds | Sony | LinkBuds | 🟡 | — | — | | | |
-| Earbuds | Sony | LinkBuds Fit | 🟡 | — | — | | | |
-| Earbuds | Sony | LinkBuds S | 🟡 | — | — | | | |
-| Headphones | Sony | Sony ULT | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-1000XM3 | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-1000XM4 | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-1000XM5 | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-1000XM6 | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-C500 | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-C510 | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-C700N | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-C710N | 🟡 | — | — | | | |
-| Earbuds | Sony | WF-SP800N | 🟡 | — | — | | | |
-| Headphones | Sony | WH-1000XM2 | 🟡 | — | — | | | |
-| Headphones | Sony | WH-1000XM3 | 🟡 | — | — | | | |
-| Headphones | Sony | WH-1000XM4 | 🟡 | — | — | | | |
-| Headphones | Sony | WH-1000XM5 | 🟡 | — | — | | | |
-| Headphones | Sony | WH-1000XM6 | 🟡 | — | — | | | |
-| Headphones | Sony | WH-CH720N | 🟡 | — | — | | | |
-| Headphones | Sony | WH-XB900N | 🟡 | — | — | | | |
-| Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
-| Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
-| Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
-| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dcx` only (the app lists battery and link) |
-| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
-| Earbuds | OnePlus | Buds 4 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 7 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 7 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; `dcx` reads its settings and changes none |
-| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | — | — | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
-| Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | — | — | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
-| Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | — | — | | | not tested on hardware; `dcx` reads their settings and changes none |
-| Earbuds | Xiaomi | the other 26 Xiaomi and Redmi models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; battery and firmware only |
-| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app (off only on the Pro and 4th Gen with ANC) |
-| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
-| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
-| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
-| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging only |
-| Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; GATT link |
-| Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | — | — | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
-| Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | — | — | | | not tested on hardware; battery only |
-| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | — | — | | | not tested on hardware; batteries and earbud charging only |
-| Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds Core | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds2 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds3 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds4 | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Soundcore | Liberty 4 NC | 🟡 | — | — | | | not tested on hardware; controls in `dcx`, the app lists the device |
+| Earbuds | Sony | LinkBuds | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | LinkBuds Fit | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | LinkBuds S | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | Sony ULT | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-1000XM3 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-1000XM4 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-1000XM5 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-1000XM6 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-C500 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-C510 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-C700N | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-C710N | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WF-SP800N | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-1000XM2 | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-1000XM3 | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-1000XM4 | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-1000XM5 | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-1000XM6 | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-CH720N | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-XB900N | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-XB910N | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WI-C100 | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | WI-SP600N | 🟡 | 🟡 | 🟡 | | | |
+| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` only (the app lists battery and link) |
+| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | 🟡 | 🟡 | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
+| Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Wireless 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads its settings and changes none |
+| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
+| Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
+| Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads their settings and changes none |
+| Earbuds | Xiaomi | the other 26 Xiaomi and Redmi models ([brands.md](brands.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery and firmware only |
+| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app (off only on the Pro and 4th Gen with ANC); Windows and macOS: L2CAP link, not available there |
+| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; Windows and macOS: L2CAP link, not available there |
+| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; Windows and macOS: L2CAP link, not available there |
+| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; Windows and macOS: L2CAP link, not available there |
+| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging only; Windows and macOS: L2CAP link, not available there |
+| Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
+| Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
+| Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery only |
+| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
+| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; controls in `dcx`, the app lists the device |
 | Earbuds | Soundcore | Liberty 5 Pro | — | — | — | | | recognised only: it uses a newer Soundcore protocol ([soundcore-id-audit.md](soundcore-id-audit.md)) |
-| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Headphones | Bose | QuietComfort 35 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Headphones | Bose | QuietComfort 35 II | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
-| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
-| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
-| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
-| Earbuds | Google | Pixel Buds | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
+| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
+| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Earbuds | Google | Pixel Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 
-Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
+Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported, or not
+available on that system (the row says why)
+
+On Windows and macOS a 🟡 means the Bluetooth transport there (WinRT on Windows, IOBluetooth on
+macOS) opens the model's RFCOMM link, and nothing has been tried on real hardware yet. Those
+transports open RFCOMM links only: models on an L2CAP link (AirPods and Beats) or a Bluetooth LE
+link (Edifier) show why instead. The owner's checks are in
+[Hardware checklist: Windows and macOS transports](#hardware-checklist-windows-and-macos-transports).
+The "Reported by" column is for Linux unless it names another system.
 
 Notes on the Sony rows (nothing in them has been checked on hardware yet, so the last three
 columns are empty):
@@ -109,7 +117,8 @@ columns are empty):
   - Is the battery status `03` seen while charging?
   - What follows the voice-notification sub-type?
   - `dcx status` shows every line marked `read …`; toggle each setting and see `Confirmed`.
-- Windows and macOS have no Bluetooth transport yet, so every model is — there.
+- On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
+  nothing has been tried on hardware yet.
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dcx list`, `dcx status`, `dcx set`,
   `dcx watch` on a WH-1000XM4).
 
@@ -131,7 +140,8 @@ hardware; the "What was checked" column says "not tested on hardware" for the re
 - 🟡 means the code exists and nothing has been run against a real device. For the 12 others only
   detection exists; readings and writes come with their layout (`docs/m1-follow-ups.md`, Galaxy
   Buds).
-- Windows and macOS have no Bluetooth transport yet, so every model is — there.
+- On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
+  nothing has been tried on hardware yet.
 - Writes are confirmed by the device or not at all (plan call 1): `dcx set` sends the setting once,
   asks for the extended status once, and prints `Confirmed` only when the device reports the
   value. Whether the Buds Pro answers that second request is the first hardware check below.
@@ -140,8 +150,8 @@ hardware; the "What was checked" column says "not tested on hardware" for the re
 
 BudsLink's `nothingBuds/` lists 19 model names with 22 model ids (`dc-protocol`
 `nothing/models.rs`). Every model is **Untested**: ported from upstream, replayed in tests on
-frames computed from upstream's algorithm, never run against a device. Linux is 🟡, Windows and
-macOS have no Bluetooth transport yet (—). The app lists a Nothing device with its battery and
+frames computed from upstream's algorithm, never run against a device. Linux, Windows and macOS
+are 🟡. The app lists a Nothing device with its battery and
 link and says its settings are in `dcx` (docs/m2-mock-gaps.md, G100); `dcx status <device>` shows
 every reading below and `dcx set <device> nothing <setting> <value>` changes it, waiting for the
 device to confirm.
@@ -240,7 +250,8 @@ against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [b
 - Not ported: audio-mode lists, names and editing, buttons and gestures, device management
   (connect, disconnect, remove, routing, pairing mode), serial number. See
   [m1-follow-ups.md](m1-follow-ups.md).
-- Windows and macOS have no Bluetooth transport yet, so every model is — there.
+- On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
+  nothing has been tried on hardware yet.
 - Writes are confirmed by the device or not at all (plan call 6): `dcx set` prints `Confirmed`
   only when the device reports the requested value within 5 s.
 - Hardware checklist for the first Bose owner (record model, firmware, OS and date; then commit a
@@ -278,7 +289,8 @@ frames are tested against a published capture of a real one):
   case reports.
 - The Rock equalizer preset and touch lock are shown and not set, because their sources are
   disputed. The low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
-- Windows and macOS have no Bluetooth transport yet, so both models are — there.
+- On Windows and macOS both models are 🟡: the transports there open the same RFCOMM link, and
+  nothing has been tried on hardware yet.
 
 ## Hardware checklist: Soundcore Liberty 4 NC (Linux)
 
@@ -306,8 +318,9 @@ Record each result (model, firmware, OS, BlueZ version, date) in the table above
 
 ## Pairing a device
 
-Linux only in 0.1.0; Windows and macOS have no Bluetooth backend yet, so the Add device page says
-adding devices is not available on this system yet.
+Linux only. The Windows and macOS transports do not scan or pair, so there the Add device page says
+adding devices is not available on this system yet: pair the device in the system's Bluetooth
+settings, and it then appears in the sidebar.
 
 - The app's Add device page and `dcx pair` scan for nearby devices and guess the model from the
   advertised name ("Likely Galaxy Buds Pro"). A guess is never treated as the model: the model is
@@ -517,6 +530,27 @@ that no address, name or title is left).
 - Take an earbud out and put it in the case: do the batteries update on the same connection?
 - Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
 - Does the audio keep playing while the GATT link is open, and after `dcx` exits?
+
+## Hardware checklist: Windows and macOS transports
+
+Every step, with what to capture when one fails and the redaction check, is in
+[m3-hardware-checklist.md](m3-hardware-checklist.md). They run on the owner's WH-1000XM4 with the
+test build of the pull request, never against a device that cannot be paired again. Record the
+result (OS version, firmware, date and the step ids) in the table above: ✅ only when every core
+step passed, ⚠️ with the failing step ids otherwise.
+
+- Windows 10 22H2 or 11, x86_64: W-0 install; W-1 list (also with a cold cache: "not identified
+  yet", never "model not recognised"); W-2 address order (optional); W-3 battery; W-4 mode switch;
+  W-4b connection events; W-5 live change; W-6 disconnect, nothing stale shown as current; W-7
+  reconnect; W-8 the app (no console window; `--help` and `--version` print to the console);
+  W-9 Bluetooth off; W-9b idle device that did not open at start; W-9c radio change and no
+  adapter at start; W-11 Connect and Disconnect refused; W-10 Forget (optional, sensitive);
+  W-12 Galaxy Buds Pro and W-13 L2CAP/GATT devices (optional).
+- macOS 11 or later, Apple silicon: M-0 install; M-1 `dcx` asks for Bluetooth permission (do this
+  first); M-2 the app's permission prompt; M-3 to M-9 as W-1 to W-8; M-10 permission denied;
+  M-11 Forget says macOS cannot unpair; M-12 identity facts with a cold SDP cache; M-13 radio
+  change and Bluetooth not ready at login; M-14 Connect and Disconnect refused; M-15 and M-16
+  as W-12 and W-13 (optional).
 
 ## Hardware checklist: Linux transport (BlueZ)
 

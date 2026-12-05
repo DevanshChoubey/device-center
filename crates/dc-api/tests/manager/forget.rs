@@ -157,3 +157,20 @@ async fn a_device_the_os_already_dropped_leaves_the_list_when_forget_says_not_pa
         .await;
     assert_eq!(left, Vec::new());
 }
+
+#[tokio::test(start_paused = true)]
+async fn forget_unsupported_is_not_supported_and_keeps_the_device() {
+    const REASON: &str =
+        "macOS does not let apps unpair a device; remove it in System Settings > Bluetooth";
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    *scripted.forget_error.lock().unwrap() = Some(TransportError::Unsupported { reason: REASON });
+    let mut h = start(scripted.clone());
+    let s = h.first("init", init_done).await;
+    let confirmation = Confirmation::shown(&s, EFFECT);
+    assert_eq!(
+        answer(&h.manager().forget(&s.id, confirmation)).await,
+        Err(ApiError::NotSupported { reason: REASON })
+    );
+    assert_eq!(scripted.forget_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(h.devices().len(), 1);
+}

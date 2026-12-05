@@ -448,8 +448,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{MissedTickBehavior, Sleep, interval, sleep, timeout};
 
 use crate::BoxFuture;
-use crate::bluez::{modalias_string, sanitize};
+use crate::bluez::modalias_string;
 use crate::radio::{SCAN_EVENTS, ScanSession};
+use crate::redact::sanitize;
 
 type Boxed<T> = Pin<Box<dyn Stream<Item = T> + Send>>;
 

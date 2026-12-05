@@ -58,7 +58,8 @@ pub fn removed(id: DeviceId) -> String {
     json!({ "format": FORMAT, "removed": id.to_string() }).to_string()
 }
 
-/// What a device is and its link. A name, model, maker or kind that is not known is left out.
+/// What a device is and its link. A name, model, maker or kind that is not known is left out;
+/// `identified` is there, `false`, only while the system has not read what identifies the device.
 fn identity(s: &DeviceSnapshot) -> Map<String, Value> {
     let mut o = Map::new();
     let mut add = |key: &str, value: Option<Value>| {
@@ -69,6 +70,8 @@ fn identity(s: &DeviceSnapshot) -> Map<String, Value> {
     add("id", Some(json!(s.id.to_string())));
     add("name", s.name.as_ref().map(|n| json!(n)));
     add("model", s.model.map(|m| json!(m)));
+    // Only while the system has not read what identifies the device (rule A1).
+    add("identified", (!s.identified).then_some(Value::Bool(false)));
     add("maker", s.brand.map(|b| b.json()));
     add("kind", s.class.map(|c| c.json()));
     add("link", Some(link(s)));
@@ -466,6 +469,7 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
 /// Every part the model has; one not read says so.
 fn battery(r: &mut Readings, s: &DeviceSnapshot) {
     let missing = match s.link {
+        LinkState::Connected { .. } if !s.identified => ReadError::NotReadYet,
         LinkState::Connected { .. } if s.model.is_none() && s.parts.is_empty() => {
             ReadError::ModelNotRecognised
         }

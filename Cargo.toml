@@ -17,6 +17,8 @@ proptest = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 dc-protocol = { path = "crates/dc-protocol" }
 dc-transport = { path = "crates/dc-transport" }
+dc-transport-windows = { path = "crates/dc-transport-windows" }
+dc-transport-macos = { path = "crates/dc-transport-macos" }
 tracing = "0.1"
 
 [workspace.lints.rust]

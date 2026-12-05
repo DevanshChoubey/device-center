@@ -22,6 +22,7 @@ pub mod bose {
 
 pub mod cambridge;
 mod confirm;
+mod console;
 pub mod control;
 
 /// The desktop around the app: tray icon, notifications and open at login (`dc-desktop`), for
@@ -47,6 +48,7 @@ mod pairing;
 pub mod pause;
 pub mod pixel;
 mod pixel_snapshot;
+mod refused;
 mod scan;
 pub mod sennheiser;
 mod session;
@@ -64,12 +66,26 @@ use std::time::Duration;
 /// reading still not read is no longer being waited for, so no placeholder may shimmer for it.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 
+/// The `tracing` targets of device-center's own crates that `dcx --log` may show. No third-party
+/// crate belongs here: bluer and zbus log object paths that hold addresses (D7). The front ends
+/// import only `dc-api` (rule C1), so the list lives here.
+pub const LOG_TARGETS: &[&str] = &[
+    "dc_api",
+    "dc_transport",
+    "dc_transport_windows",
+    "dc_transport_macos",
+    "dc_protocol",
+    "dc_cli",
+];
+
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
+pub use console::attach_parent_console;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
 pub use manager::{
-    DEFAULT_BACKOFF_MS, DeviceManager, LinkChange, ManagerConfig, SYSTEM_START_TIMEOUT,
+    DEFAULT_BACKOFF_MS, DeviceManager, EVENTS_CLOSED_HINT, LinkChange, ManagerConfig,
+    REFUSAL_RETRY_HINT, SYSTEM_START_TIMEOUT,
 };
 pub use pairing::{
     Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,

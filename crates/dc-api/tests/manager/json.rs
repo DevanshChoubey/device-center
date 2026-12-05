@@ -158,6 +158,40 @@ async fn a_lost_device_has_stale_readings_and_an_unread_one_has_errors() {
     );
 }
 
+// A connected device whose identity facts the OS has not read yet (m3 ruling on M3 I1, rule A1)
+// is not identified yet: its model is unknown because it is unread, so no reading may call it
+// "not recognised". The expected words are this format's own (docs/json.md).
+#[test]
+fn a_device_not_identified_yet_is_never_called_unrecognised() {
+    let mut s = DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([1; 16]),
+        Some("Studio Cans".to_owned()),
+        None,
+        None,
+    );
+    s.identified = false;
+    s.link = dc_core::LinkState::Connected {
+        since: dc_core::Timestamp::from_millis(5),
+    };
+    let device = parsed(&s);
+    check(&device);
+    assert_eq!(device["device"]["identified"], json!(false));
+    assert_eq!(
+        device["device"]["readings"]["battery"]["error"],
+        "not-read-yet"
+    );
+    let text = device.to_string();
+    assert!(!text.contains("model-not-recognised"), "{text}");
+
+    s.identified = true;
+    let device = parsed(&s);
+    assert!(device["device"].get("identified").is_none(), "{device}");
+    assert_eq!(
+        device["device"]["readings"]["battery"]["error"],
+        "model-not-recognised"
+    );
+}
+
 // derived-upstream: the values are those of the session test
 // init_reads_every_pro_reading_as_snapshot, on the same status frame.
 #[tokio::test(start_paused = true)]

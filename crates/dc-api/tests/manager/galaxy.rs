@@ -33,6 +33,7 @@ fn galaxy_device(color_id: u16, name: &str) -> PairedDevice {
             Uuid128::parse(&format!("d908aab5-7a90-4cbe-8641-86a553db{color_id:04x}")).unwrap(),
         ],
         connected: true,
+        identity_known: true,
     }
 }
 
@@ -177,6 +178,44 @@ async fn unported_layout_is_unsupported_and_opens_no_link() {
             .poll(),
         Some(Err(ApiError::NotSupported {
             reason: "this Galaxy Buds model's protocol is not ported yet"
+        }))
+    );
+}
+
+// Merge of main (0.1.0) into m3: a Galaxy Buds Pro runs a session, so an open the OS refuses is
+// tried once per connection and every reading says why (m3 S0, review C1).
+#[tokio::test(start_paused = true)]
+async fn a_refused_galaxy_open_is_tried_once_and_shows_why() {
+    let scripted = galaxy_transport(galaxy_device(0x012A, "Pocket Buds"));
+    *scripted.open_error.lock().unwrap() = Some(dc_transport::TransportError::PermissionDenied);
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    tokio::time::timeout(std::time::Duration::from_secs(60), h.at(10_000))
+        .await
+        .expect("the manager spun without yielding: the refused open is being retried");
+    assert_eq!(scripted.opens(), vec![0]);
+    let s = &h.devices()[0];
+    assert_eq!(s.model, Some("Galaxy Buds Pro"));
+    assert!(matches!(s.link, LinkState::Connected { .. }), "{s:?}");
+    let text = format!(
+        "{} {}",
+        dc_transport::PERMISSION_DENIED,
+        dc_api::REFUSAL_RETRY_HINT
+    );
+    assert!(s.battery.len() >= 2, "left and right at least: {s:?}");
+    assert!(
+        s.battery
+            .iter()
+            .all(|b| why(&b.reading) == Some(text.as_str())),
+        "{s:?}"
+    );
+    let galaxy = s.galaxy.as_ref().expect("Galaxy readings");
+    assert_eq!(why(&galaxy.noise_control), Some(text.as_str()));
+    assert_eq!(
+        h.manager()
+            .set(&s.id, Setting::Galaxy(GalaxySetting::TouchLock(true)))
+            .poll(),
+        Some(Err(ApiError::NotSupported {
+            reason: dc_transport::PERMISSION_DENIED
         }))
     );
 }

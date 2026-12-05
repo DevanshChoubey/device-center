@@ -245,6 +245,18 @@ fn read_error(e: &ReadError) -> String {
 
 /// The copy for a reading the device has not answered on this link yet.
 const NOT_READ_YET: &str = "not read yet";
+/// What a connected device whose identity the OS has not read shows instead of a model (M3 review
+/// I3, rule A1: unread is not "not recognised").
+const NOT_IDENTIFIED_YET: &str = "not identified yet";
+
+/// The model column: the model, or why there is none.
+fn model_text(s: &DeviceSnapshot, unknown: &'static str) -> &'static str {
+    match (s.model, s.identified) {
+        (Some(model), _) => model,
+        (None, false) => NOT_IDENTIFIED_YET,
+        (None, true) => unknown,
+    }
+}
 
 /// The value shown for a setting: the last one the device confirmed, and what is in flight.
 pub(crate) fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> String {
@@ -363,6 +375,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     };
     if s.parts.is_empty() && s.battery.is_empty() {
         let why = match s.link {
+            LinkState::Connected { .. } if !s.identified => NOT_IDENTIFIED_YET.to_owned(),
             // OPPO-family earbuds name their model themselves: until they do, it is not known.
             LinkState::Connected { .. } => match s.oppo.as_ref().map(|o| &o.noise_control) {
                 Some(Reading::Error(why)) => why.to_string(),
@@ -458,7 +471,7 @@ pub(crate) fn device(s: &DeviceSnapshot) -> String {
 /// The model as messages name it. An OPPO-family table name carries no brand, so the brand the
 /// earbuds were recognised as goes in front ("Realme Buds Air 7").
 pub(crate) fn model(s: &DeviceSnapshot) -> String {
-    let model = s.model.unwrap_or("model not recognised");
+    let model = model_text(s, "model not recognised");
     if s.oppo.is_none() {
         return model.to_owned();
     }
@@ -493,7 +506,7 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
         s.id.short(),
         s.name.as_deref().unwrap_or("(no name)"),
         s.model
-            .map_or_else(|| "not recognised".to_owned(), |_| model(s)),
+            .map_or_else(|| model_text(s, "not recognised").to_owned(), |_| model(s)),
         link_of(s)
     )
 }
@@ -728,6 +741,22 @@ mod tests {
                 "Battery".to_owned(),
                 "—  this device's model is not recognised".to_owned()
             ))
+        );
+    }
+
+    // our rule A1 (specified behaviour), M3 review I3: a device the OS has not identified yet says
+    // so, in every place a recognised model would be, and is not called "not recognised"
+    #[test]
+    fn a_device_not_identified_yet_says_so() {
+        let mut s = connected(snapshot());
+        s.model = None;
+        s.identified = false;
+        assert_eq!(device(&s), "Studio Cans (not identified yet)");
+        assert!(list_line(&s).contains("not identified yet"));
+        assert!(!list_line(&s).contains("not recognised"));
+        assert_eq!(
+            status_lines(&s).first(),
+            Some(&("Battery".to_owned(), "—  not identified yet".to_owned()))
         );
     }
 

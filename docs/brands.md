@@ -1,7 +1,7 @@
 # Brands
 
 This file lists every brand device-center supports or plans to support, with its status and
-roadmap. It is as of 2026-11-30.
+roadmap. It is as of 2026-12-05.
 
 How it relates to [devices.md](devices.md):
 
@@ -67,7 +67,8 @@ them.
 ## Transport caveats
 
 - AirPods and Beats need L2CAP: `Unsupported` on Windows, reason "L2CAP not available on
-  Windows" (spec section 9.2). Upstream connects with L2CAP PSM
+  Windows" (spec sections 5.3 and 9.2), and on macOS, reason "L2CAP devices are not supported on macOS
+  yet" (IOBluetooth has L2CAP; device-center does not use it yet). Upstream connects with L2CAP PSM
   4097 as its fallback (`airpods/airpodsDevice.js`). On Linux, `dc-transport` opens PSM 4097
   (`0x1001`) directly as a packet channel (`LinkProfile::L2cap`), as MagicPodsCore and librepods
   do; not tried on a real device yet.
@@ -79,8 +80,13 @@ them.
   runs at most once per connection of the device; without a peer the device shows "no Edifier
   control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
   this app does not open.
-- Windows and macOS have no Bluetooth transport yet (`devices.md`), so every brand is Linux-only
-  today.
+- Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
+  only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
+  as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods and Beats
+  (L2CAP) and Edifier (GATT) stay Linux only: on Windows and macOS their readings say why
+  ("L2CAP not available on Windows", "Bluetooth LE (GATT) devices are not supported on Windows
+  yet", and the macOS equivalents). Adding a device from the app or `dcx pair`, and `dcx connect`
+  and `dcx disconnect`, are Linux only.
 - Transport is read from how each upstream socket class connects (`socketByProfile.js`,
   `socketByGatt.js`). A family marked RFCOMM opens a service UUID through the BlueZ profile
   manager.

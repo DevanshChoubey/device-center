@@ -488,6 +488,7 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
         modalias: None,
         uuids: vec![GALAXY_MEP_UUID, SPP_UUID, id_uuid],
         connected: true,
+        identity_known: true,
     };
     let inner: ReplayTransport = Arc::new(OneChunk {
         device,
@@ -542,6 +543,7 @@ async fn soundcore_link_uses_the_soundcore_scrubber() {
         modalias: None,
         uuids: vec![SPP_UUID, profile],
         connected: true,
+        identity_known: true,
     };
     let inner: ReplayTransport = Arc::new(OneChunk {
         device,
@@ -587,6 +589,7 @@ async fn bose_link_uses_the_bose_scrubber() {
         modalias: Some("bluetooth:v009Ep4072d0100".to_owned()),
         uuids: vec![BOSE_UUID, SPP_UUID],
         connected: true,
+        identity_known: true,
     };
     let inner: ReplayTransport = Arc::new(OneChunk {
         device,
@@ -626,6 +629,7 @@ async fn a100_link_uses_its_own_scrubber() {
         modalias: None,
         uuids: [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat(),
         connected: true,
+        identity_known: true,
     };
     let head = [0xff, 3, 0, 2, 0x0b, 0x9e, 1, 5];
     let inner: ReplayTransport = Arc::new(OneChunk {
@@ -665,6 +669,7 @@ async fn xiaomi_link_uses_its_own_scrubber() {
         modalias: None,
         uuids: vec![XIAOMI_UUID],
         connected: true,
+        identity_known: true,
     };
     let head = [
         0xfe, 0xdc, 0xba, 0x04, 0x02, 0x00, 0x36, 0x00, 0x02, 0x12, 0x00,
@@ -717,6 +722,7 @@ async fn sennheiser_link_uses_its_own_scrubber() {
         modalias: None,
         uuids: vec![SENNHEISER_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut kept = vec![0xff, 3, 0, 6, 0x04, 0x95, 0x13, 0x06];
     kept.extend(b"M4AEBT");
@@ -759,6 +765,7 @@ async fn an_airpods_link_uses_its_own_scrubber() {
         modalias: Some("bluetooth:v004Cp2014d0000".to_owned()),
         uuids: vec![AIRPODS_UUID],
         connected: true,
+        identity_known: true,
     };
     let header = [0x04, 0, 0x04, 0, 0x1d, 0];
     let inner: ReplayTransport = Arc::new(OneChunk {
@@ -855,6 +862,7 @@ async fn a_galaxy_device_relisted_without_a_match_is_still_recorded_masked() {
         modalias: None,
         uuids: vec![GALAXY_MEP_UUID, SPP_UUID, id_uuid],
         connected: true,
+        identity_known: true,
     };
     let inner = Arc::new(Relisted {
         device: Mutex::new(listed.clone()),
@@ -930,6 +938,7 @@ async fn pixel_link_uses_the_pixel_scrubber() {
         modalias: None,
         uuids: vec![GOOGLE_MAESTRO_UUID],
         connected: true,
+        identity_known: true,
     };
     let inner: ReplayTransport = Arc::new(OneChunk {
         device,
@@ -975,6 +984,7 @@ async fn edifier_link_uses_its_own_scrubber() {
         modalias: None,
         uuids: vec![EDIFIER_UUID],
         connected: true,
+        identity_known: true,
     };
     let state = [
         0xbb, 0xec, 0xf2, 0x00, 0x06, 0xa6, 0xc1, 0xc1, 0xa5, 0xa6, 0xb4, 0xc6,

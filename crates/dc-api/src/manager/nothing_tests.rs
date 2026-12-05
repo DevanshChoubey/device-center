@@ -14,6 +14,7 @@ fn nothing_device(uuids: Vec<Uuid128>, name: Option<&str>) -> PairedDevice {
         modalias: None,
         uuids,
         connected: false,
+        identity_known: true,
     }
 }
 

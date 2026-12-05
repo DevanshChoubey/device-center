@@ -16,6 +16,7 @@ fn bose_device(modalias: Option<&str>) -> PairedDevice {
         modalias: modalias.map(str::to_owned),
         uuids: vec![BOSE_UUID, SPP_UUID],
         connected: false,
+        identity_known: true,
     }
 }
 

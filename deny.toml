@@ -22,6 +22,8 @@ exceptions = [
   { allow = ["AGPL-3.0-or-later"], crate = "dc-core" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-protocol" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-transport" },
+  { allow = ["AGPL-3.0-or-later"], crate = "dc-transport-windows" },
+  { allow = ["AGPL-3.0-or-later"], crate = "dc-transport-macos" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-api" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-cli" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-app" },
