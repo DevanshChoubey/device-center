@@ -30,6 +30,7 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 ### Fixed
 
 - Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.
+- The `.deb` now installs the libraries the app needs to start on X11.
 
 ## 0.1.6
 
