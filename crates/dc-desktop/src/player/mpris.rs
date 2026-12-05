@@ -37,7 +37,7 @@ const READ_BACK_EVERY: Duration = Duration::from_millis(100);
 /// Reports that may wait for the desktop thread; more are lost (and counted as such).
 const QUEUE: usize = 64;
 
-/// The players of the session bus. Blocking, with every call bounded by [`TIMEOUT`].
+/// The players of the session bus. Blocking, with every call bounded by `TIMEOUT` (2 s).
 pub struct Mpris {
     bus: Connection,
     /// Unique bus name to token, for the players seen so far.
